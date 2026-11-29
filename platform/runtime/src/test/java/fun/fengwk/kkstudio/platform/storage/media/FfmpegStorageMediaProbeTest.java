@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
@@ -81,6 +82,45 @@ class FfmpegStorageMediaProbeTest {
     assertEquals(new StorageMediaFacts("image/jpeg", width, height, null), facts);
   }
 
+  /** 从实际 HEIC 容器确认 MIME，并取主图而非第一项、编码填充尺寸或 HEAD MIME。 */
+  @ParameterizedTest
+  @CsvSource({"primary-second.heic,80,40", "rotated.heic,40,80"})
+  void heicUsesPrimaryDisplayDimensions(String fixture, long width, long height)
+      throws IOException {
+    byte[] content = readFixture(fixture);
+    assertEquals(
+        new StorageMediaFacts("image/heic", width, height, null),
+        probe(content, "absent-ffprobe-for-heic", "image/heif"));
+  }
+
+  /** 即使 HEAD 声明 HEIC，合法的 ftyp 也只是候选，不能替代主图验证。 */
+  @Test
+  void heicFtypWithoutImageProvidesNoDimensions() throws IOException {
+    byte[] content = Arrays.copyOf(readFixture("primary-second.heic"), 28);
+    assertEquals(
+        new StorageMediaFacts("image/heic", null, null, null),
+        probe(content, "absent-ffprobe-for-heic", "image/heic"));
+  }
+
+  /** 缩略图、非正尺寸、重复主图或其它 MIME 都不能提供 HEIF 事实。 */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "MIME type: image/heic\n  image: 40x80 (id=1), primary\nimage: 32x24 (id=2)",
+        "MIME type: image/heic\nimage: 0x80 (id=1), primary",
+        "MIME type: image/heic\nimage: 40x80 (id=1), primary\nimage: 80x40 (id=2), primary",
+        "MIME type: image/avif\nimage: 40x80 (id=1), primary"
+      })
+  void heifInfoRequiresOneExactPrimaryWithPositiveSizeAndHeifMime(String output) {
+    assertThrows(IllegalArgumentException.class, () -> HeifMediaProbe.parse(output));
+  }
+
+  private byte[] readFixture(String filename) throws IOException {
+    try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream(filename))) {
+      return input.readAllBytes();
+    }
+  }
+
   /** 真实 ffprobe 路径报告整图画布，即使它比首帧大、HEAD 也未声明图片 MIME。 */
   @Test
   void ffprobeRecognizesAnimatedWebp() throws IOException {
@@ -138,11 +178,14 @@ class FfmpegStorageMediaProbeTest {
   }
 
   private StorageMediaFacts probe(byte[] content, String ffprobe) {
+    return probe(content, ffprobe, "application/octet-stream");
+  }
+
+  private StorageMediaFacts probe(byte[] content, String ffprobe, String headType) {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
     properties.setFfprobeBinary(ffprobe);
-    S3ObjectMetadata head =
-        new S3ObjectMetadata(content.length, "application/octet-stream", "etag");
+    S3ObjectMetadata head = new S3ObjectMetadata(content.length, headType, "etag");
     S3StorageService storageService = mock(S3StorageService.class);
     when(storageService.readObject(eq("blobs/probe"), any(ReadDeadline.class)))
         .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));

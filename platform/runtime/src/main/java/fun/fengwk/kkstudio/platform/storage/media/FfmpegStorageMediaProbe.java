@@ -30,19 +30,16 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 基于 ffprobe 的全局 blob 媒体事实探针。
+ * 基于 ffprobe 与 heif-info 的全局 blob 媒体事实探针。
  *
- * <p>下载 S3 原始对象到临时目录运行 ffprobe，返回权威 mediaType/width/height/durationMs； 探测失败（二进制缺失、内容非媒体、 超时、超限）时回退
- * HEAD 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用 —— Canvas 资源 DTO 的媒体事实列可空。
+ * <p>下载 S3 原始对象到临时目录并探测，返回权威 mediaType/width/height/durationMs； 探测失败（二进制缺失、内容非媒体、 超时、超限）时回退 HEAD
+ * 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用 —— Canvas 资源 DTO 的媒体事实列可空。
  */
 @Slf4j
 public class FfmpegStorageMediaProbe {
 
   private static final String FALLBACK_MEDIA_TYPE = "application/octet-stream";
   private static final Set<String> JPEG_CODECS = Set.of("mjpeg");
-  private static final Set<String> HEIC_BRANDS = Set.of("heic", "heix", "hevc", "hevx");
-  private static final Set<String> HEIF_BRANDS =
-      Set.of("heic", "heix", "hevc", "hevx", "mif1", "msf1");
   private static final long MAX_PROBE_SIZE = 100L * 1024 * 1024;
 
   private final StorageMediaProperties properties;
@@ -105,13 +102,18 @@ public class FfmpegStorageMediaProbe {
   }
 
   private StorageMediaFacts probeFile(Path original, Path workDir, ReadDeadline deadline) {
+    boolean heif = HeifMediaProbe.isCandidate(original);
     Duration remaining = deadline.remaining();
     if (remaining.toMillis() <= 0L) {
-      throw new StorageReadTimeoutException("media probe deadline exceeded before ffprobe");
+      throw new StorageReadTimeoutException("media probe deadline exceeded before running probe");
     }
     Duration configured =
         Duration.ofMillis(snapshot.get().storageMedia().canvasMediaProcessTimeoutMillis());
     Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
+    if (heif) {
+      return imageBeforeDeadline(
+          HeifMediaProbe.probe(processRunner, original, workDir, processTimeout), deadline);
+    }
     Path stdout = workDir.resolve("ffprobe.json");
     Path stderr = workDir.resolve("ffprobe.err");
     processRunner.run(
@@ -146,11 +148,7 @@ public class FfmpegStorageMediaProbe {
             .findFirst()
             .orElse(null);
     if (video != null && isProbeableImage(video, output.format())) {
-      StorageMediaFacts facts = imageFacts(video, output.format(), original);
-      if (deadline.isExpired()) {
-        throw new StorageReadTimeoutException("media probe deadline exceeded reading image facts");
-      }
-      return facts;
+      return imageBeforeDeadline(imageFacts(video, original), deadline);
     }
     if (video != null && isWebpPipe(video, output.format())) {
       return WebpAnimationCanvas.probe(original, deadline);
@@ -164,7 +162,15 @@ public class FfmpegStorageMediaProbe {
     throw new IllegalArgumentException("content is not probeable image/video/audio media");
   }
 
-  private StorageMediaFacts imageFacts(FfprobeStream video, FfprobeFormat format, Path original) {
+  private static StorageMediaFacts imageBeforeDeadline(
+      StorageMediaFacts facts, ReadDeadline deadline) {
+    if (deadline.isExpired()) {
+      throw new StorageReadTimeoutException("media probe deadline exceeded reading image facts");
+    }
+    return facts;
+  }
+
+  private StorageMediaFacts imageFacts(FfprobeStream video, Path original) {
     String codec = video.codecName().toLowerCase(Locale.ROOT);
     String mediaType;
     long width = video.width();
@@ -180,9 +186,6 @@ public class FfmpegStorageMediaProbe {
       mediaType = "image/webp";
     } else if ("gif".equals(codec)) {
       mediaType = "image/gif";
-    } else if ("hevc".equals(codec)) {
-      String brand = majorBrand(format).toLowerCase(Locale.ROOT);
-      mediaType = HEIC_BRANDS.contains(brand) ? "image/heic" : "image/heif";
     } else {
       throw new IllegalArgumentException("unsupported image codec: " + codec);
     }
@@ -255,10 +258,7 @@ public class FfmpegStorageMediaProbe {
         || ("webp_anim".equals(codec) && hasFormat(format.formatName(), "webp_anim"))) {
       return true;
     }
-    if ("gif".equals(codec) && hasFormat(format.formatName(), "gif")) {
-      return true;
-    }
-    return "hevc".equals(codec) && isHeif(format);
+    return "gif".equals(codec) && hasFormat(format.formatName(), "gif");
   }
 
   private static boolean isWebpPipe(FfprobeStream video, FfprobeFormat format) {
@@ -323,10 +323,6 @@ public class FfmpegStorageMediaProbe {
     return Arrays.stream(formatNames.split(","))
         .map(String::strip)
         .anyMatch(expected::equalsIgnoreCase);
-  }
-
-  private static boolean isHeif(FfprobeFormat format) {
-    return HEIF_BRANDS.contains(majorBrand(format).toLowerCase(Locale.ROOT));
   }
 
   private static String majorBrand(FfprobeFormat format) {

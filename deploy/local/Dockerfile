@@ -6,8 +6,8 @@
 # `web` module via the `distribution` profile, which installs Node 24 + npm 11 and
 # embeds the React build output into BOOT-INF/classes/static.
 #
-# Runtime: Temurin JRE 21 (Ubuntu 22.04 base) with ffmpeg/ffprobe for media
-# inspection and transformation. The Fat JAR ships in the image; no Maven, no
+# Runtime: Temurin JRE 21 (Ubuntu 22.04 base) with ffmpeg, ffprobe and heif-info
+# for media inspection and transformation. The Fat JAR ships in the image; no Maven, no
 # Node, no source. Healthcheck uses `curl` (already shipped in the JRE base image)
 # against `/actuator/health`. The JVM runs as a dedicated unprivileged `kkstudio`
 # user.
@@ -67,11 +67,12 @@ ENV LANG=C.UTF-8 \
 RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes; \
-    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ffmpeg; \
+    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ffmpeg libheif-examples; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
     command -v ffmpeg; \
     command -v ffprobe; \
+    heif-info --help; \
     groupadd --system --gid 10001 kkstudio; \
     useradd --system --uid 10001 \
             --gid kkstudio \

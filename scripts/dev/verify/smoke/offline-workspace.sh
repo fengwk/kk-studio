@@ -17,7 +17,7 @@ usage() {
 Usage: scripts/dev/verify/smoke/offline-workspace.sh [--with-app]
 
 Builds the current application image, starts the isolated test dependencies,
-waits for health checks, verifies ffmpeg/ffprobe and dependency reachability,
+waits for health checks, verifies the media tools and dependency reachability,
 then always removes containers, networks, and volumes.
 
 Options:
@@ -140,13 +140,14 @@ else
   "${COMPOSE[@]}" up -d --wait postgres minio http-mock
 fi
 
-step "Checking ffmpeg, ffprobe, and the non-root runtime user"
+step "Checking the media tools and the non-root runtime user"
 "${COMPOSE[@]}" --profile app run --rm --no-deps --entrypoint /bin/sh app -ec '
   test "$(id -un)" = "kkstudio"
   command -v ffmpeg
   command -v ffprobe
   ffmpeg -version | head -n 1
   ffprobe -version | head -n 1
+  heif-info --help
 '
 
 step "Checking PostgreSQL"

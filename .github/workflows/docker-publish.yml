@@ -94,11 +94,12 @@ jobs:
           go-version-file: daemon/go.mod
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
-      - name: Install FFmpeg for storage media integration tests
+      - name: Install storage media tools for Java tests
         run: |
           set -euo pipefail
-          sudo apt-get install --yes --no-install-recommends ffmpeg
+          sudo apt-get install --yes --no-install-recommends ffmpeg libheif-examples
           ffprobe -version
+          heif-info --help
       - name: Run repository script tests
         uses: ./.github/actions/repository-script-tests
         env:

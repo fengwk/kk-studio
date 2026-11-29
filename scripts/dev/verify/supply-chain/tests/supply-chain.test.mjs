@@ -740,6 +740,7 @@ test('builds both current images and constructs a pinned proxy-aware Trivy scan'
         assert.match(calls, /npm --version/)
         assert.match(calls, /command -v ffmpeg/)
         assert.match(calls, /command -v ffprobe/)
+        assert.match(calls, /heif-info --help/)
         assert.match(calls, /command -v curl/)
         assert.match(calls, /command -v bash/)
         assert.match(calls, /command -v git/)
