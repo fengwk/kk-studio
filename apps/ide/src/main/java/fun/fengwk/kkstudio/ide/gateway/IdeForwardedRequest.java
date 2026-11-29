@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.ide.gateway;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 
+import fun.fengwk.kkstudio.common.uri.UrlEncoding;
+
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -39,32 +41,46 @@ public final class IdeForwardedRequest extends HttpServletRequestWrapper {
     String path = question < 0 ? rawPathAndQuery : rawPathAndQuery.substring(0, question);
     String query = question < 0 ? null : rawPathAndQuery.substring(question + 1);
     return new IdeForwardedRequest(
-        request, path, query, parse(query), schemeSecure(request.getHeader(SCHEME_HEADER)));
+        request, path, query, parse(query, false), schemeSecure(request.getHeader(SCHEME_HEADER)));
   }
 
   private static boolean schemeSecure(String scheme) {
     return scheme != null && scheme.trim().equalsIgnoreCase("https");
   }
 
-  private static Map<String, List<String>> parse(String query) {
+  /** 外层签名 query 必须使用转发节点的 RFC 3986 编码；浏览器原始 query 不受此限制。 */
+  public static Map<String, List<String>> parseSignedQuery(String rawQuery) {
+    return parse(rawQuery, true);
+  }
+
+  private static Map<String, List<String>> parse(String query, boolean signed) {
     Map<String, List<String>> parameters = new LinkedHashMap<>();
     if (query == null || query.isEmpty()) {
       return parameters;
     }
-    for (String pair : query.split("&")) {
+    for (String pair : query.split("&", -1)) {
+      int equals = pair.indexOf('=');
+      if (signed && equals <= 0) {
+        throw new IllegalArgumentException("invalid IDE forwarding query pair");
+      }
       if (pair.isEmpty()) {
         continue;
       }
-      int equals = pair.indexOf('=');
       String name = equals < 0 ? pair : pair.substring(0, equals);
       String value = equals < 0 ? "" : pair.substring(equals + 1);
-      parameters.computeIfAbsent(decode(name), ignored -> new ArrayList<>()).add(decode(value));
+      parameters
+          .computeIfAbsent(decode(name, signed), ignored -> new ArrayList<>())
+          .add(decode(value, signed));
     }
     return parameters;
   }
 
-  private static String decode(String value) {
-    return URLDecoder.decode(value, StandardCharsets.UTF_8);
+  private static String decode(String value, boolean signed) {
+    String decoded = URLDecoder.decode(value, StandardCharsets.UTF_8);
+    if (signed && !UrlEncoding.encode(decoded).equals(value)) {
+      throw new IllegalArgumentException("non-canonical IDE forwarding query encoding");
+    }
+    return decoded;
   }
 
   @Override

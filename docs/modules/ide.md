@@ -15,7 +15,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 | `bindingEpoch` | Daemon 已提交的绑定代次；新绑定废止旧网络流、旧命令与旧凭据。 |
 | Environment + `daemonInstanceId` | 整个授权代际；进程变化时旧身份全部不可复用。 |
 
-所有浏览器控制请求先由 Studio 登录过滤器解析 `StudioPrincipal`，服务方法使用其 `userId` 校验视图绑定的用户；再验证当前连接已 ACK 的使用意图，并核对 `browserSessionId`、view owner、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。同一 `browserSessionId` 的新连接可以立即绑定到当前权威快照，不等待旧连接关闭；旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
+所有浏览器控制请求先由 Studio 登录过滤器解析 `StudioPrincipal`，服务方法使用其 `userId` 校验视图绑定的用户；再验证当前连接已 ACK 的使用意图，并核对 `browserSessionId`、view owner、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。同一用户和 `browserSessionId` 的新连接在用户归属已核实后可以立即绑定到当前权威快照，不等待旧连接关闭；旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
 ## 控制面
 
@@ -53,7 +53,7 @@ Daemon 只维护一个 IDE revision 序列。create/resume 在原生注册前从
 
 OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, views}`；错误若已改变 CLOSING 或其它可见状态，也携带完整的提交后快照。快照同步冻结当前已提交视图，不等待其它 view 的在途绑定，不把执行前旧列表包装成新 revision。`views` 按 `viewId` 排序，最多 64 项，不包含票据、用户文件内容或心跳时间；相同 revision 必须对应相同内容，否则是协议错误。reservation 不在快照中，一个 view 的绑定 CAS 也不阻塞对其它 view 的同步读取。
 
-[`IdeViewSnapshotStore`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeViewSnapshotStore.java) 是 Backend 唯一接受的权威快照缓存：同一 Daemon 进程只接受单调递增 revision，更大 revision 原子替换，更小 revision 不生效，相同 revision 内容漂移为 `IDE_PROTOCOL_ERROR`。新 Daemon 进程使用新的缓存代际，不跨 `daemonInstanceId` 比较 revision；迟到旧快照中的 absent view 不能删除新绑定。[`IdeBindings`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBindings.java) 按 `(Daemon 身份, viewId)` 记录视图绑定的 `userId`，随权威快照刷新、Daemon 换代、显式关闭与未建立视图的创建失败自动淘汰失效条目；owner 节点重启或切主后，根据经事件节点认证的当前连接使用证明（`ide-use`）恢复并校验已有视图的用户归属。网关授权、绑定查询、容量与 bootstrap 校验都读取同一个已接受快照；[`IdeBrowserSessionRegistry`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBrowserSessionRegistry.java) 只管理 cookie，[`IdeBootstrapTicketService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBootstrapTicketService.java) 只管理一次性票据。票据与 cookie 按完整 `(Daemon 身份, viewId, bindingEpoch)` 处理，旧 epoch 的回滚、清理或迟到回执不能撤销新 cookie/票据。cookie 登记在签发新 cookie 时回收已过期条目与同一 `(Daemon 身份, viewId)` 下更旧 `bindingEpoch` 的条目，条目数不随历史打开次数增长。
+[`IdeViewSnapshotStore`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeViewSnapshotStore.java) 是 Backend 唯一接受的权威快照缓存：同一 Daemon 进程只接受单调递增 revision，更大 revision 原子替换，更小 revision 不生效，相同 revision 内容漂移为 `IDE_PROTOCOL_ERROR`。新 Daemon 进程使用新的缓存代际，不跨 `daemonInstanceId` 比较 revision；迟到旧快照中的 absent view 不能删除新绑定。[`IdeBindings`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBindings.java) 按 `(Daemon 身份, viewId)` 记录视图绑定的 `userId`，随权威快照刷新、Daemon 换代、显式关闭与未建立视图的创建失败自动淘汰失效条目；owner 节点重启或切主后，本地没有用户绑定时，只能从视图登记的原物理连接的认证主体恢复归属。没有证据则拒绝访问，核验异常则返回 `IDE_UNAVAILABLE`；两者都不发起视图变更或签发新票据。若本地归属与原连接证据都已丢失，即使是同一 tab 也不能认领旧视图；用户可打开新的独立视图，旧视图仍按租约与草稿恢复规则处理。网关授权、绑定查询、容量与 bootstrap 校验都读取同一个已接受快照；[`IdeBrowserSessionRegistry`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBrowserSessionRegistry.java) 只管理 cookie，[`IdeBootstrapTicketService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBootstrapTicketService.java) 只管理一次性票据。票据与 cookie 按完整 `(Daemon 身份, viewId, bindingEpoch)` 处理，旧 epoch 的回滚、清理或迟到回执不能撤销新 cookie/票据。cookie 登记在签发新 cookie 时回收已过期条目与同一 `(Daemon 身份, viewId)` 下更旧 `bindingEpoch` 的条目，条目数不随历史打开次数增长。
 
 ## 管理 API
 
@@ -143,7 +143,7 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 ## 跨节点
 
-多节点部署时，Environment 的 Daemon 连接只在一个 owner 节点上。元数据请求、快照读取与使用意图查询由 [`ClusterEnvironmentIdeService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeService.java) 按 owner 快照路由；owner 校验目录输入，Daemon 确认规范目录。所有内部路径都参与 HMAC 签名并核对本节点 owner 归属；没有 READY 租约、路由为空或认证失败时立即失败，不改投其它节点、不自动重放。租约续租只在 owner 本地读取 `LIST_VIEWS` 快照，不走内部 HTTP，因此内部面只暴露 view 命令、单 view 纯读与数据面转发。
+多节点部署时，Environment 的 Daemon 连接只在一个 owner 节点上。元数据请求、快照读取与使用意图查询由 [`ClusterEnvironmentIdeService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeService.java) 按 owner 快照路由；owner 校验目录输入，Daemon 确认规范目录。所有内部路径都参与 HMAC 签名并核对本节点 owner 归属；没有 READY 租约、路由为空或认证失败时立即失败，不改投其它节点、不自动重放。租约续租只在 owner 本地读取 `LIST_VIEWS` 快照，不走内部 HTTP，因此内部面只暴露 view 命令、单 view 纯读与数据面转发。数据面在 HMAC 验证和 owner 核对成功后才从参与签名的原始 URL query 解析唯一的 `viewId`、`path`、`userId`，不通过 Servlet 表单参数读取；浏览器的原始 path/query 和请求体分别原样转交。
 
 [`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/ClusterEnvironmentIdeInternalController.java)、
 [`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/ClusterEnvironmentIdeInternalDataPlaneController.java)

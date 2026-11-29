@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -45,6 +46,7 @@ class IdeBindingsTest {
   private StubTransport transport;
   private StubBrowserUse browserUse;
   private IdeViewSnapshotStore store;
+  private IdeSnapshots snapshots;
   private IdeBindings bindings;
 
   @BeforeEach
@@ -52,7 +54,7 @@ class IdeBindingsTest {
     transport = new StubTransport();
     browserUse = new StubBrowserUse();
     store = new IdeViewSnapshotStore(transport);
-    IdeSnapshots snapshots =
+    snapshots =
         new IdeSnapshots(
             new IdeCommandCaller(transport, Duration.ofMillis(200)),
             transport,
@@ -225,6 +227,25 @@ class IdeBindingsTest {
     assertEquals(replacement, bindings.requireReady(ENV));
     assertEquals(0, bindings.trackedUserBindingCount());
     assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
+  }
+
+  /** 快照不列出创建预约；仍在途的预约不能被清理或改绑到其他用户。 */
+  @Test
+  void absentSnapshotRetainsUserWhileAnyCreateIsReserved() {
+    bindings.beginCreate(USER, IDENTITY, VIEW);
+    bindings.beginCreate(USER, IDENTITY, VIEW);
+    transport.replies.add(snapshot(1L));
+    snapshots.refresh(ENV, IDENTITY);
+    bindings.endCreate(IDENTITY, VIEW, false);
+
+    DomainException conflict =
+        assertThrows(
+            DomainException.class, () -> bindings.beginCreate(UUID.randomUUID(), IDENTITY, VIEW));
+    assertEquals("RESOURCE_NOT_FOUND", conflict.reason());
+    assertEquals(USER, bindings.boundUser(IDENTITY, VIEW));
+
+    bindings.endCreate(IDENTITY, VIEW, false);
+    assertNull(bindings.boundUser(IDENTITY, VIEW));
   }
 
   private static IdeViewSnapshotStore.View snapshotView(long epoch, UUID browserSessionId) {

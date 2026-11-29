@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.ide.http;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,6 +25,8 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
 import java.net.URI;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,15 +49,17 @@ class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
         new ClusterEnvironmentIdeInternalDataPlaneController(dataPlane, registry, auth);
 
     HttpServletRequest req = mock(HttpServletRequest.class);
-    when(req.getMethod()).thenReturn("GET");
-    when(req.getRequestURI()).thenReturn("/internal/ide/environments/" + ENV + "/data-http");
-    when(req.getQueryString())
-        .thenReturn("viewId=" + VIEW + "&path=%2Fsrc%2Fa.ts&userId=" + USER_ID);
+    String path = "/internal/ide/environments/" + ENV + "/data-http";
+    String rawQuery = "viewId=" + VIEW + "&path=%2Fsrc%2Fa.ts&userId=" + USER_ID;
+    when(req.getMethod()).thenReturn("POST");
+    when(req.getRequestURI()).thenReturn(path);
+    when(req.getQueryString()).thenReturn(rawQuery);
     HttpServletResponse res = mock(HttpServletResponse.class);
 
-    controller.dataHttp(ENV.value(), VIEW, "/src/a.ts", USER_ID, req, res);
+    controller.dataHttp(ENV.value(), req, res);
 
-    verify(auth).verify(any(), any(), any());
+    verify(auth).verify("POST", path + "?" + rawQuery, Map.of());
+    verifyNoFormAccess(req);
     verify(req).setAttribute(IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE, USER_ID);
     verify(dataPlane).handleInternalDataPlane(eq(ENV), eq(VIEW), eq("/src/a.ts"), any(), eq(res));
   }
@@ -75,7 +81,7 @@ class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
     when(req.getQueryString()).thenReturn("viewId=" + VIEW + "&path=%2Fws&userId=" + USER_ID);
     HttpServletResponse res = mock(HttpServletResponse.class);
 
-    controller.dataWebSocket(ENV.value(), VIEW, "/ws", USER_ID, req, res);
+    controller.dataWebSocket(ENV.value(), req, res);
 
     verify(auth).verify(any(), any(), any());
     verify(req).setAttribute(IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE, USER_ID);
@@ -102,9 +108,10 @@ class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
     when(req.getMethod()).thenReturn("GET");
     HttpServletResponse res = mock(HttpServletResponse.class);
 
-    assertThrows(
-        DomainException.class,
-        () -> controller.dataHttp(ENV.value(), VIEW, "/path", USER_ID, req, res));
+    DomainException error =
+        assertThrows(DomainException.class, () -> controller.dataHttp(ENV.value(), req, res));
+    assertEquals("IDE_UNAVAILABLE", error.reason());
+    verifyNoFormAccess(req);
     verifyNoInteractions(dataPlane);
   }
 
@@ -122,13 +129,53 @@ class ClusterEnvironmentIdeInternalDataPlaneControllerTest {
         new ClusterEnvironmentIdeInternalDataPlaneController(dataPlane, registry, auth);
 
     HttpServletRequest req = mock(HttpServletRequest.class);
-    when(req.getMethod()).thenReturn("GET");
+    when(req.getMethod()).thenReturn("POST");
+    when(req.getQueryString()).thenReturn("path=%");
     HttpServletResponse res = mock(HttpServletResponse.class);
 
+    // Even an invalid query is not parsed if authentication fails.
     assertThrows(
         ClusterInternalAuthenticationException.class,
-        () -> controller.dataWebSocket(ENV.value(), VIEW, "/ws", USER_ID, req, res));
+        () -> controller.dataHttp(ENV.value(), req, res));
+    verifyNoFormAccess(req);
     verifyNoInteractions(dataPlane);
     verifyNoInteractions(registry);
+  }
+
+  @Test
+  void rejectsInvalidSignedQueryWithoutLookingForValuesInTheForm() throws Exception {
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    ClusterEnvironmentIdeInternalDataPlaneController controller =
+        new ClusterEnvironmentIdeInternalDataPlaneController(
+            dataPlane, registry, mock(ClusterInternalAuthentication.class));
+    String viewPath = "viewId=" + VIEW + "&path=%2Fnotes";
+    for (String rawQuery :
+        List.of(
+            viewPath,
+            viewPath + "&userId=" + USER_ID + "&userId=" + USER_ID,
+            viewPath + "&userId=not-a-uuid",
+            "viewId=" + VIEW + "&path=relative&userId=" + USER_ID,
+            "viewId=" + VIEW + "&path=%&userId=" + USER_ID,
+            "viewId=" + VIEW + "&path=%2F%FF&userId=" + USER_ID)) {
+      HttpServletRequest req = mock(HttpServletRequest.class);
+      when(req.getMethod()).thenReturn("POST");
+      when(req.getQueryString()).thenReturn(rawQuery);
+      HttpServletResponse res = mock(HttpServletResponse.class);
+      assertThrows(
+          DomainException.class, () -> controller.dataHttp(ENV.value(), req, res), rawQuery);
+      verifyNoFormAccess(req);
+    }
+    verifyNoInteractions(dataPlane);
+  }
+
+  private static void verifyNoFormAccess(HttpServletRequest req) throws Exception {
+    verify(req, never()).getParameter(any());
+    verify(req, never()).getParameterValues(any());
+    verify(req, never()).getParameterMap();
+    verify(req, never()).getParameterNames();
+    verify(req, never()).getInputStream();
+    verify(req, never()).getReader();
   }
 }

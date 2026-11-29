@@ -4,11 +4,10 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * IDE 视图绑定的授权边界：READY 实例、事件节点已确认的 claim 意图，以及权威快照中的 owner 绑定。
@@ -21,8 +20,9 @@ final class IdeBindings {
   private final IdeCommandTransport transport;
   private final IdeBrowserUseGateway browserUse;
   private final IdeSnapshots snapshots;
-  private final ConcurrentMap<UserBindingKey, UUID> userBindings = new ConcurrentHashMap<>();
-  private final ConcurrentMap<UserBindingKey, Integer> inFlightCreates = new ConcurrentHashMap<>();
+  // 创建预约和用户归属由同一把锁保护，清理不能看到两者之间的中间状态。
+  private final Map<UserBindingKey, UUID> userBindings = new HashMap<>();
+  private final Map<UserBindingKey, Integer> inFlightCreates = new HashMap<>();
 
   IdeBindings(
       IdeCommandTransport transport, IdeBrowserUseGateway browserUse, IdeSnapshots snapshots) {
@@ -33,7 +33,7 @@ final class IdeBindings {
   }
 
   /** 本节点当前 READY 的 Daemon 进程身份；没有就绪连接时命令未发送。 */
-  DaemonConnectionIdentity requireReady(EnvironmentId environmentId) {
+  synchronized DaemonConnectionIdentity requireReady(EnvironmentId environmentId) {
     DaemonConnectionIdentity identity =
         transport
             .connectionIdentity(environmentId)
@@ -128,7 +128,7 @@ final class IdeBindings {
     }
   }
 
-  void bindUser(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
+  synchronized void bindUser(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
     Objects.requireNonNull(userId, "userId");
     UUID previous = userBindings.putIfAbsent(new UserBindingKey(identity, viewId), userId);
     if (previous != null && !previous.equals(userId)) {
@@ -136,23 +136,21 @@ final class IdeBindings {
     }
   }
 
-  void recoverUserIfUnbound(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
+  synchronized void recoverUserIfUnbound(
+      UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
     Objects.requireNonNull(userId, "userId");
-    userBindings.putIfAbsent(new UserBindingKey(identity, viewId), userId);
-  }
-
-  void beginCreate(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
-    UserBindingKey key = new UserBindingKey(identity, viewId);
-    inFlightCreates.merge(key, 1, Integer::sum);
-    try {
-      bindUser(userId, identity, viewId);
-    } catch (RuntimeException error) {
-      decrementInFlight(key);
-      throw error;
+    if (transport.connectionIdentity(identity.environmentId()).filter(identity::equals).isPresent()
+        && snapshots.cachedView(identity, viewId).isPresent()) {
+      userBindings.putIfAbsent(new UserBindingKey(identity, viewId), userId);
     }
   }
 
-  void endCreate(DaemonConnectionIdentity identity, UUID viewId, boolean accepted) {
+  synchronized void beginCreate(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
+    bindUser(userId, identity, viewId);
+    inFlightCreates.merge(new UserBindingKey(identity, viewId), 1, Integer::sum);
+  }
+
+  synchronized void endCreate(DaemonConnectionIdentity identity, UUID viewId, boolean accepted) {
     UserBindingKey key = new UserBindingKey(identity, viewId);
     decrementInFlight(key);
     if (!accepted
@@ -162,22 +160,21 @@ final class IdeBindings {
     }
   }
 
-  void evictView(DaemonConnectionIdentity identity, UUID viewId) {
-    UserBindingKey key = new UserBindingKey(identity, viewId);
-    if (!inFlightCreates.containsKey(key)) {
+  synchronized void evictGoneView(
+      DaemonConnectionIdentity identity, IdeViewSnapshotStore.View expected) {
+    UserBindingKey key = new UserBindingKey(identity, expected.viewId());
+    if (!inFlightCreates.containsKey(key)
+        && snapshots
+            .cachedView(identity, expected.viewId())
+            .map(current -> IdeSnapshots.sameBinding(current, expected))
+            .orElse(true)) {
       userBindings.remove(key);
     }
   }
 
-  /**
-   * 核验已有视图的用户归属：本节点已有绑定时直接按绑定判定；切主或节点重启导致本地尚未记录时，优先向视图登记的事件节点核实物理连接的认证用户， 事件连接已下线时仅允许持有同一 {@code
-   * browserSessionId} 的恢复方继续校验。
-   */
+  /** 本地无归属时，只能从视图登记的原物理连接恢复认证用户。 */
   void verifyOrRecoverViewUser(
-      UUID userId,
-      DaemonConnectionIdentity identity,
-      IdeViewSnapshotStore.View view,
-      UUID browserSessionId) {
+      UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     UUID boundUser = boundUser(identity, view.viewId());
     if (boundUser != null) {
       if (!boundUser.equals(userId)) {
@@ -185,48 +182,49 @@ final class IdeBindings {
       }
       return;
     }
-    Optional<UUID> liveOwner = authenticatedOwner(view);
-    if (liveOwner.isPresent()) {
-      recoverUserIfUnbound(liveOwner.get(), identity, view.viewId());
-      if (!liveOwner.get().equals(userId)) {
-        throw notFound();
+    UUID liveOwner =
+        browserUse
+            .authenticatedBoundProofs(
+                view.eventNodeId(), view.connectionId(), view.browserSessionId())
+            .map(IdeBrowserUseGateway.Proofs::userId)
+            .orElseThrow(IdeBindings::notFound);
+    synchronized (this) {
+      snapshots.requireCurrentGeneration(identity);
+      if (snapshots
+          .cachedView(identity, view.viewId())
+          .filter(current -> IdeSnapshots.sameBinding(current, view))
+          .isEmpty()) {
+        throw IdeProtocol.staleBinding("IDE view binding changed during user verification");
       }
-      return;
-    }
-    if (!view.browserSessionId().equals(browserSessionId)) {
-      throw notFound();
-    }
-  }
-
-  private Optional<UUID> authenticatedOwner(IdeViewSnapshotStore.View view) {
-    try {
-      return browserUse
-          .authenticatedBoundProofs(
-              view.eventNodeId(), view.connectionId(), view.browserSessionId())
-          .map(IdeBrowserUseGateway.Proofs::userId);
-    } catch (RuntimeException ignored) {
-      return Optional.empty();
+      // 查询期间创建预约或其他核验可能已写入归属；不得覆盖。
+      bindUser(liveOwner, identity, view.viewId());
+      requireUser(userId, identity, view.viewId());
     }
   }
 
-  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+  synchronized UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
     return userBindings.get(new UserBindingKey(identity, viewId));
   }
 
-  int trackedUserBindingCount() {
+  synchronized int trackedUserBindingCount() {
     return userBindings.size();
   }
 
-  private void retainSnapshot(
-      DaemonConnectionIdentity identity, IdeViewSnapshotStore.Snapshot snapshot) {
-    evictOtherGenerations(identity);
-    userBindings
-        .keySet()
-        .removeIf(
-            key ->
-                key.identity().equals(identity)
-                    && snapshot.find(key.viewId()).isEmpty()
-                    && !inFlightCreates.containsKey(key));
+  private synchronized void retainSnapshot(EnvironmentId environmentId) {
+    // 通知可能迟到，只按当前 READY 实例及其最新缓存清理。
+    transport
+        .connectionIdentity(environmentId)
+        .ifPresent(
+            current -> {
+              evictOtherGenerations(current);
+              userBindings
+                  .keySet()
+                  .removeIf(
+                      key ->
+                          key.identity().equals(current)
+                              && !inFlightCreates.containsKey(key)
+                              && snapshots.cachedView(current, key.viewId()).isEmpty());
+            });
   }
 
   private void evictOtherGenerations(DaemonConnectionIdentity current) {

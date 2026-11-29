@@ -17,6 +17,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -101,6 +103,7 @@ class EnvironmentIdeServiceImplTest {
 
   @BeforeEach
   void setUp() {
+    createPreflightExpected = false;
     transport = new FakeTransport();
     browserUse = new FakeBrowserUse();
     tickets = new IdeBootstrapTicketService();
@@ -983,9 +986,10 @@ class EnvironmentIdeServiceImplTest {
     assertEquals(CLAIM, current.find(VIEW).orElseThrow().claimId());
   }
 
-  /** Rev2 的清理在 Rev3 接受并签发新票据之后才继续执行时，只能撤销旧精确 epoch。 */
-  @Test
-  void lateCleanupFromOlderRevisionCannotRevokeNewerEpochTicket() throws Exception {
+  /** 迟到的空快照通知不能撤销新 revision 或新实例的票据或用户归属。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void lateCleanupCannotDeleteNewerTicketOrOwnership(boolean replaceGeneration) throws Exception {
     BlockingTicketService blockingTickets = new BlockingTicketService();
     service =
         new EnvironmentIdeServiceImpl(
@@ -1004,30 +1008,36 @@ class EnvironmentIdeServiceImplTest {
     service.listViews(ENV);
 
     blockingTickets.blockEpoch = 1L;
-    transport.replies.add(snapshot(2L, summary(2L, CLAIM)));
-    Thread lateRev2 = new Thread(() -> service.listViews(ENV));
-    lateRev2.start();
-    assertTrue(
-        blockingTickets.blocked.await(2, TimeUnit.SECONDS), "Rev2 cleanup must be in flight");
+    transport.replies.add(snapshot(2L));
+    CompletableFuture<EnvironmentIdeViewsDTO> lateRev2 =
+        CompletableFuture.supplyAsync(() -> service.listViews(ENV));
+    DaemonConnectionIdentity current =
+        replaceGeneration ? new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE) : identity;
+    String newTicket;
+    try {
+      assertTrue(
+          blockingTickets.blocked.await(2, TimeUnit.SECONDS), "Rev2 cleanup must be in flight");
+      transport.replaceCurrent(current);
+      transport.replies.add(openSnapshot(3L, 3L));
+      EnvironmentIdeOpenViewDTO create = openRequest("create", 0L, null);
+      create.setExpectedDaemonInstanceId(current.daemonInstanceId());
+      service.openView(ENV, create, PRINCIPAL);
+      newTicket = blockingTickets.issue(current, VIEW.toString(), 3L, "/daemon/ws", USER_ID);
+    } finally {
+      blockingTickets.release.countDown();
+    }
 
-    transport.replies.add(snapshot(3L, summary(3L, CLAIM)));
-    service.listViews(ENV);
-    String newTicket = blockingTickets.issue(identity, VIEW.toString(), 3L, "/daemon/ws", USER_ID);
-
-    blockingTickets.release.countDown();
-    lateRev2.join(2000);
-    assertFalse(lateRev2.isAlive());
-    assertTrue(
-        blockingTickets.consume(newTicket).isPresent(),
-        "late Rev2 cleanup must not revoke the accepted Rev3 ticket");
+    lateRev2.get(2, TimeUnit.SECONDS);
+    assertTrue(blockingTickets.consume(newTicket).isPresent());
+    assertEquals(USER_ID, service.boundUser(current, VIEW));
+    if (replaceGeneration) {
+      assertNull(service.boundUser(identity, VIEW));
+    }
   }
 
-  /**
-   * 验收 #28： 1) 创建失败或关闭视图后 userBindings 条目立即回收，不随历史请求累积； 2) Daemon 所在节点切主或重启（新实例内存无
-   * userBindings）后，原用户仍能通过 readView / resume / 控制动作操作既有视图并恢复归属，其他用户仍以 404 RESOURCE_NOT_FOUND 被拒绝。
-   */
+  /** 切主后只能从原认证连接恢复归属；未创建和已关闭的视图不保留归属。 */
   @Test
-  void failoverAndRestartRecoverExistingViewOwnershipAndEvictClosedOrFailedBindings() {
+  void failoverRecoversAuthenticatedOwnerAndEvictsClosedOrFailedBindings() {
     StudioPrincipal otherPrincipal =
         new StudioPrincipal(
             UUID.fromString("99999999-9999-4999-8999-999999999999"), "other", StudioRole.USER);
@@ -1046,13 +1056,10 @@ class EnvironmentIdeServiceImplTest {
     assertEquals("IDE_CAPACITY_EXCEEDED", rejectedCreate.reason());
     assertEquals(0, service.trackedUserBindingCount());
 
-    // 2. 模拟 Daemon 切主到新节点（或本节点重启后重连同一 daemonInstanceId）：新节点 service 内存 userBindings 为空，但 Daemon
-    // 快照已有 VIEW。
-    // 2a. 事件节点上的原连接仍存活且认证为 PRINCIPAL：otherPrincipal 即使伪造请求也得到 404，原用户 focusTerminal 成功并回填绑定。
+    // 切主后本地没有归属，事件节点上的原连接仍认证为 PRINCIPAL。
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
     browserUse.authenticatedOwner = USER_ID;
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    EnvironmentIdeViewSnapshotDTO foreignReadAttempt = null;
     DomainException foreignRead =
         assertThrows(
             DomainException.class,
@@ -1060,27 +1067,11 @@ class EnvironmentIdeServiceImplTest {
                 service.readView(
                     ENV, VIEW.toString(), readRequest(BROWSER_SESSION), otherPrincipal));
     assertEquals("RESOURCE_NOT_FOUND", foreignRead.reason());
-    assertNull(foreignReadAttempt);
     assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW));
 
-    // 2b. 模拟整节点重启（新 service 内存 userBindings 为空，且历史事件连接已下线）：
-    // 无匹配 browserSessionId 的其他用户 resume 仍返回 404；持有原 browserSessionId 与新连接 intent 的原用户可以 readView 并
-    // resume。
-    setUp();
-    browserUse.authenticatedOwner = null;
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
-    UUID otherBrowserSession = UUID.fromString("cccccccc-dddd-4eee-8fff-000000000000");
-
-    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    EnvironmentIdeOpenViewDTO foreignResume = openRequest("resume", 7L, null);
-    foreignResume.setBrowserSessionId(otherBrowserSession.toString());
-    DomainException foreignResumeError =
-        assertThrows(
-            DomainException.class, () -> service.openView(ENV, foreignResume, otherPrincipal));
-    assertEquals("RESOURCE_NOT_FOUND", foreignResumeError.reason());
-    assertEquals(0, service.trackedUserBindingCount());
 
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
     EnvironmentIdeViewSnapshotDTO ownerRead =
@@ -1113,6 +1104,53 @@ class EnvironmentIdeServiceImplTest {
     transport.replies.add(snapshot(7L));
     service.closeView(ENV, VIEW.toString(), close, PRINCIPAL);
     assertEquals(0, service.trackedUserBindingCount());
+  }
+
+  /** 缺少原连接的认证证据，或核验失败时，同一 tab 也不能认领旧视图。 */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void existingViewWithoutVerifiableOwnerFailsClosed(boolean unavailable) {
+    if (unavailable) {
+      browserUse.ownerLookupFailure = DomainException.unavailable("IDE_UNAVAILABLE", "node down");
+    }
+    String reason = unavailable ? "IDE_UNAVAILABLE" : "RESOURCE_NOT_FOUND";
+    transport.replies.add(openSnapshot(5L, 7L));
+    EnvironmentIdeReadViewDTO read = readRequest(BROWSER_SESSION);
+    UUID newConnection = UUID.randomUUID();
+    read.setConnectionId(newConnection.toString());
+    assertEquals(
+        reason,
+        assertThrows(
+                DomainException.class,
+                () -> service.readView(ENV, VIEW.toString(), read, PRINCIPAL))
+            .reason());
+
+    EnvironmentIdeOpenViewDTO resume = openRequest("resume", 7L, null);
+    resume.setConnectionId(newConnection.toString());
+    assertEquals(
+        reason,
+        assertThrows(DomainException.class, () -> service.openView(ENV, resume, PRINCIPAL))
+            .reason());
+    assertEquals(
+        reason,
+        assertThrows(
+                DomainException.class,
+                () -> service.focusTerminal(ENV, VIEW.toString(), binding(7L), PRINCIPAL))
+            .reason());
+    assertEquals(0, service.trackedUserBindingCount());
+    assertEquals(0, tickets.pendingCount());
+    assertEquals(List.of(IdeAction.LIST_VIEWS), allActions());
+
+    // 新建独立视图无需认领或删除旧视图。
+    UUID freshViewId = UUID.randomUUID();
+    EnvironmentIdeOpenViewDTO create = openRequest("create", 0L, null);
+    create.setViewId(freshViewId.toString());
+    IdeViewSummary fresh = summary(8L, CLAIM).toBuilder().setViewId(create.getViewId()).build();
+    transport.replies.add(snapshot(6L, summary(7L, CLAIM), fresh));
+    assertEquals(create.getViewId(), service.openView(ENV, create, PRINCIPAL).getViewId());
+    DaemonConnectionIdentity identity = transport.connectionIdentity(ENV).orElseThrow();
+    assertNull(service.boundUser(identity, VIEW));
+    assertTrue(snapshot().find(VIEW).isPresent());
   }
 
   private void prepareAttachment(byte[] bytes, String mediaType) {
@@ -1340,6 +1378,7 @@ class EnvironmentIdeServiceImplTest {
     private final List<IntentQuery> queries = new CopyOnWriteArrayList<>();
     private volatile boolean matched = true;
     private volatile UUID authenticatedOwner;
+    private RuntimeException ownerLookupFailure;
 
     @Override
     public boolean findExactIntent(
@@ -1364,6 +1403,14 @@ class EnvironmentIdeServiceImplTest {
     @Override
     public Optional<Proofs> authenticatedBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
+      if (!EVENT_NODE.equals(eventNodeId)
+          || !CONNECTION.equals(connectionId)
+          || !BROWSER_SESSION.equals(browserSessionId)) {
+        return Optional.empty();
+      }
+      if (ownerLookupFailure != null) {
+        throw ownerLookupFailure;
+      }
       UUID owner = authenticatedOwner;
       if (owner == null) {
         return Optional.empty();
