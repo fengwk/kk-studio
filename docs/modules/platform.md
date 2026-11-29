@@ -441,7 +441,7 @@ headers 作为整体秘密：创建时省略即无 header，只接受 `SET`；�
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
 在同一物理事务内接受命令：`createSession` 供 Workspace 创建 Session 并接受首条命令，`acceptOnThread` 供既有 Thread 续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 暴露批量 Session/Canvas 归属查询，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 只承接 Thread 执行快照和控制，不再提供通用 Session 或创建入口。
+Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 暴露批量 Session/Canvas 归属查询，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 只承接 Thread 执行快照和控制，不提供通用 Session 或创建入口。
 
 
 
@@ -488,7 +488,7 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 类型与字节不符直接失败。媒体模态在 TOOL 与 USER 位置都不支持时对全部模态显式失败；仅 USER 普通内容位置的非图片保留说明文本回退。
 原生推理回放与协议请求上限见 [Harness Model](harness-model.md)。
 
-统一 `read` 按 path 路由。`resource://files/<uuid>` 的受管 Blob 必须由执行上下文中的 Session 持有引用，`resource://skills/...` 读取当前版本归档（见 [Resource URI 与 Session 持有](#resource-uri-与-session-持有)）；权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前，用 `TURN_START` 冻结的消费者媒体能力与 MIME 及内联预算校验，不支持则明确失败；通过后返回指向同一已授权 Blob 的真实媒体（不是上传成功文本），由 Provider 物化进模型。读取预算覆盖 S3 握手和响应体。本地文件与受管 Blob 共用 [`TextReadWindow`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read/TextReadWindow.java)：`offset` 与 `column_offset` 从 1 起，至多 2000 行、60000 个码点，受管 Blob 流扫描到 EOF 以给出准确的截断结论，但只保留窗口正文；非文本判定沿用 Daemon codec 的二进制规则：前 8000 字节内的 NUL 字节报二进制文件（`read supports text files, directories and supported media.`），8000 字节之后的 NUL 按文本返回；其余非法 UTF-8 按 Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD，不再拒绝读取（受管资源不声明编码，按 UTF-8 解码）；UTF-8 BOM 照常剔除。Daemon 侧本地实现是 [`daemon/internal/coding/text.go`](../../daemon/internal/coding/text.go)，检测到窗口外仍有内容后停止扫描，因此窗口后的内容不会影响当前读取。本地路径交给 BoundEnvironment，URI 路径拒绝 workdir。
+统一 `read` 按 path 路由。`resource://files/<uuid>` 的受管 Blob 必须由执行上下文中的 Session 持有引用，`resource://skills/...` 读取当前版本归档（见 [Resource URI 与 Session 持有](#resource-uri-与-session-持有)）；权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前，用 `TURN_START` 冻结的消费者媒体能力与 MIME 及内联预算校验，不支持则明确失败；通过后返回指向同一已授权 Blob 的真实媒体（不是上传成功文本），由 Provider 物化进模型。读取预算覆盖 S3 握手和响应体。本地文件与受管 Blob 共用 [`TextReadWindow`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read/TextReadWindow.java)：`offset` 与 `column_offset` 从 1 起，至多 2000 行、60000 个码点，受管 Blob 流扫描到 EOF 以给出准确的截断结论，但只保留窗口正文；非文本判定沿用 Daemon codec 的二进制规则：前 8000 字节内的 NUL 字节报二进制文件（`read supports text files, directories and supported media.`），8000 字节之后的 NUL 按文本返回；其余非法 UTF-8 按 Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD，不拒绝读取（受管资源不声明编码，按 UTF-8 解码）；UTF-8 BOM 照常剔除。Daemon 侧本地实现是 [`daemon/internal/coding/text.go`](../../daemon/internal/coding/text.go)，检测到窗口外仍有内容后停止扫描，因此窗口后的内容不会影响当前读取。本地路径交给 BoundEnvironment，URI 路径拒绝 workdir。
 
 结构化 Debug 区分 `NEXT_REQUEST_PREVIEW` 与活动 `FROZEN_INVOCATION`，排除 credential
 与 Base64 正文。公开的只读入口为 Thread 模型请求调试与历史 Provider 请求重建，

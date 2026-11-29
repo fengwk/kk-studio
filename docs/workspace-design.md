@@ -233,7 +233,7 @@ flowchart TB
 | --- | --- |
 | `GET/POST /api/chat-spaces` | 列出当前用户的 `ChatSpaceDTO`（`id`、`title`、可空毫秒时间戳 `archivedAt`、字符串 `version`、可空 `defaultAgentName` 与 `defaultEnvironmentId`、`defaultYoloEnabled`）。创建 `{title, rootFolderName, defaultAgentName?, defaultEnvironmentId?, defaultYoloEnabled?}`，所有者为当前用户，同事务建默认目录；界面只要求输入名称，用当前空间的默认配置和当前语言的目录名填充其余字段。 |
 | `PATCH /api/chat-spaces/{spaceId}` | 改名、默认配置、归档或恢复，归档传 `archived:true`，恢复传 `false`；均带 `expectedVersion`。 |
-| `GET /tree` | 返回 `WorkspaceTreeDTO`（`treeVersion`、`folders`）。目录节点为 `WorkspaceFolderDTO`，包含子目录和 `WorkspaceResourceDTO`；Session 资源包含 `WorkspaceThreadDTO` 列表。根目录返回稳定顺序，前端按返回顺序显示，不再排序；只返回公开 Thread。按事务内一致快照构建，Thread 状态来自批量投影，不做 N+1 查询。 |
+| `GET /tree` | 返回 `WorkspaceTreeDTO`（`treeVersion`、`folders`）。目录节点为 `WorkspaceFolderDTO`，包含子目录和 `WorkspaceResourceDTO`；Session 资源包含 `WorkspaceThreadDTO` 列表。根目录返回稳定顺序，前端按返回顺序直接展示；只返回公开 Thread。按事务内一致快照构建，Thread 状态来自批量投影，不做 N+1 查询。 |
 | `POST /folders`；`PATCH/DELETE /folders/{folderId}` | 创建 `{parentId,name,expectedTreeVersion}`，追加到同级目录末尾；改名 `{name}`，移动 `{parentId?,beforeId?,expectedTreeVersion}`，无锚点时追加；删空目录。结构变更返回新 `treeVersion`。 |
 | `PATCH /resources/{kind}/{id}` | 改名 `{title}`；移动 `{folderId?,beforeId?,expectedTreeVersion}`，`beforeId` 指同目录序列，跨目录省略 `beforeId` 时置顶。Session 和 Canvas 标题由所属领域持久化。 |
 | `POST /canvases`；`DELETE /canvases/{canvasId}` | `{folderId,title,expectedTreeVersion}` 创建并返回生成的 `ResourceRefDTO`（`kind`、`id`、`treeVersion`）；删除需 `expectedTreeVersion` 与 `expectedRevision`，避免删除后来写入的内容。图编辑仍用 Canvas revision。 |
