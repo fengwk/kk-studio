@@ -92,6 +92,40 @@ test('docs check ignores hidden Harness IDE metadata', () => {
   }
 })
 
+test('docs check ignores residual shell directory containing only target and dot-prefixed IDE metadata', () => {
+  // Test intent: leftover gitignored build/IDE folders from removed modules (e.g. target/ + .settings/ + .project)
+  // must not break local validation, whereas any unignored file inside still fails module directory verification.
+  const mirrorRoot = createRepositoryMirror()
+  const residualDir = path.join(mirrorRoot, 'harness/removed-module')
+  try {
+    mkdirSync(path.join(residualDir, 'target/classes'), { recursive: true })
+    mkdirSync(path.join(residualDir, '.settings'), { recursive: true })
+    writeFileSync(path.join(residualDir, '.project'), '<projectDescription/>\n')
+    writeFileSync(path.join(residualDir, '.classpath'), '<classpath/>\n')
+
+    const output = execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+      cwd: mirrorRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    assert.equal(output.includes('PASS docs'), true, `expected PASS docs, got:\n${output}`)
+
+    writeFileSync(path.join(residualDir, 'pom.xml'), '<project/>\n')
+    assert.throws(
+      () => {
+        execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
+          cwd: mirrorRoot,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      },
+      (error) => (error.stderr || '').includes('harness directories mismatch'),
+    )
+  } finally {
+    rmSync(mirrorRoot, { recursive: true, force: true })
+  }
+})
+
 test('docs check passes against an isolated physical mirror', () => {
   // Test intent: the repository itself must satisfy every documentation and structure gate.
   const mirrorRoot = createRepositoryMirror()

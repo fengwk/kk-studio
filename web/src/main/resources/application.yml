@@ -13,9 +13,7 @@ spring:
 
   mvc:
     converters:
-      # spring mvc使用的json转换器，使用规约指定的gson
-      # jackson JacksonHttpMessageConvertersConfiguration
-      # gson GsonHttpMessageConvertersConfiguration
+      # Spring MVC JSON 转换器固定使用 Jackson
       preferred-json-mapper: jackson
 
   # PostgreSQL 连接配置（唯一 durable 数据库）

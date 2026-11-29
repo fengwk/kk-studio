@@ -385,8 +385,8 @@ function extractPomModules(pomRelativePath) {
 
 /**
  * Maven 模块与分层：apps -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
- * `kk-studio-` 前缀；产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；platform 与 harness 不在生产中依赖 apps，platform-runtime 装配
- * agent-builtin，web 是唯一应用组合根（`null`）。
+ * `kk-studio-` 前缀；除 workspace 具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
+ * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
 const moduleDependencies = {
   common: [],
@@ -485,6 +485,19 @@ function fileLines(relativePath) {
     .map((line, index) => ({ line: index + 1, text: line }))
 }
 
+function isIgnoredResidualShellDirectory(directoryPath) {
+  let entries
+  try {
+    entries = readdirSync(directoryPath, { withFileTypes: true })
+  } catch {
+    return false
+  }
+  return (
+    entries.length > 0 &&
+    entries.every((child) => child.name === 'target' || child.name.startsWith('.'))
+  )
+}
+
 function checkModuleBoundaries() {
   const modulePaths = Object.keys(moduleDependencies)
   const aggregators = new Map()
@@ -516,13 +529,15 @@ function checkModuleBoundaries() {
     }
     // 聚合目录下不允许遗留未声明的模块目录（根目录另有前端、脚本与部署目录，只校验 modules 声明）。
     if (aggregator !== '') {
-      const directories = readdirSync(path.join(repositoryRoot, aggregator), { withFileTypes: true })
+      const aggregatorPath = path.join(repositoryRoot, aggregator)
+      const directories = readdirSync(aggregatorPath, { withFileTypes: true })
         .filter(
           (entry) =>
             entry.isDirectory() &&
             entry.name !== 'target' &&
             entry.name !== 'src' &&
-            !entry.name.startsWith('.'),
+            !entry.name.startsWith('.') &&
+            !isIgnoredResidualShellDirectory(path.join(aggregatorPath, entry.name)),
         )
         .map((entry) => entry.name)
         .sort()
@@ -554,7 +569,7 @@ function checkModuleBoundaries() {
       if (dependency.scope === 'test') {
         const targetApp = appArtifactProducts[name]
         const currentApp = modulePath.startsWith('apps/') ? modulePath.split('/')[1] : null
-        if (currentApp && targetApp && targetApp !== currentApp) {
+        if (currentApp && targetApp && targetApp !== currentApp && !allowed.includes(name)) {
           addError(`${pomPath}: ${modulePath} must not depend on ${dependency.artifactId}`)
         }
         continue

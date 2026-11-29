@@ -27,7 +27,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 | L2 harness | [`harness/runtime`](../harness/runtime/pom.xml) | Agent 内核：公开的命令、查询与订阅，SPI 端口，工具与贡献契约，内置工具，提示词渲染，Thread 与 Tool 处理器，执行退出账本 |
 | L2 harness | [`harness/agent-builtin`](../harness/agent-builtin/pom.xml) | 内置 Driver 的回合执行、请求冻结、流式与重试、模型组与自动压缩；只声明存储端口，不含 SQL |
 | L2 harness | [`harness/environment`](../harness/environment/pom.xml) | `EnvironmentId`、能力目录与能力调用端口 |
-| L2 harness | [`harness/model`](../harness/model/pom.xml) | 模型契约、Provider 协议实现与共享严格 JSON 原语 |
+| L2 harness | [`harness/model`](../harness/model/pom.xml) | 模型契约与四协议 Provider 实现 |
 | L1 共享 | [`common`](../common/pom.xml) | 值契约：领域错误、严格 JSON、URI 编码、资源引用、结果内容、输入 Schema、Work 状态 |
 | L1 共享 | [`work`](../work/pom.xml) | `durable_work` 的 claim、租约 SQL 与有界调度骨架 |
 | L1 共享 | [`schema`](../schema/pom.xml) | 唯一的 [`V1__schema.sql`](../schema/src/main/resources/db/migration/V1__schema.sql)，按归属模块分段 |
@@ -37,7 +37,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 依赖只能向下，模块依赖由 [`check.mjs`](../scripts/dev/verify/repository/check.mjs) 守护：
 
 1. 产品依赖平台与 harness（`canvas-spi` 只依赖 `common`），平台依赖 harness；`harness/runtime` 只依赖 `common`、
-   `harness/environment` 与 `harness/model`，`harness/agent-builtin` 依赖 `common`、runtime 与 model。平台从不依赖产品，产品之间互不依赖，harness
+   `harness/environment` 与 `harness/model`，`harness/agent-builtin` 依赖 `common`、runtime 与 model。平台从不依赖产品；除 `workspace` 具名依赖 `canvas-runtime` 编排空间内画布生命周期外，产品之间互不依赖；harness
    不含 SQL、JDBC 或平台概念。
 2. 上层使用 harness 只有两种方式：开放接口 `HarnessRuntime` 的命令、查询与变更订阅；harness 定义、上层实现的
    SPI（网关、`HarnessStore`、`AgentDriver`、`HarnessContributor`）。
@@ -90,10 +90,7 @@ L1          │ common │◀───│ work │    │ schema │
             └────────┘    └──────┘    └────────┘
 ```
 
-图中只画不能由其他路径推出的直接依赖。没有画出的边：`platform-runtime` 依赖 `work`；`canvas-runtime` 依赖
-`harness-model` 的共享 JSON 原语；`canvas-spi` 与多数模块直接依赖 `common`；`web` 以 runtime 范围依赖四个插件与
-`schema`。插件中只有 `minimax-mavis` 不依赖 `canvas-spi`；`harness-model` 不依赖任何内部模块。测试只复用下层模块的
-测试夹具（test-jar）与 `schema`。
+图中只画不能由其他路径推出的主干依赖。没有画出的边：`workspace` 具名依赖 `canvas-runtime`（编排空间内画布创建与删除）与 `work`；`platform-runtime` 与 `canvas-runtime` 依赖 `work`；`harness-model`、`canvas-spi` 与多数模块直接依赖 `common`（含共享严格 JSON 原语）；`web` 以 runtime 范围依赖四个插件与 `schema`。插件中只有 `minimax-mavis` 不依赖 `canvas-spi`。测试只复用下层模块的测试夹具（test-jar）与 `schema`。
 
 Maven 之外的连接：
 
@@ -329,7 +326,7 @@ URI 编码与解析、读取鉴权、Session 持有与释放见 [Common：Resour
 ## 产品纵向切片
 
 产品是完整的纵向切片：领域、持久化、HTTP 接口、DTO、实时通知与运行配置都在自己的模块里，页面在前端自己的功能
-目录里。产品之间不互相调用。
+目录里。除 Workspace 编排空间内 Canvas 资源创建与删除外，产品之间不互相调用。
 
 | 产品 | 模块 | 拥有 | 平台协作 |
 | --- | --- | --- | --- |

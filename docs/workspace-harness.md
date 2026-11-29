@@ -115,7 +115,7 @@ erDiagram
 
 `root_thread_id` 上的索引支持执行树查询。`(session_id, name)` 对执行根唯一，`input_through_sequence < next_command_sequence`。
 
-`ThreadState` 对应 Thread 行。Session、父、根、类型、创建指纹和约束在创建时固定。`kind` 取 `USER`、`SUBAGENT` 或 `COMPACTION`。`maxOutputTokens` 可取 `null`；子 Thread 保存与父约束合并后的有效值，自身的 `yolo_enabled` 为 `false`。
+`ThreadState` 对应 Thread 行。Session、父、根、类型、创建指纹和约束在创建时固定。`kind` 取 `USER`、`SUBAGENT`、`COMPACTION` 或 `PLUGIN_TASK`。`maxOutputTokens` 可取 `null`；子 Thread 保存与父约束合并后的有效值，自身的 `yolo_enabled` 为 `false`。
 
 ### 命令、调用与调度
 
