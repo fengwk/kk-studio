@@ -283,7 +283,7 @@ class ToolExecutionGatewayPreflightTest {
             new ToolBinding(
                 edit.definition(),
                 new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
-                EnvironmentSupport.ROUTED,
+                EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env"));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
@@ -333,7 +333,7 @@ class ToolExecutionGatewayPreflightTest {
             new ToolBinding(
                 write.definition(),
                 new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
-                EnvironmentSupport.ROUTED,
+                EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env"));
     ToolGatewayTestSupport.FakeTransport transport = new ToolGatewayTestSupport.FakeTransport();
@@ -381,7 +381,7 @@ class ToolExecutionGatewayPreflightTest {
             new ToolBinding(
                 write.definition(),
                 new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
-                EnvironmentSupport.ROUTED,
+                EnvironmentSupport.REQUIRED,
                 environmentId,
                 "test-env"));
     String sha = "a".repeat(64);

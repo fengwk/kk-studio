@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
 import fun.fengwk.kkstudio.common.json.ToolArguments;
+import fun.fengwk.kkstudio.harness.contributor.api.ConfiguredSkill;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.contributor.builtin.SkillLoadTool;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
@@ -105,8 +107,9 @@ public record ToolInvocation(
 
   /**
    * 返回本次调用在调度 TOOL Work 时绑定的环境亲和：{@link EnvironmentSupport#REQUIRED} 始终绑定冻结环境；{@link
-   * EnvironmentSupport#ROUTED} 在已绑定环境且调用参数 {@code path} 非 {@code resource://} 时绑定该环境；其余情况（含 {@code
-   * resource://} 路径、缺失 {@code path} 或非法 JSON）返回 {@code null}，由平台直接处理或本地快速拒绝。
+   * EnvironmentSupport#ROUTED} 在已绑定环境时，对本地路径 {@code read}（{@code path} 非 {@code resource://}）与命中冻结
+   * skill 的 {@code load_skill} 绑定该环境；其余情况（含 {@code resource://} 路径、未知 skill、缺失参数或非法 JSON）返回 {@code
+   * null}，由平台直接处理或本地快速拒绝。
    */
   public EnvironmentId requiredEnvironmentId() {
     if (binding == null || binding.environmentId() == null) {
@@ -116,7 +119,19 @@ public record ToolInvocation(
       return binding.environmentId();
     }
     if (binding.environmentSupport() == EnvironmentSupport.ROUTED) {
-      String path = ToolArguments.text(ToolArguments.parse(call.argumentsJson()), "path");
+      var arguments = ToolArguments.parse(call.argumentsJson());
+      if (SkillLoadTool.NAME.equals(binding.descriptor().name())) {
+        String name = ToolArguments.text(arguments, "name");
+        if (name != null) {
+          for (ConfiguredSkill skill : binding.configuredSkills()) {
+            if (skill.name().equals(name)) {
+              return binding.environmentId();
+            }
+          }
+        }
+        return null;
+      }
+      String path = ToolArguments.text(arguments, "path");
       if (path != null && !path.startsWith("resource://")) {
         return binding.environmentId();
       }

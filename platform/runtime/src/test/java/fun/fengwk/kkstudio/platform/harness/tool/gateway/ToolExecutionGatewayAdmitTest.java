@@ -524,7 +524,7 @@ class ToolExecutionGatewayAdmitTest {
         new ToolBinding(
             edit.definition(),
             new ContributorBinding(edit.id().contributorId().value(), edit.id().localName()),
-            EnvironmentSupport.ROUTED,
+            EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
             "test-env"));
   }
@@ -536,7 +536,7 @@ class ToolExecutionGatewayAdmitTest {
         new ToolBinding(
             write.definition(),
             new ContributorBinding(write.id().contributorId().value(), write.id().localName()),
-            EnvironmentSupport.ROUTED,
+            EnvironmentSupport.REQUIRED,
             ToolGatewayTestSupport.ENV_A,
             "test-env"));
   }

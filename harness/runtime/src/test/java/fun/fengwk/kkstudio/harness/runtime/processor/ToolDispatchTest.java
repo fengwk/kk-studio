@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.contributor.api.ConfiguredSkill;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -186,7 +187,10 @@ class ToolDispatchTest {
             ToolSpec.read("resource://files/11111111-2222-3333-4444-555555555555", true),
             ToolSpec.readRaw("{\"path\":123}", true),
             ToolSpec.readRaw("{}", true),
-            ToolSpec.read("/repo/unbound.txt", false));
+            ToolSpec.read("/repo/unbound.txt", false),
+            ToolSpec.loadSkill("docs", true),
+            ToolSpec.loadSkill("unknown", true),
+            ToolSpec.loadSkill("docs", false));
 
     Dispatch dispatch = dispatch(store, batch);
 
@@ -200,6 +204,9 @@ class ToolDispatchTest {
     assertNull(dispatch.works().get(6).requiredEnvironmentId());
     assertNull(dispatch.works().get(7).requiredEnvironmentId());
     assertNull(dispatch.works().get(8).requiredEnvironmentId());
+    assertEquals(ENV, dispatch.works().get(9).requiredEnvironmentId());
+    assertNull(dispatch.works().get(10).requiredEnvironmentId());
+    assertNull(dispatch.works().get(11).requiredEnvironmentId());
   }
 
   /** 测试意图：人工批准恢复 TOOL Work 时与首次派发使用同一环境路由规则。 */
@@ -287,6 +294,11 @@ class ToolDispatchTest {
 
     static ToolSpec readRaw(String argumentsJson, boolean boundEnvironment) {
       return new ToolSpec("read", argumentsJson, EnvironmentSupport.ROUTED, boundEnvironment);
+    }
+
+    static ToolSpec loadSkill(String name, boolean boundEnvironment) {
+      return new ToolSpec(
+          "load_skill", "{\"name\":\"" + name + "\"}", EnvironmentSupport.ROUTED, boundEnvironment);
     }
 
     static ToolSpec bash() {
@@ -443,13 +455,17 @@ class ToolDispatchTest {
             ToolSideEffect.NON_IDEMPOTENT,
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
-    ContributorBinding contributor = new ContributorBinding("core", spec.toolName());
+    ContributorBinding contributor =
+        new ContributorBinding("core", spec.toolName().replace('_', '-'));
     return new ToolBinding(
         definition,
         contributor,
         spec.environmentSupport(),
         spec.boundEnvironment() ? ENV : null,
-        spec.boundEnvironment() ? "dev" : null);
+        spec.boundEnvironment() ? "dev" : null,
+        "load_skill".equals(spec.toolName())
+            ? List.of(new ConfiguredSkill("docs", "pkg", "1.0.0"))
+            : List.of());
   }
 
   private static String callId(int callIndex) {

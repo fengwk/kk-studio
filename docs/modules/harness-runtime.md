@@ -381,7 +381,7 @@ ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress)
 environmentSupport       NONE / ROUTED / REQUIRED
 ```
 
-`ROUTED` 用于逐调用路由的 `read`：`resource://` URI 保持无环境亲和，由平台读取器直接处理、不等待离线 Daemon；非 `resource://` 本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`，使多节点派发与审批放行路由到持有该 Daemon 会话的节点并在离线时进入等待。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
+`ROUTED` 用于逐调用路由的 `read` 与 `load_skill`：`read` 的 `resource://` URI 保持无环境亲和、由平台读取器直接处理，本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`；`load_skill` 未绑定环境时由平台直读归档，绑定了 Environment 且命中冻结技能名时同样冻结 `requiredEnvironmentId` 以便向该 Daemon 安装技能。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
 
 `REQUIRED` 工具始终进入模型工具面；有 Environment 时执行经 [`BoundEnvironment`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/api/BoundEnvironment.java) 阻塞调用一个能力，发送确定性由异常类型表达（Busy/Unavailable 确定未执行，SendUncertain 可能已被接受）。
 
