@@ -29,10 +29,11 @@ import java.util.Optional;
 import java.util.function.Consumer;
 
 /**
- * 逐调用路由的文件工具：{@code read}、{@code write}、{@code edit}、{@code grep}、{@code find}。
+ * 内置文件工具：{@code read}、{@code write}、{@code edit}、{@code grep}、{@code find}。
  *
- * <p>工具层面不固定执行位置，声明 {@link ToolRequirements#routed()}：{@code read} 的 {@code resource://} 路径由
- * Platform 读取，其他路径交给绑定的 {@link BoundEnvironment}。
+ * <p>{@code read} 声明 {@link ToolRequirements#routed()}，{@code resource://} 路径由 Platform
+ * 读取，其余路径交给绑定的 {@link BoundEnvironment}；{@code write}、{@code edit}、{@code grep}、{@code find} 声明
+ * {@link ToolRequirements#environment()}，固定拥有环境调度亲和并在环境离线时等待。
  *
  * <p>无 Environment 时本地路径返回明确的 needs an Environment 错误。错误文案统一由 builtin 层补足纠正指引。
  */
@@ -89,7 +90,7 @@ public final class FileTool implements Tool {
 
   @Override
   public ToolRequirements requirements() {
-    return ToolRequirements.routed();
+    return operation == Operation.READ ? ToolRequirements.routed() : ToolRequirements.environment();
   }
 
   @Override

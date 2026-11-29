@@ -136,37 +136,42 @@ class BuiltinHarnessContributorTest {
     List<ToolContribution> selectables = catalog.selectableTools();
     assertEquals(10, selectables.size(), "exact 10 selectable tools expected");
 
-    // 5 个逐调用路由的文件工具（SELECTABLE, localName=name, ROUTED）
+    // 5 个文件工具（SELECTABLE, localName=name；read 为 ROUTED，其余为 REQUIRED）
     assertFileTool(
         catalog,
         "read",
         EnvironmentCapabilityIds.FS_READ,
         ToolSideEffect.READ_ONLY,
-        Duration.ofMinutes(1));
+        Duration.ofMinutes(1),
+        ToolRequirements.routed());
     assertFileTool(
         catalog,
         "write",
         EnvironmentCapabilityIds.FS_WRITE,
         ToolSideEffect.IDEMPOTENT,
-        Duration.ofMinutes(1));
+        Duration.ofMinutes(1),
+        ToolRequirements.environment());
     assertFileTool(
         catalog,
         "edit",
         EnvironmentCapabilityIds.FS_EDIT,
         ToolSideEffect.NON_IDEMPOTENT,
-        Duration.ofMinutes(1));
+        Duration.ofMinutes(1),
+        ToolRequirements.environment());
     assertFileTool(
         catalog,
         "grep",
         EnvironmentCapabilityIds.FS_GREP,
         ToolSideEffect.READ_ONLY,
-        Duration.ofSeconds(15));
+        Duration.ofSeconds(15),
+        ToolRequirements.environment());
     assertFileTool(
         catalog,
         "find",
         EnvironmentCapabilityIds.FS_FIND_FILES,
         ToolSideEffect.READ_ONLY,
-        Duration.ofSeconds(15));
+        Duration.ofSeconds(15),
+        ToolRequirements.environment());
 
     // 4 个只能在环境执行的工具（SELECTABLE, REQUIRED, EnvironmentCapabilityTool 实例）
     assertEnvironmentTool(
@@ -301,12 +306,14 @@ class BuiltinHarnessContributorTest {
       String toolName,
       EnvironmentCapabilityId capabilityId,
       ToolSideEffect sideEffect,
-      Duration defaultTimeout) {
+      Duration defaultTimeout,
+      ToolRequirements expectedRequirements) {
     ToolContribution tool = catalog.findTool(toolName).orElseThrow();
     assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
     assertEquals(new ContributionId(new ContributorId("builtin"), toolName), tool.id());
-    assertEquals(ToolRequirements.routed(), tool.requirements());
-    assertEquals(EnvironmentSupport.ROUTED, tool.requirements().environmentSupport());
+    assertEquals(expectedRequirements, tool.requirements());
+    assertEquals(
+        expectedRequirements.environmentSupport(), tool.requirements().environmentSupport());
 
     assertInstanceOf(FileTool.class, tool.tool());
 

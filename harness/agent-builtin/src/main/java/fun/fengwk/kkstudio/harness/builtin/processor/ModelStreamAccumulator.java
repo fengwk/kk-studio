@@ -1,8 +1,10 @@
 package fun.fengwk.kkstudio.harness.builtin.processor;
 
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderContentBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 
@@ -170,10 +172,18 @@ final class ModelStreamAccumulator {
   }
 
   private static ProviderResponse withThinking(ProviderResponse response, String thinking) {
+    List<ProviderContentBlock> blocks = new ArrayList<>(response.blocks().size() + 1);
+    blocks.add(new ProviderThinkingBlock(thinking));
+    for (ProviderContentBlock block : response.blocks()) {
+      if (block instanceof ProviderThinkingBlock existing
+          && existing.thinking().isEmpty()
+          && existing.providerBlockData() == null) {
+        continue;
+      }
+      blocks.add(block);
+    }
     return new ProviderResponse(
-        response.text(),
-        thinking,
-        response.toolCalls(),
+        blocks,
         response.stopReason(),
         response.usage(),
         response.requestId(),

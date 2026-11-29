@@ -14,8 +14,9 @@ package fun.fengwk.kkstudio.harness.contributor.api;
  *   <tr><td>{@link #REQUIRED}</td><td>展示；调用返回需要 Environment 的未执行结果</td><td>展示并绑定当前 Environment</td></tr>
  * </table>
  *
- * <p>文件工具声明 {@link #ROUTED}：工具层面不固定执行位置，{@code read} 按 {@code path} 在平台资源读取与绑定环境间分流；{@link
- * #REQUIRED} 只用于 {@code bash} 与 LSP 这类只能出现在环境上的工具。
+ * <p>{@code read} 与 {@code load_skill} 声明 {@link #ROUTED}：{@code read} 按 {@code path}
+ * 在平台资源读取与绑定环境间分流；{@link #REQUIRED} 用于 {@code write}、{@code edit}、{@code grep}、{@code find}、{@code
+ * bash} 与 LSP 这类只能在环境上执行的工具。
  */
 public enum EnvironmentSupport {
   /** 始终在 Platform 执行，永不接收 Environment。 */

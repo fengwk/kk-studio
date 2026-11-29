@@ -222,6 +222,68 @@ class AnthropicOpaqueReplayTest {
   }
 
   /**
+   * 测试意图：未知官方 block 携带原生 data 与 signature 时，终态组装保留 data 并提取 signature，下一轮编码完整写回； redacted_thinking
+   * 仍从 nativeFields 剥离已归一化的 data，不产生重复字段冲突。
+   */
+  @Test
+  void preservesNativeDataAndSignatureOnOpaqueBlockWhileStrippingNormalizedRedactedData()
+      throws IOException {
+    ProviderRequest firstRequest = request(List.of(userMsg()));
+
+    AnthropicStreamAccumulator accumulator = accumulator(firstRequest);
+    accumulator.handleEvent(
+        "message_start",
+        "{\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1}}}");
+    accumulator.handleEvent(
+        "content_block_start",
+        "{\"type\":\"content_block_start\",\"index\":0,\"content_block\":"
+            + "{\"type\":\"mcp_tool_result\",\"tool_use_id\":\"mcp_1\","
+            + "\"data\":{\"payload\":\"opaque-data\",\"ok\":true},"
+            + "\"signature\":\"sig_opaque_1\"}}");
+    accumulator.handleEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":0}");
+    accumulator.handleEvent(
+        "content_block_start",
+        "{\"type\":\"content_block_start\",\"index\":1,\"content_block\":"
+            + "{\"type\":\"redacted_thinking\",\"data\":\"redacted_blob_1\"}}");
+    accumulator.handleEvent("content_block_stop", "{\"type\":\"content_block_stop\",\"index\":1}");
+    accumulator.handleEvent(
+        "message_delta",
+        "{\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}");
+    accumulator.handleEvent("message_stop", "{\"type\":\"message_stop\"}");
+
+    ProviderCompletion completion = accumulator.finish();
+    assertEquals(2, completion.response().blocks().size());
+    ProviderOpaqueBlock opaque = (ProviderOpaqueBlock) completion.response().blocks().get(0);
+    assertEquals("sig_opaque_1", opaque.providerBlockData().signature());
+    assertEquals(
+        "opaque-data",
+        opaque.providerBlockData().nativeFields().path("data").path("payload").asString(""));
+    assertFalse(opaque.providerBlockData().nativeFields().has("signature"));
+
+    ProviderRedactedThinkingBlock redacted =
+        (ProviderRedactedThinkingBlock) completion.response().blocks().get(1);
+    assertEquals("redacted_blob_1", redacted.data());
+    assertFalse(redacted.providerBlockData().nativeFields().has("data"));
+
+    ProviderRequest nextRequest =
+        request(
+            List.of(
+                userMsg(),
+                new ProviderMessage(
+                    ProviderMessageRole.ASSISTANT, completion.response().blocks())));
+    JsonNode assistantContent =
+        wire(encoder.encode(nextRequest, descriptor)).path("messages").get(1).path("content");
+    assertEquals(2, assistantContent.size());
+    assertEquals("mcp_tool_result", assistantContent.get(0).path("type").asString(""));
+    assertEquals("mcp_1", assistantContent.get(0).path("tool_use_id").asString(""));
+    assertEquals("opaque-data", assistantContent.get(0).path("data").path("payload").asString(""));
+    assertEquals(true, assistantContent.get(0).path("data").path("ok").asBoolean(false));
+    assertEquals("sig_opaque_1", assistantContent.get(0).path("signature").asString(""));
+    assertEquals("redacted_thinking", assistantContent.get(1).path("type").asString(""));
+    assertEquals("redacted_blob_1", assistantContent.get(1).path("data").asString(""));
+  }
+
+  /**
    * 测试意图：亲和性失配时按 durable 语义回退：citations 等官方附加字段与 tool_use 的额外成员都随 payload 一并丢弃，wire 完全由 durable
    * 内容重建，绝不因为存在 replay 而拒绝请求。
    */

@@ -10,6 +10,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.api.history.EntryType;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -18,8 +20,10 @@ import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.request.ProviderMessageProjector;
 import fun.fengwk.kkstudio.harness.codec.AgentMessageJsonCodec;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -331,5 +335,64 @@ class OpenAiResponsesDurableReplayTest {
     assertEquals("function_call", input.get(2).path("type").asString(""));
     assertTrue(input.get(2).has("arguments"));
     assertEquals("function_call_output", input.get(3).path("type").asString(""));
+  }
+
+  /** 测试意图：Responses message 内未知对象类型 content part 经流解码、持久化 codec 与历史投影后，在下一轮请求中完整回放。 */
+  @Test
+  void unknownMessageContentPartSurvivesDurableCodecAndReplay() throws Exception {
+    ProviderDescriptor descriptor = createDescriptor();
+    OpenAiResponsesRequestEncoder encoder = new OpenAiResponsesRequestEncoder();
+    ProviderRequest firstRequest =
+        request(
+            List.of(
+                new ProviderMessage(
+                    ProviderMessageRole.USER, List.of(new ProviderTextBlock("generate report")))));
+    OpenAiResponsesStreamAccumulator accumulator =
+        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
+    accumulator.processEvent(
+        MAPPER.readTree(
+            """
+            {"type":"response.completed","response":{"id":"resp_msg_part","status":"completed",
+             "usage":{"input_tokens":6,"output_tokens":4},"output":[
+              {"id":"msg_part","type":"message","role":"assistant","status":"completed","content":[
+                {"type":"output_text","text":"See attachment.","annotations":[]},
+                {"type":"container_file_citation","container_id":"cntr_1","file_id":"cfile_9"}
+              ]}
+            ]}}
+            """));
+
+    MessagePayload payload =
+        new BuiltinHistoryPayloadMapper()
+            .assistantPayload(accumulator.response(), List.of(), null, null, null);
+    HistoryEntryPayloadJsonCodec codec = new HistoryEntryPayloadJsonCodec();
+    MessagePayload durable =
+        (MessagePayload) codec.decode(EntryType.MESSAGE, codec.encode(payload));
+    assertEquals(payload, durable);
+
+    List<ProviderMessage> projected =
+        new ProviderMessageProjector()
+            .projectSources(
+                List.of(
+                    ProviderMessageProjector.ProjectedMessage.of(
+                        AgentMessage.user("generate report")),
+                    ProviderMessageProjector.ProjectedMessage.of(durable.message()),
+                    ProviderMessageProjector.ProjectedMessage.of(AgentMessage.user("next"))));
+    JsonNode input =
+        MAPPER
+            .readTree(encoder.encode(request(projected), descriptor).bodyUtf8Bytes())
+            .path("input");
+
+    assertEquals(3, input.size());
+    JsonNode replayedMessage = input.get(1);
+    assertEquals("msg_part", replayedMessage.path("id").asString(""));
+    assertEquals(2, replayedMessage.path("content").size());
+    assertEquals(
+        "See attachment.", replayedMessage.path("content").get(0).path("text").asString(""));
+    assertEquals(
+        "container_file_citation",
+        replayedMessage.path("content").get(1).path("type").asString(""));
+    assertEquals(
+        "cntr_1", replayedMessage.path("content").get(1).path("container_id").asString(""));
+    assertEquals("cfile_9", replayedMessage.path("content").get(1).path("file_id").asString(""));
   }
 }

@@ -80,7 +80,12 @@ final class AnthropicAssistantReplay {
       return ReplayDecision.FALLBACK;
     }
     ArrayNode content = NODES.arrayNode();
+    List<ProviderContentBlock> replayableBlocks = new ArrayList<>(message.contents().size());
     for (ProviderContentBlock block : message.contents()) {
+      if (block instanceof ProviderThinkingBlock thinkingBlock
+          && thinkingBlock.providerBlockData() == null) {
+        continue;
+      }
       ProviderBlockData data = blockData(block);
       if (data == null
           || data.protocol() != ProviderReplayFormat.ANTHROPIC_MESSAGES
@@ -112,6 +117,9 @@ final class AnthropicAssistantReplay {
                 call.argumentsJson(), "tool_use input must be a JSON object"));
       } else if (block instanceof ProviderOpaqueBlock opaqueBlock) {
         nativeBlock.put("type", opaqueBlock.blockType());
+        if (data.signature() != null && !data.signature().isBlank()) {
+          nativeBlock.put("signature", data.signature());
+        }
       } else {
         return ReplayDecision.FALLBACK;
       }
@@ -119,8 +127,12 @@ final class AnthropicAssistantReplay {
         return ReplayDecision.FALLBACK;
       }
       content.add(nativeBlock);
+      replayableBlocks.add(block);
     }
-    boolean startsHistory = validatePayloadAgainstDurable(content, message.contents());
+    if (content.isEmpty()) {
+      return ReplayDecision.FALLBACK;
+    }
+    boolean startsHistory = validatePayloadAgainstDurable(content, replayableBlocks);
     return new ReplayDecision(true, content, startsHistory);
   }
 

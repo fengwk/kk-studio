@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -40,6 +41,7 @@ import fun.fengwk.kkstudio.harness.builtin.history.BuiltinHistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.request.ProviderMessageProjector;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -51,10 +53,12 @@ import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderBlockData;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderMessage;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderOpaqueBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCallDiagnostic;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -152,6 +156,91 @@ class AnthropicRequestProjectionWireTest {
     assertEquals(diagnostic.name(), decodedDiag.name());
     assertEquals("", decodedDiag.partialArguments());
     assertEquals(diagnostic.message(), decodedDiag.message());
+  }
+
+  /**
+   * 测试意图：Anthropic ProviderOpaqueBlock 携带原生 data 与 signature 时，经 BuiltinHistoryPayloadMapper、
+   * HistoryEntryPayloadJsonCodec、ModelRequestMaterializer 与 AnthropicRequestEncoder 完整往返后无损写回。
+   */
+  @Test
+  void opaqueBlockWithDataAndSignatureSurvivesDurableCodecAndNextTurnWire() throws IOException {
+    ProviderReplayAffinity affinity = descriptor.affinity("claude-3-5-sonnet");
+    ObjectNode nativeFields = MAPPER.createObjectNode();
+    nativeFields.put("tool_use_id", "srv_opaque_1");
+    nativeFields.putObject("data").put("blob", "abc123").put("verified", true);
+    ProviderOpaqueBlock opaque =
+        new ProviderOpaqueBlock(
+            "mcp_tool_result",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES,
+                affinity,
+                "sig_durable_opaque",
+                null,
+                null,
+                nativeFields));
+    ProviderTextBlock answer =
+        new ProviderTextBlock(
+            "Completed.",
+            new ProviderBlockData(
+                ProviderReplayFormat.ANTHROPIC_MESSAGES, affinity, MAPPER.createObjectNode()));
+    ProviderResponse response =
+        new ProviderResponse(
+            List.of(opaque, answer),
+            GenerationStopReason.COMPLETE,
+            new ModelUsage(5, 8, 0, 0, Map.of(), 0L, 13L),
+            "msg_opaque_1",
+            null,
+            "{}",
+            List.of(),
+            null);
+
+    MessagePayload mapped =
+        new BuiltinHistoryPayloadMapper().assistantPayload(response, List.of(), null, null, null);
+    HistoryEntryPayloadJsonCodec codec = new HistoryEntryPayloadJsonCodec();
+    MessagePayload durable = (MessagePayload) codec.decode(EntryType.MESSAGE, codec.encode(mapped));
+    assertEquals(mapped, durable);
+
+    EntryPath path =
+        new EntryPath(
+            List.of(
+                new Entry(id(1), SESSION_ID, null, new RootPayload(settings()), NOW),
+                new Entry(
+                    id(2),
+                    SESSION_ID,
+                    id(1),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings(), THREAD_ID),
+                    NOW),
+                new Entry(id(3), SESSION_ID, id(2), user("run server tool"), NOW),
+                new Entry(id(4), SESSION_ID, id(3), durable, NOW),
+                new Entry(
+                    id(5),
+                    SESSION_ID,
+                    id(4),
+                    new TurnEndPayload(id(2), TurnEndOutcome.COMPLETED, false, null, null),
+                    NOW),
+                new Entry(
+                    id(6),
+                    SESSION_ID,
+                    id(5),
+                    new TurnStartPayload(TurnStartReason.INPUT, settings(), THREAD_ID),
+                    NOW),
+                new Entry(id(7), SESSION_ID, id(6), user("continue"), NOW)));
+
+    ProviderRequest materialized =
+        new ModelRequestMaterializer()
+            .materialize(
+                path, request(new ModelVariant("default", null, PromptCacheRetention.NONE, null)));
+    JsonNode wire = MAPPER.readTree(encoder.encode(materialized, descriptor).bodyUtf8Bytes());
+    JsonNode assistantContent = wire.path("messages").get(1).path("content");
+
+    assertEquals(2, assistantContent.size());
+    assertEquals("mcp_tool_result", assistantContent.get(0).path("type").asString(""));
+    assertEquals("srv_opaque_1", assistantContent.get(0).path("tool_use_id").asString(""));
+    assertEquals("abc123", assistantContent.get(0).path("data").path("blob").asString(""));
+    assertTrue(assistantContent.get(0).path("data").path("verified").asBoolean(false));
+    assertEquals("sig_durable_opaque", assistantContent.get(0).path("signature").asString(""));
+    assertEquals("text", assistantContent.get(1).path("type").asString(""));
+    assertEquals("Completed.", assistantContent.get(1).path("text").asString(""));
   }
 
   /** 意图：真实多轮 EntryPath 重建后，常规请求只把会话断点移到当前尾部且保留历史前缀身份。 */

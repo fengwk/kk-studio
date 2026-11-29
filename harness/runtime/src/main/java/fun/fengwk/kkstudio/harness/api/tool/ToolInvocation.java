@@ -1,5 +1,8 @@
 package fun.fengwk.kkstudio.harness.api.tool;
 
+import fun.fengwk.kkstudio.common.json.ToolArguments;
+import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 
@@ -98,6 +101,27 @@ public record ToolInvocation(
    */
   public static void validateTransition(ToolInvocation stored, ToolInvocation next) {
     ToolInvocationValidation.validateTransition(stored, next);
+  }
+
+  /**
+   * 返回本次调用在调度 TOOL Work 时绑定的环境亲和：{@link EnvironmentSupport#REQUIRED} 始终绑定冻结环境；{@link
+   * EnvironmentSupport#ROUTED} 在已绑定环境且调用参数 {@code path} 非 {@code resource://} 时绑定该环境；其余情况（含 {@code
+   * resource://} 路径、缺失 {@code path} 或非法 JSON）返回 {@code null}，由平台直接处理或本地快速拒绝。
+   */
+  public EnvironmentId requiredEnvironmentId() {
+    if (binding == null || binding.environmentId() == null) {
+      return null;
+    }
+    if (binding.environmentSupport() == EnvironmentSupport.REQUIRED) {
+      return binding.environmentId();
+    }
+    if (binding.environmentSupport() == EnvironmentSupport.ROUTED) {
+      String path = ToolArguments.text(ToolArguments.parse(call.argumentsJson()), "path");
+      if (path != null && !path.startsWith("resource://")) {
+        return binding.environmentId();
+      }
+    }
+    return null;
   }
 
   /**

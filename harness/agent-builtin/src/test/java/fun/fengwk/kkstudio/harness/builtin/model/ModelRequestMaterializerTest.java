@@ -1234,6 +1234,190 @@ class ModelRequestMaterializerTest {
     assertEquals(SystemReminder.wrap(originalText), textOf(wrappedRequest.messages().getFirst()));
   }
 
+  /** 测试意图：二次压缩切点不早于首次已完成压缩回合结束位置时，派生的压缩子分支能投影出前次压缩摘要以及保留段回合 B、C。 */
+  @Test
+  void secondCompactionChildBranchProjectsPreviousSummaryAndRetainedTurns() {
+    List<Entry> entries = new ArrayList<>();
+    entries.add(entry(1, 0, new RootPayload(SETTINGS)));
+    // Turn A (summarized by first compaction)
+    entries.add(entry(2, 1, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(3, 2, user("turn-A-user")));
+    entries.add(entry(4, 3, assistant("turn-A-reply")));
+    entries.add(
+        entry(5, 4, new TurnEndPayload(id(2L), TurnEndOutcome.COMPLETED, false, null, null)));
+    // Turn B (retained after first compaction cut)
+    entries.add(entry(6, 5, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(7, 6, user("turn-B-user")));
+    entries.add(entry(8, 7, assistant("turn-B-reply")));
+    entries.add(
+        entry(9, 8, new TurnEndPayload(id(6L), TurnEndOutcome.COMPLETED, false, null, null)));
+    // Turn C (retained after first compaction cut)
+    entries.add(entry(10, 9, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(11, 10, user("turn-C-user")));
+    entries.add(entry(12, 11, assistant("turn-C-reply")));
+    entries.add(
+        entry(13, 12, new TurnEndPayload(id(10L), TurnEndOutcome.COMPLETED, false, null, null)));
+    // First compaction cut at end of Turn A (id(5))
+    CompactionStart firstCompaction = CompactionStart.pending(CompactionTrigger.MANUAL, id(5L));
+    entries.add(entry(14, 13, resolvedStart(TurnStartReason.COMPACTION, firstCompaction)));
+    entries.add(entry(15, 14, new CompactionPayload("summary-of-A", null)));
+    entries.add(
+        entry(16, 15, new TurnEndPayload(id(14L), TurnEndOutcome.COMPLETED, true, null, null)));
+    // Second compaction child branch forked at first compaction turn end (id(16))
+    entries.add(entry(17, 16, ForkPayload.branch(id(16L))));
+    entries.add(entry(18, 17, new SettingsPayload(SETTINGS, OWNER)));
+    entries.add(entry(19, 18, resolvedStart(TurnStartReason.COMPACTION_BRANCH_INPUT, null)));
+    entries.add(
+        entry(
+            20,
+            19,
+            new CustomMessagePayload(
+                "core",
+                "message",
+                "message",
+                AgentMessage.user(CompactionBranchPrompts.instruction(1024)),
+                "{}")));
+
+    ProviderRequest request =
+        MATERIALIZER.materialize(new EntryPath(entries), liveSpec(bashBinding()));
+    List<ProviderMessage> messages = request.messages();
+
+    assertEquals(7, messages.size());
+    assertEquals(CompactionPrompts.compactedContext("summary-of-A"), textOf(messages.get(0)));
+    assertEquals("turn-B-user", textOf(messages.get(1)));
+    assertEquals("turn-B-reply", textOf(messages.get(2)));
+    assertEquals("turn-C-user", textOf(messages.get(3)));
+    assertEquals("turn-C-reply", textOf(messages.get(4)));
+    assertEquals(ForkPayload.NOTICE, textOf(messages.get(5)));
+    assertEquals(CompactionBranchPrompts.instruction(1024), textOf(messages.get(6)));
+    assertFalse(messages.stream().anyMatch(m -> textOf(m).contains("turn-A")));
+  }
+
+  /**
+   * 测试意图：增量 SYSTEM 变更遇到 CustomMessagePayload、NotificationPayload 与 ForkPayload 等用户侧输入时，均按 USER ->
+   * SYSTEM -> ASSISTANT 顺序紧随用户侧消息之后排空，且可被 Anthropic 请求编码器正常编码。
+   */
+  @Test
+  void userSidePayloadsDrainIncrementalSystemChangesInUserThenSystemOrder() throws Exception {
+    ToolBinding baselineTool = bashBinding();
+    ToolBinding toolAfterCustom = toolBinding("grep");
+    ToolBinding toolAfterNotification = toolBinding("find");
+    ToolBinding toolAfterFork = toolBinding("edit");
+
+    List<Entry> entries = new ArrayList<>();
+    entries.add(entry(1, 0, new RootPayload(SETTINGS)));
+    entries.add(
+        entry(
+            2,
+            1,
+            new SystemPayload(
+                Map.of("agent", "[agent] base"),
+                List.of(definitionOf(baselineTool)),
+                List.of(),
+                true)));
+    entries.add(entry(3, 2, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(4, 3, user("first turn")));
+    entries.add(entry(5, 4, assistant("first reply")));
+    entries.add(
+        entry(6, 5, new TurnEndPayload(id(3L), TurnEndOutcome.COMPLETED, false, null, null)));
+
+    // 1) Incremental SYSTEM + CustomMessagePayload + ASSISTANT
+    entries.add(
+        entry(
+            7,
+            6,
+            new SystemPayload(Map.of(), List.of(definitionOf(toolAfterCustom)), List.of(), false)));
+    entries.add(entry(8, 7, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(
+        entry(
+            9,
+            8,
+            new CustomMessagePayload(
+                "core", "message", "message", AgentMessage.user("custom input"), "{}")));
+    entries.add(entry(10, 9, assistant("custom reply")));
+    entries.add(
+        entry(11, 10, new TurnEndPayload(id(8L), TurnEndOutcome.COMPLETED, false, null, null)));
+
+    // 2) Incremental SYSTEM + NotificationPayload + ASSISTANT
+    entries.add(
+        entry(
+            12,
+            11,
+            new SystemPayload(
+                Map.of(), List.of(definitionOf(toolAfterNotification)), List.of(), false)));
+    entries.add(entry(13, 12, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(
+        entry(
+            14,
+            13,
+            new NotificationPayload(
+                id(91L), NotificationKind.SUBAGENT_RESULT, id(92L), AgentMessage.user("done"))));
+    entries.add(entry(15, 14, assistant("notification reply")));
+    entries.add(
+        entry(16, 15, new TurnEndPayload(id(13L), TurnEndOutcome.COMPLETED, false, null, null)));
+
+    // 3) Incremental SYSTEM + ForkPayload + TurnStart(INPUT) + USER + ASSISTANT
+    entries.add(
+        entry(
+            17,
+            16,
+            new SystemPayload(Map.of(), List.of(definitionOf(toolAfterFork)), List.of(), false)));
+    entries.add(entry(18, 17, ForkPayload.branch(id(16L))));
+    entries.add(entry(19, 18, resolvedStart(TurnStartReason.INPUT, null)));
+    entries.add(entry(20, 19, user("after fork")));
+    entries.add(entry(21, 20, assistant("fork reply")));
+
+    ModelRequestSpec spec =
+        spec(
+            ProviderType.ANTHROPIC,
+            new ModelDescriptor(
+                "anthropic",
+                "claude-sonnet-4-6",
+                "claude-sonnet-4-6",
+                Set.of(ModelInputModality.TEXT),
+                true,
+                true,
+                true,
+                true),
+            variant(),
+            1024,
+            "[agent] base",
+            List.of(baselineTool, toolAfterCustom, toolAfterNotification, toolAfterFork),
+            List.of(),
+            null,
+            Map.of("agent", "[agent] base"));
+
+    ProviderRequest request = MATERIALIZER.materialize(new EntryPath(entries), spec);
+    assertEquals(
+        List.of(
+            ProviderMessageRole.USER,
+            ProviderMessageRole.ASSISTANT,
+            ProviderMessageRole.USER,
+            ProviderMessageRole.SYSTEM,
+            ProviderMessageRole.ASSISTANT,
+            ProviderMessageRole.USER,
+            ProviderMessageRole.SYSTEM,
+            ProviderMessageRole.ASSISTANT,
+            ProviderMessageRole.USER,
+            ProviderMessageRole.SYSTEM,
+            ProviderMessageRole.USER,
+            ProviderMessageRole.ASSISTANT),
+        request.messages().stream().map(ProviderMessage::role).toList());
+    assertEquals(ForkPayload.NOTICE, textOf(request.messages().get(8)));
+    assertEquals("after fork", textOf(request.messages().get(10)));
+
+    ProviderDescriptor provider =
+        new ProviderDescriptor(
+            "anthropic",
+            ProviderType.ANTHROPIC,
+            "https://api.anthropic.com/v1",
+            ModelCallTimeoutPolicy.DEFAULT);
+    JsonNode wire =
+        HarnessJson.STRICT_DECIMAL.readTree(
+            new AnthropicRequestEncoder().encode(request, provider).bodyUtf8Bytes());
+    assertTrue(wire.path("messages").size() >= 8);
+  }
+
   private static String textOf(ProviderMessage message) {
     StringBuilder text = new StringBuilder();
     for (var block : message.contents()) {

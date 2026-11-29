@@ -2,11 +2,14 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -26,6 +29,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
+import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
@@ -34,7 +38,11 @@ import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
+import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
@@ -160,22 +168,129 @@ class ToolDispatchTest {
     assertEquals(1L, repeated.works().get(0).wakeVersion());
   }
 
+  /**
+   * 测试意图：REQUIRED 文件工具及本地路径的 ROUTED read 均冻结 requiredEnvironmentId；resource:// 读取、缺失/非法参数与未绑定环境的
+   * read 保持无 requiredEnvironmentId，以便平台直接读取或本地快速拒绝。
+   */
+  @Test
+  void routesRequiredToolsAndLocalReadToEnvironmentWhileKeepingResourceAndInvalidReadUnbound() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    Batch batch =
+        seed(
+            store,
+            ToolSpec.write("/repo/a.txt"),
+            ToolSpec.edit("/repo/b.txt"),
+            ToolSpec.grep("/repo"),
+            ToolSpec.find("/repo"),
+            ToolSpec.read("/repo/local.txt", true),
+            ToolSpec.read("resource://files/11111111-2222-3333-4444-555555555555", true),
+            ToolSpec.readRaw("{\"path\":123}", true),
+            ToolSpec.readRaw("{}", true),
+            ToolSpec.read("/repo/unbound.txt", false));
+
+    Dispatch dispatch = dispatch(store, batch);
+
+    assertTrue(dispatch.dispatched());
+    assertEquals(ENV, dispatch.works().get(0).requiredEnvironmentId());
+    assertEquals(ENV, dispatch.works().get(1).requiredEnvironmentId());
+    assertEquals(ENV, dispatch.works().get(2).requiredEnvironmentId());
+    assertEquals(ENV, dispatch.works().get(3).requiredEnvironmentId());
+    assertEquals(ENV, dispatch.works().get(4).requiredEnvironmentId());
+    assertNull(dispatch.works().get(5).requiredEnvironmentId());
+    assertNull(dispatch.works().get(6).requiredEnvironmentId());
+    assertNull(dispatch.works().get(7).requiredEnvironmentId());
+    assertNull(dispatch.works().get(8).requiredEnvironmentId());
+  }
+
+  /** 测试意图：人工批准恢复 TOOL Work 时与首次派发使用同一环境路由规则。 */
+  @Test
+  void approvalAllowancePreservesEnvironmentRoutingForLocalReadAndOmitsItForResourceRead() {
+    InMemoryHarnessStore store = new InMemoryHarnessStore();
+    Batch batch =
+        seed(
+            store,
+            ToolSpec.read("/repo/local.txt", true),
+            ToolSpec.read("resource://files/11111111-2222-3333-4444-555555555555", true),
+            ToolSpec.write("/repo/out.txt"));
+    for (UUID toolId : batch.toolIds()) {
+      requestApproval(store, batch, toolId);
+    }
+    HarnessRuntime runtime =
+        new HarnessRuntime(
+            store,
+            new DriverRegistry(List.of(new FakeAgentDriver(() -> (TurnResolution) null))),
+            () -> new CompactionConfig(20_000));
+
+    for (UUID toolId : batch.toolIds()) {
+      runtime.decideToolApproval(
+          new ToolApprovalCommand(
+              batch.threadId(),
+              toolId,
+              ToolApprovalDecision.ALLOWED,
+              UUID.randomUUID(),
+              "reviewer",
+              null));
+    }
+
+    assertEquals(
+        ENV,
+        store
+            .transaction(
+                tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, batch.toolIds().get(0))))
+            .orElseThrow()
+            .requiredEnvironmentId());
+    assertNull(
+        store
+            .transaction(
+                tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, batch.toolIds().get(1))))
+            .orElseThrow()
+            .requiredEnvironmentId());
+    assertEquals(
+        ENV,
+        store
+            .transaction(
+                tx -> tx.work().find(new WorkTarget(WorkTargetType.TOOL, batch.toolIds().get(2))))
+            .orElseThrow()
+            .requiredEnvironmentId());
+  }
+
   private record Dispatch(
       boolean dispatched, List<Integer> callIndexes, Map<Integer, Work> works) {}
 
-  /** 文件工具按 ROUTED 冻结当前 Environment，无键工具（bash）只在环境上执行。 */
-  private record ToolSpec(String toolName, String argumentsJson) {
+  /** read 按 ROUTED 冻结环境，write/edit/grep/find/bash 按 REQUIRED 冻结环境。 */
+  private record ToolSpec(
+      String toolName,
+      String argumentsJson,
+      EnvironmentSupport environmentSupport,
+      boolean boundEnvironment) {
 
     static ToolSpec edit(String path) {
-      return new ToolSpec("edit", "{\"path\":\"" + path + "\"}");
+      return new ToolSpec("edit", "{\"path\":\"" + path + "\"}", EnvironmentSupport.REQUIRED, true);
+    }
+
+    static ToolSpec write(String path) {
+      return new ToolSpec(
+          "write", "{\"path\":\"" + path + "\"}", EnvironmentSupport.REQUIRED, true);
+    }
+
+    static ToolSpec grep(String path) {
+      return new ToolSpec("grep", "{\"path\":\"" + path + "\"}", EnvironmentSupport.REQUIRED, true);
+    }
+
+    static ToolSpec find(String path) {
+      return new ToolSpec("find", "{\"path\":\"" + path + "\"}", EnvironmentSupport.REQUIRED, true);
+    }
+
+    static ToolSpec read(String path, boolean boundEnvironment) {
+      return readRaw("{\"path\":\"" + path + "\"}", boundEnvironment);
+    }
+
+    static ToolSpec readRaw(String argumentsJson, boolean boundEnvironment) {
+      return new ToolSpec("read", argumentsJson, EnvironmentSupport.ROUTED, boundEnvironment);
     }
 
     static ToolSpec bash() {
-      return new ToolSpec("bash", "{}");
-    }
-
-    boolean keyed() {
-      return "edit".equals(toolName) || "write".equals(toolName);
+      return new ToolSpec("bash", "{}", EnvironmentSupport.REQUIRED, true);
     }
   }
 
@@ -329,9 +444,12 @@ class ToolDispatchTest {
             Duration.ofSeconds(30));
     AgentToolDefinition definition = new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE);
     ContributorBinding contributor = new ContributorBinding("core", spec.toolName());
-    return spec.keyed()
-        ? new ToolBinding(definition, contributor, EnvironmentSupport.ROUTED, ENV, "dev")
-        : new ToolBinding(definition, contributor, EnvironmentSupport.REQUIRED, ENV, "dev");
+    return new ToolBinding(
+        definition,
+        contributor,
+        spec.environmentSupport(),
+        spec.boundEnvironment() ? ENV : null,
+        spec.boundEnvironment() ? "dev" : null);
   }
 
   private static String callId(int callIndex) {

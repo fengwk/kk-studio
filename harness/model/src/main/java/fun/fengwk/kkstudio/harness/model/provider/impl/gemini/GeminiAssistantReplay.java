@@ -53,11 +53,16 @@ final class GeminiAssistantReplay {
     }
     var requestedAffinity = descriptor.affinity(requestedModel);
     List<ObjectNode> parts = new ArrayList<>();
+    List<ProviderContentBlock> replayableBlocks = new ArrayList<>(blocks.size());
     ObjectNode payload = NODES.objectNode();
     payload.put("role", "model");
     ArrayNode payloadParts = payload.putArray("parts");
 
     for (ProviderContentBlock block : blocks) {
+      if (block instanceof ProviderThinkingBlock thinkingBlock
+          && thinkingBlock.providerBlockData() == null) {
+        continue;
+      }
       ProviderBlockData data = providerBlockData(block);
       if (data == null
           || data.protocol() != ProviderReplayFormat.GEMINI_CONTENT
@@ -113,9 +118,10 @@ final class GeminiAssistantReplay {
       }
       parts.add(part);
       payloadParts.add(part.deepCopy());
+      replayableBlocks.add(block);
     }
 
-    if (!validateReplayPayload(payload, blocks)) {
+    if (parts.isEmpty() || !validateReplayPayload(payload, replayableBlocks)) {
       return null;
     }
     return parts;

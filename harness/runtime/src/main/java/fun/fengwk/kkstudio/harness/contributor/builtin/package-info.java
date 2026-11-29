@@ -3,8 +3,9 @@
  *
  * <p>本模块承载唯一的 {@link BuiltinHarnessContributor} 贡献者入口，集中注册系统内置的 13 个统一工具（5 个文件工具、1 个 {@code bash}、3
  * 个 LSP 工具、内部工具 {@code task} 与 {@code load_skill}、人工输入工具 {@code ask_user}、上下文整理工具 {@code
- * compact}）。其中 5 个文件工具声明 ROUTED 环境关系，{@code bash} 与 3 个 LSP 工具声明 REQUIRED 环境关系，{@code task}、{@code
- * ask_user} 与 {@code compact} 声明 NONE。
+ * compact}）。其中 {@code read} 与 {@code load_skill} 声明 ROUTED 环境关系，{@code write}、{@code edit}、{@code
+ * grep}、{@code find}、{@code bash} 与 3 个 LSP 工具声明 REQUIRED 环境关系，{@code task}、{@code ask_user} 与
+ * {@code compact} 声明 NONE。
  *
  * <p>依赖与边界：
  *

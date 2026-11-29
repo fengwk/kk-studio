@@ -155,6 +155,97 @@ class CompactionPlannerTest {
             .isEmpty());
   }
 
+  /**
+   * 测试意图：回合 A、B、C 后首次压缩切在 A 后，再新增回合 D 时，二次压缩（手动与阈值触发）的新切点绝不早于首次压缩回合的结束/结果位置，
+   * 确保从该切点派生的压缩子分支路径包含首次压缩回合及其摘要。
+   */
+  @Test
+  void secondCompactionAfterAddingTurnDNeverPrecedesFirstCompactionTurnEnd() {
+    PathBuilder path = new PathBuilder();
+    path.turn("turn A");
+    UUID cutAfterA = path.path().head().id();
+    path.turn("turn B");
+    path.turn("turn C");
+
+    CompactionPlanner planner = new CompactionPlanner(new CompactionConfig(75));
+    assertEquals(
+        cutAfterA,
+        planner
+            .prepare(path.path(), CompactionTrigger.THRESHOLD, CONTEXT_WINDOW)
+            .orElseThrow()
+            .cutEntryId());
+
+    path.compaction(cutAfterA, "summary after A");
+    UUID firstCompactionTurnEndId = path.path().head().id();
+
+    // 首次压缩刚结束、尚未新增模型调用回合时，不能回切到首次压缩回合之前的回合 B/C 边界。
+    assertTrue(planner.prepare(path.path(), CompactionTrigger.THRESHOLD, CONTEXT_WINDOW).isEmpty());
+
+    path.turn("turn D");
+    EntryPath fullPath = path.path();
+    CompactionTurns.CompactionTurn firstComplete =
+        CompactionTurns.latestComplete(fullPath).orElseThrow();
+
+    for (CompactionTrigger trigger :
+        List.of(
+            CompactionTrigger.THRESHOLD,
+            CompactionTrigger.MANUAL,
+            CompactionTrigger.USER_REQUEST)) {
+      UUID secondCutId =
+          planner.prepare(fullPath, trigger, CONTEXT_WINDOW).orElseThrow().cutEntryId();
+      assertEquals(firstCompactionTurnEndId, secondCutId);
+      int secondCutIndex = entryIndex(fullPath, secondCutId);
+      assertTrue(secondCutIndex > firstComplete.resultIndex());
+      assertTrue(secondCutIndex >= firstComplete.endIndex());
+
+      // 派生压缩子分支以 secondCutId 为起点，必须完整看到首次压缩回合及其摘要。
+      EntryPath childPrefix = new EntryPath(fullPath.entries().subList(0, secondCutIndex + 1));
+      assertEquals(
+          "summary after A",
+          CompactionTurns.latestComplete(childPrefix).orElseThrow().result().summaryText());
+    }
+  }
+
+  /** 测试意图：首次压缩已覆盖其前全部回合时，仅新增单轮 D 没有可额外摘要的旧对话，返回 empty 保留最新回合 D。 */
+  @Test
+  void returnsEmptyWhenOnlyNewestTurnExistsAfterFullCompaction() {
+    PathBuilder path = new PathBuilder();
+    path.turn("turn A");
+    path.turn("turn B");
+    UUID cutAfterB = path.path().head().id();
+    path.compaction(cutAfterB, "summary after B");
+    path.turn("x".repeat(2_000));
+
+    assertTrue(
+        new CompactionPlanner(new CompactionConfig(75))
+            .prepare(path.path(), CompactionTrigger.USER_REQUEST, CONTEXT_WINDOW)
+            .isEmpty());
+  }
+
+  @Test
+  void rejectsCorruptCompactionCutReferenceNotOnCurrentPath() {
+    PathBuilder path = new PathBuilder();
+    path.turn("turn A");
+    path.compaction(id(9_999L), "corrupt");
+    path.turn("turn B");
+
+    assertThrows(
+        IllegalStateException.class,
+        () ->
+            new CompactionPlanner(new CompactionConfig(1))
+                .prepare(path.path(), CompactionTrigger.THRESHOLD, CONTEXT_WINDOW));
+  }
+
+  private static int entryIndex(EntryPath path, UUID entryId) {
+    List<Entry> entries = path.entries();
+    for (int i = 0; i < entries.size(); i++) {
+      if (entries.get(i).id().equals(entryId)) {
+        return i;
+      }
+    }
+    throw new AssertionError("missing entry " + entryId);
+  }
+
   @Test
   void rejectsANonPositiveContextWindow() {
     PathBuilder path = new PathBuilder();
@@ -309,6 +400,10 @@ class CompactionPlannerTest {
 
     /** A completed compaction turn whose summary replaces the history up to {@code cutEntryId}. */
     PathBuilder compaction(UUID cutEntryId) {
+      return compaction(cutEntryId, "summary");
+    }
+
+    PathBuilder compaction(UUID cutEntryId, String summaryText) {
       long start = nextId++;
       entries.add(
           new Entry(
@@ -326,7 +421,7 @@ class CompactionPlannerTest {
               NOW));
       entries.add(
           new Entry(
-              id(nextId++), id(100L), parentId(), new CompactionPayload("summary", null), NOW));
+              id(nextId++), id(100L), parentId(), new CompactionPayload(summaryText, null), NOW));
       entries.add(
           new Entry(
               id(nextId++),

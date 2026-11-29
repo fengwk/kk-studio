@@ -20,8 +20,6 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputAnswers;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.input.HumanInputQuestionnaire;
@@ -387,13 +385,8 @@ final class ToolInputControl {
     tx.tools().update(List.of(updated));
     tx.threads().update(thread.touchVersion(mutationNow));
     if (command.decision() == ToolApprovalDecision.ALLOWED) {
-      // 批准后重建 Work 时同样只要求环境专用工具；逐调用路由的读工具根据参数选择资源读取或 Environment。
-      EnvironmentId environmentId =
-          tool.binding() != null
-                  && tool.binding().environmentSupport() == EnvironmentSupport.REQUIRED
-              ? tool.binding().environmentId()
-              : null;
-      tx.work().request(new WorkTarget(WorkTargetType.TOOL, tool.id()), environmentId);
+      tx.work()
+          .request(new WorkTarget(WorkTargetType.TOOL, tool.id()), tool.requiredEnvironmentId());
     } else {
       tx.work().request(new WorkTarget(WorkTargetType.THREAD, thread.id()));
     }
