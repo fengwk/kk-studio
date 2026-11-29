@@ -193,7 +193,7 @@ heartbeat 按固定间隔续租，不触碰业务事实；续租失败即停止�
 
 - **成功**要求输出计划的每个槽位都已物化且与槽位一一对应：媒体槽位是同画布、无 owner、有 blob 且 MIME 与 kind 匹配的资源，`TEXT` 槽位只有文本；随后整组替换节点当前资源，Run 置为 `SUCCEEDED` 并释放 pin。绝不发布半成品数组。
 - **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；取消来自客户端，CAS 只要求 Run 活跃，不需要租约。
-- **人工决议**由 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；确认未创建则置为 `FAILED`，仍无法确认则回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
+- **人工决议**由 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；明确未创建或外部任务明确失败则置为 `FAILED`，无法确认或暂时无法取回结果时可回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
 
 同一槽位重复物化返回既有 Resource 行，不新增行、不重复 pin，因此部分物化后崩溃的 Run 恢复后只补齐缺失槽位。
 

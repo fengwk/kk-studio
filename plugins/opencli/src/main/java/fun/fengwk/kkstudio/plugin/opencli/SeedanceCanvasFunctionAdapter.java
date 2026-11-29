@@ -21,13 +21,13 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonNumber;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.Execution;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionResource;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.ExecutionStatus;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubClient.HubResourceStream;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
@@ -52,6 +52,9 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       Set.of("seedance2.0", "seedance2.0fast", "seedance2.0_vip", "seedance2.0fast_vip");
   private static final String UNKNOWN_SUBMISSION =
       "Seedance submission outcome unknown; automatic resubmission is forbidden";
+  private static final String UNKNOWN_STATUS =
+      "Seedance asset result could not be recovered; resume to query the original asset";
+  private static final String STATUS_WAITING = "SEEDANCE_STATUS_WAITING";
 
   private static final JsonObject ARGS_SCHEMA =
       CanvasJson.parseObject(
@@ -136,7 +139,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     this.hubOrigin = OpenCliHubTransport.configuredOrigin(settings);
     this.client = Objects.requireNonNull(client, "client");
     uploader = new OpenCliReferenceUploader(client);
-    mapper = Objects.requireNonNull(objectMapper, "objectMapper").rebuild().build();
+    mapper = PluginHttpSupport.strictJson(objectMapper);
     this.clock = Objects.requireNonNull(clock, "clock");
     this.sleeper = Objects.requireNonNull(sleeper, "sleeper");
   }
@@ -275,7 +278,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     state.remove(OpenCliAdapterState.EXECUTION_ID);
     state.put(OpenCliAdapterState.ASSET_ID, assetId);
     state.put(OpenCliAdapterState.POLL_STARTED_AT, clock.instant().toString());
-    context.checkpoint("SEEDANCE_STATUS_WAITING", state);
+    context.checkpoint(STATUS_WAITING, state);
     return assetId;
   }
 
@@ -312,20 +315,22 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     if (submittedFlag == null || !submittedFlag.isBoolean() || submittedFlag.booleanValue()) {
       return false;
     }
-    JsonNode statusField = stdoutObject.get("status");
-    if (statusField != null
-        && (!statusField.isTextual() || "submitted".equals(statusField.textValue()))) {
+    if (!"failed".equals(statusText(stdoutObject))) {
       return false;
     }
+    // prepared 只证明 dry-run；失败也必须明确报告未发出提交请求。
+    boolean zeroCount = false;
     for (String countKey :
         List.of("submitRequestCount", "submit_request_count", "submit-request-count")) {
       JsonNode countNode = stdoutObject.get(countKey);
-      if (countNode != null
-          && (!countNode.isIntegralNumber() || countNode.bigIntegerValue().signum() != 0)) {
-        return false;
+      if (countNode != null) {
+        if (!countNode.isIntegralNumber() || countNode.bigIntegerValue().signum() != 0) {
+          return false;
+        }
+        zeroCount = true;
       }
     }
-    return true;
+    return zeroCount;
   }
 
   @Override
@@ -343,80 +348,123 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       } else {
         throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
       }
+    } else if ("SUBMITTED".equals(run.stage())) {
+      // 首次进入查询或人工 RESUME：先持久化新窗口；普通重领取沿用已有窗口。
+      state.put(OpenCliAdapterState.POLL_STARTED_AT, clock.instant().toString());
+      context.checkpoint(STATUS_WAITING, state);
     }
 
-    String executionId;
     Instant deadline = pollDeadline(state);
     while (true) {
-      if (!context.isRunning()) {
-        throw new IllegalStateException("Canvas Function run is no longer running");
-      }
-      if (!clock.instant().isBefore(deadline)) {
-        throw new OpenCliHubException("Seedance generation exceeded maximum wait");
-      }
-      executionId = OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
+      requireRunning(context);
+      Duration remaining = remainingPollTime(deadline);
+      String executionId =
+          OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
       if (executionId == null) {
-        sleep(Duration.ofMillis(settings.seedance().statusPollIntervalMillis()));
-        if (!context.isRunning()) {
-          throw new IllegalStateException("Canvas Function run is no longer running");
+        long waitMillis =
+            Math.min(settings.seedance().statusPollIntervalMillis(), remaining.toMillis());
+        try {
+          sleep(Duration.ofMillis(waitMillis));
+        } catch (RuntimeException failure) {
+          throw unknownStatus(context, failure);
         }
-        if (!clock.instant().isBefore(deadline)) {
-          throw new OpenCliHubException("Seedance generation exceeded maximum wait");
+        requireRunning(context);
+      }
+      Instant queryDeadline = clock.instant().plus(seedanceHubExecutionTimeout());
+      if (deadline.isBefore(queryDeadline)) {
+        queryDeadline = deadline;
+      }
+      Execution statusResult = null;
+      if (executionId == null) {
+        long timeoutMillis = Math.max(1, remainingPollTime(queryDeadline).toMillis());
+        try {
+          statusResult = client.execute(buildStatusArgv(assetId), timeoutMillis);
+        } catch (RuntimeException failure) {
+          throw unknownStatus(context, failure);
         }
-        Execution statusExecution =
-            client.execute(
-                buildStatusArgv(assetId), settings.seedance().hubExecutionTimeoutMillis());
-        executionId = statusExecution.id();
+        executionId = statusResult.id();
         state.put(OpenCliAdapterState.EXECUTION_ID, executionId);
         context.checkpoint("SEEDANCE_STATUS_POLLING", state);
       }
-      Execution statusResult =
-          awaitHubExecution(context, executionId, seedanceHubExecutionTimeout());
-      if (statusResult.status() != ExecutionStatus.SUCCEEDED) {
-        throw new OpenCliHubException(
-            "Seedance status Hub execution ended as " + statusResult.status());
+      if (statusResult == null || !statusResult.status().terminal()) {
+        Duration queryRemaining = remainingPollTime(queryDeadline);
+        try {
+          statusResult = awaitHubExecution(context, executionId, queryRemaining);
+        } catch (RuntimeException failure) {
+          // 没看到终态，保留查询 ID 供 RESUME 继续查。
+          throw unknownStatus(context, failure);
+        }
       }
-      JsonNode row = singleStdoutObject(statusResult.stdout());
-      String status = requiredText(row, "status");
-      switch (status) {
-        case "generating", "not_found" -> {
-          state.remove(OpenCliAdapterState.EXECUTION_ID);
-          context.checkpoint("SEEDANCE_STATUS_WAITING", state);
-        }
-        case "failed" -> throw new OpenCliHubException("Seedance asset ended as failed");
-        case "cancelled" -> throw new OpenCliHubException("Seedance asset ended as cancelled");
-        case "ready" -> {
-          if (!requiredBoolean(row, "downloaded")) {
-            throw new OpenCliHubException("ready Seedance asset was not downloaded");
-          }
-          if (statusResult.resources().size() != 1
-              || !statusResult
-                  .resources()
-                  .get(0)
-                  .mimeType()
-                  .toLowerCase(Locale.ROOT)
-                  .startsWith("video/")) {
-            throw new OpenCliHubException(
-                "ready Seedance asset requires exactly one video Hub resource");
-          }
-          state.remove(OpenCliAdapterState.EXECUTION_ID);
-          context.checkpoint("SEEDANCE_MATERIALIZING", state);
-          ExecutionResource output = statusResult.resources().get(0);
-          try (HubResourceStream stream = client.openResource(output)) {
-            UUID resourceId = context.materializeOutput(run.output(0), stream.content());
-            return List.of(resourceId);
-          } catch (IOException exception) {
-            // 次要关闭失败的原始 IOException 可能含 URI/path；只按 type 记录并抛出固定文案。
-            log.warn(
-                "failed to close Seedance Hub resource type={}",
-                exception.getClass().getSimpleName());
-            throw new UncheckedIOException(
-                new IOException("failed to close Seedance Hub resource"));
-          }
-        }
-        default -> throw new OpenCliHubException("unsupported Seedance asset status");
+      state.remove(OpenCliAdapterState.EXECUTION_ID);
+      JsonNode row =
+          statusResult.status() == ExecutionStatus.SUCCEEDED
+                  && clock.instant().isBefore(queryDeadline)
+              ? trySingleStdoutObject(statusResult.stdout())
+              : null;
+      String status = statusText(row);
+      if ("failed".equals(status) || "cancelled".equals(status)) {
+        throw new OpenCliHubException("Seedance asset ended as " + status);
+      }
+      boolean ready = "ready".equals(status);
+      // 查询已终结：无论结果是否可信，恢复时都不复用这个 ID。
+      context.checkpoint(ready ? "SEEDANCE_MATERIALIZING" : STATUS_WAITING, state);
+      if (ready) {
+        return materializeReady(context, run, row, statusResult.resources());
+      }
+      if (!"generating".equals(status) && !"not_found".equals(status)) {
+        throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
       }
     }
+  }
+
+  private List<UUID> materializeReady(
+      CanvasFunctionExecutionContext context,
+      CanvasFunctionFrozenRun run,
+      JsonNode row,
+      List<ExecutionResource> resources) {
+    JsonNode downloaded = row.path("downloaded");
+    if (!downloaded.isBoolean()
+        || !downloaded.booleanValue()
+        || resources.size() != 1
+        || !resources.get(0).mimeType().toLowerCase(Locale.ROOT).startsWith("video/")) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
+    }
+    try (HubResourceStream stream = client.openResource(resources.get(0))) {
+      return List.of(context.materializeOutput(run.output(0), stream.content()));
+    } catch (RuntimeException failure) {
+      throw unknownStatus(context, failure);
+    } catch (IOException failure) {
+      log.warn("Seedance Hub resource close failed type={}", failure.getClass().getSimpleName());
+      throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
+    }
+  }
+
+  private static RuntimeException unknownStatus(
+      CanvasFunctionExecutionContext context, RuntimeException failure) {
+    if (!context.isRunning()) {
+      return failure;
+    }
+    log.warn("Seedance asset recovery failed type={}", failure.getClass().getSimpleName());
+    return new CanvasFunctionUnknownException(UNKNOWN_STATUS);
+  }
+
+  private static String statusText(JsonNode row) {
+    JsonNode status = row == null ? null : row.get("status");
+    return status != null && status.isTextual() ? status.textValue() : null;
+  }
+
+  private static void requireRunning(CanvasFunctionExecutionContext context) {
+    if (!context.isRunning()) {
+      throw new IllegalStateException("Canvas Function run is no longer running");
+    }
+  }
+
+  private Duration remainingPollTime(Instant deadline) {
+    Duration remaining = Duration.between(clock.instant(), deadline);
+    if (remaining.isNegative() || remaining.isZero()) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
+    }
+    return remaining;
   }
 
   @Override
@@ -505,24 +553,6 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     }
   }
 
-  private JsonNode singleStdoutObject(String stdout) {
-    try {
-      JsonNode root = mapper.readTree(stdout);
-      if (root != null && root.isObject()) {
-        return root;
-      }
-      if (root instanceof ArrayNode array && array.size() == 1 && array.get(0).isObject()) {
-        return array.get(0);
-      }
-      throw new OpenCliHubException(
-          "Seedance stdout must be one object or a single-element object array");
-    } catch (JacksonException exception) {
-      // 原始 Jackson 失败可能含 stdout 片段，只按 type 记录并抛出固定文案。
-      log.warn("Seedance stdout is not valid JSON type={}", exception.getClass().getSimpleName());
-      throw new OpenCliHubException("Seedance stdout must be valid JSON");
-    }
-  }
-
   private MediaMetadata parseMetadata(CanvasFunctionFrozenReference reference, boolean video) {
     String container;
     if (video) {
@@ -553,12 +583,12 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
   private Instant pollDeadline(Map<String, Object> state) {
     String started = OpenCliAdapterState.optionalString(state, OpenCliAdapterState.POLL_STARTED_AT);
     if (started == null) {
-      throw new IllegalArgumentException("Seedance checkpoint is missing pollStartedAt");
+      throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
     }
     try {
       return Instant.parse(started).plus(settings.seedance().maxWaitMillis(), ChronoUnit.MILLIS);
     } catch (DateTimeParseException exception) {
-      throw new IllegalArgumentException("Seedance checkpoint pollStartedAt is invalid", exception);
+      throw new CanvasFunctionUnknownException(UNKNOWN_STATUS);
     }
   }
 
@@ -584,22 +614,6 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     if (durationMs < 2000L || durationMs > 15_000L) {
       throw new IllegalArgumentException(kind + " duration must be between 2 and 15 seconds");
     }
-  }
-
-  private static String requiredText(JsonNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isTextual() || value.textValue().isBlank()) {
-      throw new OpenCliHubException(field + " must be non-blank text");
-    }
-    return value.textValue();
-  }
-
-  private static boolean requiredBoolean(JsonNode node, String field) {
-    JsonNode value = node.get(field);
-    if (value == null || !value.isBoolean()) {
-      throw new OpenCliHubException(field + " must be boolean");
-    }
-    return value.booleanValue();
   }
 
   private static CanvasFunctionDefinition definition(String key, String label) {
