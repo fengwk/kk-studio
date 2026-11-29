@@ -11,9 +11,11 @@ import java.util.UUID;
  * <ol>
  *   <li>{@link #submit}：Runtime 已先把提交意图落库（{@code SUBMITTING}）后才调用。需要跨进程恢复外部任务身份或已产生的外部副产物的实现， 必须先
  *       {@link CanvasFunctionExecutionContext#checkpoint} 记录恢复所需事实，再发起外部提交；确认外部任务被接受后正常返回。
- *       无法确认提交是否生效且没有安全查询依据时抛 {@link CanvasFunctionUnknownException}。
- *   <li>{@link #execute}：提交事实已持久化。实现必须只查询并物化 {@code SUBMITTED} 的原任务，绝不能重新提交。
+ *   <li>{@link #execute}：实现必须只查询并物化 {@code SUBMITTED} 的原任务，绝不能重新提交。
  * </ol>
+ *
+ * <p>提交或恢复查询时，明确确认外部任务未创建才抛 {@link CanvasFunctionNotSubmittedException}；无法确认提交是否生效时抛 {@link
+ * CanvasFunctionUnknownException}。
  *
  * <p>{@code checkpoint} 只服务需要恢复外部事实的 adapter；本地、确定且可重复执行且不产生外部副作用的实现不得写 checkpoint， 提交事实本身由 Runtime
  * 的两阶段状态表达。

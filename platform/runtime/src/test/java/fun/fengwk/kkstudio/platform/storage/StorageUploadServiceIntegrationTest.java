@@ -42,6 +42,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.harness.model.TestImages;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
@@ -585,6 +586,41 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(16L, blobRow(ready.getBlobId()).width());
     assertEquals(12L, blobRow(ready.getBlobId()).height());
     verify(mediaProbe).probe(any(), any(), any(ReadDeadline.class));
+  }
+
+  /** 完成与去重都按实际 JPEG 的显示尺寸核对，不接受未旋转的编码宽高。 */
+  @Test
+  void completeAndDedupeValidateJpegDisplayDimensions() throws Exception {
+    byte[] content = TestImages.jpeg(16, 12, 6);
+    StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
+    request.setFilename("rotated.jpg");
+    request.setMediaType("image/jpeg");
+    request.setSizeBytes((long) content.length);
+    request.setSha256(sha256Hex(content));
+    request.setFormat("jpeg");
+    request.setOriginalWidth(12);
+    request.setOriginalHeight(16);
+    request.setStoredWidth(16);
+    request.setStoredHeight(12);
+    StorageUploadPendingDTO wrong = pendingOf(storageUploadService.reserve(request));
+    putUploadContent(wrong.getId(), content, "image/jpeg");
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(wrong.getId())), "dimensions");
+
+    request.setStoredWidth(12);
+    request.setStoredHeight(16);
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
+    putUploadContent(pending.getId(), content, "image/jpeg");
+    StorageUploadReadyDTO ready =
+        readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
+    BlobRow blob = blobRow(ready.getBlobId());
+    assertEquals(12L, blob.width());
+    assertEquals(16L, blob.height());
+    assertEquals(ready.getBlobId(), readyOf(storageUploadService.reserve(request)).getBlobId());
+
+    request.setStoredWidth(16);
+    request.setStoredHeight(12);
+    assertStorageVerification(() -> storageUploadService.reserve(request), "dimensions");
   }
 
   @Test

@@ -13,6 +13,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
@@ -352,6 +355,43 @@ class CanvasFunctionWorkerHeartbeatTest {
       verify(preSubmitFailure.transactions, never()).markUnknown(any(), any(), any(), any());
     } finally {
       preSubmitFailure.close();
+    }
+  }
+
+  /** 初次提交和恢复查询明确确认未创建时，统一走带租约围栏的失败写回。 */
+  @ParameterizedTest
+  @EnumSource(
+      value = CanvasFunctionSubmitState.class,
+      names = {"PENDING", "SUBMITTED"})
+  void confirmedNotSubmittedUsesFencedFailureTransition(CanvasFunctionSubmitState submitState) {
+    try (Fixture fixture = new Fixture(submitState)) {
+      when(fixture.workStore.renew(any(), any())).thenReturn(true);
+      if (submitState == CanvasFunctionSubmitState.PENDING) {
+        when(fixture.transactions.beginSubmit(any(), eq(fixture.claim.leaseToken())))
+            .thenReturn(fixture.frozenSubmitting);
+        doThrow(new CanvasFunctionNotSubmittedException())
+            .when(fixture.adapter)
+            .submit(any(), eq(fixture.frozenSubmitting));
+      } else {
+        doThrow(new CanvasFunctionNotSubmittedException())
+            .when(fixture.adapter)
+            .execute(any(), any());
+      }
+
+      fixture.worker.run(fixture.claim);
+
+      verify(fixture.transactions)
+          .failIfRunning(
+              fixture.claim.nodeId(),
+              fixture.claim.requestId(),
+              fixture.claim.leaseToken(),
+              "External task was not created");
+      verify(fixture.transactions, never()).markUnknown(any(), any(), any(), any());
+      verify(fixture.transactions, never()).confirmSubmitted(any(), any());
+      verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
+      if (submitState == CanvasFunctionSubmitState.SUBMITTED) {
+        verify(fixture.adapter, never()).submit(any(), any());
+      }
     }
   }
 

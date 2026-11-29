@@ -50,8 +50,23 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+function blankDraftScope(userId, spaceId, draftId) {
+  return `workspace-draft:${JSON.stringify([userId, spaceId, draftId])}`
+}
+
 export function composerDraftStorageKey(scope) {
   return `${COMPOSER_DRAFT_STORAGE_PREFIX}${scope}`
+}
+
+async function authenticatedUserId(page) {
+  const userId = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
+    if (!response.ok) return null
+    const account = await response.json().catch(() => null)
+    return typeof account?.id === 'string' && account.id.trim() ? account.id : null
+  })
+  assert(userId, 'authenticated user id is required from GET /api/auth/me')
+  return userId
 }
 
 export function isExitUnconfirmedConflict(error) {
@@ -196,23 +211,22 @@ export async function cleanupWorkspaceFixtureState(state) {
 }
 
 export async function clearWorkspaceBrowserState(page, fixture) {
+  if (page.url?.() === 'about:blank') return
   const spaceId = fixture?.space?.id ?? null
-  const draftScopes = fixture?.draftScopes ?? []
-  await page.evaluate(({ targetSpaceId, scopes, prefix }) => {
-    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
-      const key = localStorage.key(index)
-      if (!key) continue
-      if (targetSpaceId && key.startsWith('workspace-panes:') && key.includes(targetSpaceId)) {
-        localStorage.removeItem(key)
-      }
-      if (targetSpaceId && key.startsWith('workspace-sidebar:') && key.includes(targetSpaceId)) {
-        localStorage.removeItem(key)
-      }
+  const draftIds = fixture?.draftIds ?? []
+  if (!spaceId) return
+  const userId = await authenticatedUserId(page)
+  const spaceScope = JSON.stringify([userId, spaceId])
+  const keys = [
+    `workspace-panes:${spaceScope}`,
+    `workspace-sidebar:${spaceScope}`,
+    ...draftIds.map((draftId) => composerDraftStorageKey(blankDraftScope(userId, spaceId, draftId))),
+  ]
+  await page.evaluate((targetKeys) => {
+    for (const key of targetKeys) {
+      localStorage.removeItem(key)
     }
-    for (const scope of scopes) {
-      localStorage.removeItem(`${prefix}${scope}`)
-    }
-  }, { targetSpaceId: spaceId, scopes: draftScopes, prefix: COMPOSER_DRAFT_STORAGE_PREFIX }).catch(() => undefined)
+  }, keys)
 }
 
 export async function withUiFixture(page, createFixture, test) {
@@ -286,26 +300,21 @@ export async function bindBlankComposer(page, goto, fixture) {
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
   const activePane = page.locator('[data-pane-active]').first()
   const composer = await waitForComposer(page, activePane)
-  const draftId = await page.evaluate((spaceId) => {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index)
-      if (!key || !key.startsWith('workspace-panes:') || !key.includes(spaceId)) continue
-      const parsed = JSON.parse(localStorage.getItem(key) || 'null')
-      const focused = parsed?.bindings?.[parsed?.focusedPaneId]
-      if (focused?.kind === 'draft' && typeof focused.draftId === 'string') {
-        return focused.draftId
-      }
-    }
-    return null
-  }, fixture.space.id)
-  assert(draftId, `active blank pane in space ${fixture.space.id} has no draftId in workspace-panes state`)
-  const scope = `workspace-draft:${draftId}`
-  fixture.draftScopes = [...new Set([...(fixture.draftScopes ?? []), scope])]
+  const userId = await authenticatedUserId(page)
+  const panesKey = `workspace-panes:${JSON.stringify([userId, fixture.space.id])}`
+  const draftId = await page.evaluate((storageKey) => {
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null')
+    const focused = parsed?.bindings?.[parsed?.focusedPaneId]
+    return focused?.kind === 'draft' && typeof focused.draftId === 'string' ? focused.draftId : null
+  }, panesKey)
+  assert(draftId, `active blank pane in space ${fixture.space.id} has no draftId in ${panesKey}`)
+  const scope = blankDraftScope(userId, fixture.space.id, draftId)
+  fixture.draftIds = [...new Set([...(fixture.draftIds ?? []), draftId])]
   return {
     composer,
     draftId,
     scope,
-    draftKey: composerDraftStorageKey(scope),
+    draftKey: { spaceId: fixture.space.id, draftId },
   }
 }
 
@@ -381,24 +390,41 @@ export async function expectComposerText(page, expected, scopeSelector = '[data-
   }
 }
 
-export async function expectStorage(page, key, expected) {
-  if (typeof key === 'object') {
-    await expectThreadDraft(page, key.threadId, expected)
+export async function expectStorage(page, key, expected, options) {
+  assert(
+    expected === null || typeof expected === 'string',
+    `expected draft value must be a string or null, got ${JSON.stringify(expected)}`,
+  )
+  const timeout = options?.timeoutMs ?? 10_000
+  const userId = await authenticatedUserId(page)
+  const fields = key != null && typeof key === 'object' && !Array.isArray(key)
+    ? Object.keys(key).sort().join(',')
+    : ''
+  if (fields === 'threadId') {
+    assert(typeof key.threadId === 'string' && key.threadId.trim(), 'threadId must be non-empty')
+    await expectThreadDraft(page, userId, key.threadId, expected, timeout)
     return
   }
+  assert(
+    fields === 'draftId,spaceId'
+      && typeof key.spaceId === 'string' && key.spaceId.trim()
+      && typeof key.draftId === 'string' && key.draftId.trim(),
+    `expectStorage requires { threadId } or { spaceId, draftId }, got ${JSON.stringify(key)}`,
+  )
+  const storageKey = composerDraftStorageKey(blankDraftScope(userId, key.spaceId, key.draftId))
   let actual = null
   try {
     if (expected === null) {
       await page.waitForFunction(
-        (storageKey) => localStorage.getItem(storageKey) === null,
-        key,
-        { timeout: 10_000 },
+        (targetKey) => localStorage.getItem(targetKey) === null,
+        storageKey,
+        { timeout },
       )
       return
     }
     await page.waitForFunction(
-      ({ storageKey, text }) => {
-        const raw = localStorage.getItem(storageKey)
+      ({ targetKey, text }) => {
+        const raw = localStorage.getItem(targetKey)
         if (raw == null) return false
         let parsed
         try {
@@ -426,27 +452,44 @@ export async function expectStorage(page, key, expected) {
           && part.text === text
         )
       },
-      { storageKey: key, text: expected },
-      { timeout: 10_000 },
+      { targetKey: storageKey, text: expected },
+      { timeout },
     )
-  } catch {
-    actual = await page.evaluate((storageKey) => localStorage.getItem(storageKey), key)
+  } catch (error) {
+    if (error?.name !== 'TimeoutError' && error?.code !== 'ERR_ASSERTION') {
+      throw error
+    }
+    actual = await page.evaluate((targetKey) => localStorage.getItem(targetKey), storageKey)
     throw new Error(
-      `localStorage mismatch for ${key}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
+      `localStorage mismatch for ${storageKey}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
     )
   }
 }
 
-async function expectThreadDraft(page, threadId, expected) {
-  const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
-    const persisted = await page.evaluate(async ({ id, text }) => {
+async function expectThreadDraft(page, userId, threadId, expected, timeoutMs = 10_000) {
+  const dbName = `kk-studio.thread-drafts:${userId}`
+  const deadline = Date.now() + timeoutMs
+  do {
+    const persisted = await page.evaluate(async ({ targetDbName, id, text }) => {
+      let abortedMissingDb = false
       const db = await new Promise((resolve, reject) => {
-        const request = indexedDB.open('kk-studio.thread-drafts', 1)
+        const request = indexedDB.open(targetDbName, 1)
+        request.onupgradeneeded = () => {
+          abortedMissingDb = true
+          try {
+            request.transaction?.abort()
+          } catch {
+            // Do not create an empty database when probing before first write.
+          }
+        }
         request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
+        request.onerror = () => (abortedMissingDb ? resolve(null) : reject(request.error))
       })
+      if (!db) return false
       try {
+        if (db.objectStoreNames && typeof db.objectStoreNames.contains === 'function' && !db.objectStoreNames.contains('threadDrafts')) {
+          return false
+        }
         const record = await new Promise((resolve, reject) => {
           const request = db.transaction('threadDrafts', 'readonly').objectStore('threadDrafts').get(id)
           request.onsuccess = () => resolve(request.result)
@@ -463,11 +506,12 @@ async function expectThreadDraft(page, threadId, expected) {
       } finally {
         db.close()
       }
-    }, { id: threadId, text: expected })
+    }, { targetDbName: dbName, id: threadId, text: expected })
     if (persisted) return
+    if (Date.now() >= deadline) break
     await sleep(50)
-  }
-  throw new Error(`Thread ${threadId} draft was not persisted within 10000ms`)
+  } while (Date.now() < deadline)
+  throw new Error(`Thread ${threadId} draft in ${dbName} was not persisted within ${timeoutMs}ms`)
 }
 
 export async function waitForPlaceholder(composer, visible) {

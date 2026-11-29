@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
@@ -88,6 +89,8 @@ public class CanvasFunctionWorker {
           claim.nodeId(),
           claim.requestId());
       markUnknownIfOwned(claim, ownershipLost, unknown.getMessage());
+    } catch (CanvasFunctionNotSubmittedException notSubmitted) {
+      failIfOwned(claim, ownershipLost, "External task was not created");
     } catch (CanvasFunctionInternalCancellation cancellation) {
       log.debug(
           "Canvas Function worker stopped after CAS cancellation nodeId={} requestId={}",
@@ -167,7 +170,9 @@ public class CanvasFunctionWorker {
       registered.adapter().submit(context, submitting);
       requireOwnership(ownershipLost);
       return transactions.confirmSubmitted(context.currentRun(), claim.leaseToken());
-    } catch (CanvasFunctionUnknownException | CanvasFunctionInternalCancellation passthrough) {
+    } catch (CanvasFunctionUnknownException
+        | CanvasFunctionNotSubmittedException
+        | CanvasFunctionInternalCancellation passthrough) {
       throw passthrough;
     } catch (Exception error) {
       log.warn(

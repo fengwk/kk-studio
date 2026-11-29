@@ -519,7 +519,7 @@ HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fe
 联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者都回显可空图片事实与响应时刻的 `expiresAt`（Instant）。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
-浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸（仅作为上传记录自身的展示属性），`storedWidth` / `storedHeight` 是 PUT 字节的实际尺寸。reserve 对图片要求全部四类事实：命中同内容 ACTIVE Blob 时直接复验该 Blob 的已验证媒体类型与像素尺寸，未命中时在 complete 阶段由服务端对实际存储字节执行 ffprobe 探测，核对真实图片 MIME 与像素宽高和声明的 `format`、`storedWidth`、`storedHeight` 一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；PENDING/READY 响应原样返回四类图片事实，非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸（仅作为上传记录自身的展示属性），`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。reserve 对图片要求全部四类事实：命中同内容 ACTIVE Blob 时直接复验该 Blob 的已验证媒体类型与显示像素尺寸，未命中时在 complete 阶段由服务端探测实际存储字节，核对真实图片 MIME 与显示宽高和声明的 `format`、`storedWidth`、`storedHeight` 一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；PENDING/READY 响应原样返回四类图片事实，非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
 complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
@@ -537,11 +537,15 @@ complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结�
 并前移下次扫描时刻。后台按数据库时间领取到期批次并推进 `next_attempt_at`：删除失败保留墓碑并短退避重试；
 删除成功且数据库时间仍在 `retire_after` 之前时保留墓碑，将下次扫描安排在不超过 `retire_after` 的时刻；
 只有删除开始前的数据库时间已达到 `retire_after` 且随后的 S3 DELETE 成功，才按 `retire_after <= claimed_retire_after`
-条件删除墓碑行，避免并发推迟截止时误删。它提供迟到写入后的最终清理并保证墓碑规模有界；对象存储写入本身仍可能发生，
-该保证不是存储侧写入围栏。
+条件删除墓碑行，避免并发推迟截止时误删。最终清理依赖部署的对象存储约束，不提供存储侧写入围栏：
+对象存储必须保证已验签或已接受的在途写入在对应截止后的余量内完成落盘或终止，且余量须覆盖时钟偏差。
+`kk-studio.storage.maintenance.object-cleanup-presigned-grace` 默认 `30m`，从预签名 PUT 失效时刻起算；
+`kk-studio.storage.maintenance.object-cleanup-server-write-grace` 默认 `5m`，从服务端写入预算截止时刻起算。
+部署时按对象存储最晚落盘上界配置这两项；超出余量的写入可能在墓碑退休后留下孤儿对象。
 
-[`storage/media`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/media/) 在上传确认后用 ffprobe 补充权威媒体事实、
-用 ffmpeg 生成 webp 预览；探针失败时退回 HEAD 元数据，非媒体内容的上传契约不受影响。可执行文件与临时目录（含服务端上传暂存）由
+[`storage/media`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/media/) 在完成上传前用 ffprobe 探测权威媒体事实。
+JPEG 宽高按字节头的 EXIF 方向换算；动画 WebP 使用整图画布尺寸，当 ffprobe 无法提供尺寸时读取 VP8X 画布头，不解码像素。
+探针失败时退回只有 MIME 的 HEAD 元数据，不可用于通过图片尺寸校验，非媒体内容的上传契约不受影响。预览由 ffmpeg 生成；可执行文件与临时目录（含服务端上传暂存）由
 `kk-studio.storage.media` 配置。用户上传的已缩放图片将原始尺寸与存储尺寸保存在 durable Resource 中，Provider 读取时直接发送存储字节。图片前的英文标签包含 `resource://files/<uuid>`、原始尺寸和显示尺寸；仅当图像实际缩放时提示将坐标映射回原图。插件原图保持不变；首次需要缩放时按原图与档位生成独立 Blob，并在 `storage_image_model_view` 持久化原图、档位、模型视图 Blob 与尺寸。模型视图由该关联持有引用，原图最后一个引用释放时同事务删除关联并释放模型视图。被移到用户消息的工具图片以 `Tool call <toolCallId> image:` 标出来源。
 
 `storageMedia.maxImagesPerRequest` 默认 20。接受新用户消息时，图片数量取用户设置与所选模型协议已知上限的较小值；超出的图片在写入历史前截去，并附加模型可见的英文说明。该限制只处理当前新消息，不删减历史中的图片；跨历史累计超限由压缩流程处理。Provider attempt 读取缓存权重总计 100 MiB、单项最多 8 MiB，只按容量淘汰，不按时间过期；持久模型视图不会因缓存淘汰而重算。

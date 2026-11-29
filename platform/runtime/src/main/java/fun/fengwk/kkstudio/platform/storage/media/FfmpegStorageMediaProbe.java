@@ -15,7 +15,9 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -144,7 +146,14 @@ public class FfmpegStorageMediaProbe {
             .findFirst()
             .orElse(null);
     if (video != null && isProbeableImage(video, output.format())) {
-      return imageFacts(video, output.format());
+      StorageMediaFacts facts = imageFacts(video, output.format(), original);
+      if (deadline.isExpired()) {
+        throw new StorageReadTimeoutException("media probe deadline exceeded reading image facts");
+      }
+      return facts;
+    }
+    if (video != null && isWebpPipe(video, output.format())) {
+      return WebpAnimationCanvas.probe(original, deadline);
     }
     if (video != null && isVideoContainer(output.format())) {
       return videoFacts(video, output.format());
@@ -155,14 +164,19 @@ public class FfmpegStorageMediaProbe {
     throw new IllegalArgumentException("content is not probeable image/video/audio media");
   }
 
-  private StorageMediaFacts imageFacts(FfprobeStream video, FfprobeFormat format) {
+  private StorageMediaFacts imageFacts(FfprobeStream video, FfprobeFormat format, Path original) {
     String codec = video.codecName().toLowerCase(Locale.ROOT);
     String mediaType;
+    long width = video.width();
+    long height = video.height();
     if (JPEG_CODECS.contains(codec)) {
       mediaType = "image/jpeg";
+      if (jpegSwapsAxes(original)) {
+        return new StorageMediaFacts(mediaType, height, width, null);
+      }
     } else if ("png".equals(codec)) {
       mediaType = "image/png";
-    } else if ("webp".equals(codec)) {
+    } else if ("webp".equals(codec) || "webp_anim".equals(codec)) {
       mediaType = "image/webp";
     } else if ("gif".equals(codec)) {
       mediaType = "image/gif";
@@ -172,7 +186,15 @@ public class FfmpegStorageMediaProbe {
     } else {
       throw new IllegalArgumentException("unsupported image codec: " + codec);
     }
-    return new StorageMediaFacts(mediaType, (long) video.width(), (long) video.height(), null);
+    return new StorageMediaFacts(mediaType, width, height, null);
+  }
+
+  private static boolean jpegSwapsAxes(Path original) {
+    try (InputStream input = new BufferedInputStream(Files.newInputStream(original))) {
+      return JpegExifOrientation.swapsAxes(JpegExifOrientation.read(input));
+    } catch (IOException error) {
+      throw new UncheckedIOException("failed to open JPEG header", error);
+    }
   }
 
   private StorageMediaFacts videoFacts(FfprobeStream video, FfprobeFormat format) {
@@ -229,13 +251,19 @@ public class FfmpegStorageMediaProbe {
     if ("png".equals(codec) && hasFormat(format.formatName(), "png_pipe")) {
       return true;
     }
-    if ("webp".equals(codec) && hasFormat(format.formatName(), "webp_pipe")) {
+    if (isWebpPipe(video, format)
+        || ("webp_anim".equals(codec) && hasFormat(format.formatName(), "webp_anim"))) {
       return true;
     }
     if ("gif".equals(codec) && hasFormat(format.formatName(), "gif")) {
       return true;
     }
     return "hevc".equals(codec) && isHeif(format);
+  }
+
+  private static boolean isWebpPipe(FfprobeStream video, FfprobeFormat format) {
+    return "webp".equalsIgnoreCase(video.codecName())
+        && hasFormat(format.formatName(), "webp_pipe");
   }
 
   private static boolean isVideoContainer(FfprobeFormat format) {

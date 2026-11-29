@@ -101,8 +101,17 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     CanvasResource target =
         materializeTarget(canvasId, targetNodeId, frozen.requestId(), frozen.output(0));
 
-    // 推进到 SUBMITTING
+    // 提交仍未确认，但已持久化原执行 ID 与来源。
     runtimeTransactions.beginSubmit(frozen, claim.leaseToken());
+    Map<String, Object> adapterState =
+        Map.of("executionId", "job-123", "hubOrigin", "http://hub.local/");
+    runtimeTransactions.checkpoint(
+        canvasId,
+        targetNodeId,
+        frozen.requestId(),
+        claim.leaseToken(),
+        "SEEDANCE_SUBMISSION_POLLING",
+        adapterState);
 
     // 模拟提交结果不明，收敛为 UNKNOWN
     assertTrue(
@@ -118,6 +127,7 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(
         "external submission outcome is unknown; manual verification required", unknownRun.error());
     assertFalse(runRepository.holdsLease(unknownRun.nodeId(), claim.leaseToken()));
+    assertEquals(adapterState, decode(unknownRun).adapterState());
 
     // UNKNOWN 状态下必须保留 INPUT 和 OUTPUT pin，预分配目标资源不能被丢弃
     assertFalse(pinRepository.findByRun(canvasId, targetNodeId, unknownRun.requestId()).isEmpty());
@@ -145,9 +155,11 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(CanvasFunctionRunStatus.READY, resumed.status());
     assertEquals("SUBMITTED", resumed.stage());
     assertNull(resumed.error());
-    CanvasFunctionFrozenRun frozenResumed = decode(resumed);
+    CanvasFunctionFrozenRun frozenResumed =
+        decode(runRepository.findByNodeId(targetNodeId).orElseThrow());
     assertEquals(CanvasFunctionSubmitState.SUBMITTED, frozenResumed.submitState());
-    assertTrue(frozenResumed.submitted());
+    assertEquals("SUBMITTED", frozenResumed.stage());
+    assertEquals(adapterState, frozenResumed.adapterState());
 
     // pin 仍然保留
     assertFalse(pinRepository.findByRun(canvasId, targetNodeId, resumed.requestId()).isEmpty());
@@ -155,6 +167,9 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     // 再次领取执行：已处于 SUBMITTED，直接 execute 物化并 completeSuccess
     ClaimedRun resumedClaim =
         workStore.claimNext(Duration.ofSeconds(30), UUID.randomUUID()).orElseThrow();
+    assertFalse(
+        runtimeTransactions.markUnknown(
+            targetNodeId, frozen.requestId(), claim.leaseToken(), "stale worker"));
     assertTrue(
         runtimeTransactions.completeSuccess(
             decode(resumedClaim.run()),
