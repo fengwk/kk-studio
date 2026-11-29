@@ -293,7 +293,8 @@ class IdeLeaseCoordinatorTest {
     }
 
     @Override
-    UUID boundUser(EnvironmentId environmentId, UUID viewId) {
+    UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+      assertEquals(IDENTITY, identity);
       return useOverride ? boundUserOverride : USER_ID;
     }
 

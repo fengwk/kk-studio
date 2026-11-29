@@ -136,12 +136,12 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
       if (existing == null) {
         throw IdeProtocol.viewGone("IDE view is gone; open a new view before retrying");
       }
-      bindings.verifyOrRecoverViewUser(userId, identity, existing, browserSessionId);
+      bindings.verifyOrRecoverViewUser(userId, identity, existing);
     } else {
       IdeViewSnapshotStore.View existing =
           snapshotBoundary.refresh(environmentId, identity).find(viewId).orElse(null);
       if (existing != null) {
-        bindings.verifyOrRecoverViewUser(userId, identity, existing, browserSessionId);
+        bindings.verifyOrRecoverViewUser(userId, identity, existing);
         if (!existing.claimId().equals(claimId)) {
           throw ResourceAccess.notFound();
         }
@@ -520,7 +520,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     if (!result.reply().getOk()) {
       snapshotBoundary.acceptFailureSnapshot(result);
       if (IdeProtocol.isViewGone(result.reply())) {
-        bindings.evictView(binding.identity(), parsedViewId);
+        bindings.evictGoneView(binding.identity(), binding.view());
         revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
       }
       throw IdeProtocol.rejection(result.reply());
@@ -539,8 +539,6 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
         throw IdeProtocol.protocolFailure(
             "daemon reported close success while the view remains open");
       }
-    } else {
-      bindings.evictView(binding.identity(), parsedViewId);
     }
     revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
   }
@@ -586,7 +584,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
     IdeViewSnapshotStore.View view = snapshot.find(parsedViewId).orElse(null);
     if (view != null) {
-      bindings.verifyOrRecoverViewUser(principal.userId(), identity, view, browserSessionId);
+      bindings.verifyOrRecoverViewUser(principal.userId(), identity, view);
       if (!view.browserSessionId().equals(browserSessionId)) {
         throw IdeProtocol.viewOwnedByOther();
       }
@@ -619,7 +617,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
       if (view == null) {
         throw IdeProtocol.viewGone("IDE view is gone; open a new view before retrying");
       }
-      bindings.verifyOrRecoverViewUser(userId, identity, view, browserSessionId);
+      bindings.verifyOrRecoverViewUser(userId, identity, view);
     }
     Binding binding =
         bindings.requireBinding(
@@ -629,26 +627,16 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
             bindingEpoch,
             expectedDaemonInstanceId,
             userId);
-    bindings.bindUser(userId, binding.identity(), viewId);
+    bindings.requireUser(userId, binding.identity(), viewId);
     return binding;
   }
 
   UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
-    UUID bound = bindings.boundUser(identity, viewId);
-    return bound != null ? bound : boundUser(identity.environmentId(), viewId);
-  }
-
-  UUID boundUser(EnvironmentId environmentId, UUID viewId) {
-    return transport
-        .connectionIdentity(environmentId)
-        .map(identity -> bindings.boundUser(identity, viewId))
-        .orElse(null);
+    return bindings.boundUser(identity, viewId);
   }
 
   void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, UUID userId) {
-    if (snapshotBoundary.cachedView(identity, viewId).isPresent()) {
-      bindings.recoverUserIfUnbound(userId, identity, viewId);
-    }
+    bindings.recoverUserIfUnbound(userId, identity, viewId);
   }
 
   int trackedUserBindingCount() {

@@ -10,7 +10,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * 权威 IDE 快照的唯一读写入口：读 Daemon 当前完整快照，并把回执交给 {@link IdeViewSnapshotStore}，在换代、revision 与绑定漂移上失败关闭。
@@ -24,8 +24,7 @@ final class IdeSnapshots {
   private final IdeCommandTransport transport;
   private final IdeViewSnapshotStore store;
   private final IdeBootstrapTicketService bootstrapTickets;
-  private volatile BiConsumer<DaemonConnectionIdentity, IdeViewSnapshotStore.Snapshot>
-      snapshotObserver = (ignoredIdentity, ignoredSnapshot) -> {};
+  private volatile Consumer<EnvironmentId> snapshotObserver = ignored -> {};
 
   IdeSnapshots(
       IdeCommandCaller caller,
@@ -38,7 +37,7 @@ final class IdeSnapshots {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
   }
 
-  void onSnapshot(BiConsumer<DaemonConnectionIdentity, IdeViewSnapshotStore.Snapshot> observer) {
+  void onSnapshot(Consumer<EnvironmentId> observer) {
     this.snapshotObserver = Objects.requireNonNull(observer, "observer");
   }
 
@@ -126,7 +125,7 @@ final class IdeSnapshots {
       cleanupReplacedTickets(identity, acceptance.previous(), acceptance.snapshot());
     }
     if (acceptance.status() != IdeViewSnapshotStore.Status.STALE) {
-      snapshotObserver.accept(identity, acceptance.snapshot());
+      snapshotObserver.accept(identity.environmentId());
     }
     return acceptance.snapshot();
   }

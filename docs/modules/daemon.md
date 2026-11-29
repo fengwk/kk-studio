@@ -14,7 +14,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 主要实现位于 [`internal/runtime`](../../daemon/internal/runtime/) 和 [`internal/transport`](../../daemon/internal/transport/)；控制协议的唯一 Schema 是 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，Go 生成代码在 [`internal/protocol`](../../daemon/internal/protocol/)。服务端先绑定 Environment 并发送 SETTINGS，再发送完整 ENVIRONMENT_CONFIG 快照；配置可用后 Daemon 进入 READY。配置校验失败时 Daemon 上报状态并等待修复，不会把无效配置作为已应用配置公布。
 
-Daemon 定期发送心跳；连接中断后按退避策略重连。能力调用通过 invocation journal 去重，并在重连后响应 RECOVER，使已受理任务可以恢复对账而不重复执行副作用。取消、超时和关停都由运行时协调执行器收敛；子进程只有在受管范围结束得到确认后才报告退出。运行状态通过 READY、HEARTBEAT 和 RUNTIME_STATUS 上报。
+控制流的单次接收超时只结束本次等待；正在读取的帧由下一次接收继续取得，不重置控制流或并行的 IDE 流。Daemon 定期发送心跳；连接中断后按退避策略重连。能力调用通过 invocation journal 去重，并在重连后响应 RECOVER，使已受理任务可以恢复对账而不重复执行副作用。取消、超时和关停都由运行时协调执行器收敛；子进程只有在受管范围结束得到确认后才报告退出。运行状态通过 READY、HEARTBEAT 和 RUNTIME_STATUS 上报。
 
 ### 能力装配与运行时调度
 
@@ -40,7 +40,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`int
 
 ## 受管 IDE
 
-IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发；本地视图上下文取消或控制流退场时，transport 立即对该 HTTP/2 流设置读写超时以重置流，直接释放阻塞在流控窗口上的转发协程与视图租用，不等待对端回帧。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
+IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
 
 ## 开发与验证
 

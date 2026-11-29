@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.awaitility.Awaitility.await;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -8,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -16,10 +16,12 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.eclipse.jetty.ee11.servlet.FilterHolder;
 import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
 import org.eclipse.jetty.ee11.servlet.ServletHolder;
 import org.eclipse.jetty.server.Server;
@@ -44,6 +46,11 @@ import org.springframework.boot.ssl.DefaultSslBundleRegistry;
 import org.springframework.boot.ssl.SslBundle;
 import org.springframework.boot.ssl.SslBundles;
 import org.springframework.boot.ssl.SslStoreBundle;
+import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
+import org.springframework.web.context.support.GenericWebApplicationContext;
+import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
@@ -51,14 +58,17 @@ import fun.fengwk.kkstudio.ide.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeConfiguration;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
+import fun.fengwk.kkstudio.ide.http.ClusterEnvironmentIdeInternalDataPlaneController;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
+import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
@@ -84,8 +94,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyStore;
 import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -124,6 +137,7 @@ class IdeGatewayJettyIntegrationTest {
       new StudioPrincipal(USER_ID, "test", StudioRole.USER);
   private static final DaemonConnectionIdentity IDENTITY =
       new DaemonConnectionIdentity(ENV, "daemon-owner-1");
+  private static final UUID OWNER_NODE = UUID.randomUUID();
 
   private static Server node1Server;
   private static Server node2Server;
@@ -198,9 +212,10 @@ class IdeGatewayJettyIntegrationTest {
 
     ticketService = mock(IdeBootstrapTicketService.class);
     sessionHandler = new IdeBrowserSessionHandler(ticketService, registry, snapshots, transport);
-    clusterClient = mock(IdeClusterClient.class);
-    when(clusterClient.signHeaders(any(), any(), any()))
-        .thenReturn(Map.of("X-KK-Cluster-Signature", "sig123"));
+    String testSecret = UUID.randomUUID().toString();
+    ClusterInternalAuthentication signer = testAuthentication(testSecret, UUID.randomUUID());
+    ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
+    clusterClient = new IdeClusterClient(httpClient, new ObjectMapper(), signer);
 
     // 2. Start Node 2 (Owner)
     node2Server = new Server();
@@ -213,7 +228,7 @@ class IdeGatewayJettyIntegrationTest {
 
     ClusterNodeRegistry node2ClusterRegistry = mock(ClusterNodeRegistry.class);
     when(node2ClusterRegistry.route(ENV))
-        .thenAnswer(inv -> Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(OWNER_NODE)));
 
     IdeRemoteDataPlaneForwarder node2Forwarder =
         new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
@@ -228,8 +243,10 @@ class IdeGatewayJettyIntegrationTest {
 
     ServletContextHandler node2Context = new ServletContextHandler();
     node2Context.setContextPath("/");
-    node2Context.addServlet(
-        new ServletHolder(new InternalServlet(node2DataPlane)), "/internal/ide/environments/*");
+    ClusterEnvironmentIdeInternalDataPlaneController internalController =
+        new ClusterEnvironmentIdeInternalDataPlaneController(
+            node2DataPlane, node2ClusterRegistry, verifier);
+    addInternalMvc(node2Context, internalController);
     node2Context.addServlet(new ServletHolder(new GatewayServlet(node2DataPlane)), "/ide/*");
     node2Server.setHandler(node2Context);
     node2Server.start();
@@ -248,7 +265,7 @@ class IdeGatewayJettyIntegrationTest {
             inv ->
                 Optional.of(
                     ClusterOwnerRoute.remote(
-                        UUID.randomUUID(), URI.create("http://127.0.0.1:" + node2Port))));
+                        OWNER_NODE, URI.create("http://127.0.0.1:" + node2Port))));
 
     IdeRemoteDataPlaneForwarder node1Forwarder =
         new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
@@ -271,7 +288,28 @@ class IdeGatewayJettyIntegrationTest {
     node1Port = node1Connector.getLocalPort();
 
     // 4. Start the TLS owner and the TLS forwarding gateway
-    startTlsOwnerAndGateway(node2DataPlane);
+    startTlsOwnerAndGateway(internalController);
+  }
+
+  private static ClusterInternalAuthentication testAuthentication(String testSecret, UUID nodeId) {
+    return new HmacClusterInternalAuthentication(
+        testSecret, nodeId, Clock.systemUTC(), Duration.ofMinutes(1), 1024);
+  }
+
+  private static void addInternalMvc(
+      ServletContextHandler jetty, ClusterEnvironmentIdeInternalDataPlaneController controller) {
+    GenericWebApplicationContext mvc = new GenericWebApplicationContext();
+    new AnnotatedBeanDefinitionReader(mvc).register(DelegatingWebMvcConfiguration.class);
+    mvc.registerBean(ClusterEnvironmentIdeInternalDataPlaneController.class, () -> controller);
+    jetty.addServlet(new ServletHolder(new DispatcherServlet(mvc)), "/");
+    jetty.addFilter(
+        new FilterHolder(
+            (request, response, chain) -> {
+              internalCookie.set(((HttpServletRequest) request).getHeader("Cookie"));
+              chain.doFilter(request, response);
+            }),
+        "/internal/ide/environments/*",
+        EnumSet.of(DispatcherType.REQUEST));
   }
 
   @AfterAll
@@ -814,14 +852,16 @@ class IdeGatewayJettyIntegrationTest {
             JettyConnectionHandover.handover(nonJettyReq, 101, Map.of(), mock(TunnelStream.class)));
   }
 
-  /**
-   * 真实 Jetty 容器验收： 1) 本地 owner 数据面处理 application/x-www-form-urlencoded POST 时不消费请求体（即使表单体含
-   * folder/ew 字段名也能完整送达 Daemon）； 2) 跨节点 WebSocket 交接保留原始大小写头（Set-Cookie、Keep-Alive）时仍被一致过滤，合法应用头保留。
-   */
+  /** 本地与跨节点 Jetty MVC 数据面都保留表单原文和浏览器 raw query；跨节点 WebSocket 交接仍过滤禁用响应头。 */
   @Test
   void formUrlEncodedBodyIsNotConsumedAndWebSocketHandoverFiltersMixedCaseForbiddenHeaders()
       throws Exception {
-    String formBody = "folder=%2Fetc%2Fpasswd&ew=true&content=hello+world";
+    byte[] formBody =
+        "folder=%2Fnotes&content=hello+world&content=%E4%BD%A0%E5%A5%BD"
+            .getBytes(StandardCharsets.UTF_8);
+    String rawPath = "/form-submit?workspace=%2Fmanaged%2Fworkspace&label=a%2bb+%E4%BD%A0";
+    AtomicReference<TunnelHttpRequest> receivedRequest = new AtomicReference<>();
+    AtomicReference<byte[]> receivedBody = new AtomicReference<>();
     ownerTunnels.setTunnel(
         new SimpleEnvironmentTunnel(
             IDENTITY,
@@ -846,7 +886,8 @@ class IdeGatewayJettyIntegrationTest {
                             chunk.get(bytes);
                             body.write(bytes);
                           }
-                          assertEquals(formBody, body.toString(StandardCharsets.UTF_8));
+                          receivedRequest.set(req);
+                          receivedBody.set(body.toByteArray());
                           exchange.respond(
                               new TunnelExchange.Response(
                                   200, Map.of("Content-Type", List.of("text/plain"))));
@@ -880,25 +921,26 @@ class IdeGatewayJettyIntegrationTest {
               return exchange;
             }));
 
-    HttpRequest formPost =
-        HttpRequest.newBuilder(
-                URI.create(
-                    "http://127.0.0.1:"
-                        + node2Port
-                        + "/ide/"
-                        + ENV
-                        + "/"
-                        + VIEW
-                        + "/form-submit?workspace=%2Fmanaged%2Fworkspace"))
-            .POST(HttpRequest.BodyPublishers.ofString(formBody))
-            .header("Origin", "http://127.0.0.1:" + node2Port)
-            .header("Cookie", IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie)
-            .header("Content-Type", "application/x-www-form-urlencoded")
-            .build();
-    HttpResponse<String> postResponse =
-        httpClient.send(formPost, HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, postResponse.statusCode());
-    assertEquals("ok", postResponse.body());
+    for (int port : List.of(node2Port, node1Port)) {
+      receivedRequest.set(null);
+      receivedBody.set(null);
+      String origin = "http://127.0.0.1:" + port;
+      HttpRequest formPost =
+          HttpRequest.newBuilder(URI.create(origin + "/ide/" + ENV + "/" + VIEW + rawPath))
+              .timeout(Duration.ofSeconds(10))
+              .POST(HttpRequest.BodyPublishers.ofByteArray(formBody))
+              .header("Origin", origin)
+              .header("Cookie", IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie)
+              .header("Content-Type", "application/x-www-form-urlencoded")
+              .build();
+      HttpResponse<String> postResponse =
+          httpClient.send(formPost, HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, postResponse.statusCode());
+      assertEquals("ok", postResponse.body());
+      assertEquals("POST", receivedRequest.get().method());
+      assertEquals("/ide/" + VIEW + "/1" + rawPath, receivedRequest.get().path());
+      assertArrayEquals(formBody, receivedBody.get());
+    }
 
     try (Socket raw = new Socket("127.0.0.1", node1Port)) {
       OutputStream out = raw.getOutputStream();
@@ -986,7 +1028,8 @@ class IdeGatewayJettyIntegrationTest {
    * <p>TLS owner 复用 Node 2 的 owner 数据面；owner 强制 SNI；客户端信任来自真实 Spring Boot bundle，经 {@code
    * kk-studio.cluster.ssl-bundle} 的 bundle 名解析。
    */
-  private static void startTlsOwnerAndGateway(IdeGatewayDataPlane ownerDataPlane) throws Exception {
+  private static void startTlsOwnerAndGateway(
+      ClusterEnvironmentIdeInternalDataPlaneController internalController) throws Exception {
     Path keyStore = tlsDir.resolve("cluster.p12");
     generateSelfSignedCertificate(keyStore);
     sslBundles =
@@ -1006,8 +1049,7 @@ class IdeGatewayJettyIntegrationTest {
     tlsOwnerServer.addConnector(ownerConnector);
     ServletContextHandler ownerContext = new ServletContextHandler();
     ownerContext.setContextPath("/");
-    ownerContext.addServlet(
-        new ServletHolder(new InternalServlet(ownerDataPlane)), "/internal/ide/environments/*");
+    addInternalMvc(ownerContext, internalController);
     tlsOwnerServer.setHandler(ownerContext);
     tlsOwnerServer.start();
     tlsOwnerPort = ownerConnector.getLocalPort();
@@ -1057,7 +1099,7 @@ class IdeGatewayJettyIntegrationTest {
         new ForwardingTarget(
             new IdeRemoteDataPlaneForwarder(client, clusterClient),
             ClusterOwnerRoute.remote(
-                UUID.randomUUID(), URI.create("https://" + host + ":" + tlsOwnerPort))));
+                OWNER_NODE, URI.create("https://" + host + ":" + tlsOwnerPort))));
   }
 
   /** owner 侧隧道：读完请求正文后按 200 回一段 JSON；用来区分“TLS 未建立”与“已经送达 owner”。 */
@@ -1373,45 +1415,6 @@ class IdeGatewayJettyIntegrationTest {
       String rawPathAndQuery =
           query != null && !query.isEmpty() ? viewPath + "?" + query : viewPath;
       dataPlane.handleBrowserTraffic(envId, viewId, rawPathAndQuery, req, resp);
-    }
-  }
-
-  private static class InternalServlet extends HttpServlet {
-    private final IdeGatewayDataPlane dataPlane;
-
-    InternalServlet(IdeGatewayDataPlane dataPlane) {
-      this.dataPlane = dataPlane;
-    }
-
-    @Override
-    protected void service(HttpServletRequest req, HttpServletResponse resp)
-        throws ServletException, IOException {
-      String uri = req.getRequestURI();
-      String prefix = "/internal/ide/environments/";
-      if (!uri.startsWith(prefix)) {
-        resp.sendError(404);
-        return;
-      }
-      String sub = uri.substring(prefix.length());
-      int slash = sub.indexOf('/');
-      if (slash < 0) {
-        resp.sendError(404);
-        return;
-      }
-      EnvironmentId envId = EnvironmentId.parse(sub.substring(0, slash));
-      String viewIdStr = req.getParameter(IdeDataPaths.VIEW_ID_PARAMETER);
-      String rawPathAndQuery = req.getParameter(IdeDataPaths.PATH_PARAMETER);
-      String userId = req.getParameter("userId");
-      if (viewIdStr == null || rawPathAndQuery == null || userId == null) {
-        resp.sendError(400);
-        return;
-      }
-      UUID viewId = UUID.fromString(viewIdStr);
-      internalCookie.set(req.getHeader("Cookie"));
-      HttpServletRequest forwarded = IdeForwardedRequest.of(req, rawPathAndQuery);
-      forwarded.setAttribute(
-          IdeGatewayConstants.INTERNAL_USER_ID_ATTRIBUTE, UUID.fromString(userId));
-      dataPlane.handleInternalDataPlane(envId, viewId, rawPathAndQuery, forwarded, resp);
     }
   }
 

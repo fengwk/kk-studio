@@ -142,6 +142,7 @@ type ControlConnection struct {
 	listener       *singleConnListener
 	mu             sync.Mutex
 	readMu         sync.Mutex
+	pendingReceive *controlReceive // guarded by readMu
 	writeMu        sync.Mutex
 	sendStateMu    sync.Mutex
 	sendStateCond  *sync.Cond
@@ -251,45 +252,60 @@ func waitForControlStream(timeout time.Duration, ready, closed <-chan struct{}) 
 	}
 }
 
-// Receive reads and validates the next control envelope.
+type controlReceive struct {
+	done     chan struct{}
+	envelope *protocol.Envelope
+	err      error
+}
+
+// Receive waits for the next control envelope. Cancellation stops only the wait;
+// the pending frame (including any partial read) is preserved for the next call.
 func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
-	if err := c.awaitControl(ctx); err != nil {
-		return nil, err
-	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := c.beginReceive(); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	stream := c.controlStream
-	c.mu.Unlock()
-	var readBytes int
-	counted := readerFunc(func(p []byte) (int, error) {
-		n, err := stream.Read(p)
-		readBytes += n
-		return n, err
-	})
-	release := bindStreamDeadline(ctx, streamReadDeadlineSetter(stream))
-	b, err := protocol.ReadFrame(counted)
-	release()
-	c.endReceive()
-	if err != nil {
-		if readBytes == 0 && ctx.Err() != nil && errors.Is(err, os.ErrDeadlineExceeded) {
-			return nil, ctx.Err()
+	if c.pendingReceive == nil {
+		if err := c.awaitControl(ctx); err != nil {
+			return nil, err
 		}
-		_ = c.Close()
-		return nil, err
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if err := c.beginReceive(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		stream := c.controlStream
+		c.mu.Unlock()
+		c.pendingReceive = &controlReceive{done: make(chan struct{})}
+		go c.readControlFrame(stream, c.pendingReceive)
 	}
-	e, err := protocol.UnmarshalEnvelope(b)
+	result := c.pendingReceive
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-result.done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.pendingReceive = nil
+		return result.envelope, result.err
+	}
+}
+
+func (c *ControlConnection) readControlFrame(stream io.Reader, result *controlReceive) {
+	defer close(result.done)
+	defer c.endReceive()
+	b, err := protocol.ReadFrame(stream)
+	if err == nil {
+		result.envelope, err = protocol.UnmarshalEnvelope(b)
+	}
 	if err != nil {
 		_ = c.Close()
-		return nil, err
 	}
-	return e, nil
+	result.err = err
 }
 
 // Send validates and writes one control envelope.
@@ -441,14 +457,6 @@ func (p *controlPipe) retire() {
 	}
 	p.ctlMu.Unlock()
 }
-func (p *controlPipe) SetReadDeadline(deadline time.Time) error {
-	p.ctlMu.Lock()
-	defer p.ctlMu.Unlock()
-	if p.controller == nil || p.retired {
-		return nil
-	}
-	return p.controller.SetReadDeadline(deadline)
-}
 func (p *controlPipe) SetWriteDeadline(deadline time.Time) error {
 	p.ctlMu.Lock()
 	defer p.ctlMu.Unlock()
@@ -456,17 +464,6 @@ func (p *controlPipe) SetWriteDeadline(deadline time.Time) error {
 		return nil
 	}
 	return p.controller.SetWriteDeadline(deadline)
-}
-
-type readerFunc func([]byte) (int, error)
-
-func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
-
-func streamReadDeadlineSetter(stream io.ReadWriteCloser) func(time.Time) error {
-	if setter, ok := stream.(interface{ SetReadDeadline(time.Time) error }); ok {
-		return setter.SetReadDeadline
-	}
-	return nil
 }
 
 func streamWriteDeadlineSetter(stream io.ReadWriteCloser) func(time.Time) error {

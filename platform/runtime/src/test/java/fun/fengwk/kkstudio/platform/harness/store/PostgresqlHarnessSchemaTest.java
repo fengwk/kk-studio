@@ -348,7 +348,7 @@ class PostgresqlHarnessSchemaTest {
 
   @Test
   void threadStopReceiptTableStoresRootedReceiptSetOnly() {
-    // 测试意图：验证 harness_thread_stop_receipt 只持久化身份与停止边界，root_stop_request_id 仅用于归组。
+    // 测试意图：验证回执只持久化非空归组键、逐 Thread 身份与停止边界。
     List<String> columns =
         jdbc.queryForList(
             """
@@ -362,11 +362,24 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "thread_id",
             "stop_request_id",
+            "root_thread_id",
             "root_stop_request_id",
             "stopped_turn_end_entry_id",
             "created_at"),
         columns);
-    // 回执只持久化身份与停止边界；root_stop_request_id 只是归组键，没有 root Thread 外键。
+    List<String> groupingColumns =
+        jdbc.queryForList(
+            """
+            select column_name
+            from information_schema.columns
+            where table_schema = 'public' and table_name = 'harness_thread_stop_receipt'
+              and column_name in ('root_thread_id', 'root_stop_request_id')
+              and data_type = 'uuid' and is_nullable = 'NO'
+            order by ordinal_position
+            """,
+            String.class);
+    assertEquals(List.of("root_thread_id", "root_stop_request_id"), groupingColumns);
+    // 归组不增加外键；子树深删按回执所属 Thread 清理。
     List<String> foreignKeys =
         jdbc.queryForList(
             """
@@ -503,9 +516,9 @@ class PostgresqlHarnessSchemaTest {
     String exitParent = indexDefinition("idx_harness_execution_exit_parent");
     assertTrue(exitParent.contains("(parent_execution_id)"));
     assertTrue(exitParent.contains("WHERE (parent_execution_id IS NOT NULL)"));
-    // Stop 回执只按 root_stop_request_id 检索；不同树复用同一请求 UUID 由根行 thread_id 隔离。
+    // Stop 回执用持久根对检索，并保持 Thread 顺序。
     String stopReceiptRoot = indexDefinition("idx_harness_thread_stop_receipt_root_request");
-    assertTrue(stopReceiptRoot.contains("(root_stop_request_id, thread_id)"));
+    assertTrue(stopReceiptRoot.contains("(root_thread_id, root_stop_request_id, thread_id)"));
     assertTrue(
         indexDefinition("idx_harness_execution_exit_invocation")
             .contains("(invocation_id, attempt)"));

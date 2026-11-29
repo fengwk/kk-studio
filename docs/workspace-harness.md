@@ -152,7 +152,7 @@ Runtime 注册 `THREAD` 和 `TOOL`，Builtin Driver 注册 `MODEL`。实线连�
 
 复合主键为 `(thread_id, sequence)`；`(thread_id, idempotency_key)` 唯一。索引支持按序读取排队命令、按 Stop 请求查询撤销的命令。
 
-#### [`builtin_model_invocation`](../schema/src/main/resources/db/migration/V1__schema.sql#L1262)
+#### [`builtin_model_invocation`](../schema/src/main/resources/db/migration/V1__schema.sql#L1270)
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
@@ -235,19 +235,20 @@ Builtin Driver 持有此表。`(thread_id, turn_start_entry_id)` 唯一，每个
 
 源命令和通知命令分别以子、父的 `(thread_id, sequence)` 引用 Command。回执从固定的源命令、终态与回答坐标重建。
 
-#### [`harness_thread_stop_receipt`](../schema/src/main/resources/db/migration/V1__schema.sql#L771)
+#### [`harness_thread_stop_receipt`](../schema/src/main/resources/db/migration/V1__schema.sql#L775)
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
 | `thread_id` | `uuid` · PK · FK | 被停止的 Thread |
 | `stop_request_id` | `uuid` · PK | 该 Thread 的停止请求 ID |
-| `root_stop_request_id` | `uuid` | 整批 Stop 的请求 ID |
+| `root_thread_id` | `uuid` | 请求停止的目标 Thread，即停止子树的根 |
+| `root_stop_request_id` | `uuid` | 目标 Thread 收到的停止请求 ID |
 | `stopped_turn_end_entry_id` | `uuid`? · FK | 本次停止写入的回合结束坐标 |
 | `created_at` | `timestamptz(3)` | 停止回执的创建时间 |
 
-复合主键为 `(thread_id, stop_request_id)`。按 `root_stop_request_id` 汇总原始停止集合，按 Command 表的 `stop_request_id` 查撤销的输入。
+复合主键为 `(thread_id, stop_request_id)`。按 `(root_thread_id, root_stop_request_id)` 直接读取原始停止集合，按 `thread_id` 排序；撤销的输入按逐 Thread 回执的主键从 Command 表读取。
 
-#### [`harness_execution_exit`](../schema/src/main/resources/db/migration/V1__schema.sql#L796)
+#### [`harness_execution_exit`](../schema/src/main/resources/db/migration/V1__schema.sql#L802)
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
@@ -266,7 +267,7 @@ Builtin Driver 持有此表。`(thread_id, turn_start_entry_id)` 唯一，每个
 
 退出记录按 Thread 查询，并独立于 Invocation 行保留。远端记录关联 Environment 和发起它的本地执行。
 
-#### [`session_blob_ref`](../schema/src/main/resources/db/migration/V1__schema.sql#L866)
+#### [`session_blob_ref`](../schema/src/main/resources/db/migration/V1__schema.sql#L872)
 
 | 字段 | 类型 | 含义 |
 | --- | --- | --- |
@@ -353,7 +354,7 @@ Builtin 将冻结规格与 `request_head_entry_id` 对应的历史组装成中�
 
 #### 模型目录与运行时选择
 
-[目录表](../schema/src/main/resources/db/migration/V1__schema.sql#L889) 以逻辑名标识 Agent、Provider 和模型。`model.kind=MODEL` 通过 `provider_name` 关联 Provider，用 `model_id` 向上游请求；`kind=GROUP` 保存有序成员与降级、冷却设置。`model_group_cooldown` 的冷却记录按组、成员、variant 和组配置版本生效。
+[目录表](../schema/src/main/resources/db/migration/V1__schema.sql#L895) 以逻辑名标识 Agent、Provider 和模型。`model.kind=MODEL` 通过 `provider_name` 关联 Provider，用 `model_id` 向上游请求；`kind=GROUP` 保存有序成员与降级、冷却设置。`model_group_cooldown` 的冷却记录按组、成员、variant 和组配置版本生效。
 
 | 模型 | 字段 | 含义 |
 | --- | --- | --- |
