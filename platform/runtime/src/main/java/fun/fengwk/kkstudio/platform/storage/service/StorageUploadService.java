@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenanceWakeup;
 import fun.fengwk.kkstudio.platform.storage.StorageMediaTypes;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
@@ -98,6 +99,7 @@ public class StorageUploadService {
   private final TransactionTemplate mandatoryTransactionTemplate;
   private final StorageUploadExpiryService expiryService;
   private final StorageUploadReservation reservation;
+  private final Duration uploadOperationBudget;
 
   public StorageUploadService(
       StorageUploadRepository uploadRepository,
@@ -128,6 +130,13 @@ public class StorageUploadService {
     this.settingsSnapshot = Objects.requireNonNull(settingsSnapshot, "settingsSnapshot");
     this.clock = Objects.requireNonNull(clock, "clock");
     Objects.requireNonNull(maintenanceProperties, "maintenanceProperties");
+    this.uploadOperationBudget =
+        uploadOperationBudget(
+            s3StorageService.writeTimeout(), mediaProperties.getOperationTimeout());
+    Duration serverWriteGrace =
+        requirePositiveDuration(
+            maintenanceProperties.getObjectCleanupServerWriteGrace(),
+            "objectCleanupServerWriteGrace");
     PlatformTransactionManager requiredTransactionManager =
         Objects.requireNonNull(transactionManager, "transactionManager");
     this.transactionTemplate = new TransactionTemplate(requiredTransactionManager);
@@ -144,6 +153,8 @@ public class StorageUploadService {
             settingsSnapshot,
             clock,
             maintenanceProperties.getCleanupLease(),
+            maintenanceProperties.getObjectCleanupPresignedGrace(),
+            uploadOperationBudget.plus(serverWriteGrace),
             transactionTemplate);
     this.reservation =
         new StorageUploadReservation(
@@ -156,6 +167,17 @@ public class StorageUploadService {
             transactionTemplate,
             this::generatePreviewBestEffort,
             this::requestFailedStageCleanup);
+  }
+
+  /**
+   * 单次加锁上传写窗口（{@code stage} / {@code complete}）的整体硬截止预算：覆盖最多三次 S3 写入/校验（PUT/HEAD/COPY）与一次媒体探测。
+   * 写窗口与墓碑退休时间共用同一公式，保证服务端写边界与清理边界一致。
+   */
+  public static Duration uploadOperationBudget(
+      Duration s3WriteTimeout, Duration mediaOperationTimeout) {
+    Duration write = requirePositiveDuration(s3WriteTimeout, "s3WriteTimeout");
+    Duration media = requirePositiveDuration(mediaOperationTimeout, "mediaOperationTimeout");
+    return write.multipliedBy(3L).plus(media);
   }
 
   /** 预约用户上传：图片必须携带客户端缩放后的 MIME 与像素事实。 */
@@ -191,12 +213,21 @@ public class StorageUploadService {
             "STORAGE_VERIFICATION", "upload has insufficient lifetime for renewal");
       }
       StoragePresignedUrlDTO signed = reservation.sign(upload, seconds);
-      // 显式释放可独立标记 cleanup_requested_at，因此签票后重新读取行。
-      requireAvailableUpload(uploadId, uploadTtl);
       if (signed.getExpiresAt().isAfter(deadline)) {
         throw DomainException.conflict(
             "STORAGE_VERIFICATION", "signature outlasts the upload reservation");
       }
+      boolean recorded =
+          Boolean.TRUE.equals(
+              transactionTemplate.execute(
+                  status ->
+                      uploadRepository.recordPresignedPutExpiry(uploadId, signed.getExpiresAt())));
+      if (!recorded) {
+        throw DomainException.conflict(
+            "STORAGE_VERIFICATION", "upload " + uploadId + " is no longer available for renewal");
+      }
+      // 显式释放或 TTL 到期可能与签票并行发生，因此签票写回后复核可用性。
+      requireAvailableUpload(uploadId, uploadTtl);
       return toDTO(upload, null, deadline, signed);
     }
   }
@@ -222,12 +253,15 @@ public class StorageUploadService {
   }
 
   private StorageUploadDTO completeLocked(UUID uploadId, long uploadTtl, UUID userId) {
+    // 在读取上传行之前冻结整次写窗口硬截止：即使持有锁的会话在写对象途中意外断开、后台立刻回收该行，
+    // 在途 S3 校验/探测/复制也必然在 uploadOperationBudget 内中止。
+    ReadDeadline opDeadline = ReadDeadline.after(uploadOperationBudget);
     StorageUpload upload = uploadRepository.getById(uploadId);
     requireOwner(upload, userId);
     requireCleanupAvailable(upload, uploadTtl);
     if (upload.getBlobId() != null) {
       // READY 重试：幂等并自愈最终对象，随后尽力清理残留的临时对象与未使用的候选对象。
-      ensureBlobOriginal(upload.getBlobId(), uploadId);
+      ensureBlobOriginal(upload.getBlobId(), uploadId, opDeadline);
       expiryService.deleteObjectBestEffort(StorageObjectKeys.uploadOriginal(uploadId));
       expiryService.cleanupUnusedCandidateBestEffort(upload);
       generatePreviewBestEffort(upload.getBlobId());
@@ -235,9 +269,9 @@ public class StorageUploadService {
     }
 
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
-    S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey);
+    S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey, opDeadline);
     verifyObject(head, upload);
-    StorageMediaFacts facts = mediaProbe.probe(tempKey, head);
+    StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
     if (upload.getFormat() == null) {
       verifyProbedImage(
           upload.getDeclaredMediaType(), facts.mediaType(), facts.width(), facts.height());
@@ -250,7 +284,7 @@ public class StorageUploadService {
           facts.width(),
           facts.height());
     }
-    UUID blobId = materializeAndBind(upload, facts, uploadTtl);
+    UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
     return toDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl), null);
   }
 
@@ -330,6 +364,8 @@ public class StorageUploadService {
     // 先取操作锁再登记行：行登记完成的那一刻就已经在锁保护内，后台清理不可能在「行已登记、写窗口还没开始」的间隙
     // claim 并删除锚点（否则登记后线程停顿超过 TTL，GC 可先删行，随后 PUT/copy 落盘的就是无事实的孤儿对象）。
     try (StorageUploadOperationLock.Handle ignored = operationLock.acquire(uploadId)) {
+      // 在行登记之前冻结整次写窗口硬截止，确保即便锁会话意外断开，所有服务端 PUT/COPY 仍在预算内结束。
+      ReadDeadline opDeadline = ReadDeadline.after(uploadOperationBudget);
       // 登记失败直接上抛：失败发生在任何对象写入之前，没有对象需要（也不应该）删除。
       transactionTemplate.executeWithoutResult(
           status -> {
@@ -349,14 +385,15 @@ public class StorageUploadService {
               input,
               fileFacts.sizeBytes(),
               mediaType,
-              Base64.getEncoder().encodeToString(HexFormat.of().parseHex(fileFacts.sha256())));
+              Base64.getEncoder().encodeToString(HexFormat.of().parseHex(fileFacts.sha256())),
+              opDeadline);
         } catch (IOException error) {
           throw new UncheckedIOException("failed to read staged content", error);
         }
-        S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey);
+        S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey, opDeadline);
         verifyObject(head, upload);
-        StorageMediaFacts facts = mediaProbe.probe(tempKey, head);
-        UUID blobId = materializeAndBind(upload, facts, uploadTtl);
+        StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
+        UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
         StorageBlob blob = blobManager.getBlob(blobId);
         if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
           throw new IllegalStateException("staged upload resolved to a missing blob");
@@ -376,11 +413,12 @@ public class StorageUploadService {
    * <p>READY 已在本方法内的短事务提交，因此之后的删除失败只能记录日志并留给过期/清理路径：{@code candidate_blob_id} 与临时键是后台按行事实
    * 回收的证据，删除成功与否都不改变 READY 结果。
    */
-  private UUID materializeAndBind(StorageUpload upload, StorageMediaFacts facts, long uploadTtl) {
+  private UUID materializeAndBind(
+      StorageUpload upload, StorageMediaFacts facts, long uploadTtl, ReadDeadline opDeadline) {
     String tempKey = StorageObjectKeys.uploadOriginal(upload.getId());
     // 先物化候选 blob 的最终对象，再让 DB 引用它：DB 绝不引用缺失的最终对象。
     s3StorageService.copyObject(
-        tempKey, StorageObjectKeys.blobOriginal(upload.getCandidateBlobId()));
+        tempKey, StorageObjectKeys.blobOriginal(upload.getCandidateBlobId()), opDeadline);
     UUID blobId =
         transactionTemplate.execute(status -> resolveBlobAndBindUpload(upload, facts, uploadTtl));
     if (!blobId.equals(upload.getCandidateBlobId())) {
@@ -393,16 +431,22 @@ public class StorageUploadService {
     return blobId;
   }
 
-  /** Blob 已提交且对象可读后生成轻量预览；失败不改变 READY 上传事实，展示层回退原件。 */
+  /**
+   * Blob 已提交且对象可读后生成轻量预览；失败不改变 READY 上传事实，展示层回退原件。
+   *
+   * <p>整体硬截止在读取 {@code storage_blob} 状态之前冻结：只要本次调用观测到 {@code ACTIVE}，其开始时刻必然早于该 blob 转入 {@code
+   * DELETING} 的时刻，因此预览写入必在 {@code DELETING} 之后 {@code operationTimeout} 内结束。
+   */
   private void generatePreviewBestEffort(UUID blobId) {
     try {
+      ReadDeadline previewDeadline = ReadDeadline.after(mediaProperties.getOperationTimeout());
       StorageBlob blob = blobManager.getBlob(blobId);
       if (blob == null
           || blob.getState() != StorageBlobState.ACTIVE
           || !StorageMediaTypes.isPreviewable(blob.getMediaType())) {
         return;
       }
-      blobPreviewService.ensurePreview(blobId, blob.getMediaType());
+      blobPreviewService.ensurePreview(blobId, blob.getMediaType(), previewDeadline);
     } catch (RuntimeException error) {
       log.warn(
           "blob preview generation failed blobId={} type={}",
@@ -642,28 +686,37 @@ public class StorageUploadService {
         });
   }
 
-  private void ensureBlobOriginal(UUID blobId, UUID uploadId) {
+  private void ensureBlobOriginal(UUID blobId, UUID uploadId, ReadDeadline opDeadline) {
     String originalKey = StorageObjectKeys.blobOriginal(blobId);
-    if (s3StorageService.exists(originalKey)) {
+    if (s3StorageService.exists(originalKey, opDeadline)) {
       return;
     }
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
-    if (!s3StorageService.exists(tempKey)) {
+    if (!s3StorageService.exists(tempKey, opDeadline)) {
       throw DomainException.conflict(
           "STORAGE_VERIFICATION",
           "upload " + uploadId + " original object is missing; re-upload and complete again");
     }
-    s3StorageService.copyObject(tempKey, originalKey);
+    s3StorageService.copyObject(tempKey, originalKey, opDeadline);
   }
 
-  private S3ObjectMetadata headObjectWithChecksumOrFail(UUID uploadId, String tempKey) {
+  private S3ObjectMetadata headObjectWithChecksumOrFail(
+      UUID uploadId, String tempKey, ReadDeadline opDeadline) {
     try {
-      return s3StorageService.headObjectWithChecksum(tempKey);
+      return s3StorageService.headObjectWithChecksum(tempKey, opDeadline);
     } catch (NoSuchKeyException e) {
       throw DomainException.conflict(
           "STORAGE_VERIFICATION",
           "upload " + uploadId + " object not found; PUT the content first");
     }
+  }
+
+  private static Duration requirePositiveDuration(Duration value, String name) {
+    Objects.requireNonNull(value, name);
+    if (value.isZero() || value.isNegative()) {
+      throw new IllegalArgumentException(name + " must be positive");
+    }
+    return value;
   }
 
   /** DTO 快照到期时刻：仅按当下 TTL 换算的展示值，绝不作为过期权威事实。 */

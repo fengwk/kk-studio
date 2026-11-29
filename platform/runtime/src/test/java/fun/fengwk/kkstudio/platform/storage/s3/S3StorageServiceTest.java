@@ -347,6 +347,80 @@ public class S3StorageServiceTest {
     assertEquals("uploads/u1/original", captured.get().sourceKey());
     assertEquals("test-bucket", captured.get().destinationBucket());
     assertEquals("blobs/b1/original", captured.get().destinationKey());
+    assertEquals(
+        properties.getWriteTimeout(),
+        captured.get().overrideConfiguration().orElseThrow().apiCallTimeout().orElseThrow());
+  }
+
+  /** 测试意图：PUT 与 COPY 必须施加显式硬超时（不超过 writeTimeout 且受调用方 ReadDeadline 约束），截止已过时拒绝发请求。 */
+  @Test
+  public void testPutAndCopyEnforceHardWriteDeadline() {
+    AtomicReference<PutObjectRequest> capturedPut = new AtomicReference<>();
+    AtomicReference<CopyObjectRequest> capturedCopy = new AtomicReference<>();
+    AtomicInteger calls = new AtomicInteger();
+    S3StorageProperties properties = newS3Properties();
+    properties.setWriteTimeout(Duration.ofSeconds(45));
+    S3StorageService service =
+        new S3StorageService(
+            properties,
+            newNoopS3Client(
+                methodName -> {
+                  if ("putObject".equals(methodName)) {
+                    return PutObjectResponse.builder().eTag("etag").build();
+                  }
+                  if ("copyObject".equals(methodName)) {
+                    return CopyObjectResponse.builder().build();
+                  }
+                  return null;
+                },
+                (proxy, method, args) -> {
+                  calls.incrementAndGet();
+                  if ("putObject".equals(method.getName())) {
+                    capturedPut.set((PutObjectRequest) args[0]);
+                  } else if ("copyObject".equals(method.getName())) {
+                    capturedCopy.set((CopyObjectRequest) args[0]);
+                  }
+                }));
+
+    ReadDeadline tighter = ReadDeadline.after(Duration.ofSeconds(10));
+    service.putObject(
+        "uploads/u1/original",
+        new ByteArrayInputStream(new byte[] {1}),
+        1,
+        "text/plain",
+        null,
+        tighter);
+    Duration putTimeout =
+        capturedPut.get().overrideConfiguration().orElseThrow().apiCallTimeout().orElseThrow();
+    assertTrue(putTimeout.compareTo(Duration.ofSeconds(10)) <= 0);
+    assertTrue(putTimeout.compareTo(Duration.ofSeconds(8)) > 0);
+
+    service.copyObject(
+        "uploads/u1/original", "blobs/b1/original", ReadDeadline.after(Duration.ofMinutes(5)));
+    Duration copyTimeout =
+        capturedCopy.get().overrideConfiguration().orElseThrow().apiCallTimeout().orElseThrow();
+    assertEquals(
+        Duration.ofSeconds(45),
+        copyTimeout,
+        "deadline larger than writeTimeout caps at writeTimeout");
+
+    int callsBeforeExpiry = calls.get();
+    ReadDeadline expired = ReadDeadline.after(Duration.ofMillis(1));
+    sleepQuietly(15L);
+    assertThrows(
+        ApiCallTimeoutException.class,
+        () ->
+            service.putObject(
+                "uploads/u2/original",
+                new ByteArrayInputStream(new byte[] {1}),
+                1,
+                "text/plain",
+                null,
+                expired));
+    assertThrows(
+        ApiCallTimeoutException.class,
+        () -> service.copyObject("uploads/u2/original", "blobs/b2/original", expired));
+    assertEquals(callsBeforeExpiry, calls.get(), "expired deadline must not issue S3 write calls");
   }
 
   /** deleteObjectIfExists 对缺失对象（404/NoSuchKey）静默成功，其它 S3 错误原样抛出。 */

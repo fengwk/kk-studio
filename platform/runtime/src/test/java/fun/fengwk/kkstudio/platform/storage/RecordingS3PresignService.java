@@ -59,13 +59,13 @@ public class RecordingS3PresignService extends S3PresignService {
     records.add(
         new PresignRecord(
             "checksummedCreateOnly", key, contentType, checksumSha256Base64, expiresInSeconds));
-    return response("PUT", key, headers(contentType, "*", checksumSha256Base64));
+    return response("PUT", key, headers(contentType, "*", checksumSha256Base64), expiresInSeconds);
   }
 
   @Override
   public synchronized S3PresignedUrl presignDownload(String key, Long expiresInSeconds) {
     records.add(new PresignRecord("download", key, null, null, expiresInSeconds));
-    return response("GET", key, Map.of());
+    return response("GET", key, Map.of(), expiresInSeconds);
   }
 
   private static Map<String, String> headers(
@@ -83,12 +83,14 @@ public class RecordingS3PresignService extends S3PresignService {
     return headers;
   }
 
-  private static S3PresignedUrl response(String method, String key, Map<String, String> headers) {
+  private static S3PresignedUrl response(
+      String method, String key, Map<String, String> headers, Long expiresInSeconds) {
+    long seconds = expiresInSeconds == null ? 600L : expiresInSeconds;
     return S3PresignedUrl.builder()
         .method(method)
         .url("https://cdn.example.com/test-bucket/" + key + "?X-Amz-Signature=fake")
         .headers(headers)
-        .expiresAt(Instant.now().plusSeconds(600L))
+        .expiresAt(Instant.now().plusSeconds(seconds))
         .build();
   }
 

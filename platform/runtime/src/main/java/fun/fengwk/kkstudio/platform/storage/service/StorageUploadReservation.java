@@ -168,9 +168,21 @@ final class StorageUploadReservation {
     if (outcome.blobId == null) {
       try {
         presignedPut = sign(outcome.upload, presignExpiresSeconds(media));
+        Instant signedExpiresAt = presignedPut.getExpiresAt();
+        boolean recorded =
+            Boolean.TRUE.equals(
+                transactionTemplate.execute(
+                    status ->
+                        uploadRepository.recordPresignedPutExpiry(
+                            outcome.upload.getId(), signedExpiresAt)));
+        if (!recorded) {
+          throw DomainException.conflict(
+              "STORAGE_VERIFICATION",
+              "upload " + outcome.upload.getId() + " is no longer available for signing");
+        }
       } catch (RuntimeException failure) {
-        // 上传行已登记但签票失败：调用方拿不到 uploadId，不能让它无诊断地等 TTL；
-        // 这里登记耐久清理请求，后台 TTL 继续兜底回收；清理请求本身失败不得掩盖签票失败。
+        // 上传行已登记但签票或写回签名截止失败：调用方拿不到 uploadId/URL，不能让它无诊断地等 TTL；
+        // 这里登记耐久清理请求，后台 TTL 继续兜底回收；清理请求本身失败不得掩盖原始失败。
         try {
           requestFailedStageCleanup.accept(outcome.upload);
         } catch (RuntimeException cleanupFailure) {

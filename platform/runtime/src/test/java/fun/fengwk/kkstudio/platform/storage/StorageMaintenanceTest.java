@@ -37,6 +37,7 @@ import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Queue;
@@ -369,6 +370,12 @@ class StorageMaintenanceTest {
     return mock(ObjectProvider.class);
   }
 
+  private static S3StorageService mockS3WithWriteTimeout() {
+    S3StorageService s3 = mock(S3StorageService.class);
+    when(s3.writeTimeout()).thenReturn(Duration.ofMinutes(2));
+    return s3;
+  }
+
   private static class CountingUploadService extends StorageUploadService {
 
     protected final AtomicInteger calls = new AtomicInteger();
@@ -380,7 +387,7 @@ class StorageMaintenanceTest {
           mock(StorageUploadRepository.class),
           mock(StorageBlobRepository.class),
           mock(StorageBlobManager.class),
-          mock(S3StorageService.class),
+          mockS3WithWriteTimeout(),
           mock(S3PresignService.class),
           mock(FfmpegStorageMediaProbe.class),
           new StorageMediaProperties(),
@@ -476,6 +483,8 @@ class StorageMaintenanceTest {
           mock(S3PresignService.class),
           wakeups(),
           mock(StorageObjectCleanupService.class),
+          Duration.ofMinutes(16),
+          Duration.ofMinutes(10),
           mock(PlatformTransactionManager.class));
       this.latch = new CountDownLatch(expectedCalls);
     }
@@ -530,7 +539,12 @@ class StorageMaintenanceTest {
     }
 
     @Override
-    public void enqueue(String objectKey) {
+    public void enqueue(String objectKey, Instant retireAfter) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public void enqueueAfterDelay(String objectKey, Duration retireAfterDelay) {
       throw new UnsupportedOperationException();
     }
 

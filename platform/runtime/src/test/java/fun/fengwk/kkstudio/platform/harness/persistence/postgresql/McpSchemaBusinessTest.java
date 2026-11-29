@@ -216,6 +216,37 @@ class McpSchemaBusinessTest extends PostgresSchemaSupport {
     }
   }
 
+  @Test
+  void toolNameCheckEnforcesPrefixAndNormalizedSyntax() throws SQLException {
+    String[] invalidNames = {
+      "tools_list",
+      "mcp_other_list",
+      "mcp_tools_",
+      "mcp_tools_List",
+      "mcp_tools_search-files",
+      "mcp_tools_search files",
+      "mcp_tools_é",
+      "mcp_tools__list",
+      "mcp_tools_list_",
+      "mcp_tools_a__b",
+      "mcp_tools_list\n"
+    };
+    for (int i = 0; i < invalidNames.length; i++) {
+      String invalidName = invalidNames[i];
+      String sourceName = "invalid-" + i;
+      try (Connection conn = newConnection()) {
+        assertTransactionConstraintViolation(
+            conn, "ck_mcp_tool_name", () -> insertTool(conn, SERVER_NAME, sourceName, invalidName));
+      }
+    }
+    try (Connection conn = newConnection()) {
+      insertTool(conn, SERVER_NAME, "search-files", "mcp_tools_search_files");
+      insertTool(conn, SERVER_NAME, "123", "mcp_tools_123");
+      insertServer(conn, "srv_", "https://a.example.com", 1000);
+      insertTool(conn, "srv_", "a-1", "mcp_srv__a_1");
+    }
+  }
+
   private static void insertServer(Connection conn, String name, String url, long timeoutMillis)
       throws SQLException {
     insertServerRaw(conn, name, url, "{}", timeoutMillis, "UNVERIFIED", true, 0);

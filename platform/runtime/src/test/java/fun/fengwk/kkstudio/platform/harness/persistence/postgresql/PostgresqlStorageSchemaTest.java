@@ -170,7 +170,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  /** 对象清理记录以 key 为主键：空 key 与非幂等重复登记都必须被数据库拒绝。 */
+  /** 对象清理记录以 key 为主键：空 key、空 retire_after 与非幂等重复登记都必须被数据库拒绝。 */
   @Test
   void storageObjectCleanupRejectsInvalidKeysAndStaysUniquePerKey() throws SQLException {
     try (Connection conn = newConnection()) {
@@ -180,20 +180,21 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           () ->
               execute(
                   conn,
-                  "insert into storage_object_cleanup (key, next_attempt_at)"
-                      + " values ('  ', current_timestamp)"));
+                  "insert into storage_object_cleanup (key, next_attempt_at, retire_after)"
+                      + " values ('  ', current_timestamp, current_timestamp)"));
       execute(
           conn,
-          "insert into storage_object_cleanup (key, next_attempt_at)"
-              + " values ('uploads/a/original', current_timestamp)");
+          "insert into storage_object_cleanup (key, next_attempt_at, retire_after)"
+              + " values ('uploads/a/original', current_timestamp,"
+              + " current_timestamp + interval '30 minutes')");
       assertTransactionConstraintViolation(
           conn,
           "pk_storage_object_cleanup",
           () ->
               execute(
                   conn,
-                  "insert into storage_object_cleanup (key, next_attempt_at)"
-                      + " values ('uploads/a/original', current_timestamp)"));
+                  "insert into storage_object_cleanup (key, next_attempt_at, retire_after)"
+                      + " values ('uploads/a/original', current_timestamp, current_timestamp)"));
       assertEquals(1L, queryLong(conn, "select count(*) from storage_object_cleanup"));
     }
   }
@@ -215,7 +216,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           queryLong(conn, commentCount("storage_upload", 0)),
           "storage_upload table comment is missing");
       assertEquals(
-          11L,
+          12L,
           queryLong(conn, commentCount("storage_upload", 1)),
           "every storage_upload column must be commented");
       assertEquals(
@@ -223,7 +224,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
           queryLong(conn, commentCount("storage_object_cleanup", 0)),
           "storage_object_cleanup table comment is missing");
       assertEquals(
-          2L,
+          3L,
           queryLong(conn, commentCount("storage_object_cleanup", 1)),
           "every storage_object_cleanup column must be commented");
     }

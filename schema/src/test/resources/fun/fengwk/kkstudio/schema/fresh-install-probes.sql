@@ -285,20 +285,81 @@ insert into storage_blob (id, sha256, size_bytes, media_type, ref_count) values
     (pg_temp.uid(601), repeat('1', 64), 1, 'image/png', 1),
     (pg_temp.uid(602), repeat('2', 64), 1, 'application/octet-stream', 1);
 -- ---------------------------------------------------------------------------
--- Storage object cleanup: a permanent, key-deduplicated delete tombstone.
+-- Storage object cleanup: bounded, key-deduplicated delete tombstone with retire_after.
 -- ---------------------------------------------------------------------------
-insert into storage_object_cleanup (key, next_attempt_at)
-    values ('uploads/' || pg_temp.uid(900) || '/original', now());
-select pg_temp.assert_true('an object cleanup record keeps its key and next attempt time',
-    (select next_attempt_at is not null from storage_object_cleanup
+insert into storage_object_cleanup (key, next_attempt_at, retire_after)
+    values ('uploads/' || pg_temp.uid(900) || '/original', now(), now() + interval '30 minutes');
+select pg_temp.assert_true('an object cleanup record keeps its key, next attempt and retire deadline',
+    (select next_attempt_at is not null and retire_after is not null from storage_object_cleanup
         where key = 'uploads/' || pg_temp.uid(900) || '/original'));
 select pg_temp.rejects('an object cleanup record is unique by key',
-    $$insert into storage_object_cleanup(key,next_attempt_at)
-      values('uploads/' || pg_temp.uid(900) || '/original', now())$$, '23505',
+    $$insert into storage_object_cleanup(key,next_attempt_at,retire_after)
+      values('uploads/' || pg_temp.uid(900) || '/original', now(), now())$$, '23505',
     'pk_storage_object_cleanup');
 select pg_temp.rejects('an object cleanup key must not be blank',
-    $$insert into storage_object_cleanup(key,next_attempt_at) values('   ', now())$$, '23514',
+    $$insert into storage_object_cleanup(key,next_attempt_at,retire_after)
+      values('   ', now(), now())$$, '23514',
     'ck_storage_object_cleanup_key_nonblank');
+select pg_temp.rejects('an object cleanup record requires retire_after',
+    $$insert into storage_object_cleanup(key,next_attempt_at,retire_after)
+      values('uploads/' || pg_temp.uid(901) || '/original', now(), null)$$, '23502');
+select pg_temp.assert_true('storage_upload records an optional presigned PUT expiry',
+    exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'storage_upload'
+        and column_name = 'presigned_put_expires_at'
+        and data_type = 'timestamp with time zone'
+        and datetime_precision = 3
+        and is_nullable = 'YES'));
+
+-- ---------------------------------------------------------------------------
+-- MCP tool name: anchored mcp_<server_name>_<normalized> grammar.
+-- ---------------------------------------------------------------------------
+insert into mcp_server (name, url, timeout_millis) values
+    ('tools', 'https://mcp.example.invalid/tools', 5000),
+    ('srv_', 'https://mcp.example.invalid/srv', 5000);
+insert into mcp_tool (name, server_name, source_name, description, input_schema) values
+    ('mcp_tools_list', 'tools', 'list', 'list', '{}'::jsonb),
+    ('mcp_tools_search_files', 'tools', 'search-files', 'search files', '{}'::jsonb),
+    ('mcp_tools_123', 'tools', '123', 'numeric', '{}'::jsonb);
+select pg_temp.assert_true('mcp_tool accepts canonical mcp_<server>_<normalized> names',
+    (select count(*) = 3 from mcp_tool where server_name = 'tools'));
+insert into mcp_tool (name, server_name, source_name, description, input_schema) values
+    ('mcp_srv__a_1', 'srv_', 'a-1', 'trailing server underscore', '{}'::jsonb);
+select pg_temp.assert_true('mcp_tool accepts server names ending with underscore',
+    exists(select 1 from mcp_tool where name = 'mcp_srv__a_1' and server_name = 'srv_'));
+select pg_temp.rejects('mcp_tool rejects names without the mcp_ prefix',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('tools_list','tools','s1','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects names targeting a different server prefix',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_other_list','tools','s2','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects empty normalized segment',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_','tools','s3','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects uppercase characters',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_List','tools','s4','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects hyphens and other illegal characters',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_search-files','tools','s5','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects spaces and embedded text',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_search files','tools','s6','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects non-ASCII letters',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_é','tools','s7','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects leading underscore in normalized segment',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools__list','tools','s8','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects trailing underscore in normalized segment',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_list_','tools','s9','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects consecutive underscores in normalized segment',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_a__b','tools','s10','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
+select pg_temp.rejects('mcp_tool rejects trailing newline',
+    $$insert into mcp_tool(name,server_name,source_name,description,input_schema)
+      values('mcp_tools_list' || chr(10),'tools','s11','d','{}'::jsonb)$$, '23514', 'ck_mcp_tool_name');
 
 -- ---------------------------------------------------------------------------
 -- Canvas: node model, immutable content, real-resource pins, dedup position.

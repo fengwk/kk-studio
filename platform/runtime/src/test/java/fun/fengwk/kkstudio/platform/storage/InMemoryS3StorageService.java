@@ -4,6 +4,7 @@ import static org.mockito.Mockito.mock;
 
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
@@ -122,7 +123,9 @@ public class InMemoryS3StorageService extends S3StorageService {
       InputStream content,
       long contentLength,
       String contentType,
-      String checksumSHA256) {
+      String checksumSHA256,
+      ReadDeadline deadline) {
+    requireNotExpired("PUT", key, deadline);
     record("putObject", key);
     try {
       byte[] bytes = content.readAllBytes();
@@ -142,19 +145,22 @@ public class InMemoryS3StorageService extends S3StorageService {
   }
 
   @Override
-  public boolean exists(String key) {
+  public boolean exists(String key, ReadDeadline deadline) {
+    requireNotExpired("HEAD", key, deadline);
     record("exists", key);
     return objects.containsKey(key);
   }
 
   @Override
-  public S3ObjectMetadata headObject(String key) {
+  public S3ObjectMetadata headObject(String key, ReadDeadline deadline) {
+    requireNotExpired("HEAD", key, deadline);
     record("headObject", key);
     return metadata(key, false);
   }
 
   @Override
-  public S3ObjectMetadata headObjectWithChecksum(String key) {
+  public S3ObjectMetadata headObjectWithChecksum(String key, ReadDeadline deadline) {
+    requireNotExpired("HEAD", key, deadline);
     record("headObjectWithChecksum", key);
     return metadata(key, true);
   }
@@ -223,7 +229,8 @@ public class InMemoryS3StorageService extends S3StorageService {
   }
 
   @Override
-  public void copyObject(String sourceKey, String targetKey) {
+  public void copyObject(String sourceKey, String targetKey, ReadDeadline deadline) {
+    requireNotExpired("COPY", targetKey, deadline);
     record("copyObject", sourceKey + " -> " + targetKey);
     byte[] bytes = objects.get(sourceKey);
     if (bytes == null) {
@@ -232,6 +239,14 @@ public class InMemoryS3StorageService extends S3StorageService {
     copyInFlightHook.run();
     objects.put(targetKey, bytes.clone());
     contentTypes.put(targetKey, contentTypes.get(sourceKey));
+  }
+
+  private static void requireNotExpired(String operation, String key, ReadDeadline deadline) {
+    if (deadline != null && deadline.isExpired()) {
+      throw ApiCallTimeoutException.builder()
+          .message("S3 " + operation + " deadline exceeded before request for key: " + key)
+          .build();
+    }
   }
 
   @Override

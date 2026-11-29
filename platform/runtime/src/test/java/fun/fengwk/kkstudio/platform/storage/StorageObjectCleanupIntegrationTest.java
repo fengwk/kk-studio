@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -21,9 +22,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.configuration.StorageMaintenanceProperties;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
+import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageObjectCleanupRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -36,6 +42,9 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 
 import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -45,13 +54,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * 对象清理记录（tombstone）在真实 PostgreSQL + 内存 S3 上的收敛回归。
+ * 对象清理墓碑（{@code storage_object_cleanup}）在真实 PostgreSQL + 内存 S3 上的有界收敛回归。
  *
- * <p>核心不变式：物理删除对象之前必须先持久登记不可再绑定的对象 key，记录永不按时间删除，后台清扫用数据库时间认领到期批次并在事务外幂等删除； 因此任何迟到的
- * PUT/COPY/预览写入最终都会收敛，而 ACTIVE 去重对象绝不登记更不误删。
+ * <p>核心不变式：物理删除对象之前必须先在同一事务内登记不可再绑定的对象 key 与硬写入退休边界 {@code retire_after}。截止前成功删除保留墓碑并在不晚于 {@code
+ * retire_after} 时再次确认清理；迟到写入在截止前仍会被后续清扫删掉；截止后确认性删除成功才以 CAS（{@code retire_after <=
+ * claimed_retire_after}）删除墓碑行，避免并发重新入队拉长截止时误删，删除失败则始终退避重试。
  *
  * @author fengwk
  */
@@ -75,6 +86,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private StorageMaintenanceProperties maintenanceProperties;
+  @Autowired private SystemSettingsSnapshot settingsSnapshot;
 
   // 本类显式驱动 expireOnce/sweepOnce，禁用会异步处理同一批事实的后台 maintenance 与真实预览生成。
   @MockitoBean private StorageMaintenance storageMaintenance;
@@ -88,11 +100,13 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   @BeforeEach
   void resetS3() {
     s3Storage.clear();
+    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
     tx = new TransactionTemplate(transactionManager);
   }
 
   @AfterEach
   void everyS3CallRunsOutsideDatabaseTransactions() {
+    settingsSnapshot.replace(SystemSettingsTestFixture.DEFAULT);
     assertTrue(
         s3Storage.networkCalls().stream()
             .noneMatch(InMemoryS3StorageService.NetworkCall::transactionActive),
@@ -100,11 +114,11 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   }
 
   /**
-   * F01 回归：写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记清理记录； 直到 COPY 落盘之后，清扫才需要真正删除该对象。
-   * 多次提前清扫、再迟到写入、再清扫依然最终收敛，且记录永不消失。
+   * F01 回归：写会话在服务端 COPY 飞行中死亡（advisory lock 随会话释放），后台回收删掉上传事实并登记带 {@code retire_after} 的清理墓碑； 截止前迟到
+   * COPY 落盘后仍会被后续清扫删除；截止后执行确认删除时墓碑行被干净移除。
    */
   @Test
-  void sessionDeathMidCopyConvergesThroughPermanentCleanupRecords() throws Exception {
+  void sessionDeathMidCopyConvergesBeforeRetireAfterAndRetiresAfterDeadline() throws Exception {
     byte[] content = StorageIntegrationSupport.utf8("session-death");
     StorageUploadDTO pending = reserve("session-death.bin", "application/octet-stream", content);
     UUID uploadId = UUID.fromString(pending.getId());
@@ -134,7 +148,6 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
                   + " and pid <> pg_backend_pid()",
               (rs, row) -> rs.getLong(1));
       assertEquals(1, lockBackends.size(), "exactly the writer session holds the upload lock");
-      // 非零 timeout 等待会话真正退出；仅成功发送终止信号不能证明 advisory lock 已释放。
       assertEquals(
           Boolean.TRUE,
           jdbc.queryForObject(
@@ -147,16 +160,17 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
       backdateUpload(uploadId);
       assertEquals(1, uploadService.expireOnce(), "the dead anchor row must be reclaimed");
       assertEquals(0, uploadRowCount());
+      String candidateKey = StorageObjectKeys.blobOriginal(candidateBlobId);
       assertTrue(hasCleanupRecord(StorageObjectKeys.uploadOriginal(uploadId)));
-      assertTrue(hasCleanupRecord(StorageObjectKeys.blobOriginal(candidateBlobId)));
+      assertTrue(hasCleanupRecord(candidateKey));
       assertTrue(hasCleanupRecord(StorageObjectKeys.blobPreview(candidateBlobId)));
 
-      // 迟到写入之前连续多轮清扫：只推进下次尝试时间，不删除任何东西，也不会无限忙循环。
+      // 截止前连续清扫：对象删除成功但不移除墓碑，且推进 next_attempt_at 不形成忙循环。
       makeCleanupsDue();
       assertTrue(objectCleanupService.sweepOnce() > 0);
       assertEquals(0, objectCleanupService.sweepOnce(), "a claimed record must not be re-claimed");
-      assertEquals(0, objectCleanupService.sweepOnce());
-      assertFalse(s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateBlobId)));
+      assertTrue(hasCleanupRecord(candidateKey), "tombstone must remain before retire_after");
+      assertFalse(s3Storage.hasObject(candidateKey));
 
       copyResume.countDown();
       assertThrows(
@@ -164,31 +178,37 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
           () -> completing.get(30, TimeUnit.SECONDS),
           "the old writer must fail once its anchor row is gone");
       assertTrue(
-          s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateBlobId)),
+          s3Storage.hasObject(candidateKey),
           "the late server-side COPY still lands: exactly the orphan F01 is about");
 
-      // 记录被认领时已经推进过下次尝试时间：立即清扫不会命中，必须等长间隔到期。
+      // 未到期前立即清扫不会命中；到期后仍会清理迟到写入，且仍未到 retire_after 时保留墓碑。
       assertEquals(0, objectCleanupService.sweepOnce());
-      assertTrue(s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateBlobId)));
+      assertTrue(s3Storage.hasObject(candidateKey));
 
       makeCleanupsDue();
       assertTrue(objectCleanupService.sweepOnce() > 0);
       assertFalse(
-          s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateBlobId)),
-          "the late copy must converge away on the next sweep");
+          s3Storage.hasObject(candidateKey), "the late copy must converge away on the next sweep");
       assertEquals(0, s3Storage.objectCount());
       assertTrue(
-          cleanupRowCount() > 0,
-          "cleanup records are permanent evidence and are never removed after a successful delete");
+          hasCleanupRecord(candidateKey),
+          "tombstone stays alive until a confirming delete runs after retire_after");
+
+      // 跨过 retire_after 后再做一次确认删除：墓碑行全部退休清空。
+      passRetireAfter();
+      makeCleanupsDue();
+      assertEquals(3, objectCleanupService.sweepOnce());
+      assertEquals(
+          0, cleanupRowCount(), "tombstones must retire once a delete succeeds after retire_after");
     } finally {
       copyResume.countDown();
       executor.shutdownNow();
     }
   }
 
-  /** 迟到浏览器直传：PENDING 上传回收后重建临时对象，清扫必须把它删掉而记录仍在。 */
+  /** 迟到浏览器直传：PENDING 上传在预签名仍有效期内回收后重建临时对象，截止前清扫删对象保墓碑，截止后清扫退休墓碑。 */
   @Test
-  void lateTempPutAfterPendingExpiryIsSwept() {
+  void lateTempPutAfterPendingExpiryIsSweptBeforeRetireAndRetiredAfter() {
     byte[] content = StorageIntegrationSupport.utf8("late-put");
     StorageUploadDTO pending = reserve("late.bin", "application/octet-stream", content);
     UUID uploadId = UUID.fromString(pending.getId());
@@ -198,18 +218,23 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(1, uploadService.expireOnce());
     assertTrue(hasCleanupRecord(tempKey));
 
-    // 迟到的浏览器 PUT 在事实消失之后才落盘。
+    // 迟到的浏览器 PUT 在事实消失之后、retire_after 之前落盘。
     s3Storage.putDirect(tempKey, content, "application/octet-stream");
     makeCleanupsDue();
     assertTrue(objectCleanupService.sweepOnce() > 0);
 
     assertFalse(s3Storage.hasObject(tempKey));
-    assertTrue(hasCleanupRecord(tempKey));
+    assertTrue(hasCleanupRecord(tempKey), "tombstone must remain while retire_after is in future");
+
+    passRetireAfter();
+    makeCleanupsDue();
+    assertTrue(objectCleanupService.sweepOnce() > 0);
+    assertFalse(hasCleanupRecord(tempKey), "tombstone must be removed after retire_after");
   }
 
-  /** 迟到预览写入：blob 回收后重建预览对象，清扫必须把它删掉而记录仍在。 */
+  /** 迟到预览写入：blob 回收后在预览硬截止内落盘的 preview.webp 仍被清扫，跨过 retire_after 后墓碑退休。 */
   @Test
-  void latePreviewWriteAfterBlobReleaseIsSwept() throws Exception {
+  void latePreviewWriteAfterBlobReleaseIsSweptAndThenRetired() throws Exception {
     byte[] content;
     try (var input =
         StorageObjectCleanupIntegrationTest.class.getResourceAsStream(
@@ -228,13 +253,214 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(0, blobRowCount());
     assertTrue(hasCleanupRecord(previewKey));
 
-    // 迟到的预览写入在 blob 行消失之后才落盘。
+    // 迟到的预览写入在 blob 行消失之后、retire_after 之前才落盘。
     s3Storage.putDirect(previewKey, content, "image/webp");
     makeCleanupsDue();
     assertTrue(objectCleanupService.sweepOnce() > 0);
 
     assertFalse(s3Storage.hasObject(previewKey));
     assertTrue(hasCleanupRecord(previewKey));
+
+    passRetireAfter();
+    makeCleanupsDue();
+    assertTrue(objectCleanupService.sweepOnce() > 0);
+    assertFalse(hasCleanupRecord(previewKey));
+  }
+
+  /** 截止前成功删除不移除墓碑，并把 next_attempt_at 安排在不超过 retire_after 处以便到点立即确认退休。 */
+  @Test
+  void deleteBeforeRetireAfterKeepsTombstoneAndSchedulesAtRetireAfter() {
+    String key = StorageObjectKeys.blobPreview(UUID.randomUUID());
+    s3Storage.putDirect(key, new byte[] {1, 2, 3}, "image/webp");
+    tx.executeWithoutResult(
+        status -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10)));
+
+    assertEquals(1, objectCleanupService.sweepOnce());
+
+    assertFalse(s3Storage.hasObject(key), "object must be deleted immediately");
+    assertTrue(hasCleanupRecord(key), "tombstone must remain before retire_after");
+    assertEquals(
+        retireAfter(key),
+        nextAttempt(key),
+        "when retire_after is sooner than longInterval, next_attempt_at should align to retire_after");
+  }
+
+  /** 截止后成功删除移除墓碑；截止后若 S3 删除失败，必须保留墓碑并短退避重试，直到重试成功才移除。 */
+  @Test
+  void deleteAfterRetireAfterRetiresOnSuccessAndRetriesOnFailure() {
+    String retireNowKey = StorageObjectKeys.blobOriginal(UUID.randomUUID());
+    String failThenRetryKey = StorageObjectKeys.blobOriginal(UUID.randomUUID());
+    s3Storage.putDirect(retireNowKey, new byte[] {1}, "application/octet-stream");
+    s3Storage.putDirect(failThenRetryKey, new byte[] {2}, "application/octet-stream");
+    s3Storage.failNextDelete(failThenRetryKey, new IllegalStateException("temporary S3 outage"));
+
+    tx.executeWithoutResult(
+        status -> {
+          objectCleanupService.enqueueAfterDelay(retireNowKey, Duration.ZERO);
+          objectCleanupService.enqueueAfterDelay(failThenRetryKey, Duration.ZERO);
+        });
+    passRetireAfter();
+    makeCleanupsDue();
+
+    assertEquals(2, objectCleanupService.sweepOnce());
+
+    assertFalse(s3Storage.hasObject(retireNowKey));
+    assertFalse(
+        hasCleanupRecord(retireNowKey),
+        "tombstone must be removed when S3 delete succeeds after retire_after");
+
+    assertTrue(s3Storage.hasObject(failThenRetryKey), "failed delete leaves object intact");
+    assertTrue(
+        hasCleanupRecord(failThenRetryKey),
+        "failed delete after retire_after must NEVER remove the tombstone");
+    assertTrue(nextAttemptInFuture(failThenRetryKey), "failed delete must back off");
+
+    makeCleanupsDue();
+    assertEquals(1, objectCleanupService.sweepOnce());
+    assertFalse(s3Storage.hasObject(failThenRetryKey));
+    assertFalse(
+        hasCleanupRecord(failThenRetryKey),
+        "subsequent successful delete after retire_after retires the tombstone");
+    assertEquals(0, cleanupRowCount());
+  }
+
+  /** 重复入队取 GREATEST(existing, incoming) 并把未来的 next_attempt_at 推进到不晚于当前数据库时刻。 */
+  @Test
+  void reEnqueueTakesGreatestRetireAfterAndAdvancesNextAttemptAt() {
+    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    Instant firstDeadline =
+        Instant.now().plus(Duration.ofMinutes(20)).truncatedTo(ChronoUnit.MILLIS);
+    Instant earlierDeadline = firstDeadline.minus(Duration.ofMinutes(10));
+    Instant laterDeadline = firstDeadline.plus(Duration.ofMinutes(40));
+
+    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, firstDeadline));
+    jdbc.update(
+        "update storage_object_cleanup set next_attempt_at = current_timestamp"
+            + " + interval '5 hours' where key = ?",
+        key);
+
+    // 较早的 incoming 不得缩短 retire_after，同时推进 next_attempt_at 到当前可执行。
+    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, earlierDeadline));
+    assertEquals(
+        firstDeadline,
+        retireAfter(key).toInstant(),
+        "re-enqueue with an earlier deadline must keep GREATEST(existing, incoming)");
+    assertFalse(
+        nextAttemptInFuture(key), "re-enqueue must advance a future next_attempt_at back to due");
+
+    // 再次把 next_attempt_at 推远，再用更晚的 incoming 入队：retire_after 必须被拉长且 next_attempt_at 再次提前。
+    jdbc.update(
+        "update storage_object_cleanup set next_attempt_at = current_timestamp"
+            + " + interval '5 hours' where key = ?",
+        key);
+    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, laterDeadline));
+    assertEquals(
+        laterDeadline,
+        retireAfter(key).toInstant(),
+        "re-enqueue with a later deadline must extend retire_after");
+    assertFalse(nextAttemptInFuture(key));
+    assertEquals(1, cleanupRowCount());
+  }
+
+  /**
+   * 并发重新入队推迟 {@code retire_after} 时，正在执行 S3 DELETE 的旧清扫必须被 CAS（{@code retire_after <=
+   * claimed_retire_after}）拦截而不得误删墓碑。
+   */
+  @Test
+  void concurrentReEnqueueExtendingRetireAfterPreventsPrematureRetirement() {
+    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    Instant initialDeadline = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MILLIS);
+    Instant extendedDeadline =
+        Instant.now().plus(Duration.ofHours(1)).truncatedTo(ChronoUnit.MILLIS);
+    s3Storage.putDirect(key, new byte[] {9}, "application/octet-stream");
+    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, initialDeadline));
+    makeCleanupsDue();
+
+    // 在 S3 DELETE 执行窗口内并发重新入队并拉长 retire_after。
+    AtomicBoolean reEnqueued = new AtomicBoolean();
+    s3Storage.setNetworkCallObserver(
+        call -> {
+          if ("deleteObject".equals(call.operation())
+              && key.equals(call.key())
+              && reEnqueued.compareAndSet(false, true)) {
+            tx.executeWithoutResult(status -> objectCleanupService.enqueue(key, extendedDeadline));
+          }
+        });
+
+    assertEquals(1, objectCleanupService.sweepOnce());
+    assertTrue(reEnqueued.get(), "hook must have re-enqueued during S3 DELETE");
+    assertFalse(s3Storage.hasObject(key));
+    assertTrue(
+        hasCleanupRecord(key),
+        "CAS must keep the tombstone when concurrent re-enqueue extended retire_after");
+    assertEquals(extendedDeadline, retireAfter(key).toInstant());
+    assertFalse(
+        nextAttemptInFuture(key),
+        "concurrent re-enqueue must keep the extended tombstone due for the next sweep");
+  }
+
+  /**
+   * 预签名上传与 Daemon 换签都会把最晚签名到期时刻持久记录在 {@code storage_upload.presigned_put_expires_at}； 即使随后调短 {@code
+   * uploadExpiresSeconds} 或 {@code s3PresignMaxExpiresSeconds}，墓碑 {@code retire_after} 仍以真实最晚签名到期 +
+   * 预签名余量为准；而已过期良久的上传在首次确认删除后即退休。
+   */
+  @Test
+  void presignedUploadAndRenewPersistTrueSignatureExpiryIndependentOfLaterSettingChanges() {
+    byte[] content = StorageIntegrationSupport.utf8("daemon-renew");
+    StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
+    request.setFilename("daemon.bin");
+    request.setMediaType("application/octet-stream");
+    request.setSizeBytes((long) content.length);
+    request.setSha256(
+        new StorageIntegrationSupport(uploadService, s3Storage, jdbc).sha256Hex(content));
+
+    StorageUploadPendingDTO initial =
+        (StorageUploadPendingDTO) uploadService.reserveStaged(request);
+    UUID uploadId = UUID.fromString(initial.getId());
+    String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
+
+    // 换签一次并获取新的最晚签名到期时刻。
+    StorageUploadPendingDTO renewed = (StorageUploadPendingDTO) uploadService.renewStaged(uploadId);
+    Instant recordedExpiry =
+        jdbc.queryForObject(
+                "select presigned_put_expires_at from storage_upload where id = ?",
+                Timestamp.class,
+                uploadId)
+            .toInstant();
+    assertNotNull(recordedExpiry);
+    assertFalse(
+        recordedExpiry.isBefore(
+            renewed.getPresignedPut().getExpiresAt().truncatedTo(ChronoUnit.MILLIS)),
+        "persisted presigned_put_expires_at must cover the renewed PUT expiration");
+
+    // 动态调短 uploadExpiresSeconds 与 s3PresignMaxExpiresSeconds 并回拨 created_at 触发过期清理。
+    setStorageMediaExpiries(1L, 10L, 10L);
+    backdateUpload(uploadId);
+    assertEquals(1, uploadService.expireOnce());
+
+    Instant expectedRetireAfter =
+        recordedExpiry.plus(maintenanceProperties.getObjectCleanupPresignedGrace());
+    assertEquals(
+        expectedRetireAfter,
+        retireAfter(tempKey).toInstant(),
+        "retire_after must follow the persisted presigned_put_expires_at + grace, not shortened settings");
+
+    // 若 presigned_put_expires_at + grace 已在过去（正常到期很久才被扫的上传），首次清扫即退休。
+    StorageUploadPendingDTO alreadyExpired =
+        (StorageUploadPendingDTO) uploadService.reserveStaged(request);
+    UUID expiredId = UUID.fromString(alreadyExpired.getId());
+    String expiredTempKey = StorageObjectKeys.uploadOriginal(expiredId);
+    jdbc.update(
+        "update storage_upload set created_at = current_timestamp - interval '3 days',"
+            + " presigned_put_expires_at = current_timestamp - interval '2 hours' where id = ?",
+        expiredId);
+    assertEquals(1, uploadService.expireOnce());
+    assertTrue(hasCleanupRecord(expiredTempKey));
+    makeCleanupsDue();
+    assertTrue(objectCleanupService.sweepOnce() > 0);
+    assertFalse(
+        hasCleanupRecord(expiredTempKey),
+        "already-expired presigned upload tombstone must retire immediately after confirming delete");
   }
 
   /** 去重命中的 ACTIVE blob：任一 owner 回收都不得登记或删除它的对象，直到最后一个引用释放。 */
@@ -281,14 +507,14 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
     tx.executeWithoutResult(
         status -> {
-          objectCleanupService.enqueue(key);
+          objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10));
           status.setRollbackOnly();
         });
     assertFalse(hasCleanupRecord(key));
     assertEquals(0, cleanupRowCount());
   }
 
-  /** 对象删除失败：记录保留并改到短重试截止点，重试后成功删除且记录仍在。 */
+  /** 对象删除失败：记录保留并改到短重试截止点，重试后成功删除。 */
   @Test
   void failedObjectDeleteKeepsRecordAndRetries() {
     byte[] content = StorageIntegrationSupport.utf8("retry");
@@ -352,13 +578,14 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertFalse(s3Storage.hasObject(tempKey));
   }
 
-  /** 有界批次 + 失败退避：任意一轮最多处理 MAX_CLEANUP_BATCH，反复调用可以排空全部到期记录。 */
+  /** 有界批次：任意一轮最多处理 MAX_CLEANUP_BATCH，反复调用可以排空全部到期记录；截止前保留、截止后全部退休。 */
   @Test
   void boundedBatchDrainsEveryDueRecord() {
     int total = StorageObjectCleanupService.MAX_CLEANUP_BATCH * 2 + 1;
     for (int index = 0; index < total; index++) {
       String key = "blobs/" + UUID.randomUUID() + "/original";
-      tx.executeWithoutResult(status -> objectCleanupService.enqueue(key));
+      tx.executeWithoutResult(
+          status -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(15)));
       s3Storage.putDirect(key, new byte[] {(byte) index}, "application/octet-stream");
     }
     makeCleanupsDue();
@@ -376,37 +603,43 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(total, swept);
     assertEquals(total, cleanupRowCount());
     assertEquals(0, s3Storage.objectCount());
+
+    passRetireAfter();
+    makeCleanupsDue();
+    int retired = 0;
+    rounds = 0;
+    do {
+      batch = objectCleanupService.sweepOnce();
+      retired += batch;
+      rounds++;
+    } while (batch > 0 && rounds < 10);
+    assertEquals(total, retired);
+    assertEquals(0, cleanupRowCount());
   }
 
   /**
-   * 认领后的下次尝试时间由数据库时钟推进，而不是 JVM 时钟。
-   *
-   * <p>测试意图：认领把 {@code next_attempt_at} 设为「数据库当前时间 + 配置间隔」；慢节点或客户端时钟偏移（±天）都不可能把它留在过去，
-   * 因此紧接着反复立即清扫必须全部拿到空批次 —— 否则后台维护「批满则继续」的循环会退化成永久忙循环并反复删除同一批对象。
+   * 认领后的下次尝试时间由数据库时钟推进：当 {@code retire_after} 晚于配置长间隔时按长间隔推进，晚于当下但早于长间隔时对齐到 {@code
+   * retire_after}，紧接着反复清扫必为空批次，绝不忙循环。
    */
   @Test
   void claimedNextAttemptIsAdvancedByTheDatabaseClockAndNeverReclaimedImmediately() {
-    byte[] content = StorageIntegrationSupport.utf8("db-clock");
-    StorageUploadDTO pending = reserve("db-clock.bin", "application/octet-stream", content);
-    UUID uploadId = UUID.fromString(pending.getId());
-    String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
-
-    backdateUpload(uploadId);
-    assertEquals(1, uploadService.expireOnce());
-    s3Storage.putDirect(tempKey, content, "application/octet-stream");
+    String farKey = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
+    tx.executeWithoutResult(
+        status -> objectCleanupService.enqueueAfterDelay(farKey, Duration.ofDays(3)));
+    s3Storage.putDirect(farKey, new byte[] {1}, "application/octet-stream");
 
     makeCleanupsDue();
-    assertTrue(objectCleanupService.sweepOnce() > 0);
-    assertFalse(s3Storage.hasObject(tempKey));
+    assertEquals(1, objectCleanupService.sweepOnce());
+    assertFalse(s3Storage.hasObject(farKey));
 
-    assertNextAttemptIsDatabaseClockAdvance(tempKey);
+    assertNextAttemptIsDatabaseClockAdvance(farKey);
     for (int round = 0; round < 5; round++) {
       assertEquals(
           0,
           objectCleanupService.sweepOnce(),
           "a claimed record must never be re-claimed immediately, whatever the JVM clock says");
     }
-    assertTrue(hasCleanupRecord(tempKey), "cleanup records outlive the object they removed");
+    assertTrue(hasCleanupRecord(farKey), "tombstone remains until retire_after");
   }
 
   /** 清扫必须拒绝活动数据库事务：对象删除是 S3 I/O，绝不能在事务或行锁内执行。 */
@@ -420,25 +653,10 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   @Test
   void enqueueOutsideTransactionIsRejectedInsteadOfCreatingPhantomEvidence() {
     String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
-    assertThrows(IllegalStateException.class, () -> objectCleanupService.enqueue(key));
+    assertThrows(
+        IllegalStateException.class,
+        () -> objectCleanupService.enqueueAfterDelay(key, Duration.ofMinutes(10)));
     assertFalse(hasCleanupRecord(key));
-  }
-
-  /** 登记幂等：同一 key 重复登记不覆盖已存在的下次尝试时间（已推进的退避不会被后来者提前）。 */
-  @Test
-  void reEnqueueKeepsTheExistingDeadline() {
-    String key = StorageObjectKeys.uploadOriginal(UUID.randomUUID());
-    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key));
-    jdbc.update(
-        "update storage_object_cleanup set next_attempt_at = current_timestamp"
-            + " + interval '5 minutes' where key = ?",
-        key);
-    Timestamp advanced = nextAttempt(key);
-
-    tx.executeWithoutResult(status -> objectCleanupService.enqueue(key));
-
-    assertEquals(advanced, nextAttempt(key), "re-enqueue must not rewrite an existing deadline");
-    assertEquals(1, cleanupRowCount());
   }
 
   /** 重试只作用于已存在的记录：未知 key 的 reschedule 不凭空造出清理证据。 */
@@ -448,12 +666,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(0, cleanupRowCount());
   }
 
-  /**
-   * stage 失败兜底绝不盲删对象。
-   *
-   * <p>测试意图：用 spied 仓储让绑定阶段发现锚点行已被后台回收（真实竞争结果），此时失败路径只能留下耐久清理请求， 不得「尽力而为」地删除对象 —— 尤其不能删掉迟到 COPY
-   * 刚落下的 candidate 对象（它可能已被绑定为 ACTIVE）。 对象最终仍由同一套 durable 记录收敛。
-   */
+  /** stage 失败兜底绝不盲删对象：锚点消失后仍走耐久清理路径，在截止前清理对象，截止后退休墓碑。 */
   @Test
   void stageFailureAfterTheFactIsGoneNeverBlindDeletesObjects() {
     byte[] content = StorageIntegrationSupport.utf8("stage-failure");
@@ -489,7 +702,7 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
         "a failed stage must not delete objects outside the durable cleanup path");
     assertEquals(1, uploadRowCount(), "the durable cleanup request rolls back with the fact");
 
-    // 收敛仍走同一条 durable 路径：事实过期后由后台回收登记，清扫才删除对象。
+    // 收敛仍走同一条 durable 路径：事实过期后由后台回收登记，清扫删除对象，截止后墓碑退休。
     backdateUpload(uploadId);
     assertEquals(1, uploadService.expireOnce());
     assertTrue(hasCleanupRecord(tempKey));
@@ -498,6 +711,11 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertTrue(objectCleanupService.sweepOnce() > 0);
     assertEquals(0, s3Storage.objectCount());
     assertTrue(hasCleanupRecord(candidateKey));
+
+    passRetireAfter();
+    makeCleanupsDue();
+    assertTrue(objectCleanupService.sweepOnce() > 0);
+    assertEquals(0, cleanupRowCount());
   }
 
   // ------------------------------------------------------------------
@@ -533,6 +751,12 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
             + " - interval '1 second'");
   }
 
+  private void passRetireAfter() {
+    jdbc.update(
+        "update storage_object_cleanup set retire_after = current_timestamp"
+            + " - interval '1 second'");
+  }
+
   private boolean hasCleanupRecord(String key) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
@@ -550,6 +774,11 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
   private Timestamp nextAttempt(String key) {
     return jdbc.queryForObject(
         "select next_attempt_at from storage_object_cleanup where key = ?", Timestamp.class, key);
+  }
+
+  private Timestamp retireAfter(String key) {
+    return jdbc.queryForObject(
+        "select retire_after from storage_object_cleanup where key = ?", Timestamp.class, key);
   }
 
   /** 认领把 {@code next_attempt_at} 设为「数据库当前时间 + 配置间隔」：断言它落在该窗口内即可证明推进基于数据库时钟（服务不持有 JVM 时钟）。 */
@@ -570,6 +799,29 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     assertTrue(
         Boolean.TRUE.equals(within),
         "next_attempt_at must be database now + the configured interval for " + key);
+  }
+
+  private void setStorageMediaExpiries(
+      long uploadExpiresSeconds, long presignDefaultSeconds, long presignMaxSeconds) {
+    SystemSettings.StorageMedia base = settingsSnapshot.get().storageMedia();
+    settingsSnapshot.replace(
+        new SystemSettings(
+            SystemSettingsTestFixture.DEFAULT.tool(),
+            SystemSettingsTestFixture.DEFAULT.aiRuntime(),
+            SystemSettingsTestFixture.DEFAULT.environment(),
+            SystemSettingsTestFixture.DEFAULT.backendNetwork(),
+            new SystemSettings.StorageMedia(
+                uploadExpiresSeconds,
+                presignDefaultSeconds,
+                presignMaxSeconds,
+                base.canvasMediaProcessTimeoutMillis(),
+                base.thumbnailMaxDimension(),
+                base.thumbnailQuality(),
+                base.imageTier(),
+                base.temporaryResourceTtlSeconds(),
+                base.temporaryResourceCleanupIntervalSeconds(),
+                base.maxImagesPerRequest()),
+            SystemSettingsTestFixture.DEFAULT.advanced()));
   }
 
   private int cleanupRowCount() {

@@ -7,9 +7,12 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadInterruptedException;
+import fun.fengwk.kkstudio.platform.storage.error.StorageReadTimeoutException;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectMetadata;
-import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectStream;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
+import fun.fengwk.kkstudio.platform.storage.service.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 
 import java.io.IOException;
@@ -52,16 +55,22 @@ public class FfmpegStorageMediaProbe {
       S3StorageService storageService,
       ObjectMapper objectMapper) {
     this.properties = Objects.requireNonNull(properties, "properties");
+    requirePositiveOperationTimeout(properties.getOperationTimeout());
     this.snapshot = Objects.requireNonNull(snapshot, "snapshot");
     this.storageService = Objects.requireNonNull(storageService, "storageService");
     this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
   }
 
-  public StorageMediaFacts probe(String s3Key, S3ObjectMetadata headMetadata) {
+  public StorageMediaFacts probe(
+      String s3Key, S3ObjectMetadata headMetadata, ReadDeadline deadline) {
     Objects.requireNonNull(s3Key, "s3Key");
     Objects.requireNonNull(headMetadata, "headMetadata");
-    try (S3ObjectStream object = storageService.readObject(s3Key)) {
-      if (object.metadata().contentLength() != headMetadata.contentLength()) {
+    Objects.requireNonNull(deadline, "deadline");
+    ReadDeadline effectiveDeadline =
+        ReadDeadline.earlierOf(deadline, ReadDeadline.after(properties.getOperationTimeout()));
+    try (DeadlineBoundedBlobStream object =
+        DeadlineBoundedBlobStream.open(storageService, s3Key, effectiveDeadline)) {
+      if (object.contentLength() != headMetadata.contentLength()) {
         throw new IllegalArgumentException("S3 GET metadata size does not match HEAD");
       }
       if (headMetadata.contentLength() <= 0L || headMetadata.contentLength() > MAX_PROBE_SIZE) {
@@ -71,8 +80,7 @@ public class FfmpegStorageMediaProbe {
       Path workDir = Files.createTempDirectory(properties.getTempDir(), "canvas-probe-");
       try {
         Path original = workDir.resolve("original");
-        long actualSize =
-            MediaScratchFiles.copyBounded(object.inputStream(), original, MAX_PROBE_SIZE);
+        long actualSize = MediaScratchFiles.copyBounded(object, original, MAX_PROBE_SIZE);
         if (actualSize != headMetadata.contentLength()) {
           throw new IllegalArgumentException(
               "probe size mismatch: expected "
@@ -80,7 +88,9 @@ public class FfmpegStorageMediaProbe {
                   + " but read "
                   + actualSize);
         }
-        return probeFile(original, workDir);
+        return probeFile(original, workDir, effectiveDeadline);
+      } catch (StorageReadTimeoutException | StorageReadInterruptedException error) {
+        throw error;
       } catch (RuntimeException error) {
         log.debug("media probe failed key={} type={}", s3Key, error.getClass().getSimpleName());
         return fallback(headMetadata);
@@ -92,7 +102,14 @@ public class FfmpegStorageMediaProbe {
     }
   }
 
-  private StorageMediaFacts probeFile(Path original, Path workDir) {
+  private StorageMediaFacts probeFile(Path original, Path workDir, ReadDeadline deadline) {
+    Duration remaining = deadline.remaining();
+    if (remaining.toMillis() <= 0L) {
+      throw new StorageReadTimeoutException("media probe deadline exceeded before ffprobe");
+    }
+    Duration configured =
+        Duration.ofMillis(snapshot.get().storageMedia().canvasMediaProcessTimeoutMillis());
+    Duration processTimeout = remaining.compareTo(configured) < 0 ? remaining : configured;
     Path stdout = workDir.resolve("ffprobe.json");
     Path stderr = workDir.resolve("ffprobe.err");
     processRunner.run(
@@ -108,7 +125,7 @@ public class FfmpegStorageMediaProbe {
             original.toString()),
         stdout,
         stderr,
-        Duration.ofMillis(snapshot.get().storageMedia().canvasMediaProcessTimeoutMillis()));
+        processTimeout);
     if (!MediaScratchFiles.isNonEmptyFile(stdout)) {
       throw new IllegalArgumentException("ffprobe produced no JSON output");
     }
@@ -289,6 +306,24 @@ public class FfmpegStorageMediaProbe {
       return "";
     }
     return format.tags().getOrDefault("major_brand", "").strip();
+  }
+
+  private static Duration requirePositiveOperationTimeout(Duration timeout) {
+    Objects.requireNonNull(timeout, "operationTimeout");
+    if (timeout.isZero() || timeout.isNegative()) {
+      throw new IllegalArgumentException("operationTimeout must be positive");
+    }
+    long millis;
+    try {
+      millis = timeout.toMillis();
+      timeout.toNanos();
+    } catch (ArithmeticException error) {
+      throw new IllegalArgumentException("operationTimeout is too large", error);
+    }
+    if (millis <= 0L) {
+      throw new IllegalArgumentException("operationTimeout must be at least 1 millisecond");
+    }
+    return timeout;
   }
 
   @JsonIgnoreProperties(ignoreUnknown = true)

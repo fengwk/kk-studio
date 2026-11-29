@@ -28,7 +28,7 @@ Web 和集成测试使用同一份 Flyway 资源。模块提供 SQL 与契约测
 
 | V1 分段 | 表与事实 | 语义事实源 |
 | --- | --- | --- |
-| 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与对象删除墓碑 | [Storage](platform.md#storageblob-与-resource) |
+| 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与有界对象删除墓碑 | [Storage](platform.md#storageblob-与-resource) |
 | 2 平台内核存储 | `studio_user`、`login_session`；environment、environment_connection、cluster_node、system_setting；harness_session/entry/thread/thread_command/realtime_subscription/tool_invocation/execution_exit/thread_join/thread_stop_receipt；durable_work；session_blob_ref | [Environment](harness-environment.md)、[Harness Runtime](harness-runtime.md)、[Durable Work](work.md)、[Storage](platform.md#storageblob-与-resource) |
 | 3 平台 Driver 存储 | provider、model（MODEL/GROUP 共用名称空间）、model_group_cooldown、agent、skill_package、skill_package_git_source；plugin_configuration、plugin_credential、plugin_auth_attempt；mcp_server、mcp_tool；builtin_model_invocation | [Platform Catalog](platform.md#catalog)、[Plugin 配置存储](platform.md#plugin-配置存储)、[Platform MCP](platform.md#mcp-server-与运行时工具目录) |
 | 4 产品 | Canvas：canvas_document/group/node/resource/function_run/function_resource_pin/command_dedup；Workspace：chat_space、workspace_folder、workspace_resource、workspace_schedule、workspace_schedule_run | [Canvas](canvas.md)、[Workspace](workspace.md) |
@@ -90,7 +90,7 @@ Platform Driver 分段声明 `builtin_model_invocation`；`durable_work.target_t
 实体 UUID 和业务版本由应用生成。复合外键保持 Entry 父链、Thread head、
 Run 区间和节点资源属于同一聚合；Workspace 文件夹与资源的 position 唯一约束为 `DEFERRABLE INITIALLY DEFERRED`，允许同一事务调整顺序并在提交时检查唯一性。CHECK 约束防御形状，业务授权与转换由 service 决定。
 Agent、Environment 等目录名称的 canonical 化只在应用写入路径完成，数据库只兜底长度、首尾空白与 `/` 等形状约束。
-所有外键为即时校验，删除依赖由应用按明确顺序处理；MCP 工具随所属 server 级联删除。
+所有外键为即时校验，删除依赖由应用按明确顺序处理；MCP 工具随所属 server 级联删除，`mcp_tool.name` 由数据库约束前缀 `mcp_<server_name>_` 与规范化小写段格式。
 
 `login_session.token_hash` 是 bearer token 的 SHA-256 摘要，明文不入库；会话属于 `studio_user`，账号删除时级联删除，账号禁用和会话过期由认证查询拒绝。Plugin 配置每个 pluginId 一行，`version` 为正并以 CAS 推进。`values_json` 是 text：
 数据库要求严格 JSON object、对象键唯一及最多 65,536 UTF-8 字节。应用按 Schema 校验并补默认值，
@@ -130,9 +130,10 @@ Environment 的当前运行状态与更新进度不入库：`appliedVersion`、`
 Daemon 内存与 Server 当前控制代际的缓存，不持久化更新历史与历史查询。
 
 ACTIVE Blob 必须有正引用，DELETING 必须零引用，ACTIVE 内容以 hash/size 部分唯一。
-PENDING upload 的 candidate id 在 complete 创建 Blob 后才绑定真实外键。
-对象清理记录与最后数据库事实消失同事务登记、永久保留，后台重复删除使迟到对象写入最终收敛；
-存储写入本身的阻断仍属于对象存储能力边界。
+PENDING upload 的 candidate id 在 complete 创建 Blob 后才绑定真实外键；签发过预签名 PUT 的上传行在
+`presigned_put_expires_at` 持久化最新签名失效时刻。对象清理墓碑与最后数据库事实消失同事务登记并携带
+`retire_after`，后台在截止前复扫以清理迟到写入，在数据库时间达到 `retire_after` 后完成确认删除并按
+CAS 条件移除墓碑；存储写入本身的阻断仍属于对象存储能力边界。
 
 通知只作提交后回读/唤醒提示。应用推进 Thread/Canvas 版本事实，并由该写路径在同一事务内对数据库连接执行内建 `pg_notify`（提交后才投递，回滚静默）。
 Plugin 配置与凭据写入也在同一事务发出 `plugin_changed`。

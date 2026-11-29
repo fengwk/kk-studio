@@ -4,6 +4,8 @@ import lombok.Getter;
 import lombok.Setter;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Duration;
+
 /**
  * S3 部署连接配置属性。
  *
@@ -34,6 +36,9 @@ public class S3StorageProperties {
 
   /** 访问密钥 Secret（SK），敏感凭据：用于构造静态凭据，必填非空白，禁止写入日志。 */
   private String secretKey;
+
+  /** 服务端 S3 写入与普通控制请求（PUT/COPY/HEAD/DELETE）的单次硬超时，覆盖全部 SDK 重试。 */
+  private Duration writeTimeout = Duration.ofMinutes(2);
 
   /** 获取面向浏览器直传的 endpoint，未设置时回退到 {@code endpoint}. */
   public String getEffectivePublicEndpoint() {

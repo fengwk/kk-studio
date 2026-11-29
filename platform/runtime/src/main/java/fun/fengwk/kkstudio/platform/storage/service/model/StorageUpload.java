@@ -44,6 +44,9 @@ public class StorageUpload {
 
   private Integer storedHeight;
 
+  /** 已签发给外部上传方的最晚 S3 预签名 PUT 过期时刻；未签发预签名 PUT 时为 null。 */
+  private Instant presignedPutExpiresAt;
+
   /** 显式删除/消费的耐久请求时刻；非 null 后由后台清理并最终删除整行。 */
   private Instant cleanupRequestedAt;
 
