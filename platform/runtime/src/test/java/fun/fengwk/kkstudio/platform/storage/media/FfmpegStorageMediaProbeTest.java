@@ -82,15 +82,28 @@ class FfmpegStorageMediaProbeTest {
     assertEquals(new StorageMediaFacts("image/jpeg", width, height, null), facts);
   }
 
-  /** 从实际 HEIC 容器确认 MIME，并取主图而非第一项、编码填充尺寸或 HEAD MIME。 */
+  /** 从真实容器确认 MIME 和主图显示尺寸；rotated.heif 只替换了 HEIC 夹具的 ftyp 主品牌。 */
   @ParameterizedTest
-  @CsvSource({"primary-second.heic,80,40", "rotated.heic,40,80"})
-  void heicUsesPrimaryDisplayDimensions(String fixture, long width, long height)
+  @CsvSource({
+    "primary-second.heic,image/heic,80,40",
+    "rotated.heic,image/heic,40,80",
+    "rotated.heif,image/heif,40,80"
+  })
+  void heifUsesPrimaryDisplayDimensions(String fixture, String mime, long width, long height)
       throws IOException {
-    byte[] content = readFixture(fixture);
     assertEquals(
-        new StorageMediaFacts("image/heic", width, height, null),
-        probe(content, "absent-ffprobe-for-heic", "image/heif"));
+        new StorageMediaFacts(mime, width, height, null),
+        probe(readFixture(fixture), "absent-ffprobe-for-heif", "image/png"));
+  }
+
+  /** 只将 libheif 可核验为静态 HEIC / 通用 HEIF 的主品牌交给 heif-info。 */
+  @ParameterizedTest
+  @CsvSource({"heim,true", "heis,true", "hevc,false", "hevx,false", "msf1,false"})
+  void heifDispatchUsesStaticImageMajorBrands(String brand, boolean candidate) throws IOException {
+    byte[] content = readFixture("rotated.heic");
+    System.arraycopy(brand.getBytes(StandardCharsets.US_ASCII), 0, content, 8, 4);
+    Path original = Files.write(tempDir.resolve("original"), content);
+    assertEquals(candidate, HeifMediaProbe.isCandidate(original));
   }
 
   /** 即使 HEAD 声明 HEIC，合法的 ftyp 也只是候选，不能替代主图验证。 */

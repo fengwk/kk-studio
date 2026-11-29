@@ -19,8 +19,8 @@ import java.util.regex.Pattern;
 final class HeifMediaProbe {
 
   private static final int FTYP = 0x66747970;
-  private static final Set<String> HEIF_BRANDS =
-      Set.of("heic", "heix", "hevc", "hevx", "mif1", "msf1");
+  // libheif 分别将这些主品牌映射为静态 HEIC 或通用 HEIF，不包含图像序列。
+  private static final Set<String> HEIF_BRANDS = Set.of("heic", "heix", "heim", "heis", "mif1");
   private static final int MAX_OUTPUT_BYTES = 64 * 1024;
   private static final Pattern PRIMARY_IMAGE =
       Pattern.compile("image: (-?[0-9]+)x(-?[0-9]+) \\(id=-?[0-9]+\\), primary");
