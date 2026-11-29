@@ -623,6 +623,54 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(() -> storageUploadService.reserve(request), "dimensions");
   }
 
+  /** 旋转 HEIC 只有真实 MIME 与主图显示尺寸可完成并命中去重。 */
+  @Test
+  void completeAndDedupeValidateHeicPrimaryDisplayDimensions() throws Exception {
+    byte[] content;
+    try (InputStream input = getClass().getResourceAsStream("media/rotated.heic")) {
+      assertNotNull(input);
+      content = input.readAllBytes();
+    }
+    StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
+    request.setFilename("rotated.heic");
+    request.setSizeBytes((long) content.length);
+    request.setSha256(sha256Hex(content));
+    request.setOriginalWidth(40);
+    request.setOriginalHeight(80);
+    request.setStoredWidth(40);
+    request.setStoredHeight(80);
+    request.setMediaType("image/heif");
+    request.setFormat("heif");
+    StorageUploadPendingDTO wrongMime = pendingOf(storageUploadService.reserve(request));
+    putUploadContent(wrongMime.getId(), content, "image/heif");
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(wrongMime.getId())), "MIME type");
+
+    request.setMediaType("image/heic");
+    request.setFormat("heic");
+    request.setStoredWidth(80);
+    request.setStoredHeight(40);
+    StorageUploadPendingDTO wrongSize = pendingOf(storageUploadService.reserve(request));
+    putUploadContent(wrongSize.getId(), content, "image/heic");
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(wrongSize.getId())), "dimensions");
+
+    request.setStoredWidth(40);
+    request.setStoredHeight(80);
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
+    putUploadContent(pending.getId(), content, "image/heic");
+    StorageUploadReadyDTO ready =
+        readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
+    BlobRow blob = blobRow(ready.getBlobId());
+    assertEquals(40L, blob.width());
+    assertEquals(80L, blob.height());
+    assertEquals(ready.getBlobId(), readyOf(storageUploadService.reserve(request)).getBlobId());
+
+    request.setStoredWidth(80);
+    request.setStoredHeight(40);
+    assertStorageVerification(() -> storageUploadService.reserve(request), "dimensions");
+  }
+
   @Test
   void completeRejectsBrowserImageWithSpoofedMimeOrStoredDimensions() throws Exception {
     // 伪造图片 MIME：把纯文本字节伪装成 PNG 上传，不得写入全局去重 storage_blob。

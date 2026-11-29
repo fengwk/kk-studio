@@ -94,11 +94,18 @@ jobs:
           go-version-file: daemon/go.mod
       - name: Set up PostgreSQL client tools
         uses: ./.github/actions/postgres-client
-      - name: Install FFmpeg for storage media integration tests
+      - name: Install storage media tools for Java tests
         run: |
           set -euo pipefail
-          sudo apt-get install --yes --no-install-recommends ffmpeg
+          sudo apt-get install --yes --no-install-recommends ffmpeg libheif-dev zlib1g-dev pkg-config
+          probe_bin="$RUNNER_TEMP/storage-media-bin"
+          mkdir -p "$probe_bin"
+          heif_flags="$(pkg-config --cflags --libs libheif)"
+          cc -O2 -Wall -Wextra -Werror deploy/local/media/kk-studio-heif-probe.c \
+            $heif_flags -o "$probe_bin/kk-studio-heif-probe"
           ffprobe -version
+          "$probe_bin/kk-studio-heif-probe" --help
+          echo "$probe_bin" >> "$GITHUB_PATH"
       - name: Run repository script tests
         uses: ./.github/actions/repository-script-tests
         env:
@@ -304,8 +311,10 @@ jobs:
         if: github.ref_name == 'main'
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          # 只使用下载的 artifact 目录，显式选择 verified-artifact 阶段，不重新构建源码。
+          # 主 context 只含已验证 artifact；同一 SHA 的探针源码走独立窄 context。
           context: ${{ runner.temp }}/verified-app
+          build-contexts: |
+            heif-probe-src=${{ github.workspace }}/deploy/local/media
           file: ${{ github.workspace }}/deploy/local/Dockerfile
           target: verified-artifact
           platforms: linux/amd64

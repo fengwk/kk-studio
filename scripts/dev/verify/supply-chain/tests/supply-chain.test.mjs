@@ -740,6 +740,7 @@ test('builds both current images and constructs a pinned proxy-aware Trivy scan'
         assert.match(calls, /npm --version/)
         assert.match(calls, /command -v ffmpeg/)
         assert.match(calls, /command -v ffprobe/)
+        assert.match(calls, /kk-studio-heif-probe --help/)
         assert.match(calls, /command -v curl/)
         assert.match(calls, /command -v bash/)
         assert.match(calls, /command -v git/)
@@ -1028,7 +1029,8 @@ test('pins runtime versions and only overrides vulnerable npm bundles with upstr
     // refreshes the npm CLI's own bundled dependencies that have same-major upstream fixes.
     const app = readFileSync(path.join(REPOSITORY_ROOT, 'deploy/local/Dockerfile'), 'utf8')
     const daemon = readFileSync(path.join(REPOSITORY_ROOT, 'deploy/reliability/daemon.Dockerfile'), 'utf8')
-    assert.match(app, /FROM eclipse-temurin:21\.0\.12\.1_1-jre-jammy/)
+    assert.match(app, /^FROM eclipse-temurin:21\.0\.12\.1_1-jre-noble AS runtime-packages$/m)
+    assert.match(app, /^FROM runtime-packages AS runtime-base$/m)
     assert.match(app, /--uid 10001/)
     assert.match(daemon, /ARG NODE_IMAGE=node:24\.21\.0-bookworm-slim/)
     assert.match(daemon, /FROM \$\{NODE_IMAGE\} AS builder/)

@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.harness.model.TestImages;
@@ -81,6 +82,60 @@ class FfmpegStorageMediaProbeTest {
     assertEquals(new StorageMediaFacts("image/jpeg", width, height, null), facts);
   }
 
+  /** 从真实容器确认 MIME 和主图显示尺寸；rotated.heif 只替换了 HEIC 夹具的 ftyp 主品牌。 */
+  @ParameterizedTest
+  @CsvSource({
+    "primary-second.heic,image/heic,80,40",
+    "rotated.heic,image/heic,40,80",
+    "rotated.heif,image/heif,40,80"
+  })
+  void heifUsesPrimaryDisplayDimensions(String fixture, String mime, long width, long height)
+      throws IOException {
+    assertEquals(
+        new StorageMediaFacts(mime, width, height, null),
+        probe(readFixture(fixture), "absent-ffprobe-for-heif", "image/png"));
+  }
+
+  /** 只将 libheif 可核验为静态 HEIC / 通用 HEIF 的主品牌交给独立 HEIF 探针。 */
+  @ParameterizedTest
+  @CsvSource({"heim,true", "heis,true", "hevc,false", "hevx,false", "msf1,false"})
+  void heifDispatchUsesStaticImageMajorBrands(String brand, boolean candidate) throws IOException {
+    byte[] content = readFixture("rotated.heic");
+    System.arraycopy(brand.getBytes(StandardCharsets.US_ASCII), 0, content, 8, 4);
+    Path original = Files.write(tempDir.resolve("original"), content);
+    assertEquals(candidate, HeifMediaProbe.isCandidate(original));
+  }
+
+  /** 即使 HEAD 声明 HEIC，合法的 ftyp 也只是候选，不能替代主图验证。 */
+  @Test
+  void heicFtypWithoutImageProvidesNoDimensions() throws IOException {
+    byte[] content = Arrays.copyOf(readFixture("primary-second.heic"), 28);
+    assertEquals(
+        new StorageMediaFacts("image/heic", null, null, null),
+        probe(content, "absent-ffprobe-for-heic", "image/heic"));
+  }
+
+  /** 只接受单行主图事实，拒绝非正尺寸、溢出、额外输出或非静态 HEIF MIME。 */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "image/heic 0 80\n",
+        "image/heif 40 -80\n",
+        "image/heic 2147483648 80\n",
+        "image/heic 40 80\nimage/heic 80 40\n",
+        "image/heic-sequence 40 80\n",
+        "image/avif 40 80\n"
+      })
+  void heifProbeRequiresOneExactPrimaryWithPositiveSizeAndHeifMime(String output) {
+    assertThrows(IllegalArgumentException.class, () -> HeifMediaProbe.parse(output));
+  }
+
+  private byte[] readFixture(String filename) throws IOException {
+    try (InputStream input = Objects.requireNonNull(getClass().getResourceAsStream(filename))) {
+      return input.readAllBytes();
+    }
+  }
+
   /** 真实 ffprobe 路径报告整图画布，即使它比首帧大、HEAD 也未声明图片 MIME。 */
   @Test
   void ffprobeRecognizesAnimatedWebp() throws IOException {
@@ -138,11 +193,14 @@ class FfmpegStorageMediaProbeTest {
   }
 
   private StorageMediaFacts probe(byte[] content, String ffprobe) {
+    return probe(content, ffprobe, "application/octet-stream");
+  }
+
+  private StorageMediaFacts probe(byte[] content, String ffprobe, String headType) {
     StorageMediaProperties properties = new StorageMediaProperties();
     properties.setTempDir(tempDir);
     properties.setFfprobeBinary(ffprobe);
-    S3ObjectMetadata head =
-        new S3ObjectMetadata(content.length, "application/octet-stream", "etag");
+    S3ObjectMetadata head = new S3ObjectMetadata(content.length, headType, "etag");
     S3StorageService storageService = mock(S3StorageService.class);
     when(storageService.readObject(eq("blobs/probe"), any(ReadDeadline.class)))
         .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));

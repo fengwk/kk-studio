@@ -67,7 +67,7 @@ project 名：
 3. 用显式 `docker build` 构建当前应用 Dockerfile（不委托 Compose 构建），更新本机同名镜像 tag；
 4. `docker compose build minio-init` 构建共享 MinIO client 镜像；
 5. 启动依赖并等待 healthcheck（基础设施按服务名显式启动，app 走 `--profile app`）；
-6. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 Canvas Resource 使用的 `ffmpeg` / `ffprobe`；
+6. 在应用 runtime image 中确认非 root `kkstudio` 用户以及 Canvas Resource 使用的 `ffmpeg` / `ffprobe` / `kk-studio-heif-probe`；
 7. 执行 PostgreSQL `SELECT 1`，检查 MinIO bucket 与 HTTP mock（health、确定性 OpenAI SSE）；
 8. 无论成功或失败，都执行 `down --volumes --remove-orphans`，失败时先输出 compose 诊断。
 
@@ -135,7 +135,7 @@ COMPOSE_PROFILES=app docker compose -p kk-studio-canvas-test -f deploy/test/comp
 宿主端口可分别用 `CANVAS_TEST_PG_PORT`、`CANVAS_TEST_MINIO_PORT`、`CANVAS_TEST_MOCK_PORT`、
 `CANVAS_TEST_APP_PORT` 覆盖，应用镜像 tag 用 `CANVAS_TEST_APP_IMAGE` 覆盖；容器内端口固定。应用以 `dev,canvas-test` profile 启动，
 `KK_STUDIO_STORAGE_S3_*` 指向容器内 `minio:9000`，public endpoint 指向
-`http://127.0.0.1:19000`，媒体进程使用容器内 `ffprobe`/`ffmpeg`，临时目录 `/tmp`。
+`http://127.0.0.1:19000`，媒体进程使用容器内 `ffprobe`/`ffmpeg`/`kk-studio-heif-probe`，临时目录 `/tmp`。
 Compose 卷键为 `minio-data` 与 `postgres-data`；默认 Docker 卷名为
 `kk-studio-canvas-test_minio-data` 与 `kk-studio-canvas-test_postgres-data`。
 

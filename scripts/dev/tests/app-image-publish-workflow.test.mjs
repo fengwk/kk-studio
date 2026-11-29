@@ -19,11 +19,13 @@ test('test intent: dev and main build one Dockerfile and push one image reposito
 })
 
 test('test intent: main reuses the verified artifact while dev keeps the source build', () => {
-  // The main path downloads the same-run artifact and selects the explicit Dockerfile target;
-  // dev keeps the source context and the default source stage.
+  // Main separates the closed artifact context from the same-checkout native probe source.
+  // Dev keeps the default source stage and does not need a named context.
   assert.ok(WORKFLOW.includes('name: kk-studio-app-${{ github.sha }}'))
-  assert.ok(WORKFLOW.includes('target: verified-artifact'))
-  assert.ok(WORKFLOW.includes('context: ${{ runner.temp }}/verified-app'))
+  const [verified, source] = WORKFLOW.split('      - name: Build and push linux/amd64 image from source')
+  assert.match(verified, /context: \$\{\{ runner\.temp \}\}\/verified-app\n\s+build-contexts: \|\n\s+heif-probe-src=\$\{\{ github\.workspace \}\}\/deploy\/local\/media\n\s+file: [^\n]+\n\s+target: verified-artifact/u)
+  assert.match(source, /context: \.\n\s+file: deploy\/local\/Dockerfile/u)
+  assert.doesNotMatch(source, /build-contexts:/u)
   assert.ok(WORKFLOW.includes('node scripts/dev/ci/app-artifact.mjs verify'))
   assert.ok(!WORKFLOW.includes('run-id:'))
   assert.ok(!WORKFLOW.includes('mvn -B -ntp verify'))
