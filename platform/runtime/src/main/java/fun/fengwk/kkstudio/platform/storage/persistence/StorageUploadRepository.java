@@ -11,6 +11,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -27,7 +28,8 @@ public class StorageUploadRepository {
   private static final String COLUMNS =
       "id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type, declared_size, "
           + "declared_sha256, image_format, original_width, original_height, stored_width, "
-          + "stored_height, cleanup_requested_at, cleanup_token, cleanup_until, created_at";
+          + "stored_height, presigned_put_expires_at, cleanup_requested_at, cleanup_token, "
+          + "cleanup_until, created_at";
 
   private static final String SELECT_SQL = "select " + COLUMNS + " from storage_upload";
 
@@ -36,11 +38,11 @@ public class StorageUploadRepository {
       insert into storage_upload (
           id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
           declared_size, declared_sha256, image_format, original_width, original_height,
-          stored_width, stored_height, created_at
+          stored_width, stored_height, presigned_put_expires_at, created_at
       ) values (
           :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
           :declaredSize, :declaredSha256, :format, :originalWidth, :originalHeight,
-          :storedWidth, :storedHeight, :createdAt
+          :storedWidth, :storedHeight, :presignedPutExpiresAt, :createdAt
       )
       """;
 
@@ -78,7 +80,35 @@ public class StorageUploadRepository {
             .param("originalHeight", upload.getOriginalHeight())
             .param("storedWidth", upload.getStoredWidth())
             .param("storedHeight", upload.getStoredHeight())
+            .param(
+                "presignedPutExpiresAt",
+                PostgresJdbcTypes.toOffsetDateTime(ceilToMillis(upload.getPresignedPutExpiresAt())))
             .param("createdAt", PostgresJdbcTypes.toOffsetDateTime(upload.getCreatedAt()))
+            .update()
+        == 1;
+  }
+
+  /**
+   * 仅当上传仍处于未绑定且未被清理请求/claim 的 PENDING 状态时，单调记录已签发预签名 PUT 的最晚到期时刻。 调用方必须在本调用提交成功后才允许把预签名 URL 返回给客户端。
+   */
+  public boolean recordPresignedPutExpiry(UUID id, Instant expiresAt) {
+    Objects.requireNonNull(id, "id");
+    Objects.requireNonNull(expiresAt, "expiresAt");
+    return jdbcClient
+            .sql(
+                """
+                update storage_upload
+                set presigned_put_expires_at = greatest(
+                    coalesce(presigned_put_expires_at, '-infinity'::timestamptz),
+                    :expiresAt
+                )
+                where id = :id
+                  and blob_id is null
+                  and cleanup_requested_at is null
+                  and cleanup_token is null
+                """)
+            .param("id", id)
+            .param("expiresAt", PostgresJdbcTypes.toOffsetDateTime(ceilToMillis(expiresAt)))
             .update()
         == 1;
   }
@@ -217,6 +247,9 @@ public class StorageUploadRepository {
     upload.setOriginalHeight(rs.getObject("original_height", Integer.class));
     upload.setStoredWidth(rs.getObject("stored_width", Integer.class));
     upload.setStoredHeight(rs.getObject("stored_height", Integer.class));
+    upload.setPresignedPutExpiresAt(
+        PostgresJdbcTypes.toInstant(
+            rs.getObject("presigned_put_expires_at", OffsetDateTime.class)));
     upload.setCleanupRequestedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("cleanup_requested_at", OffsetDateTime.class)));
     upload.setCleanupToken(rs.getObject("cleanup_token", UUID.class));
@@ -225,5 +258,17 @@ public class StorageUploadRepository {
     upload.setCreatedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)));
     return upload;
+  }
+
+  /** 向上取整到毫秒边界，匹配 {@code timestamptz(3)} 且绝不把签名过期时刻截短。 */
+  private static Instant ceilToMillis(Instant value) {
+    if (value == null) {
+      return null;
+    }
+    int subMilliNanos = value.getNano() % 1_000_000;
+    if (subMilliNanos == 0) {
+      return value;
+    }
+    return value.truncatedTo(ChronoUnit.MILLIS).plusMillis(1L);
   }
 }

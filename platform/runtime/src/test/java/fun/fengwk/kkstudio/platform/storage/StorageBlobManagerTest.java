@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.storage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -25,11 +26,15 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 /** release 到零后的提交回调只做快速本地 wake，回滚不 wake，且绝不执行 S3。 */
 class StorageBlobManagerTest {
+
+  private static final Duration ORIGINAL_RETIRE_DELAY = Duration.ofMinutes(16);
+  private static final Duration PREVIEW_RETIRE_DELAY = Duration.ofMinutes(10);
 
   @AfterEach
   void clearSynchronization() {
@@ -131,13 +136,19 @@ class StorageBlobManagerTest {
             mock(S3PresignService.class),
             provider(mock(StorageMaintenanceWakeup.class)),
             cleanups,
+            ORIGINAL_RETIRE_DELAY,
+            PREVIEW_RETIRE_DELAY,
             mock(PlatformTransactionManager.class));
 
     assertEquals(1, manager.sweepDeleting());
 
     InOrder order = inOrder(cleanups, s3);
-    order.verify(cleanups).enqueue(StorageObjectKeys.blobPreview(blobId));
-    order.verify(cleanups).enqueue(StorageObjectKeys.blobOriginal(blobId));
+    order
+        .verify(cleanups)
+        .enqueueAfterDelay(StorageObjectKeys.blobPreview(blobId), PREVIEW_RETIRE_DELAY);
+    order
+        .verify(cleanups)
+        .enqueueAfterDelay(StorageObjectKeys.blobOriginal(blobId), ORIGINAL_RETIRE_DELAY);
     order.verify(s3).deleteObjectIfExists(StorageObjectKeys.blobPreview(blobId));
     order.verify(s3).deleteObjectIfExists(StorageObjectKeys.blobOriginal(blobId));
     verify(repository).deleteDeleting(blobId);
@@ -164,11 +175,13 @@ class StorageBlobManagerTest {
             mock(S3PresignService.class),
             provider(mock(StorageMaintenanceWakeup.class)),
             cleanups,
+            ORIGINAL_RETIRE_DELAY,
+            PREVIEW_RETIRE_DELAY,
             mock(PlatformTransactionManager.class));
 
     assertEquals(0, manager.sweepDeleting());
 
-    verify(cleanups, never()).enqueue(anyString());
+    verify(cleanups, never()).enqueueAfterDelay(anyString(), any());
     verify(s3, never()).deleteObjectIfExists(anyString());
     verify(repository, never()).deleteDeleting(blobId);
   }
@@ -192,6 +205,8 @@ class StorageBlobManagerTest {
         presign,
         provider,
         mock(StorageObjectCleanupService.class),
+        ORIGINAL_RETIRE_DELAY,
+        PREVIEW_RETIRE_DELAY,
         mock(PlatformTransactionManager.class));
   }
 

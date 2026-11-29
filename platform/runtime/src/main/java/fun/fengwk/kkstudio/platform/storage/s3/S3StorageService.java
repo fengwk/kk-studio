@@ -5,6 +5,7 @@ import org.springframework.util.StringUtils;
 import software.amazon.awssdk.awscore.AwsRequestOverrideConfiguration;
 import software.amazon.awssdk.awscore.exception.AwsServiceException;
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.exception.ApiCallTimeoutException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.ChecksumMode;
@@ -42,16 +43,23 @@ public class S3StorageService {
 
   private final S3StorageProperties properties;
   private final S3Client s3Client;
+  private final Duration writeTimeout;
 
   public S3StorageService(S3StorageProperties properties, S3Client s3Client) {
     this.properties = Objects.requireNonNull(properties, "properties must not be null");
     this.s3Client = Objects.requireNonNull(s3Client, "s3Client must not be null");
+    this.writeTimeout = validateWriteTimeout(properties.getWriteTimeout());
+  }
+
+  /** 单次服务端 S3 写操作（PUT/COPY）硬超时；对象清理据此推导最晚写入边界。 */
+  public Duration writeTimeout() {
+    return writeTimeout;
   }
 
   /** 无预计算 checksum 的上传；不会要求 SDK 生成 SHA-256 trailer。 */
   public PutObjectResponse putObject(
       String key, InputStream content, long contentLength, String contentType) {
-    return putObject(key, content, contentLength, contentType, null);
+    return putObject(key, content, contentLength, contentType, null, null);
   }
 
   public PutObjectResponse putObject(
@@ -60,11 +68,26 @@ public class S3StorageService {
       long contentLength,
       String contentType,
       String checksumSHA256) {
+    return putObject(key, content, contentLength, contentType, checksumSHA256, null);
+  }
+
+  public PutObjectResponse putObject(
+      String key,
+      InputStream content,
+      long contentLength,
+      String contentType,
+      String checksumSHA256,
+      ReadDeadline deadline) {
     Objects.requireNonNull(content, "content must not be null");
     Assert.isTrue(contentLength >= 0L, "contentLength must be greater than or equal to 0");
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
+    Duration callTimeout = resolveCallTimeout("PUT", normalizedKey, deadline);
     PutObjectRequest.Builder builder =
-        PutObjectRequest.builder().bucket(properties.getBucket()).key(normalizedKey);
+        PutObjectRequest.builder()
+            .bucket(properties.getBucket())
+            .key(normalizedKey)
+            .overrideConfiguration(
+                AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build());
     if (checksumSHA256 != null) {
       byte[] digest;
       try {
@@ -84,10 +107,20 @@ public class S3StorageService {
   }
 
   public boolean exists(String key) {
+    return exists(key, null);
+  }
+
+  public boolean exists(String key, ReadDeadline deadline) {
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
+    Duration callTimeout = resolveCallTimeout("HEAD", normalizedKey, deadline);
     try {
       s3Client.headObject(
-          HeadObjectRequest.builder().bucket(properties.getBucket()).key(normalizedKey).build());
+          HeadObjectRequest.builder()
+              .bucket(properties.getBucket())
+              .key(normalizedKey)
+              .overrideConfiguration(
+                  AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build())
+              .build());
       return true;
     } catch (NoSuchKeyException e) {
       return false;
@@ -100,10 +133,20 @@ public class S3StorageService {
   }
 
   public S3ObjectMetadata headObject(String key) {
+    return headObject(key, null);
+  }
+
+  public S3ObjectMetadata headObject(String key, ReadDeadline deadline) {
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
+    Duration callTimeout = resolveCallTimeout("HEAD", normalizedKey, deadline);
     HeadObjectResponse response =
         s3Client.headObject(
-            HeadObjectRequest.builder().bucket(properties.getBucket()).key(normalizedKey).build());
+            HeadObjectRequest.builder()
+                .bucket(properties.getBucket())
+                .key(normalizedKey)
+                .overrideConfiguration(
+                    AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build())
+                .build());
     Long contentLength = response.contentLength();
     Assert.isTrue(
         contentLength != null && contentLength >= 0L,
@@ -112,13 +155,20 @@ public class S3StorageService {
   }
 
   public S3ObjectMetadata headObjectWithChecksum(String key) {
+    return headObjectWithChecksum(key, null);
+  }
+
+  public S3ObjectMetadata headObjectWithChecksum(String key, ReadDeadline deadline) {
     String normalizedKey = S3ObjectKeyNormalizer.normalize(key);
+    Duration callTimeout = resolveCallTimeout("HEAD", normalizedKey, deadline);
     HeadObjectResponse response =
         s3Client.headObject(
             HeadObjectRequest.builder()
                 .bucket(properties.getBucket())
                 .key(normalizedKey)
                 .checksumMode(ChecksumMode.ENABLED)
+                .overrideConfiguration(
+                    AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build())
                 .build());
     Long contentLength = response.contentLength();
     Assert.isTrue(
@@ -129,14 +179,21 @@ public class S3StorageService {
   }
 
   public void copyObject(String sourceKey, String targetKey) {
+    copyObject(sourceKey, targetKey, null);
+  }
+
+  public void copyObject(String sourceKey, String targetKey, ReadDeadline deadline) {
     String normalizedSource = S3ObjectKeyNormalizer.normalize(sourceKey);
     String normalizedTarget = S3ObjectKeyNormalizer.normalize(targetKey);
+    Duration callTimeout = resolveCallTimeout("COPY", normalizedTarget, deadline);
     s3Client.copyObject(
         CopyObjectRequest.builder()
             .sourceBucket(properties.getBucket())
             .sourceKey(normalizedSource)
             .destinationBucket(properties.getBucket())
             .destinationKey(normalizedTarget)
+            .overrideConfiguration(
+                AwsRequestOverrideConfiguration.builder().apiCallTimeout(callTimeout).build())
             .build());
   }
 
@@ -258,5 +315,37 @@ public class S3StorageService {
     } catch (IOException e) {
       throw new UncheckedIOException("Failed to read S3 object: " + key, e);
     }
+  }
+
+  private Duration resolveCallTimeout(
+      String operation, String normalizedKey, ReadDeadline deadline) {
+    if (deadline == null) {
+      return writeTimeout;
+    }
+    Duration remaining = deadline.remaining();
+    if (remaining.isZero()) {
+      throw ApiCallTimeoutException.builder()
+          .message(
+              "S3 " + operation + " deadline exceeded before request for key: " + normalizedKey)
+          .build();
+    }
+    return remaining.compareTo(writeTimeout) < 0 ? remaining : writeTimeout;
+  }
+
+  private static Duration validateWriteTimeout(Duration timeout) {
+    Objects.requireNonNull(timeout, "writeTimeout must not be null");
+    if (timeout.isZero() || timeout.isNegative()) {
+      throw new IllegalArgumentException("writeTimeout must be positive");
+    }
+    long millis;
+    try {
+      millis = timeout.toMillis();
+    } catch (ArithmeticException error) {
+      throw new IllegalArgumentException("writeTimeout is too large", error);
+    }
+    if (millis <= 0L) {
+      throw new IllegalArgumentException("writeTimeout must be at least 1 millisecond");
+    }
+    return timeout;
   }
 }

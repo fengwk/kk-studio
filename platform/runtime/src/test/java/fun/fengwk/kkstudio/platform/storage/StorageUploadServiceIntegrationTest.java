@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -179,7 +180,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
         storageUploadService.stage(
             "tiny.png", "image/png", new ByteArrayInputStream(content), content.length);
 
-    verify(blobPreviewService).ensurePreview(staged.blobId(), "image/png");
+    verify(blobPreviewService)
+        .ensurePreview(eq(staged.blobId()), eq("image/png"), any(ReadDeadline.class));
   }
 
   @Test
@@ -476,13 +478,14 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     doThrow(new IllegalStateException("preview failed"))
         .when(blobPreviewService)
-        .ensurePreview(blobId, "image/png");
+        .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
     StorageUploadDTO duplicate =
         assertDoesNotThrow(
             () -> reserve("tiny-copy.png", "image/png", content.length, sha256Hex(content)));
 
     assertEquals(readyOf(first).getBlobId(), readyOf(duplicate).getBlobId());
-    verify(blobPreviewService, times(2)).ensurePreview(blobId, "image/png");
+    verify(blobPreviewService, times(2))
+        .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
   }
 
   @Test
@@ -581,7 +584,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     // storage_blob 仅保存服务端探针核实的存储对象宽高，绝不混入客户端声明的缩放前 originalWidth/Height。
     assertEquals(16L, blobRow(ready.getBlobId()).width());
     assertEquals(12L, blobRow(ready.getBlobId()).height());
-    verify(mediaProbe).probe(any(), any());
+    verify(mediaProbe).probe(any(), any(), any(ReadDeadline.class));
   }
 
   @Test
@@ -630,16 +633,17 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     StorageUploadDTO first = storageUploadService.complete(UUID.fromString(pending.getId()));
     UUID blobId = UUID.fromString(readyOf(first).getBlobId());
-    verify(blobPreviewService).ensurePreview(blobId, "image/png");
+    verify(blobPreviewService).ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
 
     doThrow(new IllegalStateException("preview failed"))
         .when(blobPreviewService)
-        .ensurePreview(blobId, "image/png");
+        .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
     StorageUploadDTO second =
         assertDoesNotThrow(() -> storageUploadService.complete(UUID.fromString(pending.getId())));
 
     assertEquals(readyOf(first).getBlobId(), readyOf(second).getBlobId());
-    verify(blobPreviewService, times(2)).ensurePreview(blobId, "image/png");
+    verify(blobPreviewService, times(2))
+        .ensurePreview(eq(blobId), eq("image/png"), any(ReadDeadline.class));
   }
 
   @Test

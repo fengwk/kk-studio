@@ -39,6 +39,8 @@ final class StorageUploadExpiryService {
   private final SystemSettingsSnapshot settingsSnapshot;
   private final Clock clock;
   private final Duration cleanupLease;
+  private final Duration presignedPutGrace;
+  private final Duration serverWriteRetireDelay;
   private final TransactionTemplate transactionTemplate;
 
   StorageUploadExpiryService(
@@ -50,6 +52,8 @@ final class StorageUploadExpiryService {
       SystemSettingsSnapshot settingsSnapshot,
       Clock clock,
       Duration cleanupLease,
+      Duration presignedPutGrace,
+      Duration serverWriteRetireDelay,
       TransactionTemplate transactionTemplate) {
     this.uploadRepository = Objects.requireNonNull(uploadRepository, "uploadRepository");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
@@ -60,6 +64,9 @@ final class StorageUploadExpiryService {
     this.settingsSnapshot = Objects.requireNonNull(settingsSnapshot, "settingsSnapshot");
     this.clock = Objects.requireNonNull(clock, "clock");
     this.cleanupLease = requirePositiveDuration(cleanupLease, "cleanupLease");
+    this.presignedPutGrace = requirePositiveDuration(presignedPutGrace, "presignedPutGrace");
+    this.serverWriteRetireDelay =
+        requirePositiveDuration(serverWriteRetireDelay, "serverWriteRetireDelay");
     this.transactionTemplate = Objects.requireNonNull(transactionTemplate, "transactionTemplate");
   }
 
@@ -132,17 +139,27 @@ final class StorageUploadExpiryService {
   }
 
   /**
-   * 登记该 upload 的确定性对象 key：临时对象，以及未被绑定为自身 blob 的 candidate 原始/预览对象。
+   * 登记该 upload 的确定性对象 key 及其最晚可退休时刻：临时对象按是否签发过外部预签名 PUT 区分截止（外部预签名 PUT 为 {@code
+   * presigned_put_expires_at + presignedPutGrace}，服务端 stage 或未签发上传为数据库当前时间加服务端写窗口硬截止与余量）； 未被绑定为自身
+   * blob 的 candidate 原始/预览对象只可能被服务端 COPY 写入，按服务端写窗口硬截止与余量计算退休时刻。
    *
    * <p>{@code candidate_blob_id} 一旦等于 {@code blob_id} 就是被正式引用的 ACTIVE blob，其对象由 blob 生命周期负责，
-   * 绝不在此登记；其余情况下 candidate 行不存在或注定被回收，登记后即使迟到写入也会被清扫。
+   * 绝不在此登记。
    */
   private void enqueueCleanupTargets(StorageUpload upload) {
-    objectCleanupService.enqueue(StorageObjectKeys.uploadOriginal(upload.getId()));
+    String tempKey = StorageObjectKeys.uploadOriginal(upload.getId());
+    if (upload.getPresignedPutExpiresAt() != null) {
+      objectCleanupService.enqueue(
+          tempKey, upload.getPresignedPutExpiresAt().plus(presignedPutGrace));
+    } else {
+      objectCleanupService.enqueueAfterDelay(tempKey, serverWriteRetireDelay);
+    }
     UUID candidateBlobId = upload.getCandidateBlobId();
     if (candidateBlobId != null && !candidateBlobId.equals(upload.getBlobId())) {
-      objectCleanupService.enqueue(StorageObjectKeys.blobPreview(candidateBlobId));
-      objectCleanupService.enqueue(StorageObjectKeys.blobOriginal(candidateBlobId));
+      objectCleanupService.enqueueAfterDelay(
+          StorageObjectKeys.blobPreview(candidateBlobId), serverWriteRetireDelay);
+      objectCleanupService.enqueueAfterDelay(
+          StorageObjectKeys.blobOriginal(candidateBlobId), serverWriteRetireDelay);
     }
   }
 

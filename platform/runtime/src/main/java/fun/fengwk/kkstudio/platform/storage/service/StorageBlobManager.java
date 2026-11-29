@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -47,6 +48,8 @@ public class StorageBlobManager {
   private final S3PresignService s3PresignService;
   private final ObjectProvider<StorageMaintenanceWakeup> maintenanceWakeups;
   private final StorageObjectCleanupService objectCleanupService;
+  private final Duration blobOriginalRetireDelay;
+  private final Duration blobPreviewRetireDelay;
   private final TransactionTemplate transactionTemplate;
 
   public StorageBlobManager(
@@ -55,6 +58,8 @@ public class StorageBlobManager {
       S3PresignService s3PresignService,
       ObjectProvider<StorageMaintenanceWakeup> maintenanceWakeups,
       StorageObjectCleanupService objectCleanupService,
+      Duration blobOriginalRetireDelay,
+      Duration blobPreviewRetireDelay,
       PlatformTransactionManager transactionManager) {
     this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
     this.s3StorageService = Objects.requireNonNull(s3StorageService, "s3StorageService");
@@ -62,6 +67,10 @@ public class StorageBlobManager {
     this.maintenanceWakeups = Objects.requireNonNull(maintenanceWakeups, "maintenanceWakeups");
     this.objectCleanupService =
         Objects.requireNonNull(objectCleanupService, "objectCleanupService");
+    this.blobOriginalRetireDelay =
+        requirePositiveDuration(blobOriginalRetireDelay, "blobOriginalRetireDelay");
+    this.blobPreviewRetireDelay =
+        requirePositiveDuration(blobPreviewRetireDelay, "blobPreviewRetireDelay");
     this.transactionTemplate =
         new TransactionTemplate(Objects.requireNonNull(transactionManager, "transactionManager"));
   }
@@ -204,8 +213,10 @@ public class StorageBlobManager {
                   || blob.getRefCount() != 0L) {
                 return false;
               }
-              objectCleanupService.enqueue(StorageObjectKeys.blobPreview(blobId));
-              objectCleanupService.enqueue(StorageObjectKeys.blobOriginal(blobId));
+              objectCleanupService.enqueueAfterDelay(
+                  StorageObjectKeys.blobPreview(blobId), blobPreviewRetireDelay);
+              objectCleanupService.enqueueAfterDelay(
+                  StorageObjectKeys.blobOriginal(blobId), blobOriginalRetireDelay);
               return true;
             });
     return Boolean.TRUE.equals(registered);
@@ -215,5 +226,13 @@ public class StorageBlobManager {
     // 先删预览再删原始：预览是最外层产物，原始对象保留到最后，行删除永远最后执行。
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobPreview(blobId));
     s3StorageService.deleteObjectIfExists(StorageObjectKeys.blobOriginal(blobId));
+  }
+
+  private static Duration requirePositiveDuration(Duration value, String name) {
+    Objects.requireNonNull(value, name);
+    if (value.isZero() || value.isNegative()) {
+      throw new IllegalArgumentException(name + " must be positive");
+    }
+    return value;
   }
 }

@@ -11,6 +11,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.util.Assert;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
 import software.amazon.awssdk.http.apache.ApacheHttpClient;
 import software.amazon.awssdk.http.apache.ProxyConfiguration;
 import software.amazon.awssdk.regions.Region;
@@ -73,6 +74,10 @@ public class S3StorageConfiguration {
               StaticCredentialsProvider.create(
                   AwsBasicCredentials.create(properties.getAccessKey(), properties.getSecretKey())))
           .serviceConfiguration(newS3Configuration())
+          .overrideConfiguration(
+              ClientOverrideConfiguration.builder()
+                  .apiCallTimeout(properties.getWriteTimeout())
+                  .build())
           .httpClientBuilder(
               ApacheHttpClient.builder()
                   .proxyConfiguration(
@@ -137,13 +142,26 @@ public class S3StorageConfiguration {
       S3PresignService s3PresignService,
       ObjectProvider<StorageMaintenanceWakeup> maintenanceWakeup,
       StorageObjectCleanupService storageObjectCleanupService,
+      StorageMediaProperties mediaProperties,
+      StorageMaintenanceProperties maintenanceProperties,
       PlatformTransactionManager transactionManager) {
+    Duration serverWriteGrace = maintenanceProperties.getObjectCleanupServerWriteGrace();
+    Assert.isTrue(
+        serverWriteGrace != null && !serverWriteGrace.isZero() && !serverWriteGrace.isNegative(),
+        "kk-studio.storage.maintenance.object-cleanup-server-write-grace must be positive");
+    Duration blobOriginalRetireDelay =
+        StorageUploadService.uploadOperationBudget(
+                s3StorageService.writeTimeout(), mediaProperties.getOperationTimeout())
+            .plus(serverWriteGrace);
+    Duration blobPreviewRetireDelay = mediaProperties.getOperationTimeout().plus(serverWriteGrace);
     return new StorageBlobManager(
         blobRepository,
         s3StorageService,
         s3PresignService,
         maintenanceWakeup,
         storageObjectCleanupService,
+        blobOriginalRetireDelay,
+        blobPreviewRetireDelay,
         transactionManager);
   }
 

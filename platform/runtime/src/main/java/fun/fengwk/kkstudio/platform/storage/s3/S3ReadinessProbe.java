@@ -7,6 +7,7 @@ import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 
 import fun.fengwk.kkstudio.platform.storage.configuration.S3StorageProperties;
 
+import java.time.Duration;
 import java.util.Objects;
 
 /**
@@ -54,5 +55,20 @@ public class S3ReadinessProbe implements InitializingBean {
     Assert.hasText(properties.getBucket(), "kk-studio.storage.s3.bucket must not be blank");
     Assert.hasText(properties.getAccessKey(), "kk-studio.storage.s3.access-key must not be blank");
     Assert.hasText(properties.getSecretKey(), "kk-studio.storage.s3.secret-key must not be blank");
+    validateWriteTimeout(properties.getWriteTimeout());
+  }
+
+  private static void validateWriteTimeout(Duration timeout) {
+    Assert.notNull(timeout, "kk-studio.storage.s3.write-timeout must not be null");
+    Assert.isTrue(
+        !timeout.isZero() && !timeout.isNegative(),
+        "kk-studio.storage.s3.write-timeout must be positive");
+    long millis;
+    try {
+      millis = timeout.toMillis();
+    } catch (ArithmeticException error) {
+      throw new IllegalArgumentException("kk-studio.storage.s3.write-timeout is too large", error);
+    }
+    Assert.isTrue(millis > 0L, "kk-studio.storage.s3.write-timeout must be at least 1 millisecond");
   }
 }

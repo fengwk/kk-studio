@@ -53,6 +53,7 @@ create table storage_upload (
     original_height     integer,
     stored_width        integer,
     stored_height       integer,
+    presigned_put_expires_at timestamptz(3),
     cleanup_requested_at timestamptz(3),
     cleanup_token       uuid,
     cleanup_until       timestamptz(3),
@@ -133,6 +134,7 @@ comment on column storage_upload.filename is 'Client-declared original filename 
 comment on column storage_upload.declared_media_type is 'Client-declared media type (non-blank, <= 256 chars).';
 comment on column storage_upload.declared_size is 'Client-declared content size in bytes (non-negative).';
 comment on column storage_upload.declared_sha256 is 'Client-declared lowercase hex SHA-256 (64 chars).';
+comment on column storage_upload.presigned_put_expires_at is 'Latest S3 presigned PUT signature expiration issued for this upload; NULL when no presigned PUT was issued.';
 comment on column storage_upload.cleanup_requested_at is 'Durable explicit cleanup request; NULL for active uploads and retained until maintenance removes the upload row.';
 comment on column storage_upload.cleanup_token is 'Cleanup ownership token UUID; NULL when unclaimed and fenced on finalize/release.';
 comment on column storage_upload.cleanup_until is 'Cleanup lease deadline paired with cleanup_token; an expired lease is reclaimable.';
@@ -144,6 +146,7 @@ comment on index idx_storage_upload_cleanup_claim is 'Storage Maintenance claim 
 create table storage_object_cleanup (
     key              varchar(512)   not null,
     next_attempt_at  timestamptz(3) not null,
+    retire_after     timestamptz(3) not null,
     constraint pk_storage_object_cleanup primary key (key),
     constraint ck_storage_object_cleanup_key_nonblank check (btrim(key) <> '')
 );
@@ -151,10 +154,11 @@ create table storage_object_cleanup (
 create index idx_storage_object_cleanup_due
     on storage_object_cleanup (next_attempt_at, key);
 
-comment on table storage_object_cleanup is 'Durable object-key tombstone: a key whose last database fact was removed is deleted again whenever a late PUT/COPY recreates it. Records are permanent (never removed by TTL); each sweep claims the next due batch, advances next_attempt_at before doing object I/O and backs off failures.';
+comment on table storage_object_cleanup is 'Durable object-key tombstone: a key whose last database fact was removed is deleted again whenever a late PUT/COPY recreates it until its hard write deadline passes. Each sweep claims the next due batch under database time, advances next_attempt_at before S3 I/O, backs off failures and removes the row once a confirming S3 DELETE succeeds after retire_after.';
 
 comment on column storage_object_cleanup.key is 'Object storage key (uploads/{id}/original, blobs/{id}/original or blobs/{id}/preview.webp); primary key, so enqueueing is idempotent.';
-comment on column storage_object_cleanup.next_attempt_at is 'Next sweep deadline: driven by database time so every node claims with the same clock; advanced far on claim and set back on object deletion failure.';
+comment on column storage_object_cleanup.next_attempt_at is 'Next sweep deadline: driven by database time so every node claims with the same clock; before retire_after it caps at retire_after so the confirming delete runs promptly, and failures back off.';
+comment on column storage_object_cleanup.retire_after is 'Earliest database timestamp at which a subsequent successful S3 DELETE may retire the tombstone row: hard write deadline plus clock-skew and in-flight completion grace.';
 
 comment on index idx_storage_object_cleanup_due is 'Storage Maintenance tombstone scan: due keys in next_attempt_at order.';
 
@@ -1206,7 +1210,7 @@ create table mcp_server (
     updated_at        timestamptz(3) not null default current_timestamp,
     version           bigint         not null default 0,
     constraint ck_mcp_server_name check (
-        name ~ '^[a-z][a-z0-9_]*$'
+        name collate "C" ~ '^[a-z][a-z0-9_]*$'
     ),
     constraint ck_mcp_server_url_nonblank check (btrim(url) <> ''),
     constraint ck_mcp_server_headers_object check (
@@ -1240,7 +1244,9 @@ create table mcp_tool (
     constraint fk_mcp_tool_server foreign key (server_name)
         references mcp_server (name) on delete cascade,
     constraint ck_mcp_tool_name check (
-        name ~ '[A-Za-z][A-Za-z0-9_-]*'
+        starts_with(name, 'mcp_' || server_name || '_')
+        and substr(name, char_length('mcp_' || server_name || '_') + 1)
+            collate "C" ~ '^[a-z0-9]+(_[a-z0-9]+)*$'
     ),
     constraint ck_mcp_tool_source_name check (char_length(source_name) > 0),
     constraint ck_mcp_tool_description_nonblank check (btrim(description) <> ''),
@@ -1253,7 +1259,7 @@ create unique index uk_mcp_tool_server_source_name
     on mcp_tool (server_name, source_name);
 
 comment on table mcp_tool is 'MCP Server 当前发现结果的工具行：name 即模型可见工具身份与主键，成功发现整体替换，父 Server 删除时级联清理';
-comment on column mcp_tool.name is '模型可见工具名（主键）：mcp_<server_name>_<normalized_source_tool_name>，须满足 ToolDescriptor name 语法且 ≤64';
+comment on column mcp_tool.name is '模型可见工具名（主键）：mcp_<server_name>_<normalized_source_tool_name>，后段匹配 ^[a-z0-9]+(_[a-z0-9]+)*$ 且总长 ≤64';
 comment on column mcp_tool.server_name is '所属 MCP Server name；随父行删除级联硬删除';
 comment on column mcp_tool.source_name is 'MCP 工具原始名（同一 Server 内唯一）';
 comment on column mcp_tool.description is '工具描述（非空白），冻结进 ToolDescriptor';

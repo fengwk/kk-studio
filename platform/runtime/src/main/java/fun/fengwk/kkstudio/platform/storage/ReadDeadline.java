@@ -33,6 +33,13 @@ public final class ReadDeadline {
     return new ReadDeadline(System.nanoTime() + budget.toNanos());
   }
 
+  /** 返回两个截止时间中更早的一个。 */
+  public static ReadDeadline earlierOf(ReadDeadline first, ReadDeadline second) {
+    Objects.requireNonNull(first, "first");
+    Objects.requireNonNull(second, "second");
+    return first.deadlineNanos - second.deadlineNanos <= 0L ? first : second;
+  }
+
   /** 剩余预算；已到期时返回零，不会为负数。 */
   public Duration remaining() {
     long remainingNanos = remainingNanos();

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  */
 public final class McpToolNameNormalizer {
 
-  /** 模型可见工具名的最大长度（ToolDescriptor name 列与 mcp_tool.model_name 列宽一致）。 */
+  /** 模型可见工具名的最大长度（ToolDescriptor name 与 mcp_tool.name 列宽一致）。 */
   public static final int MAX_MODEL_NAME_LENGTH = 64;
 
   private static final String PREFIX = "mcp_";

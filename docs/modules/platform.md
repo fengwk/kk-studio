@@ -520,8 +520,8 @@ HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fe
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
 浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸（仅作为上传记录自身的展示属性），`storedWidth` / `storedHeight` 是 PUT 字节的实际尺寸。reserve 对图片要求全部四类事实：命中同内容 ACTIVE Blob 时直接复验该 Blob 的已验证媒体类型与像素尺寸，未命中时在 complete 阶段由服务端对实际存储字节执行 ffprobe 探测，核对真实图片 MIME 与像素宽高和声明的 `format`、`storedWidth`、`storedHeight` 一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；PENDING/READY 响应原样返回四类图片事实，非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
-Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。
-complete 在专用会话级 upload advisory lock 内做事务外 checksum HEAD 与 copy，再短事务绑定 Blob；
+Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
+complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
 稳定 `reason` 为 `STORAGE_VERIFICATION`（HTTP 409）。
 绑定提交后，临时对象与未使用候选对象的删除是尽力而为：删除失败只记录日志，complete 仍返回 READY；
@@ -530,8 +530,14 @@ complete 在专用会话级 upload advisory lock 内做事务外 checksum HEAD �
 共用同一部署临时目录），计算摘要后复用上传生命周期；成功与失败都在返回前尝试清理 spool，删除失败只记录日志。清理先取得同一操作锁、
 登记耐久对象 key，再在事务外删除，避免与 complete/stage 的对象写入交错。
 
-`storage_object_cleanup` 永久保存删除记录，按数据库时间领取、提前安排下一次尝试，
-失败短重试，成功低频再次删除。它提供迟到写入后的最终清理；对象存储写入本身仍可能发生，
+`storage_object_cleanup` 按对象键保存删除墓碑及最晚可退休时刻 `retire_after`。所有对象键由独立 UUID 生成且不复用，
+每类写入路径均有明确硬截止：已签发预签名 PUT 的临时键取 `presigned_put_expires_at` 加 `object-cleanup-presigned-grace`；
+服务端 `stage` 临时键、未使用候选键与 `DELETING` Blob 原件取上传操作总预算加 `object-cleanup-server-write-grace`；
+`DELETING` Blob 预览键取单次媒体处理预算加 `object-cleanup-server-write-grace`。同一键重复入队时保留更晚的 `retire_after`
+并前移下次扫描时刻。后台按数据库时间领取到期批次并推进 `next_attempt_at`：删除失败保留墓碑并短退避重试；
+删除成功且数据库时间仍在 `retire_after` 之前时保留墓碑，将下次扫描安排在不超过 `retire_after` 的时刻；
+只有删除开始前的数据库时间已达到 `retire_after` 且随后的 S3 DELETE 成功，才按 `retire_after <= claimed_retire_after`
+条件删除墓碑行，避免并发推迟截止时误删。它提供迟到写入后的最终清理并保证墓碑规模有界；对象存储写入本身仍可能发生，
 该保证不是存储侧写入围栏。
 
 [`storage/media`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/media/) 在上传确认后用 ffprobe 补充权威媒体事实、
@@ -785,9 +791,9 @@ Daemon；浏览器的网络策略独立。
 | `kk-studio.harness.dispatcher` | claim/handoff 容量、lease、poll 与拒绝 |
 | `kk-studio.harness.execution-admission` | model/tool 本机并发 |
 | `kk-studio.harness.runtime` | worker 开关 |
-| `kk-studio.storage.s3` | S3 端点/凭据/bucket 与公网 endpoint 映射 |
-| `kk-studio.storage.maintenance` | 后台轮询与过期上传对象清理 lease |
-| `kk-studio.storage.media` | ffprobe/ffmpeg 可执行文件、媒体处理与服务端上传暂存临时目录 |
+| `kk-studio.storage.s3` | S3 端点/凭据/bucket、公网 endpoint 映射与单次写/控制请求硬超时 |
+| `kk-studio.storage.maintenance` | 后台轮询、过期上传对象清理 lease 与对象墓碑重试/退休余量 |
+| `kk-studio.storage.media` | ffprobe/ffmpeg 可执行文件、临时目录与单次媒体处理硬截止 |
 | `kk-studio.plugins` | 凭据刷新节奏与 Plugin 资源端口预算 |
 | `kk-studio.cluster` | 节点注册、节点间内部认证与内部流量 TLS 信任（`ssl-bundle`） |
 
