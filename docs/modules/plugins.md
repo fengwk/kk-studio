@@ -67,9 +67,10 @@
 - **类与包**：[`fun.fengwk.kkstudio.plugin.minimaxmavis`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/)，安装定义为 [`MiniMaxMavisPlugin`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisPlugin.java)，自动配置为 [`MiniMaxMavisAutoConfiguration`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisAutoConfiguration.java)。
 - **认证契约**：`DeepLink` 认证，固定候选区域为 `CN`（中国大陆）与 `EN`（国际区）。
   - Prepare 阶段返回官方登录链接与单次 `authAttemptId`；
-  - Complete 阶段接收回调换取 JWT 凭据并持久化；
+  - Complete 阶段接收回调，以 capability catalog 验证 callback token 并换取凭据持久化，未验签 JWT claim 仅约束本地期限；
   - 自动续期：实现 [`PluginCredentialRefresher`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginCredentialRefresher.java)，由 [`MiniMaxMavisCredentialRefresher`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisCredentialRefresher.java) 在凭据即将过期且租约有效时自动向网关续期。
-- **配置项**：`enabled`（布尔值，默认 `true`）；受控配置 Schema 仅有此开关，传输超时与 endpoint 由内部常量固定。
+- **配置项**：`enabled`（布尔值，默认 `true`）；受控配置 Schema 仅有此开关，传输超时与固定 CN/EN origin 由内部常量定义，静态工具 Schema 保持稳定并在调用期解析当前 endpoint。
+- **执行边界**：生成类工具标记为 `NON_IDEMPOTENT`，不确定结果保留失败而停止自动重放；批量调用部分成功时逐项表达结果。
 - **Harness Contributor 工具集**：
   由 [`MiniMaxMavisHarnessContributor`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisHarnessContributor.java) 注册 15 项模型工具（能力标识为 kebab-case，面向模型的工具名均统一冠以 `mavis_` 前缀并使用下划线）：
   - **搜索与提取**：
@@ -98,14 +99,15 @@
 [`plugins/opencli`](../../plugins/opencli/pom.xml) 与外部 OpenCLI Hub 服务桥接，提供图形化 Canvas Function。
 
 - **类与包**：[`fun.fengwk.kkstudio.plugin.opencli`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/)，安装定义为 [`OpenCliPlugin`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliPlugin.java)，自动配置为 [`OpenCliAutoConfiguration`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliAutoConfiguration.java)。
-- **认证契约**：静态密钥认证（`apiKey`，上下文字段为 `baseUrl`），同时支持可选的受保护私有身份 `instanceId`。两者均保存在 secrets 中，绝不回读明文。
+- **认证契约**：静态密钥认证（`apiKey`，上下文字段为 `baseUrl`），同时支持可选的受保护私有身份 `instanceId`。两者通过 Plugin Secret API 的 `KEEP`/`SET`/`CLEAR` 管理，绝不回读明文或进入普通配置与导出；`instanceId` 仅在发送执行请求前从同一 scoped snapshot 取出填入请求体，未配置时由 Hub 自由路由。已有凭据时修改 `baseUrl` 须确认清除旧凭据。本地秘密已录入仅使管理面投影为 `CONNECTED`，Hub 可达性与浏览器侧登录状态由连接检查或实际请求判定。
 - **配置项**：
   - 核心连接与超时：`enabled`（默认 `false`）、`baseUrl`、`connectTimeoutMillis`、`requestTimeoutMillis`、`longPollTimeoutMillis`；响应及输出大小限制由客户端固定控制；
   - `gptImage2` 子配置：`paidEnabled`、`askTimeoutSeconds`、`hubExecutionTimeoutMillis`、`maxWaitMillis`；
   - `seedance` 子配置：`enabled`、可选 `workspaceId`、`retry`、`hubExecutionTimeoutMillis`、`statusPollIntervalMillis`、`maxWaitMillis`。
+- **HTTP 预算与去敏边界**：每次请求前解析局部单 Bearer 凭据并冻结单调时钟 deadline，覆盖握手与完整响应体读取且不随 read 重置；资源响应要求正数 `Content-Length` 与元数据大小一致，拒绝短读和超长，到期由独立线程触发 watchdog 关闭流并在 EOF、失败或显式关闭时注销。非 2xx 响应、未知状态与提交失败只暴露固定分类、HTTP 状态和阶段名，远端响应体、URL/Header 及底层异常细节均不进入公开异常或诊断日志。
 - **连接检查能力**：实现 [`PluginConnectionCheck`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConnectionCheck.java)（[`OpenCliConnectionCheck`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliConnectionCheck.java)），通过 `probeConnection()` 进行用户触发的只读连通性探测，并将类型化结果投影为 `Reachability`、`Authentication` 与 `BrowserSession` 三个维度。
 - **Canvas 适配器**：
-  提供两个独立的 Canvas 函数适配器：
+  提供两个独立的 Canvas 函数适配器，画布任务将规范化后的 Hub origin 与外部执行 ID、上传引用或资产 ID 一并写入 checkpoint，恢复、重试与取消只接受当前 Hub 来源的引用（来源不匹配或缺少来源时恢复为 `UNKNOWN` 并跳过远端取消）：
   - [`GptImage2CanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/GptImage2CanvasFunctionAdapter.java)：适配 ChatGPT 图像生成，通过 OpenCLI Hub 提交 Prompt，等待执行并收集输出图像写入 Storage；
   - [`SeedanceCanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/SeedanceCanvasFunctionAdapter.java)：适配即梦（Seedance）视频生成，由 [`OpenCliReferenceUploader`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliReferenceUploader.java) 预先将引用素材上传至 Hub，发起长轮询生成任务并在终态物化视频结果。提交轮询启动后，仅当远端明确返回未创建生成任务时按普通失败处理，超时、网络错误或输出无法确认提交状态时一律转入 `UNKNOWN` 阻止重复提交扣费；恢复时若已有外部资产或执行标识则优先查询原任务。
 

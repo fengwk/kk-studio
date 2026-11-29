@@ -685,6 +685,7 @@ Plugin 只通过作用域 `PluginCredentialAccess` 读取本插件凭据：每�
 插件配置响应的 `credentialContextFields` 列出决定认证目标的普通字段。已有凭据时，更改这些字段须在保存请求中显式设置
 `confirmCredentialReset: true`；即使同时录入部分新秘密，未重录的旧字段也会被丢弃，避免发往新目标。
 静态密钥没有 region、过期或刷新时刻，不参与刷新扫描。
+管理面状态只表达凭据在本地是否可用：静态认证在必需认证字段已录入时才是 `CONNECTED`，仅录入可选私有身份（或清除必需认证字段后仅留私有身份）显示 `NOT_CONNECTED`，刷新失败等故障如实上报。
 
 刷新以短事务 claim lease（到期与租约有效性都以数据库时钟判定，且仅认领 `refresh_lease_token` 为空的候选行），每轮扫描前先将已过期的非空在途租约收敛为 `REFRESH_UNCERTAIN`；请求前核验 token、version 与有效截止时刻，
 事务外只执行一次 renewal，再按 token、version finalize。
@@ -701,37 +702,7 @@ lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保�
 `stageRemoteMedia` 只接纳 HTTPS 公网地址，检查所有 DNS 结果并钉扎连接地址，
 保持原 Host/SNI/证书校验；拒绝重定向和自动重试。有界流式落盘计算摘要并嗅探类型，
 校验媒体族后上传为 READY ResourceRef，失败删除临时文件并回收上传。
-
-MiniMax Mavis 使用固定 CN/EN origin，以 capability catalog 验证 callback token，
-未验签 JWT claim 仅约束本地期限。静态工具 schema 保持稳定，调用期解析当前 endpoint。
-生成类为 NON_IDEMPOTENT，不确定结果保留失败而停止自动重放；部分批量结果逐项表达。
-
-## OpenCLI 插件
-
-OpenCLI 作为独立构建期 Plugin，每次 HTTP send 前解析局部单 Bearer 凭据并冻结单调时钟 deadline，同一预算覆盖握手和完整响应体读取，
-不会随 read 重置。资源响应要求正数 Content-Length 与 metadata size 一致，并在读流时
-拒绝短读和超长。响应体 watchdog 到期主动关闭流，关闭在独立线程执行以免阻塞共享调度器；
-EOF、失败和显式 close 均注销 watchdog。客户端拿到流后负责关闭；JDK 若在交付响应前
-拒绝非法 header，此路径无客户端可关闭的流，只返回不回显 header 原值的安全错误。
-非 2xx 响应、未知 execution/asset 状态与提交失败只暴露固定分类、HTTP 状态和阶段名；
-远端 body、status、URL/header 以及底层 IO/Jackson/URI 异常的 message/cause/suppressed
-都不进入公开异常与诊断日志，诊断只记录受控阶段与异常类型。
-
-### 配置与凭据契约
-
-OpenCLI 的配置完全归属于插件：受控 schema 声明字段、结构与默认值，配置模型校验取值区间和跨字段必填关系。
-管理面与配置同步按同一份 schema 读写，未声明的字段一律被拒绝。使用者只需要关心三类输入：
-
-- Hub 接入：`baseUrl` 给出 OpenCLI Hub 的 HTTP(S) origin，启用时必填；连接、请求与长轮询超时等预算参数有明确取值范围，默认值由 schema 给出，响应体大小上限由客户端常量固定。已有凭据时改动 `baseUrl` 须确认清除旧凭据。旧实例无法取得新目标的凭据；重新录入 `apiKey` 后才能连接到新目标。
-- 认证与私有身份：唯一认证密钥 `apiKey` 是静态密钥，通过统一 Plugin Secret API 的 KEEP/SET/CLEAR 管理，不读环境变量也不设外部优先级。可选私有身份 `instanceId` 是第二个受保护秘密字段，与 `apiKey` 同属一次 scoped snapshot，只在真正发送执行请求前取出并填入请求体，不进入普通值、配置历史、管理面投影或导出；未配置时不发送该字段，由 Hub 自由路由。
-- 业务开关与任务预算：`enabled` 决定整个插件是否参与，`gptImage2.paidEnabled` 放开付费图片执行，`seedance.enabled`（配合 `seedance.workspaceId`）放开 Seedance 视频执行；两类任务的执行等待与重试预算也由插件配置模型统一校验。
-
-画布任务把规范化后的 Hub origin 与外部执行 ID、上传引用或资产 ID 一起持久化。恢复、重试与取消只使用能够证明来自当前 Hub 的引用；
-遇到来源不匹配或旧 checkpoint 缺少来源时，恢复结果为 `UNKNOWN`，尽力取消则跳过远端请求。
-
-管理面状态只表达凭据在本地是否可用：静态认证在必需认证字段已录入时才是 `CONNECTED`，只录入私有身份
-（或撤销 `apiKey` 后只留私有身份）显示 `NOT_CONNECTED`，刷新失败等真实故障如实上报。
-本地秘密已配置不等于 Hub 可达或浏览器侧账号已登录，这两件事只在真正发起请求时才会暴露。
+各内置插件的认证契约、配置 Schema、传输预算与恢复边界见 [Plugins](plugins.md)。
 
 ## 配置
 
