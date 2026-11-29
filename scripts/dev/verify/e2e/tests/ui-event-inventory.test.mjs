@@ -3,8 +3,26 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { expectStorage, runComposerMatrix } from '../ui/composer-matrix.mjs'
+import { blankDraftStorageKey } from '../ui/workspace-helpers.mjs'
 import { missingUiCapabilities } from '../lib/ui-capabilities.mjs'
 import { waitForThreadSubscription } from '../ui/workspace-contracts.mjs'
+
+function stubAuthFetch(account) {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, '/api/auth/me')
+    assert.equal(init?.credentials, 'same-origin')
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(account),
+    }
+  }
+  return () => {
+    if (originalFetch === undefined) delete globalThis.fetch
+    else globalThis.fetch = originalFetch
+  }
+}
 
 test('workspace observer requires a thread ack, ignoring connected and other resources', async () => {
   const page = new EventEmitter()
@@ -49,19 +67,32 @@ test('composer storage observer retains production draft schema', async () => {
   const source = readFileSync(new URL('../../../../../frontend/src/features/thread/composer/composer-draft.ts', import.meta.url), 'utf8')
   assert.match(source, /JSON\.stringify\(\{\s*parts:/)
   const original = globalThis.localStorage
-  let payload = { parts: [{ type: 'text', text: 'draft' }] }
+  const restoreFetch = stubAuthFetch({ id: 'user-a', username: 'alice', role: 'USER', profile: {} })
+  const storageKey = blankDraftStorageKey('user-a', 'space-1', 'draft-1')
+  const otherUserKey = blankDraftStorageKey('user-b', 'space-1', 'draft-1')
+  const legacyKey = 'kk-studio.composer-draft:workspace-draft:draft-1'
+  const entries = new Map([
+    [storageKey, JSON.stringify({ parts: [{ type: 'text', text: 'draft' }] })],
+    [otherUserKey, JSON.stringify({ parts: [{ type: 'text', text: 'draft' }] })],
+    [legacyKey, JSON.stringify({ parts: [{ type: 'text', text: 'draft' }] })],
+  ])
   globalThis.localStorage = {
-    getItem: () => JSON.stringify(payload),
+    getItem: (key) => entries.get(key) ?? null,
   }
   const page = {
     async waitForFunction(predicate, input) { assert.equal(predicate(input), true) },
     async evaluate(predicate, input) { return predicate(input) },
   }
   try {
-    await expectStorage(page, 'draft', 'draft')
-    payload = { parts: [{ type: 'text', text: 'draft' }], extra: 1 }
-    await assert.rejects(expectStorage(page, 'draft', 'draft'), /localStorage mismatch/)
+    await expectStorage(page, storageKey, 'draft')
+    await expectStorage(page, { spaceId: 'space-1', draftId: 'draft-1' }, 'draft')
+    await assert.rejects(expectStorage(page, 'draft', 'draft'), /refusing legacy or malformed/)
+    await assert.rejects(expectStorage(page, legacyKey, 'draft'), /refusing legacy or malformed/)
+    await assert.rejects(expectStorage(page, otherUserKey, 'draft'), /user mismatch/)
+    entries.set(storageKey, JSON.stringify({ parts: [{ type: 'text', text: 'draft' }], extra: 1 }))
+    await assert.rejects(expectStorage(page, storageKey, 'draft'), /localStorage mismatch/)
   } finally {
+    restoreFetch()
     if (original === undefined) delete globalThis.localStorage
     else globalThis.localStorage = original
   }
@@ -69,10 +100,12 @@ test('composer storage observer retains production draft schema', async () => {
 
 test('thread draft observer waits for committed text instead of accepting an async false', async () => {
   const original = globalThis.indexedDB
+  const restoreFetch = stubAuthFetch({ id: 'user-a', username: 'alice', role: 'USER', profile: {} })
   const threadId = '11111111-1111-4111-8111-111111111111'
   let storedText = 'older'
   let reads = 0
   let closed = 0
+  const openedDbNames = []
   const database = {
     transaction: () => ({
       objectStore: () => ({
@@ -91,7 +124,10 @@ test('thread draft observer waits for committed text instead of accepting an asy
     close: () => { closed += 1 },
   }
   globalThis.indexedDB = {
-    open: () => {
+    open: (dbName, version) => {
+      openedDbNames.push([dbName, version])
+      assert.equal(dbName, 'kk-studio.thread-drafts:user-a')
+      assert.equal(version, 1)
       const request = { result: database }
       queueMicrotask(() => request.onsuccess())
       return request
@@ -115,7 +151,9 @@ test('thread draft observer waits for committed text instead of accepting an asy
     await pending
     assert.ok(reads >= 2)
     assert.equal(closed, reads)
+    assert.ok(openedDbNames.every(([name, version]) => name === 'kk-studio.thread-drafts:user-a' && version === 1))
   } finally {
+    restoreFetch()
     if (original === undefined) delete globalThis.indexedDB
     else globalThis.indexedDB = original
   }
