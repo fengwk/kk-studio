@@ -109,7 +109,7 @@
 - **Canvas 适配器**：
   提供两个独立的 Canvas 函数适配器，画布任务将规范化后的 Hub origin 与外部执行 ID、上传引用或资产 ID 一并写入 checkpoint，恢复、重试与取消只接受当前 Hub 来源的引用（来源不匹配或缺少来源时恢复为 `UNKNOWN` 并跳过远端取消）：
   - [`GptImage2CanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/GptImage2CanvasFunctionAdapter.java)：适配 ChatGPT 图像生成，通过 OpenCLI Hub 提交 Prompt，等待执行并收集输出图像写入 Storage；
-  - [`SeedanceCanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/SeedanceCanvasFunctionAdapter.java)：适配即梦（Seedance）视频生成，由 [`OpenCliReferenceUploader`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliReferenceUploader.java) 预先将引用素材上传至 Hub，发起长轮询生成任务并在终态物化视频结果。提交轮询启动后，仅当远端明确返回未创建生成任务时按普通失败处理，超时、网络错误或输出无法确认提交状态时一律转入 `UNKNOWN` 阻止重复提交扣费；恢复时若已有外部资产或执行标识则优先查询原任务。
+  - [`SeedanceCanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/SeedanceCanvasFunctionAdapter.java)：适配即梦（Seedance）视频生成，由 [`OpenCliReferenceUploader`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliReferenceUploader.java) 预先将引用素材上传至 Hub，发起长轮询生成任务并在终态物化视频结果。提交轮询中若明确确认未创建生成任务，Run 转为 `FAILED`；超时、网络错误或输出无法确认提交状态时转入 `UNKNOWN`。人工恢复只查询原任务：已知资产 ID 时查询资产，否则用已绑定到当前 Hub 的执行 ID 查询原提交，不重新上传或提交。
 
 ---
 

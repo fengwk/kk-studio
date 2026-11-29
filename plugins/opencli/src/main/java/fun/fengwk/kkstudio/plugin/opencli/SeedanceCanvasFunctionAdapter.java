@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionReferencePolicy;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
@@ -283,7 +284,7 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     if (submission.status() == ExecutionStatus.SUCCEEDED
         || submission.status() == ExecutionStatus.FAILED) {
       if (submitted != null && isConfirmedNotSubmitted(submitted)) {
-        throw new OpenCliHubException("Seedance submission confirmed remote task was not created");
+        throw new CanvasFunctionNotSubmittedException();
       }
     }
     if (submission.status() != ExecutionStatus.SUCCEEDED || submitted == null) {
@@ -319,7 +320,8 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     for (String countKey :
         List.of("submitRequestCount", "submit_request_count", "submit-request-count")) {
       JsonNode countNode = stdoutObject.get(countKey);
-      if (countNode != null && (!countNode.isIntegralNumber() || countNode.longValue() > 0L)) {
+      if (countNode != null
+          && (!countNode.isIntegralNumber() || countNode.bigIntegerValue().signum() != 0)) {
         return false;
       }
     }
@@ -335,7 +337,8 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     if (assetId == null) {
       String submissionExecutionId =
           OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
-      if (submissionExecutionId != null && "SEEDANCE_SUBMISSION_POLLING".equals(run.stage())) {
+      // 状态查询只有拿到 assetId 后才创建；RESUME 会把阶段改写为 SUBMITTED。
+      if (submissionExecutionId != null) {
         assetId = resolveSubmittedAsset(context, submissionExecutionId, state);
       } else {
         throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);

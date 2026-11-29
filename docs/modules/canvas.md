@@ -186,14 +186,14 @@ Canvas 负责 Run 的状态、调度、资源保护与人工决议；能力契�
 
 1. 从 state 解码冻结计划，不查询当前目录；
 2. `submitState == SUBMITTING` 说明提交意图已持久化但进程崩溃，结果不明，转 `UNKNOWN` 并保留 pin 与目标资源，绝不重新提交；
-3. 租用当前目录：尚未提交的 Run 要求同名定义与冻结定义完全一致，已提交的 Run 只要求同名函数仍存在；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`。一旦 `SUBMITTING` 已落盘，在 `SUBMITTED` 确认前发生的任何非取消异常都收敛为 `UNKNOWN`，保留 pin 与目标资源，防止提交状态不明的调用退回自动重试；
+3. 租用当前目录：尚未提交的 Run 要求同名定义与冻结定义完全一致，已提交的 Run 只要求同名函数仍存在；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`。在提交确认窗口内，适配器只有明确确认外部任务未创建才可抛出 `CanvasFunctionNotSubmittedException`，由 Runtime 按租约围栏写入 `FAILED`；其他业务异常收敛为 `UNKNOWN`，保留 pin 与目标资源，防止结果不明的调用退回自动重试；
 4. 调用 `execute` 查询并物化预分配槽位，返回值必须恰好是冻结的目标 id，然后 `completeSuccess`。
 
 heartbeat 按固定间隔续租，不触碰业务事实；续租失败即停止后续写入。尚未进入 `SUBMITTING` 或已完成 `SUBMITTED` 确认后，普通异常使 Run 进入 `FAILED`，`CanvasFunctionUnknownException` 使 Run 进入 `UNKNOWN`；终态写回遇到租约失权时作为 no-op 静默退出。外部计算（HTTP、轮询、媒体处理）永远在数据库事务之外。
 
 - **成功**要求输出计划的每个槽位都已物化且与槽位一一对应：媒体槽位是同画布、无 owner、有 blob 且 MIME 与 kind 匹配的资源，`TEXT` 槽位只有文本；随后整组替换节点当前资源，Run 置为 `SUCCEEDED` 并释放 pin。绝不发布半成品数组。
 - **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；取消来自客户端，CAS 只要求 Run 活跃，不需要租约。
-- **人工决议**由 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（只重新查询，不重新提交），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
+- **人工决议**由 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；确认未创建则置为 `FAILED`，仍无法确认则回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
 
 同一槽位重复物化返回既有 Resource 行，不新增行、不重复 pin，因此部分物化后崩溃的 Run 恢复后只补齐缺失槽位。
 

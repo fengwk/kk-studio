@@ -15,6 +15,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenOutput;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenReference;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionNotSubmittedException;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionOutputSpec;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionResourceStream;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
@@ -852,7 +854,7 @@ class OpenCliCanvasFunctionAdaptersTest {
       assertNull(unknown.getCause());
     }
 
-    // 只有明确返回 submitted=false（且无冲突 status/请求计数）证明远端未创建任务时，才抛普通失败。
+    // 初次提交和恢复查询均须把明确证明远端未创建任务的响应映射为专用异常。
     for (String unsubmittedStdout :
         List.of(
             "{\"status\":\"prepared\",\"submitted\":false,\"assetId\":\"0123456789abcdef\"}",
@@ -873,8 +875,22 @@ class OpenCliCanvasFunctionAdaptersTest {
               List.of(),
               "QUEUED",
               Map.of());
+      RecordingContext context = new RecordingContext(Map.of());
+      assertThrows(CanvasFunctionNotSubmittedException.class, () -> adapter.submit(context, run));
       assertThrows(
-          OpenCliHubException.class, () -> adapter.submit(new RecordingContext(Map.of()), run));
+          CanvasFunctionNotSubmittedException.class,
+          () ->
+              adapter.execute(
+                  new RecordingContext(Map.of()),
+                  run(
+                      adapter.functions().get(0),
+                      "x",
+                      Map.of("ratio", "16:9", "duration", 5),
+                      List.of(),
+                      "SUBMITTED",
+                      context.lastAdapterState)));
+      verify(client, times(2)).getExecution("submit-exec", 0);
+      verify(client).execute(any(), anyLong());
     }
 
     for (String stdout :
@@ -1243,9 +1259,49 @@ class OpenCliCanvasFunctionAdaptersTest {
                 "prompt",
                 Map.of("ratio", "16:9"),
                 List.of(image(10L, 0, 100L, "ref.png")),
-                "SEEDANCE_SUBMISSION_POLLING",
+                "SUBMITTED",
                 Map.of(OpenCliAdapterState.EXECUTION_ID, "exec-polling"))));
+    assertEquals(
+        "0123456789abcdef",
+        executeRecoveryContext.lastAdapterState.get(OpenCliAdapterState.ASSET_ID));
+    assertFalse(
+        executeRecoveryContext.lastAdapterState.containsKey(OpenCliAdapterState.EXECUTION_ID));
+    verify(client, times(2)).getExecution("exec-polling", 0);
+    verify(client, times(2)).getExecution("exec-polling", 120);
+    @SuppressWarnings("unchecked")
+    ArgumentCaptor<List<String>> argv = ArgumentCaptor.forClass(List.class);
+    verify(client).execute(argv.capture(), anyLong());
+    assertEquals(List.of("jimeng-agent", "status"), argv.getValue().subList(0, 2));
     verify(client, never()).upload(anyString(), anyString(), anyLong(), any(InputStream.class));
+  }
+
+  /** 恢复查询遇到冲突的提交证据时仍为 UNKNOWN，不做任何其他 Hub 请求。 */
+  @Test
+  void seedanceResumedSubmissionWithConflictingEvidenceRemainsUnknown() {
+    OpenCliHubClient client = mock(OpenCliHubClient.class);
+    SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+    when(client.getExecution("exec-original", 0))
+        .thenReturn(
+            new Execution(
+                "exec-original",
+                ExecutionStatus.FAILED,
+                "{\"submitted\":false,\"submitRequestCount\":18446744073709551616}",
+                "",
+                List.of()));
+    RecordingContext context = new RecordingContext(Map.of());
+    CanvasFunctionFrozenRun resumed =
+        run(
+            adapter.functions().get(0),
+            "prompt",
+            Map.of("ratio", "16:9"),
+            List.of(image(10L, 0, 100L, "ref.png")),
+            "SUBMITTED",
+            Map.of(OpenCliAdapterState.EXECUTION_ID, "exec-original"));
+
+    assertThrows(CanvasFunctionUnknownException.class, () -> adapter.execute(context, resumed));
+    verify(client).getExecution("exec-original", 0);
+    verifyNoMoreInteractions(client);
+    assertTrue(context.stages.isEmpty());
   }
 
   /** 运行已停止时提交轮询必须立刻失败，不再消耗远端查询。 */
