@@ -43,7 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * 承载单条 Daemon WebSocket 连接上的 HTTP/2 客户端会话。
  *
  * <p>窗口与存活参数：4 MiB 会话窗口、1 MiB 流窗口、32 KiB 响应头大小限制、15s PING / 30s ACK 超时、10s 控制流开启倒计时与 abandon
- * 清理；{@link #drain()} 发送 NO_ERROR GOAWAY 并通知隧道排空，连接关闭时使全部子流以 {@link IOException} 结束。
+ * 清理；{@link #drain()} 发送 NO_ERROR GOAWAY 并通知隧道排空，主动关闭或底层失败均立即在本地终止全部隧道交换、控制信道与定时器，不等待对端回应。
  */
 public class DaemonHttp2ClientSession implements AutoCloseable {
 
@@ -77,9 +77,9 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
   private final Object lifecycleLock = new Object();
   private final Object controlStreamLock = new Object();
 
-  private volatile Scheduler.Task abandonTimer;
-  private volatile Scheduler.Task pingTask;
-  private volatile Scheduler.Task ackTimeoutTask;
+  private Scheduler.Task abandonTimer;
+  private Scheduler.Task pingTask;
+  private Scheduler.Task ackTimeoutTask;
   private volatile DaemonControlStream controlStream;
   private volatile DaemonSession daemonSession;
 
@@ -169,7 +169,7 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
   }
 
   private void startAbandonTimer() {
-    abandonTimer =
+    Scheduler.Task task =
         scheduler.schedule(
             () -> {
               if (!sessionEstablished.get()) {
@@ -182,13 +182,23 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             },
             CONTROL_STREAM_DEADLINE.toMillis(),
             TimeUnit.MILLISECONDS);
+    synchronized (lifecycleLock) {
+      if (closed.get() || sessionEstablished.get()) {
+        task.cancel();
+      } else {
+        abandonTimer = task;
+      }
+    }
   }
 
   private void cancelAbandonTimer() {
-    Scheduler.Task timer = abandonTimer;
+    Scheduler.Task timer;
+    synchronized (lifecycleLock) {
+      timer = abandonTimer;
+      abandonTimer = null;
+    }
     if (timer != null) {
       timer.cancel();
-      abandonTimer = null;
     }
   }
 
@@ -215,6 +225,14 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
         new Promise<>() {
           @Override
           public void succeeded(Stream stream) {
+            if (closed.get()) {
+              if (!stream.isClosed()) {
+                stream.reset(
+                    new ResetFrame(stream.getId(), ErrorCode.CANCEL_STREAM_ERROR.code),
+                    Callback.NOOP);
+              }
+              return;
+            }
             ensureControlStream(stream);
           }
 
@@ -230,6 +248,9 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             if (frame.getMetaData() instanceof MetaData.Response response) {
               if (response.getStatus() == 200) {
                 onControlStreamHeaders200(source);
+                if (frame.isEndStream()) {
+                  onSessionFailed(new IOException("POST /control closed in response headers"));
+                }
               } else {
                 log.warn(
                     "POST /control returned non-200 status {} for {}",
@@ -245,6 +266,11 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             DaemonControlStream ctrl = controlStream;
             if (ctrl != null) {
               ctrl.listener().onDataAvailable(source);
+            } else if (closed.get()) {
+              Stream.Data data;
+              while ((data = source.readData()) != null) {
+                data.release();
+              }
             }
           }
 
@@ -254,6 +280,7 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             if (ctrl != null) {
               ctrl.listener().onReset(source, frame, callback);
             } else {
+              onSessionFailed(new IOException("control stream reset by peer: " + frame.getError()));
               callback.succeeded();
             }
           }
@@ -265,6 +292,7 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             if (ctrl != null) {
               ctrl.listener().onFailure(source, error, reason, failure, callback);
             } else {
+              onSessionFailed(failure != null ? failure : new IOException(reason));
               callback.succeeded();
             }
           }
@@ -346,7 +374,7 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
     if (isClosed()) {
       return;
     }
-    pingTask =
+    Scheduler.Task task =
         scheduler.schedule(
             () -> {
               if (isClosed()) {
@@ -356,11 +384,18 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             },
             PING_INTERVAL.toMillis(),
             TimeUnit.MILLISECONDS);
+    synchronized (lifecycleLock) {
+      if (closed.get()) {
+        task.cancel();
+      } else {
+        pingTask = task;
+      }
+    }
   }
 
   private void sendPing() {
     long pingVal = System.currentTimeMillis();
-    ackTimeoutTask =
+    Scheduler.Task task =
         scheduler.schedule(
             () -> {
               log.warn("Daemon HTTP/2 session {} ping ACK timed out after 30s", identity);
@@ -368,6 +403,13 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
             },
             PING_ACK_TIMEOUT.toMillis(),
             TimeUnit.MILLISECONDS);
+    synchronized (lifecycleLock) {
+      if (closed.get()) {
+        task.cancel();
+        return;
+      }
+      ackTimeoutTask = task;
+    }
 
     session.ping(
         new PingFrame(pingVal, false),
@@ -379,59 +421,37 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
   }
 
   private void onPingReply() {
-    Scheduler.Task task = ackTimeoutTask;
+    Scheduler.Task task;
+    synchronized (lifecycleLock) {
+      task = ackTimeoutTask;
+      ackTimeoutTask = null;
+    }
     if (task != null) {
       task.cancel();
-      ackTimeoutTask = null;
     }
     schedulePing();
   }
 
   void onSessionFailed(Throwable failure) {
-    DaemonSession ds = null;
-    boolean shouldAbandon;
-    synchronized (lifecycleLock) {
-      if (!closed.compareAndSet(false, true)) {
-        return;
-      }
-      shouldAbandon = !sessionEstablished.get();
-      if (daemonSession != null && daemonSessionClosed.compareAndSet(false, true)) {
-        ds = daemonSession;
-      }
-    }
-    cancelTimers();
-    if (shouldAbandon) {
-      doAbandon();
-    }
-    if (ds != null) {
-      ds.closed();
-    }
-    tunnel.onSessionClosed(failure);
-    DaemonControlStream ctrl = controlStream;
-    if (ctrl != null) {
-      ctrl.close();
-    }
-    endPoint.close();
-  }
-
-  private void cancelTimers() {
-    cancelAbandonTimer();
-    Scheduler.Task ping = pingTask;
-    if (ping != null) {
-      ping.cancel();
-      pingTask = null;
-    }
-    Scheduler.Task ack = ackTimeoutTask;
-    if (ack != null) {
-      ack.cancel();
-      ackTimeoutTask = null;
-    }
+    shutdown(failure, false);
   }
 
   @Override
   public void close() {
+    shutdown(new IOException("session closed"), true);
+  }
+
+  /**
+   * 唯一的会话关闭入口：只生效一次。
+   *
+   * <p>先在本地取消定时器、终止全部活跃隧道与控制流、关闭 HTTP/2 会话与端点，最后释放准入并通知核心会话；核心通知异常不影响传输层资源回收。
+   */
+  private void shutdown(Throwable tunnelCause, boolean graceful) {
     DaemonSession ds = null;
     boolean shouldAbandon;
+    Scheduler.Task abandon;
+    Scheduler.Task ping;
+    Scheduler.Task ack;
     synchronized (lifecycleLock) {
       if (!closed.compareAndSet(false, true)) {
         return;
@@ -440,25 +460,56 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
       if (daemonSession != null && daemonSessionClosed.compareAndSet(false, true)) {
         ds = daemonSession;
       }
+      abandon = abandonTimer;
+      abandonTimer = null;
+      ping = pingTask;
+      pingTask = null;
+      ack = ackTimeoutTask;
+      ackTimeoutTask = null;
     }
-    cancelTimers();
+
+    cancelTask(abandon);
+    cancelTask(ping);
+    cancelTask(ack);
+
+    tunnel.onSessionClosed(tunnelCause);
+    DaemonControlStream ctrl = controlStream;
+    try {
+      if (ctrl != null) {
+        ctrl.close();
+      }
+    } finally {
+      closeTransport(graceful);
+    }
+
     if (shouldAbandon) {
       doAbandon();
-    }
-    try {
-      session.close(ErrorCode.NO_ERROR.code, "session closed", Callback.NOOP);
-    } catch (RuntimeException ex) {
-      log.warn("Exception closing HTTP/2 session for {}", identity, ex);
     }
     if (ds != null) {
       ds.closed();
     }
-    tunnel.onSessionClosed(new IOException("session closed"));
-    DaemonControlStream ctrl = controlStream;
-    if (ctrl != null) {
-      ctrl.close();
+  }
+
+  private void closeTransport(boolean graceful) {
+    try {
+      session.close(
+          graceful ? ErrorCode.NO_ERROR.code : ErrorCode.INTERNAL_ERROR.code,
+          graceful ? "session closed" : "session failed",
+          Callback.NOOP);
+    } catch (RuntimeException ex) {
+      log.warn("Exception closing HTTP/2 session for {}", identity, ex);
     }
-    endPoint.close();
+    try {
+      endPoint.close();
+    } catch (RuntimeException ex) {
+      log.warn("Exception closing WebSocket endpoint for {}", identity, ex);
+    }
+  }
+
+  private static void cancelTask(Scheduler.Task task) {
+    if (task != null) {
+      task.cancel();
+    }
   }
 
   private class ClientSessionListener implements Session.Listener {

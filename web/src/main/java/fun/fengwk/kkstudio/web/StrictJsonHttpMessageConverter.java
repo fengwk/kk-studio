@@ -1,100 +1,184 @@
-package fun.fengwk.kkstudio.web.advice;
+package fun.fengwk.kkstudio.web;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.annotation.JsonView;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
-import org.springframework.http.HttpHeaders;
+import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageConversionException;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
-import org.springframework.web.bind.annotation.ControllerAdvice;
-import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.http.converter.json.MappingJacksonInputMessage;
+import org.springframework.util.StreamUtils;
 import org.springframework.web.server.ResponseStatusException;
-import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.BeanDescription;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectReader;
+import tools.jackson.databind.exc.InvalidDefinitionException;
 import tools.jackson.databind.introspect.AnnotatedField;
 import tools.jackson.databind.introspect.AnnotatedParameter;
 import tools.jackson.databind.introspect.BeanPropertyDefinition;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.AnnotatedArrayType;
 import java.lang.reflect.AnnotatedParameterizedType;
 import java.lang.reflect.AnnotatedType;
 import java.lang.reflect.Field;
 import java.lang.reflect.RecordComponent;
-import java.lang.reflect.Type;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 /**
- * 在 JSON 树中以字段或 record 组件的类型注解校验必填属性。
+ * 公开 JSON 请求体的单次有界流式解析、必填校验与类型转换器。
  *
- * <p>请求体先按 {@link #MAX_BODY_BYTES} 有界读取：超限请求在任何解析之前失败为 413，避免把整段请求体读入堆。
+ * <p>反序列化请求体时直接将有界 {@link InputStream}（上限 {@link #MAX_BODY_BYTES}）交给 Jackson 一次流式解析为 {@link
+ * JsonNode}，在同一棵树上依据字段或 record 组件的 {@link Nullable}
+ * 类型注解递归校验必填属性并报告完整属性路径，随后直接由同一棵树转换为目标类型，不二次缓冲字节数组也不二次解析 JSON。响应写出沿用父类行为。
  */
-@ControllerAdvice
-public class RequestBodyRequiredValidationAdvice extends RequestBodyAdviceAdapter {
+public class StrictJsonHttpMessageConverter extends JacksonJsonHttpMessageConverter {
 
   /**
    * 公开 JSON 请求体的传输上限（UTF-8 字节）。
    *
    * <p>配置导入允许最多 8 × 1024² 个 UTF-16 单元；常规 UTF-8 JSON 编码的 YAML 字段最多约 24 MiB，需为请求其余字段留余量。
    */
-  static final int MAX_BODY_BYTES = 32 * 1024 * 1024;
+  public static final int MAX_BODY_BYTES = 32 * 1024 * 1024;
 
-  private final ObjectMapper mapper;
+  private static final String JSON_VIEW_HINT = JsonView.class.getName();
+
+  private final int maxBodyBytes;
   private final ConcurrentMap<Class<?>, List<Property>> metadata = new ConcurrentHashMap<>();
 
-  public RequestBodyRequiredValidationAdvice(ObjectMapper mapper) {
-    this.mapper = mapper;
+  public StrictJsonHttpMessageConverter(JsonMapper mapper) {
+    this(mapper, MAX_BODY_BYTES);
+  }
+
+  StrictJsonHttpMessageConverter(JsonMapper mapper, int maxBodyBytes) {
+    super(mapper);
+    if (maxBodyBytes <= 0) {
+      throw new IllegalArgumentException("maxBodyBytes must be positive");
+    }
+    this.maxBodyBytes = maxBodyBytes;
   }
 
   @Override
-  public boolean supports(
-      MethodParameter parameter,
-      Type targetType,
-      Class<? extends HttpMessageConverter<?>> converterType) {
-    return parameter.hasParameterAnnotation(RequestBody.class)
-        && JacksonJsonHttpMessageConverter.class.isAssignableFrom(converterType);
+  public Object read(
+      ResolvableType type, HttpInputMessage inputMessage, @Nullable Map<String, Object> hints)
+      throws IOException, HttpMessageNotReadableException {
+    MethodParameter parameter =
+        type.getSource() instanceof MethodParameter methodParameter ? methodParameter : null;
+    Class<?> contextClass =
+        parameter != null
+            ? parameter.getContainingClass()
+            : (hints != null ? (Class<?>) hints.get("contextClass") : null);
+    AnnotatedType annotatedType =
+        parameter != null ? parameter.getParameter().getAnnotatedType() : null;
+    JavaType javaType = getJavaType(type.getType(), contextClass);
+    return readValidated(javaType, annotatedType, inputMessage, hints);
   }
 
   @Override
-  public HttpInputMessage beforeBodyRead(
-      HttpInputMessage input,
-      MethodParameter parameter,
-      Type targetType,
-      Class<? extends HttpMessageConverter<?>> converterType)
+  protected Object readInternal(Class<?> clazz, HttpInputMessage inputMessage)
+      throws IOException, HttpMessageNotReadableException {
+    JavaType javaType = getJavaType(clazz, null);
+    return readValidated(javaType, null, inputMessage, null);
+  }
+
+  private Object readValidated(
+      JavaType javaType,
+      @Nullable AnnotatedType annotatedType,
+      HttpInputMessage inputMessage,
+      @Nullable Map<String, Object> hints)
       throws IOException {
-    byte[] bytes = readBounded(input.getBody());
+    if (inputMessage instanceof MappingJacksonInputMessage) {
+      throw new UnsupportedOperationException(
+          "MappingJacksonInputMessage is not supported, use hints instead");
+    }
+    if (inputMessage.getHeaders().getContentLength() > maxBodyBytes) {
+      throw payloadTooLarge();
+    }
+
+    MediaType contentType = inputMessage.getHeaders().getContentType();
+    Charset charset = getCharset(contentType);
+    ObjectMapper mapper = getMapper();
+    ObjectReader reader = mapper.readerFor(javaType);
+    if (hints != null && hints.containsKey(JSON_VIEW_HINT)) {
+      reader = reader.withView((Class<?>) hints.get(JSON_VIEW_HINT));
+    }
+    reader = customizeReader(reader, javaType);
+
+    InputStream bounded =
+        new BoundedInputStream(StreamUtils.nonClosing(inputMessage.getBody()), maxBodyBytes);
     JsonNode tree;
     try {
-      tree = mapper.readTree(bytes);
+      if (isUnicodeCharset(charset)) {
+        tree = reader.readTree(bounded);
+      } else {
+        tree = reader.readTree(new InputStreamReader(bounded, charset));
+      }
     } catch (JacksonException error) {
-      throw new HttpMessageNotReadableException("Invalid JSON request", error, input);
+      if (isBodyTooLarge(error)) {
+        throw payloadTooLarge();
+      }
+      throw new HttpMessageNotReadableException(
+          "JSON parse error: " + error.getOriginalMessage(), error, inputMessage);
     }
-    // 构造器和自定义 setter 可能先拒绝 null；先确保错误包含属性路径。
-    validatePresence(
-        tree, mapper.constructType(targetType), parameter.getParameter().getAnnotatedType(), "");
-    return new CapturedInput(input.getHeaders(), bytes);
+
+    if (tree == null || tree.isMissingNode()) {
+      throw new HttpMessageNotReadableException(
+          "No content to map due to end-of-input", inputMessage);
+    }
+
+    // 构造器和自定义 setter 可能先拒绝 null；先在同一棵树上确保必填错误包含完整属性路径。
+    validatePresence(tree, javaType, annotatedType, "");
+
+    try {
+      return reader.readValue(tree);
+    } catch (InvalidDefinitionException error) {
+      throw new HttpMessageConversionException("Type definition error: " + error.getType(), error);
+    } catch (JacksonException error) {
+      throw new HttpMessageNotReadableException(
+          "JSON parse error: " + error.getOriginalMessage(), error, inputMessage);
+    }
   }
 
-  /** 有界读取：最多保留上限加一个字节用于判定越界，超限立即 413。 */
-  private static byte[] readBounded(InputStream body) throws IOException {
-    byte[] bytes = body.readNBytes(MAX_BODY_BYTES + 1);
-    if (bytes.length > MAX_BODY_BYTES) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "request body is too large");
+  private static boolean isUnicodeCharset(Charset charset) {
+    String name = charset.name();
+    return "UTF-8".equals(name)
+        || "UTF-16".equals(name)
+        || "UTF-16BE".equals(name)
+        || "UTF-16LE".equals(name)
+        || "UTF-32".equals(name)
+        || "UTF-32BE".equals(name)
+        || "UTF-32LE".equals(name);
+  }
+
+  private static boolean isBodyTooLarge(Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof BodyTooLargeException) {
+        return true;
+      }
     }
-    return bytes;
+    return false;
+  }
+
+  private static ResponseStatusException payloadTooLarge() {
+    return new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE, "request body is too large");
   }
 
   private void validatePresence(
@@ -156,7 +240,7 @@ public class RequestBodyRequiredValidationAdvice extends RequestBodyAdviceAdapte
       JsonNode discriminator = node.get(info.property());
       if (discriminator != null && discriminator.isString()) {
         for (JsonSubTypes.Type candidate : subtypes.value()) {
-          if (candidate.name().equals(discriminator.asText())) {
+          if (candidate.name().equals(discriminator.asString())) {
             return candidate.value();
           }
         }
@@ -166,6 +250,7 @@ public class RequestBodyRequiredValidationAdvice extends RequestBodyAdviceAdapte
   }
 
   private List<Property> introspect(Class<?> type) {
+    ObjectMapper mapper = getMapper();
     JavaType javaType = mapper.constructType(type);
     var introspector = mapper.deserializationConfig().classIntrospectorInstance();
     BeanDescription bean =
@@ -232,15 +317,53 @@ public class RequestBodyRequiredValidationAdvice extends RequestBodyAdviceAdapte
   private record Property(
       String name, boolean nullable, JavaType type, @Nullable AnnotatedType annotated) {}
 
-  private record CapturedInput(HttpHeaders headers, byte[] bytes) implements HttpInputMessage {
-    @Override
-    public HttpHeaders getHeaders() {
-      return headers;
+  private static final class BodyTooLargeException extends IOException {
+    BodyTooLargeException() {
+      super("request body is too large");
+    }
+  }
+
+  /** 有界流包装：严格限制最多从底层流读取 {@code maxBytes + 1} 字节，越界瞬间中断解析而不读完整流。 */
+  private static final class BoundedInputStream extends FilterInputStream {
+
+    private final long maxBytes;
+    private long bytesRead;
+
+    BoundedInputStream(InputStream in, long maxBytes) {
+      super(in);
+      this.maxBytes = maxBytes;
     }
 
     @Override
-    public InputStream getBody() {
-      return new ByteArrayInputStream(bytes);
+    public int read() throws IOException {
+      byte[] one = new byte[1];
+      int count = read(one, 0, 1);
+      return count == -1 ? -1 : (one[0] & 0xFF);
+    }
+
+    @Override
+    public int read(byte[] buffer, int offset, int length) throws IOException {
+      if (length == 0) {
+        return 0;
+      }
+      long remaining = maxBytes - bytesRead;
+      if (remaining <= 0) {
+        int extra = in.read(buffer, offset, 1);
+        if (extra > 0) {
+          bytesRead += extra;
+          throw new BodyTooLargeException();
+        }
+        return extra;
+      }
+      int allowed = (int) Math.min(length, remaining + 1);
+      int count = in.read(buffer, offset, allowed);
+      if (count > 0) {
+        bytesRead += count;
+        if (bytesRead > maxBytes) {
+          throw new BodyTooLargeException();
+        }
+      }
+      return count;
     }
   }
 }

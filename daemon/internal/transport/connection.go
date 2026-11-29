@@ -435,7 +435,9 @@ func (p *controlPipe) retire() {
 	p.ctlMu.Lock()
 	p.retired = true
 	if p.controller != nil {
-		_ = p.controller.SetReadDeadline(time.Now())
+		now := time.Now()
+		_ = p.controller.SetReadDeadline(now)
+		_ = p.controller.SetWriteDeadline(now)
 	}
 	p.ctlMu.Unlock()
 }

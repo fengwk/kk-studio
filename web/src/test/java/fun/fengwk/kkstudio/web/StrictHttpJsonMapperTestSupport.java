@@ -24,6 +24,11 @@ public final class StrictHttpJsonMapperTestSupport {
     return HttpBoundaryConfiguration.strictHttpMapper(MAPPER);
   }
 
+  /** Standalone MockMvc 使用的生产同款严格 JSON 消息转换器（单次有界流式解析、必填校验与转换）。 */
+  public static StrictJsonHttpMessageConverter httpMessageConverter() {
+    return new StrictJsonHttpMessageConverter(strictHttp());
+  }
+
   private static JsonMapper create() {
     AtomicReference<JsonMapper> reference = new AtomicReference<>();
     new ApplicationContextRunner()

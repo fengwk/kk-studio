@@ -54,7 +54,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.http.PluginController;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -82,7 +81,7 @@ class PluginHttpWireContractTest {
 
   /** 该 mapper 自己的 MVC converter：与生产一致地走严格 HTTP 输入，响应仍是同一份 wire profile。 */
   private static final JacksonJsonHttpMessageConverter HTTP_CONVERTER =
-      new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp());
+      StrictHttpJsonMapperTestSupport.httpMessageConverter();
 
   private static final String GOLDEN_DIR = "fun/fengwk/kkstudio/web/plugin/";
   private static final String SECRET_FIELD = "apiKey";
@@ -139,7 +138,7 @@ class PluginHttpWireContractTest {
         MockMvcBuilders.standaloneSetup(controller)
             // 只注册生产 mapper 的 converter：MVC 没有机会回退到构件自建或 Jackson 2 的副本。
             .setMessageConverters(HTTP_CONVERTER)
-            .setControllerAdvice(new RequestBodyRequiredValidationAdvice(HTTP_MAPPER), errorAdvice)
+            .setControllerAdvice(errorAdvice)
             .build();
   }
 

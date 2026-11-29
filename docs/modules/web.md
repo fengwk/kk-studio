@@ -187,17 +187,17 @@ wire DTO 归属各领域模块：平台族在 `platform.runtime` 的 `<feature>.
 [`JsonCodecSupport`](../../common/src/main/java/fun/fengwk/kkstudio/common/json/JsonCodecSupport.java)
 的节点读取、精确字段集合与“不回声上游字段集合”校验原语，各 codec 只声明字段集合和值类型。
 required-nullable 响应字段由 DTO 显式 ALWAYS。[`HttpBoundaryConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/HttpBoundaryConfiguration.java)
-从容器 mapper 派生仅供 HTTP 消息转换器使用的配置，拒绝未知字段、标量强转、基本类型 null、重复键和尾随内容，
-不改变持久化、集群客户端和插件使用的 mapper。Long 在请求与响应中均为规范非负十进制字符串，
-DTO 使用 `Long` / `long`，HTTP 边界统一解析并拒绝非法值。请求体按字段或 record 组件的 `@Nullable`
-统一检查必填性并递归检查 DTO、集合与 Map；未标注的属性缺失或为 null 时报告属性路径。
-[`RequestBodyRequiredValidationAdvice`](../../web/src/main/java/fun/fengwk/kkstudio/web/advice/RequestBodyRequiredValidationAdvice.java)
-在必填校验之前有界读取 JSON 请求体：上限为 32 MiB，最多读取上限加一个字节。超限在 JSON 解码前返回
-413 `validation`，固定提示 `request body is too large`，不回显输入。上限覆盖配置导入的常规 JSON 编码：
+从容器 mapper 派生仅供 HTTP 消息转换器使用的严格配置，并装配
+[`StrictJsonHttpMessageConverter`](../../web/src/main/java/fun/fengwk/kkstudio/web/StrictJsonHttpMessageConverter.java)
+替换默认 JSON 转换器：拒绝未知字段、标量强转、基本类型 null、重复键和尾随内容，不改变持久化、集群客户端和插件使用的 mapper。Long 在请求与响应中均为规范非负十进制字符串，
+DTO 使用 `Long` / `long`，HTTP 边界统一解析并拒绝非法值。公开 JSON 请求体由
+`StrictJsonHttpMessageConverter` 以单次有界流式读取完成解析、校验与转换：先检查请求头与有界输入流（上限 32 MiB，流式读取在达到上限加 1 字节时立即中止）直接解析为一棵 `JsonNode` 树，超限返回
+413 `validation` 与固定提示 `request body is too large` 且不回显输入；随后在同一棵树上按字段、record 组件或顶层泛型参数的 `@Nullable`
+类型注解递归检查必填性（覆盖 DTO、多态子类型、数组、集合与 Map），缺失或为 null 时报告完整属性路径；校验通过后直接由同一棵树转换为目标类型，仅作用于 JSON 请求反序列化，响应写出保持原有序列化行为。32 MiB 上限覆盖配置导入的常规 JSON 编码：
 YAML 最多 8 × 1024² 个 UTF-16 单元，常规 UTF-8 JSON 编码后该字段约占至多 24 MiB，余量留给其它字段。
 插件配置值、凭据和模型变体协议选项各有 64 KiB 的逐项上限；命令批消息正文没有单独的字节上限。
 配置导出没有总大小上限，若超出导入的传输或 YAML 解析上限，可按选择项分批导出与导入。
-集群内部 IDE 元数据与 browser-use 端点各自按既有 16 KiB 上限读取请求体，不经过该 Advice。
+集群内部 IDE 元数据与 browser-use 端点各自按既有 16 KiB 上限读取请求体，不经过该转换器。
 创建请求中的 Provider credential、MCP headers 与 Git 技能包 token 是可空 `SecretUpdate`，非空时只接受
 `SET`；更新请求中的对应密钥字段必填，`KEEP` / `CLEAR` 必须显式提交，读取投影只返回 `configured`。
 UUID 路径和查询参数统一按 canonical 小写文本解析，非规范形式拒绝。领域 codec 另有严格语法校验。
@@ -324,7 +324,7 @@ SPA 外壳（`/index.html`、`/` 与 fallback 响应）由 [`SpaShellNoCacheFilt
 
 ## 测试入口
 
-[`web/src/test`](../../web/src/test/java/fun/fengwk/kkstudio/web) 覆盖 Flyway、HTTP mapper/advice（含请求体 32 MiB 上限与 413 映射）、
+[`web/src/test`](../../web/src/test/java/fun/fengwk/kkstudio/web) 覆盖 Flyway、HTTP mapper/转换器/advice（含单次有界流式解析、请求体 32 MiB 上限与 413 映射）、
 owner 事务、Snapshot、ack-before-event、通知重连与静态 SPA（含 `/assets/**` 长缓存、外壳 no-cache 与其它静态文件不设缓存）。
 Harness 端点测试按端点族拆分，领域夹具集中在 `HarnessRuntimeTestFixtures`；
 架构与依赖边界由 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 统一检查，模块内不重复写架构测试。

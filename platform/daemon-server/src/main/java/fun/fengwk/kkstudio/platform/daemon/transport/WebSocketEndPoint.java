@@ -224,8 +224,16 @@ public class WebSocketEndPoint extends AbstractEndPoint {
 
   @Override
   protected void doClose() {
+    Callback pendingCallback = null;
     synchronized (lock) {
       eof = true;
+      if (currentEntry != null) {
+        pendingCallback = currentEntry.callback();
+        currentEntry = null;
+      }
+    }
+    if (pendingCallback != null) {
+      pendingCallback.succeed();
     }
     pipe.close(1000, "close");
   }

@@ -216,7 +216,7 @@ runtimeStatus: {
 
 - **HTTP 交换**：网关通过 `EnvironmentTunnel.openHttp` 提交请求行、请求头与输入流；响应头到达后写入浏览器响应，响应体通过流式复制透传至浏览器输出，完成后正常关闭交换。
 - **WebSocket 隧道**：网关通过 `EnvironmentTunnel.openWebSocket` 发起隧道建立，上游 code-server 确认后返回双向字节流，网关直接接管底层 TCP/WebSocket 连接进行双向透传。
-- **背压与并发**：流式数据传输直接受两端 TCP 与 HTTP/2 流控协议的背压约束，流量在两端原生背压控制下流转，不进行私有二进制切帧封装。物理连接失联时中止所有活跃交换。
+- **背压与关闭**：流式数据传输直接受两端 TCP 与 HTTP/2 流控协议的背压约束，流量在两端原生背压控制下流转，不进行私有二进制切帧封装。主动关闭单条隧道交换时，本地立即以 `CancellationException` 结束未决响应头与读写操作、释放未读缓冲与流引用并从活跃交换集合注销，随后向尚未双向结束的流发送 `RST_STREAM`；本地回收不等待 `RST_STREAM` 写出或对端回应，迟到帧安全丢弃且同会话后续交换照常进行。控制流主动关闭、写超时或物理连接失联时，本地立即清空控制出站队列与写超时任务并中止全部活跃交换。
 - **非 owner 转发**：浏览器不要求粘性路由；非 owner 节点 B 收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点 A，通过内部单跳代理转发给 A，只有 owner 节点直接操作环境隧道。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。
 
 `transferId` 是同一 invocation 内一次资源传输的稳定关联键。控制面只承载元数据：单条控制消息至多 16 MiB 字节，FAILED 与 ERROR 说明至多 4096 字符。[`DaemonPresignedPut`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonPresignedPut.java) 限制方法只能是 `PUT`、URL 至多 4096 字符、header 至多 16 条且名与值各至多 1024 个 UTF-8 字节（与 Daemon 的字节口径一致，非 ASCII 头部不会单方面被拒）；预签名票据的 `expiresAtEpochMs` 是正整数 epoch 毫秒，由 `ControlProtocolValidator` 校验，协议中不存在 `Instant` 文本。协议验证未知字段、必填字段、canonical UUID、摘要与 ticket 状态；嵌入的 JSON 文本严格校验重复键和尾随内容。

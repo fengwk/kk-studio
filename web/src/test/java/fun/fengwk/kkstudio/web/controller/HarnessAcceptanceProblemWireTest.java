@@ -12,7 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -51,7 +50,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.util.List;
 import java.util.UUID;
@@ -112,11 +110,8 @@ class HarnessAcceptanceProblemWireTest {
         MockMvcBuilders.standaloneSetup(new HarnessThreadCommandBatchController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, actor))
-            .setMessageConverters(
-                new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
-            .setControllerAdvice(
-                new RequestBodyRequiredValidationAdvice(StrictHttpJsonMapperTestSupport.get()),
-                new ProblemAdvice(new MessageService()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
   }
 

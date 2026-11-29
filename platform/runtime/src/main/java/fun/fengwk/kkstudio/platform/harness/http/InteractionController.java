@@ -77,7 +77,7 @@ public class InteractionController {
   /** 问卷回答与拒答的唯一差别在于命令中的 declined 与答案集合。 */
   private static ToolInputSubmissionCommand toCommand(
       HarnessToolInputDTO request, UUID threadId, UUID toolInvocationId, String actor) {
-    // 必填字段由 HTTP 边界（RequestBodyRequiredValidationAdvice）拒绝；这里只为客户端值构造做单点窄范围转换，
+    // 必填字段由 HTTP 边界的 JSON 消息转换器拒绝；这里只为客户端值构造做单点窄范围转换，
     // 只翻译构造器抛出的 IllegalArgumentException，不捕获 NullPointerException。
     return HarnessRuntimeRequestMapper.validation(
         "toolInput",

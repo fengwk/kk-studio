@@ -18,8 +18,10 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -33,7 +35,7 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
   private final DaemonConnectionIdentity identity;
   private final Session session;
   private final BooleanSupplier closedCheck;
-  private final List<Http2TunnelExchange> activeExchanges = new ArrayList<>();
+  private final Set<Http2TunnelExchange> activeExchanges = new LinkedHashSet<>();
   private final Object lock = new Object();
   private boolean draining;
   private boolean closed;
@@ -77,6 +79,13 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
   private void removeExchange(Http2TunnelExchange exchange) {
     synchronized (lock) {
       activeExchanges.remove(exchange);
+    }
+  }
+
+  /** 尚未终止的交换数；交换终止时立即注销，不等待对端回应。 */
+  int activeExchangeCount() {
+    synchronized (lock) {
+      return activeExchanges.size();
     }
   }
 
@@ -137,8 +146,7 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
   }
 
   private TunnelExchange createExchange(MetaData.Request meta) {
-    Http2TunnelExchange exchange = new Http2TunnelExchange();
-    exchange.onFinished(() -> removeExchange(exchange));
+    Http2TunnelExchange exchange = new Http2TunnelExchange(this::removeExchange);
     synchronized (lock) {
       requireAvailableLocked();
       activeExchanges.add(exchange);

@@ -255,11 +255,50 @@ class DaemonControlStreamTest {
   }
 
   @Test
-  void closeImmediatelyResetsStreamAndNotifiesSessionCloser() {
+  void closeImmediatelyReleasesQueueTimersAndNotifiesSessionWithoutWaitingForPeer() {
     controlStream.bindSession(daemonSession);
-    controlStream.offer(createCancelEnvelope(INVOCATION_RESET));
+    assertEquals(
+        DaemonOfferResult.ACCEPTED, controlStream.offer(createCancelEnvelope(INVOCATION_1)));
+    assertEquals(
+        DaemonOfferResult.ACCEPTED, controlStream.offer(createCancelEnvelope(INVOCATION_2)));
+    // 1 帧在途、1 帧排队，各自登记了写超时任务。
+    assertEquals(2, scheduler.scheduledTasks.size());
+    int demandsBeforeClose = stream.demandCount.get();
+
     controlStream.close();
+
+    // 不等待任何写出或对端 RST，立即释放全部超时任务、通知核心会话并关闭连接。
     assertTrue(daemonSession.closed);
+    assertTrue(sessionClosed.get());
+    assertTrue(scheduler.scheduledTasks.isEmpty());
+    assertEquals(
+        DaemonOfferResult.CLOSED, controlStream.offer(createCancelEnvelope(INVOCATION_RESET)));
+
+    // 迟到的入站帧必须安全丢弃并释放缓冲，不再交付给会话也不再 demand。
+    TestData lateFrame =
+        new TestData(
+            ByteBuffer.wrap(ControlProtocolCodec.encodeFrame(createCancelEnvelope(INVOCATION_1))),
+            false);
+    stream.inboundDataQueue.add(lateFrame);
+    controlStream.listener().onDataAvailable(stream);
+    assertTrue(lateFrame.released);
+    assertTrue(daemonSession.received.isEmpty());
+    assertEquals(demandsBeforeClose, stream.demandCount.get());
+  }
+
+  @Test
+  void closeAfterFlushTimesOutWhenEndStreamWriteStalls() {
+    controlStream.bindSession(daemonSession);
+    controlStream.closeAfterFlush();
+
+    assertEquals(1, stream.sentFrames.size());
+    assertTrue(stream.sentFrames.get(0).isEndStream());
+    assertFalse(sessionClosed.get());
+    assertEquals(1, scheduler.scheduledTasks.size());
+
+    scheduler.runScheduledTasks();
+    assertTrue(daemonSession.closed);
+    assertTrue(sessionClosed.get());
   }
 
   @Test
@@ -291,6 +330,7 @@ class DaemonControlStreamTest {
     stream.inboundDataQueue.add(new TestData(ByteBuffer.allocate(0), true));
     controlStream.listener().onDataAvailable(stream);
     assertTrue(daemonSession.closed);
+    assertTrue(sessionClosed.get());
   }
 
   @Test
@@ -339,8 +379,16 @@ class DaemonControlStreamTest {
   }
 
   private static final class TestData extends Stream.Data {
+    private boolean released;
+
     TestData(ByteBuffer buffer, boolean endStream) {
       super(new DataFrame(1, buffer, endStream));
+    }
+
+    @Override
+    public boolean release() {
+      released = true;
+      return super.release();
     }
   }
 

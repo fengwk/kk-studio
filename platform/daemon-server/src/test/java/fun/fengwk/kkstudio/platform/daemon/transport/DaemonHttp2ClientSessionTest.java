@@ -1,11 +1,15 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
+import static org.eclipse.jetty.util.Callback.NOOP;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.eclipse.jetty.http2.api.Session;
 import org.eclipse.jetty.http2.api.Stream;
+import org.eclipse.jetty.http2.frames.ResetFrame;
 import org.eclipse.jetty.io.ArrayByteBufferPool;
 import org.eclipse.jetty.io.ByteBufferPool;
 import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler;
@@ -197,6 +201,95 @@ class DaemonHttp2ClientSessionTest {
     closedFirst.close();
     closedFirst.onControlStreamHeaders200(streamCountingDemands(new AtomicInteger()));
     assertEquals(0, postCloseOpens.get());
+  }
+
+  /** 控制流在 200 响应到达前被对端 reset 或失败时，必须立即关闭会话并释放准入，不能等待 10 秒超时。 */
+  @Test
+  void controlStreamResetOrFailureBeforeHeadersImmediatelyClosesAndAbandonsSession() {
+    for (boolean useFailure : new boolean[] {false, true}) {
+      TestSessions localSessions = new TestSessions();
+      TestPipe localPipe = new TestPipe();
+      DaemonHttp2ClientSession clientSession =
+          new DaemonHttp2ClientSession(
+              ADMITTED, localPipe, scheduler, executor, bufferPool, localSessions);
+      Stream.Listener[] captured = new Stream.Listener[1];
+      Session capturingSession =
+          (Session)
+              Proxy.newProxyInstance(
+                  Session.class.getClassLoader(),
+                  new Class<?>[] {Session.class},
+                  (proxy, method, args) -> {
+                    if ("newStream".equals(method.getName()) && args.length == 3) {
+                      captured[0] = (Stream.Listener) args[2];
+                      return null;
+                    }
+                    Class<?> returnType = method.getReturnType();
+                    if (returnType == boolean.class) {
+                      return false;
+                    }
+                    if (returnType == int.class) {
+                      return 0;
+                    }
+                    return null;
+                  });
+      clientSession.openControlStream(capturingSession);
+      Stream dummyStream = streamCountingDemands(new AtomicInteger());
+      if (useFailure) {
+        captured[0].onFailure(dummyStream, 8, "stream failed", new IOException("broken"), NOOP);
+      } else {
+        captured[0].onReset(dummyStream, new ResetFrame(1, 8), NOOP);
+      }
+      assertTrue(clientSession.isClosed());
+      assertTrue(localPipe.closed);
+      assertEquals(List.of(ADMITTED), localSessions.abandoned);
+    }
+  }
+
+  /** 核心会话 closed() 抛错时，传输层的端点与隧道清理仍须完整完成。 */
+  @Test
+  void transportCleanupStillRunsWhenCoreSessionClosedThrows() {
+    DaemonSessions throwingSessions =
+        new DaemonSessions() {
+          @Override
+          public boolean authenticate(DaemonHandshake handshake) {
+            return true;
+          }
+
+          @Override
+          public DaemonAdmission admit(DaemonHandshake handshake) {
+            return ADMITTED;
+          }
+
+          @Override
+          public void abandon(DaemonAdmission.Admitted admitted) {}
+
+          @Override
+          public DaemonSession open(
+              DaemonAdmission.Admitted admitted,
+              DaemonControlChannel control,
+              EnvironmentTunnel tunnel) {
+            return new DaemonSession() {
+              @Override
+              public void receive(Envelope envelope) {}
+
+              @Override
+              public void close() {}
+
+              @Override
+              public void closed() {
+                throw new IllegalStateException("db disconnect failed");
+              }
+            };
+          }
+        };
+    DaemonHttp2ClientSession clientSession =
+        new DaemonHttp2ClientSession(
+            ADMITTED, pipe, scheduler, executor, bufferPool, throwingSessions);
+    clientSession.onControlStreamHeaders200(streamCountingDemands(new AtomicInteger()));
+
+    assertThrows(IllegalStateException.class, clientSession::close);
+    assertTrue(clientSession.isClosed());
+    assertTrue(pipe.closed);
   }
 
   private static Stream streamCountingDemands(AtomicInteger demandCalls) {

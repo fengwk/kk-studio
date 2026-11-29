@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.eclipse.jetty.http.HttpFields;
 import org.eclipse.jetty.http.HttpVersion;
 import org.eclipse.jetty.http.MetaData;
+import org.eclipse.jetty.http2.ErrorCode;
 import org.eclipse.jetty.http2.api.Session;
 import org.eclipse.jetty.http2.api.Stream;
 import org.eclipse.jetty.http2.frames.DataFrame;
@@ -419,6 +420,117 @@ class DaemonEnvironmentTunnelTest {
     assertThrows(CancellationException.class, () -> stream.endOutput().toCompletableFuture().get());
   }
 
+  /** 对端完全沉默、不完成 reset 回调也不回 RST 时，主动 close 必须立即释放本地状态并安全丢弃迟到帧，同隧道后续交换不受影响。 */
+  @Test
+  void activeCloseImmediatelyReleasesStateWithoutWaitingForPeerReset() throws Exception {
+    TunnelExchange exchange = tunnel.openHttp(new TunnelHttpRequest("POST", "/silent", Map.of()));
+    TestStream stream = session.streamsCreated.get(0);
+    stream.silentReset = true;
+    assertEquals(1, tunnel.activeExchangeCount());
+
+    CompletableFuture<TunnelExchange.Response> headersFuture =
+        exchange.responseHeaders().toCompletableFuture();
+    CompletableFuture<ByteBuffer> readFuture = exchange.stream().read().toCompletableFuture();
+    CompletableFuture<Void> writeFuture =
+        exchange.stream().write(ByteBuffer.wrap(new byte[] {1, 2, 3})).toCompletableFuture();
+    int demandsBeforeClose = stream.demandCount.get();
+
+    exchange.close();
+
+    // 不依赖 reset 回调或对端 RST，本地登记与全部挂起 Future 立即收敛。
+    assertEquals(0, tunnel.activeExchangeCount());
+    assertThrows(CancellationException.class, headersFuture::get);
+    assertThrows(CancellationException.class, readFuture::get);
+    assertThrows(CancellationException.class, writeFuture::get);
+    assertEquals(1, stream.resetFrames.size());
+    assertEquals(ErrorCode.CANCEL_STREAM_ERROR.code, stream.resetFrames.get(0).getError());
+
+    // 迟到的 HEADERS、DATA、write 回调与 RST 安全丢弃，不再触发 demand。
+    MetaData.Response lateResp =
+        new MetaData.Response(200, "OK", HttpVersion.HTTP_2, HttpFields.build());
+    stream.listener.onHeaders(stream, new HeadersFrame(lateResp, null, false));
+    TestData lateData = new TestData(ByteBuffer.wrap(new byte[] {7, 8}), false);
+    stream.inboundQueue.add(lateData);
+    stream.listener.onDataAvailable(stream);
+    assertTrue(lateData.released);
+    assertEquals(demandsBeforeClose, stream.demandCount.get());
+    stream.completeLatestData();
+    stream.listener.onReset(
+        stream, new ResetFrame(1, ErrorCode.CANCEL_STREAM_ERROR.code), Callback.NOOP);
+    assertEquals(0, tunnel.activeExchangeCount());
+
+    // 同隧道后续新交换照常工作。
+    TunnelExchange next = tunnel.openHttp(new TunnelHttpRequest("GET", "/next", Map.of()));
+    assertEquals(1, tunnel.activeExchangeCount());
+    TestStream nextStream = session.streamsCreated.get(1);
+    nextStream.listener.onHeaders(nextStream, new HeadersFrame(lateResp, null, true));
+    assertEquals(200, next.responseHeaders().toCompletableFuture().get().status());
+    assertNull(next.stream().read().toCompletableFuture().get());
+    next.close();
+    assertEquals(0, tunnel.activeExchangeCount());
+  }
+
+  /** 流尚未 attach 前主动关闭：本地立即注销并取消挂起操作，迟到的 attach 只补发 RST 不保留流也不写排队帧。 */
+  @Test
+  void activeCloseBeforeStreamAttachImmediatelyReleasesAndResetsLateStream() {
+    session.autoAttach = false;
+    TunnelExchange exchange =
+        tunnel.openHttp(new TunnelHttpRequest("POST", "/pre-attach", Map.of()));
+    assertEquals(1, tunnel.activeExchangeCount());
+
+    CompletableFuture<TunnelExchange.Response> headersFuture =
+        exchange.responseHeaders().toCompletableFuture();
+    CompletableFuture<ByteBuffer> readFuture = exchange.stream().read().toCompletableFuture();
+    CompletableFuture<Void> writeFuture =
+        exchange.stream().write(ByteBuffer.wrap(new byte[] {4, 5})).toCompletableFuture();
+    CompletableFuture<Void> endFuture = exchange.stream().endOutput().toCompletableFuture();
+
+    exchange.close();
+
+    assertEquals(0, tunnel.activeExchangeCount());
+    assertThrows(CancellationException.class, headersFuture::get);
+    assertThrows(CancellationException.class, readFuture::get);
+    assertThrows(CancellationException.class, writeFuture::get);
+    assertThrows(CancellationException.class, endFuture::get);
+
+    TestStream lateStream = session.pendingStream;
+    lateStream.silentReset = true;
+    session.pendingPromise.succeeded(lateStream);
+
+    assertEquals(1, lateStream.resetFrames.size());
+    assertEquals(0, lateStream.demandCount.get());
+    assertTrue(lateStream.sentFrames.isEmpty());
+  }
+
+  /** 主动关闭时已缓存在 unreadBuffer 的未读数据必须立即丢弃，不再被后续 read 返回。 */
+  @Test
+  void activeCloseDropsUnreadBufferAndCleanCompletionSkipsSpuriousReset() throws Exception {
+    TunnelExchange unreadExchange =
+        tunnel.openHttp(new TunnelHttpRequest("GET", "/unread", Map.of()));
+    TestStream unreadStream = session.streamsCreated.get(0);
+    unreadStream.inboundQueue.add(new TestData(ByteBuffer.wrap(new byte[] {9, 9}), false));
+    unreadStream.listener.onDataAvailable(unreadStream);
+
+    unreadExchange.close();
+    assertEquals(0, tunnel.activeExchangeCount());
+    assertThrows(
+        CancellationException.class,
+        () -> unreadExchange.stream().read().toCompletableFuture().get());
+
+    // 双向均已正常 END_STREAM 后调用 close 不发送多余的 RST_STREAM。
+    TunnelExchange cleanExchange =
+        tunnel.openHttp(new TunnelHttpRequest("GET", "/clean", Map.of()));
+    TestStream cleanStream = session.streamsCreated.get(1);
+    CompletableFuture<Void> endFuture = cleanExchange.stream().endOutput().toCompletableFuture();
+    cleanStream.completeLatestData();
+    endFuture.get(2, TimeUnit.SECONDS);
+    cleanStream.listener.onHeaders(cleanStream, new HeadersFrame(1, null, null, true));
+
+    cleanExchange.close();
+    assertEquals(0, tunnel.activeExchangeCount());
+    assertTrue(cleanStream.resetFrames.isEmpty());
+  }
+
   private static final class TestSession implements Session {
     private final List<TestStream> streamsCreated = new ArrayList<>();
     private boolean autoAttach = true;
@@ -490,8 +602,16 @@ class DaemonEnvironmentTunnelTest {
   }
 
   private static final class TestData extends Stream.Data {
+    private boolean released;
+
     TestData(ByteBuffer buffer, boolean endStream) {
       super(new DataFrame(1, buffer, endStream));
+    }
+
+    @Override
+    public boolean release() {
+      released = true;
+      return super.release();
     }
   }
 
@@ -501,7 +621,9 @@ class DaemonEnvironmentTunnelTest {
     private final Queue<TestData> inboundQueue = new ArrayDeque<>();
     private final Queue<Callback> writeCallbacks = new ArrayDeque<>();
     private final List<DataFrame> sentFrames = new ArrayList<>();
+    private final List<ResetFrame> resetFrames = new ArrayList<>();
     private final AtomicInteger demandCount = new AtomicInteger();
+    private boolean silentReset;
 
     TestStream(HeadersFrame headersFrame, Stream.Listener listener) {
       this.headersFrame = headersFrame;
@@ -531,7 +653,10 @@ class DaemonEnvironmentTunnelTest {
 
     @Override
     public void reset(ResetFrame frame, Callback callback) {
-      callback.succeeded();
+      resetFrames.add(frame);
+      if (!silentReset) {
+        callback.succeeded();
+      }
     }
 
     void completeLatestData() {

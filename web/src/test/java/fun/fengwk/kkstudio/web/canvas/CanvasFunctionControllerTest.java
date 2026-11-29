@@ -18,10 +18,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
@@ -45,7 +43,6 @@ import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.time.Instant;
 import java.util.List;
@@ -84,17 +81,14 @@ class CanvasFunctionControllerTest {
   /** 以给定适配器重建 HTTP 边界；仅用于目录可用性断言。 */
   private void install(CanvasFunctionAdapter adapter) {
     catalogSource = new TestCatalogSource(CanvasFunctionCatalog.from(List.of(adapter)));
-    JsonMapper mapper = StrictHttpJsonMapperTestSupport.strictHttp();
     mockMvc =
         standaloneSetup(
                 new CanvasFunctionController(
                     catalogSource.source(),
                     runtimeService,
                     new CanvasDtoMapper(mock(StorageBlobManager.class))))
-            .setControllerAdvice(
-                new RequestBodyRequiredValidationAdvice(mapper),
-                new ProblemAdvice(new MessageService()))
-            .setMessageConverters(new JacksonJsonHttpMessageConverter(mapper))
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
   }
 

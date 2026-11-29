@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 func (c *ControlConnection) handleIDE(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +203,8 @@ func (c *ControlConnection) proxyIDEHTTP(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	w.WriteHeader(resp.StatusCode)
+	stopWrite := interruptWriteOnCancel(r.Context(), w)
+	defer stopWrite()
 	if _, err = io.Copy(w, resp.Body); err != nil {
 		panic(http.ErrAbortHandler)
 	}
@@ -259,9 +262,21 @@ func (c *ControlConnection) tunnelIDEWebSocket(w http.ResponseWriter, r *http.Re
 		f.Flush()
 	}
 	client := io.ReadWriteCloser(&responseBodyWriter{reader: r.Body, writer: w})
+	stopWrite := interruptWriteOnCancel(r.Context(), w)
+	defer stopWrite()
 	if err := bridgeDuplex(r.Context(), client, &bufferedConn{Conn: upstream, reader: br}); err != nil {
 		panic(http.ErrAbortHandler)
 	}
+}
+
+// interruptWriteOnCancel forces a stream write timeout when the request or upstream view context is
+// cancelled locally, so a write blocked on peer HTTP/2 flow control releases immediately without
+// waiting for a peer WINDOW_UPDATE or RST_STREAM.
+func interruptWriteOnCancel(ctx context.Context, w http.ResponseWriter) func() bool {
+	controller := http.NewResponseController(w)
+	return context.AfterFunc(ctx, func() {
+		_ = controller.SetWriteDeadline(time.Now())
+	})
 }
 
 // writeUpgradeRequest forwards the client's upgrade handshake to the resolved upstream, keeping the

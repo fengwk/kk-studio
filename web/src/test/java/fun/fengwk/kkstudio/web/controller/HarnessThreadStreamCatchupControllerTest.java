@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -26,7 +25,6 @@ import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.HttpBoundaryConfiguration;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.util.UUID;
 
@@ -48,11 +46,9 @@ class HarnessThreadStreamCatchupControllerTest {
         new HarnessThreadStreamCatchupController(catchupService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
-            .setMessageConverters(
-                new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .setControllerAdvice(
                 new ProblemAdvice(new MessageService()),
-                new RequestBodyRequiredValidationAdvice(StrictHttpJsonMapperTestSupport.get()),
                 new HttpBoundaryConfiguration.CanonicalUuidBinding())
             .build();
   }

@@ -33,7 +33,6 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsAiRuntimeDTO;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,7 +57,6 @@ class HttpBoundaryConfigurationTest {
             .setConversionService(conversionService)
             .setControllerAdvice(
                 new HttpBoundaryConfiguration.CanonicalUuidBinding(),
-                new RequestBodyRequiredValidationAdvice(shared),
                 new ProblemAdvice(new MessageService()))
             .build();
   }
