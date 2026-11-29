@@ -15,7 +15,10 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.DeadlineBoundedBlobStream;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 
+import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -144,7 +147,14 @@ public class FfmpegStorageMediaProbe {
             .findFirst()
             .orElse(null);
     if (video != null && isProbeableImage(video, output.format())) {
-      return imageFacts(video, output.format());
+      StorageMediaFacts facts = imageFacts(video, output.format(), original);
+      if (deadline.isExpired()) {
+        throw new StorageReadTimeoutException("media probe deadline exceeded reading image facts");
+      }
+      return facts;
+    }
+    if (video != null && isWebpPipe(video, output.format())) {
+      return webpAnimationCanvas(original, deadline);
     }
     if (video != null && isVideoContainer(output.format())) {
       return videoFacts(video, output.format());
@@ -155,14 +165,19 @@ public class FfmpegStorageMediaProbe {
     throw new IllegalArgumentException("content is not probeable image/video/audio media");
   }
 
-  private StorageMediaFacts imageFacts(FfprobeStream video, FfprobeFormat format) {
+  private StorageMediaFacts imageFacts(FfprobeStream video, FfprobeFormat format, Path original) {
     String codec = video.codecName().toLowerCase(Locale.ROOT);
     String mediaType;
+    long width = video.width();
+    long height = video.height();
     if (JPEG_CODECS.contains(codec)) {
       mediaType = "image/jpeg";
+      if (jpegSwapsAxes(original)) {
+        return new StorageMediaFacts(mediaType, height, width, null);
+      }
     } else if ("png".equals(codec)) {
       mediaType = "image/png";
-    } else if ("webp".equals(codec)) {
+    } else if ("webp".equals(codec) || "webp_anim".equals(codec)) {
       mediaType = "image/webp";
     } else if ("gif".equals(codec)) {
       mediaType = "image/gif";
@@ -172,7 +187,99 @@ public class FfmpegStorageMediaProbe {
     } else {
       throw new IllegalArgumentException("unsupported image codec: " + codec);
     }
-    return new StorageMediaFacts(mediaType, (long) video.width(), (long) video.height(), null);
+    return new StorageMediaFacts(mediaType, width, height, null);
+  }
+
+  private static boolean jpegSwapsAxes(Path original) {
+    try (InputStream input = new BufferedInputStream(Files.newInputStream(original))) {
+      return JpegExifOrientation.swapsAxes(JpegExifOrientation.read(input));
+    } catch (IOException error) {
+      throw new UncheckedIOException("failed to open JPEG header", error);
+    }
+  }
+
+  /** 旧 ffprobe 只识别 WebP 容器时从 VP8X 读画布；ImageReader 返回的是帧矩形。 */
+  private static StorageMediaFacts webpAnimationCanvas(Path original, ReadDeadline deadline) {
+    try (RandomAccessFile input = new RandomAccessFile(original.toFile(), "r")) {
+      if (input.readInt() != 0x52494646 /* RIFF */) {
+        throw new IllegalArgumentException("WebP is missing the RIFF header");
+      }
+      long riffEnd = 8 + readUint32LE(input);
+      if (riffEnd < 30
+          || riffEnd > input.length()
+          || input.readInt() != 0x57454250 /* WEBP */
+          || input.readInt() != 0x56503858 /* VP8X */
+          || readUint32LE(input) != 10
+          || (input.readInt() & 0x02000000) == 0) {
+        throw new IllegalArgumentException("WebP is missing a valid animation canvas header");
+      }
+      long width = 1L + readUint24LE(input);
+      long height = 1L + readUint24LE(input);
+      // 至少存在一个有界动画帧，不能仅凭带动画标志的 VP8X 头产出事实。
+      boolean foundAnimationHeader = false;
+      while (input.getFilePointer() + 8 <= riffEnd) {
+        if (deadline.isExpired()) {
+          throw new StorageReadTimeoutException("media probe deadline exceeded reading WebP");
+        }
+        int chunk = input.readInt();
+        long size = readUint32LE(input);
+        long next = input.getFilePointer() + size + (size & 1);
+        if (next > riffEnd) {
+          break;
+        }
+        if (chunk == 0x414E494D /* ANIM */ && size == 6) {
+          foundAnimationHeader = true;
+        } else if (chunk == 0x414E4D46 /* ANMF */ && foundAnimationHeader && size > 24) {
+          int x = 2 * readUint24LE(input);
+          int y = 2 * readUint24LE(input);
+          if (x + 1 + readUint24LE(input) > width || y + 1 + readUint24LE(input) > height) {
+            throw new IllegalArgumentException("WebP animation frame exceeds the canvas");
+          }
+          input.skipBytes(4); // duration 和标志位
+          if (hasWebpFrameBitstream(input, next - (size & 1))) {
+            return new StorageMediaFacts("image/webp", width, height, null);
+          }
+          break;
+        }
+        input.seek(next);
+      }
+      throw new IllegalArgumentException("WebP is missing a bounded animation frame");
+    } catch (IOException error) {
+      throw new UncheckedIOException("failed to read WebP animation header", error);
+    }
+  }
+
+  private static boolean hasWebpFrameBitstream(RandomAccessFile input, long frameEnd)
+      throws IOException {
+    int chunk = input.readInt();
+    long size = readUint32LE(input);
+    if (chunk == 0x414C5048 /* ALPH */) {
+      long bitstream = input.getFilePointer() + size + (size & 1);
+      if (bitstream + 8 > frameEnd) {
+        return false;
+      }
+      input.seek(bitstream);
+      chunk = input.readInt();
+      size = readUint32LE(input);
+    }
+    if (input.getFilePointer() + size + (size & 1) > frameEnd) {
+      return false;
+    }
+    if (chunk == 0x56503820 /* VP8 */ && size >= 10) {
+      input.skipBytes(3); // frame tag
+      return readUint24LE(input) == 0x2A019D; // key-frame start code
+    }
+    return chunk == 0x5650384C /* VP8L */ && size >= 5 && input.readUnsignedByte() == 0x2F;
+  }
+
+  private static long readUint32LE(RandomAccessFile input) throws IOException {
+    return Integer.toUnsignedLong(Integer.reverseBytes(input.readInt()));
+  }
+
+  private static int readUint24LE(RandomAccessFile input) throws IOException {
+    return input.readUnsignedByte()
+        | (input.readUnsignedByte() << 8)
+        | (input.readUnsignedByte() << 16);
   }
 
   private StorageMediaFacts videoFacts(FfprobeStream video, FfprobeFormat format) {
@@ -229,13 +336,19 @@ public class FfmpegStorageMediaProbe {
     if ("png".equals(codec) && hasFormat(format.formatName(), "png_pipe")) {
       return true;
     }
-    if ("webp".equals(codec) && hasFormat(format.formatName(), "webp_pipe")) {
+    if (isWebpPipe(video, format)
+        || ("webp_anim".equals(codec) && hasFormat(format.formatName(), "webp_anim"))) {
       return true;
     }
     if ("gif".equals(codec) && hasFormat(format.formatName(), "gif")) {
       return true;
     }
     return "hevc".equals(codec) && isHeif(format);
+  }
+
+  private static boolean isWebpPipe(FfprobeStream video, FfprobeFormat format) {
+    return "webp".equalsIgnoreCase(video.codecName())
+        && hasFormat(format.formatName(), "webp_pipe");
   }
 
   private static boolean isVideoContainer(FfprobeFormat format) {

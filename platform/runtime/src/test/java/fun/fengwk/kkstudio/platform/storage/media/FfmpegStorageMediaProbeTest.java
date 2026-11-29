@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.storage.media;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -12,8 +13,11 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.platform.harness.model.TestImages;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
@@ -24,9 +28,14 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.Objects;
 
 class FfmpegStorageMediaProbeTest {
 
@@ -59,6 +68,84 @@ class FfmpegStorageMediaProbeTest {
     assertNull(facts.width(), "HEAD fallback carries no pixel width");
     assertNull(facts.height(), "HEAD fallback carries no pixel height");
     assertNull(facts.durationMs(), "HEAD fallback carries no duration");
+  }
+
+  /** 同样的 JPEG 编码宽高，只有实际 EXIF 方向要求时才交换显示宽高。 */
+  @ParameterizedTest
+  @CsvSource({"1,16,12", "6,12,16"})
+  void jpegDimensionsFollowExifOrientation(int orientation, long width, long height) {
+    StorageMediaFacts facts = probe(TestImages.jpeg(16, 12, orientation), "ffprobe");
+    assertEquals(new StorageMediaFacts("image/jpeg", width, height, null), facts);
+  }
+
+  /** 使用真实 ffprobe 识别动画，即使 HEAD 没有声明图片 MIME。 */
+  @Test
+  void ffprobeRecognizesAnimatedWebp() throws IOException {
+    assertEquals(
+        new StorageMediaFacts("image/webp", 2000L, 1000L, null), probe(animatedWebp(), "ffprobe"));
+  }
+
+  /** 模拟旧版本只识别容器的输出；画布可大于第一帧，且尺寸必须来自原始字节。 */
+  @Test
+  void legacyFfprobeUsesAnimationCanvasAndRejectsHeaderWithoutFrames() throws IOException {
+    Path script = tempDir.resolve("ffprobe-legacy");
+    Files.writeString(
+        script,
+        """
+        #!/bin/sh
+        printf '%s\\n' '{"streams":[{"codec_type":"video","codec_name":"webp","width":0,"height":0}],"format":{"format_name":"webp_pipe"}}'
+        """);
+    assertTrue(script.toFile().setExecutable(true));
+    byte[] content = animatedWebp();
+    // VP8X 第 24 字节是画布 width-minus-one 的低字节；仅增大画布，不改帧矩形。
+    content[24]++;
+    assertEquals(
+        new StorageMediaFacts("image/webp", 2001L, 1000L, null), probe(content, script.toString()));
+
+    // 伪造带同样尺寸的 VP8X，保留完整 RIFF/VP8X 头但移除所有帧。
+    byte[] headerOnly = Arrays.copyOf(content, 30);
+    headerOnly[4] = 22;
+    headerOnly[5] = 0;
+    StorageMediaFacts fallback =
+        new StorageMediaFacts("application/octet-stream", null, null, null);
+    assertEquals(fallback, probe(headerOnly, script.toString()));
+
+    // 假报一个装不下首帧的画布，也不能得到尺寸。
+    content[24] -= 2;
+    assertEquals(fallback, probe(content, script.toString()));
+    content[24] += 2;
+
+    // 保留容器与帧头，破坏第一个 VP8 关键帧的起始码，也不能得到尺寸。
+    content[79] = 0;
+    assertEquals(fallback, probe(content, script.toString()));
+  }
+
+  private byte[] animatedWebp() throws IOException {
+    try (InputStream input =
+        Objects.requireNonNull(
+            getClass()
+                .getResourceAsStream(
+                    "/fun/fengwk/kkstudio/platform/harness/model/images/animated-2000x1000.webp"))) {
+      return input.readAllBytes();
+    }
+  }
+
+  private StorageMediaFacts probe(byte[] content, String ffprobe) {
+    StorageMediaProperties properties = new StorageMediaProperties();
+    properties.setTempDir(tempDir);
+    properties.setFfprobeBinary(ffprobe);
+    S3ObjectMetadata head =
+        new S3ObjectMetadata(content.length, "application/octet-stream", "etag");
+    S3StorageService storageService = mock(S3StorageService.class);
+    when(storageService.readObject(eq("blobs/probe"), any(ReadDeadline.class)))
+        .thenReturn(new S3ObjectStream(new ByteArrayInputStream(content), head));
+    FfmpegStorageMediaProbe probe =
+        new FfmpegStorageMediaProbe(
+            properties,
+            new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
+            storageService,
+            JsonMapper.builder().build());
+    return probe.probe("blobs/probe", head, ReadDeadline.after(Duration.ofSeconds(10)));
   }
 
   /** 测试意图：硬截止已过期时探针必须立即以超时失败且不发起 S3 GET。 */

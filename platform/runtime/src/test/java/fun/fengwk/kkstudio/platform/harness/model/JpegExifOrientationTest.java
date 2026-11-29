@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.storage.media.JpegExifOrientation;
+
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Point2D;
 

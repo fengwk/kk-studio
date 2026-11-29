@@ -22,7 +22,7 @@ import java.util.zip.CRC32;
  * <p>生成的图片左右两半颜色固定（左红右蓝），因此方向归一后的显示布局可以直接用像素断言：旋转后的「上/下」对应旋转前的「左/右」。 {@link
  * #pngWithDeclaredDimensions(int, int)} 只改写 IHDR 并重算 CRC，用于在不真正分配内存的前提下验证解码前的像素预算。
  */
-final class TestImages {
+public final class TestImages {
 
   private static final int RED = 0xFFFF0000;
   private static final int BLUE = 0xFF0000FF;
@@ -88,7 +88,7 @@ final class TestImages {
   }
 
   /** 左半红、右半蓝的 JPEG，可选注入 EXIF orientation（1 表示不注入）。 */
-  static byte[] jpeg(int width, int height, int orientation) {
+  public static byte[] jpeg(int width, int height, int orientation) {
     byte[] jpeg = encode(split(width, height, false), "jpeg");
     return orientation == 1 ? jpeg : spliceApp1(jpeg, exifPayload(orientation, false));
   }
