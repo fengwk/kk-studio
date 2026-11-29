@@ -8,12 +8,6 @@ import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, HttpError, sleep } from '../lib/http.mjs'
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = 'kk-studio.composer-draft:'
-export const SESSION_SEND_STORAGE_PREFIX = 'kk-studio.session-send:'
-export const THREAD_DRAFT_DB_PREFIX = 'kk-studio.thread-drafts:'
-export const THREAD_DRAFT_STORE_NAME = 'threadDrafts'
-export const WORKSPACE_PANES_STORAGE_PREFIX = 'workspace-panes:'
-export const WORKSPACE_SIDEBAR_STORAGE_PREFIX = 'workspace-sidebar:'
-const BLANK_DRAFT_SCOPE_PREFIX = 'workspace-draft:'
 
 export const UI_LABELS = {
   composerInput: /^(?:Send a message to AI|给 AI 发送消息)$/,
@@ -56,121 +50,23 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function requireNonEmptyId(value, label) {
-  assert(
-    typeof value === 'string' && value.trim().length > 0,
-    `${label} must be a non-empty string, got ${JSON.stringify(value)}`,
-  )
-  return value
-}
-
-export function blankDraftScope(userId, spaceId, draftId) {
-  return `${BLANK_DRAFT_SCOPE_PREFIX}${JSON.stringify([
-    requireNonEmptyId(userId, 'userId'),
-    requireNonEmptyId(spaceId, 'spaceId'),
-    requireNonEmptyId(draftId, 'draftId'),
-  ])}`
-}
-
-export function parseBlankDraftScope(scope) {
-  if (typeof scope !== 'string' || !scope.startsWith(BLANK_DRAFT_SCOPE_PREFIX)) {
-    return null
-  }
-  let parsed
-  try {
-    parsed = JSON.parse(scope.slice(BLANK_DRAFT_SCOPE_PREFIX.length))
-  } catch {
-    return null
-  }
-  if (
-    !Array.isArray(parsed)
-    || parsed.length !== 3
-    || parsed.some((part) => typeof part !== 'string' || !part.trim())
-  ) {
-    return null
-  }
-  const [userId, spaceId, draftId] = parsed
-  if (blankDraftScope(userId, spaceId, draftId) !== scope) {
-    return null
-  }
-  return { userId, spaceId, draftId }
+function blankDraftScope(userId, spaceId, draftId) {
+  return `workspace-draft:${JSON.stringify([userId, spaceId, draftId])}`
 }
 
 export function composerDraftStorageKey(scope) {
-  requireNonEmptyId(scope, 'scope')
-  if (scope.startsWith(BLANK_DRAFT_SCOPE_PREFIX)) {
-    assert(
-      parseBlankDraftScope(scope) != null,
-      `refusing legacy or malformed blank draft scope: ${JSON.stringify(scope)}`,
-    )
-  }
   return `${COMPOSER_DRAFT_STORAGE_PREFIX}${scope}`
 }
 
-export function blankDraftStorageKey(userId, spaceId, draftId) {
-  return `${COMPOSER_DRAFT_STORAGE_PREFIX}${blankDraftScope(userId, spaceId, draftId)}`
-}
-
-export function parseBlankDraftStorageKey(storageKey) {
-  if (typeof storageKey !== 'string' || !storageKey.startsWith(COMPOSER_DRAFT_STORAGE_PREFIX)) {
-    return null
-  }
-  return parseBlankDraftScope(storageKey.slice(COMPOSER_DRAFT_STORAGE_PREFIX.length))
-}
-
-export function workspacePanesStorageKey(userId, spaceId) {
-  return `${WORKSPACE_PANES_STORAGE_PREFIX}${JSON.stringify([
-    requireNonEmptyId(userId, 'userId'),
-    requireNonEmptyId(spaceId, 'spaceId'),
-  ])}`
-}
-
-export function workspaceSidebarStorageKey(userId, spaceId) {
-  return `${WORKSPACE_SIDEBAR_STORAGE_PREFIX}${JSON.stringify([
-    requireNonEmptyId(userId, 'userId'),
-    requireNonEmptyId(spaceId, 'spaceId'),
-  ])}`
-}
-
-export function threadDraftDbName(userId) {
-  return `${THREAD_DRAFT_DB_PREFIX}${requireNonEmptyId(userId, 'userId')}`
-}
-
-export async function resolveAuthenticatedUserId(page) {
-  const result = await page.evaluate(async () => {
-    const response = await fetch('/api/auth/me', {
-      method: 'GET',
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' },
-    })
-    let json = null
-    let bodySnippet = ''
-    if (typeof response.text === 'function') {
-      const text = await response.text()
-      bodySnippet = text.slice(0, 200)
-      if (text) {
-        try {
-          json = JSON.parse(text)
-        } catch {
-          json = null
-        }
-      }
-    } else if (typeof response.json === 'function') {
-      json = await response.json().catch(() => null)
-    }
-    return {
-      ok: response.ok,
-      status: response.status,
-      id: typeof json?.id === 'string' ? json.id : null,
-      bodySnippet,
-    }
+async function authenticatedUserId(page) {
+  const userId = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
+    if (!response.ok) return null
+    const account = await response.json().catch(() => null)
+    return typeof account?.id === 'string' && account.id.trim() ? account.id : null
   })
-  assert(
-    result?.ok && typeof result.id === 'string' && result.id.trim().length > 0,
-    `GET /api/auth/me did not return an authenticated user id (status=${result?.status}, body=${result?.bodySnippet ?? ''})`,
-  )
-  return result.id
+  assert(userId, 'authenticated user id is required from GET /api/auth/me')
+  return userId
 }
 
 export function isExitUnconfirmedConflict(error) {
@@ -315,117 +211,22 @@ export async function cleanupWorkspaceFixtureState(state) {
 }
 
 export async function clearWorkspaceBrowserState(page, fixture) {
-  if (typeof page?.isClosed === 'function' && page.isClosed()) {
-    return
-  }
-  const url = typeof page?.url === 'function' ? page.url() : null
-  if (url === 'about:blank') {
-    return
-  }
-  const userId = await resolveAuthenticatedUserId(page)
+  if (page.url?.() === 'about:blank') return
   const spaceId = fixture?.space?.id ?? null
-  const draftScopes = fixture?.draftScopes ?? []
   const draftIds = fixture?.draftIds ?? []
-  const threadIds = [...new Set([
-    ...(fixture?.threadIds ?? []),
-    ...(fixture?.threadId ? [fixture.threadId] : []),
-  ])]
-
-  const validScopes = []
-  for (const scope of draftScopes) {
-    const parsed = parseBlankDraftScope(scope)
-    assert(
-      parsed,
-      `refusing legacy or malformed blank draft scope during cleanup: ${JSON.stringify(scope)}`,
-    )
-    assert(
-      parsed.userId === userId,
-      `blank draft scope user mismatch during cleanup: expected ${JSON.stringify(userId)}, got ${JSON.stringify(parsed.userId)}`,
-    )
-    validScopes.push(scope)
-  }
-  if (spaceId) {
-    for (const draftId of draftIds) {
-      validScopes.push(blankDraftScope(userId, spaceId, draftId))
-    }
-  }
-  const uniqueScopes = [...new Set(validScopes)]
-  const localKeys = [
-    ...(spaceId ? [workspacePanesStorageKey(userId, spaceId), workspaceSidebarStorageKey(userId, spaceId)] : []),
-    ...uniqueScopes.flatMap((scope) => [
-      composerDraftStorageKey(scope),
-      `${COMPOSER_DRAFT_STORAGE_PREFIX}${scope}:unknown-uploads`,
-    ]),
-    ...threadIds.map((threadId) => `${COMPOSER_DRAFT_STORAGE_PREFIX}${JSON.stringify([userId, threadId])}:unknown-uploads`),
+  if (!spaceId) return
+  const userId = await authenticatedUserId(page)
+  const spaceScope = JSON.stringify([userId, spaceId])
+  const keys = [
+    `workspace-panes:${spaceScope}`,
+    `workspace-sidebar:${spaceScope}`,
+    ...draftIds.map((draftId) => composerDraftStorageKey(blankDraftScope(userId, spaceId, draftId))),
   ]
-  const sessionKeys = uniqueScopes.map((scope) => `${SESSION_SEND_STORAGE_PREFIX}${scope}`)
-  const targetDbName = threadIds.length > 0 ? threadDraftDbName(userId) : null
-
-  await page.evaluate(async ({ localKeysToRemove, sessionKeysToRemove, dbName, targetThreadIds, storeName }) => {
-    if (typeof localStorage !== 'undefined') {
-      for (const key of localKeysToRemove) {
-        localStorage.removeItem(key)
-      }
+  await page.evaluate((targetKeys) => {
+    for (const key of targetKeys) {
+      localStorage.removeItem(key)
     }
-    if (typeof sessionStorage !== 'undefined') {
-      for (const key of sessionKeysToRemove) {
-        sessionStorage.removeItem(key)
-      }
-    }
-    if (!dbName || targetThreadIds.length === 0 || typeof indexedDB === 'undefined') {
-      return
-    }
-    if (typeof indexedDB.databases === 'function') {
-      const databases = await indexedDB.databases()
-      if (!Array.isArray(databases) || !databases.some((entry) => entry?.name === dbName)) {
-        return
-      }
-    }
-    let abortedMissingDb = false
-    const db = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(dbName, 1)
-      request.onupgradeneeded = () => {
-        abortedMissingDb = true
-        try {
-          request.transaction?.abort()
-        } catch {
-          // Ignore abort failure when probing a missing database.
-        }
-      }
-      request.onsuccess = () => resolve(request.result)
-      request.onerror = () => {
-        if (abortedMissingDb) {
-          resolve(null)
-          return
-        }
-        reject(request.error ?? new Error(`Failed to open IndexedDB ${dbName}`))
-      }
-    })
-    if (!db) return
-    try {
-      if (db.objectStoreNames && typeof db.objectStoreNames.contains === 'function' && !db.objectStoreNames.contains(storeName)) {
-        return
-      }
-      await new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite')
-        const store = tx.objectStore(storeName)
-        for (const id of targetThreadIds) {
-          store.delete(id)
-        }
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error ?? new Error(`Failed to delete thread drafts in ${dbName}`))
-        tx.onabort = () => reject(tx.error ?? new Error(`Aborted thread drafts cleanup in ${dbName}`))
-      })
-    } finally {
-      db.close()
-    }
-  }, {
-    localKeysToRemove: localKeys,
-    sessionKeysToRemove: sessionKeys,
-    dbName: targetDbName,
-    targetThreadIds: threadIds,
-    storeName: THREAD_DRAFT_STORE_NAME,
-  })
+  }, keys)
 }
 
 export async function withUiFixture(page, createFixture, test) {
@@ -499,28 +300,21 @@ export async function bindBlankComposer(page, goto, fixture) {
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
   const activePane = page.locator('[data-pane-active]').first()
   const composer = await waitForComposer(page, activePane)
-  const userId = await resolveAuthenticatedUserId(page)
-  const panesKey = workspacePanesStorageKey(userId, fixture.space.id)
+  const userId = await authenticatedUserId(page)
+  const panesKey = `workspace-panes:${JSON.stringify([userId, fixture.space.id])}`
   const draftId = await page.evaluate((storageKey) => {
-    const raw = localStorage.getItem(storageKey)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null')
     const focused = parsed?.bindings?.[parsed?.focusedPaneId]
-    if (focused?.kind === 'draft' && typeof focused.draftId === 'string') {
-      return focused.draftId
-    }
-    return null
+    return focused?.kind === 'draft' && typeof focused.draftId === 'string' ? focused.draftId : null
   }, panesKey)
   assert(draftId, `active blank pane in space ${fixture.space.id} has no draftId in ${panesKey}`)
   const scope = blankDraftScope(userId, fixture.space.id, draftId)
-  fixture.draftScopes = [...new Set([...(fixture.draftScopes ?? []), scope])]
+  fixture.draftIds = [...new Set([...(fixture.draftIds ?? []), draftId])]
   return {
     composer,
-    userId,
-    spaceId: fixture.space.id,
     draftId,
     scope,
-    draftKey: composerDraftStorageKey(scope),
+    draftKey: { spaceId: fixture.space.id, draftId },
   }
 }
 
@@ -596,20 +390,41 @@ export async function expectComposerText(page, expected, scopeSelector = '[data-
   }
 }
 
-async function expectBlankComposerStorage(page, storageKey, expected, timeoutMs) {
+export async function expectStorage(page, key, expected, options) {
+  assert(
+    expected === null || typeof expected === 'string',
+    `expected draft value must be a string or null, got ${JSON.stringify(expected)}`,
+  )
+  const timeout = options?.timeoutMs ?? 10_000
+  const userId = await authenticatedUserId(page)
+  const fields = key != null && typeof key === 'object' && !Array.isArray(key)
+    ? Object.keys(key).sort().join(',')
+    : ''
+  if (fields === 'threadId') {
+    assert(typeof key.threadId === 'string' && key.threadId.trim(), 'threadId must be non-empty')
+    await expectThreadDraft(page, userId, key.threadId, expected, timeout)
+    return
+  }
+  assert(
+    fields === 'draftId,spaceId'
+      && typeof key.spaceId === 'string' && key.spaceId.trim()
+      && typeof key.draftId === 'string' && key.draftId.trim(),
+    `expectStorage requires { threadId } or { spaceId, draftId }, got ${JSON.stringify(key)}`,
+  )
+  const storageKey = composerDraftStorageKey(blankDraftScope(userId, key.spaceId, key.draftId))
   let actual = null
   try {
     if (expected === null) {
       await page.waitForFunction(
-        (key) => localStorage.getItem(key) === null,
+        (targetKey) => localStorage.getItem(targetKey) === null,
         storageKey,
-        { timeout: timeoutMs },
+        { timeout },
       )
       return
     }
     await page.waitForFunction(
-      ({ key, text }) => {
-        const raw = localStorage.getItem(key)
+      ({ targetKey, text }) => {
+        const raw = localStorage.getItem(targetKey)
         if (raw == null) return false
         let parsed
         try {
@@ -637,83 +452,25 @@ async function expectBlankComposerStorage(page, storageKey, expected, timeoutMs)
           && part.text === text
         )
       },
-      { key: storageKey, text: expected },
-      { timeout: timeoutMs },
+      { targetKey: storageKey, text: expected },
+      { timeout },
     )
-  } catch {
-    actual = await page.evaluate((key) => localStorage.getItem(key), storageKey)
+  } catch (error) {
+    if (error?.name !== 'TimeoutError' && error?.code !== 'ERR_ASSERTION') {
+      throw error
+    }
+    actual = await page.evaluate((targetKey) => localStorage.getItem(targetKey), storageKey)
     throw new Error(
       `localStorage mismatch for ${storageKey}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
     )
   }
 }
 
-export async function expectStorage(page, key, expected, { timeoutMs = 10_000 } = {}) {
-  assert(
-    expected === null || typeof expected === 'string',
-    `expected draft value must be a string or null, got ${JSON.stringify(expected)}`,
-  )
-  const userId = await resolveAuthenticatedUserId(page)
-  if (key && typeof key === 'object' && !Array.isArray(key)) {
-    const keys = Object.keys(key)
-    if (Object.hasOwn(key, 'threadId')) {
-      assert(
-        keys.length === 1,
-        `unsupported thread storage descriptor fields: ${JSON.stringify(keys)}`,
-      )
-      await expectThreadDraftForUser(page, userId, key.threadId, expected, timeoutMs)
-      return
-    }
-    if (Object.hasOwn(key, 'spaceId') || Object.hasOwn(key, 'draftId')) {
-      assert(
-        keys.every((field) => field === 'spaceId' || field === 'draftId' || field === 'userId'),
-        `unsupported blank draft storage descriptor fields: ${JSON.stringify(keys)}`,
-      )
-      if (key.userId !== undefined) {
-        assert(
-          key.userId === userId,
-          `blank draft descriptor user mismatch: expected ${JSON.stringify(userId)}, got ${JSON.stringify(key.userId)}`,
-        )
-      }
-      const storageKey = blankDraftStorageKey(userId, key.spaceId, key.draftId)
-      await expectBlankComposerStorage(page, storageKey, expected, timeoutMs)
-      return
-    }
-    throw new Error(`unsupported storage descriptor: ${JSON.stringify(key)}`)
-  }
-  const parsed = parseBlankDraftStorageKey(key)
-  assert(
-    parsed,
-    `refusing legacy or malformed blank draft storage key: ${JSON.stringify(key)}`,
-  )
-  assert(
-    parsed.userId === userId,
-    `blank draft storage key user mismatch: expected ${JSON.stringify(userId)}, got ${JSON.stringify(parsed.userId)}`,
-  )
-  await expectBlankComposerStorage(page, key, expected, timeoutMs)
-}
-
-export async function expectThreadDraft(page, threadId, expected, { timeoutMs = 10_000 } = {}) {
-  assert(
-    expected === null || typeof expected === 'string',
-    `expected thread draft value must be a string or null, got ${JSON.stringify(expected)}`,
-  )
-  const userId = await resolveAuthenticatedUserId(page)
-  await expectThreadDraftForUser(page, userId, threadId, expected, timeoutMs)
-}
-
-async function expectThreadDraftForUser(page, userId, threadId, expected, timeoutMs) {
-  requireNonEmptyId(threadId, 'threadId')
-  const dbName = threadDraftDbName(userId)
+async function expectThreadDraft(page, userId, threadId, expected, timeoutMs = 10_000) {
+  const dbName = `kk-studio.thread-drafts:${userId}`
   const deadline = Date.now() + timeoutMs
   do {
-    const persisted = await page.evaluate(async ({ targetDbName, storeName, id, text }) => {
-      if (typeof indexedDB.databases === 'function') {
-        const databases = await indexedDB.databases()
-        if (!Array.isArray(databases) || !databases.some((entry) => entry?.name === targetDbName)) {
-          return false
-        }
-      }
+    const persisted = await page.evaluate(async ({ targetDbName, id, text }) => {
       let abortedMissingDb = false
       const db = await new Promise((resolve, reject) => {
         const request = indexedDB.open(targetDbName, 1)
@@ -722,27 +479,21 @@ async function expectThreadDraftForUser(page, userId, threadId, expected, timeou
           try {
             request.transaction?.abort()
           } catch {
-            // Ignore abort failure when probing a missing database.
+            // Do not create an empty database when probing before first write.
           }
         }
         request.onsuccess = () => resolve(request.result)
-        request.onerror = () => {
-          if (abortedMissingDb) {
-            resolve(null)
-            return
-          }
-          reject(request.error ?? new Error(`Failed to open IndexedDB ${targetDbName}`))
-        }
+        request.onerror = () => (abortedMissingDb ? resolve(null) : reject(request.error))
       })
       if (!db) return false
       try {
-        if (db.objectStoreNames && typeof db.objectStoreNames.contains === 'function' && !db.objectStoreNames.contains(storeName)) {
+        if (db.objectStoreNames && typeof db.objectStoreNames.contains === 'function' && !db.objectStoreNames.contains('threadDrafts')) {
           return false
         }
         const record = await new Promise((resolve, reject) => {
-          const request = db.transaction(storeName, 'readonly').objectStore(storeName).get(id)
+          const request = db.transaction('threadDrafts', 'readonly').objectStore('threadDrafts').get(id)
           request.onsuccess = () => resolve(request.result)
-          request.onerror = () => reject(request.error ?? new Error(`Failed to read thread draft ${id}`))
+          request.onerror = () => reject(request.error)
         })
         if (!record || record.threadId !== id || !Array.isArray(record.parts)
           || !Array.isArray(record.appliedStopRequestIds)) return false
@@ -755,7 +506,7 @@ async function expectThreadDraftForUser(page, userId, threadId, expected, timeou
       } finally {
         db.close()
       }
-    }, { targetDbName: dbName, storeName: THREAD_DRAFT_STORE_NAME, id: threadId, text: expected })
+    }, { targetDbName: dbName, id: threadId, text: expected })
     if (persisted) return
     if (Date.now() >= deadline) break
     await sleep(50)
