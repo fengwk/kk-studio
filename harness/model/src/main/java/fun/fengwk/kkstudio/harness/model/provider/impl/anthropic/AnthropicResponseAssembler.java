@@ -178,7 +178,8 @@ final class AnthropicResponseAssembler {
   /**
    * 从 block 的原生事实派生 replay 元数据：只剥离 type 与 normalized 字段，官方附加字段原样保留。
    *
-   * <p>{@code signature} 与 {@code data} 是已知语义字段，无论以何种 block 形态到达都不进入 nativeFields。
+   * <p>{@code signature} 抽取为强类型字段并从 {@code nativeFields} 移除；{@code data} 仅在 {@code
+   * redacted_thinking} 通过 {@code normalizedFields} 抽取时移除，未知 block 的原生 {@code data} 原样保留。
    */
   private ProviderBlockData blockData(ObjectNode rawBlock, Set<String> normalizedFields) {
     ObjectNode nativeFields = rawBlock.deepCopy();
@@ -189,7 +190,6 @@ final class AnthropicResponseAssembler {
     String signature =
         rawBlock.path("signature").isString() ? rawBlock.path("signature").stringValue() : null;
     nativeFields.remove("signature");
-    nativeFields.remove("data");
     return new ProviderBlockData(
         ProviderReplayFormat.ANTHROPIC_MESSAGES,
         descriptor.affinity(request.model().modelId()),

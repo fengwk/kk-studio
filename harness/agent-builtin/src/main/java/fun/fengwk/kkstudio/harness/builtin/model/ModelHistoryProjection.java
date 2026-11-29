@@ -47,7 +47,8 @@ import java.util.UUID;
  * <p>路径上存在 complete 压缩时，以最新 complete 压缩的 summary 作为单个 wrapper USER 消息，并从其 cutEntryId
  * 继续投影。COMPACTION 控制 turn 内部、TURN 边界、MODEL_ATTEMPT_FAILURE 与 ASSISTANT_ERROR 不进入 Provider messages。
  *
- * <p>增量 system 变更只在 USER 消息前插入，避免把工具/系统变更切进 assistant 与 tool 结果之间。
+ * <p>增量 system 变更紧跟下一条用户侧消息之后插入（{@code USER -> SYSTEM -> ASSISTANT}），避免前置到 USER 之前或把工具/系统变更切进
+ * assistant 与 tool 结果之间。
  */
 final class ModelHistoryProjection {
 
@@ -159,7 +160,7 @@ final class ModelHistoryProjection {
         && !system.baseline();
   }
 
-  /** 系统变更切在消息之间：先落定已投影消息，再把变更留到下一个 USER 消息前。 */
+  /** 系统变更切在消息边界：先落定已投影消息，再暂存变更并在下一条用户侧消息之后紧邻输出（{@code USER -> SYSTEM -> ASSISTANT}）。 */
   private void appendSystemChange(SystemPayload system) {
     flushProjectedMessages();
     ProviderMessage change = systemMessage(system);
@@ -174,13 +175,16 @@ final class ModelHistoryProjection {
       appendMessage(entry, message, index);
     } else if (payload instanceof CustomMessagePayload message) {
       projectedMessages.add(ProviderMessageProjector.ProjectedMessage.of(message.message()));
+      flushDeferredSystemMessages();
     } else if (payload instanceof NotificationPayload notification) {
       projectedMessages.add(
           ProviderMessageProjector.ProjectedMessage.of(
               wrapNotificationMessage(notification.message())));
+      flushDeferredSystemMessages();
     } else if (payload instanceof ForkPayload fork) {
       projectedMessages.add(
           ProviderMessageProjector.ProjectedMessage.of(AgentMessage.user(fork.notice())));
+      flushDeferredSystemMessages();
     } else if (payload instanceof AssistantAbortedPayload message) {
       lastAssistantEntry = null;
       projectedMessages.add(ProviderMessageProjector.ProjectedMessage.of(message.message()));
@@ -204,13 +208,18 @@ final class ModelHistoryProjection {
     }
     projectedMessages.add(
         new ProviderMessageProjector.ProjectedMessage(projected, reasoningEffort(message)));
-    if (incrementalSystem
-        && !deferredSystemMessages.isEmpty()
-        && message.message().role() == AgentMessageRole.USER) {
-      flushProjectedMessages();
-      messages.addAll(deferredSystemMessages);
-      deferredSystemMessages.clear();
+    if (message.message().role() == AgentMessageRole.USER) {
+      flushDeferredSystemMessages();
     }
+  }
+
+  private void flushDeferredSystemMessages() {
+    if (!incrementalSystem || deferredSystemMessages.isEmpty()) {
+      return;
+    }
+    flushProjectedMessages();
+    messages.addAll(deferredSystemMessages);
+    deferredSystemMessages.clear();
   }
 
   private void flushProjectedMessages() {

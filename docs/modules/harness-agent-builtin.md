@@ -46,7 +46,7 @@ Invocation 冻结所选 Model 与 Variant；模型组按顺序冻结每个成员
 
 [`ProviderMessageProjector`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/request/ProviderMessageProjector.java) 把语义上下文投影为 `ProviderMessage`，投影只影响本次请求，从不改写 durable 历史：
 
-- 对话历史投影为 `USER`、`ASSISTANT`、`TOOL`。支持中途 system message 的 Anthropic 模型由顶层 `systemInstruction` 承载最新 baseline，后续 SYSTEM 变更按历史位置投影为 `SYSTEM` messages；其它模型按段落名规约 baseline 与增量，只发送当前有效正文，不拼接历史替换说明。重复的段落值不累积，删除移除对应段落，新 baseline 重置上下文。
+- 对话历史投影为 `USER`、`ASSISTANT`、`TOOL`。支持中途 system message 的 Anthropic 模型由顶层 `systemInstruction` 承载最新 baseline，后续 SYSTEM 变更紧随下一条用户侧输入（`USER` 消息、`CUSTOM_MESSAGE`、`NOTIFICATION` 或 `FORK`）之后投影为 `SYSTEM` messages（`USER -> SYSTEM -> ASSISTANT`）；其它模型按段落名规约 baseline 与增量，只发送当前有效正文，不拼接历史替换说明。重复的段落值不累积，删除移除对应段落，新 baseline 重置上下文。
 - 历史工具调用与结果始终按 durable Entry 投影；当前 `toolBindings`、Environment 或工具定义变化不会把它们降级为 USER 文本。
 - 未配对的历史调用在本次请求中补 error 结果 `No result provided`，不写历史；assistant 保留时透传内部 effort 元数据，整个 assistant 被移除时元数据也随之移除。
 - 编辑类结果的模型可见 diff 从持久化的 `details.editReview` 纯内存派生；投影、压缩预算估算与请求预览共用同一派生内容。

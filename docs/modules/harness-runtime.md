@@ -291,7 +291,7 @@ summaryBudget    = floor(0.8 * effectiveReserve)
 
 压缩执行模型来自 `aiRuntime.compactionModel`：可配置带 variant 的具体 MODEL，或不带 variant 的 MODEL_GROUP；未配置、无法解析、模型已删除或不可用时回退到会话当前模型与 variant。有效配置的执行失败只按普通模型调用重试并最终失败，不切换模型。压缩模型支持消息级 effort 时，分支请求在摘要指令之后声明 `low`；Anthropic 压缩分支的首个请求可以[尝试复用主 Thread 的前缀缓存](harness-agent-builtin.md)，但不保证命中，也不能阻止 Provider 写入。OpenAI 没有只读缓存模式：GPT-5.6+ 的 explicit breakpoint 模式在未命中时同样写入，而开启 explicit 模式却不放断点会关闭缓存；因此分支与其它请求使用同一请求级缓存档位，原生 TTL 用量优先于可靠的已生效档位 TTL。
 
-[`CompactionPlanner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/CompactionPlanner.java) 只在完整 turn 边界选切点：取第一个累计历史越过 `effectiveKeep` 的完整 turn 之前，始终保留最新模型调用 turn 及其工具结果，不切入 turn、工具回合或压缩结果。摘要文本逐字保存为单一 `COMPACTION` 结果；截断、过滤、工具调用、空结果或超出输出预算均视为失败，按普通模型调用重试策略处理。
+[`CompactionPlanner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/compaction/CompactionPlanner.java) 只在完整 turn 边界选切点：从最近一次完成压缩的切点起累计历史，取第一个越过 `effectiveKeep` 的完整 turn 之前，且切点不早于最近一次完成压缩回合的结束边界（保证派生压缩子分支完整包含前次压缩摘要），始终保留最新模型调用 turn 及其工具结果，不切入 turn、工具回合或压缩回合内部。摘要文本逐字保存为单一 `COMPACTION` 结果；截断、过滤、工具调用、空结果或超出输出预算均视为失败，按普通模型调用重试策略处理。
 
 用户通过 `compactThread` 显式维护空闲或已停止的 Thread：单事务复验 expected version 与[可用性](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/ManualCompactionAvailability.java)，原子提交冻结 `USER_REQUEST` 的压缩回合、子 Thread 与票据。成功以摘要和匹配的 `TURN_END(COMPLETED)` 为准；这类压缩写 `continueModel=false`，不启动父模型，后续新输入使用已保存的摘要。维护期间另行提交的设置在回合关闭后应用，不触发模型调用。已停止的 Thread 须通过与接收新输入相同的执行退出和子 Join 围栏，否则返回 `THREAD_STOPPED`；维护压缩不会解除停止状态。压缩中的新 Stop 会取消在途维护，重放旧 Stop 不会取消新工作。
 
@@ -381,7 +381,7 @@ ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress)
 environmentSupport       NONE / ROUTED / REQUIRED
 ```
 
-`ROUTED` 是逐调用路由的文件工具（`read`、`write`、`edit`、`grep`、`find`）：`read` 的 `resource://` URI 由平台读取器处理，本地绝对路径交给绑定的 Environment；其他文件工具的路径始终交给 Environment。`REQUIRED` 表示只能在环境上执行；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
+`ROUTED` 用于逐调用路由的 `read`：`resource://` URI 保持无环境亲和，由平台读取器直接处理、不等待离线 Daemon；非 `resource://` 本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`，使多节点派发与审批放行路由到持有该 Daemon 会话的节点并在离线时进入等待。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
 
 `REQUIRED` 工具始终进入模型工具面；有 Environment 时执行经 [`BoundEnvironment`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/api/BoundEnvironment.java) 阻塞调用一个能力，发送确定性由异常类型表达（Busy/Unavailable 确定未执行，SendUncertain 可能已被接受）。
 
@@ -393,7 +393,8 @@ environmentSupport       NONE / ROUTED / REQUIRED
 
 | 模型可见 name | 依赖 | 可见性 | 说明 |
 | --- | --- | --- | --- |
-| `read` / `write` / `edit` / `grep` / `find` | Platform Resource + Environment（ROUTED） | SELECTABLE | `read` 的 resource URI 由平台读取，绝对本地路径及其他文件操作走环境 |
+| `read` | Platform Resource + Environment（ROUTED） | SELECTABLE | `resource://` URI 由平台直读，绝对本地路径走绑定环境并按调用绑定环境亲和 |
+| `write` / `edit` / `grep` / `find` | Environment（REQUIRED） | SELECTABLE | 宿主文件写入、精确替换与检索，绑定环境调度亲和与离线等待 |
 | `bash` | Environment（REQUIRED） | SELECTABLE | `process.exec`，NON_IDEMPOTENT |
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | Environment | SELECTABLE | 对应 `lsp.*` 能力，READ_ONLY |
 | `task` | 无 | INTERNAL | 委派 Subagent 任务，NON_IDEMPOTENT |
@@ -401,7 +402,7 @@ environmentSupport       NONE / ROUTED / REQUIRED
 | `ask_user` | 无 | SELECTABLE | 冻结问卷并等待人工回答 |
 | `compact` | 无 | INTERNAL | 请求在批次结束后整理上下文，只返回排队回执 |
 
-每次请求的工具面由平台从目录与 Agent 配置解析：配置了子代理时加入 INTERNAL `task`，所有配置的工具都声明给模型，候选与冻结 binding 按 Agent 配置顺序排列；未选 Environment 时 `bash` 与 LSP 仍可见，但调用不会执行。五个文件工具由 [`FileTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/FileTool.java) 实现：schema 与默认超时取自同名能力描述符，`read` 的 `resource://` URI 调用 [`ResourceReadGateway`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/ResourceReadGateway.java)，本地绝对路径委托 `BoundEnvironment`，没有绑定环境时本地路径返回明确的 Environment 错误。`bash` 与 LSP 由 [`EnvironmentCapabilityTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/EnvironmentCapabilityTool.java) 绑定能力执行；没有绑定时返回同一确定性未执行错误。
+每次请求的工具面由平台从目录与 Agent 配置解析：配置了子代理时加入 INTERNAL `task`，所有配置的工具都声明给模型，候选与冻结 binding 按 Agent 配置顺序排列；未选 Environment 时 `write`、`edit`、`grep`、`find`、`bash` 与 LSP 仍可见，但调用不会执行。五个文件工具由 [`FileTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/FileTool.java) 实现：schema 与默认超时取自同名能力描述符，`read` 的 `resource://` URI 调用 [`ResourceReadGateway`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/ResourceReadGateway.java)，本地绝对路径委托 `BoundEnvironment`，没有绑定环境时本地路径返回明确的 Environment 错误。`bash` 与 LSP 由 [`EnvironmentCapabilityTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/EnvironmentCapabilityTool.java) 绑定能力执行；没有绑定时返回同一确定性未执行错误。
 
 [`TaskTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/TaskTool.java) 作为适配器调用 [`SubagentRunner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/SubagentRunner.java)；共享协议 [`SubagentTaskRequest`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/join/SubagentTaskRequest.java) 负责规范参数解析、Join 身份校验与 receipt 结果投影。协议由 API join 包持有，runtime processor 直接使用，不依赖内建 Tool 实现。Join 接受后工具执行立即退出，父 TOOL Invocation 持久进入 `WAITING_CHILD` 并释放租约；模型仍在原工具批次等待该调用的 tool_result，不会收到提前受理回执。Join 终态事务请求父 TOOL Work，TOOL Processor 从同一 Join 的冻结 receipt 重建原调用结果；父线程随后正常应用工具批次。父 Stop 将等待中的 task Invocation 收敛为 CANCELLED。[`SubagentConfig`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/SubagentConfig.java) 的深度、单父并发、全局并发与轮数软预算在每个决策点现读。文件窗口读取、LSP 生命周期、task 与异步通知契约见 [内置工具](builtin-tools.md)。
 

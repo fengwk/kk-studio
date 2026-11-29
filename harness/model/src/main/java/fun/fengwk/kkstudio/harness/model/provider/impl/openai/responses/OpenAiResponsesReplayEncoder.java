@@ -39,8 +39,13 @@ final class OpenAiResponsesReplayEncoder {
       ProviderDescriptor descriptor, String requestedModel, List<ProviderContentBlock> blocks) {
     var affinity = descriptor.affinity(requestedModel);
     ArrayNode output = NODES.arrayNode();
+    List<ProviderContentBlock> replayableBlocks = new ArrayList<>(blocks.size());
     ObjectNode currentItem = null;
     for (ProviderContentBlock block : blocks) {
+      if (block instanceof ProviderThinkingBlock thinkingBlock
+          && thinkingBlock.providerBlockData() == null) {
+        continue;
+      }
       ProviderBlockData data = providerBlockData(block);
       if (data == null
           || data.protocol() != ProviderReplayFormat.OPENAI_RESPONSES
@@ -58,12 +63,13 @@ final class OpenAiResponsesReplayEncoder {
       if (!appendBlock(currentItem, block, data)) {
         return null;
       }
+      replayableBlocks.add(block);
     }
     if (currentItem == null) {
       return null;
     }
     output.add(currentItem);
-    if (OpenAiResponsesReplayValidator.isEmptyPlaceholderOnly(output, blocks)) {
+    if (OpenAiResponsesReplayValidator.isEmptyPlaceholderOnly(output, replayableBlocks)) {
       return null;
     }
     List<ObjectNode> items = new ArrayList<>(output.size());
@@ -177,7 +183,7 @@ final class OpenAiResponsesReplayEncoder {
       if (!"message".equals(data.itemType()) || data.contentType() == null) {
         return false;
       }
-      JsonNode contentFields = data.nativeFields().get("content");
+      JsonNode contentFields = data.nativeFields().get("contentFields");
       if (contentFields == null || !contentFields.isObject()) {
         return false;
       }

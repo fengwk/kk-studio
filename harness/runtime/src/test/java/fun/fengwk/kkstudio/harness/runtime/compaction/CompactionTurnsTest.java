@@ -43,6 +43,7 @@ class CompactionTurnsTest {
     assertEquals(turn, CompactionTurns.latestComplete(path).orElseThrow());
     assertEquals(turn, CompactionTurns.ofResult(path, id(3L)));
     assertEquals(id(3L), path.entries().get(turn.resultIndex()).id());
+    assertEquals(id(4L), path.entries().get(turn.endIndex()).id());
     assertThrows(IllegalStateException.class, () -> CompactionTurns.ofResult(path, id(99L)));
   }
 
@@ -51,13 +52,17 @@ class CompactionTurnsTest {
     TurnStartPayload normal = new TurnStartPayload(TurnStartReason.INPUT, SETTINGS, id(10L));
     assertThrows(
         IllegalArgumentException.class,
-        () -> new CompactionTurns.CompactionTurn(normal, null, null, 1, -1));
+        () -> new CompactionTurns.CompactionTurn(normal, null, null, 1, -1, -1));
     TurnStartPayload compaction = (TurnStartPayload) completedPath().entries().get(1).payload();
+    TurnEndPayload end = (TurnEndPayload) completedPath().entries().get(3).payload();
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new CompactionTurns.CompactionTurn(
-                compaction, new CompactionPayload("summary", null), null, 1, 2));
+                compaction, new CompactionPayload("summary", null), null, 1, 2, -1));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new CompactionTurns.CompactionTurn(compaction, null, end, 1, -1, -1));
   }
 
   private static EntryPath completedPath() {

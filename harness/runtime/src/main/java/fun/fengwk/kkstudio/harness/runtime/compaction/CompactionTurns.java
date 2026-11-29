@@ -37,7 +37,8 @@ public final class CompactionTurns {
       CompactionPayload result,
       TurnEndPayload end,
       int startIndex,
-      int resultIndex) {
+      int resultIndex,
+      int endIndex) {
 
     public CompactionTurn {
       start = Objects.requireNonNull(start, "start");
@@ -47,6 +48,9 @@ public final class CompactionTurns {
       if (result != null && end == null) {
         throw new IllegalArgumentException(
             "a completed compaction result requires its enclosing TURN_END");
+      }
+      if ((end == null) != (endIndex < 0)) {
+        throw new IllegalArgumentException("endIndex must be non-negative iff TURN_END is present");
       }
     }
 
@@ -101,7 +105,7 @@ public final class CompactionTurns {
       }
       if (payload instanceof TurnEndPayload end) {
         if (open != null) {
-          turns.add(new CompactionTurn(open, openResult, end, openIndex, openResultIndex));
+          turns.add(new CompactionTurn(open, openResult, end, openIndex, openResultIndex, i));
         }
         open = null;
         openIndex = -1;
@@ -119,7 +123,7 @@ public final class CompactionTurns {
       }
     }
     if (open != null) {
-      turns.add(new CompactionTurn(open, openResult, null, openIndex, openResultIndex));
+      turns.add(new CompactionTurn(open, openResult, null, openIndex, openResultIndex, -1));
     }
     return List.copyOf(turns);
   }

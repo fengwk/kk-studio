@@ -6,10 +6,13 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.ForkPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
+import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -22,7 +25,7 @@ import java.util.UUID;
 
 /**
  * Selects the compaction cut for a compaction branch: a closed-turn boundary that leaves the newest
- * model-call turn in the main thread, after the latest complete compaction cut.
+ * model-call turn in the main thread and never precedes the latest complete compaction turn end.
  */
 public final class CompactionPlanner {
 
@@ -53,43 +56,46 @@ public final class CompactionPlanner {
       throw new IllegalArgumentException("compaction cut planning requires a closed turn path");
     }
 
-    int priorCutIndex = latestCompleteCutIndex(path, entries);
-    List<Turn> turns = closedTurns(entries, priorCutIndex);
+    PriorCompaction prior = priorCompaction(path, entries);
+    int priorSummaryCutIndex = prior.summaryCutIndex();
+    List<Turn> turns = closedTurns(entries, priorSummaryCutIndex);
     boolean[] visible = TokenEstimator.visibilityMask(entries);
     int latestCall = latestModelCallTurn(turns);
     if (latestCall < 0) {
       return Optional.empty();
     }
 
-    Entry latestBoundary =
-        latestCall == 0
-            ? entries.get(priorCutIndex)
-            : entries.get(turns.get(latestCall - 1).endIndex());
-    int keepBoundaryIndex =
-        keepRecentBoundary(
-            entries, visible, turns, priorCutIndex, config.effectiveKeep(contextWindow));
-    Entry boundary = latestBoundary;
-    if (keepBoundaryIndex < indexOf(entries, latestBoundary.id())) {
-      boundary = entries.get(keepBoundaryIndex);
-    }
-    if (indexOf(entries, boundary.id()) <= priorCutIndex) {
+    int latestBoundaryIndex =
+        latestCall == 0 ? priorSummaryCutIndex : turns.get(latestCall - 1).endIndex();
+    if (latestBoundaryIndex < prior.minNewCutIndex()) {
       return Optional.empty();
     }
-    return Optional.of(boundary.id());
+    int keepBoundaryIndex =
+        keepRecentBoundary(
+            entries, visible, turns, priorSummaryCutIndex, config.effectiveKeep(contextWindow));
+    int rawBoundaryIndex = Math.min(latestBoundaryIndex, keepBoundaryIndex);
+    if (rawBoundaryIndex <= priorSummaryCutIndex) {
+      return Optional.empty();
+    }
+    int boundaryIndex = Math.max(rawBoundaryIndex, prior.minNewCutIndex());
+    if (!hasSummarizableConversation(entries, visible, priorSummaryCutIndex, boundaryIndex)) {
+      return Optional.empty();
+    }
+    return Optional.of(entries.get(boundaryIndex).id());
   }
 
-  private static int latestCompleteCutIndex(EntryPath path, List<Entry> entries) {
+  private static PriorCompaction priorCompaction(EntryPath path, List<Entry> entries) {
     return CompactionTurns.latestComplete(path)
         .map(
             turn -> {
-              for (int i = 0; i < entries.size(); i++) {
-                if (entries.get(i).id().equals(turn.freezing().cutEntryId())) {
-                  return i;
-                }
+              int summaryCutIndex = indexOfId(entries, turn.freezing().cutEntryId());
+              if (summaryCutIndex < 0 || summaryCutIndex > turn.resultIndex()) {
+                throw new IllegalStateException(
+                    "complete compaction cut is not on the current path");
               }
-              throw new IllegalStateException("complete compaction cut is not on the current path");
+              return new PriorCompaction(summaryCutIndex, turn.endIndex());
             })
-        .orElse(0);
+        .orElseGet(() -> new PriorCompaction(0, -1));
   }
 
   private static List<Turn> closedTurns(List<Entry> entries, int afterIndex) {
@@ -154,14 +160,34 @@ public final class CompactionPlanner {
     return lowerBoundIndex;
   }
 
-  private static int indexOf(List<Entry> entries, UUID id) {
+  private static boolean hasSummarizableConversation(
+      List<Entry> entries, boolean[] visible, int afterIndex, int upToIndex) {
+    for (int i = afterIndex + 1; i <= upToIndex; i++) {
+      if (visible[i] && isSummarizableConversationEntry(entries.get(i))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isSummarizableConversationEntry(Entry entry) {
+    return entry.payload() instanceof MessagePayload
+        || entry.payload() instanceof CustomMessagePayload
+        || entry.payload() instanceof NotificationPayload
+        || entry.payload() instanceof ForkPayload
+        || entry.payload() instanceof AssistantAbortedPayload;
+  }
+
+  private static int indexOfId(List<Entry> entries, UUID id) {
     for (int i = 0; i < entries.size(); i++) {
       if (entries.get(i).id().equals(id)) {
         return i;
       }
     }
-    throw new IllegalStateException("cut boundary is not on the entry path: " + id);
+    return -1;
   }
+
+  private record PriorCompaction(int summaryCutIndex, int minNewCutIndex) {}
 
   private record Turn(int startIndex, int endIndex, TurnStartReason reason, boolean modelCall) {}
 }

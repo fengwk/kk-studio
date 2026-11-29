@@ -52,9 +52,9 @@ class FileToolTest {
       UUID.fromString("11111111-2222-3333-4444-555555555555");
 
   @Test
-  void descriptorReusesCapabilitySchemaAndDeclaresRoutedEnvironment() {
-    FileTool tool = fileTool(FileTool.Operation.READ, EnvironmentCapabilityIds.FS_READ);
-    ToolDescriptor descriptor = tool.descriptor();
+  void descriptorReusesCapabilitySchemaAndDeclaresOperationEnvironmentSupport() {
+    FileTool readTool = fileTool(FileTool.Operation.READ, EnvironmentCapabilityIds.FS_READ);
+    ToolDescriptor descriptor = readTool.descriptor();
 
     assertEquals("read", descriptor.name());
     assertEquals("read", descriptor.rendererKey());
@@ -63,8 +63,30 @@ class FileToolTest {
     assertEquals(FS_READ.defaultTimeout(), descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
 
-    ToolRequirements requirements = tool.requirements();
-    assertEquals(EnvironmentSupport.ROUTED, requirements.environmentSupport());
+    ToolRequirements readRequirements = readTool.requirements();
+    assertEquals(EnvironmentSupport.ROUTED, readRequirements.environmentSupport());
+
+    // write、edit、grep、find 只能作用于环境路径，声明为 REQUIRED 以获得环境调度亲和与离线等待。
+    assertEquals(
+        EnvironmentSupport.REQUIRED,
+        fileTool(FileTool.Operation.WRITE, EnvironmentCapabilityIds.FS_WRITE)
+            .requirements()
+            .environmentSupport());
+    assertEquals(
+        EnvironmentSupport.REQUIRED,
+        fileTool(FileTool.Operation.EDIT, EnvironmentCapabilityIds.FS_EDIT)
+            .requirements()
+            .environmentSupport());
+    assertEquals(
+        EnvironmentSupport.REQUIRED,
+        fileTool(FileTool.Operation.GREP, EnvironmentCapabilityIds.FS_GREP)
+            .requirements()
+            .environmentSupport());
+    assertEquals(
+        EnvironmentSupport.REQUIRED,
+        fileTool(FileTool.Operation.FIND, EnvironmentCapabilityIds.FS_FIND_FILES)
+            .requirements()
+            .environmentSupport());
   }
 
   @Test

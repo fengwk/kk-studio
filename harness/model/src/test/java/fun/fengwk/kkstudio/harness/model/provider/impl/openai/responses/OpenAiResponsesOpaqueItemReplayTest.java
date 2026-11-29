@@ -27,7 +27,9 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderRedactedThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayAffinity;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderReplayFormat;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderTextBlock;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderThinkingBlock;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.time.Duration;
@@ -214,7 +216,7 @@ class OpenAiResponsesOpaqueItemReplayTest {
     ObjectNode itemFields = MAPPER.createObjectNode();
     itemFields.putObject("itemFields").put("status", "completed");
     ObjectNode contentFields = MAPPER.createObjectNode();
-    contentFields.putObject("content").put("file_id", "file_1");
+    contentFields.putObject("contentFields").put("file_id", "file_1");
     ProviderTextBlock text =
         new ProviderTextBlock(
             "hello",
@@ -263,6 +265,122 @@ class OpenAiResponsesOpaqueItemReplayTest {
     assertEquals("hello", input.get(0).path("content").get(0).path("text").asString(""));
     assertEquals("image_file", input.get(0).path("content").get(1).path("type").asString(""));
     assertEquals("file_1", input.get(0).path("content").get(1).path("file_id").asString(""));
+  }
+
+  /** 测试意图：Responses 流终态 message 携带未知对象类型 content part 时，归一化保留该对象块并通过 contentFields 在下一轮原样回放。 */
+  @Test
+  void unknownMessageContentPartSurvivesStreamAccumulatorAndNextTurnReplay() throws Exception {
+    ProviderDescriptor descriptor = createDescriptor();
+    ProviderRequest firstRequest =
+        request(
+            List.of(
+                new ProviderMessage(
+                    ProviderMessageRole.USER, List.of(new ProviderTextBlock("render file")))));
+    OpenAiResponsesStreamAccumulator accumulator =
+        new OpenAiResponsesStreamAccumulator(firstRequest, descriptor, event -> {});
+    accumulator.processEvent(
+        MAPPER.readTree(
+            """
+            {"type":"response.completed","response":{"id":"resp_msg_opaque","status":"completed",
+             "usage":{"input_tokens":4,"output_tokens":3},"output":[
+              {"id":"msg_opaque","type":"message","role":"assistant","status":"completed","content":[
+                {"type":"output_text","text":"attached ","annotations":[]},
+                {"type":"image_file","file_id":"file_abc","detail":"high"}
+              ]}
+            ]}}
+            """));
+
+    ProviderResponse response = accumulator.response();
+    assertEquals("attached ", response.text());
+    assertEquals(2, response.blocks().size());
+
+    JsonNode input =
+        MAPPER
+            .readTree(
+                encoder
+                    .encode(
+                        request(
+                            List.of(
+                                firstRequest.messages().getFirst(),
+                                new ProviderMessage(
+                                    ProviderMessageRole.ASSISTANT, response.blocks()))),
+                        descriptor)
+                    .bodyUtf8Bytes())
+            .path("input");
+
+    assertEquals(2, input.size());
+    JsonNode replayedMessage = input.get(1);
+    assertEquals("msg_opaque", replayedMessage.path("id").asString(""));
+    assertEquals(2, replayedMessage.path("content").size());
+    assertEquals("output_text", replayedMessage.path("content").get(0).path("type").asString(""));
+    assertEquals("attached ", replayedMessage.path("content").get(0).path("text").asString(""));
+    assertEquals("image_file", replayedMessage.path("content").get(1).path("type").asString(""));
+    assertEquals("file_abc", replayedMessage.path("content").get(1).path("file_id").asString(""));
+    assertEquals("high", replayedMessage.path("content").get(1).path("detail").asString(""));
+  }
+
+  /** 测试意图：流式补入无 providerBlockData 的 ProviderThinkingBlock 与同亲和原生块并存时，同亲和下一轮仍走原生回放而不整体降级。 */
+  @Test
+  void unannotatedSynthesizedThinkingDoesNotBreakSameAffinityNativeReplay() throws Exception {
+    ProviderReplayAffinity affinity = createDescriptor().affinity("gpt-5.4-mini");
+    ObjectNode reasoningFields = MAPPER.createObjectNode();
+    reasoningFields.putObject("item").put("status", "completed").putArray("summary");
+    ProviderOpaqueBlock opaqueReasoning =
+        new ProviderOpaqueBlock(
+            "reasoning",
+            new ProviderBlockData(
+                ProviderReplayFormat.OPENAI_RESPONSES,
+                affinity,
+                null,
+                "enc_cipher",
+                "rs_1",
+                "reasoning",
+                null,
+                false,
+                null,
+                true,
+                reasoningFields));
+    ObjectNode messageFields = MAPPER.createObjectNode();
+    messageFields.putObject("itemFields").put("status", "completed");
+    ProviderTextBlock answer =
+        new ProviderTextBlock(
+            "done",
+            new ProviderBlockData(
+                ProviderReplayFormat.OPENAI_RESPONSES,
+                affinity,
+                null,
+                null,
+                "msg_1",
+                "message",
+                "output_text",
+                false,
+                null,
+                true,
+                messageFields));
+
+    JsonNode input =
+        MAPPER
+            .readTree(
+                encoder
+                    .encode(
+                        request(
+                            List.of(
+                                new ProviderMessage(
+                                    ProviderMessageRole.ASSISTANT,
+                                    List.of(
+                                        new ProviderThinkingBlock("streamed thought"),
+                                        opaqueReasoning,
+                                        answer)))),
+                        createDescriptor())
+                    .bodyUtf8Bytes())
+            .path("input");
+
+    assertEquals(2, input.size());
+    assertEquals("reasoning", input.get(0).path("type").asString(""));
+    assertEquals("enc_cipher", input.get(0).path("encrypted_content").asString(""));
+    assertEquals("message", input.get(1).path("type").asString(""));
+    assertEquals("msg_1", input.get(1).path("id").asString(""));
+    assertEquals("done", input.get(1).path("content").get(0).path("text").asString(""));
   }
 
   @Test

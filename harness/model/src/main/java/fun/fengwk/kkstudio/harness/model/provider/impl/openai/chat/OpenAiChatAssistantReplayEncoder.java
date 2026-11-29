@@ -49,6 +49,7 @@ final class OpenAiChatAssistantReplayEncoder {
     private final ArrayNode toolCalls = NODES.arrayNode();
     private boolean hasTextBlock = false;
     private boolean hasReasoningBlock = false;
+    private boolean hasNativeBlock = false;
 
     Draft() {
       result.put("role", "assistant");
@@ -57,12 +58,19 @@ final class OpenAiChatAssistantReplayEncoder {
     /** 追加一个 block；缺少同协议同 affinity 的 metadata 或原生字段冲突时返回 {@code false}。 */
     boolean append(
         ProviderContentBlock block, ProviderDescriptor descriptor, String requestedModel) {
+      if (block instanceof ProviderThinkingBlock thinkingBlock
+          && thinkingBlock.providerBlockData() == null) {
+        hasReasoningBlock = true;
+        reasoning.append(thinkingBlock.thinking());
+        return true;
+      }
       ProviderBlockData data = providerBlockData(block);
       if (data == null
           || data.protocol() != ProviderReplayFormat.OPENAI_CHAT
           || !data.affinity().equals(descriptor.affinity(requestedModel))) {
         return false;
       }
+      hasNativeBlock = true;
       ObjectNode nativeFields = (ObjectNode) data.nativeFields();
       if (block instanceof ProviderTextBlock textBlock) {
         appendText(textBlock, data);
@@ -105,6 +113,9 @@ final class OpenAiChatAssistantReplayEncoder {
     }
 
     ObjectNode toWireMessage() {
+      if (!hasNativeBlock) {
+        return null;
+      }
       if (hasTextBlock) {
         result.put("content", content.toString());
       }

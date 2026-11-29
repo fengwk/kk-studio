@@ -2,12 +2,9 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -118,18 +115,9 @@ final class ToolDispatch {
   }
 
   private static void requestToolWork(HarnessStore.Transaction tx, ToolInvocation invocation) {
-    // Only required-environment capabilities route Work to an Environment. Per-call file tools
-    // remain claimable even while that Environment is offline.
-    EnvironmentId environmentId = requiredEnvironmentId(invocation);
-    tx.work().request(new WorkTarget(WorkTargetType.TOOL, invocation.id()), environmentId);
-  }
-
-  /** 只有只能在环境上执行的工具才把 Tool Work 路由到环境；逐调用路由的文件工具不等待环境。 */
-  private static EnvironmentId requiredEnvironmentId(ToolInvocation invocation) {
-    ToolBinding binding = invocation.binding();
-    if (binding == null || binding.environmentSupport() != EnvironmentSupport.REQUIRED) {
-      return null;
-    }
-    return binding.environmentId();
+    tx.work()
+        .request(
+            new WorkTarget(WorkTargetType.TOOL, invocation.id()),
+            invocation.requiredEnvironmentId());
   }
 }

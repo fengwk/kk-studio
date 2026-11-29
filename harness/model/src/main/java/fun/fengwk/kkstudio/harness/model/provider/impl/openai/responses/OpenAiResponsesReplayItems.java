@@ -36,6 +36,8 @@ final class OpenAiResponsesReplayItems {
           ObjectNode refusalNode = (ObjectNode) c.deepCopy();
           refusalNode.put("refusal", c.path("refusal").asString(""));
           contentArr.add(refusalNode);
+        } else if (nonBlankText(c.get("type")) != null) {
+          contentArr.add(c.deepCopy());
         }
       }
     } else if (srcContent != null && srcContent.isString()) {

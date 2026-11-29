@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
@@ -143,6 +144,50 @@ class HarnessRuntimeManualCompactionTest {
     assertEquals(CompactionTrigger.THRESHOLD, first.trigger());
     completeSummary(fixture, first.freezing().childThreadId(), first.freezing().joinInvocationId());
     processThread(fixture, ownerId);
+    // 压缩完成后追加一轮未成功完成的失败重试：仍处于压缩后重试窗口（尚无 COMPLETED 的 INPUT/CONTINUATION），
+    // 同时让 planner 在首次压缩回合结束处拥有第二个合法切点，确保由重试窗口而非无切点拦截重复压缩。
+    HarnessRuntimeTestSupport.inTransaction(
+        fixture.store,
+        tx -> {
+          ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
+          UUID failedStart = tx.nextId();
+          UUID failedUser = tx.nextId();
+          UUID failedError = tx.nextId();
+          UUID failedEnd = tx.nextId();
+          tx.entries()
+              .insert(turnStart(failedStart, owner.sessionId(), owner.headEntryId(), ownerId));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      failedUser,
+                      owner.sessionId(),
+                      failedStart,
+                      new MessagePayload(AgentMessage.user("retry input"), null, null),
+                      NOW));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      failedError,
+                      owner.sessionId(),
+                      failedUser,
+                      new AssistantErrorPayload(
+                          new AssistantError("TRANSIENT", "interrupted"), null),
+                      NOW));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      failedEnd,
+                      owner.sessionId(),
+                      failedError,
+                      new TurnEndPayload(
+                          failedStart,
+                          TurnEndOutcome.FAILED,
+                          false,
+                          TurnEndReason.TURN_FAILED,
+                          null),
+                      NOW));
+          tx.threads().update(owner.advanceHead(failedEnd, NOW));
+        });
     EntryPath compacted = path(fixture.store, ownerId);
     assertTrue(CompactionTurns.latestComplete(compacted).isPresent());
     assertTrue(
@@ -308,6 +353,74 @@ class HarnessRuntimeManualCompactionTest {
     assertNotNull(
         work(fixture.store, new WorkTarget(WorkTargetType.THREAD, result.childThreadId())));
     assertNull(work(fixture.store, new WorkTarget(WorkTargetType.THREAD, baseline.threadId())));
+  }
+
+  /**
+   * 测试意图：回合 A、B、C -> 首次压缩切在 A 后 -> 新增回合 D -> 二次压缩（手动与阈值触发），验证新切点位于首次压缩回合结束处， 派生压缩子分支能够看到首次压缩的完成摘要。
+   */
+  @Test
+  void secondCompactionSpawnsChildBranchSeeingPreviousSummaryForManualAndThresholdTriggers() {
+    for (boolean manual : List.of(true, false)) {
+      Fixture fixture = fixture();
+      UUID ownerId = seedClosedTurn(fixture.store, 50_000, 50_000).threadId();
+      UUID turnAEndId = path(fixture.store, ownerId).entries().get(4).id();
+      HarnessRuntimeTestSupport.inTransaction(
+          fixture.store,
+          tx -> {
+            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
+            appendCompletedInput(tx, owner, userMessage("c".repeat(40_000)), null);
+          });
+
+      // 首次压缩切在回合 A 之后（保留回合 B、C）。
+      fixture.resolver.results.add(FakeTurnResolver.compaction());
+      CompactThreadResult firstResult =
+          fixture.runtime.compactThread(
+              new CompactThreadCommand(ownerId, thread(fixture.store, ownerId).version()));
+      var firstTurn = CompactionTurns.scan(path(fixture.store, ownerId)).getFirst();
+      assertEquals(turnAEndId, firstTurn.freezing().cutEntryId());
+      completeSummary(
+          fixture, firstResult.childThreadId(), firstTurn.freezing().joinInvocationId());
+      processThread(fixture, ownerId);
+      EntryPath afterFirstCompaction = path(fixture.store, ownerId);
+      UUID firstCompactionEndId = afterFirstCompaction.head().id();
+
+      // 新增回合 D 后发起二次压缩。
+      HarnessRuntimeTestSupport.inTransaction(
+          fixture.store,
+          tx -> {
+            ThreadState owner = tx.threads().lock(ownerId).orElseThrow();
+            appendCompletedInput(tx, owner, userMessage("d".repeat(40_000)), null);
+          });
+
+      UUID secondChildId;
+      if (manual) {
+        fixture.resolver.results.add(FakeTurnResolver.compaction());
+        CompactThreadResult secondResult =
+            fixture.runtime.compactThread(
+                new CompactThreadCommand(ownerId, thread(fixture.store, ownerId).version()));
+        secondChildId = secondResult.childThreadId();
+      } else {
+        fixture.resolver.results.addAll(
+            List.of(
+                new TurnResolution.CompactionRequired(CONTEXT_WINDOW),
+                FakeTurnResolver.compaction()));
+        fixture.runtime.acceptCommands(
+            new AcceptCommandsCommand(
+                new AcceptCommandsTarget.Thread(ownerId),
+                List.of(HarnessRuntimeTestSupport.userMessageCommand(UUID.randomUUID(), "turn E"))),
+            AcceptancePreflight.IDENTITY);
+        processThread(fixture, ownerId);
+        secondChildId =
+            CompactionTurns.scan(path(fixture.store, ownerId)).getLast().freezing().childThreadId();
+      }
+
+      var secondTurn = CompactionTurns.scan(path(fixture.store, ownerId)).getLast();
+      assertEquals(firstCompactionEndId, secondTurn.freezing().cutEntryId());
+      EntryPath childPath = path(fixture.store, secondChildId);
+      assertEquals(
+          "summary",
+          CompactionTurns.latestComplete(childPath).orElseThrow().result().summaryText());
+    }
   }
 
   @Test

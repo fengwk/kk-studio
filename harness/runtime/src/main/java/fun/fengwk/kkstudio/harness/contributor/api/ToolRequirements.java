@@ -5,8 +5,9 @@ import java.util.Objects;
 /**
  * 工具执行所需的执行位置声明。
  *
- * <p>只声明 Tool 与 Environment 的关系级别：文件工具声明 {@link EnvironmentSupport#ROUTED}，每次调用的执行位置由调用参数决定；只有
- * {@code bash}、LSP 这类只能在环境上运行的工具声明 {@link EnvironmentSupport#REQUIRED}。
+ * <p>只声明 Tool 与 Environment 的关系级别：{@code read} 与 {@code load_skill} 声明 {@link
+ * EnvironmentSupport#ROUTED}，每次调用的执行位置由调用参数决定；{@code write}、{@code edit}、{@code grep}、{@code
+ * find}、{@code bash} 与 LSP 等只能在环境上运行的工具声明 {@link EnvironmentSupport#REQUIRED}。
  *
  * @param environmentSupport 该工具与 Environment 的关系级别
  */
@@ -21,7 +22,7 @@ public record ToolRequirements(EnvironmentSupport environmentSupport) {
     return new ToolRequirements(EnvironmentSupport.NONE);
   }
 
-  /** 返回每次调用按参数决定执行位置的 ToolRequirements（文件工具）。 */
+  /** 返回每次调用按参数决定执行位置的 ToolRequirements（如 {@code read}、{@code load_skill}）。 */
   public static ToolRequirements routed() {
     return new ToolRequirements(EnvironmentSupport.ROUTED);
   }
