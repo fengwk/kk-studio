@@ -156,8 +156,8 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
         lanes.put(threadId, new ArrayDeque<>(List.of(envelope)));
       }
     }
-    if (envelope instanceof RealtimeNotificationCodec.Envelope.Reference) {
-      startDrain(threadId);
+    if (envelope instanceof RealtimeNotificationCodec.Envelope.Reference reference) {
+      startDrain(reference);
       return;
     }
     // 只有 LISTEN 线程会新建通道，因此空闲 Thread 的通知可以直接在本线程投递而不破坏顺序。
@@ -181,12 +181,24 @@ public final class RealtimeBus implements RealtimeEventSink, RealtimeEventSource
     lane.add(envelope);
   }
 
-  private void startDrain(UUID threadId) {
+  private void startDrain(RealtimeNotificationCodec.Envelope.Reference reference) {
+    UUID threadId = reference.threadId();
     try {
       referenceResolver.execute(() -> drain(threadId));
     } catch (RejectedExecutionException rejected) {
+      synchronized (lanes) {
+        lanes.remove(threadId);
+      }
       if (!closed.get()) {
-        throw rejected;
+        log.warn(
+            "cannot schedule realtime payload fetch payloadId={} originNodeId={} threadId={};"
+                + " requesting resync",
+            reference.payloadId(),
+            reference.originNodeId(),
+            threadId);
+        localSource.onEnvelope(
+            new RealtimeNotificationCodec.Envelope.Resync(
+                reference.originNodeId(), threadId, "RESOLVER_REJECTED"));
       }
     }
   }

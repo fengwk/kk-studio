@@ -79,11 +79,17 @@ public class DaemonControlStream implements DaemonControlChannel {
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler must not be null");
   }
 
-  /** 关联核心环境会话并触发首次需求。在绑定前不得 demand，以防丢弃入站帧。 */
+  /** 关联核心环境会话并触发首次需求。在绑定前不得 demand，以防丢弃入站帧；若流已提前关闭则立即补发关闭通知且不再 demand。 */
   public void bindSession(DaemonSession daemonSession) {
     Objects.requireNonNull(daemonSession, "daemonSession must not be null");
+    boolean alreadyClosed;
     synchronized (lock) {
       this.daemonSession = daemonSession;
+      alreadyClosed = closed;
+    }
+    if (alreadyClosed) {
+      notifyClosed();
+      return;
     }
     stream.demand();
   }
@@ -249,14 +255,12 @@ public class DaemonControlStream implements DaemonControlChannel {
   }
 
   private void notifyClosed() {
-    if (sessionClosedNotified.compareAndSet(false, true)) {
-      DaemonSession target;
-      synchronized (lock) {
-        target = daemonSession;
-      }
-      if (target != null) {
-        target.closed();
-      }
+    DaemonSession target;
+    synchronized (lock) {
+      target = daemonSession;
+    }
+    if (target != null && sessionClosedNotified.compareAndSet(false, true)) {
+      target.closed();
     }
   }
 

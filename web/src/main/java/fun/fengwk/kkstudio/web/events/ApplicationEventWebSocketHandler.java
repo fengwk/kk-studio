@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.events;
 
 import jakarta.annotation.PreDestroy;
+import lombok.extern.slf4j.Slf4j;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.StatusCode;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,6 +34,7 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 import fun.fengwk.kkstudio.workspace.ChatSpaceService;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -58,6 +60,7 @@ import java.util.function.Supplier;
  * {@code snapshot-ref{resource[,version]}}（Thread 带真实 DTO version，执行树不带），
  * 订阅与物理连接保持不变，后续可发送快照照常投递；只有队列帧数或待发字节总量越界才算过载，仍以 {@code BACKPRESSURE} 收尾。
  */
+@Slf4j
 @Component
 public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler {
 
@@ -260,9 +263,19 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
 
   void heartbeatTick() {
     long nowNanos = nanoClock.getAsLong();
-    for (ConnectionState state : connections.values()) {
-      state.authenticationTick(nowNanos);
-      state.heartbeat(nowNanos);
+    for (Map.Entry<String, ConnectionState> entry : connections.entrySet()) {
+      ConnectionState state = entry.getValue();
+      try {
+        state.authenticationTick(nowNanos);
+        state.heartbeat(nowNanos);
+      } catch (RuntimeException error) {
+        log.warn(
+            "closing event channel session {} after heartbeat tick failure", entry.getKey(), error);
+        failCloseSafely(state);
+      }
+      if (state.isClosed()) {
+        connections.remove(entry.getKey(), state);
+      }
     }
   }
 
@@ -274,10 +287,27 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
   void ping(long nowNanos) {
     for (Map.Entry<String, ConnectionState> entry : connections.entrySet()) {
       ConnectionState state = entry.getValue();
-      state.ping(nowNanos);
+      try {
+        state.ping(nowNanos);
+      } catch (RuntimeException error) {
+        log.warn("closing event channel session {} after ping tick failure", entry.getKey(), error);
+        failCloseSafely(state);
+      }
       if (state.isClosed()) {
         connections.remove(entry.getKey(), state);
       }
+    }
+  }
+
+  private static void failCloseSafely(ConnectionState state) {
+    try {
+      state.close();
+      state.sender.close(StatusCode.SERVER_ERROR, "event channel internal failure");
+    } catch (RuntimeException closeError) {
+      log.warn(
+          "failed to close broken event channel connection {}",
+          state.identity.connectionId(),
+          closeError);
     }
   }
 
@@ -424,7 +454,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
                       }
                       if (resource.kind() == ResourceKind.INTERACTIONS
                           && signal instanceof Signal.InteractionsChanged changed
-                          && !access.allowInteractionRoot(principal, changed.rootThreadId())) {
+                          && !canDeliverInteraction(changed.rootThreadId())) {
                         return;
                       }
                       // 快照未被接受时抛给发布器：它只在实际投递成功后推进订阅游标，重试时仍从旧游标投影。
@@ -676,12 +706,44 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         if (!closed
             && nowNanos - lastPeriodicAuthenticationCheckNanos >= AUTHENTICATION_INTERVAL_NANOS
             && recheckAuthentication()) {
-          subscriptions.keySet().stream()
-              .filter(resource -> !canRead(resource, principal))
-              .toList()
-              .forEach(this::unsubscribe);
+          for (ResourceKey resource : List.copyOf(subscriptions.keySet())) {
+            final boolean readable;
+            try {
+              readable = canRead(resource, principal);
+            } catch (RuntimeException error) {
+              log.warn(
+                  "closing event channel connection {} after periodic access recheck failure for"
+                      + " {}",
+                  identity.connectionId(),
+                  resource,
+                  error);
+              unsubscribe(resource);
+              fail(
+                  EventFrameCodec.SEND_FAILED,
+                  "Authorization check failed",
+                  StatusCode.SERVER_ERROR);
+              return;
+            }
+            if (!readable) {
+              unsubscribe(resource);
+            }
+          }
           lastPeriodicAuthenticationCheckNanos = nowNanos;
         }
+      }
+    }
+
+    private boolean canDeliverInteraction(UUID rootThreadId) {
+      try {
+        return access.allowInteractionRoot(principal, rootThreadId);
+      } catch (RuntimeException error) {
+        log.warn(
+            "closing event channel connection {} after interaction authorization failure for {}",
+            identity.connectionId(),
+            rootThreadId,
+            error);
+        fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
+        return false;
       }
     }
 
@@ -695,7 +757,20 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     }
 
     private boolean requireReadable(ResourceKey resource) {
-      if (canRead(resource, principal)) {
+      final boolean readable;
+      try {
+        readable = canRead(resource, principal);
+      } catch (RuntimeException error) {
+        log.warn(
+            "closing event channel connection {} after access check failure for {}",
+            identity.connectionId(),
+            resource,
+            error);
+        unsubscribe(resource);
+        fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
+        return false;
+      }
+      if (readable) {
         return true;
       }
       unsubscribe(resource);
@@ -704,7 +779,17 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     }
 
     private boolean recheckAuthentication() {
-      StudioPrincipal current = accounts.authenticate(token).orElse(null);
+      final StudioPrincipal current;
+      try {
+        current = accounts.authenticate(token).orElse(null);
+      } catch (RuntimeException error) {
+        log.warn(
+            "closing event channel connection {} after authentication recheck failure",
+            identity.connectionId(),
+            error);
+        fail(EventFrameCodec.SEND_FAILED, "Authentication check failed", StatusCode.SERVER_ERROR);
+        return false;
+      }
       if (current == null || !current.userId().equals(principal.userId())) {
         fail("NOT_AUTHENTICATED", "Login required", LOGIN_REQUIRED_CLOSE_CODE);
         return false;
@@ -723,8 +808,11 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
 
     /** 发送 error 帧并在其出队后关闭连接；立即撤销本代际的订阅与使用证明。 */
     private void fail(String code, String message, int closeCode) {
-      sender.fail(codec.error(code, message), closeCode, code);
-      close();
+      try {
+        sender.fail(codec.error(code, message), closeCode, code);
+      } finally {
+        close();
+      }
     }
 
     private void close() {

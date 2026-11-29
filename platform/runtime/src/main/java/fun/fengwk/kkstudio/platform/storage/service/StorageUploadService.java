@@ -237,17 +237,18 @@ public class StorageUploadService {
     String tempKey = StorageObjectKeys.uploadOriginal(uploadId);
     S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey);
     verifyObject(head, upload);
-    StorageMediaFacts facts =
-        upload.getFormat() == null
-            ? mediaProbe.probe(tempKey, head)
-            : new StorageMediaFacts(
-                upload.getDeclaredMediaType(),
-                upload.getStoredWidth().longValue(),
-                upload.getStoredHeight().longValue(),
-                null);
+    StorageMediaFacts facts = mediaProbe.probe(tempKey, head);
     if (upload.getFormat() == null) {
       verifyProbedImage(
           upload.getDeclaredMediaType(), facts.mediaType(), facts.width(), facts.height());
+    } else {
+      verifyProbedImage(
+          upload.getDeclaredMediaType(),
+          upload.getStoredWidth(),
+          upload.getStoredHeight(),
+          facts.mediaType(),
+          facts.width(),
+          facts.height());
     }
     UUID blobId = materializeAndBind(upload, facts, uploadTtl);
     return toDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl), null);

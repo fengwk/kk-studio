@@ -262,6 +262,148 @@ class ApplicationEventWebSocketHandlerTest {
     verify(nativeSession).close(eq(4001), eq("NOT_AUTHENTICATED"), any(Callback.class));
   }
 
+  /**
+   * 测试意图：单个连接的鉴权复核抛出运行时异常时，必须按安全失败立即撤销该连接的订阅与 IDE 证明并关闭会话，且不得中断同节点的其他连接或杀死 scheduleAtFixedRate
+   * 定时任务。
+   */
+  @Test
+  void heartbeatTickIsolatesAuthenticationRecheckExceptionAndKeepsOtherConnectionsAndScheduleAlive()
+      throws Exception {
+    AutoCloseable brokenSubscription = mock(AutoCloseable.class);
+    when(threadSnapshotSource.subscribe(any(), any()))
+        .thenReturn(subscribed(0L, brokenSubscription))
+        .thenReturn(subscribed(0L, () -> {}));
+
+    ScheduledExecutorService realScheduler = Executors.newSingleThreadScheduledExecutor();
+    try {
+      StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+      UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+      StudioPrincipal healthyPrincipal =
+          new StudioPrincipal(healthyUserId, "healthy-user", StudioRole.USER);
+      when(accounts.authenticate("broken-session")).thenReturn(Optional.of(principal));
+      when(accounts.authenticate("healthy-session")).thenReturn(Optional.of(healthyPrincipal));
+
+      ApplicationEventWebSocketHandler scheduledHandler =
+          new ApplicationEventWebSocketHandler(
+              hub,
+              new EventFrameCodec(new RealtimeEventJsonCodec(), JsonMapper.builder().build()),
+              new ApplicationEventSettings(
+                  DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, 10_000L, 1_000L),
+              EVENT_NODE,
+              browserUseRegistry,
+              realScheduler,
+              nowNanos::get,
+              accounts,
+              access,
+              mock(ChatSpaceService.class));
+      try {
+        SentRecorder brokenRecorder = new SentRecorder();
+        WebSocketSession brokenSession =
+            newMockSession("session-broken", principal, "broken-session", brokenRecorder);
+        SentRecorder healthyRecorder = new SentRecorder();
+        CountDownLatch healthySecondHeartbeat = new CountDownLatch(2);
+        WebSocketSession healthySession =
+            newMockSession(
+                "session-healthy",
+                healthyPrincipal,
+                "healthy-session",
+                healthyRecorder,
+                text -> {
+                  if (text.contains("\"type\":\"heartbeat\"")) {
+                    healthySecondHeartbeat.countDown();
+                  }
+                });
+
+        scheduledHandler.afterConnectionEstablished(brokenSession);
+        scheduledHandler.afterConnectionEstablished(healthySession);
+
+        ConnectionIdentity brokenIdentity =
+            new ConnectionIdentity(
+                EVENT_NODE,
+                UUID.fromString(
+                    JsonMapper.builder()
+                        .build()
+                        .readTree(brokenRecorder.connectedFrame)
+                        .path("connectionId")
+                        .asText()));
+        scheduledHandler.handleTextMessage(brokenSession, textMessage(subscribeFrame(THREAD)));
+        brokenRecorder.complete(0);
+        scheduledHandler.handleTextMessage(
+            brokenSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+        brokenRecorder.complete(1);
+        assertTrue(browserUseRegistry.usage(brokenIdentity).isPresent());
+
+        // 数据库复核对 broken-session 抛异常，不得杀死定时任务或放行未确认连接。
+        when(accounts.authenticate("broken-session"))
+            .thenThrow(new IllegalStateException("database unavailable"));
+        nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
+
+        // 等待真实 scheduleAtFixedRate 至少成功跑完两轮（推进时钟触发第二轮 heartbeat），证明定时任务未死亡。
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        boolean advancedForSecondTick = false;
+        while (healthySecondHeartbeat.getCount() > 0 && System.nanoTime() < deadline) {
+          if (healthySecondHeartbeat.getCount() == 1 && !advancedForSecondTick) {
+            for (int i = 0; i < healthyRecorder.callbacks.size(); i++) {
+              healthyRecorder.complete(i);
+            }
+            nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
+            advancedForSecondTick = true;
+          }
+          healthySecondHeartbeat.await(50, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(
+            0L,
+            healthySecondHeartbeat.getCount(),
+            "scheduleAtFixedRate must remain alive and deliver subsequent heartbeats");
+
+        verify(brokenSubscription).close();
+        assertFalse(browserUseRegistry.usage(brokenIdentity).isPresent());
+        assertEquals(
+            "{\"type\":\"error\",\"code\":\"SEND_FAILED\",\"message\":\"Authentication check"
+                + " failed\"}",
+            brokenRecorder.sent.getLast());
+        brokenRecorder.complete(brokenRecorder.callbacks.size() - 1);
+        verify((Session) ((NativeWebSocketSession) brokenSession).getNativeSession())
+            .close(eq(StatusCode.SERVER_ERROR), eq("SEND_FAILED"), any(Callback.class));
+        verify((Session) ((NativeWebSocketSession) healthySession).getNativeSession(), never())
+            .close(any(int.class), any(String.class), any(Callback.class));
+      } finally {
+        scheduledHandler.shutdown();
+      }
+    } finally {
+      realScheduler.shutdownNow();
+    }
+  }
+
+  /** 测试意图：周期权限复核抛异常时必须移除未确认订阅并按安全失败关闭连接，绝不只吞异常继续推送。 */
+  @Test
+  void periodicAuthorizationRecheckExceptionFailsClosedAndReleasesSubscriptions() throws Exception {
+    AutoCloseable release = mock(AutoCloseable.class);
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
+    handler.afterConnectionEstablished(springSession);
+    ConnectionIdentity identity = connectedIdentity();
+    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    recorder.complete(0);
+    handler.handleTextMessage(
+        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    recorder.complete(1);
+    assertTrue(browserUseRegistry.usage(identity).isPresent());
+
+    when(access.allowsThread(any(), eq(THREAD)))
+        .thenThrow(new IllegalStateException("database unavailable"));
+    nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
+    handler.heartbeatTick();
+
+    verify(release).close();
+    assertFalse(browserUseRegistry.usage(identity).isPresent());
+    assertEquals(
+        "{\"type\":\"error\",\"code\":\"SEND_FAILED\",\"message\":\"Authorization check failed\"}",
+        recorder.sent.getLast());
+    recorder.complete(2);
+    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
+        .close(eq(StatusCode.SERVER_ERROR), eq("SEND_FAILED"), any(Callback.class));
+  }
+
   @Test
   void demotedAccountKeepsInteractionsSubscription() throws Exception {
     AutoCloseable releaseInteractions = mock(AutoCloseable.class);
@@ -1377,6 +1519,59 @@ class ApplicationEventWebSocketHandlerTest {
 
   private static TextMessage textMessage(String payload) {
     return new TextMessage(payload);
+  }
+
+  private static WebSocketSession newMockSession(
+      String sessionId, StudioPrincipal principal, String token, SentRecorder sessionRecorder) {
+    return newMockSession(sessionId, principal, token, sessionRecorder, ignored -> {});
+  }
+
+  private static WebSocketSession newMockSession(
+      String sessionId,
+      StudioPrincipal principal,
+      String token,
+      SentRecorder sessionRecorder,
+      Consumer<String> onTextSent) {
+    Session jettySession = mock(Session.class);
+    doAnswer(
+            inv -> {
+              String text = inv.getArgument(0);
+              Callback callback = inv.getArgument(1);
+              if (text.contains("\"type\":\"connected\"")) {
+                sessionRecorder.connectedFrame = text;
+                callback.succeed();
+                return null;
+              }
+              sessionRecorder.sent.add(text);
+              sessionRecorder.callbacks.add(callback);
+              onTextSent.accept(text);
+              return null;
+            })
+        .when(jettySession)
+        .sendText(any(String.class), any(Callback.class));
+    doAnswer(
+            inv -> {
+              sessionRecorder.pings.add(inv.getArgument(0));
+              Callback callback = inv.getArgument(1);
+              if (callback != null) {
+                callback.succeed();
+              }
+              return null;
+            })
+        .when(jettySession)
+        .sendPing(any(ByteBuffer.class), any(Callback.class));
+    WebSocketSession mockSession =
+        mock(WebSocketSession.class, withSettings().extraInterfaces(NativeWebSocketSession.class));
+    when(mockSession.getId()).thenReturn(sessionId);
+    when(mockSession.getAttributes())
+        .thenReturn(
+            Map.of(
+                StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
+                principal,
+                StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
+                token));
+    when(((NativeWebSocketSession) mockSession).getNativeSession()).thenReturn(jettySession);
+    return mockSession;
   }
 
   private static final class SentRecorder {

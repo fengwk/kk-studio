@@ -9,9 +9,14 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonArchitecture;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateArtifact;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 意图：官方发布解析必须只接受「非草稿、tag 匹配、目标 os/arch 五件套资产齐全、制品地址就是官方地址」的完整发布，且官方校验文件必须可读并能解析出摘要（摘要不对外输出）；
@@ -117,6 +122,52 @@ class OfficialDaemonReleaseProviderTest {
             .isEmpty());
   }
 
+  /** 成功解析结果在短期 TTL 内命中内存缓存（Linux 与 WSL 共享同一归档键），到期后重新探测。 */
+  @Test
+  void cachesPositiveResolutionWithinTtlAndRefreshesAfterExpiry() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-08-05T00:00:00Z"));
+    FakeFeed feed =
+        new FakeFeed(release(false, TAG, COMPLETE_ASSETS, ARTIFACT_URL), SHA + "  " + ARTIFACT);
+    OfficialDaemonReleaseProvider provider =
+        new OfficialDaemonReleaseProvider(feed, VERSION, clock);
+
+    assertEquals(VERSION, provider.resolveTarget(OS, ARCH).orElseThrow().targetVersion());
+    assertEquals(
+        VERSION,
+        provider.resolveTarget(DaemonOperatingSystem.WSL, ARCH).orElseThrow().targetVersion());
+    assertEquals(1, feed.tagReads);
+    assertEquals(1, feed.assetReads);
+
+    clock.advanceSeconds(OfficialDaemonReleaseProvider.POSITIVE_CACHE_TTL.toSeconds() - 1);
+    assertEquals(VERSION, provider.resolveTarget(OS, ARCH).orElseThrow().targetVersion());
+    assertEquals(1, feed.tagReads);
+    assertEquals(1, feed.assetReads);
+
+    clock.advanceSeconds(1);
+    assertEquals(VERSION, provider.resolveTarget(OS, ARCH).orElseThrow().targetVersion());
+    assertEquals(2, feed.tagReads);
+    assertEquals(2, feed.assetReads);
+  }
+
+  /** 未就绪或探测失败结果在更短的负缓存窗口内不重复打上游，窗口过期后可恢复为可用。 */
+  @Test
+  void cachesNegativeResolutionBrieflyAndRecoversAfterExpiry() {
+    MutableClock clock = new MutableClock(Instant.parse("2026-08-05T00:00:00Z"));
+    FakeFeed feed = new FakeFeed(release(true, TAG, COMPLETE_ASSETS, ARTIFACT_URL), SHA);
+    OfficialDaemonReleaseProvider provider =
+        new OfficialDaemonReleaseProvider(feed, VERSION, clock);
+
+    assertTrue(provider.resolveTarget(OS, ARCH).isEmpty());
+    feed.metadata = release(false, TAG, COMPLETE_ASSETS, ARTIFACT_URL);
+    clock.advanceSeconds(OfficialDaemonReleaseProvider.NEGATIVE_CACHE_TTL.toSeconds() - 1);
+    assertTrue(provider.resolveTarget(OS, ARCH).isEmpty());
+    assertEquals(1, feed.tagReads);
+
+    clock.advanceSeconds(1);
+    assertEquals(VERSION, provider.resolveTarget(OS, ARCH).orElseThrow().targetVersion());
+    assertEquals(2, feed.tagReads);
+  }
+
   private static String release(
       boolean draft, String tag, List<String> assets, String artifactDownloadUrl) {
     StringBuilder builder = new StringBuilder();
@@ -142,9 +193,11 @@ class OfficialDaemonReleaseProviderTest {
   /** 只读 fake：按请求的 tag 返回元数据，按 URL 后缀返回校验文件。 */
   private static final class FakeFeed implements OfficialDaemonReleaseProvider.OfficialReleaseFeed {
 
-    private final String metadata;
+    private String metadata;
     private final String checksum;
     private String requestedTag;
+    private int tagReads;
+    private int assetReads;
 
     private FakeFeed(String metadata, String checksum) {
       this.metadata = metadata;
@@ -153,13 +206,42 @@ class OfficialDaemonReleaseProviderTest {
 
     @Override
     public Optional<String> readTagRelease(String tag) {
+      tagReads++;
       requestedTag = tag;
       return Optional.ofNullable(metadata);
     }
 
     @Override
     public Optional<String> readAsset(String url) {
+      assetReads++;
       return url.endsWith(".sha256") ? Optional.of(checksum) : Optional.empty();
+    }
+  }
+
+  private static final class MutableClock extends Clock {
+    private final AtomicReference<Instant> current;
+
+    private MutableClock(Instant initial) {
+      this.current = new AtomicReference<>(initial);
+    }
+
+    private void advanceSeconds(long seconds) {
+      current.updateAndGet(instant -> instant.plusSeconds(seconds));
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return this;
+    }
+
+    @Override
+    public Instant instant() {
+      return current.get();
     }
   }
 }

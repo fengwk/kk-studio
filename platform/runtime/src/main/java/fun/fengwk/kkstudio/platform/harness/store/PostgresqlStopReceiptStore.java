@@ -233,14 +233,16 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
             from harness_thread_stop_receipt receipt
             join harness_thread_stop_receipt root
               on root.thread_id = ?
-             and root.stop_request_id = root.root_stop_request_id
-            where receipt.root_stop_request_id = ?
+             and root.stop_request_id = ?
+             and root.root_stop_request_id = ?
+            where receipt.root_stop_request_id = root.root_stop_request_id
               and receipt.thread_id in (select id from stop_subtree)
             order by receipt.thread_id
             """,
             STOP_RECEIPT_IDENTITY,
             rootThreadId,
             rootThreadId,
+            rootStopRequestId,
             rootStopRequestId)
         .stream()
         .map(this::toReceipt)

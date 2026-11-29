@@ -672,6 +672,25 @@ class ConfigSyncParserTest {
                     + "    url: https://mcp.example.com/mcp\n"
                     + "    headers:\n"
                     + "      Authorization: 5\n"));
+    assertThrows(
+        DomainException.class,
+        () ->
+            parser.parse(
+                "mcpServers:\n"
+                    + "  - name: mcp\n"
+                    + "    url: https://mcp.example.com/mcp\n"
+                    + "    headers:\n"
+                    + "      Authorization: ${KK_STUDIO_DB_PASSWORD}\n"));
+    ConfigSyncParser.ParsedDocument namespacedEnv =
+        parser.parse(
+            "mcpServers:\n"
+                + "  - name: mcp\n"
+                + "    url: https://mcp.example.com/mcp\n"
+                + "    headers:\n"
+                + "      Authorization: ${KK_STUDIO_MCP_GITHUB_TOKEN}\n");
+    assertEquals(
+        "${KK_STUDIO_MCP_GITHUB_TOKEN}",
+        namespacedEnv.mcpServers().get(0).config().headers().get("Authorization"));
   }
 
   /** 已安装插件的普通值按插件自身 schema 归一化；wire 只承载 pluginId 与 valuesJson。 */

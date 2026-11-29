@@ -81,7 +81,7 @@ class PluginCredentialRefreshServiceTest {
         .thenReturn(true);
 
     assertEquals(1, service().refreshOnce());
-    verify(repository)
+    verify(repository, times(2))
         .markExpiredLeasesUncertain(
             List.of(PLUGIN_ID),
             "plugin credential refresh lease expired before a result was observed");
@@ -90,6 +90,31 @@ class PluginCredentialRefreshServiceTest {
             eq(List.of(PLUGIN_ID)),
             eq(properties.getRefresh().getLeaseDuration()),
             any(UUID.class));
+  }
+
+  /** 每轮领取前都会收敛在上一轮刷新期间过期的租约；本轮刚领取但发请求前已过期的租约也会立即收敛。 */
+  @Test
+  void convergesExpiredLeasesBeforeEveryPassAndOnLostLease() {
+    refresher =
+        snapshot ->
+            new PluginCredentialMaterial(
+                "CN", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NEW_PAYLOAD);
+    PluginCredentialRow first = claimed();
+    PluginCredentialRow lost = claimed();
+    when(repository.markExpiredLeasesUncertain(
+            List.of(PLUGIN_ID), PluginCredentialRow.LEASE_EXPIRED_ERROR))
+        .thenReturn(0, 1, 1);
+    when(repository.claimDue(eq(List.of(PLUGIN_ID)), any(), any(UUID.class)))
+        .thenReturn(Optional.of(first), Optional.of(lost));
+    when(repository.ownsUnexpiredLease(first)).thenReturn(true);
+    when(repository.finalizeSuccess(
+            first, NEW_PAYLOAD, "CN", NOW.plusSeconds(3600), NOW.plusSeconds(1800), NOW))
+        .thenReturn(true);
+    when(repository.ownsUnexpiredLease(lost)).thenReturn(false);
+
+    assertEquals(3, service().refreshOnce());
+    verify(repository, times(3))
+        .markExpiredLeasesUncertain(List.of(PLUGIN_ID), PluginCredentialRow.LEASE_EXPIRED_ERROR);
   }
 
   /** 认证拒绝转为需重新登录，未发出延迟重试，其余异常收敛为结果未知。 */

@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
@@ -123,17 +124,22 @@ public final class EnvironmentDaemonServer
   }
 
   @Override
+  public boolean authenticate(DaemonHandshake handshake) {
+    Objects.requireNonNull(handshake, "handshake");
+    Optional<DaemonRegistration> registrationOpt =
+        registrationDirectory.findByRegistrationToken(handshake.registrationToken());
+    return registrationOpt.isPresent()
+        && handshake.environmentId().equals(registrationOpt.get().environmentId());
+  }
+
+  @Override
   public DaemonAdmission admit(DaemonHandshake handshake) {
     Objects.requireNonNull(handshake, "handshake");
     if (draining) {
       return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
     }
-    String token = handshake.registrationToken();
     EnvironmentId environmentId = handshake.environmentId();
-
-    Optional<DaemonRegistration> registrationOpt =
-        registrationDirectory.findByRegistrationToken(token);
-    if (registrationOpt.isEmpty() || !environmentId.equals(registrationOpt.get().environmentId())) {
+    if (!authenticate(handshake)) {
       return new DaemonAdmission.Rejected();
     }
 
@@ -485,9 +491,11 @@ public final class EnvironmentDaemonServer
         throw new EnvironmentCapabilityBusyException(
             "environment " + environmentId + " is being updated");
       }
+      // 确定未发出的本地协议组装与合法性校验必须在登记在途调用之前完成，避免本地拒绝误关健康连接或残留幽灵调用。
+      Envelope invokeEnvelope = invokeEnvelope(environmentId, invocationId, request, settings());
+      ControlProtocolCodec.validateBinary(invokeEnvelope);
       invocationTracker.register(active);
 
-      Envelope invokeEnvelope = invokeEnvelope(environmentId, invocationId, request, settings());
       try {
         outcome = session.offerResult(invokeEnvelope);
         if (outcome == DaemonOfferResult.ACCEPTED) {

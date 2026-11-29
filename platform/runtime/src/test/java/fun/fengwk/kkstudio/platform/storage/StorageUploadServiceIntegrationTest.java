@@ -16,7 +16,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -452,7 +451,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     byte[] content = "hello".getBytes(StandardCharsets.UTF_8);
     String blobId = completeFirstUpload(content);
 
-    StorageUploadDTO upload = reserve("copy.png", "image/png", content.length, sha256Hex(content));
+    StorageUploadDTO upload =
+        reserve("copy.bin", "application/octet-stream", content.length, sha256Hex(content));
 
     assertEquals(blobId, readyOf(upload).getBlobId());
     assertEquals(
@@ -552,26 +552,73 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   }
 
   @Test
-  void completeUsesClientImageFactsWithoutProbingUploadedBytes() throws Exception {
+  void completeProbesAndVerifiesBrowserUploadedImages() throws Exception {
     byte[] content = tinyPng();
-    StorageUploadPendingDTO pending =
-        pendingOf(reserve("scaled.png", "image/png", content.length, sha256Hex(content)));
+    StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
+    request.setFilename("scaled.png");
+    request.setMediaType("image/png");
+    request.setSizeBytes((long) content.length);
+    request.setSha256(sha256Hex(content));
+    request.setFormat("png");
+    request.setOriginalWidth(400);
+    request.setOriginalHeight(300);
+    request.setStoredWidth(16);
+    request.setStoredHeight(12);
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
     assertEquals("png", pending.getFormat());
-    assertEquals(1, pending.getOriginalWidth());
-    assertEquals(1, pending.getOriginalHeight());
-    assertEquals(1, pending.getStoredWidth());
-    assertEquals(1, pending.getStoredHeight());
+    assertEquals(400, pending.getOriginalWidth());
+    assertEquals(300, pending.getOriginalHeight());
+    assertEquals(16, pending.getStoredWidth());
+    assertEquals(12, pending.getStoredHeight());
     putUploadContent(pending.getId(), content, "image/png");
 
     StorageUploadReadyDTO ready =
         readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
 
     assertEquals("png", ready.getFormat());
-    assertEquals(1, ready.getOriginalWidth());
-    assertEquals(1, ready.getStoredWidth());
-    assertEquals(1L, blobRow(ready.getBlobId()).width());
-    assertEquals(1L, blobRow(ready.getBlobId()).height());
-    verify(mediaProbe, never()).probe(any(), any());
+    assertEquals(400, ready.getOriginalWidth());
+    assertEquals(16, ready.getStoredWidth());
+    // storage_blob 仅保存服务端探针核实的存储对象宽高，绝不混入客户端声明的缩放前 originalWidth/Height。
+    assertEquals(16L, blobRow(ready.getBlobId()).width());
+    assertEquals(12L, blobRow(ready.getBlobId()).height());
+    verify(mediaProbe).probe(any(), any());
+  }
+
+  @Test
+  void completeRejectsBrowserImageWithSpoofedMimeOrStoredDimensions() throws Exception {
+    // 伪造图片 MIME：把纯文本字节伪装成 PNG 上传，不得写入全局去重 storage_blob。
+    byte[] fakePng = "not-an-image".getBytes(StandardCharsets.UTF_8);
+    StorageUploadDTO spoofedMime =
+        reserve("spoof.png", "image/png", fakePng.length, sha256Hex(fakePng));
+    putUploadContent(spoofedMime.getId(), fakePng, "image/png");
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(spoofedMime.getId())), "MIME type");
+    assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
+
+    // 伪造存储宽高：真实对象是 16x12 PNG，但客户端谎报 storedWidth=2x2，必须以 STORAGE_VERIFICATION 拒绝。
+    byte[] realPng = tinyPng();
+    StorageUploadReserveRequestDTO wrongDimsRequest = new StorageUploadReserveRequestDTO();
+    wrongDimsRequest.setFilename("wrong-dims.png");
+    wrongDimsRequest.setMediaType("image/png");
+    wrongDimsRequest.setSizeBytes((long) realPng.length);
+    wrongDimsRequest.setSha256(sha256Hex(realPng));
+    wrongDimsRequest.setFormat("png");
+    wrongDimsRequest.setOriginalWidth(2);
+    wrongDimsRequest.setOriginalHeight(2);
+    wrongDimsRequest.setStoredWidth(2);
+    wrongDimsRequest.setStoredHeight(2);
+    StorageUploadDTO wrongDims = storageUploadService.reserve(wrongDimsRequest);
+    putUploadContent(wrongDims.getId(), realPng, "image/png");
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(wrongDims.getId())), "dimensions");
+    assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
+
+    // 去重命中同样校验：已有非图片 Blob 不允许被后续图片 reserve 伪装命中。
+    byte[] textBytes = "plain-blob".getBytes(StandardCharsets.UTF_8);
+    completeFirstUpload(textBytes);
+    assertStorageVerification(
+        () -> reserve("disguise.png", "image/png", textBytes.length, sha256Hex(textBytes)),
+        "MIME type");
   }
 
   @Test
@@ -1599,10 +1646,10 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     String normalizedMediaType = mediaType.trim();
     if (normalizedMediaType.startsWith("image/")) {
       request.setFormat(normalizedMediaType.substring("image/".length()));
-      request.setOriginalWidth(1);
-      request.setOriginalHeight(1);
-      request.setStoredWidth(1);
-      request.setStoredHeight(1);
+      request.setOriginalWidth(16);
+      request.setOriginalHeight(12);
+      request.setStoredWidth(16);
+      request.setStoredHeight(12);
     }
     return storageUploadService.reserve(request);
   }

@@ -173,22 +173,41 @@ class McpConfigParserTest {
   }
 
   @Test
-  void resolvesWholeValueEnvironmentPlaceholdersOnly() {
-    // 意图：仅整值 ${VAR} 被替换；不会替换内嵌片段，缺失变量确定性拒绝且不回显变量值
+  void resolvesWholeValueEnvironmentPlaceholdersWithinMcpNamespaceOnly() {
+    // 意图：仅整值 ${KK_STUDIO_MCP_*} 被替换；拒绝跨命名空间读取宿主机进程敏感环境变量
     Map<String, String> headers = new LinkedHashMap<>();
-    headers.put("Authorization", "${TOKEN}");
+    headers.put("Authorization", "${KK_STUDIO_MCP_TOKEN}");
     headers.put("X-Literal", "Bearer ${TOKEN}");
     headers.put("X-Plain", "plain");
 
     Map<String, String> resolved =
-        McpConfigParser.resolveHeaders(headers, name -> "TOKEN".equals(name) ? "resolved" : null);
+        McpConfigParser.resolveHeaders(
+            headers, name -> "KK_STUDIO_MCP_TOKEN".equals(name) ? "resolved" : null);
     assertEquals("resolved", resolved.get("Authorization"));
     assertEquals("Bearer ${TOKEN}", resolved.get("X-Literal"));
     assertEquals("plain", resolved.get("X-Plain"));
 
     assertThrows(
         DomainException.class,
-        () -> McpConfigParser.resolveHeaders(Map.of("Authorization", "${MISSING}"), name -> null));
+        () ->
+            McpConfigParser.resolveHeaders(
+                Map.of("Authorization", "${KK_STUDIO_MCP_MISSING}"), name -> null));
+
+    for (String forbidden :
+        new String[] {
+          "${KK_STUDIO_DB_PASSWORD}", "${KK_STUDIO_CLUSTER_SECRET}", "${TOKEN}", "${KK_STUDIO_MCP_}"
+        }) {
+      DomainException resolveError =
+          assertThrows(
+              DomainException.class,
+              () -> McpConfigParser.resolveHeaders(Map.of("Authorization", forbidden), n -> "x"));
+      assertTrue(resolveError.getMessage().contains(McpConfigParser.ALLOWED_ENV_VAR_PREFIX));
+      assertThrows(
+          DomainException.class,
+          () ->
+              McpConfigParser.normalizeHttpConfig(
+                  "https://a.example.com", Map.of("Authorization", forbidden), true, 1000L));
+    }
   }
 
   /** 与 create 入口一致：先校验名称，再把秘密更新解析为 header 映射并规范化。 */

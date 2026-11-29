@@ -506,6 +506,11 @@ class DaemonHttp2SessionLoopbackTest {
         EnvironmentTunnel tunnel) {}
 
     @Override
+    public boolean authenticate(DaemonHandshake handshake) {
+      return true;
+    }
+
+    @Override
     public DaemonAdmission admit(DaemonHandshake handshake) {
       return ADMITTED;
     }

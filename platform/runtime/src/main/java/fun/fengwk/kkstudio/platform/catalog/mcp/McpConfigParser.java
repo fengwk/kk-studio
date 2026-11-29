@@ -28,6 +28,7 @@ public final class McpConfigParser {
   private static final Pattern NAME_PATTERN = Pattern.compile("^[a-z][a-z0-9_]*$");
   public static final long DEFAULT_TIMEOUT_MILLIS = 60_000L;
   public static final int URL_MAX_LENGTH = 2048;
+  public static final String ALLOWED_ENV_VAR_PREFIX = "KK_STUDIO_MCP_";
   private static final int HEADER_NAME_MAX_LENGTH = 256;
   private static final int HEADER_VALUE_MAX_LENGTH = 8192;
 
@@ -150,6 +151,10 @@ public final class McpConfigParser {
       if (value.codePoints().anyMatch(Character::isISOControl)) {
         throw DomainException.validation(RESOURCE, "header values must not contain control chars");
       }
+      Matcher matcher = WHOLE_VAR_PATTERN.matcher(value.trim());
+      if (matcher.matches()) {
+        requireAllowedEnvVarName(matcher.group(1));
+      }
       normalized.put(key, value);
     }
     return Collections.unmodifiableMap(normalized);
@@ -191,7 +196,7 @@ public final class McpConfigParser {
     return timeoutMillis;
   }
 
-  /** 解析并替换 header 值中的整值 {@code ${VAR}} 占位符。 */
+  /** 解析并替换 header 值中的整值 {@code ${VAR}} 占位符；仅允许 {@code KK_STUDIO_MCP_} 命名空间的环境变量。 */
   public static Map<String, String> resolveHeaders(
       Map<String, String> headers, Function<String, String> envProvider) {
     if (headers == null || headers.isEmpty()) {
@@ -206,6 +211,7 @@ public final class McpConfigParser {
         Matcher matcher = WHOLE_VAR_PATTERN.matcher(value.trim());
         if (matcher.matches()) {
           String varName = matcher.group(1);
+          requireAllowedEnvVarName(varName);
           String resolvedVal = envProvider.apply(varName);
           if (resolvedVal == null || resolvedVal.isBlank()) {
             throw DomainException.validation(
@@ -218,5 +224,17 @@ public final class McpConfigParser {
       resolved.put(key, value);
     }
     return Collections.unmodifiableMap(resolved);
+  }
+
+  private static void requireAllowedEnvVarName(String varName) {
+    if (!varName.startsWith(ALLOWED_ENV_VAR_PREFIX)
+        || varName.length() == ALLOWED_ENV_VAR_PREFIX.length()) {
+      throw DomainException.validation(
+          RESOURCE,
+          "environment variable placeholder must start with "
+              + ALLOWED_ENV_VAR_PREFIX
+              + ": "
+              + varName);
+    }
   }
 }

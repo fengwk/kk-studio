@@ -62,6 +62,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdatePhase;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExited;
@@ -624,6 +625,38 @@ class EnvironmentDaemonServerTest {
     assertEquals(0, listener.exitConfirmations, "普通终态不得自行确认退出");
   }
 
+  /** 测试意图：确定未发出的本地协议校验失败不得关闭健康连接，也不得在 invocationTracker 留下幽灵调用。 */
+  @Test
+  void localProtocolValidationFailureKeepsHealthySessionAndLeavesNoGhostInvocation() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("channel-local-validation");
+    EnvironmentCapabilityDescriptor descriptor =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.FS_READ);
+    // 超过单帧 16 MiB 协议上限的 argumentsJson 在本地协议校验阶段即被拒绝，一字节都未送入传输队列。
+    EnvironmentCapabilityExecutionRequest invalidRequest =
+        new EnvironmentCapabilityExecutionRequest(
+            descriptor,
+            new EnvironmentCapabilityCall(
+                CALL_ONE.toString(),
+                "{\"path\":\"/srv/repo/" + "a".repeat(ControlFraming.MAX_MESSAGE_BYTES) + "\"}"),
+            Duration.ofSeconds(5));
+
+    assertThrows(
+        ControlProtocolException.class,
+        () -> fixture.server.invoke(ENVIRONMENT_ID, invalidRequest, new RecordingListener()));
+
+    assertFalse(channel.closed(), "本地协议校验失败绝不能误关健康的 Daemon 连接");
+    assertTrue(fixture.server.isReady(ENVIRONMENT_ID));
+    assertEquals(0, fixture.server.activeInvocationCount(ENVIRONMENT_ID));
+    assertEquals(List.of(MessageType.SETTINGS), channel.messageTypes());
+
+    // 同一 CALL_ONE 未被幽灵登记污染，修正参数后可立即在同一连接上正常发起调用。
+    RecordingListener validListener = new RecordingListener();
+    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_ONE), validListener);
+    fixture.receive(channel, completedEnvelope(CALL_ONE.toString(), "ok"));
+    assertEquals("ok", validListener.completedText());
+  }
+
   /** 测试意图：恢复 RECOVER 被本地队列 BUSY 拒绝时不得记成已送达；关闭当前连接并保留在途调用，下一同实例代际重试 RECOVER，不重发 INVOKE。 */
   @Test
   void recoveryBusyClosesConnectionAndRetriesNextGeneration() {
@@ -849,6 +882,26 @@ class EnvironmentDaemonServerTest {
     } finally {
       racers.shutdownNow();
     }
+  }
+
+  /** 测试意图：独立握手鉴权只核对注册凭据与卡片归属，不占用连接租约，也不打断既有 READY 连接。 */
+  @Test
+  void authenticateChecksRegistrationOwnershipWithoutAcquiringLeaseOrDisruptingActiveSession() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel activeChannel = fixture.connectReady("channel-authenticate-only");
+    fixture.leaseStore.acquired = false;
+
+    assertTrue(
+        fixture.server.authenticate(new DaemonHandshake(ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID)));
+    assertFalse(
+        fixture.server.authenticate(
+            new DaemonHandshake(ENVIRONMENT_ID, OTHER_TOKEN, OTHER_INSTANCE_ID)));
+    assertFalse(
+        fixture.server.authenticate(
+            new DaemonHandshake(OTHER_ENVIRONMENT_ID, TOKEN, OTHER_INSTANCE_ID)));
+
+    assertFalse(fixture.leaseStore.acquired);
+    assertFalse(activeChannel.closed());
   }
 
   /** 测试意图：expire 只接受本核心签发的执行句柄。 */

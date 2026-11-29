@@ -6,6 +6,14 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
 public interface DaemonSessions {
 
   /**
+   * 仅校验握手身份（注册令牌存在且归属声明的环境卡片），不占用连接租约、不打断既有连接。
+   *
+   * @param handshake 握手信息
+   * @return 身份匹配时返回 {@code true}；令牌未知或环境不匹配时返回 {@code false}
+   */
+  boolean authenticate(DaemonHandshake handshake);
+
+  /**
    * 裁决 Daemon 握手请求。
    *
    * @param handshake 握手信息

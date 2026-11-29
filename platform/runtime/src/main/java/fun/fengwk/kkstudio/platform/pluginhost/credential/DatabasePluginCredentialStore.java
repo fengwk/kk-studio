@@ -34,17 +34,10 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
 
   @Override
   public PluginCredentialProjection projection(String pluginId) {
+    Instant now = clock.instant();
     return repository
         .find(pluginId)
-        .map(
-            row ->
-                new PluginCredentialProjection(
-                    row.status(),
-                    row.region(),
-                    row.expiresAt(),
-                    row.nextRefreshAt(),
-                    row.lastRefreshedAt(),
-                    row.lastRefreshError()))
+        .map(row -> row.projection(now))
         .orElseGet(PluginCredentialProjection::notConnected);
   }
 
@@ -89,8 +82,13 @@ public final class DatabasePluginCredentialStore implements PluginCredentialStor
           PluginCredentialUnavailableReason.REFRESH_UNCERTAIN,
           "plugin credential refresh outcome is unknown; re-authenticate the plugin");
       default -> {
-        // CONNECTED 与 REFRESH_FAILED（旧凭据仍在本地时限内）都可用。
+        // CONNECTED 与 REFRESH_FAILED（旧凭据仍在本地时限内且无过期刷新租约）都可用。
       }
+    }
+    if (row.refreshLeaseExpired(now)) {
+      throw unavailable(
+          PluginCredentialUnavailableReason.REFRESH_UNCERTAIN,
+          "plugin credential refresh outcome is unknown; re-authenticate the plugin");
     }
     if (row.expiresAt() != null && !row.expiresAt().isAfter(now)) {
       throw unavailable(

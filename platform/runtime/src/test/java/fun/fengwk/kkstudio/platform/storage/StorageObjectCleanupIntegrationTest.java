@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
 import java.io.ByteArrayInputStream;
 import java.sql.Timestamp;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -208,8 +209,13 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
 
   /** 迟到预览写入：blob 回收后重建预览对象，清扫必须把它删掉而记录仍在。 */
   @Test
-  void latePreviewWriteAfterBlobReleaseIsSwept() {
-    byte[] content = StorageIntegrationSupport.utf8("preview");
+  void latePreviewWriteAfterBlobReleaseIsSwept() throws Exception {
+    byte[] content;
+    try (var input =
+        StorageObjectCleanupIntegrationTest.class.getResourceAsStream(
+            "/fun/fengwk/kkstudio/platform/storage/media/tiny.png")) {
+      content = Objects.requireNonNull(input).readAllBytes();
+    }
     StorageUploadDTO pending = reserve("preview.png", "image/png", content);
     UUID uploadId = UUID.fromString(pending.getId());
     UUID blobId = UUID.fromString(complete(pending, content, "image/png"));

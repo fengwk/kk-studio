@@ -72,7 +72,9 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
   private final AtomicBoolean sessionEstablished = new AtomicBoolean(false);
   private final AtomicBoolean abandonMarker = new AtomicBoolean(false);
   private final AtomicBoolean closed = new AtomicBoolean(false);
+  private final AtomicBoolean daemonSessionClosed = new AtomicBoolean(false);
 
+  private final Object lifecycleLock = new Object();
   private final Object controlStreamLock = new Object();
 
   private volatile Scheduler.Task abandonTimer;
@@ -269,9 +271,11 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
         });
   }
 
-  private void onControlStreamHeaders200(Stream source) {
-    if (!sessionEstablished.compareAndSet(false, true)) {
-      return;
+  void onControlStreamHeaders200(Stream source) {
+    synchronized (lifecycleLock) {
+      if (closed.get() || !sessionEstablished.compareAndSet(false, true)) {
+        return;
+      }
     }
     cancelAbandonTimer();
     DaemonControlStream ctrl = ensureControlStream(source);
@@ -285,8 +289,17 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
       onSessionFailed(error);
       return;
     }
-    daemonSession = opened;
+    boolean notifyClosedNow = false;
+    synchronized (lifecycleLock) {
+      daemonSession = opened;
+      if (closed.get()) {
+        notifyClosedNow = daemonSessionClosed.compareAndSet(false, true);
+      }
+    }
     ctrl.bindSession(opened);
+    if (notifyClosedNow) {
+      opened.closed();
+    }
   }
 
   /**
@@ -374,15 +387,22 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
     schedulePing();
   }
 
-  private void onSessionFailed(Throwable failure) {
-    if (!closed.compareAndSet(false, true)) {
-      return;
+  void onSessionFailed(Throwable failure) {
+    DaemonSession ds = null;
+    boolean shouldAbandon;
+    synchronized (lifecycleLock) {
+      if (!closed.compareAndSet(false, true)) {
+        return;
+      }
+      shouldAbandon = !sessionEstablished.get();
+      if (daemonSession != null && daemonSessionClosed.compareAndSet(false, true)) {
+        ds = daemonSession;
+      }
     }
     cancelTimers();
-    if (!sessionEstablished.get()) {
+    if (shouldAbandon) {
       doAbandon();
     }
-    DaemonSession ds = daemonSession;
     if (ds != null) {
       ds.closed();
     }
@@ -410,11 +430,19 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
 
   @Override
   public void close() {
-    if (!closed.compareAndSet(false, true)) {
-      return;
+    DaemonSession ds = null;
+    boolean shouldAbandon;
+    synchronized (lifecycleLock) {
+      if (!closed.compareAndSet(false, true)) {
+        return;
+      }
+      shouldAbandon = !sessionEstablished.get();
+      if (daemonSession != null && daemonSessionClosed.compareAndSet(false, true)) {
+        ds = daemonSession;
+      }
     }
     cancelTimers();
-    if (!sessionEstablished.get()) {
+    if (shouldAbandon) {
       doAbandon();
     }
     try {
@@ -422,7 +450,6 @@ public class DaemonHttp2ClientSession implements AutoCloseable {
     } catch (RuntimeException ex) {
       log.warn("Exception closing HTTP/2 session for {}", identity, ex);
     }
-    DaemonSession ds = daemonSession;
     if (ds != null) {
       ds.closed();
     }
