@@ -536,8 +536,8 @@ func TestTransport_HandleControlFlushSerializesWithConcurrentSend(t *testing.T) 
 	}
 }
 
-// Verifies per-call deadlines on /control do not set deadlines on the shared HTTP/2 connection or
-// disrupt a concurrent multiplexed /ide stream.
+// Verifies per-call deadlines leave /control readable and do not disrupt a concurrent
+// multiplexed /ide stream.
 func TestTransport_ControlStreamDeadlinesDoNotDisruptMultiplexedIDEStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -672,18 +672,44 @@ func TestTransport_ControlStreamDeadlinesDoNotDisruptMultiplexedIDEStream(t *tes
 		t.Fatalf("Receive with deadline = %v, err=%v", received, err)
 	}
 
-	// Second: an expired Receive deadline on /control must only time out the /control stream,
-	// without setting a deadline on c.conn or aborting the in-flight /ide stream.
-	shortReceiveCtx, cancelShortReceive := context.WithTimeout(ctx, 30*time.Millisecond)
-	defer cancelShortReceive()
-	if _, err := cc.Receive(shortReceiveCtx); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("short Receive error = %v, want context.DeadlineExceeded", err)
+	assertReceiveTimeout := func() {
+		t.Helper()
+		shortCtx, cancelShort := context.WithTimeout(ctx, 30*time.Millisecond)
+		defer cancelShort()
+		if _, err := cc.Receive(shortCtx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("short Receive error = %v, want context.DeadlineExceeded", err)
+		}
 	}
+	assertReceiveTimeout()
 
-	time.Sleep(25 * time.Millisecond)
+	// Let the next Receive time out again with the pending frame only partially sent.
+	inbound.GetError().Message = proto.String("after-timeout")
+	payload, err := protocol.MarshalEnvelope(inbound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := protocol.EncodeFrame(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const split = 5 // length prefix and one payload byte
+	if _, err := controlWriter.Write(frame[:split]); err != nil {
+		t.Fatal(err)
+	}
+	assertReceiveTimeout()
+	if _, err := controlWriter.Write(frame[split:]); err != nil {
+		t.Fatal(err)
+	}
+	received, err = cc.Receive(ctx)
+	if err != nil || received.GetError().GetMessage() != "after-timeout" {
+		t.Fatalf("Receive after timeout = %v, err=%v", received, err)
+	}
 	close(releaseIDE)
 	ideResult := <-ideDone
 	if ideResult.err != nil || ideResult.body != "ide-response-ok" {
 		t.Fatalf("IDE stream after control Receive timeout = %q, err=%v", ideResult.body, ideResult.err)
 	}
+
+	// Leave a read pending at shutdown; the package leak check covers its retirement.
+	assertReceiveTimeout()
 }

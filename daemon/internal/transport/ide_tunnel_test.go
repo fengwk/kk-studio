@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -238,6 +239,73 @@ func (w *blockedDeadlineResponseWriter) Write(p []byte) (int, error) {
 	w.writeOnce.Do(func() { close(w.writeStarted) })
 	<-w.deadlineHit
 	return 0, os.ErrDeadlineExceeded
+}
+
+type pausedDeadlineResponseWriter struct {
+	*blockedDeadlineResponseWriter
+	resume <-chan struct{}
+}
+
+func (w *pausedDeadlineResponseWriter) SetWriteDeadline(deadline time.Time) error {
+	err := w.blockedDeadlineResponseWriter.SetWriteDeadline(deadline)
+	<-w.resume
+	return err
+}
+
+type ideTestRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f ideTestRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A deadline can unblock the response copy before its callback returns. The handler must still
+// wait for the callback so it cannot touch the writer after the handler returns.
+func TestHandleIDE_WaitsForStartedWriteDeadlineCallback(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		viewCtx, cancelView := context.WithCancel(context.Background())
+		defer cancelView()
+		released := make(chan struct{})
+		cc := &ControlConnection{
+			resolver: viewResolverFunc(func(context.Context, ViewRequest) (ViewUpstream, error) {
+				return ViewUpstream{Host: "127.0.0.1", Port: 8080, Path: "/", Context: viewCtx, Release: func() { close(released) }}, nil
+			}),
+			httpClient: &http.Client{Transport: ideTestRoundTripper(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewBufferString("payload"))}, nil
+			})},
+		}
+		resume := make(chan struct{})
+		resumeDeadline := sync.OnceFunc(func() { close(resume) })
+		defer resumeDeadline()
+		writer := &pausedDeadlineResponseWriter{
+			blockedDeadlineResponseWriter: &blockedDeadlineResponseWriter{
+				header: make(http.Header), writeStarted: make(chan struct{}), deadlineHit: make(chan struct{}),
+			},
+			resume: resume,
+		}
+		done := make(chan any, 1)
+		go func() {
+			defer func() { done <- recover() }()
+			cc.handleIDE(writer, httptest.NewRequest(http.MethodGet, "/ide/"+ideTestID+"/1/", nil))
+		}()
+
+		<-writer.writeStarted
+		cancelView()
+		<-writer.deadlineHit
+		synctest.Wait()
+		select {
+		case <-released:
+			t.Fatal("handler exited while the write deadline callback was still running")
+		default:
+		}
+
+		resumeDeadline()
+		if got := <-done; got != http.ErrAbortHandler {
+			t.Fatalf("handler panic = %v, want http.ErrAbortHandler after the interrupted write", got)
+		}
+		select {
+		case <-released:
+		default:
+			t.Fatal("handler did not release the view")
+		}
+	})
 }
 
 // Verifies local view cancellation triggers SetWriteDeadline and releases a flow-control-blocked

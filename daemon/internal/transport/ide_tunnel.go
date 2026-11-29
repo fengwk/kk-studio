@@ -271,12 +271,20 @@ func (c *ControlConnection) tunnelIDEWebSocket(w http.ResponseWriter, r *http.Re
 
 // interruptWriteOnCancel forces a stream write timeout when the request or upstream view context is
 // cancelled locally, so a write blocked on peer HTTP/2 flow control releases immediately without
-// waiting for a peer WINDOW_UPDATE or RST_STREAM.
-func interruptWriteOnCancel(ctx context.Context, w http.ResponseWriter) func() bool {
+// waiting for a peer WINDOW_UPDATE or RST_STREAM. The returned cleanup joins any
+// started callback before the handler gives up the ResponseWriter.
+func interruptWriteOnCancel(ctx context.Context, w http.ResponseWriter) func() {
 	controller := http.NewResponseController(w)
-	return context.AfterFunc(ctx, func() {
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(done)
 		_ = controller.SetWriteDeadline(time.Now())
 	})
+	return func() {
+		if !stop() {
+			<-done
+		}
+	}
 }
 
 // writeUpgradeRequest forwards the client's upgrade handshake to the resolved upstream, keeping the
