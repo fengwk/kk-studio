@@ -40,6 +40,8 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.time.Instant;
 import java.util.List;
@@ -1957,6 +1959,35 @@ public abstract class HarnessStoreJoinContract {
           tx.threads().lockTree(rootId);
           tx.sessions().lockForKeyShare(baseline.sessionId());
           tx.threads().lock(rootId);
+        });
+  }
+
+  @Test
+  void sameTreeThreadWorkExceptionDoesNotLowerWorkTargetWatermark() {
+    // 持有低位 Thread 的树锁只豁免本树 Work；随后获取低于原高水位的另一棵树的 Work 仍须拒绝。
+    List<UUID> threadIds =
+        List.of(
+                baseline.threadId(),
+                seedThreadBaseline(store).threadId(),
+                seedThreadBaseline(store).threadId())
+            .stream()
+            .sorted(UuidOrder.COMPARATOR)
+            .toList();
+    WorkTarget low = new WorkTarget(WorkTargetType.THREAD, threadIds.get(0));
+    WorkTarget mid = new WorkTarget(WorkTargetType.THREAD, threadIds.get(1));
+    WorkTarget high = new WorkTarget(WorkTargetType.THREAD, threadIds.get(2));
+    inTransaction(
+        store,
+        tx -> {
+          tx.threads().lockTree(low.id());
+          for (UUID threadId : threadIds) {
+            tx.threads().lock(threadId).orElseThrow();
+          }
+          tx.work().request(high);
+          tx.work().request(low);
+          IllegalStateException violation =
+              assertThrows(IllegalStateException.class, () -> tx.work().request(mid));
+          assertTrue(violation.getMessage().contains(high.id().toString()));
         });
   }
 

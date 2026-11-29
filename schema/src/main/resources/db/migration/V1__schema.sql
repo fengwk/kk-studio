@@ -775,6 +775,7 @@ comment on index idx_harness_thread_join_child_pending is '子 Thread 变为空�
 create table harness_thread_stop_receipt (
     thread_id uuid not null,
     stop_request_id uuid not null,
+    root_thread_id uuid not null,
     root_stop_request_id uuid not null,
     stopped_turn_end_entry_id uuid,
     created_at timestamptz(3) not null,
@@ -785,17 +786,18 @@ create table harness_thread_stop_receipt (
         references harness_entry (id)
 );
 
-comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合由 root_stop_request_id 归组，被取消的输入从 command 表读取';
+comment on table harness_thread_stop_receipt is 'Stop 回执：一次 Stop 在单个 Thread 上留下的持久身份与停止边界；集合按 (root_thread_id, root_stop_request_id) 归组，被取消的输入从 command 表读取';
 comment on column harness_thread_stop_receipt.thread_id is '所属 Thread';
-comment on column harness_thread_stop_receipt.stop_request_id is '本次 Stop 在该 Thread 上的请求 ID；根 Thread 行与 root_stop_request_id 相等';
-comment on column harness_thread_stop_receipt.root_stop_request_id is '本次 Stop 的根请求 ID；同一次 Stop 的全部回执共享它';
+comment on column harness_thread_stop_receipt.stop_request_id is '本次 Stop 在该 Thread 上的请求 ID；目标 Thread 的回执与 root_stop_request_id 相等';
+comment on column harness_thread_stop_receipt.root_thread_id is '本次 Stop 的目标 Thread，即停止子树的根';
+comment on column harness_thread_stop_receipt.root_stop_request_id is '本次 Stop 在目标 Thread 上收到的请求 ID';
 comment on column harness_thread_stop_receipt.stopped_turn_end_entry_id is '本次 Stop 关闭活跃 turn 时产生的 TURN_END Entry（若有）';
 comment on column harness_thread_stop_receipt.created_at is '回执创建时间（毫秒精度）';
 
 create index idx_harness_thread_stop_receipt_root_request
-    on harness_thread_stop_receipt (root_stop_request_id, thread_id);
+    on harness_thread_stop_receipt (root_thread_id, root_stop_request_id, thread_id);
 
-comment on index idx_harness_thread_stop_receipt_root_request is '按 root_stop_request_id 检索一次 Stop 产生的全部回执';
+comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目标 Thread 和请求 ID 查找回执，按所属 Thread 排序';
 
 create table harness_execution_exit (
     execution_id uuid primary key,

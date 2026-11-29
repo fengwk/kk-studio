@@ -118,7 +118,8 @@ final class InMemoryHarnessLocks {
 
   void lock(LockKey key) {
     requireCanLock(key);
-    if (locked.add(key)) {
+    if (locked.add(key)
+        && (highestLockRank == null || key.rank().ordinal() > highestLockRank.ordinal())) {
       highestLockRank = key.rank();
     }
   }
@@ -183,7 +184,9 @@ final class InMemoryHarnessLocks {
     LockKey key = LockKey.work(target);
     if (!locked.contains(key)) {
       lock(key);
-      highestWorkTarget = target;
+      if (highestWorkTarget == null || WORK_LOCK_ORDER.compare(target, highestWorkTarget) > 0) {
+        highestWorkTarget = target;
+      }
     }
   }
 

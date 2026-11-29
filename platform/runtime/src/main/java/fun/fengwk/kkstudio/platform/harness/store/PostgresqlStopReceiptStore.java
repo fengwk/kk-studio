@@ -29,15 +29,14 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
           new StopReceiptIdentity(
               PostgresqlHarnessRows.uuid(resultSet, "thread_id"),
               PostgresqlHarnessRows.uuid(resultSet, "stop_request_id"),
-              PostgresqlHarnessRows.nullableUuid(resultSet, "stopped_turn_end_entry_id"),
-              PostgresqlHarnessRows.uuid(resultSet, "root_stop_request_id"));
+              PostgresqlHarnessRows.nullableUuid(resultSet, "stopped_turn_end_entry_id"));
 
   private final PostgresqlHarnessTransaction tx;
 
   private record StopReceiptKey(UUID threadId, UUID stopRequestId) {}
 
   private record StopReceiptIdentity(
-      UUID threadId, UUID stopRequestId, UUID stoppedTurnEndEntryId, UUID rootStopRequestId) {}
+      UUID threadId, UUID stopRequestId, UUID stoppedTurnEndEntryId) {}
 
   PostgresqlStopReceiptStore(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -83,12 +82,13 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
       tx.updateJdbc(
           """
           insert into harness_thread_stop_receipt (
-              thread_id, stop_request_id, root_stop_request_id,
+              thread_id, stop_request_id, root_thread_id, root_stop_request_id,
               stopped_turn_end_entry_id, created_at
-          ) values (?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
+          ) values (?, ?, ?, ?, ?, date_trunc('milliseconds', statement_timestamp()))
           """,
           receipt.threadId(),
           receipt.stopRequestId(),
+          rootThreadId,
           rootStopRequestId,
           receipt.stoppedTurnEndEntryId());
     }
@@ -184,7 +184,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     Objects.requireNonNull(stopRequestId, "stopRequestId");
     return tx.queryOne(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id, root_stop_request_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id
             from harness_thread_stop_receipt
             where thread_id = ? and stop_request_id = ?
             """,
@@ -201,7 +201,7 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            select thread_id, stop_request_id, stopped_turn_end_entry_id, root_stop_request_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id
             from harness_thread_stop_receipt
             where thread_id = ?
             order by created_at, stop_request_id
@@ -221,28 +221,13 @@ final class PostgresqlStopReceiptStore implements StopReceiptStore {
     return tx
         .queryList(
             """
-            with recursive stop_subtree(id) as (
-                select cast(? as uuid)
-                union all
-                select child.id
-                from harness_thread child
-                join stop_subtree parent on child.parent_thread_id = parent.id
-            )
-            select receipt.thread_id, receipt.stop_request_id,
-                   receipt.stopped_turn_end_entry_id, receipt.root_stop_request_id
-            from harness_thread_stop_receipt receipt
-            join harness_thread_stop_receipt root
-              on root.thread_id = ?
-             and root.stop_request_id = ?
-             and root.root_stop_request_id = ?
-            where receipt.root_stop_request_id = root.root_stop_request_id
-              and receipt.thread_id in (select id from stop_subtree)
-            order by receipt.thread_id
+            select thread_id, stop_request_id, stopped_turn_end_entry_id
+            from harness_thread_stop_receipt
+            where root_thread_id = ? and root_stop_request_id = ?
+            order by thread_id
             """,
             STOP_RECEIPT_IDENTITY,
             rootThreadId,
-            rootThreadId,
-            rootStopRequestId,
             rootStopRequestId)
         .stream()
         .map(this::toReceipt)

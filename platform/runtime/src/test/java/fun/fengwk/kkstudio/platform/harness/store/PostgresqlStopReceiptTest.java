@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -9,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
+import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
@@ -23,15 +25,20 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.runtime.testing.FakeAgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -331,6 +338,43 @@ class PostgresqlStopReceiptTest {
   }
 
   @Test
+  void overlappingStopsWithSameRequestUuidReplayOnlyTheirOwnReceipts() {
+    // 两次 Stop 实际派生各自的后代 UUID 并提交；两批都存在后，用原版本重放精确回执。
+    Tree tree = seedTree("overlapping-stops");
+    HarnessRuntime runtime =
+        new HarnessRuntime(store, new DriverRegistry(new FakeAgentDriver("builtin")), () -> null);
+    UUID requestId = UUID.randomUUID();
+    StopCommand parentStop = new StopCommand(tree.rootThreadId(), requestId, 0);
+    StopResult parent = runtime.stop(parentStop);
+    assertFalse(parent.replayed());
+    assertEquals(3, parent.stoppedThreads().size());
+    UUID derivedChildRequestId =
+        UUID.nameUUIDFromBytes(
+            (requestId + ":" + tree.childThreadId()).getBytes(StandardCharsets.UTF_8));
+    assertEquals(
+        derivedChildRequestId,
+        parent.stoppedThreads().stream()
+            .filter(receipt -> receipt.threadId().equals(tree.childThreadId()))
+            .findFirst()
+            .orElseThrow()
+            .stopRequestId());
+
+    long childVersion =
+        store.transaction(tx -> tx.threads().find(tree.childThreadId()).orElseThrow().version());
+    StopCommand childStop = new StopCommand(tree.childThreadId(), requestId, childVersion);
+    StopResult child = runtime.stop(childStop);
+    assertFalse(child.replayed());
+    assertEquals(2, child.stoppedThreads().size());
+
+    StopResult parentReplay = runtime.stop(parentStop);
+    StopResult childReplay = runtime.stop(childStop);
+    assertTrue(parentReplay.replayed());
+    assertTrue(childReplay.replayed());
+    assertEquals(parent.stoppedThreads(), parentReplay.stoppedThreads());
+    assertEquals(child.stoppedThreads(), childReplay.stoppedThreads());
+  }
+
+  @Test
   void multipleStopsOnSameRootDoNotProduceCartesianDuplicates() {
     // 测试意图：同一根 Thread 多次执行 Stop 时，按根对读取各自回执集合不会因自身多条根回执产生笛卡尔重复。
     Tree tree = seedTree("multi-stop");
@@ -497,7 +541,7 @@ class PostgresqlStopReceiptTest {
         IllegalArgumentException.class,
         () -> insertReceipts(tree.rootThreadId(), rootStopRequestId, List.of(rootReceipt)));
 
-    // root_stop_request_id 只是归组键：根身份由 stop_request_id = root_stop_request_id 的行表达，没有 root 外键。
+    // 根对仅用于归组，不额外约束回执的深删生命周期。
     assertEquals(
         List.of("fk_harness_thread_stop_receipt_thread", "fk_harness_thread_stop_receipt_turn_end"),
         jdbcTemplate.queryForList(
