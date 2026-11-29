@@ -17,6 +17,7 @@ import (
 type upgradeRunner struct {
 	configured bool
 	started    chan update.Command
+	configs    chan config.DaemonConfig
 	release    chan struct{}
 	finished   chan struct{}
 	stopCalls  atomic.Int32
@@ -31,6 +32,7 @@ func newUpgradeRunner() *upgradeRunner {
 	return &upgradeRunner{
 		configured: true,
 		started:    make(chan update.Command, 4),
+		configs:    make(chan config.DaemonConfig, 4),
 		release:    make(chan struct{}),
 		finished:   make(chan struct{}, 4),
 	}
@@ -43,9 +45,10 @@ func (r *upgradeRunner) StopForUpdate(context.Context) error {
 	return nil
 }
 
-func (r *upgradeRunner) HandleUpdate(ctx context.Context, command update.Command, _ config.DaemonConfig, _ func(update.Progress)) (update.Outcome, error) {
+func (r *upgradeRunner) HandleUpdate(ctx context.Context, command update.Command, applied config.DaemonConfig, _ func(update.Progress)) (update.Outcome, error) {
 	r.runCalls.Add(1)
 	r.started <- command
+	r.configs <- applied
 	if r.prepareFailure != nil {
 		r.finished <- struct{}{}
 		return update.Outcome{Phase: update.PhaseFailed, Message: r.prepareFailure.Error()}, nil
@@ -314,6 +317,74 @@ func TestRuntimeReconnectsWithoutUpgradeForOtherRejections(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A cold-start 426 rejection before any control stream or ENVIRONMENT_CONFIG arrives must still
+// pass the initial managed paths and proxy URL from EnvironmentConfigRuntime into HandleUpdate.
+func TestRuntimeColdStartUpgradePassesInitialEnvironmentConfig(t *testing.T) {
+	const envID = "123e4567-e89b-42d3-a456-426614174000"
+	proxyURL := "http://127.0.0.1:8888"
+	initial := config.DaemonConfig{
+		EnvironmentID:   envID,
+		ConfigPath:      "/managed/daemon.json",
+		TokenPath:       "/managed/daemon.token",
+		DistributionDir: "/managed/lib",
+		StudioURL:       "https://studio.example.com",
+		GatewayURL:      "wss://studio.example.com/ws/daemon",
+		ProxyURL:        &proxyURL,
+	}
+	envRuntime, err := NewEnvironmentConfigRuntime(EnvironmentConfigOptions{
+		Initial: initial,
+		Prepare: func(_ context.Context, candidate config.DaemonConfig, _ *config.DaemonConfig) (PreparedConfiguration, error) {
+			return &testPreparedConfiguration{config: candidate}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer envRuntime.Close()
+
+	runner := newUpgradeRunner()
+	close(runner.release)
+	factory := &rejectingAttemptConnectionFactory{reject: func(observer ControlObserver) {
+		observer.NotifyUpgradeFailed(statusUpgradeRequired, upgradeRequired("1.0.1"))
+	}}
+	r, err := NewRuntime(RuntimeOptions{
+		EnvironmentID:         envID,
+		DaemonVersion:         "1.0.0",
+		Connections:           factory,
+		EnvironmentConfig:     envRuntime,
+		Status:                envRuntime.StatusTracker(),
+		Update:                runner,
+		InitialReconnectDelay: time.Hour,
+		MaxReconnectDelay:     time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx) }()
+
+	select {
+	case applied := <-runner.configs:
+		if applied.ConfigPath != initial.ConfigPath ||
+			applied.TokenPath != initial.TokenPath ||
+			applied.DistributionDir != initial.DistributionDir ||
+			applied.ProxyURL == nil || *applied.ProxyURL != proxyURL {
+			t.Fatalf("cold-start HandleUpdate config=%+v, want initial managed paths and proxy", applied)
+		}
+	case err := <-done:
+		t.Fatalf("daemon stopped before starting cold-start managed update: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("cold-start 426 did not invoke HandleUpdate")
+	}
+	waitForUpgradeReceipt(t, r, update.PhasePrepared)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("daemon shutdown after prepared cold-start upgrade: %v", err)
 	}
 }
 

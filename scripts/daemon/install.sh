@@ -452,8 +452,7 @@ download_daemon() {
 # UUID 不匹配；daemonConfig 的内部规则由发行归档的 --check-config 负责。
 check_config_envelope() {
   local file=$1
-  "$STAGED_BINARY" --check-config "$file" >/dev/null 2>&1 ||
-    fail "配置格式不是当前版本；未改动现有安装。"
+  early_input_check "$file"
   grep -Eq "\"environmentId\"[[:space:]]*:[[:space:]]*\"$ENV_ID\"" "$file" ||
     fail "配置属于另一张环境卡片；未改动现有安装。"
 }
@@ -841,8 +840,9 @@ cmd_install_or_update() {
   if [ "$operation" = install ]; then
     stage_release_inputs "$CONFIG_FILE" "$TOKEN_FILE"
   else
-    # update 只读取当前配置做信封检查；最终语义复检在停机之后用新程序完成。
+    # update 在停服前先做当前配置预检，并在停机之后用新程序完成最终复检。
     check_config_envelope "$INSTALLED_CONFIG"
+    run_check_config "$STAGED_BINARY" "$INSTALLED_CONFIG"
   fi
   prepare_management_copy "$BOOTSTRAP_DIR/extract"
   stage_service

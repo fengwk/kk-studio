@@ -121,7 +121,11 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
-	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: config.DaemonConfig{EnvironmentID: options.EnvironmentID}, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), updateOps: update.NewOperations(), resourcePolicyChanged: make(chan struct{}, 1), shutdown: newShutdownFailureTracker(nil)}
+	initialConfig := config.DaemonConfig{EnvironmentID: options.EnvironmentID}
+	if options.EnvironmentConfig != nil {
+		initialConfig = options.EnvironmentConfig.Current()
+	}
+	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), updateOps: update.NewOperations(), resourcePolicyChanged: make(chan struct{}, 1), shutdown: newShutdownFailureTracker(nil)}
 	runtime.bindOptionCallbacks()
 	if options.EnvironmentConfig != nil {
 		runtime.bindEnvironmentHooks(options.EnvironmentConfig)
@@ -227,6 +231,9 @@ func (r *Runtime) bindEnvironmentHooks(environmentConfig *EnvironmentConfigRunti
 			r.admissionMu.Unlock()
 		},
 		func(previous, next config.DaemonConfig) {
+			r.mu.Lock()
+			r.config = cloneDaemonConfig(next)
+			r.mu.Unlock()
 			reconnect := endpointsChanged(previous, next)
 			r.admissionMu.Lock()
 			r.admissionPaused = reconnect

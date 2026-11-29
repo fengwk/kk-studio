@@ -104,6 +104,37 @@ func TestDirectoryPagination(t *testing.T) {
 	}
 }
 
+// Verifies directoryPage accumulates the byte length of all entries already included on the page,
+// enforcing maxDirectoryResponseBytes (48 KiB) across the whole response while still rejecting a
+// single oversized first entry.
+func TestDirectoryPageEnforcesCumulativeByteBudget(t *testing.T) {
+	const prefixBytes = 40
+	var names []string
+	for index := range 400 {
+		names = append(names, fmt.Sprintf("entry-%04d-%s", index, strings.Repeat("x", 180)))
+	}
+	page, actualEnd, err := directoryPage(names, 1, len(names), prefixBytes)
+	if err != nil {
+		t.Fatalf("directoryPage unexpected error: %v", err)
+	}
+	if actualEnd <= 1 || actualEnd >= len(names) {
+		t.Fatalf("actualEnd = %d, want partial page within 2..%d", actualEnd, len(names)-1)
+	}
+	rendered := strings.Repeat("p", prefixBytes) + "\n" + strings.Join(page, "\n") + "\n\n" + directoryContinuation(1, actualEnd, len(names))
+	if len(rendered) > maxDirectoryResponseBytes {
+		t.Fatalf("rendered directory response = %d bytes, exceeds limit %d", len(rendered), maxDirectoryResponseBytes)
+	}
+	withOneMore := strings.Repeat("p", prefixBytes) + "\n" + strings.Join(names[:actualEnd+1], "\n") + "\n\n" + directoryContinuation(1, actualEnd+1, len(names))
+	if len(withOneMore) <= maxDirectoryResponseBytes {
+		t.Fatalf("page stopped early at %d bytes; next entry would still fit (%d <= %d)", len(rendered), len(withOneMore), maxDirectoryResponseBytes)
+	}
+
+	oversized := []string{strings.Repeat("y", maxDirectoryResponseBytes)}
+	if _, _, err := directoryPage(oversized, 1, 1, prefixBytes); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("oversized first entry error = %v, want byte limit rejection", err)
+	}
+}
+
 // Special files are rejected before opening their device stream.
 func TestReadRejectsNonRegularFile(t *testing.T) {
 	if goruntime.GOOS == "windows" {

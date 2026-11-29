@@ -17,27 +17,29 @@ import (
 )
 
 type posixProcess struct {
-	supervisor      *PosixSupervisor
-	cmd             *exec.Cmd
-	pid             int
-	sid             int
-	stateDir        string
-	owner           *os.File
-	stdin           io.WriteCloser
-	stdout          io.ReadCloser
-	stderr          io.ReadCloser
-	baselinePIDs    []int
-	baselineKnown   bool
-	trackedSessions map[int]trackedSession
-	processGroupID  func(int) (int, error)
-	scopeConfirmed  bool
-	killHelper      func() error
-	convergeScope   func(context.Context, int, time.Duration) error
-	done            chan struct{}
-	waitErr         error
-	mu              sync.Mutex
-	settled         bool
-	termErr         error
+	supervisor           *PosixSupervisor
+	cmd                  *exec.Cmd
+	pid                  int
+	sid                  int
+	stateDir             string
+	owner                *os.File
+	stdin                io.WriteCloser
+	stdout               io.ReadCloser
+	stderr               io.ReadCloser
+	baselinePIDs         []int
+	baselineKnown        bool
+	trackedSessions      map[int]trackedSession
+	processGroupID       func(int) (int, error)
+	scopeConfirmed       bool
+	killHelper           func() error
+	convergeScope        func(context.Context, int, time.Duration) error
+	done                 chan struct{}
+	waitErr              error
+	mu                   sync.Mutex
+	settled              bool
+	terminateInterrupted bool
+	streamErr            error
+	termErr              error
 }
 
 func (p *posixProcess) PID() int { return p.pid }
@@ -72,10 +74,17 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 	clean, err := readCleanup(p.stateDir)
 	if err != nil || clean == nil || !*clean {
 		cause := errors.New("the process scope helper did not prove cleanup")
+		if p.terminateInterrupted {
+			return ProcessExit{}, &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.streamErr)}
+		}
 		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.closeStreams())}
 		return ProcessExit{}, p.termErr
 	}
-	if err := p.closeStreams(); err != nil {
+	if p.terminateInterrupted && len(p.trackedSessions) > 0 {
+		cause := errors.New("process termination was interrupted before tracked sessions converged")
+		return ProcessExit{}, &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.streamErr)}
+	}
+	if err := errors.Join(p.streamErr, p.closeStreams()); err != nil {
 		p.termErr = err
 		return ProcessExit{}, p.termErr
 	}
@@ -84,6 +93,7 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 		p.termErr = err
 		return ProcessExit{}, p.termErr
 	}
+	p.terminateInterrupted = false
 	p.settled = true
 	p.supervisor.mu.Lock()
 	delete(p.supervisor.processes, p.pid)
@@ -132,41 +142,63 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 	if p.settled {
 		return nil
 	}
-	streamErr := p.closeStreams()
+	if err := ctx.Err(); err != nil {
+		return &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
+	}
+	p.terminateInterrupted = true
+	p.streamErr = errors.Join(p.streamErr, p.closeStreams())
 	if grace < 0 {
 		grace = 0
 	}
+	started := time.Now()
 	if err := p.converge(ctx, p.sid, grace); err != nil {
-		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(streamErr, err)}
-		return p.termErr
+		return p.failTerminateLocked(ctx, err)
 	}
 	select {
 	case <-ctx.Done():
-		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(streamErr, ctx.Err())}
-		return p.termErr
+		return p.failTerminateLocked(ctx, ctx.Err())
 	case <-p.done:
 	}
-	if err := p.convergeAdoptedChildren(ctx, grace); err != nil {
-		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(streamErr, err)}
-		return p.termErr
+	if err := p.convergeAdoptedChildren(ctx, remainingGrace(started, grace)); err != nil {
+		return p.failTerminateLocked(ctx, err)
 	}
-	if err := p.convergeTrackedSessions(ctx, grace); err != nil {
-		p.termErr = &ProcessScopeNotConvergedError{Cause: errors.Join(streamErr, err)}
-		return p.termErr
+	if err := p.convergeTrackedSessions(ctx, remainingGrace(started, grace)); err != nil {
+		return p.failTerminateLocked(ctx, err)
 	}
-	if streamErr != nil {
-		p.termErr = streamErr
+	if p.streamErr != nil {
+		p.termErr = p.streamErr
 		return p.termErr
 	}
 	if err := removeStateDir(p.stateDir); err != nil {
 		p.termErr = err
 		return err
 	}
+	p.terminateInterrupted = false
 	p.settled = true
 	p.supervisor.mu.Lock()
 	delete(p.supervisor.processes, p.pid)
 	p.supervisor.mu.Unlock()
 	return nil
+}
+
+func (p *posixProcess) failTerminateLocked(ctx context.Context, err error) error {
+	failure := &ProcessScopeNotConvergedError{Cause: errors.Join(p.streamErr, err)}
+	if ctx.Err() != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+		return failure
+	}
+	p.termErr = failure
+	return p.termErr
+}
+
+func remainingGrace(started time.Time, grace time.Duration) time.Duration {
+	if grace <= 0 {
+		return 0
+	}
+	remaining := grace - time.Since(started)
+	if remaining <= 0 {
+		return 0
+	}
+	return remaining
 }
 
 func (p *posixProcess) awaitScope(ctx context.Context) error {

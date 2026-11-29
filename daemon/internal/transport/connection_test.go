@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -450,5 +452,238 @@ func writeControlFrame(t *testing.T, writer io.Writer, envelope *protocol.Envelo
 	}
 	if err := protocol.WriteFrame(writer, payload); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type exclusiveFlushingWriter struct {
+	header        http.Header
+	active        atomic.Int32
+	concurrentUse atomic.Bool
+	firstFlushIn  chan struct{}
+	releaseFlush  chan struct{}
+	once          sync.Once
+}
+
+func (w *exclusiveFlushingWriter) Header() http.Header { return w.header }
+func (w *exclusiveFlushingWriter) WriteHeader(int)     {}
+func (w *exclusiveFlushingWriter) Write(p []byte) (int, error) {
+	if w.active.Add(1) > 1 {
+		w.concurrentUse.Store(true)
+	}
+	defer w.active.Add(-1)
+	return len(p), nil
+}
+func (w *exclusiveFlushingWriter) Flush() {
+	if w.active.Add(1) > 1 {
+		w.concurrentUse.Store(true)
+	}
+	defer w.active.Add(-1)
+	w.once.Do(func() {
+		close(w.firstFlushIn)
+		<-w.releaseFlush
+	})
+}
+
+// Verifies handleControl finishes its initial header Flush before waking concurrent Send callers.
+func TestTransport_HandleControlFlushSerializesWithConcurrentSend(t *testing.T) {
+	cc := &ControlConnection{
+		controlReady: make(chan struct{}),
+		closed:       make(chan struct{}),
+		stopControl:  make(chan struct{}),
+	}
+	writer := &exclusiveFlushingWriter{
+		header:       make(http.Header),
+		firstFlushIn: make(chan struct{}),
+		releaseFlush: make(chan struct{}),
+	}
+	envelope := &protocol.Envelope{
+		MessageType:   protocol.MessageType_ERROR,
+		EnvironmentId: proto.String(testEnvironment),
+		Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("queued")}},
+	}
+	sendDone := make(chan error, 1)
+	go func() {
+		sendDone <- cc.Send(context.Background(), envelope)
+	}()
+	handlerDone := make(chan struct{})
+	go func() {
+		defer close(handlerDone)
+		cc.handleControl(writer, httptest.NewRequest(http.MethodPost, "/control", nil))
+	}()
+	select {
+	case <-writer.firstFlushIn:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handleControl did not enter initial Flush")
+	}
+	select {
+	case err := <-sendDone:
+		t.Fatalf("Send completed while initial Flush was still in progress: %v", err)
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(writer.releaseFlush)
+	select {
+	case err := <-sendDone:
+		if err != nil {
+			t.Fatalf("Send error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Send did not complete after initial Flush")
+	}
+	close(cc.stopControl)
+	<-handlerDone
+	if writer.concurrentUse.Load() {
+		t.Fatal("ResponseWriter experienced concurrent Write/Flush access")
+	}
+}
+
+// Verifies per-call deadlines on /control do not set deadlines on the shared HTTP/2 connection or
+// disrupt a concurrent multiplexed /ide stream.
+func TestTransport_ControlStreamDeadlinesDoNotDisruptMultiplexedIDEStream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	ideEntered := make(chan struct{})
+	releaseIDE := make(chan struct{})
+	ideBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(ideEntered)
+		select {
+		case <-releaseIDE:
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ide-response-ok"))
+		case <-r.Context().Done():
+		}
+	}))
+	defer ideBackend.Close()
+	host, portText, err := net.SplitHostPort(ideBackend.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	backendPort := mustPort(t, portText)
+
+	accepted := make(chan net.Conn, 1)
+	shutdownPlatform := make(chan struct{})
+	platform := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, acceptErr := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if acceptErr != nil {
+			return
+		}
+		accepted <- websocket.NetConn(r.Context(), ws, websocket.MessageBinary)
+		select {
+		case <-shutdownPlatform:
+		case <-r.Context().Done():
+		}
+	}))
+	defer platform.Close()
+	defer close(shutdownPlatform)
+
+	cc, err := Dial(ctx, DialConfig{
+		Applied: config.DaemonConfig{
+			TokenPath:     writeTokenFile(t, "secret-token"),
+			StudioURL:     platform.URL,
+			EnvironmentID: testEnvironment,
+		},
+		InstanceID: "daemon-instance",
+		Platform:   "linux-amd64",
+		Resolver: viewResolverFunc(func(_ context.Context, req ViewRequest) (ViewUpstream, error) {
+			return ViewUpstream{Host: host, Port: backendPort, Path: req.Path}, nil
+		}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cc.Close()
+
+	peer := <-accepted
+	protocols := new(http.Protocols)
+	protocols.SetUnencryptedHTTP2(true)
+	h2Transport := &http.Transport{
+		Protocols:   protocols,
+		DialContext: func(context.Context, string, string) (net.Conn, error) { return peer, nil },
+	}
+	client := &http.Client{Transport: h2Transport}
+	defer client.CloseIdleConnections()
+
+	controlReader, controlWriter := io.Pipe()
+	defer controlWriter.Close()
+	controlReq, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://daemon/control", controlReader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controlResp, err := client.Do(controlReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer controlResp.Body.Close()
+
+	type ideOutcome struct {
+		body string
+		err  error
+	}
+	ideDone := make(chan ideOutcome, 1)
+	go func() {
+		ideReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, "http://daemon/ide/"+ideTestID+"/1/index.html", nil)
+		if reqErr != nil {
+			ideDone <- ideOutcome{err: reqErr}
+			return
+		}
+		ideResp, doErr := client.Do(ideReq)
+		if doErr != nil {
+			ideDone <- ideOutcome{err: doErr}
+			return
+		}
+		defer ideResp.Body.Close()
+		body, readErr := io.ReadAll(ideResp.Body)
+		ideDone <- ideOutcome{body: string(body), err: readErr}
+	}()
+
+	select {
+	case <-ideEntered:
+	case <-ctx.Done():
+		t.Fatal("IDE request did not reach backend")
+	}
+
+	// First: a short deadline on Send must not leak onto c.conn after expiring, leaving both
+	// /control and the in-flight /ide stream healthy.
+	shortSendCtx, cancelShortSend := context.WithTimeout(ctx, 40*time.Millisecond)
+	defer cancelShortSend()
+	outbound := &protocol.Envelope{
+		MessageType:   protocol.MessageType_ERROR,
+		EnvironmentId: proto.String(testEnvironment),
+		Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("ping")}},
+	}
+	if err := cc.Send(shortSendCtx, outbound); err != nil {
+		t.Fatalf("Send with deadline failed: %v", err)
+	}
+	if _, err := protocol.ReadFrame(controlResp.Body); err != nil {
+		t.Fatalf("read outbound frame: %v", err)
+	}
+	time.Sleep(60 * time.Millisecond)
+
+	inbound := &protocol.Envelope{
+		MessageType:   protocol.MessageType_ERROR,
+		EnvironmentId: proto.String(testEnvironment),
+		Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("still-open")}},
+	}
+	writeControlFrame(t, controlWriter, inbound)
+	shortOKReceiveCtx, cancelOKReceive := context.WithTimeout(ctx, 200*time.Millisecond)
+	defer cancelOKReceive()
+	received, err := cc.Receive(shortOKReceiveCtx)
+	if err != nil || received.GetError().GetMessage() != "still-open" {
+		t.Fatalf("Receive with deadline = %v, err=%v", received, err)
+	}
+
+	// Second: an expired Receive deadline on /control must only time out the /control stream,
+	// without setting a deadline on c.conn or aborting the in-flight /ide stream.
+	shortReceiveCtx, cancelShortReceive := context.WithTimeout(ctx, 30*time.Millisecond)
+	defer cancelShortReceive()
+	if _, err := cc.Receive(shortReceiveCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("short Receive error = %v, want context.DeadlineExceeded", err)
+	}
+
+	time.Sleep(25 * time.Millisecond)
+	close(releaseIDE)
+	ideResult := <-ideDone
+	if ideResult.err != nil || ideResult.body != "ide-response-ok" {
+		t.Fatalf("IDE stream after control Receive timeout = %q, err=%v", ideResult.body, ideResult.err)
 	}
 }

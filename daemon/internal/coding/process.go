@@ -20,8 +20,10 @@ import (
 const (
 	livePartialBytes  = 64 * 1024
 	liveFlushInterval = 150 * time.Millisecond
-	// terminateTimeout bounds how long one process scope may take to converge.
-	terminateTimeout  = 5 * time.Second
+	terminateGrace    = 5 * time.Second
+	// terminateTimeout bounds how long one process scope may take to converge,
+	// reserving force-kill headroom after terminateGrace expires.
+	terminateTimeout  = terminateGrace + 2*time.Second
 	streamBufferBytes = 32 * 1024
 )
 
@@ -188,7 +190,7 @@ func terminateOnce(process native.ManagedProcess) func() error {
 		once.Do(func() {
 			termCtx, cancel := context.WithTimeout(context.Background(), terminateTimeout)
 			defer cancel()
-			err = process.Terminate(termCtx, terminateTimeout)
+			err = process.Terminate(termCtx, terminateGrace)
 		})
 		return err
 	}

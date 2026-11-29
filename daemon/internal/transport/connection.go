@@ -2,11 +2,13 @@ package transport
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -134,25 +136,26 @@ const (
 var _ runtimeapi.Connection = (*ControlConnection)(nil)
 
 type ControlConnection struct {
-	conn          net.Conn
-	server        *http.Server
-	httpClient    *http.Client
-	listener      *singleConnListener
-	mu            sync.Mutex
-	readMu        sync.Mutex
-	writeMu       sync.Mutex
-	sendStateMu   sync.Mutex
-	sendStateCond *sync.Cond
-	sendClosed    bool
-	activeSends   int
-	closed        chan struct{}
-	stopControl   chan struct{}
-	closeOnce     sync.Once
-	controlReady  chan struct{}
-	controlStream io.ReadWriteCloser
-	resolver      ViewResolver
-	goaway        chan uint32
-	observer      runtimeapi.ControlObserver
+	conn           net.Conn
+	server         *http.Server
+	httpClient     *http.Client
+	listener       *singleConnListener
+	mu             sync.Mutex
+	readMu         sync.Mutex
+	writeMu        sync.Mutex
+	sendStateMu    sync.Mutex
+	sendStateCond  *sync.Cond
+	sendClosed     bool
+	activeSends    int
+	activeReceives int
+	closed         chan struct{}
+	stopControl    chan struct{}
+	closeOnce      sync.Once
+	controlReady   chan struct{}
+	controlStream  io.ReadWriteCloser
+	resolver       ViewResolver
+	goaway         chan uint32
+	observer       runtimeapi.ControlObserver
 }
 
 func newControlConnection(conn net.Conn, resolver ViewResolver, observer runtimeapi.ControlObserver, client *http.Client) *ControlConnection {
@@ -181,7 +184,8 @@ func (c *ControlConnection) handleControl(w http.ResponseWriter, r *http.Request
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	pipe := &controlPipe{reader: r.Body, writer: w, flush: func() {
+	controller := http.NewResponseController(w)
+	pipe := &controlPipe{reader: r.Body, writer: w, controller: controller, flush: func() {
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -193,10 +197,12 @@ func (c *ControlConnection) handleControl(w http.ResponseWriter, r *http.Request
 		return
 	}
 	c.controlStream = pipe
-	close(c.controlReady)
 	c.mu.Unlock()
-	defer c.finishControlHandler()
+	defer c.finishControlHandler(pipe)
+	c.writeMu.Lock()
 	pipe.flush()
+	c.writeMu.Unlock()
+	close(c.controlReady)
 	select {
 	case <-r.Context().Done():
 		go c.Close()
@@ -252,15 +258,29 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 	if err := c.awaitControl(ctx); err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if err := c.beginReceive(); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	stream := c.controlStream
 	c.mu.Unlock()
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = c.conn.SetReadDeadline(deadline)
-		defer c.conn.SetReadDeadline(time.Time{})
-	}
-	b, err := protocol.ReadFrame(stream)
+	var readBytes int
+	counted := readerFunc(func(p []byte) (int, error) {
+		n, err := stream.Read(p)
+		readBytes += n
+		return n, err
+	})
+	release := bindStreamDeadline(ctx, streamReadDeadlineSetter(stream))
+	b, err := protocol.ReadFrame(counted)
+	release()
+	c.endReceive()
 	if err != nil {
+		if readBytes == 0 && ctx.Err() != nil && errors.Is(err, os.ErrDeadlineExceeded) {
+			return nil, ctx.Err()
+		}
 		_ = c.Close()
 		return nil, err
 	}
@@ -287,14 +307,19 @@ func (c *ControlConnection) Send(ctx context.Context, e *protocol.Envelope) erro
 	if err := c.awaitControl(ctx); err != nil {
 		return err
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	stream := c.controlStream
 	c.mu.Unlock()
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = c.conn.SetWriteDeadline(deadline)
-		defer c.conn.SetWriteDeadline(time.Time{})
+	release := bindStreamDeadline(ctx, streamWriteDeadlineSetter(stream))
+	err = protocol.WriteFrame(stream, b)
+	release()
+	if err != nil && ctx.Err() != nil && errors.Is(err, os.ErrDeadlineExceeded) {
+		return ctx.Err()
 	}
-	return protocol.WriteFrame(stream, b)
+	return err
 }
 
 func (c *ControlConnection) beginSend() error {
@@ -312,23 +337,50 @@ func (c *ControlConnection) beginSend() error {
 	return nil
 }
 
-func (c *ControlConnection) endSend() {
+func (c *ControlConnection) beginReceive() error {
 	c.sendStateMu.Lock()
-	c.activeSends--
-	if c.sendClosed && c.activeSends == 0 && c.sendStateCond != nil {
+	defer c.sendStateMu.Unlock()
+	if c.sendClosed {
+		return net.ErrClosed
+	}
+	select {
+	case <-c.closed:
+		return net.ErrClosed
+	default:
+	}
+	c.activeReceives++
+	return nil
+}
+
+func (c *ControlConnection) endReceive() {
+	c.sendStateMu.Lock()
+	c.activeReceives--
+	if c.sendClosed && c.activeSends == 0 && c.activeReceives == 0 && c.sendStateCond != nil {
 		c.sendStateCond.Broadcast()
 	}
 	c.sendStateMu.Unlock()
 }
 
-func (c *ControlConnection) finishControlHandler() {
+func (c *ControlConnection) endSend() {
+	c.sendStateMu.Lock()
+	c.activeSends--
+	if c.sendClosed && c.activeSends == 0 && c.activeReceives == 0 && c.sendStateCond != nil {
+		c.sendStateCond.Broadcast()
+	}
+	c.sendStateMu.Unlock()
+}
+
+func (c *ControlConnection) finishControlHandler(pipe *controlPipe) {
+	if pipe != nil {
+		pipe.retire()
+	}
 	c.sendStateMu.Lock()
 	if c.sendStateCond == nil {
 		c.sendStateCond = sync.NewCond(&c.sendStateMu)
 	}
 	c.sendClosed = true
 	c.sendStateCond.Broadcast()
-	for c.activeSends > 0 {
+	for c.activeSends > 0 || c.activeReceives > 0 {
 		c.sendStateCond.Wait()
 	}
 	c.sendStateMu.Unlock()
@@ -368,14 +420,93 @@ func (c *ControlConnection) Close() error {
 }
 
 type controlPipe struct {
-	reader io.Reader
-	writer io.Writer
-	flush  func()
+	reader     io.Reader
+	writer     io.Writer
+	ctlMu      sync.Mutex
+	retired    bool
+	controller *http.ResponseController
+	flush      func()
 }
 
 func (p *controlPipe) Read(b []byte) (int, error)  { return p.reader.Read(b) }
 func (p *controlPipe) Write(b []byte) (int, error) { n, e := p.writer.Write(b); p.flush(); return n, e }
 func (*controlPipe) Close() error                  { return nil }
+func (p *controlPipe) retire() {
+	p.ctlMu.Lock()
+	p.retired = true
+	if p.controller != nil {
+		_ = p.controller.SetReadDeadline(time.Now())
+	}
+	p.ctlMu.Unlock()
+}
+func (p *controlPipe) SetReadDeadline(deadline time.Time) error {
+	p.ctlMu.Lock()
+	defer p.ctlMu.Unlock()
+	if p.controller == nil || p.retired {
+		return nil
+	}
+	return p.controller.SetReadDeadline(deadline)
+}
+func (p *controlPipe) SetWriteDeadline(deadline time.Time) error {
+	p.ctlMu.Lock()
+	defer p.ctlMu.Unlock()
+	if p.controller == nil || p.retired {
+		return nil
+	}
+	return p.controller.SetWriteDeadline(deadline)
+}
+
+type readerFunc func([]byte) (int, error)
+
+func (f readerFunc) Read(p []byte) (int, error) { return f(p) }
+
+func streamReadDeadlineSetter(stream io.ReadWriteCloser) func(time.Time) error {
+	if setter, ok := stream.(interface{ SetReadDeadline(time.Time) error }); ok {
+		return setter.SetReadDeadline
+	}
+	return nil
+}
+
+func streamWriteDeadlineSetter(stream io.ReadWriteCloser) func(time.Time) error {
+	if setter, ok := stream.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		return setter.SetWriteDeadline
+	}
+	return nil
+}
+
+func bindStreamDeadline(ctx context.Context, setDeadline func(time.Time) error) func() {
+	if setDeadline == nil {
+		return func() {}
+	}
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = setDeadline(deadline)
+	} else {
+		_ = setDeadline(time.Time{})
+	}
+	if ctx.Done() == nil {
+		return func() { _ = setDeadline(time.Time{}) }
+	}
+	var mu sync.Mutex
+	released := false
+	fired := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(fired)
+		mu.Lock()
+		if !released {
+			_ = setDeadline(time.Now())
+		}
+		mu.Unlock()
+	})
+	return func() {
+		if !stop() {
+			<-fired
+		}
+		mu.Lock()
+		released = true
+		_ = setDeadline(time.Time{})
+		mu.Unlock()
+	}
+}
 
 type singleConnListener struct {
 	conn      net.Conn

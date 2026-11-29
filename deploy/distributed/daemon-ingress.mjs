@@ -46,19 +46,25 @@ function tryConnect(target, timeoutMs) {
       s.destroy(new Error(`Connection to ${target.host}:${target.port} timed out`))
     }, timeoutMs)
 
-    s.once('connect', () => {
-      clearTimeout(timer)
-      resolve(s)
-    })
-    s.once('error', (err) => {
+    const onConnectError = (err) => {
       clearTimeout(timer)
       s.destroy()
       reject(err)
+    }
+    s.once('connect', () => {
+      clearTimeout(timer)
+      s.off('error', onConnectError)
+      resolve(s)
     })
+    s.once('error', onConnectError)
   })
 }
 
 const server = net.createServer((clientSocket) => {
+  const onInitialClientError = () => {
+    if (!clientSocket.destroyed) clientSocket.destroy()
+  }
+  clientSocket.on('error', onInitialClientError)
   clientSocket.pause()
   isAllowedClient(clientSocket.remoteAddress)
     .then(async (allowed) => {
@@ -71,11 +77,18 @@ const server = net.createServer((clientSocket) => {
       }
 
       let targetSocket = null
+      let onInitialTargetError = null
       for (const target of TARGETS) {
         if (clientSocket.destroyed) break
         try {
           targetSocket = await tryConnect(target, CONNECT_TIMEOUT_MS)
-          if (targetSocket) break
+          if (targetSocket) {
+            onInitialTargetError = () => {
+              if (!targetSocket.destroyed) targetSocket.destroy()
+            }
+            targetSocket.on('error', onInitialTargetError)
+            break
+          }
         } catch {
           // target unreachable, try next candidate
         }
@@ -91,22 +104,26 @@ const server = net.createServer((clientSocket) => {
         return
       }
 
-      clientSocket.setKeepAlive(true, 1000)
-      targetSocket.setKeepAlive(true, 1000)
-
-      clientSocket.resume()
-      clientSocket.pipe(targetSocket)
-      targetSocket.pipe(clientSocket)
-
       const closeBoth = () => {
         if (!clientSocket.destroyed) clientSocket.destroy()
         if (!targetSocket.destroyed) targetSocket.destroy()
       }
 
       clientSocket.on('error', closeBoth)
+      clientSocket.off('error', onInitialClientError)
       clientSocket.on('close', closeBoth)
       targetSocket.on('error', closeBoth)
+      if (onInitialTargetError) {
+        targetSocket.off('error', onInitialTargetError)
+      }
       targetSocket.on('close', closeBoth)
+
+      clientSocket.setKeepAlive(true, 1000)
+      targetSocket.setKeepAlive(true, 1000)
+
+      clientSocket.resume()
+      clientSocket.pipe(targetSocket)
+      targetSocket.pipe(clientSocket)
     })
     .catch(() => {
       clientSocket.destroy()

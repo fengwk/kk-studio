@@ -85,21 +85,18 @@ func (s *Service) isCurrentOpen(view *viewRecord) bool {
 
 func (s *Service) replayClaim(claimID, shape string) (*protocol.IdeResult, error) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	cached, ok := s.claims[claimID]
 	if !ok {
-		s.mu.Unlock()
 		return nil, nil
 	}
 	if cached.shape != shape {
-		s.mu.Unlock()
 		return nil, NewError("claimId was reused with different request fields", "CLAIM_CONFLICT")
 	}
 	view := s.views[cached.viewID]
 	if view != nil && view.state == viewOpen && view.bindingEpoch == cached.epoch && view.claimID == claimID {
-		s.mu.Unlock()
-		return openReply(view, s.snapshot()), nil
+		return openReply(view, s.snapshotLocked()), nil
 	}
-	s.mu.Unlock()
 	return nil, NewError("claim was superseded by a newer binding", "STALE_BINDING")
 }
 
@@ -261,6 +258,10 @@ func (s *Service) writeManagedWorkspace(path, directory string) error {
 func (s *Service) snapshot() IdeSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.snapshotLocked()
+}
+
+func (s *Service) snapshotLocked() IdeSnapshot {
 	ids := make([]string, 0, len(s.views))
 	for id := range s.views {
 		ids = append(ids, id)

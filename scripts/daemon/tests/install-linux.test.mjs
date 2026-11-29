@@ -423,7 +423,7 @@ exec "${realMv}" "$@"
       const [configFile, tokenFile] = fixture.makeInputs({ config })
       const result = install({}, { configFile, tokenFile })
       assert.notEqual(result.status, 0)
-      assert.match(result.stderr, /配置格式不是当前版本/)
+      assert.match(result.stderr, /配置校验失败：Invalid daemon configuration: invalid test config 现有安装未改动。/)
       assert.ok(bytes(path.join(root, 'daemon.json')).equals(before))
       assert.ok(existsSync(path.join(fixture.state, 'active')))
     }))

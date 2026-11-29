@@ -125,9 +125,11 @@ func directoryPage(names []string, offset, limit, prefixBytes int) ([]string, in
 	end := min(len(names), start+limit)
 	page := make([]string, 0, end-start)
 	actualEnd := start
+	entriesBytes := 0
 	for index := start; index < end; index++ {
 		candidateEnd := index + 1
-		candidateBytes := prefixBytes + 1 + len(names[index])
+		entryBytes := 1 + len(names[index])
+		candidateBytes := prefixBytes + entriesBytes + entryBytes
 		if candidateEnd < len(names) {
 			candidateBytes += 2 + len(directoryContinuation(offset, candidateEnd, len(names)))
 		}
@@ -137,6 +139,7 @@ func directoryPage(names []string, offset, limit, prefixBytes int) ([]string, in
 			}
 			break
 		}
+		entriesBytes += entryBytes
 		page = append(page, names[index])
 		actualEnd = candidateEnd
 	}
