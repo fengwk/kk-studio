@@ -2,7 +2,7 @@
 #
 # scripts/dev/shared-preview.sh
 #
-# 笔记本上的一条命令开发入口：用 NAS 上已有的 PostgreSQL/S3 数据面启动打包好的 Backend 与
+# 开发机上的一条命令入口：连接远端部署已有的 PostgreSQL/S3 数据面启动打包好的 Backend 与
 # Vite/HMR preview。它只强制「本机不是 Flyway owner，也不是 Harness worker」，其余监听地址、
 # 端口、日志目录与子命令都交给 scripts/dev/app.sh。
 #
@@ -52,7 +52,7 @@ case "${1:-}" in
     ;;
 esac
 
-# 本机只做同步 preview：Flyway 与异步 Harness Work 都必须留在 NAS 的 App 进程里。
+# 本机只做同步 preview：Flyway 与异步 Harness Work 都必须留在远端部署的 App 进程里。
 export SHARED_PREVIEW_ENV_FILE
 export KK_STUDIO_SHARED_PREVIEW=true
 export SPRING_PROFILES_ACTIVE=prod

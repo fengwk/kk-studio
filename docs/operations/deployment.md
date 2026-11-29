@@ -2,12 +2,12 @@
 
 部署需要一个内嵌前端的 App、PostgreSQL 数据库和 S3 bucket。首次安装先准备数据面与运行配置，
 再启动唯一 Flyway owner；日常升级复用数据面，恢复与重建由数据所有者单独批准。
-本文给出构建、运行、升级与维护路径，以及隔离栈和 NAS 拓扑。跨模块边界的整体模型见
+本文给出构建、运行、升级与维护路径，以及隔离栈和外部 Compose 共享数据面拓扑。跨模块边界的整体模型见
 [系统设计](../system-design.md)。
 
 日常本地使用走 [deploy/local](../../deploy/local/README.md) 的 Compose 栈，隔离测试走
 [deploy/test](../../deploy/test/README.md)；两者都有独立的一键入口，本文只说明它们在生产视角
-下的定位，不重复其步骤。开发、质量检查和 NAS 自迭代流程见
+下的定位，不重复其步骤。开发、质量检查和共享数据面联调流程见
 [开发与测试](development-and-testing.md)。
 
 local/test/reliability/distributed 共用的 MinIO 镜像、平台限制与 mc 构建事实统一见
@@ -182,7 +182,7 @@ Dispatcher 与 admission 上限属于启动配置，subagent 预算由运行时 
 保存当前镜像标识、运行配置与可恢复的数据备份。镜像构建成功只证明产物生成，
 发布前的验证入口见[开发与测试](development-and-testing.md)。
 
-切换前在旧版本保存 Canvas 本地草稿、确认待处理操作的结果；数据库备份不包含浏览器本地状态。在隔离的备份副本上打开已有会话和画布，并用配置导入预检查核对模型缓存档位。持久数据无法读取或配置校验失败时，先解决再切换。
+切换前保存当前版本的 Canvas 本地草稿、确认待处理操作的结果；数据库备份不包含浏览器本地状态。在隔离的备份副本上打开已有会话和画布，并用配置导入预检查核对模型缓存档位。持久数据无法读取或配置校验失败时，先解决再切换。
 
 目标 Schema 与现有数据库不匹配时，先停在部署前检查，由数据所有者决定是否按下文备份并从独立空库初始化。
 配置同步只恢复配置，不恢复会话、空间、画布或运行历史；上传渠道技能包也需另行备份。
@@ -262,7 +262,7 @@ WSS 传输不协商压缩扩展（见 [Environment Daemon 安装与运行](envir
 
 以下栈都使用各自的 Compose project name、network 和 named volume，清理命令只影响本 project。
 它们使用固定的 disposable 凭据，只用于本机验证，不代表生产配置。栈的完整契约与手工命令由本文
-持有，开发文档只保留运行入口与自迭代约束。
+持有，开发文档只保留运行入口与联调约束。
 
 ### [`deploy/test`](../../deploy/test/README.md)：Canvas/Storage 离线栈
 
@@ -389,8 +389,8 @@ PI_BASE_ANCHOR=/path/to/pi-base \
 | local | host mapping/database/S3/profile | `KK_STUDIO_APP_*`、`KK_STUDIO_PG_*`、`KK_STUDIO_S3_*`、`KK_STUDIO_STORAGE_S3_*`、`KK_STUDIO_SPRING_PROFILES_ACTIVE` |
 | local | Harness dispatcher/runtime | `KK_STUDIO_HARNESS_DISPATCHER_*`、`KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT` |
 | App 容器停止预算 | shutdown/SIGTERM | `SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE`（默认部署模板 100s）、Compose `stop_grace_period` / `docker run --stop-timeout` 120s；Harness 总 deadline 默认 `60s + 30s` |
-| local/test/reliability/distributed/NAS App | execution-exit journal | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY`（每个 App 实例独立持久卷） |
-| NAS App 节点 | prod 数据面与异步执行 | `KK_STUDIO_DB_*`、`KK_STUDIO_STORAGE_S3_*` |
+| local/test/reliability/distributed/prod App | execution-exit journal | `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY`（每个 App 实例独立持久卷） |
+| 生产 App 节点 | prod 数据面与异步执行 | `KK_STUDIO_DB_*`、`KK_STUDIO_STORAGE_S3_*` |
 | 本机 preview | 外部数据面配置文件 | `SHARED_PREVIEW_ENV_FILE` 指向的文件内的同一组 `KK_STUDIO_DB_*` / `KK_STUDIO_STORAGE_S3_*` |
 | local App | admission | `KK_STUDIO_MODEL_MAX_CONCURRENCY`、`KK_STUDIO_TOOL_MAX_CONCURRENCY`；Compose 传入容器，默认分别为 16、64 |
 | App 自定义部署 | admission | `KK_STUDIO_MODEL_MAX_CONCURRENCY`、`KK_STUDIO_TOOL_MAX_CONCURRENCY`；subagent 并发上限由运行时 SystemSettings 的 `aiRuntime.subagent*` 持有 |
@@ -491,16 +491,15 @@ bucket 初始化。离线 smoke、性能入口及 E2E `--distributed` 会自动�
 volume。任何 app、database、MinIO、mock、Daemon `READY` 或 smoke 失败都应保留诊断并进入失败
 路径，而不是把未验证的服务交给上层脚本。
 
-## NAS 运行拓扑
+## 外部 Compose 与共享数据面拓扑
 
-本仓库只发布产物与脚本，NAS 上由外部 Compose 项目运行它，Gateway 负责对外路由；自迭代不需要
-第二个 NAS 节点，也不需要容器内源码或工具链：
+本仓库只发布产物与脚本，生产环境可由外部 Compose 项目运行应用，由反向代理或 Gateway 承担对外路由；开发联调不需要第二个服务节点，也不需要容器内包含源码或构建工具链：
 
 | 边界 | 职责 |
 | --- | --- |
-| 本仓库 | 应用镜像 [`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)、[发布工作流](../../.github/workflows/docker-publish.yml)、NAS Compose 引用的变量名与 Daemon 发布物 |
-| NAS Compose 仓库 | `vps-kk-studio` 容器、共享 PostgreSQL/S3 连接、私密环境变量注入、反向代理接入 |
-| Gateway 仓库 | `studio.kk1.fun` 的 HTTP/WebSocket 路由和访问控制 |
+| 本仓库 | 应用镜像 [`deploy/local/Dockerfile`](../../deploy/local/Dockerfile)、[发布工作流](../../.github/workflows/docker-publish.yml)、外部 Compose 引用的变量名与 Daemon 发布物 |
+| 外部 Compose 编排 | `kk-studio-app` 容器、共享 PostgreSQL/S3 连接、私密环境变量注入、反向代理接入 |
+| 对外入口代理 | `studio.example.com` 的 HTTP/WebSocket 路由和访问控制 |
 
 ### 镜像与运行职责
 
@@ -510,12 +509,12 @@ tag 不同：
 
 | 分支 | 可变 tag | 用途 |
 | --- | --- | --- |
-| `dev` | `<namespace>/kk-studio:dev` | 自迭代：push 后直接发布，不自动执行完整仓库门禁，需调用方另行验证 |
-| `main` | `<namespace>/kk-studio:main` | 用户使用的稳定版本：通过完整仓库门禁后发布 |
+| `dev` | `<namespace>/kk-studio:dev` | 开发联调：push 后直接发布，不自动执行完整仓库门禁，需调用方另行验证 |
+| `main` | `<namespace>/kk-studio:main` | 稳定版本：通过完整仓库门禁后发布 |
 
-本拓扑要求外部 NAS Compose 只运行一个 App 容器 `vps-kk-studio`，以 `prod` profile 常驻：
+单节点生产拓扑只运行一个 App 容器 `kk-studio-app`，以 `prod` profile 常驻：
 它承担共享数据库唯一的 Flyway owner 与 Harness worker，Thread/Model/Tool 的异步执行都发生在这里。
-容器数量与 Gateway 域名由外部部署管理，本仓脚本不校验 NAS 的实际拓扑。迭代手段
+容器数量与入口域名由外部部署管理，本仓脚本不校验外部实际拓扑。日常升级手段
 是替换镜像 tag 并重启容器，而不是在容器内改源码，因此容器不挂载源码工作区、Maven/npm cache
 或 `gh` 配置。外部 Compose 还必须为 App 挂载独立的持久卷到
 `KK_STUDIO_EXIT_CONFIRMATION_DIRECTORY`（例如 `/app/execution-exits`），保证挂载后的 POSIX 目录及既有
@@ -526,7 +525,7 @@ tag 不同：
 
 镜像创建了 UID/GID `10001` 可写的 `/app/logs` 与 `/app/execution-exits`，日志由 Platform 的
 [`logback-spring.xml`](../../platform/runtime/src/main/resources/logback-spring.xml) 与运行环境共同配置。
-排查时先看 `docker logs vps-kk-studio` 与实际日志配置；控制台只有 JVM 或启动横幅不代表没有应用错误。
+排查时先看 `docker logs kk-studio-app` 与实际日志配置；控制台只有 JVM 或启动横幅不代表没有应用错误。
 需要跨容器替换保留日志时，由外部 Compose 为日志目录设置持久挂载与 UID/GID `10001` 的写权限；
 首次挂载不会自动迁移旧容器里的文件，需在替换前另行保存。
 共享 PostgreSQL 与 S3/MinIO 已在各自容器持久化；App 的媒体转码与上传暂存目录仍是可清理的临时空间，
@@ -565,21 +564,21 @@ WebSocket 转发共用该 bundle 的 SSLContext（通常是包含集群 CA 的�
 `curl -fsS --cacert /run/secrets/cluster-ca.pem --resolve node-a.example.com:8080:127.0.0.1 https://node-a.example.com:8080/actuator/health`，
 其中主机名取自该节点的证书；选择代理终结 TLS 时 App 容器内仍是明文回环，原探测继续有效。
 
-### 本机 preview 与 NAS 数据面
+### 本机 preview 与共享数据面
 
-前端与同步 API 的日常开发在笔记本上进行：[scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh)
-用 NAS 上已有的 PostgreSQL/S3 启动已打包的 Backend 与 Vite/HMR。它读一份 owner-only 配置文件
+前端与同步 API 的日常开发可在开发机上进行：[scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh)
+连接远端部署已有的 PostgreSQL/S3 启动已打包的 Backend 与 Vite/HMR。它读一份 owner-only 配置文件
 （endpoint 与凭据，模板见
 [scripts/dev/shared-preview.env.example](../../scripts/dev/shared-preview.env.example)），强制
 `SPRING_PROFILES_ACTIVE=prod`、`SPRING_FLYWAY_ENABLED=false` 和
-`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`：schema 只由 NAS 上的 Flyway owner 演进，
-异步 Harness Work 只在 NAS 上执行，本机进程只是同步 HTTP 面。Backend 默认监听
+`KK_STUDIO_HARNESS_RUNTIME_WORKERS_ENABLED=false`：schema 只由远端部署的唯一 Flyway owner 演进，
+异步 Harness Work 只在远端 Worker 节点执行，本机进程只是同步 HTTP 面。Backend 默认监听
 `127.0.0.1:18080`，Vite/HMR 默认监听 `127.0.0.1:5173`；配置文件的权限要求、键白名单与失败
 边界见[开发与测试](development-and-testing.md#本机-preview-的外部数据面)。
 
-Environment Daemon 不属于 NAS App 容器：需要主机能力时，先在 Studio 保存该卡片的
+Environment Daemon 不属于服务端 App 容器：需要主机能力时，先在 Studio 保存该卡片的
 `daemonConfig`，再到目标主机通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的
-studioUrl 连接 NAS App 的 `wss://<studio-origin>/ws/daemon`。安装机制、卡片配置字段、注册
+studioUrl 连接服务端 App 的 `wss://<studio-origin>/ws/daemon`。安装机制、卡片配置字段、注册
 token 文件、更新与卸载见 [Environment Daemon 安装与运行](environment-daemon.md)。
 
 ### 发布产物与凭据边界

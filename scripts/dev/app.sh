@@ -119,7 +119,7 @@ FRONTEND_HOST=${FRONTEND_HOST:-127.0.0.1}
 FRONTEND_PORT=${FRONTEND_PORT:-5173}
 SPRING_PROFILE=${SPRING_PROFILES_ACTIVE:-e2e}
 # scripts/dev/shared-preview.sh 用该标记声明「本次运行必须连外部数据面」：此时 profile、Flyway 与
-# Harness worker 开关都必须与 NAS 上唯一 Flyway owner / Harness worker 的取值一致。
+# Harness worker 开关都必须与远端唯一 Flyway owner / Harness worker 的角色边界一致。
 KK_STUDIO_SHARED_PREVIEW=${KK_STUDIO_SHARED_PREVIEW:-false}
 
 # 外部数据面 preview 的 fail-closed 校验：配置缺失、profile 不是 prod，或本机进程试图

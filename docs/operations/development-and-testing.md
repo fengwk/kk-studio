@@ -1,7 +1,7 @@
 # 开发与测试
 
 本文面向修改本仓库的开发者：准备工作站、跑日常开发循环、按意图选择质量检查，并说明 E2E、
-可靠性、性能、供应链和 NAS 自迭代的操作方式。Fat JAR、Compose 栈和生产拓扑见
+可靠性、性能、供应链和共享数据面联调的操作方式。Fat JAR、Compose 栈和生产拓扑见
 [部署与运行](deployment.md)；跨模块边界和全局不变量见[系统设计](../system-design.md)。
 
 ## 前置条件
@@ -63,7 +63,7 @@ DeepSeek 四组完整 credential pair，经 backend API 写入 E2E database 中�
 row。Backend、Vite 和 Daemon 长驻进程都显式移除 `TEST_*` 变量，这些变量只向短生命周期的同步器
 透传；credential 不进入 seed SQL/resource，密钥与 endpoint 不打印。
 
-要让本机 Backend 连 NAS 上已有的 PostgreSQL/S3，用 [scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh)
+要让本机 Backend 连接远端部署已有的 PostgreSQL/S3，用 [scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh)
 代替 `scripts/dev/app.sh`：它固定 `prod` profile、关闭 Flyway 与 Harness worker，并从一份 owner-only
 配置文件读取数据面 endpoint 与凭据；完整契约与配置键见下文
 [本机 preview 的外部数据面](#本机-preview-的外部数据面)。
@@ -724,30 +724,30 @@ Netty、Jackson 2/3 与 Kotlin BOM 在 Boot BOM 前导入，以 Maven 首次声�
 App 镜像 smoke 在默认 non-root user 下检查 Java、`ffmpeg`、`ffprobe` 与 `curl`。Daemon 的多平台编译、单元测试与 IDE 扩展测试见 [`daemon/README.md`](../../daemon/README.md) 和上方定向检查表。Daemon 发布归档、容器镜像与供应链 gate 由发布流程维护；其镜像资产和扫描报告不能替代当前 Go 源码树中的测试结果。
 
 
-## 本机 preview 与 NAS 自迭代
+## 本机 preview 与共享数据面联调
 
-本拓扑要求外部 NAS 部署以单个 `prod` App `vps-kk-studio` 承担共享
+该拓扑要求远端部署以受控 `prod` App（例如 `kk-studio-app`）承担共享
 数据库唯一的 Flyway owner 与 Harness worker；本仓脚本不校验外部容器数量。镜像、挂载与变量契约见
-[部署与运行](deployment.md#nas-运行拓扑)。
+[部署与运行](deployment.md#外部-compose-与共享数据面拓扑)。
 
 | 面 | 位置 |
 | --- | --- |
-| 异步 Work（Thread/Model/Tool processor，含 Tool 执行） | 仅 `vps-kk-studio` 的 worker |
-| 本机 preview 的 Vite/HMR、同步 HTTP API、查询投影、应用事件 WebSocket | 笔记本上的 Backend 与 Vite |
-| Environment 的宿主能力 | 笔记本（或其它主机）上的 Environment Daemon |
+| 异步 Work（Thread/Model/Tool processor，含 Tool 执行） | 仅远端 `kk-studio-app` 的 worker |
+| 本机 preview 的 Vite/HMR、同步 HTTP API、查询投影、应用事件 WebSocket | 开发机上的 Backend 与 Vite |
+| Environment 的宿主能力 | 开发机（或其它目标主机）上的 Environment Daemon |
 
-Human 在本机 preview 提交命令时，同步 HTTP 处理使用当前工作区代码，随后产生的异步 Harness Work
-使用 NAS 上正在运行的镜像，同一用户流程明确允许跨两个版本边界；共享 PostgreSQL/S3 是唯一数据
-事实源。两个版本的 schema、持久 JSON 与 Work wire 兼容时可继续迭代；
+在本机 preview 提交命令时，同步 HTTP 处理使用当前工作区代码，随后产生的异步 Harness Work
+使用远端正在运行的镜像，同一用户流程明确允许跨两个版本边界；共享 PostgreSQL/S3 是唯一数据
+事实源。两个版本的 schema、持久 JSON 与 Work wire 兼容时可继续联调；
 schema、持久 JSON 或 Work wire 确实不兼容时，停止 preview 写入并评估已授权的部署切换；
 只有无法沿用现有 schema 且数据所有者批准重建时才按下文处理数据库，健康 S3 默认继续复用。
 修改 processor/runtime 等异步执行路径不会在本机 preview 中
-生效，这些改动在 NAS 镜像更新前只能由自动化测试验证，本机 preview 只覆盖前端、同步 API 和查询
+生效，这些改动在远端镜像更新前只能由自动化测试验证，本机 preview 只覆盖前端、同步 API 和查询
 行为。
 
 ### 本机 preview 的外部数据面
 
-[scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh) 是笔记本上的一条命令入口：它用 NAS 上已有的
+[scripts/dev/shared-preview.sh](../../scripts/dev/shared-preview.sh) 是开发机上的一条命令入口：它连接远端部署已有的
 PostgreSQL/S3 启动已打包的 Backend 与 Vite/HMR，并复用
 [scripts/dev/app.sh](../../scripts/dev/app.sh) 的全部子命令。
 
@@ -787,8 +787,8 @@ install -m 600 scripts/dev/shared-preview.env.example ~/.config/kk-studio/shared
 缺配置或不一致时在启动前失败。`SPRING_PROFILES_ACTIVE` 不是 `prod`、Flyway 没有关闭、或进程
 试图承担 Harness worker，都会直接报错，不会让本机进程成为第二个迁移执行者或第二个 worker。
 
-Environment Daemon 不属于 NAS App 容器。需要在某台主机上执行文件、命令与检索时，先在卡片中保存
-`daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的 studioUrl 连接 NAS App 的
+Environment Daemon 不属于服务端 App 容器。需要在某台主机上执行文件、命令与检索时，先在卡片中保存
+`daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的 studioUrl 连接服务端 App 的
 `wss://<studio-origin>/ws/daemon`。
 
 ### 共享数据库重建
@@ -981,11 +981,11 @@ Docker 不可用时跳过的结果不能当作数据库流程通过。
 出现状态变化或删除失败立即停止，不强杀连接。已完成的删除逐项输出且不能回滚，
 后续恢复只能使用保留的全库备份和匹配的对象存储数据。
 
-### 自迭代闭环
+### 共享数据面开发顺序
 
-Agent 在本机 preview 上遵循以下闭环：
+在本机 preview 上遵循以下顺序：
 
-1. 开始前检查 Git 状态并保留 Human 的并行修改，不覆盖未提交工作。
+1. 开始前检查 Git 状态并保留并行修改，不覆盖未提交工作。
 2. 对实际变更执行定向测试；Java 关键路径同时遵守覆盖率门禁。
 3. 普通 Frontend 变更由 Vite HMR 生效；Java 变更先构建，再用 `./scripts/dev/shared-preview.sh restart`
    重启受管的 Backend/Vite，不需要重建任何容器。
@@ -997,30 +997,30 @@ Agent 在本机 preview 上遵循以下闭环：
 获得发布与部署授权后的协作顺序是：
 
 ```text
-Agent modifies dev
+modify dev
   -> targeted tests
   -> commit and push dev
   -> GitHub publishes kk-studio:dev
-  -> update the NAS app container to that tag and restart it
+  -> update the remote app container to that tag and restart it
   -> observe and validate the entry point and Daemon reconnect
   -> merge dev into main
   -> main workflow runs the full gates and publishes kk-studio:main
 ```
 
-以下变更可能使本机代码与 NAS Worker 不兼容，不能仅凭本机 preview 完成端到端验收；遇到它们时应
-先评估 NAS 镜像切换；若需要空库，由数据所有者按独立维护流程批准数据范围与恢复方案：
+以下变更可能使本机代码与远端 Worker 不兼容，不能仅凭本机 preview 完成端到端验收；遇到它们时应
+先评估远端镜像切换；若需要空库，由数据所有者按独立维护流程批准数据范围与恢复方案：
 
 - 未合入 `main` 的 Flyway migration 或破坏性 schema 变更；
 - 删除或重命名持久 JSON 字段、数据库枚举值或 wire 字段；
 - 改变 Work/Invocation 状态机、claim/lease/fencing 语义；
 - 改变 S3 object key、Blob 引用计数或 cleanup 生命周期；
-- 需要重建镜像与重启 NAS 容器，或使共享 durable 状态在旧镜像下不可读的数据变更。
+- 需要重建镜像与重启远端容器，或使共享 durable 状态在不同镜像下不可读的数据变更。
 
 同步 preview 与异步 Worker 可以使用不同提交，但必须遵守同一 durable 契约。
-触发上述不兼容边界时先收敛版本，再恢复共享数据面的写入。
+触发上述不兼容边界时先统一版本，再恢复共享数据面的写入。
 
 源码仓库、Dockerfile 和 image layer 只保存环境变量名与无敏感默认值。数据库、S3、Provider、
-Gateway 和 Daemon registration credential 由 NAS 私密环境文件在运行时注入，本机 preview 的
+入口代理和 Daemon registration credential 由外部私密环境文件在运行时注入，本机 preview 的
 credential 只存在于 owner-only 配置文件，两者都不进入 Git、镜像、命令参数或报告。
 
 ## 报告目录

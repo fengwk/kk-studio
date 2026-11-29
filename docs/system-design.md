@@ -43,7 +43,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
    SPI（网关、`HarnessStore`、`AgentDriver`、`HarnessContributor`）。
 3. 平台业务服务、产品与插件不直接 SQL 访问引擎状态表，不使用 `HarnessStore`，不写只供内部使用的命令，不向
    system prompt 注入内容。引擎状态表的 SQL 只属于平台的引擎存储适配包，并按内核与各 Driver 分包隔离。
-4. 平台需要产品参与时由平台定义 SPI、产品实现（会话归属、Agent 引用检查）；产品的扩展点由产品定义 SPI
+4. 平台需要产品参与时由平台定义 SPI、产品实现（会话归属 `ResourceOwnership`）；产品的扩展点由产品定义 SPI
    （画布函数）。插件宿主只管理插件生命周期并按类型转交贡献，不解读贡献内容。
 5. 扩展点归消费它的一方：工具与 Contributor 契约在 harness，插件身份、配置与凭据在 `platform/plugin-api`，
    画布函数 SPI 在 Canvas。
@@ -272,7 +272,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 
 ### 工作区资源归属
 
-工作区应用拥有 Chat Space、目录与资源归属关系，Session 与 Canvas 均通过 `workspace_resource` 关联所属空间；平台通过 `ResourceOwnership` 批量查询归属并由 `ResourceAccess` 执行授权，不维护产品类型分发 SPI。新 Session、分支、复制及 Canvas 创建经 `/api/chat-spaces/{spaceId}` 下的工作区入口完成，Harness 与 Canvas runtime 继续承担各自执行与文档职责。Agent 删除时不再询问产品引用检查 SPI；Catalog 在其自身事务边界验证引用。
+工作区应用拥有 Chat Space、目录与资源归属关系，Session 与 Canvas 均通过 `workspace_resource` 关联所属空间；平台通过 `ResourceOwnership` 批量查询归属并由 `ResourceAccess` 执行授权，不维护产品类型分发 SPI。新 Session、分支、复制及 Canvas 创建经 `/api/chat-spaces/{spaceId}` 下的工作区入口完成，Harness 与 Canvas runtime 继续承担各自执行与文档职责。Agent 删除由 Catalog 在其自身事务边界直接验证引用。
 
 ### Daemon 连接服务
 
@@ -334,7 +334,7 @@ URI 编码与解析、读取鉴权、Session 持有与释放见 [Common：Resour
 | Canvas | [`apps/canvas/runtime`](../apps/canvas/runtime/pom.xml) | `canvas_*`；Canvas 文档快照、命令与 Function Run | 资源创建/删除经 Workspace 入口，访问由平台校验归属 |
 | IDE | [`apps/ide`](../apps/ide/pom.xml) | 视图与数据面状态；IDE 控制器、过滤器与模块内 DTO | 无（读取平台环境与租约） |
 
-**Workspace**：`/api/chat-spaces` 管理空间、目录、会话和画布的资源归属。Session 创建及首条命令、分支、复制、改名与删除均在空间上下文完成；Harness Runtime 只提供执行能力，不再暴露通用创建型 command-batch 或 Session 查询/改名 HTTP 入口。
+**Workspace**：`/api/chat-spaces` 管理空间、目录、会话和画布的资源归属。Session 创建及首条命令、分支、复制、改名与删除均在空间上下文完成；Harness Runtime 的公开 HTTP 入口只负责既有 Thread 的执行快照与控制。
 
 
 **Canvas**：[`apps/canvas/spi`](../apps/canvas/spi/pom.xml) 只有画布函数 SPI（adapter、冻结运行计划、执行上下

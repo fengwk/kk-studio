@@ -141,7 +141,7 @@ Backend 与 Vite：
 
 脚本默认启动 Vite `http://127.0.0.1:5173`、Backend
 `http://127.0.0.1:18080`，并使用 `e2e` profile；它与上文监听 `8080` 的本地 Compose
-栈是两条独立运行路径。要把本机 preview 指向 NAS 上已有的 PostgreSQL/S3，改用
+栈是两条独立运行路径。要把本机 preview 指向远端部署已有的 PostgreSQL/S3，改用
 [`scripts/dev/shared-preview.sh`](scripts/dev/shared-preview.sh)：它读一份 owner-only 配置文件里的
 endpoint 与凭据，强制 `prod` profile 并关闭本机 Flyway 与 Harness worker，配置文件模板见
 [`scripts/dev/shared-preview.env.example`](scripts/dev/shared-preview.env.example)。依赖服务和环境变量
