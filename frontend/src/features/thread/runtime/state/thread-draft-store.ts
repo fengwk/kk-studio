@@ -40,24 +40,38 @@ export type DraftSaveOutcome =
   | { status: 'SAVED' }
   | { status: 'STALE'; record: ThreadDraftRecord }
 
-const DB_NAME = 'kk-studio.thread-drafts'
+const DB_NAME_PREFIX = 'kk-studio.thread-drafts:'
 const DB_VERSION = 1
 const STORE_NAME = 'threadDrafts'
 
-// 连接与写入链都按 indexedDB 实现的身份隔离：换了实现就没有共享的连接或排队关系。
-let connection: { factory: IDBFactory; database: Promise<IDBDatabase> } | null = null
+// 连接与写入链都按 indexedDB 实现与登录用户身份隔离。
+const connections = new WeakMap<IDBFactory, Map<string, Promise<IDBDatabase>>>()
 const writeChains = new WeakMap<IDBFactory, Map<string, Promise<unknown>>>()
 
 function resolveFactory(): IDBFactory | null {
   return typeof globalThis === 'undefined' ? null : globalThis.indexedDB ?? null
 }
 
-function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
-  if (connection?.factory === factory) {
-    return connection.database
+function databaseName(userId: string): string {
+  return `${DB_NAME_PREFIX}${userId}`
+}
+
+function openDatabase(factory: IDBFactory, userId: string): Promise<IDBDatabase> {
+  if (!userId.trim()) {
+    return Promise.reject(new Error('userId is required to access thread drafts'))
+  }
+  const name = databaseName(userId)
+  let byName = connections.get(factory)
+  if (byName == null) {
+    byName = new Map()
+    connections.set(factory, byName)
+  }
+  const cached = byName.get(name)
+  if (cached != null) {
+    return cached
   }
   const database = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = factory.open(DB_NAME, DB_VERSION)
+    const request = factory.open(name, DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -66,21 +80,22 @@ function openDatabase(factory: IDBFactory): Promise<IDBDatabase> {
     }
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => {
-      if (connection?.factory === factory) {
-        connection = null
+      if (connections.get(factory)?.get(name) === database) {
+        connections.get(factory)?.delete(name)
       }
       reject(request.error ?? new Error('Failed to open thread draft database'))
     }
   })
-  connection = { factory, database }
+  byName.set(name, database)
   return database
 }
 
 /**
- * 同一 Thread 的读改写串行：回执合并与草稿保存共享同一条链，顺序即调用顺序。
+ * 同一用户与 Thread 的读改写串行：回执合并与草稿保存共享同一条链，顺序即调用顺序。
  * 连接在入队时固定，迟到的写任务不会落到之后才建立的连接上。
  */
 function enqueueWrite<T>(
+  userId: string,
   threadId: string,
   task: (database: IDBDatabase) => Promise<T>,
 ): Promise<T> {
@@ -88,14 +103,15 @@ function enqueueWrite<T>(
   if (factory == null) {
     return Promise.reject(new Error('IndexedDB is not available'))
   }
-  const database = openDatabase(factory)
+  const database = openDatabase(factory, userId)
   const chains = writeChains.get(factory) ?? new Map<string, Promise<unknown>>()
   writeChains.set(factory, chains)
-  const previous = chains.get(threadId) ?? Promise.resolve()
+  const chainKey = JSON.stringify([userId, threadId])
+  const previous = chains.get(chainKey) ?? Promise.resolve()
   // 任务在链上前一个写完成后才启动，读改写因此严格按调用顺序串行。
   const run = () => database.then((db) => task(db))
   const next = previous.then(run, run)
-  chains.set(threadId, next.catch(() => undefined))
+  chains.set(chainKey, next.catch(() => undefined))
   return next
 }
 
@@ -103,12 +119,12 @@ function enqueueWrite<T>(
  * 读取记录。IndexedDB 不可用时显式抛错，由调用方向用户暴露「草稿不可用」，
  * 绝不以 null 静默充当「没有草稿」。
  */
-export async function loadThreadDraft(threadId: string): Promise<ThreadDraftRecord | null> {
+export async function loadThreadDraft(userId: string, threadId: string): Promise<ThreadDraftRecord | null> {
   const factory = resolveFactory()
   if (factory == null) {
     throw new Error('IndexedDB is not available')
   }
-  const db = await openDatabase(factory)
+  const db = await openDatabase(factory, userId)
   return new Promise<ThreadDraftRecord | null>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly')
     const request = tx.objectStore(STORE_NAME).get(threadId)
@@ -127,11 +143,12 @@ export async function loadThreadDraft(threadId: string): Promise<ThreadDraftReco
  * applyStopReceipt 返回的 record）。记录里出现调用方尚未观察的回执时，本次整份写入会被拒绝。
  */
 export function saveThreadDraftParts(
+  userId: string,
   threadId: string,
   parts: ComposerPart[],
   observedStopRequestIds: readonly string[],
 ): Promise<DraftSaveOutcome> {
-  return saveObserved(threadId, observedStopRequestIds, (current) => ({ ...current, parts }))
+  return saveObserved(userId, threadId, observedStopRequestIds, (current) => ({ ...current, parts }))
 }
 
 /**
@@ -143,11 +160,12 @@ export function saveThreadDraftParts(
  * 事务内完成；判定为陈旧时不修改记录，直接返回既有记录。
  */
 function saveObserved(
+  userId: string,
   threadId: string,
   observedStopRequestIds: readonly string[],
   update: (current: ThreadDraftRecord) => ThreadDraftRecord,
 ): Promise<DraftSaveOutcome> {
-  return enqueueWrite(threadId, async (database) => {
+  return enqueueWrite(userId, threadId, async (database) => {
     const observed = new Set(observedStopRequestIds)
     let stale = false
     const record = await updateRecord(database, threadId, (current) => {
@@ -169,10 +187,11 @@ function saveObserved(
  * 因此既不会被同 Thread 更晚的编辑覆盖，也不会覆盖别处更新的草稿。返回是否真的回填。
  */
 export function restoreThreadDraftParts(
+  userId: string,
   threadId: string,
   parts: ComposerPart[],
 ): Promise<boolean> {
-  return enqueueWrite(threadId, async (database) => {
+  return enqueueWrite(userId, threadId, async (database) => {
     let restored = false
     await updateRecord(database, threadId, (current) => {
       if (hasMessageContent(current.parts) && partsKey(current.parts) !== partsKey(parts)) {
@@ -194,9 +213,10 @@ export function restoreThreadDraftParts(
  * 已合并过的回执不重复追加，但仍返回记录，供尚未读到它的标签页同步。
  */
 export function applyStopReceipt(
+  userId: string,
   receipt: HarnessStoppedThreadReceiptDTO,
 ): Promise<StopReceiptMergeResult> {
-  return enqueueWrite(receipt.threadId, async (database) =>
+  return enqueueWrite(userId, receipt.threadId, async (database) =>
     updateRecord(database, receipt.threadId, (current) => {
       if (current.appliedStopRequestIds.includes(receipt.stopRequestId)) {
         return current

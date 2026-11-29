@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/shared/app-events'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
@@ -46,12 +47,16 @@ export function useAgentThreadController(
   buildBatch: ((parts: ComposerPart[]) => CommandBatchPlan | null) | null = null,
 ) {
   const { t } = useI18n()
+  const { user } = useAccount()
+  const userId = user?.id ?? ''
   const applicationEvents = useApplicationEvents()
   const threadId = projection.threadId
   const boundThreadIdRef = useRef(threadId)
+  const boundUserIdRef = useRef(userId)
   const bindingEpochRef = useRef(0)
-  if (boundThreadIdRef.current !== threadId) {
+  if (boundThreadIdRef.current !== threadId || boundUserIdRef.current !== userId) {
     boundThreadIdRef.current = threadId
+    boundUserIdRef.current = userId
     bindingEpochRef.current += 1
   }
   const isStillBound = (originThreadId: string, originEpoch: number) =>
@@ -69,7 +74,7 @@ export function useAgentThreadController(
   // Bound thread 持久化 pending 消息：发送前先写入 storage，网络未知结果后保留，
   // reload/remount 后恢复，支持逐字节 retry 与明确放弃。
   const [pendingMessage, setPendingMessage] = useState<BoundPendingMessage | null>(
-    () => (threadId ? loadBoundPendingMessage(threadId) : null),
+    () => (threadId ? loadBoundPendingMessage(userId, threadId) : null),
   )
   const pendingMessageRef = useRef<BoundPendingMessage | null>(pendingMessage)
   useEffect(() => {
@@ -86,6 +91,7 @@ export function useAgentThreadController(
 
 
   const draftRecord = useThreadDraftRecord({
+    userId,
     threadId,
     initialParts,
     boundThreadIdRef,
@@ -103,19 +109,20 @@ export function useAgentThreadController(
   } = draftRecord
 
   useEffect(() => {
-    if (initializedReplayThreadRef.current === threadId) {
+    const scopeKey = `${userId}:${threadId}`
+    if (initializedReplayThreadRef.current === scopeKey) {
       return
     }
-    initializedReplayThreadRef.current = threadId
+    initializedReplayThreadRef.current = scopeKey
 
-    const restoredPending = threadId ? loadBoundPendingMessage(threadId) : null
+    const restoredPending = threadId ? loadBoundPendingMessage(userId, threadId) : null
     pendingMessageRef.current = restoredPending
     setPendingMessage(restoredPending)
 
     setInFlightSubmissions(0)
     setActionError(null)
     setConflict(null)
-  }, [threadId])
+  }, [threadId, userId])
 
   /**
    * 409 意味着本地 version 已过期或 Thread 未处于静默状态。给出明确提示并重新拉取
@@ -151,6 +158,7 @@ export function useAgentThreadController(
   })
 
   async function executePendingMessage(initialPending: BoundPendingMessage): Promise<void> {
+    const originUserId = userId
     const originThreadId = threadId
     const originEpoch = bindingEpochRef.current
     const originBindingKey = `${originThreadId}:${originEpoch}`
@@ -164,9 +172,9 @@ export function useAgentThreadController(
 
     try {
       await harnessService.acceptThreadCommandBatch(originThreadId, currentRequest)
-      clearBoundPendingMessage(originThreadId, currentRequest)
+      clearBoundPendingMessage(originUserId, originThreadId, currentRequest)
       if (isCurrentBound()) {
-        const existingStored = loadBoundPendingMessage(originThreadId)
+        const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
         if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
           setConflict(null)
           pendingMessageRef.current = null
@@ -185,16 +193,16 @@ export function useAgentThreadController(
         void requestThreadSnapshotRefresh(queryClient, applicationEvents, originThreadId)
       }
       if (isDefiniteAcceptanceFailure(error)) {
-        clearBoundPendingMessage(originThreadId, currentRequest)
+        clearBoundPendingMessage(originUserId, originThreadId, currentRequest)
         if (stillBound) {
-          const existingStored = loadBoundPendingMessage(originThreadId)
+          const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
           if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
             pendingMessageRef.current = null
             setPendingMessage(null)
           }
         }
         // 失败草稿写回该 Thread 自己的持久记录：非当前绑定的 Thread 也不会污染当前输入框。
-        await restorePendingDraft(originThreadId, originEpoch, currentPending)
+        await restorePendingDraft(originUserId, originThreadId, originEpoch, currentPending)
       } else {
         const unknownPending: BoundPendingMessage = {
           ...currentPending,
@@ -202,10 +210,10 @@ export function useAgentThreadController(
         }
         // 关键防护：仅当 storage 中的 pending 仍匹配本次 request（或为空）时，才持久化 unknown sidecar
         // 绝不覆盖同 Thread 后续新发起的 sidecar
-        const existingStored = loadBoundPendingMessage(originThreadId)
+        const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
         if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
           try {
-            saveBoundPendingMessage(originThreadId, unknownPending)
+            saveBoundPendingMessage(originUserId, originThreadId, unknownPending)
           } catch {
             // best-effort writeback for unknown mark
           }
@@ -214,7 +222,7 @@ export function useAgentThreadController(
           pendingMessageRef.current = unknownPending
           setPendingMessage(unknownPending)
         }
-        await restorePendingDraft(originThreadId, originEpoch, currentPending)
+        await restorePendingDraft(originUserId, originThreadId, originEpoch, currentPending)
       }
     } finally {
       inFlightBindingsRef.current.delete(originBindingKey)
@@ -259,7 +267,7 @@ export function useAgentThreadController(
       unknownOutcome: false,
     }
     try {
-      saveBoundPendingMessage(threadId, boundPending)
+      saveBoundPendingMessage(userId, threadId, boundPending)
     } catch {
       setActionError(t('ai.runtime.action.storageFailed'))
       return Promise.resolve()
@@ -275,7 +283,7 @@ export function useAgentThreadController(
     if (isCurrentBindingInFlight()) {
       return Promise.resolve()
     }
-    const pending = pendingMessageRef.current ?? (threadId ? loadBoundPendingMessage(threadId) : null)
+    const pending = pendingMessageRef.current ?? (threadId ? loadBoundPendingMessage(userId, threadId) : null)
     if (pending == null) {
       return Promise.resolve()
     }
@@ -286,7 +294,7 @@ export function useAgentThreadController(
       unknownOutcome: false,
     }
     try {
-      saveBoundPendingMessage(threadId, retryingPending)
+      saveBoundPendingMessage(userId, threadId, retryingPending)
     } catch {
       setActionError(t('ai.runtime.action.storageFailed'))
       return Promise.resolve()
@@ -305,7 +313,7 @@ export function useAgentThreadController(
     if (current == null) {
       return
     }
-    const success = clearBoundPendingMessage(threadId, current.request)
+    const success = clearBoundPendingMessage(userId, threadId, current.request)
     if (!success) {
       setActionError(t('ai.runtime.action.storageClearFailed'))
       return
@@ -330,6 +338,7 @@ export function useAgentThreadController(
     stopPending,
     stopReplayPending,
   } = useThreadStopOperation({
+    userId,
     threadId,
     thread: thread ?? null,
     bindingEpochRef,
@@ -342,7 +351,7 @@ export function useAgentThreadController(
     discardPendingMessage: () => {
       const cleared = pendingMessageRef.current
       if (cleared != null) {
-        clearBoundPendingMessage(threadId, cleared.request)
+        clearBoundPendingMessage(userId, threadId, cleared.request)
         pendingMessageRef.current = null
         setPendingMessage(null)
       }

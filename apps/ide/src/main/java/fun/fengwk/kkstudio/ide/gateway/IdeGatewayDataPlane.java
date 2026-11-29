@@ -19,7 +19,9 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URLDecoder;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -28,6 +30,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * IDE 数据面网关核心：负责同源校验、路由调度、本地隧道交付与远程单跳转发。
@@ -195,7 +198,7 @@ public class IdeGatewayDataPlane {
       HttpServletResponse response,
       IdeDataViewAuthorizer.IdeDataViewAccess access)
       throws IOException {
-    if (!workspaceQueryAllowed(access, request)) {
+    if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
       return;
     }
@@ -243,8 +246,9 @@ public class IdeGatewayDataPlane {
     if (exchange == null) {
       return;
     }
+    AtomicBoolean pumpStopping = new AtomicBoolean();
+    Thread pumpThread = pumpRequestBody(exchange, request, pumpStopping);
     try {
-      pumpRequestBody(exchange, request);
       TunnelExchange.Response tunnelResponse =
           awaitResponseHeaders(exchange, response, environmentId, viewId);
       if (tunnelResponse == null) {
@@ -275,11 +279,14 @@ public class IdeGatewayDataPlane {
         IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_BAD_GATEWAY);
       }
     } finally {
+      pumpStopping.set(true);
       try {
         exchange.close();
       } catch (Exception closeErr) {
         log.debug("failed to close local tunnel exchange", closeErr);
       }
+      pumpThread.interrupt();
+      awaitPumpStopped(pumpThread);
     }
   }
 
@@ -305,29 +312,45 @@ public class IdeGatewayDataPlane {
     }
   }
 
-  /** 在独立虚拟线程里把浏览器请求体灌入隧道并结束输出；失败时关闭整条 exchange。 */
-  private void pumpRequestBody(TunnelExchange exchange, HttpServletRequest request) {
+  /** 在独立虚拟线程里把浏览器请求体灌入隧道并结束输出；失败时关闭整条 exchange，Filter 退出前由调用方收敛。 */
+  private Thread pumpRequestBody(
+      TunnelExchange exchange, HttpServletRequest request, AtomicBoolean stopping) {
     boolean hasBody =
         request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
-    Thread.ofVirtual()
+    return Thread.ofVirtual()
         .name("ide-local-http-pump")
         .start(
             () -> {
               try {
-                if (hasBody) {
+                if (!stopping.get() && hasBody) {
                   try (InputStream in = request.getInputStream()) {
                     byte[] buffer = new byte[16 * 1024];
                     int read;
-                    while ((read = in.read(buffer)) >= 0) {
+                    while (!stopping.get() && (read = in.read(buffer)) >= 0) {
                       if (read > 0) {
                         ByteBuffer bb = ByteBuffer.wrap(buffer, 0, read);
-                        exchange.stream().write(bb).toCompletableFuture().join();
+                        exchange.stream()
+                            .write(bb)
+                            .toCompletableFuture()
+                            .get(
+                                IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(),
+                                TimeUnit.SECONDS);
                       }
                     }
                   }
                 }
-                exchange.stream().endOutput().toCompletableFuture().join();
+                if (!stopping.get()) {
+                  exchange.stream()
+                      .endOutput()
+                      .toCompletableFuture()
+                      .get(
+                          IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(),
+                          TimeUnit.SECONDS);
+                }
               } catch (Exception error) {
+                if (error instanceof InterruptedException) {
+                  Thread.currentThread().interrupt();
+                }
                 log.debug("ide local http pump failed", error);
                 try {
                   exchange.close();
@@ -336,6 +359,14 @@ public class IdeGatewayDataPlane {
                 }
               }
             });
+  }
+
+  private static void awaitPumpStopped(Thread pumpThread) {
+    try {
+      pumpThread.join(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT);
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
   }
 
   /** 等待 Daemon 响应头；失败时已写 502（仅当尚未提交）并返回 {@code null}。 */
@@ -505,15 +536,64 @@ public class IdeGatewayDataPlane {
     browserSessionHandler.handleSession(environmentId, viewId, request, response);
   }
 
-  /** 受管绑定只认登记的 workspace 文件：{@code folder}/{@code ew} 选择与不匹配的 {@code workspace} 都不能覆盖绑定。 */
+  /**
+   * 受管绑定只认登记的 workspace 文件：{@code folder}/{@code ew} 选择与不匹配的 {@code workspace} 都不能覆盖绑定。
+   *
+   * <p>只解析原始 URL Query String，绝不调用 {@code request.getParameter*} 触碰 {@code
+   * application/x-www-form-urlencoded} 请求体流。
+   */
   private static boolean workspaceQueryAllowed(
-      IdeDataViewAuthorizer.IdeDataViewAccess access, HttpServletRequest request) {
-    if (request.getParameter("folder") != null || request.getParameter("ew") != null) {
+      IdeDataViewAuthorizer.IdeDataViewAccess access,
+      String rawPathAndQuery,
+      HttpServletRequest request) {
+    int question = rawPathAndQuery.indexOf('?');
+    String pathQuery = question < 0 ? null : rawPathAndQuery.substring(question + 1);
+    String requestQuery = request.getQueryString();
+    if (!queryStringAllowed(access, pathQuery)) {
       return false;
     }
-    String[] workspace = request.getParameterValues("workspace");
-    return workspace == null
-        || (workspace.length == 1 && access.authorizedWorkspaces().contains(workspace[0]));
+    return Objects.equals(pathQuery, requestQuery) || queryStringAllowed(access, requestQuery);
+  }
+
+  private static boolean queryStringAllowed(
+      IdeDataViewAuthorizer.IdeDataViewAccess access, String query) {
+    if (query == null || query.isEmpty()) {
+      return true;
+    }
+    String matchedWorkspace = null;
+    for (String pair : query.split("&", -1)) {
+      if (pair.isEmpty()) {
+        continue;
+      }
+      int equals = pair.indexOf('=');
+      String rawName = equals < 0 ? pair : pair.substring(0, equals);
+      String rawValue = equals < 0 ? "" : pair.substring(equals + 1);
+      final String name;
+      try {
+        name = URLDecoder.decode(rawName, StandardCharsets.UTF_8);
+      } catch (IllegalArgumentException malformed) {
+        return false;
+      }
+      if ("folder".equals(name) || "ew".equals(name)) {
+        return false;
+      }
+      if ("workspace".equals(name)) {
+        if (matchedWorkspace != null) {
+          return false;
+        }
+        final String value;
+        try {
+          value = URLDecoder.decode(rawValue, StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException malformed) {
+          return false;
+        }
+        if (!access.authorizedWorkspaces().contains(value)) {
+          return false;
+        }
+        matchedWorkspace = value;
+      }
+    }
+    return true;
   }
 
   private static boolean isExactEndpoint(String rawPathAndQuery, String endpoint) {

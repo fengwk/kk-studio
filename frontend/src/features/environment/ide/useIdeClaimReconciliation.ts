@@ -53,6 +53,7 @@ import {
 } from '@/features/environment/ide/ide-browser-session'
 
 export interface UseIdeClaimReconciliationOptions {
+  userId: string
   storage?: IdeSessionStorage
   initial: IdeSessionLoadResult
   session: IdeBrowserSessionState
@@ -73,6 +74,7 @@ interface ReconcileOptions {
  * eventNodeId/connectionId 只证明当前连接意图，bindingEpoch 由 Daemon 权威快照给出。
  */
 export function useIdeClaimReconciliation({
+  userId,
   storage,
   initial,
   session,
@@ -117,6 +119,7 @@ export function useIdeClaimReconciliation({
     take: takePendingShellIntent,
   } = useIdePendingShellIntent()
   const { writeSession } = useIdeSessionWriter({
+    userId,
     storage,
     sessionRef,
     viewsRef,

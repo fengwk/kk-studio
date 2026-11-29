@@ -303,18 +303,27 @@ final class CanvasCommandPlanning {
     touchedGroups.add(groupId);
   }
 
-  /** 成员集合不一致时，对仍存在于画布中的差异节点逐个报告成员组过期。 */
+  /** 成员集合不一致时，对仍存在于画布中的差异节点报告成员组过期，已删除的旧成员报告目标缺失。 */
   private void reportMembershipConflicts(List<UUID> members, Set<UUID> expected) {
-    Set<UUID> mismatched = new LinkedHashSet<>(members);
-    mismatched.addAll(expected);
-    List<UUID> reported = new ArrayList<>();
-    for (UUID memberId : mismatched) {
-      if (nodes.containsKey(memberId)) {
-        reported.add(memberId);
+    Set<UUID> currentMembers = new LinkedHashSet<>(members);
+    Set<UUID> mismatched = new LinkedHashSet<>();
+    for (UUID memberId : currentMembers) {
+      if (!expected.contains(memberId)) {
+        mismatched.add(memberId);
       }
     }
-    for (UUID nodeId : reported) {
-      conflicts.add(staleNode(nodes.get(nodeId), NodeGroup.MEMBERSHIP));
+    for (UUID memberId : expected) {
+      if (!currentMembers.contains(memberId)) {
+        mismatched.add(memberId);
+      }
+    }
+    for (UUID nodeId : mismatched) {
+      NodeState node = nodes.get(nodeId);
+      if (node != null) {
+        conflicts.add(staleNode(node, NodeGroup.MEMBERSHIP));
+      } else {
+        conflicts.add(new CanvasConflict.TargetMissing(nodeId, Target.NODE));
+      }
     }
   }
 

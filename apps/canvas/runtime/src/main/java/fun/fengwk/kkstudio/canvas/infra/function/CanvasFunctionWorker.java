@@ -78,8 +78,7 @@ public class CanvasFunctionWorker {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(claim.run().stateJson());
       if (frozen.submitState() == CanvasFunctionSubmitState.SUBMITTING) {
         // 提交意图已持久化但结果不明：绝不重新提交，退出自动调度等待人工核查。
-        transactions.markUnknown(
-            claim.nodeId(), claim.requestId(), claim.leaseToken(), AMBIGUOUS_SUBMISSION);
+        markUnknownIfOwned(claim, ownershipLost, AMBIGUOUS_SUBMISSION);
         return;
       }
       execute(claim, ownershipLost, frozen);
@@ -88,10 +87,7 @@ public class CanvasFunctionWorker {
           "Canvas Function reported unknown outcome nodeId={} requestId={}",
           claim.nodeId(),
           claim.requestId());
-      if (!ownershipLost.get()) {
-        transactions.markUnknown(
-            claim.nodeId(), claim.requestId(), claim.leaseToken(), unknown.getMessage());
-      }
+      markUnknownIfOwned(claim, ownershipLost, unknown.getMessage());
     } catch (CanvasFunctionInternalCancellation cancellation) {
       log.debug(
           "Canvas Function worker stopped after CAS cancellation nodeId={} requestId={}",
@@ -105,10 +101,7 @@ public class CanvasFunctionWorker {
           claim.nodeId(),
           claim.requestId(),
           error.getClass().getSimpleName());
-      if (!ownershipLost.get()) {
-        transactions.failIfRunning(
-            claim.nodeId(), claim.requestId(), claim.leaseToken(), PUBLIC_FAILURE);
-      }
+      failIfOwned(claim, ownershipLost, PUBLIC_FAILURE);
     } finally {
       heartbeat.cancel(false);
     }
@@ -132,7 +125,7 @@ public class CanvasFunctionWorker {
                           new CanvasFunctionUnknownException(
                               "Canvas Function was removed after submission; verify the external"
                                   + " result manually"))
-              : requireUnchanged(lease, claim, frozen);
+              : requireUnchanged(lease, claim, ownershipLost, frozen);
       if (registered == null) {
         return;
       }
@@ -144,9 +137,7 @@ public class CanvasFunctionWorker {
       if (!current.submitted()) {
         current = transactions.beginSubmit(current, claim.leaseToken());
         context.replace(current);
-        registered.adapter().submit(context, current);
-        requireOwnership(ownershipLost);
-        current = transactions.confirmSubmitted(context.currentRun(), claim.leaseToken());
+        current = submitAndConfirm(registered, context, current, claim, ownershipLost);
         context.replace(current);
       }
       if (!runRepository.ownsRunningRequest(
@@ -163,17 +154,70 @@ public class CanvasFunctionWorker {
     }
   }
 
+  /**
+   * SUBMITTING 已落库后进入外部提交与确认窗口：除非是内部 CAS 取消或进程级 Error，任何未明确证明未提交的异常都必须收敛为 UNKNOWN，禁止回退成可重提的 FAILED。
+   */
+  private CanvasFunctionFrozenRun submitAndConfirm(
+      CanvasFunctionCatalog.RegisteredFunction registered,
+      CanvasFunctionExecutionContextImpl context,
+      CanvasFunctionFrozenRun submitting,
+      ClaimedRun claim,
+      AtomicBoolean ownershipLost) {
+    try {
+      registered.adapter().submit(context, submitting);
+      requireOwnership(ownershipLost);
+      return transactions.confirmSubmitted(context.currentRun(), claim.leaseToken());
+    } catch (CanvasFunctionUnknownException | CanvasFunctionInternalCancellation passthrough) {
+      throw passthrough;
+    } catch (Exception error) {
+      log.warn(
+          "Canvas Function submission outcome ambiguous nodeId={} requestId={} type={}",
+          claim.nodeId(),
+          claim.requestId(),
+          error.getClass().getSimpleName());
+      throw new CanvasFunctionUnknownException(AMBIGUOUS_SUBMISSION);
+    }
+  }
+
   /** 未提交的 Run 遇到函数被移除或定义变化时直接失败，并给出可操作的说明。 */
   private CanvasFunctionCatalog.RegisteredFunction requireUnchanged(
       PluginCanvasFunctionCatalogSource.Lease lease,
       ClaimedRun claim,
+      AtomicBoolean ownershipLost,
       CanvasFunctionFrozenRun frozen) {
     try {
       return lease.require(frozen.binding());
     } catch (IllegalStateException changed) {
-      transactions.failIfRunning(
-          claim.nodeId(), claim.requestId(), claim.leaseToken(), CATALOG_CHANGED);
+      failIfOwned(claim, ownershipLost, CATALOG_CHANGED);
       return null;
+    }
+  }
+
+  private void markUnknownIfOwned(ClaimedRun claim, AtomicBoolean ownershipLost, String reason) {
+    if (ownershipLost.get()) {
+      return;
+    }
+    try {
+      transactions.markUnknown(claim.nodeId(), claim.requestId(), claim.leaseToken(), reason);
+    } catch (CanvasFunctionInternalCancellation cancellation) {
+      log.debug(
+          "Canvas Function worker stopped after CAS cancellation nodeId={} requestId={}",
+          claim.nodeId(),
+          claim.requestId());
+    }
+  }
+
+  private void failIfOwned(ClaimedRun claim, AtomicBoolean ownershipLost, String error) {
+    if (ownershipLost.get()) {
+      return;
+    }
+    try {
+      transactions.failIfRunning(claim.nodeId(), claim.requestId(), claim.leaseToken(), error);
+    } catch (CanvasFunctionInternalCancellation cancellation) {
+      log.debug(
+          "Canvas Function worker stopped after CAS cancellation nodeId={} requestId={}",
+          claim.nodeId(),
+          claim.requestId());
     }
   }
 

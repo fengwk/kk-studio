@@ -72,8 +72,8 @@ export interface PendingFunctionRunAttempt {
   createdAt: number
 }
 
-export function getPendingRunStorageKey(canvasId: string, nodeId: string): string {
-  return `${PENDING_RUN_STORAGE_PREFIX}${canvasId}:${nodeId}`
+export function getPendingRunStorageKey(userId: string, canvasId: string, nodeId: string): string {
+  return `${PENDING_RUN_STORAGE_PREFIX}${JSON.stringify([userId, canvasId, nodeId])}`
 }
 
 /** request 必须恰好是 {requestId, expectedVersion} 且两者都合法；未知字段一律拒绝。 */
@@ -98,12 +98,19 @@ function hasExactFields(value: Record<string, unknown>, allowed: readonly string
   return keys.length === allowed.length && allowed.every((field) => keys.includes(field))
 }
 
-export function loadPendingFunctionRun(canvasId: string, nodeId: string): PendingFunctionRunAttempt | null {
+export function loadPendingFunctionRun(
+  userId: string,
+  canvasId: string,
+  nodeId: string,
+): PendingFunctionRunAttempt | null {
   const storage = getLocalStorageSafe()
   if (!storage) {
     throw new PendingRunStorageError('Local storage is unavailable')
   }
-  const key = getPendingRunStorageKey(canvasId, nodeId)
+  if (!userId.trim()) {
+    return null
+  }
+  const key = getPendingRunStorageKey(userId, canvasId, nodeId)
   let raw: string | null
   try {
     raw = storage.getItem(key)
@@ -140,10 +147,13 @@ export function loadPendingFunctionRun(canvasId: string, nodeId: string): Pendin
   return parsed as PendingFunctionRunAttempt
 }
 
-export function savePendingFunctionRun(attempt: PendingFunctionRunAttempt): void {
+export function savePendingFunctionRun(userId: string, attempt: PendingFunctionRunAttempt): void {
   const storage = getLocalStorageSafe()
   if (!storage) {
     throw new PendingRunStorageError('Local storage is unavailable')
+  }
+  if (!userId.trim()) {
+    throw new Error('userId is required to persist pending function run attempt')
   }
   if (
     !hasExactFields(attempt as unknown as Record<string, unknown>, PENDING_ATTEMPT_FIELDS)
@@ -157,7 +167,7 @@ export function savePendingFunctionRun(attempt: PendingFunctionRunAttempt): void
   ) {
     throw new Error('Invalid function run attempt payload: must contain canonical lowercase UUIDs and a complete expectedVersion')
   }
-  const key = getPendingRunStorageKey(attempt.canvasId, attempt.nodeId)
+  const key = getPendingRunStorageKey(userId, attempt.canvasId, attempt.nodeId)
 
   let rawExisting: string | null
   try {
@@ -185,18 +195,19 @@ export function savePendingFunctionRun(attempt: PendingFunctionRunAttempt): void
 }
 
 export function clearPendingFunctionRun(
+  userId: string,
   canvasId: string,
   nodeId: string,
   expectedRequestId: string,
 ): void {
-  if (!isCanonicalUuid(expectedRequestId)) {
+  if (!userId.trim() || !isCanonicalUuid(expectedRequestId)) {
     return
   }
   const storage = getLocalStorageSafe()
   if (!storage) {
     return
   }
-  const key = getPendingRunStorageKey(canvasId, nodeId)
+  const key = getPendingRunStorageKey(userId, canvasId, nodeId)
   let raw: string | null
   try {
     raw = storage.getItem(key)
@@ -207,7 +218,7 @@ export function clearPendingFunctionRun(
     return
   }
   try {
-    const existing = loadPendingFunctionRun(canvasId, nodeId)
+    const existing = loadPendingFunctionRun(userId, canvasId, nodeId)
     if (existing && existing.request.requestId === expectedRequestId) {
       storage.removeItem(key)
     }
@@ -218,6 +229,7 @@ export function clearPendingFunctionRun(
 }
 
 export function discardPendingFunctionRun(
+  userId: string,
   canvasId: string,
   nodeId: string,
   expectedRaw: string,
@@ -226,7 +238,10 @@ export function discardPendingFunctionRun(
   if (!storage) {
     throw new Error('无法读取浏览器存储，请检查存储权限')
   }
-  const key = getPendingRunStorageKey(canvasId, nodeId)
+  if (!userId.trim()) {
+    return true
+  }
+  const key = getPendingRunStorageKey(userId, canvasId, nodeId)
   let currentRaw: string | null
   try {
     currentRaw = storage.getItem(key)
@@ -254,12 +269,19 @@ export interface LocalPendingRunState {
   attempt: PendingFunctionRunAttempt | null
 }
 
-export function inspectLocalPendingRun(canvasId: string, nodeId: string): LocalPendingRunState {
+export function inspectLocalPendingRun(
+  userId: string,
+  canvasId: string,
+  nodeId: string,
+): LocalPendingRunState {
   const storage = getLocalStorageSafe()
   if (!storage) {
     return { error: '无法读取浏览器存储，请检查存储权限', raw: null, attempt: null }
   }
-  const key = getPendingRunStorageKey(canvasId, nodeId)
+  if (!userId.trim()) {
+    return { error: null, raw: null, attempt: null }
+  }
+  const key = getPendingRunStorageKey(userId, canvasId, nodeId)
   let raw: string | null
   try {
     raw = storage.getItem(key)
@@ -274,7 +296,7 @@ export function inspectLocalPendingRun(canvasId: string, nodeId: string): LocalP
     return { error: null, raw: null, attempt: null }
   }
   try {
-    const attempt = loadPendingFunctionRun(canvasId, nodeId)
+    const attempt = loadPendingFunctionRun(userId, canvasId, nodeId)
     return { error: null, raw, attempt }
   } catch (err) {
     return {

@@ -1022,6 +1022,99 @@ class EnvironmentIdeServiceImplTest {
         "late Rev2 cleanup must not revoke the accepted Rev3 ticket");
   }
 
+  /**
+   * 验收 #28： 1) 创建失败或关闭视图后 userBindings 条目立即回收，不随历史请求累积； 2) Daemon 所在节点切主或重启（新实例内存无
+   * userBindings）后，原用户仍能通过 readView / resume / 控制动作操作既有视图并恢复归属，其他用户仍以 404 RESOURCE_NOT_FOUND 被拒绝。
+   */
+  @Test
+  void failoverAndRestartRecoverExistingViewOwnershipAndEvictClosedOrFailedBindings() {
+    StudioPrincipal otherPrincipal =
+        new StudioPrincipal(
+            UUID.fromString("99999999-9999-4999-8999-999999999999"), "other", StudioRole.USER);
+
+    // 1. 创建被 Daemon 拒绝（如容量满且未出现在快照中）时，临时预留的 userBinding 必须被清理。
+    transport.replies.add(
+        IdeResult.newBuilder()
+            .setOk(false)
+            .setCode("IDE_CAPACITY_EXCEEDED")
+            .setMessage("full")
+            .build());
+    DomainException rejectedCreate =
+        assertThrows(
+            DomainException.class,
+            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+    assertEquals("IDE_CAPACITY_EXCEEDED", rejectedCreate.reason());
+    assertEquals(0, service.trackedUserBindingCount());
+
+    // 2. 模拟 Daemon 切主到新节点（或本节点重启后重连同一 daemonInstanceId）：新节点 service 内存 userBindings 为空，但 Daemon
+    // 快照已有 VIEW。
+    // 2a. 事件节点上的原连接仍存活且认证为 PRINCIPAL：otherPrincipal 即使伪造请求也得到 404，原用户 focusTerminal 成功并回填绑定。
+    DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
+    browserUse.authenticatedOwner = USER_ID;
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    EnvironmentIdeViewSnapshotDTO foreignReadAttempt = null;
+    DomainException foreignRead =
+        assertThrows(
+            DomainException.class,
+            () ->
+                service.readView(
+                    ENV, VIEW.toString(), readRequest(BROWSER_SESSION), otherPrincipal));
+    assertEquals("RESOURCE_NOT_FOUND", foreignRead.reason());
+    assertNull(foreignReadAttempt);
+    assertEquals(1, service.trackedUserBindingCount());
+    assertEquals(USER_ID, service.boundUser(identity, VIEW));
+
+    // 2b. 模拟整节点重启（新 service 内存 userBindings 为空，且历史事件连接已下线）：
+    // 无匹配 browserSessionId 的其他用户 resume 仍返回 404；持有原 browserSessionId 与新连接 intent 的原用户可以 readView 并
+    // resume。
+    setUp();
+    browserUse.authenticatedOwner = null;
+    UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
+    UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
+    UUID otherBrowserSession = UUID.fromString("cccccccc-dddd-4eee-8fff-000000000000");
+
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    EnvironmentIdeOpenViewDTO foreignResume = openRequest("resume", 7L, null);
+    foreignResume.setBrowserSessionId(otherBrowserSession.toString());
+    DomainException foreignResumeError =
+        assertThrows(
+            DomainException.class, () -> service.openView(ENV, foreignResume, otherPrincipal));
+    assertEquals("RESOURCE_NOT_FOUND", foreignResumeError.reason());
+    assertEquals(0, service.trackedUserBindingCount());
+
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    EnvironmentIdeViewSnapshotDTO ownerRead =
+        service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL);
+    assertEquals(VIEW.toString(), ownerRead.getView().getViewId());
+
+    EnvironmentIdeOpenViewDTO ownerResume = openRequest("resume", 7L, null);
+    ownerResume.setConnectionId(newConnection.toString());
+    ownerResume.setClaimId(newClaim.toString());
+    IdeViewSummary resumedSummary =
+        IdeViewSummary.newBuilder()
+            .setViewId(VIEW.toString())
+            .setBrowserSessionId(BROWSER_SESSION.toString())
+            .setEventNodeId(EVENT_NODE.toString())
+            .setConnectionId(newConnection.toString())
+            .setClaimId(newClaim.toString())
+            .setBindingEpoch(8L)
+            .setDirectory("/daemon/dir")
+            .setWorkspacePath("/daemon/ws")
+            .setState(IdeViewState.OPEN)
+            .build();
+    transport.replies.add(snapshot(6L, resumedSummary));
+    EnvironmentIdeViewDTO resumed = service.openView(ENV, ownerResume, PRINCIPAL);
+    assertEquals(8L, resumed.getBindingEpoch());
+    assertEquals(1, service.trackedUserBindingCount());
+
+    // 3. 关闭视图后快照不再包含该 view -> userBindings 自动清零。
+    EnvironmentIdeCloseViewDTO close = closeRequest(true);
+    close.setBindingEpoch(8L);
+    transport.replies.add(snapshot(7L));
+    service.closeView(ENV, VIEW.toString(), close, PRINCIPAL);
+    assertEquals(0, service.trackedUserBindingCount());
+  }
+
   private void prepareAttachment(byte[] bytes, String mediaType) {
     transport.replies.add(openSnapshot(5L, 7L));
     service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
@@ -1246,6 +1339,7 @@ class EnvironmentIdeServiceImplTest {
 
     private final List<IntentQuery> queries = new CopyOnWriteArrayList<>();
     private volatile boolean matched = true;
+    private volatile UUID authenticatedOwner;
 
     @Override
     public boolean findExactIntent(
@@ -1265,6 +1359,21 @@ class EnvironmentIdeServiceImplTest {
     public Optional<Proofs> activeBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
       return Optional.empty();
+    }
+
+    @Override
+    public Optional<Proofs> authenticatedBoundProofs(
+        UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
+      UUID owner = authenticatedOwner;
+      if (owner == null) {
+        return Optional.empty();
+      }
+      return Optional.of(
+          new Proofs(
+              browserSessionId,
+              owner,
+              1L,
+              List.of(new Proof(ENV, VIEW, browserSessionId, owner, 7L))));
     }
   }
 

@@ -67,14 +67,25 @@ class IdeDataHeaderPolicyTest {
   }
 
   @Test
-  void isForwardableResponseHeaderFiltersSetCookieAndHopByHop() {
+  void isForwardableResponseHeaderFiltersSetCookieAndHopByHopCaseInsensitively() {
     assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("set-cookie", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Set-Cookie", true));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("SET-COOKIE", true));
     assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("content-length", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Content-Length", true));
     assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("connection", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Connection", true));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Keep-Alive", true));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Transfer-Encoding", true));
     assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("upgrade", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Upgrade", true));
     assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-protocol", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Sec-WebSocket-Protocol", false));
     assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("sec-websocket-protocol", true));
+    assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("Sec-WebSocket-Protocol", true));
     assertTrue(IdeDataHeaderPolicy.isForwardableResponseHeader("content-type", false));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader(null, true));
+    assertFalse(IdeDataHeaderPolicy.isForwardableResponseHeader("Bad Header", true));
   }
 
   @Test

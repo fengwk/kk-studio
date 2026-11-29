@@ -216,6 +216,26 @@ class IdeLeaseCoordinatorTest {
     assertEquals(2, views.calls);
   }
 
+  /** Daemon 切主到新节点后本地 boundUser 初始为空：续租协调器必须向事件节点查询已认证连接的持有证明，对精确匹配的视图继续续租并回填用户绑定。 */
+  @Test
+  void renewsAndRecoversUserBindingWhenLocalOwnerHasNoCachedUserAfterFailover() {
+    views.boundUserOverride = null;
+    views.useOverride = true;
+    views.response = views(view(VIEW_1, 7L));
+    gateway.proofs.put(
+        new Group(EVENT_NODE, CONNECTION, DOCUMENT),
+        new IdeBrowserUseGateway.Proofs(
+            DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
+
+    coordinator.onHeartbeat(ENV, IDENTITY, 50L);
+
+    assertEquals(1, transport.leases.size());
+    assertEquals(
+        List.of(new DaemonIdeLease.Binding(VIEW_1, DOCUMENT, 7L)),
+        transport.leases.getFirst().bindings());
+    assertEquals(USER_ID, views.recoveredUsers.get(VIEW_1));
+  }
+
   private static EnvironmentIdeViewsDTO views(EnvironmentIdeViewDTO... entries) {
     EnvironmentIdeViewsDTO dto = new EnvironmentIdeViewsDTO();
     dto.setViews(List.of(entries));
@@ -249,6 +269,9 @@ class IdeLeaseCoordinatorTest {
 
     private EnvironmentIdeViewsDTO response;
     private int calls;
+    private boolean useOverride;
+    private UUID boundUserOverride = USER_ID;
+    private final Map<UUID, UUID> recoveredUsers = new HashMap<>();
 
     private FakeViews() {
       super(
@@ -271,7 +294,12 @@ class IdeLeaseCoordinatorTest {
 
     @Override
     UUID boundUser(EnvironmentId environmentId, UUID viewId) {
-      return USER_ID;
+      return useOverride ? boundUserOverride : USER_ID;
+    }
+
+    @Override
+    void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, UUID userId) {
+      recoveredUsers.put(viewId, userId);
     }
   }
 
@@ -341,6 +369,18 @@ class IdeLeaseCoordinatorTest {
     public Optional<Proofs> activeBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId, UUID userId) {
       queryUsers.add(userId);
+      Group group = new Group(eventNodeId, connectionId, browserSessionId);
+      if (failures.contains(group)) {
+        throw new IllegalStateException("event node unavailable");
+      }
+      Optional<Proofs> result = Optional.ofNullable(proofs.get(group));
+      afterQuery.run();
+      return result;
+    }
+
+    @Override
+    public Optional<Proofs> authenticatedBoundProofs(
+        UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
       Group group = new Group(eventNodeId, connectionId, browserSessionId);
       if (failures.contains(group)) {
         throw new IllegalStateException("event node unavailable");

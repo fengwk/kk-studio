@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState } from 'react'
+import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
@@ -67,6 +68,7 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
   const { threadId, timeline, sessionId } = projection
   const { controller, draft, settingsStatus, selectModel, selectEnvironment, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
   const views = useBoundThreadPanelViews(threadId, projection)
+  const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
@@ -141,7 +143,7 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
                   pending: controller.pending,
                   disabled: controller.disabled || !draft,
                   focusOnEscape: active,
-                  scope: threadId,
+                  scope: JSON.stringify([user?.id ?? '', threadId]),
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),

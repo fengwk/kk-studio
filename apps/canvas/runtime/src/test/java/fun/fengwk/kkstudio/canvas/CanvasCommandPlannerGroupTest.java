@@ -130,6 +130,57 @@ class CanvasCommandPlannerGroupTest {
     assertEquals(3L, plan.toPatch(3L).revision());
   }
 
+  /**
+   * 删除当前已无成员的分组时，若客户端 expectedMemberNodeIds 中的旧成员已从画布删除，必须报告明确的目标缺失冲突，绝不能静默返回空变更；
+   * 仍匹配成员关系的存活节点也不得被误报为过期。
+   */
+  @Test
+  void deleteGroupReportsMissingExpectedMembersInsteadOfSilentNoOp() {
+    UUID group = groupId(2);
+    UUID surviving = nodeId(1);
+    UUID deletedFirst = nodeId(8);
+    UUID deletedSecond = nodeId(9);
+
+    CanvasGraph emptyGroup =
+        graph(List.of(textNode(surviving, "surviving", "body")), group(group, "group"));
+    CanvasCommandPlan allExpectedDeleted =
+        planner.plan(
+            emptyGroup,
+            List.of(new CanvasCommand.DeleteGroup(group, List.of(deletedFirst, deletedSecond))));
+
+    assertTrue(allExpectedDeleted.isRejected());
+    assertFalse(allExpectedDeleted.hasChanges());
+    assertTrue(allExpectedDeleted.mutations().isEmpty());
+    assertTrue(allExpectedDeleted.groups().isEmpty());
+    assertEquals(
+        List.of(
+            new CanvasConflict.TargetMissing(deletedFirst, CanvasConflict.Target.NODE),
+            new CanvasConflict.TargetMissing(deletedSecond, CanvasConflict.Target.NODE)),
+        allExpectedDeleted.conflicts());
+
+    CanvasResourceNode memberNode =
+        new CanvasResourceNode(
+            surviving,
+            CANVAS,
+            "surviving",
+            ORIGIN,
+            group,
+            textNode(surviving, "surviving", "body").resources(),
+            null,
+            null);
+    CanvasGraph partialDeleted = graph(List.of(memberNode), group(group, "group"));
+    CanvasCommandPlan oneExpectedDeleted =
+        planner.plan(
+            partialDeleted,
+            List.of(new CanvasCommand.DeleteGroup(group, List.of(surviving, deletedFirst))));
+
+    assertTrue(oneExpectedDeleted.isRejected());
+    assertTrue(oneExpectedDeleted.mutations().isEmpty());
+    assertEquals(
+        List.of(new CanvasConflict.TargetMissing(deletedFirst, CanvasConflict.Target.NODE)),
+        oneExpectedDeleted.conflicts());
+  }
+
   private UUID allocate() {
     return UUID.randomUUID();
   }

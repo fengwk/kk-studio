@@ -287,6 +287,116 @@ class CanvasFunctionWorkerHeartbeatTest {
     }
   }
 
+  /**
+   * beginSubmit 已推进为 SUBMITTING 且 adapter.submit 已开始或完成后，若 submit 或 confirmSubmitted 抛出未证明未提交的异常，
+   * 必须收敛为 UNKNOWN，绝不能降级为可重提的 FAILED。
+   */
+  @Test
+  void postBeginSubmitAmbiguousFailureConvergesToUnknownInsteadOfFailed() throws Exception {
+    // 1. adapter.submit 已完成后 confirmSubmitted 抛异常 -> UNKNOWN
+    Fixture confirmFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
+    when(confirmFailure.workStore.renew(any(), any())).thenReturn(true);
+    when(confirmFailure.transactions.beginSubmit(any(), eq(confirmFailure.claim.leaseToken())))
+        .thenReturn(confirmFailure.frozenSubmitting);
+    when(confirmFailure.transactions.confirmSubmitted(any(), eq(confirmFailure.claim.leaseToken())))
+        .thenThrow(new IllegalStateException("transient database failure"));
+    try {
+      confirmFailure.worker.run(confirmFailure.claim);
+      verify(confirmFailure.adapter).submit(any(), eq(confirmFailure.frozenSubmitting));
+      verify(confirmFailure.transactions)
+          .markUnknown(
+              confirmFailure.claim.nodeId(),
+              confirmFailure.claim.requestId(),
+              confirmFailure.claim.leaseToken(),
+              "external submission outcome is unknown; manual verification required");
+      verify(confirmFailure.transactions, never()).failIfRunning(any(), any(), any(), any());
+    } finally {
+      confirmFailure.close();
+    }
+
+    // 2. adapter.submit 期间抛普通异常（未证明未提交）-> UNKNOWN
+    Fixture submitFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
+    when(submitFailure.workStore.renew(any(), any())).thenReturn(true);
+    when(submitFailure.transactions.beginSubmit(any(), eq(submitFailure.claim.leaseToken())))
+        .thenReturn(submitFailure.frozenSubmitting);
+    doThrow(new IllegalStateException("checkpoint failed after remote submit"))
+        .when(submitFailure.adapter)
+        .submit(any(), any());
+    try {
+      submitFailure.worker.run(submitFailure.claim);
+      verify(submitFailure.transactions)
+          .markUnknown(
+              submitFailure.claim.nodeId(),
+              submitFailure.claim.requestId(),
+              submitFailure.claim.leaseToken(),
+              "external submission outcome is unknown; manual verification required");
+      verify(submitFailure.transactions, never()).failIfRunning(any(), any(), any(), any());
+    } finally {
+      submitFailure.close();
+    }
+
+    // 3. beginSubmit 本身失败（adapter.submit 尚未开始）-> 仍可安全收敛为 FAILED
+    Fixture preSubmitFailure = new Fixture(CanvasFunctionSubmitState.PENDING);
+    when(preSubmitFailure.workStore.renew(any(), any())).thenReturn(true);
+    when(preSubmitFailure.transactions.beginSubmit(any(), eq(preSubmitFailure.claim.leaseToken())))
+        .thenThrow(new IllegalStateException("pre-submit database failure"));
+    try {
+      preSubmitFailure.worker.run(preSubmitFailure.claim);
+      verify(preSubmitFailure.adapter, never()).submit(any(), any());
+      verify(preSubmitFailure.transactions)
+          .failIfRunning(
+              preSubmitFailure.claim.nodeId(),
+              preSubmitFailure.claim.requestId(),
+              preSubmitFailure.claim.leaseToken(),
+              "Function execution failed");
+      verify(preSubmitFailure.transactions, never()).markUnknown(any(), any(), any(), any());
+    } finally {
+      preSubmitFailure.close();
+    }
+  }
+
+  /** markUnknown 与 failIfRunning 在租约竞争下抛 CanvasFunctionInternalCancellation 时必须被 Worker 安全吸收。 */
+  @Test
+  void terminalWritebackLeaseContentionDoesNotPropagateInternalCancellation() throws Exception {
+    Fixture unknownContention = new Fixture(CanvasFunctionSubmitState.SUBMITTED);
+    when(unknownContention.workStore.renew(any(), any())).thenReturn(true);
+    doThrow(new CanvasFunctionUnknownException("ambiguous poll"))
+        .when(unknownContention.adapter)
+        .execute(any(), any());
+    when(unknownContention.transactions.markUnknown(any(), any(), any(), any()))
+        .thenThrow(new CanvasFunctionInternalCancellation("lease lost during markUnknown"));
+    try {
+      unknownContention.worker.run(unknownContention.claim);
+      verify(unknownContention.transactions)
+          .markUnknown(
+              unknownContention.claim.nodeId(),
+              unknownContention.claim.requestId(),
+              unknownContention.claim.leaseToken(),
+              "ambiguous poll");
+    } finally {
+      unknownContention.close();
+    }
+
+    Fixture failContention = new Fixture(CanvasFunctionSubmitState.SUBMITTED);
+    when(failContention.workStore.renew(any(), any())).thenReturn(true);
+    doThrow(new IllegalStateException("provider failed"))
+        .when(failContention.adapter)
+        .execute(any(), any());
+    when(failContention.transactions.failIfRunning(any(), any(), any(), any()))
+        .thenThrow(new CanvasFunctionInternalCancellation("lease lost during failIfRunning"));
+    try {
+      failContention.worker.run(failContention.claim);
+      verify(failContention.transactions)
+          .failIfRunning(
+              failContention.claim.nodeId(),
+              failContention.claim.requestId(),
+              failContention.claim.leaseToken(),
+              "Function execution failed");
+    } finally {
+      failContention.close();
+    }
+  }
+
   private static final class Fixture implements AutoCloseable {
 
     private final UUID targetResourceId = UUID.randomUUID();

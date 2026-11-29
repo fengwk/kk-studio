@@ -82,7 +82,7 @@ HTTP 的 BLOB 输入使用 READY 上传的 `uploadId`，而 Canvas 领域资源�
   -> 返回 Accepted(patch)
 ```
 
-[`CanvasConflict`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasConflict.java) 有 `TargetMissing`、`TargetPresent`、`StaleNode` / `StaleGroup`（携带当前权威投影）、`NodeRunning`（Run 为 `READY`、`RUNNING` 或 `UNKNOWN` 时禁止手工换输出、修改函数配置或删除节点）与 `NodeReferenced`（须在同批中解除引用）。冲突不写入任何数据，服务端不会用旧基线偷偷重试。[`CanvasPatch`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasPatch.java) 携带结果 revision 与节点、分组的 upsert/remove；精确重放只携带当时的 revision。
+[`CanvasConflict`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasConflict.java) 有 `TargetMissing`、`TargetPresent`、`StaleNode` / `StaleGroup`（携带当前权威投影）、`NodeRunning`（Run 为 `READY`、`RUNNING` 或 `UNKNOWN` 时禁止手工换输出、修改函数配置或删除节点）与 `NodeReferenced`（须在同批中解除引用）；`DeleteGroup` 对 `expectedMemberNodeIds` 与当前成员做对称差校验，仍在画布上的差异节点报告 `StaleNode`（`MEMBERSHIP`），已从画布删除的旧成员节点报告 `TargetMissing`（`NODE`）。冲突不写入任何数据，服务端不会用旧基线偷偷重试。[`CanvasPatch`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasPatch.java) 携带结果 revision 与节点、分组的 upsert/remove；精确重放只携带当时的 revision。
 
 浏览器按三层状态展示：
 
@@ -107,7 +107,7 @@ HTTP 的 BLOB 输入使用 READY 上传的 `uploadId`，而 Canvas 领域资源�
 
 Canvas Blob 下载与预览使用 `POST /api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url` 和 `preview-url`。每次签发都校验当前用户对 Canvas 的归属权限及该 Canvas 的 Blob 持有边；不提供通用 Blob ID 取址。`download-url` 省略查询参数 `downloadName` 时返回可内联打开的原件地址；下载操作传入资源名称，由 S3 响应 `Content-Disposition: attachment` 和 UTF-8 文件名，跨源下载也不会离开画布。文件名拒绝空值、超长和控制字符输入，路径分隔符替换为 `_`。`preview-url` 不受影响。
 
-[`CanvasQueryService.findSnapshot`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasQueryService.java) 装配 document、runs、按 owner 分组的资源、node、group 与 references，并在返回前重读对比 document 与 runs：读取窗口内有并发提交就重新读取，保证 graph 与 Run 投影属于同一代次。签发下载或预览 URL 时，[`CanvasResourceUrlService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasResourceUrlService.java) 按 `(canvasId, blobId)` 检查持有边，无需加载画布快照。
+[`CanvasQueryService.findSnapshot`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/postgresql/CanvasQueryService.java) 在单个只读 `REPEATABLE READ` 事务内读取并装配 document、runs、按 owner 分组的资源、node、group 与 references，保证 graph 与 Run 投影来自同一一致性快照。签发下载或预览 URL 时，[`CanvasResourceUrlService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasResourceUrlService.java) 按 `(canvasId, blobId)` 检查持有边，无需加载画布快照。
 
 ## Revision 通知
 
@@ -186,10 +186,10 @@ Canvas 负责 Run 的状态、调度、资源保护与人工决议；能力契�
 
 1. 从 state 解码冻结计划，不查询当前目录；
 2. `submitState == SUBMITTING` 说明提交意图已持久化但进程崩溃，结果不明，转 `UNKNOWN` 并保留 pin 与目标资源，绝不重新提交；
-3. 租用当前目录：尚未提交的 Run 要求同名定义与冻结定义完全一致，已提交的 Run 只要求同名函数仍存在；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`；
+3. 租用当前目录：尚未提交的 Run 要求同名定义与冻结定义完全一致，已提交的 Run 只要求同名函数仍存在；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`。一旦 `SUBMITTING` 已落盘，在 `SUBMITTED` 确认前发生的任何非取消异常都收敛为 `UNKNOWN`，保留 pin 与目标资源，防止提交状态不明的调用退回自动重试；
 4. 调用 `execute` 查询并物化预分配槽位，返回值必须恰好是冻结的目标 id，然后 `completeSuccess`。
 
-heartbeat 按固定间隔续租，不触碰业务事实；续租失败即停止后续写入。adapter 抛普通异常时 Run 进入 `FAILED`，抛 `CanvasFunctionUnknownException` 时进入 `UNKNOWN`。外部计算（HTTP、轮询、媒体处理）永远在数据库事务之外。
+heartbeat 按固定间隔续租，不触碰业务事实；续租失败即停止后续写入。尚未进入 `SUBMITTING` 或已完成 `SUBMITTED` 确认后，普通异常使 Run 进入 `FAILED`，`CanvasFunctionUnknownException` 使 Run 进入 `UNKNOWN`；终态写回遇到租约失权时作为 no-op 静默退出。外部计算（HTTP、轮询、媒体处理）永远在数据库事务之外。
 
 - **成功**要求输出计划的每个槽位都已物化且与槽位一一对应：媒体槽位是同画布、无 owner、有 blob 且 MIME 与 kind 匹配的资源，`TEXT` 槽位只有文本；随后整组替换节点当前资源，Run 置为 `SUCCEEDED` 并释放 pin。绝不发布半成品数组。
 - **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；取消来自客户端，CAS 只要求 Run 活跃，不需要租约。

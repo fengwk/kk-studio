@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { StrictMode } from 'react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AccountContext } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import type { ThreadCommandType, ThreadExecutionControl } from '@/shared/api/generated/contracts'
@@ -325,9 +326,19 @@ const modelEntry: ModelDTO = {
   updatedAt: 0,
 }
 
+const TEST_ACCOUNT = {
+  user: { id: 'u-test', username: 'tester', role: 'USER' as const, profile: {} },
+  refresh: async () => {},
+  signOut: async () => {},
+}
+
 function clientWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
-    return <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    return (
+      <QueryClientProvider client={client}>
+        <AccountContext.Provider value={TEST_ACCOUNT}>{children}</AccountContext.Provider>
+      </QueryClientProvider>
+    )
   }
 }
 
@@ -342,7 +353,9 @@ function strictClientWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <StrictMode>
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <QueryClientProvider client={client}>
+          <AccountContext.Provider value={TEST_ACCOUNT}>{children}</AccountContext.Provider>
+        </QueryClientProvider>
       </StrictMode>
     )
   }

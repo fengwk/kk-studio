@@ -27,14 +27,14 @@ it('prefers the layout view over the recovered view, without claiming either bef
   const data = new Map<string, string>()
   const storage = { sessionStorage: { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) } } }
-  expect(saveIdeSession('b1000000-0000-4000-8000-000000000001', {
+  expect(saveIdeSession('u-1', 'b1000000-0000-4000-8000-000000000001', {
     [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
   }, storage)).toBe(true)
   vi.mocked(environmentService.listEnvironmentSummaries).mockResolvedValue([{ id: ENV, name: 'Dev', status: 'READY', ready: true, capabilities: [] }])
   const sockets = new FakeWebSocketHarness()
   render(<QueryClientProvider client={new QueryClient()}>
     <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
-      <IdeWorkspaceProvider storage={storage}><Probe /></IdeWorkspaceProvider>
+      <IdeWorkspaceProvider userId="u-1" storage={storage}><Probe /></IdeWorkspaceProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>)
   fireEvent.click(await screen.findByRole('button', { name: 'Resolve' }))

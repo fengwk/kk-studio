@@ -38,6 +38,7 @@ export function retireStaleStopPending(
 }
 
 interface ThreadStopOperationInput {
+  userId: string
   threadId: string
   thread: { headEntryId: string; version: string } | null
   bindingEpochRef: MutableRefObject<number>
@@ -54,6 +55,7 @@ interface ThreadStopOperationInput {
     receipts: readonly HarnessStoppedThreadReceiptDTO[],
     boundThreadId: string,
     epoch: number,
+    targetUserId?: string,
   ) => Promise<boolean>
   /** Stop 已被接受：丢弃该 Thread 的未决消息（由调用方保证只在绑定未变时调用）。 */
   discardPendingMessage: () => void
@@ -67,6 +69,7 @@ interface ThreadStopOperationInput {
  * 前进）即退役该操作，使新 Turn 上的 Stop 使用全新 id。
  */
 export function useThreadStopOperation({
+  userId,
   threadId,
   thread,
   bindingEpochRef,
@@ -85,12 +88,12 @@ export function useThreadStopOperation({
   // 绝不能悄悄丢弃这次精确重试。
   const [stopReplayPending, setStopReplayPending] = useState(false)
 
-  // 重新绑定时只加载当前 Thread 的精确 identity。
+  // 重新绑定时只加载当前用户与 Thread 的精确 identity。
   useEffect(() => {
-    const restoredStop = loadPendingStop(threadId)
+    const restoredStop = loadPendingStop(userId, threadId)
     pendingStopRef.current = restoredStop
     setStopReplayPending(restoredStop != null)
-  }, [threadId])
+  }, [threadId, userId])
 
   const stopMutation = useMutation({
     mutationFn: ({
@@ -108,6 +111,7 @@ export function useThreadStopOperation({
     }
     setActionError(null)
     setConflict()
+    const operationUserId = userId
     const operationThreadId = threadId
     const operationEpoch = bindingEpochRef.current
     const isCurrentBound = () => isStillBound(operationThreadId, operationEpoch)
@@ -119,7 +123,7 @@ export function useThreadStopOperation({
     if (pending !== pendingStopRef.current) {
       pendingStopRef.current = pending
       setStopReplayPending(false)
-      clearPendingStop(threadId)
+      clearPendingStop(operationUserId, threadId)
     }
     // 含混重试：复用「精确」的先前操作（相同的 stopRequestId + 原始
     // expectedVersion + basis）。全新的 Stop 会针对当前 snapshot 铸造新操作；
@@ -133,7 +137,7 @@ export function useThreadStopOperation({
     if (pending == null) {
       pendingStopRef.current = operation
       setStopReplayPending(true)
-      storePendingStop(operationThreadId, operation)
+      storePendingStop(operationUserId, operationThreadId, operation)
     }
     return stopMutation
       .mutateAsync({
@@ -154,10 +158,10 @@ export function useThreadStopOperation({
         // 按 (threadId, stopRequestId) 原子幂等合并；子 Thread 草稿只写它自己的记录。
         const receipts = result.stoppedThreads ?? []
         // Stop 已成功：即便回执合并失败也只报「草稿未恢复」，绝不把它当成 Stop 失败。
-        await applyStopReceipts(receipts, operationThreadId, operationEpoch)
+        await applyStopReceipts(receipts, operationThreadId, operationEpoch, operationUserId)
         // await 期间宿主可能已强制重绑：A 的 late completion 只能清理 A 自己的 sidecar，
         // 绝不改动当前绑定的待决标记（那可能已经是 B 刚发起、结果未知的 Stop）。
-        clearPendingStop(operationThreadId)
+        clearPendingStop(operationUserId, operationThreadId)
         if (isCurrentBound()) {
           pendingStopRef.current = null
           setStopReplayPending(false)
@@ -170,7 +174,7 @@ export function useThreadStopOperation({
         if (isConflictError(error)) {
           // 已知 409：操作未被接受（version 过期 / 未静默 / id 被复用）。
           // 清除它；下一次 stop 会针对刷新的 snapshot 铸造新操作。
-          clearPendingStop(operationThreadId)
+          clearPendingStop(operationUserId, operationThreadId)
           if (stillBound) {
             pendingStopRef.current = null
             setStopReplayPending(false)
@@ -192,11 +196,11 @@ export function useThreadStopOperation({
     if (pending !== pendingStopRef.current) {
       pendingStopRef.current = pending
       setStopReplayPending(false)
-      clearPendingStop(threadId)
+      clearPendingStop(userId, threadId)
     }
     // thread 每次 refetch 都是新的 snapshot 对象；只有其身份字段参与栅栏判定。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [thread?.headEntryId, thread?.version, threadId])
+  }, [thread?.headEntryId, thread?.version, threadId, userId])
 
   return {
     stopThread,

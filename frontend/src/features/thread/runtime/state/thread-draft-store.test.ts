@@ -30,6 +30,8 @@ import type {
  */
 
 const BLOB_ID = '00000000-0000-0000-0000-000000000001'
+const USER_A = 'u-alice'
+const USER_B = 'u-bob'
 
 let threadSeq = 0
 let threadId = ''
@@ -84,8 +86,8 @@ function stopReceipt(
   }
 }
 
-async function readRecord(forThreadId: string): Promise<ThreadDraftRecord> {
-  const record = await loadThreadDraft(forThreadId)
+async function readRecord(forThreadId: string, userId = USER_A): Promise<ThreadDraftRecord> {
+  const record = await loadThreadDraft(userId, forThreadId)
   expect(record).not.toBeNull()
   if (record == null) {
     throw new Error(`thread draft record is missing: ${forThreadId}`)
@@ -104,19 +106,20 @@ function occurrences(haystack: string, needle: string): number {
 }
 
 describe('thread draft store', () => {
-  it('persists parts across a save/load round-trip and drops attachment parts', async () => {
-    // 测试意图：草稿记录是刷新恢复的唯一事实源；attachment part 依赖页面内上传注册表，落盘时被过滤。
-    expect(await loadThreadDraft(threadId)).toBeNull()
+  it('persists parts across a save/load round-trip, drops attachment parts, and isolates across users', async () => {
+    // 测试意图：草稿记录是刷新恢复的唯一事实源；attachment part 依赖页面内上传注册表，落盘时被过滤；不同用户互不可见。
+    expect(await loadThreadDraft(USER_A, threadId)).toBeNull()
 
     const text = createTextPart('hello')
     const resource = createResourcePart(BLOB_ID, 'report.pdf', 'preview')
     const attachment = createAttachmentPart('upload-1', 'local.png')
-    await saveThreadDraftParts(threadId, [text, attachment, resource], [])
+    await saveThreadDraftParts(USER_A, threadId, [text, attachment, resource], [])
 
     const record = await readRecord(threadId)
     expect(record.parts).toEqual([text, resource])
     expect(record.parts.some((part) => part.type === 'attachment')).toBe(false)
     expect(record.appliedStopRequestIds).toEqual([])
+    expect(await loadThreadDraft(USER_B, threadId)).toBeNull()
   })
 
   it('restores failed message parts only into an empty draft, idempotently', async () => {
@@ -125,20 +128,20 @@ describe('thread draft store', () => {
     const untouchedThreadId = nextThreadId('untouched')
 
     // 记录不存在即没有内容。
-    expect(await restoreThreadDraftParts(untouchedThreadId, failedParts)).toBe(true)
+    expect(await restoreThreadDraftParts(USER_A, untouchedThreadId, failedParts)).toBe(true)
     expect(partsToText((await readRecord(untouchedThreadId)).parts)).toBe('failed message')
 
     // 只有空白文本的草稿同样没有可发送内容。
-    await saveThreadDraftParts(threadId, [createTextPart('   ')], [])
-    expect(await restoreThreadDraftParts(threadId, failedParts)).toBe(true)
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('   ')], [])
+    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
     expect(partsToText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 已存在不同的非空草稿：不得覆盖，返回 false。
-    expect(await restoreThreadDraftParts(threadId, [createTextPart('typed later')])).toBe(false)
+    expect(await restoreThreadDraftParts(USER_A, threadId, [createTextPart('typed later')])).toBe(false)
     expect(partsToText((await readRecord(threadId)).parts)).toBe('failed message')
 
     // 同一草稿重复回填：幂等为 true，记录里只有一份。
-    expect(await restoreThreadDraftParts(threadId, failedParts)).toBe(true)
+    expect(await restoreThreadDraftParts(USER_A, threadId, failedParts)).toBe(true)
     const record = await readRecord(threadId)
     expect(record.parts).toHaveLength(1)
     expect(partsToText(record.parts)).toBe('failed message')
@@ -146,8 +149,9 @@ describe('thread draft store', () => {
 
   it('merges a stop receipt into the existing draft', async () => {
     // 测试意图：回执一旦应用，取消的 USER_MESSAGE 前置于草稿，并记录回执身份。
-    await saveThreadDraftParts(threadId, [createTextPart('draft')], [])
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('draft')], [])
     const merged = await applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-1', [
         cancelledUserMessage(1, 'cancelled message'),
       ]),
@@ -165,6 +169,7 @@ describe('thread draft store', () => {
   it('restores durable resource content from a cancelled message as a resource part', async () => {
     // 测试意图：取消消息携带的 durable resource 回填后仍是可再次发送的 resource part，不降级成文本。
     const merged = await applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-resource', [cancelledUserResource(1, 'report.pdf')]),
     )
 
@@ -182,11 +187,11 @@ describe('thread draft store', () => {
     // 测试意图：(threadId, stopRequestId) 是回执身份；Stop 响应与 snapshot 双通道投递同一回执时不得重复回填。
     const receipt = stopReceipt(threadId, 'stop-1', [cancelledUserMessage(1, 'cancelled message')])
 
-    const first = await applyStopReceipt(receipt)
+    const first = await applyStopReceipt(USER_A, receipt)
     expect(partsToText(first.parts)).toBe('cancelled message')
 
     // 重复回执返回同一份记录，供尚未读到它的标签页同步，且不重复追加。
-    const second = await applyStopReceipt(receipt)
+    const second = await applyStopReceipt(USER_A, receipt)
     expect(second.appliedStopRequestIds).toEqual(['stop-1'])
     expect(partsToText(second.parts)).toBe('cancelled message')
     expect(occurrences(partsToText(second.parts), 'cancelled message')).toBe(1)
@@ -201,9 +206,10 @@ describe('thread draft store', () => {
     // 测试意图：子 Thread 的 Stop 回执写它自己的记录，绝不进入父 Thread 的输入框。
     const parentThreadId = nextThreadId('parent')
     const childThreadId = nextThreadId('child')
-    await saveThreadDraftParts(parentThreadId, [createTextPart('parent draft')], [])
+    await saveThreadDraftParts(USER_A, parentThreadId, [createTextPart('parent draft')], [])
 
     const childRecord = await applyStopReceipt(
+      USER_A,
       stopReceipt(childThreadId, 'stop-child', [cancelledUserMessage(1, 'child cancelled')]),
     )
     expect(partsToText(childRecord.parts)).toBe('child cancelled')
@@ -220,9 +226,10 @@ describe('thread draft store', () => {
   it('ignores any caller-supplied draft snapshot and merges on the persisted record', async () => {
     // 测试意图：跨标签页场景下调用方的 draft 快照可能已经过期；合并只能以持久记录为事实源，
     // 绝不用过期整份快照覆盖另一个标签页已经落盘的新输入。
-    await saveThreadDraftParts(threadId, [createTextPart('newer draft from another tab')], [])
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('newer draft from another tab')], [])
 
     const merged = await applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-record-only', [cancelledUserMessage(1, 'cancelled')]),
     )
 
@@ -233,11 +240,11 @@ describe('thread draft store', () => {
   it('lets two tabs apply the same receipt with their own pending edits without duplication or loss', async () => {
     // 测试意图：两个标签页各自已有编辑并同时投递同一回执时，只有一个标签页完成合并，
     // 另一个拿到同一份记录用于同步；最终记录既包含双方编辑，也只包含一份回填内容。
-    await saveThreadDraftParts(threadId, [createTextPart('tab A edit')], [])
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('tab A edit')], [])
 
     const [tabA, tabB] = await Promise.all([
-      applyStopReceipt(stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
-      applyStopReceipt(stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
+      applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
+      applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-shared', [cancelledUserMessage(1, 'cancelled once')])),
     ])
     // 两个标签页看到同一份记录：内容只回填一次。
     expect(occurrences(partsToText(tabA.parts), 'cancelled once')).toBe(1)
@@ -245,6 +252,7 @@ describe('thread draft store', () => {
 
     // 标签页 B 在同步到回执内容后继续编辑（同链保存，携带已观察 generation），不得丢掉回填内容。
     const saved = await saveThreadDraftParts(
+      USER_A,
       threadId,
       [createTextPart('tab B edit'), createTextPart('\n\ncancelled once')],
       tabB.appliedStopRequestIds,
@@ -261,8 +269,9 @@ describe('thread draft store', () => {
   it('keeps same-tab serialized edits correct around a receipt merge', async () => {
     // 测试意图：同一条写链上的编辑严格按调用顺序提交。合并前入队的编辑先于合并提交（不会被误判为
     // 陈旧），合并基于它落盘后的记录；合并后的编辑携带新观察到的 generation，双方内容都保留。
-    const inFlight = saveThreadDraftParts(threadId, [createTextPart('in-flight edit')], [])
+    const inFlight = saveThreadDraftParts(USER_A, threadId, [createTextPart('in-flight edit')], [])
     const merge = applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-in-flight', [cancelledUserMessage(1, 'cancelled')]),
     )
 
@@ -271,6 +280,7 @@ describe('thread draft store', () => {
     expect(partsToText(merged.parts)).toBe('cancelled\n\nin-flight edit')
 
     expect(await saveThreadDraftParts(
+      USER_A,
       threadId,
       [createTextPart('cancelled\n\nin-flight edit\n\nafter')],
       merged.appliedStopRequestIds,
@@ -286,16 +296,17 @@ describe('thread draft store', () => {
     // 若放行这次覆盖写，记录里会只剩回执 id 而恢复文本永久丢失（此后也不会再回填）。
     // 两个标签页共享同一 IndexedDB，但写链各自独立：用两个模块实例真实模拟。
     const otherTab = await importTwoTabStore()
-    expect(await otherTab.saveThreadDraftParts(threadId, [createTextPart('old draft')], []))
+    expect(await otherTab.saveThreadDraftParts(USER_A, threadId, [createTextPart('old draft')], []))
       .toEqual({ status: 'SAVED' })
 
     const merged = await applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-cross-tab', [cancelledUserMessage(1, 'cancelled')]),
     )
     expect(partsToText(merged.parts)).toBe('cancelled\n\nold draft')
 
     // 陈旧整份写入（内容来自合并之前，且尚未观察该回执）随后提交。
-    const outcome = await otherTab.saveThreadDraftParts(threadId, [createTextPart('old draft + stale edit')], [])
+    const outcome = await otherTab.saveThreadDraftParts(USER_A, threadId, [createTextPart('old draft + stale edit')], [])
     expect(outcome.status).toBe('STALE')
     if (outcome.status !== 'STALE') {
       throw new Error('expected a stale save outcome')
@@ -312,8 +323,8 @@ describe('thread draft store', () => {
   it('serializes concurrent receipt merges for the same thread', async () => {
     // 测试意图：两个标签页同时合并不同回执时读改写必须串行，否则后写者会丢掉先写者的回填。
     await Promise.all([
-      applyStopReceipt(stopReceipt(threadId, 'stop-a', [cancelledUserMessage(1, 'message A')])),
-      applyStopReceipt(stopReceipt(threadId, 'stop-b', [cancelledUserMessage(2, 'message B')])),
+      applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-a', [cancelledUserMessage(1, 'message A')])),
+      applyStopReceipt(USER_A, stopReceipt(threadId, 'stop-b', [cancelledUserMessage(2, 'message B')])),
     ])
 
     const record = await readRecord(threadId)
@@ -331,8 +342,8 @@ describe('thread draft store', () => {
       value: createMockIDBFactory({ shouldFailOpen: true }),
     })
 
-    await expect(loadThreadDraft(threadId)).rejects.toThrow()
-    await expect(saveThreadDraftParts(threadId, [createTextPart('draft')], [])).rejects.toThrow()
+    await expect(loadThreadDraft(USER_A, threadId)).rejects.toThrow()
+    await expect(saveThreadDraftParts(USER_A, threadId, [createTextPart('draft')], [])).rejects.toThrow()
   })
 
   it('rejects when the IndexedDB transaction fails so callers can surface it', async () => {
@@ -343,16 +354,17 @@ describe('thread draft store', () => {
       value: createMockIDBFactory({ shouldFailTransaction: true }),
     })
 
-    await expect(saveThreadDraftParts(threadId, [createTextPart('draft')], [])).rejects.toThrow()
+    await expect(saveThreadDraftParts(USER_A, threadId, [createTextPart('draft')], [])).rejects.toThrow()
   })
 
   it('applies a receipt to the record cleared by the queued send-time draft clear', async () => {
     // 测试意图：发送时的草稿清空是排队写入；紧随其后的回执合并必须基于清空后的记录，
     // 否则已发送的消息会被当作未消费草稿重新回填到输入框。
-    await saveThreadDraftParts(threadId, [createTextPart('sent draft')], [])
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('sent draft')], [])
 
-    const cleared = saveThreadDraftParts(threadId, [], [])
+    const cleared = saveThreadDraftParts(USER_A, threadId, [], [])
     const merged = applyStopReceipt(
+      USER_A,
       stopReceipt(threadId, 'stop-after-send', [cancelledUserMessage(1, 'cancelled after send')]),
     )
 

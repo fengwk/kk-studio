@@ -26,6 +26,7 @@ function createFakeController(overrides?: Partial<CanvasController>): CanvasCont
       textEditor: null,
     },
     snapshot: null,
+    userId: 'user-1',
     projectedSnapshot: null,
     stageMetrics: { width: 1000, height: 800, dockTop: 100 },
     setStageMetrics: vi.fn(),

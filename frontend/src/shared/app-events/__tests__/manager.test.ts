@@ -187,6 +187,97 @@ describe('ApplicationEventManager', () => {
     releaseRealtime()
   })
 
+  it('delivers initial onSubscribed to late-joining 2nd+ listeners after subscribed ACK and resets on disconnect or suspend', () => {
+    vi.useFakeTimers()
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const firstCanvas = { onSubscribed: vi.fn() }
+    const firstThread = { onSubscribed: vi.fn() }
+    const firstTree = { onSubscribed: vi.fn() }
+    const releaseCanvas1 = manager.subscribe(CANVAS_A, firstCanvas)
+    const releaseThread1 = manager.subscribe(THREAD_A, firstThread)
+    const releaseTree1 = manager.subscribe(TREE_A, firstTree)
+
+    socket.emitServer({ type: 'subscribed', resource: CANVAS_A, cursor: '5' })
+    socket.emitServer({ type: 'event', resource: CANVAS_A, name: 'revision', data: { revision: '8' }, cursor: '8' })
+    socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
+    socket.emitServer({ type: 'subscribed', resource: TREE_A, cursor: '0' })
+
+    expect(firstCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(firstCanvas.onSubscribed).toHaveBeenCalledWith('5')
+    expect(firstThread.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(firstTree.onSubscribed).toHaveBeenCalledTimes(1)
+
+    const sentBeforeSecond = socket.sentMessages().length
+
+    // 同资源的第 2 个监听者在 subscribed ACK 之后加入：立即收到当前游标的首轮同步回调，不重发 subscribe。
+    const secondCanvas = { onSubscribed: vi.fn() }
+    const releaseCanvas2 = manager.subscribe(CANVAS_A, secondCanvas)
+    expect(secondCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(secondCanvas.onSubscribed).toHaveBeenCalledWith('8')
+    expect(firstCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    // 同一 listener 重复注册只增加 refcount，不重复回调。
+    const releaseCanvas2Dup = manager.subscribe(CANVAS_A, secondCanvas)
+    expect(secondCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
+
+    const secondThread = { onSubscribed: vi.fn() }
+    const releaseThread2 = manager.subscribe(THREAD_A, secondThread)
+    expect(secondThread.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(secondThread.onSubscribed).toHaveBeenCalledWith('0')
+    expect(socket.sentMessages()).toHaveLength(sentBeforeSecond)
+
+    // thread-tree 同时发送 wire refresh 并触发新监听者的 onSubscribed。
+    const secondTree = { onSubscribed: vi.fn() }
+    const releaseTree2 = manager.subscribe(TREE_A, secondTree)
+    expect(secondTree.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(secondTree.onSubscribed).toHaveBeenCalledWith('0')
+    expect(socket.sentMessages().at(-1)).toEqual({ type: 'refresh', resource: TREE_A })
+
+    // 单个后加入 listener 的 onSubscribed 抛错被隔离，不影响返回清理函数。
+    const throwingCanvas = {
+      onSubscribed: vi.fn(() => {
+        throw new Error('late listener boom')
+      }),
+    }
+    const releaseThrowing = manager.subscribe(CANVAS_A, throwingCanvas)
+    expect(throwingCanvas.onSubscribed).toHaveBeenCalledTimes(1)
+    expect(consoleError).toHaveBeenCalledTimes(1)
+    releaseThrowing()
+
+    // 暂停中的 Thread 不向新加入监听者派发旧连接游标；恢复后由新 subscribed ACK 统一派发。
+    expect(manager.suspendThread(THREAD_A)).toBe(true)
+    const whileSuspended = { onSubscribed: vi.fn() }
+    const releaseWhileSuspended = manager.subscribe(THREAD_A, whileSuspended)
+    expect(whileSuspended.onSubscribed).not.toHaveBeenCalled()
+    expect(manager.resumeThread(THREAD_A)).toBe(true)
+    socket.emitServer({ type: 'subscribed', resource: THREAD_A, cursor: '0' })
+    expect(whileSuspended.onSubscribed).toHaveBeenCalledWith('0')
+
+    // 断线期间加入的监听者不会收到旧连接的已失效游标，等待重连后的新 subscribed ACK。
+    socket.fail()
+    const whileClosed = { onSubscribed: vi.fn() }
+    const releaseWhileClosed = manager.subscribe(CANVAS_A, whileClosed)
+    expect(whileClosed.onSubscribed).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(250)
+    const reconnected = harness.openLatest()
+    reconnected.emitServer({ type: 'subscribed', resource: CANVAS_A, cursor: '9' })
+    expect(whileClosed.onSubscribed).toHaveBeenCalledWith('9')
+
+    releaseCanvas1()
+    releaseCanvas2()
+    releaseCanvas2Dup()
+    releaseThread1()
+    releaseThread2()
+    releaseTree1()
+    releaseTree2()
+    releaseWhileSuspended()
+    releaseWhileClosed()
+  })
+
   it('registers the listener before sending the first subscribe', () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()

@@ -68,7 +68,7 @@ describe('useIdeBrowserSession locks', () => {
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
     const { result, unmount } = renderHook(
-      () => useIdeBrowserSession({ initial: initial(), onClone, onRestore, onSuspend }),
+      () => useIdeBrowserSession({ userId: 'u-1', initial: initial(), onClone, onRestore, onSuspend }),
       { wrapper: StrictMode },
     )
 
@@ -100,6 +100,7 @@ describe('useIdeBrowserSession locks', () => {
     const onRestore = vi.fn()
     const onSuspend = vi.fn()
     const { result, unmount } = renderHook(() => useIdeBrowserSession({
+      userId: 'u-1',
       initial: initial(false),
       onClone,
       onRestore,

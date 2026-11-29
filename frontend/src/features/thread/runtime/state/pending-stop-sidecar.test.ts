@@ -35,7 +35,7 @@ class MemoryStorage implements Storage {
 }
 
 describe('pending Stop sidecar', () => {
-  it('round-trips one operation per Thread and clears explicitly', () => {
+  it('round-trips one operation per user and Thread and clears explicitly', () => {
     const storage = new MemoryStorage()
     const operation = {
       stopRequestId: 'stop-1',
@@ -44,22 +44,26 @@ describe('pending Stop sidecar', () => {
       basisVersion: '7',
     }
 
-    storePendingStop('thread-1', operation, storage)
-    expect(loadPendingStop('thread-1', storage)).toEqual(operation)
-    expect(loadPendingStop('thread-2', storage)).toBeNull()
+    storePendingStop('u-1', 'thread-1', operation, storage)
+    expect(loadPendingStop('u-1', 'thread-1', storage)).toEqual(operation)
+    expect(loadPendingStop('u-2', 'thread-1', storage)).toBeNull()
+    expect(loadPendingStop('u-1', 'thread-2', storage)).toBeNull()
 
-    clearPendingStop('thread-1', storage)
-    expect(loadPendingStop('thread-1', storage)).toBeNull()
+    clearPendingStop('u-2', 'thread-1', storage)
+    expect(loadPendingStop('u-1', 'thread-1', storage)).toEqual(operation)
+
+    clearPendingStop('u-1', 'thread-1', storage)
+    expect(loadPendingStop('u-1', 'thread-1', storage)).toBeNull()
   })
 
   it('fails closed and removes malformed data', () => {
     const storage = new MemoryStorage()
     storage.setItem(
-      pendingStopStorageKey('thread-1'),
+      pendingStopStorageKey('u-1', 'thread-1'),
       '{"stopRequestId":"stop-1","expectedVersion":"7","requestHeadEntryId":"","basisVersion":"7"}',
     )
 
-    expect(loadPendingStop('thread-1', storage)).toBeNull()
-    expect(storage.getItem(pendingStopStorageKey('thread-1'))).toBeNull()
+    expect(loadPendingStop('u-1', 'thread-1', storage)).toBeNull()
+    expect(storage.getItem(pendingStopStorageKey('u-1', 'thread-1'))).toBeNull()
   })
 })

@@ -107,6 +107,7 @@ function acquireBrowserSessionLock(
 }
 
 interface UseIdeBrowserSessionOptions {
+  userId: string
   initial: IdeSessionLoadResult
   storage?: IdeSessionStorage
   /** 克隆 tab 丢弃复制来的运行身份；只保留展示偏好。 */
@@ -124,6 +125,7 @@ interface UseIdeBrowserSessionOptions {
  * 活页面持有，就生成新会话并清空复制来的运行身份。锁是会话互斥，不是网络在线判据。
  */
 export function useIdeBrowserSession({
+  userId,
   initial,
   storage,
   onClone,
@@ -138,6 +140,7 @@ export function useIdeBrowserSession({
   const currentLockRef = useRef<BrowserSessionLock | null>(null)
   const generationRef = useRef(0)
   const callbacksRef = useRef({ onClone, onRestore, onSuspend })
+  const userIdRef = useRef(userId)
   const initialRef = useRef(initial)
   const storageRef = useRef(storage)
   const mountedRef = useRef(false)
@@ -146,6 +149,7 @@ export function useIdeBrowserSession({
 
   useEffect(() => {
     callbacksRef.current = { onClone, onRestore, onSuspend }
+    userIdRef.current = userId
     initialRef.current = initial
     storageRef.current = storage
   })
@@ -176,6 +180,7 @@ export function useIdeBrowserSession({
           // 复制 tab 继承同一 sessionStorage；原页面仍持有锁时生成独立会话。
           const clonedId = createUuid()
           const saved = saveIdeSession(
+            userIdRef.current,
             clonedId,
             {},
             storageRef.current,

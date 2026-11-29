@@ -23,8 +23,8 @@ export interface BoundPendingMessage {
 
 const BOUND_PENDING_STORAGE_PREFIX = 'kk-studio.agent-thread-pending.'
 
-function boundPendingStorageKey(threadId: string): string {
-  return `${BOUND_PENDING_STORAGE_PREFIX}${threadId}`
+export function boundPendingStorageKey(userId: string, threadId: string): string {
+  return `${BOUND_PENDING_STORAGE_PREFIX}${JSON.stringify([userId, threadId])}`
 }
 
 function resolveStorage(
@@ -80,14 +80,15 @@ export function sameBatchRequestIdentity(
  * 若刷新发生在请求在途中（unknownOutcome 尚未置 true），按未知结果恢复以允许重试。
  */
 export function loadBoundPendingMessage(
+  userId: string,
   threadId: string,
   storage?: Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>,
 ): BoundPendingMessage | null {
   const resolved = resolveStorage(storage)
-  if (!resolved || !nonBlank(threadId)) {
+  if (!resolved || !nonBlank(userId) || !nonBlank(threadId)) {
     return null
   }
-  const key = boundPendingStorageKey(threadId)
+  const key = boundPendingStorageKey(userId, threadId)
   try {
     const raw = resolved.getItem(key)
     if (!raw) {
@@ -122,10 +123,11 @@ export function loadBoundPendingMessage(
 
 /**
  * 持久化既有 Thread 的未决消息：
- * 严格保护同一 Thread 的单一所有权，若已有属于不同 request 身份的记录，抛出 Conflict 错误；
+ * 严格保护同一用户与 Thread 的单一所有权，若已有属于不同 request 身份的记录，抛出 Conflict 错误；
  * 写入后执行回读验证，失败抛错。
  */
 export function saveBoundPendingMessage(
+  userId: string,
   threadId: string,
   pending: BoundPendingMessage,
   storage?: Pick<Storage, 'setItem' | 'getItem'>,
@@ -134,13 +136,16 @@ export function saveBoundPendingMessage(
   if (!resolved) {
     throw new Error('Storage is unavailable')
   }
+  if (!nonBlank(userId)) {
+    throw new Error('userId is required to persist bound pending message')
+  }
   if (!nonBlank(threadId)) {
     throw new Error('threadId is required to persist bound pending message')
   }
   if (!isBoundPendingMessageValue(pending) || pending.threadId !== threadId) {
     throw new Error('Invalid bound pending message shape')
   }
-  const key = boundPendingStorageKey(threadId)
+  const key = boundPendingStorageKey(userId, threadId)
   const existingRaw = resolved.getItem(key)
   if (existingRaw) {
     let existing: unknown = null
@@ -168,15 +173,16 @@ export function saveBoundPendingMessage(
  * 若提供了 matchingRequest，仅在请求身份严格匹配时清除，保护多 pane / 交错场景。
  */
 export function clearBoundPendingMessage(
+  userId: string,
   threadId: string,
   matchingRequest?: HarnessThreadCommandBatchDTO,
   storage?: Pick<Storage, 'getItem' | 'removeItem'>,
 ): boolean {
   const resolved = resolveStorage(storage)
-  if (!resolved || !nonBlank(threadId)) {
+  if (!resolved || !nonBlank(userId) || !nonBlank(threadId)) {
     return true
   }
-  const key = boundPendingStorageKey(threadId)
+  const key = boundPendingStorageKey(userId, threadId)
   try {
     if (matchingRequest != null) {
       const raw = resolved.getItem(key)

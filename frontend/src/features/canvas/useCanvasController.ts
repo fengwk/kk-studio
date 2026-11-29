@@ -42,7 +42,7 @@ import type { CanvasFunctionVersionDTO } from '@/shared/api/generated/contracts'
  * 宿主以用户和画布视图为 key；一个控制器实例只服务同一用户的同一视图。
  */
 export function useCanvasController(canvasId: string, viewSlot: number, userId: string) {
-  const viewKey = canvasViewKey(canvasId, viewSlot)
+  const viewKey = `${userId}:${canvasViewKey(canvasId, viewSlot)}`
   const queryClient = useQueryClient()
   const [state, setState] = useState<CanvasLocalState>(() => createInitialCanvasState(viewKey))
   const stage = useCanvasStageSurface()
@@ -163,6 +163,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
     localPendingErrors,
     isNodeInFlight,
   } = useCanvasFunctionRun({
+    userId,
     canvasId,
     queryClient,
     setToast,
@@ -306,6 +307,7 @@ export function useCanvasController(canvasId: string, viewSlot: number, userId: 
     dockAddRef,
     closeContextMenuRef,
     snapshotQuery,
+    userId,
     modelsQuery,
     models: models ?? [],
     nodeCallbacks,

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type PropsWithChildren } from 'react'
+import { useEffect, useRef, useState, type PropsWithChildren } from 'react'
 import { ApiError, request } from '@/shared/api/client'
 import { sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
@@ -25,6 +25,7 @@ export function AccountProvider({ children }: PropsWithChildren) {
   const cache = useQueryClient()
   const [session, setSession] = useState<Session>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
+  const lastSignedInUserIdRef = useRef<string | null>(null)
   const { t } = useI18n()
   const user = 'user' in session ? session.user : null
   const expired = session.kind === 'expired'
@@ -40,7 +41,10 @@ export function AccountProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     const controller = new AbortController()
     void readAccount(controller.signal).then((account) => {
-      if (!controller.signal.aborted) setSession({ kind: 'ready', user: account })
+      if (!controller.signal.aborted) {
+        lastSignedInUserIdRef.current = account.id
+        setSession({ kind: 'ready', user: account })
+      }
     }).catch((error: unknown) => {
       if (controller.signal.aborted) return
       setSession(notAuthenticated(error) ? { kind: 'signed-out' } : {
@@ -58,10 +62,11 @@ export function AccountProvider({ children }: PropsWithChildren) {
   async function refresh() {
     try {
       const account = await readAccount()
-      if (user && user.id !== account.id) {
+      if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
         window.location.reload()
         return
       }
+      lastSignedInUserIdRef.current = account.id
       setSession({ kind: 'ready', user: account })
     } catch (error) {
       if (!notAuthenticated(error)) throw error
@@ -72,10 +77,11 @@ export function AccountProvider({ children }: PropsWithChildren) {
   async function signIn(username: string, password: string) {
     await request('POST /api/auth/login', { body: { username, password } })
     const account = await readAccount()
-    if (user && user.id !== account.id) {
+    if (lastSignedInUserIdRef.current !== null && lastSignedInUserIdRef.current !== account.id) {
       window.location.reload()
       return
     }
+    lastSignedInUserIdRef.current = account.id
     setSession({ kind: 'ready', user: account })
     if (expired) void cache.invalidateQueries()
   }

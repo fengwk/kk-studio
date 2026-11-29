@@ -99,6 +99,27 @@ public class IdeBrowserUseGateway {
     }
   }
 
+  /** 查询事件节点物理连接的已认证用户及其活跃持有证明，用于切主或重启后恢复既有视图的用户归属。 */
+  public Optional<Proofs> authenticatedBoundProofs(
+      UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
+    Objects.requireNonNull(eventNodeId, "eventNodeId");
+    Objects.requireNonNull(connectionId, "connectionId");
+    Objects.requireNonNull(browserSessionId, "browserSessionId");
+    try {
+      Optional<IdeBrowserUseClient.AuthenticatedBrowserUse> usage =
+          client.authenticatedBoundProofs(
+              new ConnectionIdentity(eventNodeId, connectionId), browserSessionId);
+      return usage.map(value -> toProofs(browserSessionId, value.userId(), value.usage()));
+    } catch (DomainException error) {
+      if (error.code() == DomainErrorCode.UNAVAILABLE && "IDE_UNAVAILABLE".equals(error.reason())) {
+        throw error;
+      }
+      throw unavailable("browser IDE usage proofs are unavailable", error);
+    } catch (RuntimeException error) {
+      throw unavailable("browser IDE usage proofs are unavailable", error);
+    }
+  }
+
   private static Proofs toProofs(UUID expectedBrowserSessionId, UUID userId, IdeBrowserUse usage) {
     if (!usage.browserSessionId().equals(expectedBrowserSessionId)) {
       throw unavailable("browser event node returned a mismatched browser session usage", null);

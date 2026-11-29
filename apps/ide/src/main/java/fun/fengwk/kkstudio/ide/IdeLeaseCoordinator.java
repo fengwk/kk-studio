@@ -108,12 +108,8 @@ public final class IdeLeaseCoordinator {
     Map<Group, List<EnvironmentIdeViewDTO>> groups = new LinkedHashMap<>();
     for (EnvironmentIdeViewDTO view : views) {
       try {
-        UUID userId =
-            localEnvironmentIdeService.boundUser(
-                environmentId, Uuids.parseCanonical(view.getViewId(), "viewId"));
-        if (userId == null) {
-          continue;
-        }
+        UUID viewId = Uuids.parseCanonical(view.getViewId(), "viewId");
+        UUID userId = localEnvironmentIdeService.boundUser(identity, viewId);
         Group group =
             new Group(
                 Uuids.parseCanonical(view.getEventNodeId(), "eventNodeId"),
@@ -133,8 +129,11 @@ public final class IdeLeaseCoordinator {
       Optional<IdeBrowserUseGateway.Proofs> proofs;
       try {
         proofs =
-            browserUse.activeBoundProofs(
-                group.eventNodeId, group.connectionId, group.browserSessionId, group.userId);
+            group.userId != null
+                ? browserUse.activeBoundProofs(
+                    group.eventNodeId, group.connectionId, group.browserSessionId, group.userId)
+                : browserUse.authenticatedBoundProofs(
+                    group.eventNodeId, group.connectionId, group.browserSessionId);
       } catch (RuntimeException error) {
         // 事件节点不可达/查询失败：该组不续租，不把失败当成不活跃以外的任何事实。
         log.warn(
@@ -154,6 +153,10 @@ public final class IdeLeaseCoordinator {
               Uuids.parseCanonical(view.getBrowserSessionId(), "browserSessionId");
           long epoch = requirePositiveEpoch(view.getBindingEpoch());
           if (hasExactProof(proofs.get(), environmentId, viewId, browserSessionId, epoch)) {
+            if (group.userId == null && proofs.get().userId() != null) {
+              localEnvironmentIdeService.recoverUserBinding(
+                  identity, viewId, proofs.get().userId());
+            }
             bindings.add(new DaemonIdeLease.Binding(viewId, browserSessionId, epoch));
           }
         } catch (IllegalArgumentException error) {

@@ -17,6 +17,9 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** 终态写回不变量：成功发布只接受完整物化的冻结计划，过期租约与已删除节点只能 no-op，失败/取消保留共享资源。 */
 @Import(CanvasFunctionRuntimeTestSupport.FoundationConfiguration.class)
@@ -103,9 +106,84 @@ class CanvasFunctionTerminalWritebackTest extends CanvasFunctionRuntimeTestSuppo
     assertFalse(
         runtimeTransactions.failIfRunning(
             nodeId, frozen.requestId(), claim.leaseToken(), "ignored failure"));
+    assertFalse(
+        runtimeTransactions.markUnknown(
+            nodeId, frozen.requestId(), claim.leaseToken(), "ignored unknown"));
     assertEquals(
         CanvasFunctionRunStatus.RUNNING, runRepository.findByNodeId(nodeId).orElseThrow().status());
     assertEquals(2L, version(canvasId));
+  }
+
+  /**
+   * markUnknown / failIfRunning 在行锁等待期间若其他事务抢先取消或接管了租约，加锁重检必须平静的返回 false，不得抛出未捕获的
+   * CanvasFunctionInternalCancellation。
+   */
+  @Test
+  void markUnknownAndFailIfRunningReturnFalseWhenLeaseLostWhileWaitingForDocumentLock()
+      throws Exception {
+    UUID canvasId = addDocument();
+    UUID node1 = addFunctionNode(canvasId, "node-unknown", configWithoutReferences());
+    UUID node2 = addFunctionNode(canvasId, "node-fail", configWithoutReferences());
+    ClaimedRun claim1 = claimStartedRun(canvasId, node1, REQUEST_1, UUID.randomUUID());
+    ClaimedRun claim2 = claimStartedRun(canvasId, node2, REQUEST_2, UUID.randomUUID());
+
+    // 在并发事务中锁住 document 并取消 Run，使 markUnknown / failIfRunning 通过无锁初检但输掉加锁重检。
+    var lockReady = new CountDownLatch(1);
+    var releaseLock = new CountDownLatch(1);
+    try (var executor = Executors.newFixedThreadPool(3)) {
+      var canceller =
+          executor.submit(
+              () ->
+                  transactions.executeWithoutResult(
+                      status -> {
+                        canvasStore.lockDocument(canvasId);
+                        lockReady.countDown();
+                        try {
+                          assertTrue(releaseLock.await(5, TimeUnit.SECONDS));
+                        } catch (InterruptedException interrupted) {
+                          Thread.currentThread().interrupt();
+                          throw new IllegalStateException(interrupted);
+                        }
+                        jdbc.update(
+                            "update canvas_function_run set status = 'CANCELLED' where node_id in"
+                                + " (?, ?)",
+                            node1,
+                            node2);
+                      }));
+      assertTrue(lockReady.await(5, TimeUnit.SECONDS));
+
+      var unknownFuture =
+          executor.submit(
+              () ->
+                  runtimeTransactions.markUnknown(
+                      node1, claim1.requestId(), claim1.leaseToken(), "late unknown"));
+      var failFuture =
+          executor.submit(
+              () ->
+                  runtimeTransactions.failIfRunning(
+                      node2, claim2.requestId(), claim2.leaseToken(), "late failure"));
+
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (System.nanoTime() < deadline) {
+        Integer waiting =
+            jdbc.queryForObject("select count(*) from pg_locks where not granted", Integer.class);
+        if (waiting != null && waiting >= 2) {
+          break;
+        }
+        Thread.onSpinWait();
+      }
+      releaseLock.countDown();
+
+      canceller.get(5, TimeUnit.SECONDS);
+      assertFalse(unknownFuture.get(5, TimeUnit.SECONDS));
+      assertFalse(failFuture.get(5, TimeUnit.SECONDS));
+    }
+    assertEquals(
+        CanvasFunctionRunStatus.CANCELLED,
+        runRepository.findByNodeId(node1).orElseThrow().status());
+    assertEquals(
+        CanvasFunctionRunStatus.CANCELLED,
+        runRepository.findByNodeId(node2).orElseThrow().status());
   }
 
   /** success 必须拒绝错误结果列表与尚未物化的 target，并保持 RUNNING/版本不变。 */

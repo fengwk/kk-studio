@@ -14,10 +14,10 @@ import { useIdeClaimReconciliation } from './useIdeClaimReconciliation'
 import { isBoundToConnection } from './ide-view-state'
 import { openIdeAttachment } from './environment-ide-service'
 
-export function IdeWorkspaceProvider({ children, storage }: PropsWithChildren<{ storage?: IdeSessionStorage }>) {
+export function IdeWorkspaceProvider({ children, userId, storage }: PropsWithChildren<{ userId: string; storage?: IdeSessionStorage }>) {
   const queryClient = useQueryClient()
   const connectionState = useApplicationEventConnectionState()
-  const [initial] = useState(() => initializeIdeSession(storage))
+  const [initial] = useState(() => initializeIdeSession(userId, storage))
   const [storageUnavailable, setStorageUnavailable] = useState(!initial.sessionSaved && !initial.recoveryError)
   const lifecycle = useRef<{
     clone: () => void; restore: () => void; suspend: () => void; reconcileEnvironments: (available: Set<string>) => void
@@ -37,13 +37,13 @@ export function IdeWorkspaceProvider({ children, storage }: PropsWithChildren<{ 
   useEffect(() => { currentEnvironments.current = environmentMap }, [environmentMap])
   const getEnvironmentMap = useCallback(() => currentEnvironments.current, [])
   const session = useIdeBrowserSession({
-    initial, storage,
+    userId, initial, storage,
     onClone: () => lifecycle.current?.clone(),
     onRestore: () => lifecycle.current?.restore(),
     onSuspend: () => lifecycle.current?.suspend(),
   })
   const claim = useIdeClaimReconciliation({
-    storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
+    userId, storage, initial, session, getEnvironmentMap, onStorageStatusChange: setStorageUnavailable,
   })
   useEffect(() => {
     lifecycle.current = {

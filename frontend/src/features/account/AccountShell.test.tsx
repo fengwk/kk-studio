@@ -113,6 +113,74 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
   })
 
+  it('AccountProvider reloads the page when Account A signs out and Account B signs in on the same tab', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...originalLocation, reload },
+    })
+
+    const BOB_ACCOUNT: StudioAccountDTO = {
+      id: 'u-bob',
+      username: 'bob',
+      role: 'USER',
+      profile: {},
+    }
+    let currentAccount: StudioAccountDTO | null = ADMIN_ACCOUNT
+    mockedRequest.mockImplementation(async (endpoint: string, options?: unknown) => {
+      if (endpoint === 'GET /api/auth/me') {
+        if (!currentAccount) {
+          throw new ApiError('unauthorized', 401, 'NOT_AUTHENTICATED', undefined, 'NOT_AUTHENTICATED')
+        }
+        return currentAccount
+      }
+      if (endpoint === 'POST /api/auth/logout') {
+        currentAccount = null
+        return undefined
+      }
+      if (endpoint === 'POST /api/auth/login') {
+        const username = (options as { body?: { username?: string } } | undefined)?.body?.username
+        currentAccount = username === 'bob' ? BOB_ACCOUNT : ADMIN_ACCOUNT
+        return undefined
+      }
+      throw new Error(`Unexpected: ${endpoint}`)
+    })
+
+    function Probe() {
+      const { user: account, signOut } = useAccount()
+      return (
+        <div>
+          <span data-testid="who">{account?.username}</span>
+          <button type="button" onClick={() => void signOut()}>logout</button>
+        </div>
+      )
+    }
+
+    try {
+      renderWithQuery(<AccountProvider><Probe /></AccountProvider>)
+      expect(await screen.findByTestId('who')).toHaveTextContent('admin')
+
+      // Account A signs out -> signed-out form shown
+      await user.click(screen.getByRole('button', { name: 'logout' }))
+      expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
+
+      // Account B signs in on the same tab -> must hard reload rather than reusing dirty SPA state
+      await user.type(screen.getByLabelText('用户名'), 'bob')
+      await user.type(screen.getByLabelText('密码'), 'password123')
+      await user.click(screen.getByRole('button', { name: '登录' }))
+
+      await waitFor(() => expect(reload).toHaveBeenCalledTimes(1))
+      expect(screen.queryByTestId('who')).toBeNull()
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+    }
+  })
+
   it('AccountMenu validates password change, handles WRONG_PASSWORD/overall errors, and confirms logout when unsent', async () => {
     const user = userEvent.setup()
     const signOut = vi.fn().mockRejectedValueOnce(new Error('logout failed')).mockResolvedValueOnce(undefined)

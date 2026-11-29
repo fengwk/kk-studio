@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   isNodeDirty,
@@ -5,12 +7,15 @@ import {
   removeDraftField,
   type CanvasNodeDraft,
 } from '@/features/canvas/canvas-drafts'
+import { useCanvasScope } from '@/features/canvas/canvas-controller-scope'
+import { createInitialCanvasState } from '@/features/canvas/canvas-local-state'
 import {
   deleteCanvasDraft,
   loadCanvasDrafts,
   saveCanvasDraft,
 } from '@/features/canvas/canvas-draft-storage'
 import { onCanvasStorageError } from '@/features/canvas/canvas-local-store'
+import { useCanvasDraftPersistence } from '@/features/canvas/useCanvasDraftPersistence'
 import { createMockIDBFactory } from '@/test-support/mock-idb'
 import type { ResourceNode } from '@/features/canvas/domain'
 
@@ -286,5 +291,97 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
     // 等待 mock 事务的延迟回调，确保错误分支确实执行。
     await new Promise((resolve) => setTimeout(resolve, 30))
     unsubscribe()
+  })
+
+  it('setPositionDrafts 清理已移除节点的位置草稿，且保留更新一代的其他字段草稿与新坐标', async () => {
+    const NODE_C = 'aaaaaaaa-3333-4333-8333-333333333333'
+    const NODE_D = 'aaaaaaaa-4444-4444-8444-444444444444'
+    const { result } = renderHook(() => {
+      const [state, setState] = useState(() => createInitialCanvasState(`${USER_ID}:${CANVAS_ID}/0`))
+      const scope = useCanvasScope(setState, CANVAS_ID)
+      const persistence = useCanvasDraftPersistence({
+        scope,
+        canvasId: CANVAS_ID,
+        viewSlot: 0,
+        userId: USER_ID,
+        drafts: state.drafts,
+        snapshot: undefined,
+      })
+      return { state, scope, ...persistence }
+    })
+
+    // 等待初始草稿加载完成并建立持久基线
+    await waitFor(() => expect(result.current.scope.draftBaselineRef.current.canvasId).toBe(CANVAS_ID))
+
+    act(() => {
+      result.current.setPositionDrafts(() => ({
+        [NODE_A]: { x: 100, y: 200 },
+        [NODE_B]: { x: 300, y: 400 },
+        [NODE_C]: { x: 50, y: 60 },
+        [NODE_D]: { x: 70, y: 80 },
+      }))
+    })
+    expect(result.current.state.drafts[NODE_A]?.position).toEqual({ x: 100, y: 200 })
+    expect(result.current.state.drafts[NODE_B]?.generation).toBe(1)
+
+    // 模拟在途提交期间：
+    // - NODE_B 新增了更新一代（generation: 3）的 text 与 function 草稿，位置仍为旧坐标；
+    // - NODE_C 已被替换为无 position 的更新一代（generation: 4）文本草稿；
+    // - NODE_D 的权威草稿坐标已推进到新坐标（generation: 5）。
+    const pureTextDraft: CanvasNodeDraft = {
+      generation: 4,
+      updatedAt: 4000,
+      text: { name: 'Pure Text', markdown: 'keep me untouched' },
+    }
+    const newerPositionDraft: CanvasNodeDraft = {
+      generation: 5,
+      updatedAt: 5000,
+      position: { x: 700, y: 800 },
+    }
+    act(() => {
+      const nextDrafts: Record<string, CanvasNodeDraft> = {
+        ...result.current.scope.draftsRef.current,
+        [NODE_B]: {
+          ...result.current.scope.draftsRef.current[NODE_B]!,
+          generation: 3,
+          updatedAt: 3000,
+          text: { name: 'Edited', markdown: 'newer text' },
+          function: { name: 'fn-1', args: { prompt: 'hi' } },
+        },
+        [NODE_C]: pureTextDraft,
+        [NODE_D]: newerPositionDraft,
+      }
+      result.current.scope.draftsRef.current = nextDrafts
+      result.current.scope.targetDraftsRef.current = nextDrafts
+      result.current.scope.setState((cur) => ({ ...cur, drafts: nextDrafts }))
+    })
+
+    // 移除全部旧位置键：
+    // - NODE_A 仅含旧位置草稿，整条草稿应被清理；
+    // - NODE_B 仅清理 position 字段，保留 generation: 3 及 text/function 草稿；
+    // - NODE_C 无 position 字段，保持原引用不被改写；
+    // - NODE_D 权威草稿已是新坐标，不被旧位置键清理误删。
+    act(() => {
+      result.current.setPositionDrafts(() => ({}))
+    })
+
+    expect(result.current.state.positionDrafts).toEqual({})
+    expect(result.current.state.drafts[NODE_A]).toBeUndefined()
+    expect(result.current.state.drafts[NODE_B]).toMatchObject({
+      generation: 3,
+      text: { name: 'Edited', markdown: 'newer text' },
+      function: { name: 'fn-1', args: { prompt: 'hi' } },
+    })
+    expect(result.current.state.drafts[NODE_B]?.position).toBeUndefined()
+    expect(result.current.state.drafts[NODE_C]).toBe(pureTextDraft)
+    expect(result.current.state.drafts[NODE_D]).toBe(newerPositionDraft)
+
+    await waitFor(async () => {
+      const persisted = await loadCanvasDrafts(CANVAS_ID, { userId: USER_ID, viewSlot: 0 })
+      expect(persisted[NODE_A]).toBeUndefined()
+      expect(persisted[NODE_B]?.position).toBeUndefined()
+      expect(persisted[NODE_B]?.text).toEqual({ name: 'Edited', markdown: 'newer text' })
+      expect(persisted[NODE_C]?.text).toEqual({ name: 'Pure Text', markdown: 'keep me untouched' })
+    })
   })
 })

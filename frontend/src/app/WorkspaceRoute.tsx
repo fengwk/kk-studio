@@ -39,7 +39,7 @@ function IdePaneScope({ children, guards, remove }: { children: ReactNode; guard
 function WorkspacePage(props: Omit<WorkspaceShellProps, 'renderers' | 'account' | 'environments' | 'closeView' | 'wrapPanes'>) {
   const [guards] = useState(() => new Map<string, () => Promise<boolean>>())
   const closeView = (id: string) => guards.get(id)?.() ?? Promise.resolve(false)
-  return <IdeWorkspaceProvider>
+  return <IdeWorkspaceProvider userId={props.userId}>
     <WorkspaceShell {...props} renderers={renderers} account={account} environments={EnvironmentList} closeView={closeView}
       wrapPanes={(content, remove) => <IdePaneScope guards={guards} remove={remove}>{content}</IdePaneScope>} />
   </IdeWorkspaceProvider>
