@@ -39,6 +39,9 @@ import java.util.Objects;
 
 class FfmpegStorageMediaProbeTest {
 
+  // VP8X 的 24-bit canvas width-minus-one 从偏移 24 开始。
+  private static final int CANVAS_WIDTH_OFFSET = 24;
+
   @TempDir Path tempDir;
 
   /** 测试意图：媒体临时目录缺失是部署错配，探针必须回退 HEAD 元数据而不是让整条上传确认失败。 */
@@ -78,11 +81,15 @@ class FfmpegStorageMediaProbeTest {
     assertEquals(new StorageMediaFacts("image/jpeg", width, height, null), facts);
   }
 
-  /** 使用真实 ffprobe 识别动画，即使 HEAD 没有声明图片 MIME。 */
+  /** 真实 ffprobe 路径报告整图画布，即使它比首帧大、HEAD 也未声明图片 MIME。 */
   @Test
   void ffprobeRecognizesAnimatedWebp() throws IOException {
+    byte[] content = animatedWebp();
     assertEquals(
-        new StorageMediaFacts("image/webp", 2000L, 1000L, null), probe(animatedWebp(), "ffprobe"));
+        new StorageMediaFacts("image/webp", 2000L, 1000L, null), probe(content, "ffprobe"));
+    content[CANVAS_WIDTH_OFFSET]++;
+    assertEquals(
+        new StorageMediaFacts("image/webp", 2001L, 1000L, null), probe(content, "ffprobe"));
   }
 
   /** 模拟旧版本只识别容器的输出；画布可大于第一帧，且尺寸必须来自原始字节。 */
@@ -97,8 +104,8 @@ class FfmpegStorageMediaProbeTest {
         """);
     assertTrue(script.toFile().setExecutable(true));
     byte[] content = animatedWebp();
-    // VP8X 第 24 字节是画布 width-minus-one 的低字节；仅增大画布，不改帧矩形。
-    content[24]++;
+    // 仅增大画布，不改帧矩形。
+    content[CANVAS_WIDTH_OFFSET]++;
     assertEquals(
         new StorageMediaFacts("image/webp", 2001L, 1000L, null), probe(content, script.toString()));
 
@@ -111,9 +118,9 @@ class FfmpegStorageMediaProbeTest {
     assertEquals(fallback, probe(headerOnly, script.toString()));
 
     // 假报一个装不下首帧的画布，也不能得到尺寸。
-    content[24] -= 2;
+    content[CANVAS_WIDTH_OFFSET] -= 2;
     assertEquals(fallback, probe(content, script.toString()));
-    content[24] += 2;
+    content[CANVAS_WIDTH_OFFSET] += 2;
 
     // 保留容器与帧头，破坏第一个 VP8 关键帧的起始码，也不能得到尺寸。
     content[79] = 0;
