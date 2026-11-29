@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -63,39 +64,24 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 	if !initial.GetOk() {
 		t.Fatalf("initial open failed: %v", initial)
 	}
-	hostCtx, cancelHost := context.WithCancel(context.Background())
+	hostCtx, cancelHost := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancelHost()
 	canonicalA, err := CanonicalDirectory(dirA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var attachHost func(hostIndex int, folder string)
-	attachHost = func(hostIndex int, folder string) {
+	openHost := func(hostIndex int, folder string) (func(), *json.Decoder) {
 		hostID := fmt.Sprintf("aaaaaaaa-aaaa-4aaa-8aaa-%012d", hostIndex)
 		stream, reader := openManualBridgeStream(t, hostCtx, bridge, initial.GetWorkspacePath(), hostID, folder)
+		closeStream := func() { _ = stream.Body.Close() }
 		if _, err := reader.ReadString('\n'); err != nil {
-			_ = stream.Body.Close()
-			return
+			closeStream()
+			t.Fatalf("host %d did not receive its stream header: %v", hostIndex, err)
 		}
-		go func() {
-			defer stream.Body.Close()
-			decoder := json.NewDecoder(reader)
-			for {
-				var cmd struct {
-					Op        string `json:"op"`
-					Directory string `json:"directory"`
-				}
-				if err := decoder.Decode(&cmd); err != nil {
-					return
-				}
-				if cmd.Op == "changeDirectory" {
-					attachHost(hostIndex+1, cmd.Directory)
-					return
-				}
-			}
-		}()
+		return closeStream, json.NewDecoder(reader)
 	}
-	attachHost(0, canonicalA)
+	closeHost, decoder := openHost(0, canonicalA)
+	defer func() { closeHost() }()
 
 	stop := make(chan struct{})
 	var wg sync.WaitGroup
@@ -124,6 +110,10 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 			}
 		}
 	}()
+	defer func() {
+		close(stop)
+		wg.Wait()
+	}()
 
 	currentEpoch := initial.GetBindingEpoch()
 	for i := range 20 {
@@ -131,17 +121,29 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		if i%2 == 1 {
 			targetDir = dirA
 		}
-		changed := service.HandleCommand(context.Background(), &protocol.IdeCommand{
-			Action:                   protocol.IdeAction_CHANGE_DIRECTORY,
-			ViewId:                   stringPointer(viewID),
-			BrowserSessionId:         stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-			BindingEpoch:             int64Pointer(currentEpoch),
-			Directory:                stringPointer(targetDir),
-			ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
-		})
-		if !changed.GetOk() {
-			close(stop)
-			wg.Wait()
+		changeDone := make(chan *protocol.IdeResult, 1)
+		go func() {
+			changeDone <- service.HandleCommand(hostCtx, &protocol.IdeCommand{
+				Action:                   protocol.IdeAction_CHANGE_DIRECTORY,
+				ViewId:                   stringPointer(viewID),
+				BrowserSessionId:         stringPointer("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+				BindingEpoch:             int64Pointer(currentEpoch),
+				Directory:                stringPointer(targetDir),
+				ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
+			})
+		}()
+		var cmd struct {
+			Op        string `json:"op"`
+			Directory string `json:"directory"`
+		}
+		if err := decoder.Decode(&cmd); err != nil || cmd.Op != "changeDirectory" {
+			t.Fatalf("CHANGE_DIRECTORY iteration %d: got command %+v, error %v", i, cmd, err)
+		}
+		// Read the replacement stream before proceeding; the mutation can commit before HTTP flushes it.
+		closePreviousHost := closeHost
+		closeHost, decoder = openHost(i+1, cmd.Directory)
+		closePreviousHost()
+		if changed := <-changeDone; !changed.GetOk() {
 			t.Fatalf("CHANGE_DIRECTORY iteration %d failed: %v", i, changed)
 		}
 	}
@@ -158,8 +160,6 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		ExpectedBindingEpoch:     int64Pointer(currentEpoch),
 		ExpectedDaemonInstanceId: stringPointer("99999999-9999-4999-8999-999999999999"),
 	})
-	close(stop)
-	wg.Wait()
 	if !resumed.GetOk() {
 		t.Fatalf("RESUME failed: %v", resumed)
 	}
