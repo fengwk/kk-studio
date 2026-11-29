@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './fixture'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
-import { IDE_SESSION_STORAGE_KEY } from '@/features/environment/ide/ide-session-state'
+import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
@@ -62,7 +62,7 @@ async function mockIde(page: Page) {
       const id = String(body.viewId)
       const pendingClaim = await page.evaluate(([key, viewId]) => (
         JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending?.claimId
-      ), [IDE_SESSION_STORAGE_KEY, id] as const)
+      ), [ideSessionStorageKey('u-harness'), id] as const)
       opens.push({ viewId: id, mode: body.mode, claimId: body.claimId, pendingClaim, connectionId: body.connectionId })
       if (!usage.some(item => item.environmentId === ENV && item.viewId === id && item.claimId === body.claimId)) {
         await route.fulfill({ status: 409, json: { reason: 'STALE_BINDING' } })

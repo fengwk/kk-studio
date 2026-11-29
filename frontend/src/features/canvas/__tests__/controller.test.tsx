@@ -529,7 +529,7 @@ describe('useCanvasController real snapshot runtime', () => {
   })
 
   it('mounts the required canvas and queries its snapshot immediately', async () => {
-    localStorage.removeItem(`kk-studio.canvas.viewport:${CANVAS_ID}/0`)
+    localStorage.removeItem(`kk-studio.canvas.viewport:${USER_ID}:${CANVAS_ID}/0`)
     const { result } = renderHook(() => useCanvasController(CANVAS_ID, 0, USER_ID), { wrapper: Wrapper })
 
     expect(result.current.initialFitPending).toBe(true)
@@ -539,9 +539,9 @@ describe('useCanvasController real snapshot runtime', () => {
     }))
   })
 
-  it('restores the stored viewport without rewriting it when the canvas opens', async () => {
+  it('restores the stored viewport without rewriting it when the canvas opens and isolates across users', async () => {
     localStorage.setItem(
-      `kk-studio.canvas.viewport:${CANVAS_ID}/0`,
+      `kk-studio.canvas.viewport:${USER_ID}:${CANVAS_ID}/0`,
       JSON.stringify({ x: 30, y: -20, zoom: 0.7 }),
     )
     const viewportWrites = recordViewportWrites()
@@ -552,6 +552,12 @@ describe('useCanvasController real snapshot runtime', () => {
     // 有存档的视口直接恢复，既不需要首帧 fit，也不回写同一份存档。
     expect(result.current.initialFitPending).toBe(false)
     expect(viewportWrites).toHaveLength(0)
+
+    // 另一用户不读取前一用户的视口存档
+    const other = renderHook(() => useCanvasController(CANVAS_ID, 0, 'user-2'), { wrapper: Wrapper })
+    expect(other.result.current.initialFitPending).toBe(true)
+    expect(other.result.current.state.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
+    other.unmount()
   })
 
   it('coalesces viewport persistence instead of writing storage per move', async () => {
@@ -568,7 +574,7 @@ describe('useCanvasController real snapshot runtime', () => {
     })
     expect(result.current.state.viewport).toEqual({ x: 60, y: -60, zoom: 1 })
     expect(viewportWrites.length).toBeLessThanOrEqual(1)
-    await waitFor(() => expect(loadCanvasViewport(`${CANVAS_ID}/0`)).toEqual({ x: 60, y: -60, zoom: 1 }))
+    await waitFor(() => expect(loadCanvasViewport(`${USER_ID}:${CANVAS_ID}/0`)).toEqual({ x: 60, y: -60, zoom: 1 }))
   })
 
   it('drives commands, local UI state, uploads, and keyboard actions from one server snapshot', async () => {
@@ -1271,7 +1277,7 @@ describe('useCanvasController real snapshot runtime', () => {
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       expectedVersion: FUNCTION_VERSION_A,
     })
-    expect(loadPendingFunctionRun(CANVAS_ID, NODE_FN)).toBeNull()
+    expect(loadPendingFunctionRun(USER_ID, CANVAS_ID, NODE_FN)).toBeNull()
   })
 
   it('does not flush or POST when the node function has no catalog definition', async () => {
@@ -1314,7 +1320,7 @@ describe('useCanvasController real snapshot runtime', () => {
 
     expect(startCanvasFunctionRun).toHaveBeenCalledTimes(1)
     expect(getCanvasFunctionRun).not.toHaveBeenCalled()
-    expect(loadPendingFunctionRun(CANVAS_ID, NODE_FN)).toBeNull()
+    expect(loadPendingFunctionRun(USER_ID, CANVAS_ID, NODE_FN)).toBeNull()
     // 不武断断言 409 一定是「目录已变化」，但必须要求刷新目录后重新确认
     expect(result.current.state.toast).toContain('刷新函数目录后重新确认运行')
     expect(result.current.state.toast).not.toContain('目录已变化')
@@ -2391,8 +2397,8 @@ describe('useCanvasController real snapshot runtime', () => {
     const secondaryViewport = { x: 33, y: 44, zoom: 1.5 }
     // Seed slot 0 explicitly; slot 1 must start empty and retain an independent viewport and draft.
     await saveCanvasDraft(CANVAS_ID, NODE_NOTE, { generation: 1, updatedAt: 1, position: primaryPosition }, primaryScope)
-    expect(localStorage.getItem(`kk-studio.canvas.viewport:${CANVAS_ID}/0`)).toBeNull()
-    expect(localStorage.getItem(`kk-studio.canvas.viewport:${CANVAS_ID}/1`)).toBeNull()
+    expect(localStorage.getItem(`kk-studio.canvas.viewport:${USER_ID}:${CANVAS_ID}/0`)).toBeNull()
+    expect(localStorage.getItem(`kk-studio.canvas.viewport:${USER_ID}:${CANVAS_ID}/1`)).toBeNull()
     const primary = mount(0)
     const secondary = mount(viewSlot)
     await waitFor(() => expect(primary.result.current.state.drafts[NODE_NOTE]?.position).toEqual(primaryPosition))
@@ -2408,8 +2414,8 @@ describe('useCanvasController real snapshot runtime', () => {
     })
     await waitFor(async () => expect((await loadCanvasDrafts(CANVAS_ID, scoped))[NODE_NOTE]?.position).toEqual(secondaryPosition))
     await waitFor(() => {
-      expect(loadCanvasViewport(`${CANVAS_ID}/0`)).toEqual(primaryViewport)
-      expect(loadCanvasViewport(`${CANVAS_ID}/1`)).toEqual(secondaryViewport)
+      expect(loadCanvasViewport(`${USER_ID}:${CANVAS_ID}/0`)).toEqual(primaryViewport)
+      expect(loadCanvasViewport(`${USER_ID}:${CANVAS_ID}/1`)).toEqual(secondaryViewport)
     })
     expect(localStorage.getItem(`kk-studio.canvas.viewport:${CANVAS_ID}`)).toBeNull()
     expect((await loadCanvasDrafts(CANVAS_ID, { userId: USER_ID, viewSlot: 0 }))[NODE_NOTE]?.position).toEqual(primaryPosition)

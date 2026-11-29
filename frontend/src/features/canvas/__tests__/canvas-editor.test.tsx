@@ -69,6 +69,7 @@ function createController(
     dockAddRef: { current: null },
     closeContextMenuRef: { current: vi.fn() },
     snapshotQuery,
+    userId: 'user-1',
     modelsQuery: new QueryObserver<CanvasController['models'], Error>(
       new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } }),
       { queryKey: ['editor-models'], initialData: [] },

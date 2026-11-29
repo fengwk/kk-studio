@@ -36,7 +36,7 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
   const { user } = useAccount()
   const cache = useQueryClient()
   const bodyRef = useRef<HTMLDivElement>(null)
-  const scope = `workspace-draft:${target.draftId}`
+  const scope = `workspace-draft:${JSON.stringify([user?.id ?? '', space.id, target.draftId])}`
   const [stored, setStored] = useState(() => {
     try {
       return { record: loadSessionSend(storageKey), unreadable: false }

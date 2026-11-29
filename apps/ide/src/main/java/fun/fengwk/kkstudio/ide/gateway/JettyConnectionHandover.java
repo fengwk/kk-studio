@@ -12,6 +12,7 @@ import org.eclipse.jetty.util.Callback;
 import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -51,9 +52,13 @@ public final class JettyConnectionHandover {
     if (headers != null) {
       for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
         String name = entry.getKey();
-        if (IdeDataHeaderPolicy.isForwardableResponseHeader(name, true)) {
+        if (name != null
+            && IdeDataHeaderPolicy.isForwardableResponseHeader(
+                name.toLowerCase(Locale.ROOT), true)) {
           for (String value : entry.getValue()) {
-            coreResponse.getHeaders().add(name, value);
+            if (IdeDataHeaderPolicy.isValidHeaderValue(value)) {
+              coreResponse.getHeaders().add(name, value);
+            }
           }
         }
       }

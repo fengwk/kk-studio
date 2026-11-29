@@ -201,6 +201,32 @@ class IdeBindingsTest {
     assertEquals("environment daemon instance has been replaced", error.getMessage());
   }
 
+  /**
+   * userBindings 按 (environmentId, daemonInstanceId, viewId) 隔离，且随权威快照视图消失或 Daemon 换代自动回收，避免内存无限累积。
+   */
+  @Test
+  void userBindingsEvictDisappearedViewsAndReplacedDaemonGenerations() {
+    bindings.bindUser(USER, IDENTITY, VIEW);
+    UUID secondView = UUID.fromString("22222222-3333-4444-5555-666666666666");
+    bindings.bindUser(USER, IDENTITY, secondView);
+    assertEquals(2, bindings.trackedUserBindingCount());
+
+    // 快照刷新后 secondView 已不在权威快照中 -> 自动淘汰 secondView，仅保留仍在快照中的 VIEW。
+    transport.replies.add(snapshot(2L, view(7L, BROWSER_SESSION)));
+    bindings.requireBinding(ENV, VIEW, BROWSER_SESSION, 7L, IDENTITY.daemonInstanceId(), USER);
+    assertEquals(1, bindings.trackedUserBindingCount());
+    assertEquals(USER, bindings.boundUser(IDENTITY, VIEW));
+    assertEquals(null, bindings.boundUser(IDENTITY, secondView));
+
+    // Daemon 实例换代后 requireReady 淘汰旧 daemonInstanceId 的全部绑定条目。
+    DaemonConnectionIdentity replacement =
+        new DaemonConnectionIdentity(ENV, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+    transport.identity = replacement;
+    assertEquals(replacement, bindings.requireReady(ENV));
+    assertEquals(0, bindings.trackedUserBindingCount());
+    assertEquals(null, bindings.boundUser(IDENTITY, VIEW));
+  }
+
   private static IdeViewSnapshotStore.View snapshotView(long epoch, UUID browserSessionId) {
     IdeViewSummary summary = view(epoch, browserSessionId);
     return new IdeViewSnapshotStore.View(

@@ -175,15 +175,22 @@ describe('DraftPaneRenderer', () => {
     )
   })
 
-  it('restores the editable draft independently of the first-send record', async () => {
+  it('restores the editable draft independently of the first-send record and isolates across users', async () => {
     mockedRequest.mockResolvedValue([])
-    localStorage.setItem(`kk-studio.composer-draft:workspace-draft:${draftId}`, JSON.stringify({
+    localStorage.setItem(`kk-studio.composer-draft:workspace-draft:${JSON.stringify(['u1', 'space-1', draftId])}`, JSON.stringify({
       parts: [{ type: 'text', text: 'Previous unsent draft' }],
     }))
+    localStorage.setItem(`kk-studio.composer-draft:workspace-draft:${JSON.stringify(['u2', 'space-1', draftId])}`, JSON.stringify({
+      parts: [{ type: 'text', text: 'Other user draft' }],
+    }))
 
-    const { onUnsentChange } = renderDraftPane()
+    const { onUnsentChange, unmount } = renderDraftPane()
     expect(await screen.findByRole('textbox')).toHaveTextContent('Previous unsent draft')
     expect(onUnsentChange).toHaveBeenCalledWith(true)
+    unmount()
+
+    renderDraftPane({ user: { id: 'u3', username: 'charlie', role: 'USER', profile: {} } })
+    expect(await screen.findByRole('textbox')).toHaveTextContent('')
   })
 
   it('does not send when saving the replay record fails', async () => {

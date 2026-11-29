@@ -20,6 +20,8 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /** {@link CanvasQueryService} 的快照与引用投影在真实 PostgreSQL 上的契约。 */
 class CanvasQueryServiceIntegrationTest extends PostgresCanvasInfraTestSupport {
@@ -130,5 +132,65 @@ class CanvasQueryServiceIntegrationTest extends PostgresCanvasInfraTestSupport {
 
     assertTrue(resourceRepository.detachOwner(canvasId, resource.id(), source.nodeId));
     assertTrue(queryService.findResource(canvasId, resource.id()).isEmpty());
+  }
+
+  /**
+   * findSnapshot 运行在只读 REPEATABLE READ 事务中：首条 document 查询固定 MVCC 快照后，并发提交的新分组与 revision
+   * 推进不会混入当次结果，也不需要重试循环。
+   */
+  @Test
+  void findSnapshotReadsConsistentPointInTimeViewUnderConcurrentCommit() throws Exception {
+    UUID canvasId = addDocument();
+    addTextNode(canvasId, "initial");
+
+    try (var writer = newConnection();
+        var executor = Executors.newSingleThreadExecutor()) {
+      writer.setAutoCommit(false);
+      try (var lockStmt = writer.createStatement()) {
+        // 仅锁住最后读取的 canvas_group 表，让 findSnapshot 先完成 findDocument 并固定事务快照，随后在 listGroups 处等待。
+        lockStmt.execute("lock table canvas_group in access exclusive mode");
+      }
+
+      var snapshotFuture = executor.submit(() -> queryService.findSnapshot(canvasId).orElseThrow());
+
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (System.nanoTime() < deadline) {
+        Integer waiting =
+            jdbc.queryForObject(
+                "select count(*) from pg_locks l join pg_class c on c.oid = l.relation"
+                    + " where c.relname = 'canvas_group' and not l.granted",
+                Integer.class);
+        if (waiting != null && waiting >= 1) {
+          break;
+        }
+        Thread.onSpinWait();
+      }
+
+      UUID concurrentGroupId = UUID.randomUUID();
+      try (var insertGroup =
+              writer.prepareStatement(
+                  "insert into canvas_group (id, canvas_id, title, x, y, width, height)"
+                      + " values (?, ?, 'concurrent', 0, 0, 10, 10)");
+          var bumpRevision =
+              writer.prepareStatement(
+                  "update canvas_document set revision = revision + 1 where id = ?")) {
+        insertGroup.setObject(1, concurrentGroupId);
+        insertGroup.setObject(2, canvasId);
+        insertGroup.executeUpdate();
+        bumpRevision.setObject(1, canvasId);
+        bumpRevision.executeUpdate();
+      }
+      writer.commit();
+
+      CanvasSnapshot beforeCommitView = snapshotFuture.get(5, TimeUnit.SECONDS);
+      assertEquals(0L, beforeCommitView.document().revision());
+      assertTrue(beforeCommitView.groups().isEmpty());
+      assertEquals(1, beforeCommitView.nodes().size());
+
+      CanvasSnapshot afterCommitView = queryService.findSnapshot(canvasId).orElseThrow();
+      assertEquals(1L, afterCommitView.document().revision());
+      assertEquals(1, afterCommitView.groups().size());
+      assertEquals(concurrentGroupId, afterCommitView.groups().get(0).id());
+    }
   }
 }

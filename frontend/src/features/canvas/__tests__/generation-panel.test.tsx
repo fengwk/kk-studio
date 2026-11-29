@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { CanvasGenerationPanel } from '@/features/canvas/CanvasGenerationPanel'
 import { CanvasRuntimeContext } from '@/features/canvas/CanvasRuntimeContext'
+import { getPendingRunStorageKey } from '@/features/canvas/function-run-pending'
 import type { CanvasSnapshot, ResourceNode } from '@/features/canvas/domain'
 import type { CanvasGenerationPanelAnchor } from '@/features/canvas/CanvasGenerationPanel'
 import type { CanvasController } from '@/features/canvas/useCanvasController'
@@ -199,6 +200,7 @@ function renderPanel(
   const discardPendingRun = vi.fn(() => true)
   const isNodeInFlight = vi.fn(() => false)
   const runtime = {
+    userId: 'user-1',
     models: availableModels,
     modelsQuery: catalog,
     scheduleFunctionConfig,
@@ -845,7 +847,7 @@ describe('Canvas generic generation panel', () => {
     // 面板短暂拿不到模型定义时不渲染，但核查输入、核查决定与丢弃确认属于面板生命周期，不得被重置。
     const user = userEvent.setup()
     window.localStorage.setItem(
-      `kk-studio.canvas.pending-run:${CANVAS_ID}:${NODE_TARGET}`,
+      getPendingRunStorageKey('user-1', CANVAS_ID, NODE_TARGET),
       'corrupt-raw-json-data',
     )
     const view = renderPanel({
@@ -874,14 +876,14 @@ describe('Canvas generic generation panel', () => {
     expect(screen.getByTestId('local-pending-error')).toBeInTheDocument()
     expect(screen.getByRole('alertdialog', { name: '确认放弃未决记录' })).toBeInTheDocument()
 
-    window.localStorage.removeItem(`kk-studio.canvas.pending-run:${CANVAS_ID}:${NODE_TARGET}`)
+    window.localStorage.removeItem(getPendingRunStorageKey('user-1', CANVAS_ID, NODE_TARGET))
     view.unmount()
   })
 
   it('I06: 未决记录异常展示、确认放弃弹窗与状态恢复', async () => {
     const corruptRaw = 'corrupt-raw-json-data'
     const targetId = NODE_TARGET
-    const storageKey = `kk-studio.canvas.pending-run:${CANVAS_ID}:${targetId}`
+    const storageKey = getPendingRunStorageKey('user-1', CANVAS_ID, targetId)
     window.localStorage.setItem(storageKey, corruptRaw)
 
     const view = renderPanel()

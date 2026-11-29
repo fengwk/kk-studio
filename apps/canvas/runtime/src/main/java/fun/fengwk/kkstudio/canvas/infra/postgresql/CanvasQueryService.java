@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.canvas.infra.postgresql;
 
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocument;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
@@ -20,8 +22,8 @@ import java.util.UUID;
 /**
  * Canvas document/graph 的一致性读投影。
  *
- * <p>连线不落库：快照中的 {@link CanvasReference} 由各节点 args 的严格引用形状投影而来，即使插件未安装也能展示已有连线。 读取期间 document 或 Run
- * 发生变化时重读，避免返回跨越并发提交的混合状态。
+ * <p>连线不落库：快照中的 {@link CanvasReference} 由各节点 args 的严格引用形状投影而来，即使插件未安装也能展示已有连线。 快照在只读 {@code
+ * REPEATABLE READ} 事务中读取同一代次的 document、node、resource、group 与 Run，避免返回跨越并发提交的混合状态。
  */
 @Repository
 public class CanvasQueryService {
@@ -39,21 +41,12 @@ public class CanvasQueryService {
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
   }
 
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<CanvasSnapshot> findSnapshot(UUID canvasId) {
     Objects.requireNonNull(canvasId, "canvasId");
-    while (true) {
-      CanvasDocument documentBefore = canvasStore.findDocument(canvasId).orElse(null);
-      if (documentBefore == null) {
-        return Optional.empty();
-      }
-      List<CanvasFunctionRun> runsBefore = runRepository.findByCanvasId(canvasId);
-      CanvasSnapshot snapshot = toSnapshot(documentBefore, runsBefore);
-      List<CanvasFunctionRun> runsAfter = runRepository.findByCanvasId(canvasId);
-      CanvasDocument documentAfter = canvasStore.findDocument(canvasId).orElse(null);
-      if (documentBefore.equals(documentAfter) && runsBefore.equals(runsAfter)) {
-        return Optional.of(snapshot);
-      }
-    }
+    return canvasStore
+        .findDocument(canvasId)
+        .map(document -> toSnapshot(document, runRepository.findByCanvasId(canvasId)));
   }
 
   public Optional<CanvasDocument> findDocument(UUID canvasId) {

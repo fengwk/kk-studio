@@ -16,6 +16,7 @@ export interface IdeUsageOverride {
 }
 
 export interface IdeSessionWriterOptions {
+  userId: string
   storage?: IdeSessionStorage
   sessionRef: RefObject<IdeBrowserSessionState>
   viewsRef: RefObject<Record<string, IdeViewState>>
@@ -26,6 +27,7 @@ export interface IdeSessionWriterOptions {
 
 /** 把本 tab 的可恢复身份写回 sessionStorage，并把写失败如实报告给宿主。 */
 export function useIdeSessionWriter({
+  userId,
   storage,
   sessionRef,
   viewsRef,
@@ -38,6 +40,7 @@ export function useIdeSessionWriter({
       return false
     }
     const saved = saveIdeSession(
+      userId,
       sessionRef.current.browserSessionId,
       recoveryFromViews(viewsRef.current),
       storage,

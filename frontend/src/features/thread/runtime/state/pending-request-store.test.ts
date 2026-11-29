@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { HarnessThreadCommandBatchDTO } from '@/shared/api/contracts/ai-runtime'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import {
+  boundPendingStorageKey,
   clearBoundPendingMessage,
   loadBoundPendingMessage,
   saveBoundPendingMessage,
@@ -24,6 +25,8 @@ function memoryStorage(): Storage {
 }
 
 describe('pending-request-store', () => {
+  const userId = 'u-alice'
+  const otherUserId = 'u-bob'
   const threadId = '11111111-2222-4333-8444-555555555555'
 
   const boundBatchRequest: HarnessThreadCommandBatchDTO = {
@@ -51,14 +54,16 @@ describe('pending-request-store', () => {
     unknownOutcome: true,
   }
 
-  it('bound message 槽位独立持久化、冲突防护与 unknown 重放恢复', () => {
+  it('bound message 槽位独立持久化、跨用户隔离、冲突防护与 unknown 重放恢复', () => {
     const storage = memoryStorage()
-    saveBoundPendingMessage(threadId, boundPendingMessage, storage)
+    saveBoundPendingMessage(userId, threadId, boundPendingMessage, storage)
 
-    const loaded = loadBoundPendingMessage(threadId, storage)
+    const loaded = loadBoundPendingMessage(userId, threadId, storage)
     expect(loaded).toEqual(boundPendingMessage)
+    // 不同用户之间互不可见、互不冲突、互不清除
+    expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toBeNull()
 
-    // 禁止不同 request 身份覆盖既有未决记录
+    // 禁止同一用户不同 request 身份覆盖既有未决记录
     const conflictingBound: BoundPendingMessage = {
       ...boundPendingMessage,
       request: {
@@ -72,33 +77,36 @@ describe('pending-request-store', () => {
         ],
       },
     }
-    expect(() => saveBoundPendingMessage(threadId, conflictingBound, storage)).toThrow(
+    expect(() => saveBoundPendingMessage(userId, threadId, conflictingBound, storage)).toThrow(
       /Conflict: another pending message exists for this thread/,
     )
+    expect(() => saveBoundPendingMessage(otherUserId, threadId, conflictingBound, storage)).not.toThrow()
+    expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toEqual(conflictingBound)
 
     // 刷新时未标 unknownOutcome 的记录自动补齐 unknownOutcome: true
     const unacknowledged: BoundPendingMessage = {
       ...boundPendingMessage,
       unknownOutcome: false,
     }
-    storage.setItem(`kk-studio.agent-thread-pending.${threadId}`, JSON.stringify(unacknowledged))
-    const recovered = loadBoundPendingMessage(threadId, storage)
+    storage.setItem(boundPendingStorageKey(userId, threadId), JSON.stringify(unacknowledged))
+    const recovered = loadBoundPendingMessage(userId, threadId, storage)
     expect(recovered?.unknownOutcome).toBe(true)
 
-    // 清除时比对 matchingRequest
-    expect(clearBoundPendingMessage(threadId, conflictingBound.request, storage)).toBe(false)
-    expect(loadBoundPendingMessage(threadId, storage)).not.toBeNull()
+    // 清除时比对 matchingRequest 且不影响其他用户
+    expect(clearBoundPendingMessage(userId, threadId, conflictingBound.request, storage)).toBe(false)
+    expect(loadBoundPendingMessage(userId, threadId, storage)).not.toBeNull()
 
-    expect(clearBoundPendingMessage(threadId, boundPendingMessage.request, storage)).toBe(true)
-    expect(loadBoundPendingMessage(threadId, storage)).toBeNull()
+    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.request, storage)).toBe(true)
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
+    expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toEqual(conflictingBound)
   })
 
   it('同一 pending 请求禁止重复拥有 / 重复持久化验证', () => {
     const storage = memoryStorage()
 
     // 1. 同一 bound pending 请求重复保存同一 identity 是幂等的
-    saveBoundPendingMessage(threadId, boundPendingMessage, storage)
-    expect(() => saveBoundPendingMessage(threadId, boundPendingMessage, storage)).not.toThrow()
+    saveBoundPendingMessage(userId, threadId, boundPendingMessage, storage)
+    expect(() => saveBoundPendingMessage(userId, threadId, boundPendingMessage, storage)).not.toThrow()
 
     // 2. 但异请求身份必须抛出 Conflict 错误
     const anotherRequest: BoundPendingMessage = {
@@ -114,7 +122,7 @@ describe('pending-request-store', () => {
         ],
       },
     }
-    expect(() => saveBoundPendingMessage(threadId, anotherRequest, storage)).toThrow(/Conflict/)
+    expect(() => saveBoundPendingMessage(userId, threadId, anotherRequest, storage)).toThrow(/Conflict/)
 
   })
 
@@ -132,14 +140,15 @@ describe('pending-request-store', () => {
   it('bound message 边界校验、损坏清理与回读验证', () => {
     const storage = memoryStorage()
 
-    // 1. threadId 为空或非法 shape
-    expect(() => saveBoundPendingMessage('', boundPendingMessage, storage)).toThrow(/threadId is required/)
-    expect(() => saveBoundPendingMessage(threadId, {} as unknown as BoundPendingMessage, storage)).toThrow(/Invalid bound pending message shape/)
+    // 1. userId / threadId 为空或非法 shape
+    expect(() => saveBoundPendingMessage('', threadId, boundPendingMessage, storage)).toThrow(/userId is required/)
+    expect(() => saveBoundPendingMessage(userId, '', boundPendingMessage, storage)).toThrow(/threadId is required/)
+    expect(() => saveBoundPendingMessage(userId, threadId, {} as unknown as BoundPendingMessage, storage)).toThrow(/Invalid bound pending message shape/)
 
     // 2. loadBoundPendingMessage 遇到非法 JSON 或不匹配数据自动清理
-    const key = `kk-studio.agent-thread-pending.${threadId}`
+    const key = boundPendingStorageKey(userId, threadId)
     storage.setItem(key, JSON.stringify({ invalid: 'shape', threadId }))
-    expect(loadBoundPendingMessage(threadId, storage)).toBeNull()
+    expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
     expect(storage.getItem(key)).toBeNull()
 
     // 3. 回读校验失败防护
@@ -150,15 +159,15 @@ describe('pending-request-store', () => {
         return storage.getItem(k)
       },
     }
-    expect(() => saveBoundPendingMessage(threadId, boundPendingMessage, faultyStorage)).toThrow(
+    expect(() => saveBoundPendingMessage(userId, threadId, boundPendingMessage, faultyStorage)).toThrow(
       /Persistence verification failed/,
     )
 
     // 4. clear 遇到坏数据或存储异常
     storage.setItem(key, 'bad-json')
-    expect(clearBoundPendingMessage(threadId, boundPendingMessage.request, storage)).toBe(true)
+    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.request, storage)).toBe(true)
     // key 不存在时 clear 匹配请求直接返回 true
-    expect(clearBoundPendingMessage('non-existent-thread', boundPendingMessage.request, storage)).toBe(true)
+    expect(clearBoundPendingMessage(userId, 'non-existent-thread', boundPendingMessage.request, storage)).toBe(true)
 
     const throwingStorage: Storage = {
       getItem: () => { throw new Error('SecurityError') },
@@ -168,20 +177,22 @@ describe('pending-request-store', () => {
       key: () => null,
       length: 0,
     }
-    expect(clearBoundPendingMessage(threadId, undefined, throwingStorage)).toBe(false)
+    expect(clearBoundPendingMessage(userId, threadId, undefined, throwingStorage)).toBe(false)
   })
 
   it('默认 globalThis.localStorage 路径与空键防线', () => {
     localStorage.clear()
 
     // 默认 storage 路径
-    saveBoundPendingMessage(threadId, boundPendingMessage)
-    expect(loadBoundPendingMessage(threadId)).not.toBeNull()
-    expect(clearBoundPendingMessage(threadId)).toBe(true)
+    saveBoundPendingMessage(userId, threadId, boundPendingMessage)
+    expect(loadBoundPendingMessage(userId, threadId)).not.toBeNull()
+    expect(clearBoundPendingMessage(userId, threadId)).toBe(true)
 
-    // 空 threadId
-    expect(loadBoundPendingMessage('')).toBeNull()
-    expect(clearBoundPendingMessage('')).toBe(true)
+    // 空 userId / threadId
+    expect(loadBoundPendingMessage('', threadId)).toBeNull()
+    expect(loadBoundPendingMessage(userId, '')).toBeNull()
+    expect(clearBoundPendingMessage('', threadId)).toBe(true)
+    expect(clearBoundPendingMessage(userId, '')).toBe(true)
 
   })
 
@@ -196,9 +207,9 @@ describe('pending-request-store', () => {
       })
 
       // 不传 storage 参数调用，resolveStorage 必须在内部安全兜底并返回 false / null / unavailable
-      expect(loadBoundPendingMessage(threadId)).toBeNull()
-      expect(clearBoundPendingMessage(threadId)).toBe(true)
-      expect(() => saveBoundPendingMessage(threadId, boundPendingMessage)).toThrow(/Storage is unavailable/)
+      expect(loadBoundPendingMessage(userId, threadId)).toBeNull()
+      expect(clearBoundPendingMessage(userId, threadId)).toBe(true)
+      expect(() => saveBoundPendingMessage(userId, threadId, boundPendingMessage)).toThrow(/Storage is unavailable/)
     } finally {
       if (originalDescriptor) {
         Object.defineProperty(globalThis, 'localStorage', originalDescriptor)

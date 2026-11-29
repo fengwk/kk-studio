@@ -5,6 +5,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.BoundedBodySubscriber;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
@@ -175,6 +176,53 @@ public final class IdeBrowserUseClient {
     } catch (IllegalArgumentException error) {
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "browser event node returned an invalid usage snapshot", error);
+    }
+  }
+
+  /** 返回事件节点已认证物理连接的活跃绑定证明及其认证用户，供 Daemon 切主/重启后在续租与归属核验中恢复视图 owner。 */
+  public Optional<AuthenticatedBrowserUse> authenticatedBoundProofs(
+      ConnectionIdentity identity, UUID browserSessionId) {
+    Objects.requireNonNull(identity, "identity");
+    Objects.requireNonNull(browserSessionId, "browserSessionId");
+    if (isLocal(identity)) {
+      Optional<UUID> registeredUser = localRegistry.userId(identity);
+      if (registeredUser.isEmpty()) {
+        return Optional.empty();
+      }
+      return localRegistry
+          .activeBoundProofs(identity, browserSessionId)
+          .map(usage -> new AuthenticatedBrowserUse(registeredUser.get(), usage));
+    }
+    String path = IdeBrowserUsePaths.activeProofsPath(identity, browserSessionId);
+    Response response = exchange("GET", path, identity.eventNodeId(), null);
+    Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
+    if (response.status() == 404 && "not_found".equals(problem.code())) {
+      return Optional.empty();
+    }
+    if (response.status() != 200) {
+      throw unavailableStatus(response);
+    }
+    IdeBrowserUseSnapshot snapshot = readJson(response.body(), IdeBrowserUseSnapshot.class);
+    if (!snapshot.eventNodeId().equals(identity.eventNodeId().toString())
+        || !snapshot.connectionId().equals(identity.connectionId().toString())
+        || !snapshot.browserSessionId().equals(browserSessionId.toString())) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned a mismatched usage snapshot");
+    }
+    try {
+      UUID authenticatedUserId = Uuids.parseCanonical(snapshot.userId(), "userId");
+      return Optional.of(new AuthenticatedBrowserUse(authenticatedUserId, snapshot.toUsage()));
+    } catch (IllegalArgumentException error) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned an invalid usage snapshot", error);
+    }
+  }
+
+  /** 事件节点物理连接已认证的用户与该连接上的活跃使用快照。 */
+  public record AuthenticatedBrowserUse(UUID userId, IdeBrowserUse usage) {
+    public AuthenticatedBrowserUse {
+      Objects.requireNonNull(userId, "userId");
+      Objects.requireNonNull(usage, "usage");
     }
   }
 

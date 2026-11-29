@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { retireStaleStopPending } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
@@ -240,15 +241,24 @@ const assistantAgentEntry: AgentDTO = {
 
 let realtimeSockets: FakeWebSocketHarness
 
+const TEST_USER_ID = 'u-test'
+const TEST_ACCOUNT = {
+  user: { id: TEST_USER_ID, username: 'tester', role: 'USER' as const, profile: {} },
+  refresh: async () => {},
+  signOut: async () => {},
+}
+
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   return (
     <QueryClientProvider client={client}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
-        {children}
-      </ApplicationEventProvider>
+      <AccountContext.Provider value={TEST_ACCOUNT}>
+        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
+          {children}
+        </ApplicationEventProvider>
+      </AccountContext.Provider>
     </QueryClientProvider>
   )
 }
@@ -257,9 +267,11 @@ function clientWrapper(client: QueryClient) {
   return function Wrapper({ children }: { children: ReactNode }) {
     return (
       <QueryClientProvider client={client}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
-          {children}
-        </ApplicationEventProvider>
+        <AccountContext.Provider value={TEST_ACCOUNT}>
+          <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
+            {children}
+          </ApplicationEventProvider>
+        </AccountContext.Provider>
       </QueryClientProvider>
     )
   }
@@ -348,7 +360,7 @@ function testClient() {
 }
 
 async function readDraftText(forThreadId: string): Promise<string> {
-  return partsToText((await loadThreadDraft(forThreadId))?.parts ?? [])
+  return partsToText((await loadThreadDraft(TEST_USER_ID, forThreadId))?.parts ?? [])
 }
 
 /** 让存储边界 mock 回到真实实现；只有显式覆盖的用例才模拟事务延迟或失败。 */
@@ -416,7 +428,7 @@ describe('useAgentThreadController', () => {
 
   it('restores the saved Thread draft when StrictMode replays the mount effect', async () => {
     // StrictMode 清理第一次读取后仍须重新读取，才能在刷新后恢复已保存的输入。
-    await saveThreadDraftParts(THREAD_ID, [createTextPart('saved draft')], [])
+    await saveThreadDraftParts(TEST_USER_ID, THREAD_ID, [createTextPart('saved draft')], [])
     const { result } = renderHook(() => useTestController(THREAD_ID), {
       wrapper,
       reactStrictMode: true,
@@ -899,7 +911,7 @@ describe('useAgentThreadController', () => {
       },
       { type: 'TEXT', text: '\n\ncurrent' },
     ])
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).toBeNull()
   })
 
   it('applies concurrent replay-equivalent Stop responses at most once', async () => {
@@ -951,7 +963,7 @@ describe('useAgentThreadController', () => {
       await first.result.current.stopThread()
     })
     const firstBody = vi.mocked(harnessService.stopThread).mock.calls[0]?.[1]
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).not.toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).not.toBeNull()
     first.unmount()
 
     vi.mocked(harnessService.stopThread).mockResolvedValue({
@@ -968,7 +980,7 @@ describe('useAgentThreadController', () => {
     })
     const replayBody = vi.mocked(harnessService.stopThread).mock.calls[1]?.[1]
     expect(replayBody).toEqual(firstBody)
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).toBeNull()
   })
 
   it('retires an ambiguous stop when the snapshot proves the old Turn ended and mints a fresh id', async () => {
@@ -1634,13 +1646,13 @@ describe('useAgentThreadController', () => {
     act(() => result.current.setDraft([createTextPart('edit draft')]))
     // edit 来源写入该 Thread 的持久记录（IndexedDB 事务）。
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(THREAD_ID))?.parts ?? [])).toBe('edit draft'),
+      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
     )
     // history 来源（上下键浏览）不写记录：持久值原样保留。
     act(() => result.current.setDraft([createTextPart('history draft')], 'history'))
     expect(partsToText(result.current.draft)).toBe('history draft')
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(THREAD_ID))?.parts ?? [])).toBe('edit draft'),
+      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('edit draft'),
     )
   })
 
@@ -1696,7 +1708,7 @@ describe('useAgentThreadController', () => {
     expect(invalidateSpy).toHaveBeenCalledWith(
       expect.objectContaining({ queryKey: ['threads', 'snapshot', THREAD_ID] }),
     )
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).not.toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).not.toBeNull()
     // 新面板未受影响：无错误、无 cancelled 消息、无 replay 阻塞。
     expect(result.current.actionError).toBeNull()
     expect(partsToText(result.current.draft)).toBe('')
@@ -1723,13 +1735,13 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       void result.current.stopThread()
     })
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).not.toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).not.toBeNull()
     rerender({ tid: THREAD_ID_2 })
     await act(async () => {
       rejectStop?.(new ApiError('stale version', 409))
     })
     // 已知 409：旧 sidecar 被清除；迟到的错误不污染新面板。
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).toBeNull()
     expect(result.current.actionError).toBeNull()
     expect(result.current.stopReplayPending).toBe(false)
   })
@@ -1758,7 +1770,7 @@ describe('useAgentThreadController', () => {
       rejectStop?.(new Error('network lost'))
     })
     // 不确定失败保留旧 sidecar 供精确回放；新面板零污染。
-    expect(localStorage.getItem(pendingStopStorageKey(THREAD_ID))).not.toBeNull()
+    expect(localStorage.getItem(pendingStopStorageKey(TEST_USER_ID, THREAD_ID))).not.toBeNull()
     expect(result.current.actionError).toBeNull()
     expect(result.current.stopReplayPending).toBe(false)
   })
@@ -1841,7 +1853,7 @@ describe('useAgentThreadController', () => {
       submitPromiseA = result.current.submitMessage()
     })
     expect(result.current.pending).toBe(true)
-    expect(loadBoundPendingMessage(THREAD_ID)).not.toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).not.toBeNull()
 
     // 切换至 Thread B
     rerender({ tid: THREAD_ID_2 })
@@ -1857,7 +1869,7 @@ describe('useAgentThreadController', () => {
       submitPromiseB = result.current.submitMessage()
     })
     expect(result.current.pending).toBe(true)
-    expect(loadBoundPendingMessage(THREAD_ID_2)).not.toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
 
     // 此时 Thread A 的请求迟到返回成功
     await act(async () => {
@@ -1867,10 +1879,10 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. Thread A 的 sidecar 成功被清理
-    expect(loadBoundPendingMessage(THREAD_ID)).toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
     // 2. Thread B 的 pending 状态与草稿绝未被 Thread A 的迟到成功清除或破坏
     expect(result.current.pending).toBe(true)
-    expect(loadBoundPendingMessage(THREAD_ID_2)).not.toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).not.toBeNull()
 
     // 解决 Thread B 的请求
     await act(async () => {
@@ -1878,7 +1890,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseB
     })
     expect(result.current.pending).toBe(false)
-    expect(loadBoundPendingMessage(THREAD_ID_2)).toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID_2)).toBeNull()
   })
 
   it('deferred send definite failure: switches to thread B, late definite failure clears origin sidecar and preserves origin draft without polluting B', async () => {
@@ -1940,12 +1952,12 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 的草稿仍是 active draft on B，未被 Thread A 失败草稿覆盖
     expect(partsToText(result.current.draft)).toBe('active draft on B')
     // 3. Thread A 的 pending sidecar 被清除
-    expect(loadBoundPendingMessage(THREAD_ID)).toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
     // 4. Thread A 自己的持久记录中安全写回了失败草稿（不污染 Thread B）
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
+      expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID))?.parts ?? [])).toBe('failed msg A'),
     )
-    expect(partsToText((await loadThreadDraft(THREAD_ID_2))?.parts ?? [])).toBe('active draft on B')
+    expect(partsToText((await loadThreadDraft(TEST_USER_ID, THREAD_ID_2))?.parts ?? [])).toBe('active draft on B')
   })
 
   it('deferred send unknown failure: switches to thread B, late unknown failure marks unknown sidecar and does not surface error on B', async () => {
@@ -2004,7 +2016,7 @@ describe('useAgentThreadController', () => {
     // 2. Thread B 草稿完好
     expect(partsToText(result.current.draft)).toBe('B draft text')
     // 3. Thread A sidecar 标记 unknownOutcome
-    const pendingA = loadBoundPendingMessage(THREAD_ID)
+    const pendingA = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(pendingA).not.toBeNull()
     expect(pendingA?.unknownOutcome).toBe(true)
   })
@@ -2118,7 +2130,7 @@ describe('useAgentThreadController', () => {
       submitPromiseEpoch2 = result.current.submitMessage()
     })
     expect(result.current.pending).toBe(true)
-    const newSidecar = loadBoundPendingMessage(THREAD_ID)
+    const newSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(newSidecar).not.toBeNull()
     expect(partsToText(newSidecar?.localDraft ?? [])).toBe('message in epoch 2')
 
@@ -2130,7 +2142,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 operation 成功绝不能清除 epoch 2 的新 sidecar (storage 清理比较了 request identity)
-    const preservedSidecar = loadBoundPendingMessage(THREAD_ID)
+    const preservedSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(preservedSidecar).not.toBeNull()
     expect(partsToText(preservedSidecar?.localDraft ?? [])).toBe('message in epoch 2')
     // 2. 旧 operation 的 finally 绝不能释放 epoch 2 的新 lock 或误扣减 counter
@@ -2143,7 +2155,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(loadBoundPendingMessage(THREAD_ID)).toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
   })
 
   it('A -> B -> A switching: stale failed operation does not overwrite new sidecar or new stored draft', async () => {
@@ -2213,7 +2225,7 @@ describe('useAgentThreadController', () => {
 
     // 关键断言：
     // 1. 旧 unknown 失败绝不覆盖同 Thread 正在在途的新 sidecar
-    const storedSidecar = loadBoundPendingMessage(THREAD_ID)
+    const storedSidecar = loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)
     expect(storedSidecar).not.toBeNull()
     expect(partsToText(storedSidecar?.localDraft ?? [])).toBe('new message in epoch 2')
     // 2. 当前 UI 内存中的新在途 pending 依然处于正常在途状态，未被旧 failure 污染
@@ -2228,7 +2240,7 @@ describe('useAgentThreadController', () => {
       await submitPromiseEpoch2
     })
     expect(result.current.pending).toBe(false)
-    expect(loadBoundPendingMessage(THREAD_ID)).toBeNull()
+    expect(loadBoundPendingMessage(TEST_USER_ID, THREAD_ID)).toBeNull()
   })
 
   it('deferred approval: late responses after rebind do not pollute new panel state', async () => {
@@ -2440,7 +2452,7 @@ describe('useAgentThreadController draft restore', () => {
       await result.current.stopThread()
     })
     await waitFor(() => expect(result.current.stopReplayPending).toBe(true))
-    const pendingOnB = loadPendingStop(THREAD_ID_2)
+    const pendingOnB = loadPendingStop(TEST_USER_ID, THREAD_ID_2)
     expect(pendingOnB).not.toBeNull()
 
     // 放行 A 的迟到回执合并：只能清理 A 自己的 sidecar 与状态，不得触碰 B 的待决标记。
@@ -2450,9 +2462,9 @@ describe('useAgentThreadController draft restore', () => {
     })
 
     expect(result.current.stopReplayPending).toBe(true)
-    expect(loadPendingStop(THREAD_ID_2)).toEqual(pendingOnB)
+    expect(loadPendingStop(TEST_USER_ID, THREAD_ID_2)).toEqual(pendingOnB)
     // A 自己的未知操作本来就不存在（它已成功），其 sidecar 保持为空。
-    expect(loadPendingStop(THREAD_ID)).toBeNull()
+    expect(loadPendingStop(TEST_USER_ID, THREAD_ID)).toBeNull()
   })
 
   it('keeps a newer user edit when the receipt merge resolves late and still persists both', async () => {
@@ -2680,6 +2692,7 @@ describe('useAgentThreadController draft restore', () => {
     expect(result.current.draftRestoreError).toBe(t('ai.runtime.action.draftWriteConflict'))
     // 写入仍携带未推进的 generation：存储层因此拒绝覆盖已恢复内容。
     expect(saveThreadDraftPartsMock).toHaveBeenLastCalledWith(
+      TEST_USER_ID,
       THREAD_ID,
       [expect.objectContaining({ type: 'text', text: 'typed before load' })],
       [],
@@ -2730,6 +2743,7 @@ describe('useAgentThreadController draft restore', () => {
     act(() => result.current.setDraft([createTextPart('edited draft')]))
     await waitFor(() =>
       expect(saveThreadDraftPartsMock).toHaveBeenCalledWith(
+        TEST_USER_ID,
         THREAD_ID,
         [expect.objectContaining({ type: 'text', text: 'edited draft' })],
         ['stop-loaded'],
@@ -2769,6 +2783,7 @@ describe('useAgentThreadController draft restore', () => {
     await waitFor(() => expect(partsToText(result.current.draft)).toBe('cancelled\n\nlocal edit'))
     await waitFor(() => expect(result.current.draftRestoreError).toBeNull())
     expect(saveThreadDraftPartsMock).toHaveBeenLastCalledWith(
+      TEST_USER_ID,
       THREAD_ID,
       [expect.objectContaining({ type: 'text', text: 'cancelled\n\nlocal edit' })],
       [WIRE_STOP_REQUEST_ID],
@@ -2794,6 +2809,7 @@ describe('useAgentThreadController draft restore', () => {
     act(() => result.current.setDraft([createTextPart('local edit 2')]))
     await waitFor(() => expect(saveThreadDraftPartsMock).toHaveBeenCalledTimes(2))
     expect(saveThreadDraftPartsMock).toHaveBeenLastCalledWith(
+      TEST_USER_ID,
       THREAD_ID,
       [expect.objectContaining({ type: 'text', text: 'local edit 2' })],
       [],

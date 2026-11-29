@@ -124,52 +124,82 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
             identity);
     bindings.requireIntent(
         eventNodeId, connectionId, browserSessionId, environmentId, viewId, claimId, userId);
-    if (mode == IdeOpenMode.RESUME || bindings.boundUser(environmentId, viewId) != null) {
-      bindings.requireUser(userId, environmentId, viewId);
-    } else {
-      if (snapshotBoundary.refresh(environmentId, identity).find(viewId).isPresent()) {
-        throw ResourceAccess.notFound();
+    if (bindings.boundUser(identity, viewId) != null) {
+      bindings.requireUser(userId, identity, viewId);
+    } else if (mode == IdeOpenMode.RESUME) {
+      IdeViewSnapshotStore.View existing =
+          snapshotBoundary
+              .cachedView(identity, viewId)
+              .orElseGet(
+                  () ->
+                      snapshotBoundary.refresh(environmentId, identity).find(viewId).orElse(null));
+      if (existing == null) {
+        throw IdeProtocol.viewGone("IDE view is gone; open a new view before retrying");
       }
-      bindings.bindUser(userId, environmentId, viewId);
+      bindings.verifyOrRecoverViewUser(userId, identity, existing, browserSessionId);
+    } else {
+      IdeViewSnapshotStore.View existing =
+          snapshotBoundary.refresh(environmentId, identity).find(viewId).orElse(null);
+      if (existing != null) {
+        bindings.verifyOrRecoverViewUser(userId, identity, existing, browserSessionId);
+        if (!existing.claimId().equals(claimId)) {
+          throw ResourceAccess.notFound();
+        }
+      }
     }
 
-    IdeCall result;
+    boolean trackCreate = mode == IdeOpenMode.CREATE;
+    if (trackCreate) {
+      bindings.beginCreate(userId, identity, viewId);
+    }
+    boolean accepted = false;
     try {
-      result =
-          caller.call(
-              environmentId,
-              openCommand(
-                  mode,
-                  viewId,
-                  browserSessionId,
-                  eventNodeId,
-                  connectionId,
-                  claimId,
-                  expectedBindingEpoch,
-                  expectedDaemonInstanceId,
-                  directory));
-    } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
-      // 只按原 claimId 纯读对账；绝不重发 OPEN_VIEW 或任何终端/目录副作用。
-      return reconcileOpen(
-          environmentId,
-          viewId,
-          browserSessionId,
-          eventNodeId,
-          connectionId,
-          claimId,
-          identity,
-          error,
-          principal);
+      IdeCall result;
+      try {
+        result =
+            caller.call(
+                environmentId,
+                openCommand(
+                    mode,
+                    viewId,
+                    browserSessionId,
+                    eventNodeId,
+                    connectionId,
+                    claimId,
+                    expectedBindingEpoch,
+                    expectedDaemonInstanceId,
+                    directory));
+      } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
+        // 只按原 claimId 纯读对账；绝不重发 OPEN_VIEW 或任何终端/目录副作用。
+        EnvironmentIdeViewDTO reconciled =
+            reconcileOpen(
+                environmentId,
+                viewId,
+                browserSessionId,
+                eventNodeId,
+                connectionId,
+                claimId,
+                identity,
+                error,
+                principal);
+        accepted = true;
+        return reconciled;
+      }
+      if (!result.reply().getOk()) {
+        snapshotBoundary.acceptFailureSnapshot(result);
+        throw IdeProtocol.rejection(result.reply());
+      }
+      IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.requireReplySnapshot(result);
+      IdeViewSnapshotStore.View view =
+          requireOpenedView(snapshot, viewId, browserSessionId, eventNodeId, connectionId, claimId);
+      bindings.bindUser(userId, identity, viewId);
+      accepted = true;
+      return publishOpen(identity, view, userId);
+    } finally {
+      if (trackCreate) {
+        bindings.endCreate(identity, viewId, accepted);
+      }
     }
-    if (!result.reply().getOk()) {
-      snapshotBoundary.acceptFailureSnapshot(result);
-      throw IdeProtocol.rejection(result.reply());
-    }
-    IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.requireReplySnapshot(result);
-    IdeViewSnapshotStore.View view =
-        requireOpenedView(snapshot, viewId, browserSessionId, eventNodeId, connectionId, claimId);
-    bindings.bindUser(userId, environmentId, viewId);
-    return publishOpen(identity, view, userId);
   }
 
   private static IdeCommand openCommand(
@@ -248,7 +278,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
       String confirmedDirectory = IdeInputs.optionalProtocolPath(view.getDirectory(), "directory");
       String workspacePath =
           IdeInputs.requireProtocolPath(view.getWorkspacePath(), "workspacePath");
-      bindings.bindUser(userId, environmentId, viewId);
+      bindings.bindUser(userId, sentIdentity, viewId);
       return publishOpen(
           sentIdentity,
           new IdeViewSnapshotStore.View(
@@ -320,16 +350,15 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     if (directory == null) {
       throw DomainException.validation("environment", "directory must not be blank");
     }
-    bindings.requireUser(
-        Objects.requireNonNull(principal, "principal").userId(), environmentId, parsedViewId);
+    UUID userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
-        bindings.requireBinding(
+        requireAuthorizedBinding(
             environmentId,
             parsedViewId,
             browserSessionId,
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
-            principal.userId());
+            userId);
     IdeCommand command =
         IdeCommand.newBuilder()
             .setAction(IdeAction.CHANGE_DIRECTORY)
@@ -376,18 +405,16 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     UUID browserSessionId =
         IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
     long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
-    bindings.requireUser(
-        Objects.requireNonNull(principal, "principal").userId(), environmentId, parsedViewId);
+    StudioPrincipal requiredPrincipal = Objects.requireNonNull(principal, "principal");
     Binding binding =
-        bindings.requireBinding(
+        requireAuthorizedBinding(
             environmentId,
             parsedViewId,
             browserSessionId,
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
-            principal.userId());
-    resourceAccess.require(
-        Objects.requireNonNull(principal, "principal"), Kind.SESSION, parsedSessionId);
+            requiredPrincipal.userId());
+    resourceAccess.require(requiredPrincipal, Kind.SESSION, parsedSessionId);
     if (!sessionBlobRefManager.contains(parsedSessionId, parsedResourceId)) {
       throw DomainException.notFound("resource");
     }
@@ -438,16 +465,15 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     UUID browserSessionId =
         IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
     long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
-    bindings.requireUser(
-        Objects.requireNonNull(principal, "principal").userId(), environmentId, parsedViewId);
+    UUID userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
-        bindings.requireBinding(
+        requireAuthorizedBinding(
             environmentId,
             parsedViewId,
             browserSessionId,
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
-            principal.userId());
+            userId);
     IdeCall result =
         caller.callConfirmed(
             environmentId,
@@ -472,16 +498,15 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
         IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
     long bindingEpoch = IdeInputs.requireEpoch(request.getBindingEpoch());
     boolean discard = request.isDiscard();
-    bindings.requireUser(
-        Objects.requireNonNull(principal, "principal").userId(), environmentId, parsedViewId);
+    UUID userId = Objects.requireNonNull(principal, "principal").userId();
     Binding binding =
-        bindings.requireBinding(
+        requireAuthorizedBinding(
             environmentId,
             parsedViewId,
             browserSessionId,
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
-            principal.userId());
+            userId);
     IdeCommand command =
         IdeCommand.newBuilder()
             .setAction(IdeAction.CLOSE_VIEW)
@@ -495,6 +520,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     if (!result.reply().getOk()) {
       snapshotBoundary.acceptFailureSnapshot(result);
       if (IdeProtocol.isViewGone(result.reply())) {
+        bindings.evictView(binding.identity(), parsedViewId);
         revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
       }
       throw IdeProtocol.rejection(result.reply());
@@ -513,6 +539,8 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
         throw IdeProtocol.protocolFailure(
             "daemon reported close success while the view remains open");
       }
+    } else {
+      bindings.evictView(binding.identity(), parsedViewId);
     }
     revokeExactBinding(binding.identity(), parsedViewId, bindingEpoch);
   }
@@ -558,7 +586,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
     IdeViewSnapshotStore.View view = snapshot.find(parsedViewId).orElse(null);
     if (view != null) {
-      bindings.requireUser(principal.userId(), environmentId, parsedViewId);
+      bindings.verifyOrRecoverViewUser(principal.userId(), identity, view, browserSessionId);
       if (!view.browserSessionId().equals(browserSessionId)) {
         throw IdeProtocol.viewOwnedByOther();
       }
@@ -570,8 +598,61 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     return dto;
   }
 
+  private Binding requireAuthorizedBinding(
+      EnvironmentId environmentId,
+      UUID viewId,
+      UUID browserSessionId,
+      long bindingEpoch,
+      String expectedDaemonInstanceId,
+      UUID userId) {
+    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
+    bindings.requireKnownUserIfPresent(userId, identity, viewId);
+    IdeInputs.requireCurrentInstance(
+        expectedDaemonInstanceId, "expectedDaemonInstanceId is required", identity);
+    if (bindings.boundUser(identity, viewId) == null) {
+      IdeViewSnapshotStore.View view =
+          snapshotBoundary
+              .cachedView(identity, viewId)
+              .orElseGet(
+                  () ->
+                      snapshotBoundary.refresh(environmentId, identity).find(viewId).orElse(null));
+      if (view == null) {
+        throw IdeProtocol.viewGone("IDE view is gone; open a new view before retrying");
+      }
+      bindings.verifyOrRecoverViewUser(userId, identity, view, browserSessionId);
+    }
+    Binding binding =
+        bindings.requireBinding(
+            environmentId,
+            viewId,
+            browserSessionId,
+            bindingEpoch,
+            expectedDaemonInstanceId,
+            userId);
+    bindings.bindUser(userId, binding.identity(), viewId);
+    return binding;
+  }
+
+  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+    UUID bound = bindings.boundUser(identity, viewId);
+    return bound != null ? bound : boundUser(identity.environmentId(), viewId);
+  }
+
   UUID boundUser(EnvironmentId environmentId, UUID viewId) {
-    return bindings.boundUser(environmentId, viewId);
+    return transport
+        .connectionIdentity(environmentId)
+        .map(identity -> bindings.boundUser(identity, viewId))
+        .orElse(null);
+  }
+
+  void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, UUID userId) {
+    if (snapshotBoundary.cachedView(identity, viewId).isPresent()) {
+      bindings.recoverUserIfUnbound(userId, identity, viewId);
+    }
+  }
+
+  int trackedUserBindingCount() {
+    return bindings.trackedUserBindingCount();
   }
 
   private static void requireSupportedAttachmentType(String value) {

@@ -67,7 +67,7 @@ Java long 游标保持字符串，版本比较使用长度与字典序，保留�
 
 Thread/Canvas 先读取 Snapshot，再订阅 `/ws/events`。
 浏览器只有一个应用事件 WebSocket，连接与订阅由应用级 manager 按资源引用计数管理：
-同一资源无论多少消费者只有一条 wire 订阅，重连后自动重发全部订阅，恢复在线或回到前台立即重试。
+同一资源无论多少消费者只有一条 wire 订阅；共享订阅在当前物理连接完成 `subscribed` 确认后，后加入同一资源的监听者立即收到当前游标的首次 `onSubscribed` 回调（`thread-tree` 同时触发一次 `refresh` 拉取最新快照），重连后自动重发全部订阅，恢复在线或回到前台立即重试。
 连接建立后服务端先发 `connected` 帧，manager 用它给出本次物理连接的 `eventNodeId` 与 `connectionId`；
 每次重连都是新身份，需要绑定到连接的 IDE 视图必须按新身份重新登记，旧身份不续用。
 断线按 250ms..10s 退避重连，退避序列在完成 `connected` 握手后重置：
@@ -208,7 +208,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、Chat Space 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新后仍可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
 
 已有 Thread 的命令批在发送前冻结幂等键、payload 与顺序；设置批次还冻结 cursor。
-`pending-request-store` 按 `threadId` 保存未决请求，与 IndexedDB 离线草稿分开。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
+`pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
 恢复与清理核对 request identity，避免常规路径覆盖其他 Pane 的记录；先读后写并非跨标签页原子操作。
 放弃只清理本地记录，不撤销服务端可能已经接受的请求。
 单条纯 USER_MESSAGE 不依赖 cursor，过期 cursor 不会被客户端重算或重试；设置批次仍以精确 cursor 提交，明确 409 保留草稿并交给既有控制面处理。
@@ -335,16 +335,16 @@ Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结
 由删除触发的保存也使用点击时的函数基线；只有从该基线连续确认的自有保存值可以推进删除的函数基线，远端变更仍由 CAS 裁决。
 保存失败或画布切换时停止后续删除；删除期间不为目标节点接收新的函数草稿。
 
-草稿、待确认命令与视口统一使用 `canvasId/slot` 区分视图；草稿和待确认命令还按当前登录账号的 `userId` 和编辑会话隔离。服务端仍按账号校验画布归属。
+草稿、待确认命令与视口统一按 `userId` 与 `canvasId/slot` 区分用户和视图；草稿和待确认命令还按编辑会话隔离。服务端仍按账号校验画布归属。
 IndexedDB 草稿 ACK 物理完成后才删除持久 operation，草稿保存与 ACK 共用序列化链；
-generation 防止旧响应清除新输入，卸载围栏保护底层存储。
+位置草稿移除时比对旧键集合、字段类型、坐标与 generation，只清理匹配的 `position` 草稿而不触碰更新代际或其他字段草稿；generation 防止旧响应清除新输入，卸载围栏保护底层存储。
 “已保存”要求 command、draft 均无 pending 且无 storageError。
 bfcache 恢复时复验 scope 所有权，活标签冲突触发安全 reload。
 
 添加 Function 或打开已有 Function 的配置时，目录加载、读取失败与目录缺少函数分别反馈；读取失败可就地重试。
 Function 配置使用扁平 args，资源引用为 `{type:'resource',nodeId,index}`。
 复杂 prompt/references 使用完整 JSON 编辑模式；连线前 flush 目标 Function config。
-同一节点的 Function Run 由各窗格共享未决请求，同一页面同时只执行一次该节点的运行控制动作。Run 提交前冻结 requestId 与请求：确定拒绝清理记录，登录失效、408/429、5xx 或网络断开保留原 attempt。UNKNOWN 展示人工核查入口，执行与 pin 契约见 [Canvas](canvas.md#function-run)。
+同一节点的 Function Run 按 `(userId, canvasId, nodeId)` 在当前账号各窗格间共享未决请求，同一页面同时只执行一次该节点的运行控制动作。Run 提交前冻结 requestId 与请求：确定拒绝清理记录，登录失效、408/429、5xx 或网络断开保留原 attempt。UNKNOWN 展示人工核查入口，执行与 pin 契约见 [Canvas](canvas.md#function-run)。
 
 上传共用 Worker SHA-256 → reserve → PENDING PUT 或 READY 去重 → complete → 命令消费。
 每个 await 后校验 batch epoch；切换目标或卸载作废整批。已完成上传由服务端过期回收。
@@ -452,7 +452,7 @@ Agent 引用的技能”只是提示，最终阻塞仍以服务端校验为准�
 窗格未放置时不创建服务端视图。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
-`sessionStorage` 只保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
+`sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
 不保存入口 URL、引导票据或 cookie。Web Locks 保证同源会话身份互斥；复制标签页时使用独立身份，回到 BFCache 时重新确认锁和视图绑定。
 浏览器缺少锁能力时不尝试接管旧会话。
 
@@ -491,7 +491,7 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 放不下的图保持原尺寸，在图框内横向滚动；无法成图时保留源码，并用纯文本显示首个错误的位置、原因和修复建议。
 标签中的 HTML 只保留文字，`click` 回调不执行，网址链接与 Markdown 链接一样在新标签页打开。
 
-应用根通过 `GET /api/auth/me` 判断登录状态。HTTP `NOT_AUTHENTICATED` 或事件连接关闭码 `4001` 触发原地重新登录；同一账号保留草稿，其它账号整页重新加载。工作区通过 `useAccount` 读取账号，使用 `AccountMenu` 展示头像、修改密码和退出入口；有未发送内容时传入 `hasUnsentContent`。
+应用根通过 `GET /api/auth/me` 判断登录状态，并在标签页生命周期内记录最近已登录的 `userId`。HTTP `NOT_AUTHENTICATED` 或事件连接关闭码 `4001` 触发原地重新登录；同一账号重新登录保留草稿，无论是会话过期后切换账号还是主动退出后登录其它账号，均触发整页重新加载以清空内存态。工作区通过 `useAccount` 读取账号，使用 `AccountMenu` 展示头像、修改密码和退出入口；有未发送内容时传入 `hasUnsentContent`。
 
 设置通过 `/settings/:section` 打开。所有用户都可在「偏好」查看快捷键；管理员另可管理 Harness 资源、用户、插件及系统配置。系统配置分组由 settings schema 驱动。
 未编辑或改回编辑基线时，表单跟随最近读取的服务端设置。编辑后，完整聚合与首次编辑时所见版本一起提交（`expectedVersion`）。保存期间锁定字段和草稿；保存失败保留输入，字段错误显示在对应控件下方。后台回读不覆盖草稿，也不推进它的提交版本；重置丢弃草稿并显示最近读取的值。权限与 apply timing 按封闭类型渲染。

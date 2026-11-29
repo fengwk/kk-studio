@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.testing.FakeTunnelExchange;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -176,7 +178,7 @@ class IdeGatewayDataPlaneTest {
     when(req.getContextPath()).thenReturn("");
     when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
     when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
-    when(req.getParameterValues("workspace")).thenReturn(new String[] {"/workspace"});
+    when(req.getQueryString()).thenReturn("workspace=%2Fworkspace");
     when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
     when(req.getContentLengthLong()).thenReturn(4L);
 
@@ -492,15 +494,15 @@ class IdeGatewayDataPlaneTest {
             Optional.of(
                 new IdeDataViewAuthorizer.IdeDataViewAccess(
                     IDENTITY, VIEW, 1L, Set.of("/workspace"))));
-    when(req.getParameterValues("workspace")).thenReturn(new String[] {"/forbidden"});
+    when(req.getQueryString()).thenReturn("workspace=%2Fforbidden");
     HttpServletResponse res5 = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/safe", req, res5);
+    dataPlane.handleInternalDataPlane(ENV, VIEW, "/safe?workspace=%2Fforbidden", req, res5);
     verify(res5).sendError(HttpServletResponse.SC_FORBIDDEN);
 
     // 6. Tunnel missing -> 503
-    when(req.getParameterValues("workspace")).thenReturn(new String[] {"/workspace"});
+    when(req.getQueryString()).thenReturn("workspace=%2Fworkspace");
     HttpServletResponse res6 = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/safe", req, res6);
+    dataPlane.handleInternalDataPlane(ENV, VIEW, "/safe?workspace=%2Fworkspace", req, res6);
     verify(res6).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
 
     // 7. Tunnel generation mismatch (view generation REPLACED) -> 409
@@ -537,38 +539,259 @@ class IdeGatewayDataPlaneTest {
             sessionMonitor);
 
     HttpServletRequest folder = browserRequest();
-    when(folder.getParameter("folder")).thenReturn("/managed/zero.code-workspace");
+    when(folder.getQueryString()).thenReturn("folder=%2Fmanaged%2Fzero.code-workspace");
     HttpServletResponse folderRes = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", folder, folderRes);
+    dataPlane.handleInternalDataPlane(
+        ENV, VIEW, "/index.html?folder=%2Fmanaged%2Fzero.code-workspace", folder, folderRes);
     verify(folderRes).sendError(HttpServletResponse.SC_FORBIDDEN);
+    verify(folder, never()).getParameter(any());
+    verify(folder, never()).getParameterValues(any());
+
+    HttpServletRequest encodedFolder = browserRequest();
+    when(encodedFolder.getQueryString()).thenReturn("%66older=%2Fetc");
+    HttpServletResponse encodedFolderRes = mock(HttpServletResponse.class);
+    dataPlane.handleInternalDataPlane(
+        ENV, VIEW, "/index.html?%66older=%2Fetc", encodedFolder, encodedFolderRes);
+    verify(encodedFolderRes).sendError(HttpServletResponse.SC_FORBIDDEN);
 
     HttpServletRequest emptyWorkspace = browserRequest();
-    when(emptyWorkspace.getParameter("ew")).thenReturn("true");
+    when(emptyWorkspace.getQueryString()).thenReturn("ew=true");
     HttpServletResponse emptyRes = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", emptyWorkspace, emptyRes);
+    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html?ew=true", emptyWorkspace, emptyRes);
     verify(emptyRes).sendError(HttpServletResponse.SC_FORBIDDEN);
 
     HttpServletRequest foreign = browserRequest();
-    when(foreign.getParameterValues("workspace"))
-        .thenReturn(new String[] {"/other.code-workspace"});
+    when(foreign.getQueryString()).thenReturn("workspace=%2Fother.code-workspace");
     HttpServletResponse foreignRes = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", foreign, foreignRes);
+    dataPlane.handleInternalDataPlane(
+        ENV, VIEW, "/index.html?workspace=%2Fother.code-workspace", foreign, foreignRes);
     verify(foreignRes).sendError(HttpServletResponse.SC_FORBIDDEN);
 
     HttpServletRequest duplicate = browserRequest();
-    when(duplicate.getParameterValues("workspace"))
-        .thenReturn(new String[] {"/managed/zero.code-workspace", "/other.code-workspace"});
+    when(duplicate.getQueryString())
+        .thenReturn("workspace=%2Fmanaged%2Fzero.code-workspace&workspace=%2Fother.code-workspace");
     HttpServletResponse duplicateRes = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", duplicate, duplicateRes);
+    dataPlane.handleInternalDataPlane(
+        ENV,
+        VIEW,
+        "/index.html?workspace=%2Fmanaged%2Fzero.code-workspace&workspace=%2Fother.code-workspace",
+        duplicate,
+        duplicateRes);
     verify(duplicateRes).sendError(HttpServletResponse.SC_FORBIDDEN);
+
+    HttpServletRequest malformed = browserRequest();
+    when(malformed.getQueryString()).thenReturn("workspace=%ZZ");
+    HttpServletResponse malformedRes = mock(HttpServletResponse.class);
+    dataPlane.handleInternalDataPlane(
+        ENV, VIEW, "/index.html?workspace=%ZZ", malformed, malformedRes);
+    verify(malformedRes).sendError(HttpServletResponse.SC_FORBIDDEN);
 
     // 匹配登记事实的 workspace 文件仍被放行到数据面（本地隧道缺失时是 503，不是 403）。
     HttpServletRequest bound = browserRequest();
-    when(bound.getParameterValues("workspace"))
-        .thenReturn(new String[] {"/managed/zero.code-workspace"});
+    when(bound.getQueryString()).thenReturn("workspace=%2Fmanaged%2Fzero.code-workspace");
     HttpServletResponse boundRes = mock(HttpServletResponse.class);
-    dataPlane.handleInternalDataPlane(ENV, VIEW, "/index.html", bound, boundRes);
+    dataPlane.handleInternalDataPlane(
+        ENV, VIEW, "/index.html?workspace=%2Fmanaged%2Fzero.code-workspace", bound, boundRes);
     verify(boundRes).sendError(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+    verify(bound, never()).getParameter(any());
+    verify(bound, never()).getParameterValues(any());
+  }
+
+  /**
+   * 本地 HTTP 数据面在 Daemon 提前响应结束时必须等待并终止 pumpRequestBody 虚拟线程，保证退出 Filter 后不再读取 ServletInputStream。
+   */
+  @Test
+  void localHttpAwaitsPumpTerminationBeforeReturningOnEarlyDaemonResponse() throws Exception {
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+
+    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+
+    IdeDataViewAuthorizer authorizer = browserAuthorizer();
+    IdeGatewayDataPlane dataPlane =
+        new IdeGatewayDataPlane(
+            registry,
+            tunnels,
+            authorizer,
+            mock(IdeBrowserSessionHandler.class),
+            mock(IdeRemoteDataPlaneForwarder.class),
+            sessionMonitor);
+
+    CompletableFuture<Void> readEntered = new CompletableFuture<>();
+    AtomicInteger readsAfterReturn = new AtomicInteger();
+    AtomicBoolean methodReturned = new AtomicBoolean();
+
+    ServletInputStream blockingIn =
+        new ServletInputStream() {
+          private boolean firstChunkSent;
+
+          @Override
+          public boolean isFinished() {
+            return false;
+          }
+
+          @Override
+          public boolean isReady() {
+            return true;
+          }
+
+          @Override
+          public void setReadListener(ReadListener readListener) {}
+
+          @Override
+          public int read() {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public int read(byte[] b, int off, int len) throws IOException {
+            if (methodReturned.get()) {
+              readsAfterReturn.incrementAndGet();
+            }
+            if (!firstChunkSent) {
+              firstChunkSent = true;
+              b[off] = 'x';
+              return 1;
+            }
+            readEntered.complete(null);
+            try {
+              Thread.sleep(5_000);
+              return -1;
+            } catch (InterruptedException interrupted) {
+              Thread.currentThread().interrupt();
+              throw new InterruptedIOException("pump interrupted on filter exit");
+            }
+          }
+        };
+
+    HttpServletRequest req = browserRequest();
+    when(req.getMethod()).thenReturn("POST");
+    when(req.getContextPath()).thenReturn("");
+    when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
+    when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    when(req.getContentLengthLong()).thenReturn(1024L);
+    when(req.getInputStream()).thenReturn(blockingIn);
+
+    HttpServletResponse res = mock(HttpServletResponse.class);
+    CompletableFuture<Void> daemonSide =
+        startDaemonSide(
+            tunnel,
+            exchange -> {
+              try {
+                ByteBuffer first =
+                    exchange
+                        .fakeStream()
+                        .peer()
+                        .read()
+                        .toCompletableFuture()
+                        .get(5, TimeUnit.SECONDS);
+                byte[] received = new byte[first.remaining()];
+                first.get(received);
+                assertEquals("x", new String(received, StandardCharsets.UTF_8));
+                readEntered.get(5, TimeUnit.SECONDS);
+              } catch (Exception e) {
+                throw new RuntimeException(e);
+              }
+              // Daemon 在客户端请求体尚未发完时提前返回 204（例如限流或幂等命中）。
+              exchange.respond(new TunnelExchange.Response(204, Map.of()));
+            });
+
+    dataPlane.handleBrowserTraffic(ENV, VIEW, "/upload", req, res);
+    methodReturned.set(true);
+    awaitDaemonSide(daemonSide);
+
+    verify(res).setStatus(204);
+    assertEquals(0, readsAfterReturn.get());
+  }
+
+  /**
+   * 表单 POST 的 workspace 校验只读原始 Query String，不调用 getParameter* 吞掉 application/x-www-form-urlencoded
+   * 请求体。
+   */
+  @Test
+  void formUrlEncodedPostPreservesRequestBodyWithoutTouchingServletParameters() throws Exception {
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+
+    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+
+    IdeGatewayDataPlane dataPlane =
+        new IdeGatewayDataPlane(
+            registry,
+            tunnels,
+            browserAuthorizer(),
+            mock(IdeBrowserSessionHandler.class),
+            mock(IdeRemoteDataPlaneForwarder.class),
+            sessionMonitor);
+
+    byte[] formBytes = "folder=%2Fetc&key=value".getBytes(StandardCharsets.UTF_8);
+    ByteArrayInputStream rawBody = new ByteArrayInputStream(formBytes);
+    HttpServletRequest req = browserRequest();
+    when(req.getMethod()).thenReturn("POST");
+    when(req.getContextPath()).thenReturn("");
+    when(req.getContentType()).thenReturn("application/x-www-form-urlencoded");
+    when(req.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(req.getHeader("Cookie")).thenReturn("kk_ide_session=token");
+    when(req.getQueryString()).thenReturn("workspace=%2Fworkspace");
+    when(req.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    when(req.getContentLengthLong()).thenReturn((long) formBytes.length);
+    when(req.getInputStream())
+        .thenReturn(
+            new ServletInputStream() {
+              @Override
+              public boolean isFinished() {
+                return rawBody.available() == 0;
+              }
+
+              @Override
+              public boolean isReady() {
+                return true;
+              }
+
+              @Override
+              public void setReadListener(ReadListener readListener) {}
+
+              @Override
+              public int read() {
+                return rawBody.read();
+              }
+            });
+
+    HttpServletResponse res = mock(HttpServletResponse.class);
+    CompletableFuture<String> daemonReceivedBody = new CompletableFuture<>();
+    CompletableFuture<Void> daemonSide =
+        startDaemonSide(
+            tunnel,
+            exchange -> {
+              try {
+                ByteBuffer bodyChunk =
+                    exchange
+                        .fakeStream()
+                        .peer()
+                        .read()
+                        .toCompletableFuture()
+                        .get(5, TimeUnit.SECONDS);
+                byte[] bytes = new byte[bodyChunk.remaining()];
+                bodyChunk.get(bytes);
+                daemonReceivedBody.complete(new String(bytes, StandardCharsets.UTF_8));
+              } catch (Exception e) {
+                daemonReceivedBody.completeExceptionally(e);
+                throw new RuntimeException(e);
+              }
+              exchange.respond(new TunnelExchange.Response(204, Map.of()));
+            });
+
+    dataPlane.handleBrowserTraffic(ENV, VIEW, "/extension-post?workspace=%2Fworkspace", req, res);
+    awaitDaemonSide(daemonSide);
+
+    verify(req, never()).getParameter(any());
+    verify(req, never()).getParameterValues(any());
+    verify(req, never()).getParameterMap();
+    verify(res).setStatus(204);
+    assertEquals("folder=%2Fetc&key=value", daemonReceivedBody.get(5, TimeUnit.SECONDS));
   }
 
   @Test

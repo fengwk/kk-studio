@@ -119,6 +119,11 @@ class IdeBrowserUseClientTest {
     IdeBrowserUse proofs = client.activeBoundProofs(IDENTITY_REMOTE, DOCUMENT).orElseThrow();
     assertEquals(7, proofs.revision());
     assertEquals(12L, proofs.views().getFirst().bindingEpoch());
+
+    IdeBrowserUseClient.AuthenticatedBrowserUse authenticated =
+        client.authenticatedBoundProofs(IDENTITY_REMOTE, DOCUMENT).orElseThrow();
+    assertEquals(USER, authenticated.userId());
+    assertEquals(7L, authenticated.usage().revision());
   }
 
   @Test

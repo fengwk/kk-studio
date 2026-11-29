@@ -12,33 +12,35 @@ export interface PendingStopOperation {
   basisVersion: string
 }
 
-export function pendingStopStorageKey(threadId: string): string {
-  return `${STORAGE_PREFIX}${threadId}`
+export function pendingStopStorageKey(userId: string, threadId: string): string {
+  return `${STORAGE_PREFIX}${JSON.stringify([userId, threadId])}`
 }
 
 export function storePendingStop(
+  userId: string,
   threadId: string,
   operation: PendingStopOperation,
   storage: Storage = localStorage,
 ): void {
-  if (!threadId || !validOperation(operation)) {
+  if (!nonBlank(userId) || !threadId || !validOperation(operation)) {
     return
   }
   try {
-    storage.setItem(pendingStopStorageKey(threadId), JSON.stringify(operation))
+    storage.setItem(pendingStopStorageKey(userId, threadId), JSON.stringify(operation))
   } catch {
-    clearPendingStop(threadId, storage)
+    clearPendingStop(userId, threadId, storage)
   }
 }
 
 export function loadPendingStop(
+  userId: string,
   threadId: string,
   storage: Storage = localStorage,
 ): PendingStopOperation | null {
-  if (!threadId) {
+  if (!nonBlank(userId) || !threadId) {
     return null
   }
-  const key = pendingStopStorageKey(threadId)
+  const key = pendingStopStorageKey(userId, threadId)
   try {
     const raw = storage.getItem(key)
     if (raw == null) {
@@ -64,14 +66,15 @@ export function loadPendingStop(
 }
 
 export function clearPendingStop(
+  userId: string,
   threadId: string,
   storage: Storage = localStorage,
 ): void {
-  if (!threadId) {
+  if (!nonBlank(userId) || !threadId) {
     return
   }
   try {
-    storage.removeItem(pendingStopStorageKey(threadId))
+    storage.removeItem(pendingStopStorageKey(userId, threadId))
   } catch {
     // localStorage 清理是 best-effort。
   }

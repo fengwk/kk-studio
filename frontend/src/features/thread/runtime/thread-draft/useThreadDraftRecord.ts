@@ -14,6 +14,7 @@ import { translate, useI18n } from '@/shared/i18n'
 import type { HarnessStoppedThreadReceiptDTO } from '@/shared/api/generated/contracts'
 
 interface ThreadDraftRecordInput {
+  userId: string
   threadId: string
   initialParts: ComposerPart[]
   boundThreadIdRef: MutableRefObject<string>
@@ -31,6 +32,7 @@ interface ThreadDraftRecordInput {
  * Thread 的晚期完成绝不改动新 Thread 的编辑区。
  */
 export function useThreadDraftRecord({
+  userId,
   threadId,
   initialParts,
   boundThreadIdRef,
@@ -59,8 +61,9 @@ export function useThreadDraftRecord({
   const [draftRestoreError, setDraftRestoreError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (initializedThreadRef.current !== threadId) {
-      initializedThreadRef.current = threadId
+    const scopeKey = `${userId}:${threadId}`
+    if (initializedThreadRef.current !== scopeKey) {
+      initializedThreadRef.current = scopeKey
 
       // 重绑必须丢弃上一 Thread 的全部本地草稿状态与回执重试记录。
       draftRef.current = initialPartsRef.current
@@ -77,7 +80,7 @@ export function useThreadDraftRecord({
     // StrictMode 重放 effect 时第一次读取已被清理：即使身份未变也须重新读取。
     // 记录尚未到达前保留初始值，且绝不覆盖用户已经开始编辑的内容。
     let active = true
-    void loadThreadDraft(threadId)
+    void loadThreadDraft(userId, threadId)
       .then((record) => {
         if (!active || boundThreadIdRef.current !== threadId || record == null) {
           return
@@ -114,7 +117,7 @@ export function useThreadDraftRecord({
     return () => {
       active = false
     }
-  }, [boundThreadIdRef, setActionError, threadId])
+  }, [boundThreadIdRef, setActionError, threadId, userId])
 
   /** 编辑区是否存在未落盘的输入：存在时绝不拿记录覆盖编辑区。 */
   function hasUnsavedDraft(): boolean {
@@ -122,9 +125,10 @@ export function useThreadDraftRecord({
   }
 
   function persistParts(parts: ComposerPart[]): void {
+    const capturedUserId = userId
     persistDraftField({
       field: partsWriteRef.current,
-      save: () => saveThreadDraftParts(threadId, parts, observedStopRequestIdsRef.current),
+      save: () => saveThreadDraftParts(capturedUserId, threadId, parts, observedStopRequestIdsRef.current),
       originThreadId: threadId,
       originEpoch: bindingEpochRef.current,
       isStillBound,
@@ -156,12 +160,13 @@ export function useThreadDraftRecord({
    * Stop 或确定失败后把未消费的本地草稿恢复到对应编辑区。已有内容的编辑器绝不覆盖；非当前绑定的 Thread 只写它自己的持久记录。
    */
   async function restorePendingDraft(
+    originUserId: string,
     originThreadId: string,
     originEpoch: number,
     pending: BoundPendingMessage,
   ): Promise<void> {
     try {
-      const restored = await restoreThreadDraftParts(originThreadId, pending.localDraft)
+      const restored = await restoreThreadDraftParts(originUserId, originThreadId, pending.localDraft)
       // await 之后重新校验身份：原 Thread 的失败消息绝不回填进新 Thread 的编辑区。
       if (restored && isStillBound(originThreadId, originEpoch) && !hasMessageContent(draftRef.current)) {
         draftRef.current = pending.localDraft
@@ -195,6 +200,7 @@ export function useThreadDraftRecord({
     receipts: readonly HarnessStoppedThreadReceiptDTO[],
     boundThreadId: string,
     epoch: number,
+    targetUserId = userId,
   ): Promise<boolean> {
     const failed: HarnessStoppedThreadReceiptDTO[] = []
     for (const receipt of receipts) {
@@ -202,7 +208,7 @@ export function useThreadDraftRecord({
       const key = `${receipt.threadId}:${receipt.stopRequestId}`
       const appliedInThisTab = appliedReceiptKeysRef.current.has(key)
       try {
-        const record = await applyStopReceipt(receipt)
+        const record = await applyStopReceipt(targetUserId, receipt)
         // await 之后重新校验绑定身份：旧 Thread 的合并结果绝不写进新 Thread 的编辑区。
         if (receipt.threadId !== boundThreadId
           || boundThreadIdRef.current !== boundThreadId

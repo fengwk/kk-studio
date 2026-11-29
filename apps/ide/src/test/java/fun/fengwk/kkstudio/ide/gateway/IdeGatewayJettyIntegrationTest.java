@@ -814,6 +814,136 @@ class IdeGatewayJettyIntegrationTest {
             JettyConnectionHandover.handover(nonJettyReq, 101, Map.of(), mock(TunnelStream.class)));
   }
 
+  /**
+   * 真实 Jetty 容器验收： 1) 本地 owner 数据面处理 application/x-www-form-urlencoded POST 时不消费请求体（即使表单体含
+   * folder/ew 字段名也能完整送达 Daemon）； 2) 跨节点 WebSocket 交接保留原始大小写头（Set-Cookie、Keep-Alive）时仍被一致过滤，合法应用头保留。
+   */
+  @Test
+  void formUrlEncodedBodyIsNotConsumedAndWebSocketHandoverFiltersMixedCaseForbiddenHeaders()
+      throws Exception {
+    String formBody = "folder=%2Fetc%2Fpasswd&ew=true&content=hello+world";
+    ownerTunnels.setTunnel(
+        new SimpleEnvironmentTunnel(
+            IDENTITY,
+            req -> {
+              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              Thread.ofVirtual()
+                  .start(
+                      () -> {
+                        try {
+                          ByteArrayOutputStream body = new ByteArrayOutputStream();
+                          while (true) {
+                            ByteBuffer chunk =
+                                exchange
+                                    .peer()
+                                    .read()
+                                    .toCompletableFuture()
+                                    .get(5, TimeUnit.SECONDS);
+                            if (chunk == null) {
+                              break;
+                            }
+                            byte[] bytes = new byte[chunk.remaining()];
+                            chunk.get(bytes);
+                            body.write(bytes);
+                          }
+                          assertEquals(formBody, body.toString(StandardCharsets.UTF_8));
+                          exchange.respond(
+                              new TunnelExchange.Response(
+                                  200, Map.of("Content-Type", List.of("text/plain"))));
+                          exchange
+                              .peer()
+                              .write(ByteBuffer.wrap("ok".getBytes(StandardCharsets.UTF_8)))
+                              .toCompletableFuture()
+                              .get(5, TimeUnit.SECONDS);
+                          exchange
+                              .peer()
+                              .endOutput()
+                              .toCompletableFuture()
+                              .get(5, TimeUnit.SECONDS);
+                        } catch (Exception error) {
+                          exchange.close();
+                        }
+                      });
+              return exchange;
+            },
+            req -> {
+              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              String accept = computeAcceptHeader(req);
+              exchange.respond(
+                  new TunnelExchange.Response(
+                      200,
+                      Map.of(
+                          "Sec-WebSocket-Accept", List.of(accept),
+                          "Set-Cookie", List.of("evil=1; Path=/"),
+                          "Keep-Alive", List.of("timeout=5"),
+                          "X-Safe-Ws-Header", List.of("kept"))));
+              return exchange;
+            }));
+
+    HttpRequest formPost =
+        HttpRequest.newBuilder(
+                URI.create(
+                    "http://127.0.0.1:"
+                        + node2Port
+                        + "/ide/"
+                        + ENV
+                        + "/"
+                        + VIEW
+                        + "/form-submit?workspace=%2Fmanaged%2Fworkspace"))
+            .POST(HttpRequest.BodyPublishers.ofString(formBody))
+            .header("Origin", "http://127.0.0.1:" + node2Port)
+            .header("Cookie", IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .build();
+    HttpResponse<String> postResponse =
+        httpClient.send(formPost, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, postResponse.statusCode());
+    assertEquals("ok", postResponse.body());
+
+    try (Socket raw = new Socket("127.0.0.1", node1Port)) {
+      OutputStream out = raw.getOutputStream();
+      String upgrade =
+          "GET /ide/"
+              + ENV
+              + "/"
+              + VIEW
+              + "/ws-headers HTTP/1.1\r\n"
+              + "Host: 127.0.0.1:"
+              + node1Port
+              + "\r\n"
+              + "Connection: Upgrade\r\n"
+              + "Upgrade: websocket\r\n"
+              + "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+              + "Sec-WebSocket-Version: 13\r\n"
+              + "Origin: http://127.0.0.1:"
+              + node1Port
+              + "\r\n"
+              + "Cookie: "
+              + IdeGatewayConstants.SESSION_COOKIE_NAME
+              + "="
+              + sessionCookie
+              + "\r\n\r\n";
+      out.write(upgrade.getBytes(StandardCharsets.ISO_8859_1));
+      out.flush();
+
+      IdeRemoteDataPlaneForwarder.HttpResponseHeader head =
+          IdeRemoteDataPlaneForwarder.readHeaderBlock(raw.getInputStream(), 8192);
+      assertEquals(101, head.status());
+      boolean hasSetCookie =
+          head.headers().keySet().stream().anyMatch(k -> "set-cookie".equalsIgnoreCase(k));
+      boolean hasKeepAlive =
+          head.headers().keySet().stream().anyMatch(k -> "keep-alive".equalsIgnoreCase(k));
+      assertFalse(hasSetCookie, "Set-Cookie must be stripped during JettyConnectionHandover");
+      assertFalse(hasKeepAlive, "Keep-Alive must be stripped during JettyConnectionHandover");
+      assertTrue(
+          head.headers().entrySet().stream()
+              .anyMatch(
+                  e ->
+                      "x-safe-ws-header".equalsIgnoreCase(e.getKey())
+                          && List.of("kept").equals(e.getValue())));
+    }
+  }
+
   private static ByteBuffer serverTextFrame(String text) {
     byte[] payload = text.getBytes(StandardCharsets.UTF_8);
     ByteBuffer frame = ByteBuffer.allocate(2 + payload.length);

@@ -30,6 +30,10 @@ export interface IdeSessionLoadResult {
   sessionSaved: boolean
 }
 export const IDE_SESSION_STORAGE_KEY = `${TAB_SESSION_PREFIX}vscode`
+
+export function ideSessionStorageKey(userId: string): string {
+  return `${IDE_SESSION_STORAGE_KEY}:${userId}`
+}
 const MAX_DIRECTORY_CHARS = 4096
 
 export function isIdeDirectory(value: unknown): value is string {
@@ -84,22 +88,24 @@ function sessionStorageArea(storage?: IdeSessionStorage): TabStorageArea | null 
   }
 }
 
-export function initializeIdeSession(storage?: IdeSessionStorage): IdeSessionLoadResult {
+export function initializeIdeSession(userId: string, storage?: IdeSessionStorage): IdeSessionLoadResult {
   const area = sessionStorageArea(storage)
   const browserSessionId = createUuid()
   const empty = { browserSessionId, recoveryByView: {}, recoveryError: false, sessionSaved: false }
+  if (!userId.trim()) return empty
+  const storageKey = ideSessionStorageKey(userId)
   let raw: string | null
   try {
-    raw = area?.getItem(IDE_SESSION_STORAGE_KEY) ?? null
+    raw = area?.getItem(storageKey) ?? null
   } catch {
     return empty
   }
-  if (raw == null) return { ...empty, sessionSaved: saveIdeSession(browserSessionId, {}, storage) }
+  if (raw == null) return { ...empty, sessionSaved: saveIdeSession(userId, browserSessionId, {}, storage) }
   // Do not erase unreadable recovery data or start claims under a replacement identity.
   try {
     const snapshot = utf8ByteLength(raw) <= TAB_STATE_MAX_BYTES ? parseSession(JSON.parse(raw)) : null
     if (snapshot != null) {
-      return { ...snapshot, recoveryError: false, sessionSaved: saveIdeSession(snapshot.browserSessionId, snapshot.recoveryByView, storage) }
+      return { ...snapshot, recoveryError: false, sessionSaved: saveIdeSession(userId, snapshot.browserSessionId, snapshot.recoveryByView, storage) }
     }
   } catch {
     // Leave the stored snapshot intact.
@@ -107,6 +113,12 @@ export function initializeIdeSession(storage?: IdeSessionStorage): IdeSessionLoa
   return { ...empty, recoveryError: true }
 }
 
-export function saveIdeSession(browserSessionId: string, recoveryByView: Record<string, IdeRecovery>, storage?: IdeSessionStorage): boolean {
-  return writeTabSnapshot(sessionStorageArea(storage), IDE_SESSION_STORAGE_KEY, serialize(browserSessionId, recoveryByView))
+export function saveIdeSession(
+  userId: string,
+  browserSessionId: string,
+  recoveryByView: Record<string, IdeRecovery>,
+  storage?: IdeSessionStorage,
+): boolean {
+  if (!userId.trim()) return false
+  return writeTabSnapshot(sessionStorageArea(storage), ideSessionStorageKey(userId), serialize(browserSessionId, recoveryByView))
 }

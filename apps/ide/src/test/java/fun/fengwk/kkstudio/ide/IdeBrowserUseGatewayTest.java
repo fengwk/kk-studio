@@ -87,6 +87,9 @@ class IdeBrowserUseGatewayTest {
         gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, UUID.randomUUID()).isEmpty());
     IdeBrowserUseGateway.Proofs proofs =
         gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, USER).orElseThrow();
+    IdeBrowserUseGateway.Proofs authenticated =
+        gateway.authenticatedBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT).orElseThrow();
+    assertEquals(proofs, authenticated);
 
     assertEquals(DOCUMENT, proofs.browserSessionId());
     assertEquals(USER, proofs.userId());

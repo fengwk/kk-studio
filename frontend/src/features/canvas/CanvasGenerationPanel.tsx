@@ -53,6 +53,7 @@ export function CanvasGenerationPanel({
 
   // 目录状态变化不重置本地未决记录和丢弃确认。
   const [localPending, setLocalPending] = useLocalPendingRun(
+    runtime.userId,
     snapshot.document.id,
     node.id,
     runtime.localPendingErrors,

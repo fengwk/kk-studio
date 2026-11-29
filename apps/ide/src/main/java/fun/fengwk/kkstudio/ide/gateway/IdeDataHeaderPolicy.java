@@ -140,7 +140,11 @@ public final class IdeDataHeaderPolicy {
     return false;
   }
 
-  public static boolean isForwardableResponseHeader(String lowerName, boolean webSocket) {
+  public static boolean isForwardableResponseHeader(String name, boolean webSocket) {
+    if (!isValidHeaderName(name)) {
+      return false;
+    }
+    String lowerName = name.toLowerCase(Locale.ROOT);
     return !NEVER_FORWARDED_RESPONSE_HEADERS.contains(lowerName)
         && !HOP_BY_HOP.contains(lowerName)
         && !("sec-websocket-protocol".equals(lowerName) && !webSocket);

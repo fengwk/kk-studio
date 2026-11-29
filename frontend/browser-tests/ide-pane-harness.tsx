@@ -100,7 +100,7 @@ function PaneHarness() {
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <ApplicationEventProvider>
-      <IdeWorkspaceProvider><PaneHarness /></IdeWorkspaceProvider>
+      <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>,
 )

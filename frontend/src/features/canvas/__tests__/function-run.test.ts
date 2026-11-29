@@ -7,6 +7,7 @@ import { LOCALE_STORAGE_KEY, setLocale, translate } from '@/shared/i18n'
 import {
   clearPendingFunctionRun,
   discardPendingFunctionRun,
+  getPendingRunStorageKey,
   inspectLocalPendingRun,
   loadPendingFunctionRun,
   savePendingFunctionRun,
@@ -167,10 +168,12 @@ describe('patchSnapshotRun basis-CAS', () => {
 })
 
 describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () => {
+  const userId = 'user-1'
   const canvasId = CANVAS_ID
   const nodeId = NODE_FN
 
   function setupHook(options?: {
+    userId?: string
     flushFunctionConfig?: (nodeId: string) => Promise<void>
     resolveFunctionVersion?: (nodeId: string) => CanvasFunctionVersionDTO | null
   }) {
@@ -179,6 +182,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const flushFunctionConfig = options?.flushFunctionConfig ?? vi.fn(async () => undefined)
     const resolveFunctionVersion = options?.resolveFunctionVersion ?? (() => FUNCTION_VERSION_A)
     const { result } = renderHook(() => useCanvasFunctionRun({
+      userId: options?.userId ?? userId,
       canvasId,
       queryClient,
       setToast,
@@ -193,7 +197,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     let persistedBeforeSend: ReturnType<typeof loadPendingFunctionRun> = null
 
     vi.spyOn(canvasApi, 'startCanvasFunctionRun').mockImplementation(async (_cid, _nid, req) => {
-      persistedBeforeSend = loadPendingFunctionRun(canvasId, nodeId)
+      persistedBeforeSend = loadPendingFunctionRun(userId, canvasId, nodeId)
       expect(persistedBeforeSend?.request).toEqual({
         requestId: req.requestId,
         expectedVersion: FUNCTION_VERSION_A,
@@ -207,7 +211,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     })
 
     expect(persistedBeforeSend).not.toBeNull()
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('shares pending Function Runs across views and blocks cross-view in-flight duplicates', async () => {
@@ -234,7 +238,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     try {
       expect(start).toHaveBeenCalledTimes(1)
       expect(firstRequest.expectedVersion).toEqual(FUNCTION_VERSION_A)
-      expect(loadPendingFunctionRun(canvasId, nodeId)?.request).toEqual(firstRequest)
+      expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request).toEqual(firstRequest)
 
       // While A's outcome is unknown, B cannot issue a second POST for the same Canvas node.
       await act(async () => { await viewB.result.current.startFunctionRun(nodeId) })
@@ -245,7 +249,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
         await firstRun
       })
     }
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request).toEqual(firstRequest)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request).toEqual(firstRequest)
 
     // Explicit retry from B replays A's exact immutable request, not B's current directory version.
     await act(async () => { await viewB.result.current.startFunctionRun(nodeId) })
@@ -253,7 +257,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     expect(start.mock.calls[1][2]).toEqual(firstRequest)
     expect(flushA).toHaveBeenCalledTimes(1)
     expect(flushB).not.toHaveBeenCalled()
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('错误分类：403 Forbidden 属于不可重试终态，清除 pending 记录', async () => {
@@ -266,7 +270,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       await result.current.startFunctionRun(nodeId)
     })
     expect(setToast).toHaveBeenCalledWith(translate('canvas.toast.runStartFailed'))
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('409 Conflict：清 pending、提示手动刷新函数目录，零自动重提且零对账 GET', async () => {
@@ -288,7 +292,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const toast = setToast.mock.calls.map(([message]) => String(message)).join('\n')
     expect(toast).toContain('刷新函数目录后重新确认运行')
     expect(toast).not.toContain('目录已变化')
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
     // 只发了一次请求（无自动重提），也没有走 UNKNOWN 对账
     expect(startSpy).toHaveBeenCalledTimes(1)
     expect(getRunSpy).not.toHaveBeenCalled()
@@ -308,7 +312,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       await result.current.startFunctionRun(nodeId)
     })
 
-    const attemptAfter408 = loadPendingFunctionRun(canvasId, nodeId)
+    const attemptAfter408 = loadPendingFunctionRun(userId, canvasId, nodeId)
     expect(attemptAfter408).not.toBeNull()
 
     // 429 Too Many Requests
@@ -321,7 +325,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     await act(async () => {
       await result.current.startFunctionRun(nodeId)
     })
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request.requestId)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request.requestId)
       .toBe(attemptAfter408?.request.requestId)
   })
 
@@ -341,18 +345,18 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const startRun = () => act(async () => { await result.current.startFunctionRun(nodeId) })
 
     await startRun()
-    const frozen = loadPendingFunctionRun(canvasId, nodeId)
+    const frozen = loadPendingFunctionRun(userId, canvasId, nodeId)
     expect(frozen?.request).toEqual(start.mock.calls[0][2])
 
     // POST/对账均未认证不代表初次运行未启动，不自动重提或刷新配置。
     await startRun()
     expect(start).toHaveBeenCalledTimes(2)
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toEqual(frozen)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toEqual(frozen)
 
     await startRun()
     expect(start.mock.calls).toEqual(Array.from({ length: 3 }, () => [canvasId, nodeId, frozen?.request]))
     expect(flushFunctionConfig).toHaveBeenCalledTimes(1)
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('存储异常 fail-closed：localStorage.setItem 失败阻断请求，startCanvasFunctionRun 严格调用 0 次', async () => {
@@ -427,7 +431,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const reqA = 'aaaaaaaa-1111-4000-8000-000000000001'
     const reqB = 'bbbbbbbb-2222-4000-8000-000000000002'
 
-    savePendingFunctionRun({
+    savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqA, expectedVersion: FUNCTION_VERSION_A },
@@ -445,19 +449,19 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       await result.current.cancelFunctionRun(nodeId, reqB)
     })
     expect(cancelSpy).toHaveBeenCalledWith(canvasId, nodeId, { requestId: reqB })
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request.requestId).toBe(reqA)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request.requestId).toBe(reqA)
 
     // 取消 request A，精确删除
     cancelSpy.mockResolvedValue(run(reqA, 'CANCELLED', 'DONE'))
     await act(async () => {
       await result.current.cancelFunctionRun(nodeId, reqA)
     })
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('严格 Schema 校验：缺少或非法版本的记录必须 throw，合法记录才可解析', () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const validRequest = { requestId: crypto.randomUUID(), expectedVersion: FUNCTION_VERSION_A }
     const write = (request: unknown, createdAt: number = Date.now()) => {
       window.localStorage.setItem(storageKey, JSON.stringify({
@@ -471,40 +475,40 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
     // 1. 非规范 UUID 的 requestId -> 必须 throw
     write({ ...validRequest, requestId: 'not-a-valid-uuid' })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
     // 原始字节完好保留（是否丢弃由调用方按策略决定）
     expect(window.localStorage.getItem(storageKey)).not.toBeNull()
 
     // 2. 非小写 canonical UUID (大写) -> 必须 throw
     write({ ...validRequest, requestId: 'A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D' })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 3. request 含额外注入属性 -> 必须 throw
     write({ ...validRequest, extra: 123 })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 4. 缺少 expectedVersion -> 必须 throw（绝不被当作可重放请求）
     write({ requestId: crypto.randomUUID() })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 5. expectedVersion 含未知字段 -> 必须 throw
     write({ ...validRequest, expectedVersion: { ...FUNCTION_VERSION_A, unexpected: 1 } })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 8. expectedVersion.definitionFingerprint 大写/长度不足 -> 必须 throw
     write({ ...validRequest, expectedVersion: { ...FUNCTION_VERSION_A, definitionFingerprint: 'A'.repeat(64) } })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 9. expectedVersion 含未知字段 -> 必须 throw
     write({
       ...validRequest,
       expectedVersion: { ...FUNCTION_VERSION_A, definitionName: 'fake-image' },
     })
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 10. createdAt 为非法数值 -> 必须 throw
     write(validRequest, -1)
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 11. canvasId / nodeId 不匹配 -> 必须 throw
     window.localStorage.setItem(storageKey, JSON.stringify({
@@ -514,16 +518,16 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       basisRequestId: null,
       createdAt: Date.now(),
     }))
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 12. 非法 JSON 语法 -> 必须 throw
     window.localStorage.setItem(storageKey, 'invalid-json{{{')
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/invalid JSON/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/invalid JSON/)
 
     // 13. 合法规范结构 -> 原值解析
     const validReqId = crypto.randomUUID()
     write({ requestId: validReqId, expectedVersion: { ...FUNCTION_VERSION_A } })
-    const loaded = loadPendingFunctionRun(canvasId, nodeId)
+    const loaded = loadPendingFunctionRun(userId, canvasId, nodeId)
     expect(loaded?.request.requestId).toBe(validReqId)
     expect(loaded?.request.expectedVersion).toEqual({
       definitionFingerprint: FUNCTION_VERSION_A.definitionFingerprint,
@@ -532,12 +536,12 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     // 共享 UUID 校验只检查形状；非 v4 的小写 UUID 仍可恢复，不扩大或缩小原有记录契约。
     const nonV4RequestId = 'abcdef01-2345-1234-0123-456789abcdef'
     write({ requestId: nonV4RequestId, expectedVersion: FUNCTION_VERSION_A })
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request.requestId).toBe(nonV4RequestId)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request.requestId).toBe(nonV4RequestId)
   })
 
   it('坏缓存明确丢弃：损坏记录使本次点击 0 flush 0 POST，下一次显式点击才新建请求', async () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     window.localStorage.setItem(storageKey, 'corrupt-raw-attempt-data')
 
     const flushFunctionConfig = vi.fn().mockResolvedValue(undefined)
@@ -567,7 +571,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('缺 expectedVersion 的记录被丢弃且本次点击 0 POST', async () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const requestId = crypto.randomUUID()
     window.localStorage.setItem(storageKey, JSON.stringify({
       canvasId,
@@ -591,7 +595,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('严格存储对象校验：外层缺字段或含额外字段的未决记录必须被拒（strict schema）', () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const request = { requestId: crypto.randomUUID(), expectedVersion: FUNCTION_VERSION_A }
     const validOuter = {
       canvasId,
@@ -603,11 +607,11 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
     // 合法 5 字段 -> 可解析
     window.localStorage.setItem(storageKey, JSON.stringify(validOuter))
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request).toEqual(request)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request).toEqual(request)
 
     // 外层额外注入字段 -> 必须 throw
     window.localStorage.setItem(storageKey, JSON.stringify({ ...validOuter, injected: 1 }))
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 外层缺少 basisRequestId -> 必须 throw
     window.localStorage.setItem(storageKey, JSON.stringify({
@@ -616,7 +620,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       request,
       createdAt: Date.now(),
     }))
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 外层缺少 createdAt -> 必须 throw
     window.localStorage.setItem(storageKey, JSON.stringify({
@@ -625,10 +629,10 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       request,
       basisRequestId: null,
     }))
-    expect(() => loadPendingFunctionRun(canvasId, nodeId)).toThrow(/schema validation failed/)
+    expect(() => loadPendingFunctionRun(userId, canvasId, nodeId)).toThrow(/schema validation failed/)
 
     // 保存侧同样拒绝多余字段
-    expect(() => savePendingFunctionRun({
+    expect(() => savePendingFunctionRun(userId, {
       ...validOuter,
       request,
       injected: 1,
@@ -637,7 +641,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('坏缓存已被其它记录替换：保留新记录、本次 0 POST，并如实提示未能清理', async () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const corruptRaw = 'corrupt-raw-attempt-payload'
     window.localStorage.setItem(storageKey, corruptRaw)
 
@@ -667,7 +671,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('坏缓存清理失败（removeItem 抛错）：保留原记录、本次 0 POST，并如实提示未能清理', async () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const corruptRaw = 'corrupt-raw-attempt-payload'
     window.localStorage.setItem(storageKey, corruptRaw)
 
@@ -694,10 +698,10 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('clearPendingFunctionRun 只清除精确匹配 requestId 的记录，不盲目删除未知内容', () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const storedRequestId = crypto.randomUUID()
 
-    savePendingFunctionRun({
+    savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: storedRequestId, expectedVersion: FUNCTION_VERSION_A },
@@ -705,15 +709,15 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       createdAt: Date.now(),
     })
     // 不同 requestId：保留
-    clearPendingFunctionRun(canvasId, nodeId, crypto.randomUUID())
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request.requestId).toBe(storedRequestId)
+    clearPendingFunctionRun(userId, canvasId, nodeId, crypto.randomUUID())
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request.requestId).toBe(storedRequestId)
     // 精确匹配：删除
-    clearPendingFunctionRun(canvasId, nodeId, storedRequestId)
+    clearPendingFunctionRun(userId, canvasId, nodeId, storedRequestId)
     expect(window.localStorage.getItem(storageKey)).toBeNull()
 
     // 损坏内容不可被盲目删除
     window.localStorage.setItem(storageKey, 'corrupt-raw-attempt-data')
-    clearPendingFunctionRun(canvasId, nodeId, crypto.randomUUID())
+    clearPendingFunctionRun(userId, canvasId, nodeId, crypto.randomUUID())
     expect(window.localStorage.getItem(storageKey)).toBe('corrupt-raw-attempt-data')
   })
 
@@ -778,7 +782,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       .mockReturnValueOnce('mismatched-content') // 第 2 次 getItem：读回校验发现不匹配
 
     try {
-      expect(() => savePendingFunctionRun({
+      expect(() => savePendingFunctionRun(userId, {
         canvasId,
         nodeId,
         request: { requestId: crypto.randomUUID(), expectedVersion: FUNCTION_VERSION_A },
@@ -796,7 +800,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const reqA = crypto.randomUUID()
     const reqB = crypto.randomUUID()
 
-    savePendingFunctionRun({
+    savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqA, expectedVersion: FUNCTION_VERSION_A },
@@ -805,7 +809,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     })
 
     // 尝试写入同一个 (canvasId, nodeId) 但 requestId 为 reqB
-    expect(() => savePendingFunctionRun({
+    expect(() => savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqB, expectedVersion: FUNCTION_VERSION_A },
@@ -814,7 +818,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     })).toThrow(/Cannot overwrite conflicting or modified pending function run attempt/)
 
     // 原 reqA 数据完好保留
-    expect(loadPendingFunctionRun(canvasId, nodeId)?.request.requestId).toBe(reqA)
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)?.request.requestId).toBe(reqA)
   })
 
   it('same body guard 校验：同 requestId 但不同 basisRequestId 或 createdAt 一律拒绝覆盖，完全相同方可幂等保存', () => {
@@ -831,10 +835,10 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       basisRequestId: basisA,
       createdAt: timeA,
     }
-    savePendingFunctionRun(initialAttempt)
+    savePendingFunctionRun(userId, initialAttempt)
 
     // 1. 同 requestId 但不同 basisRequestId -> 拒绝
-    expect(() => savePendingFunctionRun({
+    expect(() => savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqA, expectedVersion: FUNCTION_VERSION_A },
@@ -843,7 +847,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     })).toThrow(/Cannot overwrite conflicting or modified pending function run attempt/)
 
     // 2. 同 requestId 但不同 createdAt -> 拒绝
-    expect(() => savePendingFunctionRun({
+    expect(() => savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqA, expectedVersion: FUNCTION_VERSION_A },
@@ -852,7 +856,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     })).toThrow(/Cannot overwrite conflicting or modified pending function run attempt/)
 
     // 3. 完全相同内容 -> 允许幂等覆盖保存
-    expect(() => savePendingFunctionRun({
+    expect(() => savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: { requestId: reqA, expectedVersion: FUNCTION_VERSION_A },
@@ -863,18 +867,18 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
   it('discardPendingFunctionRun 严格校验：stale 确认不删新记录，权限受限抛错', () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const rawA = 'raw-attempt-data-version-A'
     const rawB = 'raw-attempt-data-version-B'
     window.localStorage.setItem(storageKey, rawB)
 
     // 1. stale 确认（expected 为 rawA，实际存储已是 rawB）-> 返回 false，不予删除
-    const deletedStale = discardPendingFunctionRun(canvasId, nodeId, rawA)
+    const deletedStale = discardPendingFunctionRun(userId, canvasId, nodeId, rawA)
     expect(deletedStale).toBe(false)
     expect(window.localStorage.getItem(storageKey)).toBe(rawB)
 
     // 2. matching 确认（expected 为 rawB）-> 返回 true，成功删除
-    const deletedMatch = discardPendingFunctionRun(canvasId, nodeId, rawB)
+    const deletedMatch = discardPendingFunctionRun(userId, canvasId, nodeId, rawB)
     expect(deletedMatch).toBe(true)
     expect(window.localStorage.getItem(storageKey)).toBeNull()
 
@@ -882,13 +886,13 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const getItemSpy = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
       throw new Error('SecurityError: The operation is insecure.')
     })
-    expect(() => discardPendingFunctionRun(canvasId, nodeId, rawA)).toThrow(/无法读取浏览器存储/)
+    expect(() => discardPendingFunctionRun(userId, canvasId, nodeId, rawA)).toThrow(/无法读取浏览器存储/)
     getItemSpy.mockRestore()
   })
 
   it('坏记录可恢复完整流程：面板可读坏记录并在确认后手动清理 -> in-flight 禁 discard -> 再次生成成功发起 POST', async () => {
     cleanupTestStorage()
-    const storageKey = `kk-studio.canvas.pending-run:${canvasId}:${nodeId}`
+    const storageKey = getPendingRunStorageKey(userId, canvasId, nodeId)
     const corruptRaw = 'corrupt-raw-attempt-payload'
     window.localStorage.setItem(storageKey, corruptRaw)
 
@@ -900,7 +904,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const { result } = setupHook()
 
     // 1. 面板（未点击）即可读出坏记录，供用户手动确认清理
-    const inspected = inspectLocalPendingRun(canvasId, nodeId)
+    const inspected = inspectLocalPendingRun(userId, canvasId, nodeId)
     expect(inspected.error).toBeTruthy()
     expect(inspected.raw).toBe(corruptRaw)
 
@@ -1004,7 +1008,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     const persisted: Array<CanvasFunctionRunRequestDTO | null> = []
     vi.spyOn(canvasApi, 'startCanvasFunctionRun').mockImplementation(async (_cid, _nid, req) => {
       sent.push(req)
-      persisted.push(loadPendingFunctionRun(canvasId, nodeId)?.request ?? null)
+      persisted.push(loadPendingFunctionRun(userId, canvasId, nodeId)?.request ?? null)
       return run(req.requestId, 'RUNNING', 'QUEUED')
     })
 
@@ -1042,7 +1046,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
       requestId: 'cafebabe-0000-4000-8000-000000000001',
       expectedVersion: FUNCTION_VERSION_A,
     }
-    savePendingFunctionRun({
+    savePendingFunctionRun(userId, {
       canvasId,
       nodeId,
       request: frozenRequest,
@@ -1069,7 +1073,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
     expect(sent).toEqual([frozenRequest])
     // 重放既不 flush 配置，也不遗留 pending
     expect(flushFunctionConfig).not.toHaveBeenCalled()
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
   })
 
   it('缺定义（无法解析目录版本）时 0 flush 0 POST', async () => {
@@ -1088,7 +1092,7 @@ describe('I06: Function Run 幂等 Attempt 全量持久化与重试对账', () =
 
     expect(flushFunctionConfig).toHaveBeenCalledTimes(0)
     expect(startSpy).toHaveBeenCalledTimes(0)
-    expect(loadPendingFunctionRun(canvasId, nodeId)).toBeNull()
+    expect(loadPendingFunctionRun(userId, canvasId, nodeId)).toBeNull()
     expect(setToast).toHaveBeenCalledWith(expect.stringContaining('目录版本'))
   })
 

@@ -129,6 +129,7 @@ export function CanvasGenerationHarnessApp() {
   const [scheduledArgs, setScheduledArgs] = useState<Record<string, unknown> | null>(null)
 
   const runtime = {
+    userId: 'user-1',
     models,
     // 面板在目录里查不到函数时渲染目录提示，必须给它一个确定就绪的查询状态。
     modelsQuery: {

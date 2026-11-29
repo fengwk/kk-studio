@@ -49,6 +49,8 @@ interface ApplicationEventIdeUseAck {
 interface SubscriptionEntry {
   resource: ApplicationEventResource
   suspended: boolean
+  /** 当前连接已确认的订阅游标；未收到 subscribed、暂停或断线重订时为 null。 */
+  subscribedCursor: string | null
   /** listener -> refcount：同一 listener 重复 subscribe 也计真实引用。 */
   refs: Map<ApplicationEventListener, number>
 }
@@ -143,7 +145,7 @@ export class ApplicationEventManager {
     const key = resourceKey(resource)
     let entry = this.subscriptions.get(key)
     if (entry == null) {
-      entry = { resource, refs: new Map(), suspended: false }
+      entry = { resource, refs: new Map(), suspended: false, subscribedCursor: null }
       this.subscriptions.set(key, entry)
     }
     const previous = entry.refs.get(listener) ?? 0
@@ -151,9 +153,17 @@ export class ApplicationEventManager {
     if (previous === 0 && entry.refs.size === 1) {
       // 首 ref：listener 已登记，此时才发首 subscribe（wire 响应可同步到达）。
       this.sendSubscribe(entry)
-    } else if (previous === 0 && resource.kind === 'thread-tree') {
-      // 同 root 的新 listener 复用 wire ref，但仍需一份当前权威快照。
-      this.requestResourceRefresh(resource)
+    } else if (previous === 0) {
+      if (resource.kind === 'thread-tree') {
+        // 同 root 的新 listener 复用 wire ref，但仍需一份当前权威快照。
+        this.requestResourceRefresh(resource)
+      }
+      if (!entry.suspended && entry.subscribedCursor !== null) {
+        const cursor = entry.subscribedCursor
+        this.notifyListener(listener, (target) => {
+          target.onSubscribed?.(cursor)
+        })
+      }
     }
     return () => {
       const current = this.subscriptions.get(key)
@@ -185,6 +195,7 @@ export class ApplicationEventManager {
       return false
     }
     entry.suspended = true
+    entry.subscribedCursor = null
     return this.connection.send({ type: 'unsubscribe', resource })
   }
 
@@ -298,6 +309,7 @@ export class ApplicationEventManager {
   }
 
   private handleOpen(): void {
+    this.clearSubscribedCursors()
     this.setConnectionIdentity(null)
     this.acceptedBrowserSessionId = null
     this.rejectPendingUsages('application event connection reopened')
@@ -305,10 +317,17 @@ export class ApplicationEventManager {
   }
 
   private handleClose(): void {
+    this.clearSubscribedCursors()
     this.threadResubscribeAttempts.clear()
     this.setConnectionIdentity(null)
     this.acceptedBrowserSessionId = null
     this.rejectPendingUsages('application event connection closed')
+  }
+
+  private clearSubscribedCursors(): void {
+    for (const entry of this.subscriptions.values()) {
+      entry.subscribedCursor = null
+    }
   }
 
   private resubscribeAll(): void {
@@ -320,6 +339,7 @@ export class ApplicationEventManager {
   }
 
   private sendSubscribe(entry: SubscriptionEntry): void {
+    entry.subscribedCursor = null
     const candidate = entry.resource.kind === 'thread'
       ? [...entry.refs.keys()].map((listener) => listener.getAfterEntryId?.()).find(Boolean)
       : undefined
@@ -362,6 +382,9 @@ export class ApplicationEventManager {
       if (entry == null || entry.suspended) {
         return
       }
+      if (message.code === 'SUBSCRIBE_FAILED' || message.code === 'RESOURCE_NOT_SUBSCRIBED') {
+        entry.subscribedCursor = null
+      }
       this.notifyListeners(entry, (listener) => {
         listener.onError?.(message.code, message.message)
       })
@@ -370,6 +393,16 @@ export class ApplicationEventManager {
     const entry = this.subscriptions.get(resourceKey(message.resource))
     if (entry == null || entry.suspended) {
       return
+    }
+    if (message.type === 'subscribed') {
+      entry.subscribedCursor = message.cursor
+    } else if (
+      message.type === 'event'
+      && 'cursor' in message
+      && message.cursor !== undefined
+      && entry.subscribedCursor !== null
+    ) {
+      entry.subscribedCursor = message.cursor
     }
     this.notifyListeners(entry, (listener) => {
       if (message.type === 'subscribed') {
@@ -418,11 +451,18 @@ export class ApplicationEventManager {
     notify: (listener: ApplicationEventListener) => void,
   ): void {
     for (const listener of [...entry.refs.keys()]) {
-      try {
-        notify(listener)
-      } catch (error) {
-        console.error('application event listener failed', error)
-      }
+      this.notifyListener(listener, notify)
+    }
+  }
+
+  private notifyListener(
+    listener: ApplicationEventListener,
+    notify: (listener: ApplicationEventListener) => void,
+  ): void {
+    try {
+      notify(listener)
+    } catch (error) {
+      console.error('application event listener failed', error)
     }
   }
 }

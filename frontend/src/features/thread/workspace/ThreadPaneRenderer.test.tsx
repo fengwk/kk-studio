@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AccountContext } from '@/features/account/account-context'
 import { createTextPart, partsToText } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
 import { ThreadPaneRenderer } from '@/features/thread/workspace'
@@ -116,20 +117,26 @@ function renderThreadPane({
   }
   const utils = render(
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
-        <MemoryRouter>
-          <ThreadPaneRenderer
-            space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
-            target={{ kind: 'thread', threadId }}
-            active
-            replace={replace}
-            open={noop}
-            openBeside={noop}
-            onUnsentChange={onUnsentChange}
-            openSpaceSettings={noop}
-          />
-        </MemoryRouter>
-      </ApplicationEventProvider>
+      <AccountContext.Provider value={{
+        user: { id: 'u-test', username: 'tester', role: 'USER', profile: {} },
+        refresh: async () => {},
+        signOut: async () => {},
+      }}>
+        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+          <MemoryRouter>
+            <ThreadPaneRenderer
+              space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
+              target={{ kind: 'thread', threadId }}
+              active
+              replace={replace}
+              open={noop}
+              openBeside={noop}
+              onUnsentChange={onUnsentChange}
+              openSpaceSettings={noop}
+            />
+          </MemoryRouter>
+        </ApplicationEventProvider>
+      </AccountContext.Provider>
     </QueryClientProvider>,
   )
   return { ...utils, replace, onUnsentChange }
@@ -146,7 +153,7 @@ function placeCaretAtStart(editor: HTMLElement) {
 describe('ThreadPaneRenderer', () => {
   it('keeps the stored Thread draft when the user browses sent messages with ArrowUp', async () => {
     // 浏览历史只改变编辑区显示；刷新后应恢复的是用户自己写的草稿，而不是召回的旧消息。
-    await saveThreadDraftParts(THREAD, [createTextPart('my unsent draft')], [])
+    await saveThreadDraftParts('u-test', THREAD, [createTextPart('my unsent draft')], [])
     renderThreadPane()
     const editor = screen.getByRole('textbox')
     await waitFor(() => expect(editor).toHaveTextContent('my unsent draft'))
@@ -156,7 +163,7 @@ describe('ThreadPaneRenderer', () => {
 
     await waitFor(() => expect(editor).toHaveTextContent('sent earlier'))
     await waitFor(async () =>
-      expect(partsToText((await loadThreadDraft(THREAD))?.parts ?? [])).toBe('my unsent draft'),
+      expect(partsToText((await loadThreadDraft('u-test', THREAD))?.parts ?? [])).toBe('my unsent draft'),
     )
   })
 

@@ -385,11 +385,14 @@ public class CanvasFunctionRunTransactions {
       return false;
     }
     CanvasFunctionFrozenRun observedFrozen = persistence.decode(observed);
-    CanvasDocument document = persistence.requireDocumentForUpdate(observedFrozen.canvasId());
-    if (!persistence.functionNodePresent(observedFrozen.canvasId(), nodeId)) {
+    CanvasDocument document = canvasStore.lockDocument(observedFrozen.canvasId()).orElse(null);
+    if (document == null || !persistence.functionNodePresent(observedFrozen.canvasId(), nodeId)) {
       return false;
     }
-    CanvasFunctionRun current = persistence.requireClaim(nodeId, requestId, leaseToken);
+    CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
+    if (!persistence.matchesClaim(current, requestId, leaseToken)) {
+      return false;
+    }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
     CanvasFunctionFrozenRun unknown =
         stateCodec.transition(frozen, frozen.submitState(), "UNKNOWN", frozen.adapterState());
@@ -452,11 +455,14 @@ public class CanvasFunctionRunTransactions {
       return false;
     }
     CanvasFunctionFrozenRun observedFrozen = persistence.decode(observed);
-    CanvasDocument document = persistence.requireDocumentForUpdate(observedFrozen.canvasId());
-    if (!persistence.functionNodePresent(observedFrozen.canvasId(), nodeId)) {
+    CanvasDocument document = canvasStore.lockDocument(observedFrozen.canvasId()).orElse(null);
+    if (document == null || !persistence.functionNodePresent(observedFrozen.canvasId(), nodeId)) {
       return false;
     }
-    CanvasFunctionRun current = persistence.requireClaim(nodeId, requestId, leaseToken);
+    CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
+    if (!persistence.matchesClaim(current, requestId, leaseToken)) {
+      return false;
+    }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
     CanvasFunctionFrozenRun failed =
         stateCodec.transition(frozen, frozen.submitState(), "FAILED", frozen.adapterState());

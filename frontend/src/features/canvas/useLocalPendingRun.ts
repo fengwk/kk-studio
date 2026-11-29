@@ -10,6 +10,7 @@ export interface LocalPendingRun {
  * 记录损坏时仍需让用户看到并手动确认丢弃，因此这里只读不清理；丢弃成功后由调用方置空。
  */
 export function useLocalPendingRun(
+  userId: string,
   canvasId: string,
   nodeId: string,
   runtimeErrors: Record<string, LocalPendingRun> | undefined,
@@ -22,11 +23,11 @@ export function useLocalPendingRun(
       setState(runtimeError)
       return
     }
-    const inspected = inspectLocalPendingRun(canvasId, nodeId)
+    const inspected = inspectLocalPendingRun(userId, canvasId, nodeId)
     setState(inspected.error && inspected.raw !== null
       ? { raw: inspected.raw }
       : null)
-  }, [canvasId, nodeId, runtimeErrors])
+  }, [canvasId, nodeId, runtimeErrors, userId])
 
   return [state, setState]
 }

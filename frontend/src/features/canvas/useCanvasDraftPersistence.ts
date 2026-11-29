@@ -278,8 +278,9 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
   }, [setState])
 
   const setPositionDrafts = useCallback((updater: (current: DraftPositions) => DraftPositions) => {
-    const nextPositions = updater(positionsRef.current)
-    if (nextPositions === positionsRef.current) {
+    const previousPositions = positionsRef.current
+    const nextPositions = updater(previousPositions)
+    if (nextPositions === previousPositions) {
       return
     }
     positionsRef.current = nextPositions
@@ -299,12 +300,16 @@ export function useCanvasDraftPersistence({ scope, canvasId, viewSlot, userId, d
       }
       changed = true
     }
-    for (const id of Object.keys(positionsRef.current)) {
+    for (const [id, previousPosition] of Object.entries(previousPositions)) {
       if (id in nextPositions) {
         continue
       }
       const existing = nextDrafts[id]
-      if (!existing) {
+      if (
+        !existing?.position
+        || existing.position.x !== previousPosition.x
+        || existing.position.y !== previousPosition.y
+      ) {
         continue
       }
       const stripped = removeDraftField(existing, 'position')

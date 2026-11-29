@@ -65,7 +65,7 @@ test.describe('Canvas generation panel localized JSON reason', () => {
 async function seedCorruptPendingRecord(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem(
-      'kk-studio.canvas.pending-run:8d3b8a2e-4b9f-4c5d-9e6f-1a2b3c4d5e6f:00000000-0000-4000-8000-000000000009',
+      `kk-studio.canvas.pending-run:${JSON.stringify(['user-1', '8d3b8a2e-4b9f-4c5d-9e6f-1a2b3c4d5e6f', '00000000-0000-4000-8000-000000000009'])}`,
       'invalid-json',
     )
   })
