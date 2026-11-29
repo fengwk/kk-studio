@@ -13,16 +13,21 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.context.ContextRegistry;
+import io.micrometer.context.ContextSnapshotFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -31,10 +36,18 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.canvas.CanvasFunction;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
+import fun.fengwk.kkstudio.canvas.CanvasTransform;
+import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
@@ -47,7 +60,18 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionSubmitState;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonText;
+import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionWorker;
+import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
+import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
@@ -84,11 +108,14 @@ import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 真实隔离 PostgreSQL 与真实 HTTP 上 OpenCLI 插件的凭据与生命周期集成测试。
@@ -532,6 +559,193 @@ class OpenCliPluginPostgresIntegrationTest {
             });
   }
 
+  /** Runtime 生成的 SUBMITTED 恢复计划只能让真实 Seedance 适配器查询原任务。 */
+  @Test
+  void resumesSeedanceFromPersistedSubmissionWithoutResubmitting() throws IOException {
+    String functionName = "seedance2.0";
+    String executionId = "seedance-original-submission";
+    String assetId = "0123456789abcdef";
+    List<RecordedRequest> requests = new CopyOnWriteArrayList<>();
+    HttpServer server = createSeedanceRecoveryServer(requests, executionId, assetId);
+    String hubOrigin = "http://127.0.0.1:" + server.getAddress().getPort() + "/";
+    String values =
+        """
+        {"enabled":true,"baseUrl":"%s","seedance":{"enabled":true,
+         "workspaceId":"test-workspace","statusPollIntervalMillis":1}}
+        """
+            .formatted(hubOrigin);
+
+    createContextRunner()
+        .withUserConfiguration(SeedanceRecoveryRuntimeConfiguration.class)
+        .withBean(JdbcClient.class, () -> JdbcClient.create(dataSource))
+        .withBean(PlatformTransactionManager.class, () -> transactionManager)
+        .run(
+            context -> {
+              // 空队列先停后台调度，并等启动时可能在途的 claim 退出，再写入任何 Run。
+              context.getBean("canvasFunctionDispatcherLifecycle", SmartLifecycle.class).stop();
+              context
+                  .getBean("canvasFunctionDrainExecutor", ExecutorService.class)
+                  .submit(() -> {})
+                  .get(10, TimeUnit.SECONDS);
+              PluginCatalogRuntime catalogRuntime = context.getBean(PluginCatalogRuntime.class);
+              configurationService(context, catalogRuntime)
+                  .configure(
+                      PLUGIN_ID, 1L, values, Map.of("apiKey", SecretUpdate.set("key-1")), false);
+              CanvasFunctionVersion version;
+              try (PluginCatalogRuntime.Lease lease = catalogRuntime.acquire()) {
+                CanvasFunctionDefinition definition =
+                    PluginCanvasFunctionCatalog.of(lease.snapshot())
+                        .catalog()
+                        .find(functionName)
+                        .orElseThrow()
+                        .function();
+                version =
+                    new CanvasFunctionVersion(
+                        CanvasFunctionCatalog.definitionFingerprint(definition));
+              }
+
+              PostgresqlCanvasStore canvasStore = context.getBean(PostgresqlCanvasStore.class);
+              PostgresqlCanvasFunctionRunRepository runs =
+                  context.getBean(PostgresqlCanvasFunctionRunRepository.class);
+              CanvasFunctionRunTransactions transactions =
+                  context.getBean(CanvasFunctionRunTransactions.class);
+              CanvasFunctionWorkStore workStore = context.getBean(CanvasFunctionWorkStore.class);
+              CanvasFunctionRunStateCodec codec =
+                  context.getBean(CanvasFunctionRunStateCodec.class);
+              UUID canvasId = UUID.randomUUID();
+              UUID nodeId = UUID.randomUUID();
+              UUID requestId = UUID.randomUUID();
+              Duration leaseDuration = Duration.ofSeconds(30);
+              canvasStore.addDocument(canvasId, "Seedance recovery");
+              canvasStore.addNode(
+                  new NodeRecord(
+                      nodeId,
+                      canvasId,
+                      "video",
+                      new CanvasTransform(0, 0, 100, 100),
+                      null,
+                      new CanvasFunction(
+                          functionName,
+                          new JsonObject(Map.of("prompt", new JsonText("test video"))))));
+              transactions.start(canvasId, nodeId, requestId.toString(), version);
+              ClaimedRun original =
+                  workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
+              // 只持久化旧提交的执行 ID，未确认的提交由生产 RESUME 推进为 SUBMITTED。
+              transactions.beginSubmit(
+                  codec.decode(original.run().stateJson()), original.leaseToken());
+              transactions.checkpoint(
+                  canvasId,
+                  nodeId,
+                  requestId,
+                  original.leaseToken(),
+                  "SEEDANCE_SUBMISSION_POLLING",
+                  Map.of("hubOrigin", hubOrigin, "executionId", executionId));
+              assertTrue(
+                  transactions.markUnknown(
+                      nodeId, requestId, original.leaseToken(), "Submission outcome unknown"));
+              assertEquals(
+                  CanvasFunctionRunStatus.UNKNOWN,
+                  runs.findByNodeId(nodeId).orElseThrow().status());
+
+              transactions.resolve(
+                  canvasId,
+                  nodeId,
+                  requestId.toString(),
+                  CanvasFunctionUnknownResolution.RESUME,
+                  "Verified original execution ID");
+              ClaimedRun resumed =
+                  workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
+              assertEquals(requestId, resumed.requestId());
+              CanvasFunctionFrozenRun frozen = codec.decode(resumed.run().stateJson());
+              assertEquals(CanvasFunctionSubmitState.SUBMITTED, frozen.submitState());
+              assertEquals("SUBMITTED", frozen.stage());
+              assertEquals(executionId, frozen.adapterState().get("executionId"));
+              context.getBean(CanvasFunctionWorker.class).run(resumed);
+
+              assertEquals(
+                  List.of("GET /api/executions/" + executionId, "POST /api/opencli/execute"),
+                  requests.stream()
+                      .map(request -> request.method() + " " + request.path())
+                      .toList());
+              assertTrue(
+                  isSeedanceStatusRequest(requests.get(1).body(), assetId),
+                  () ->
+                      "Expected only status for the recovered asset, got "
+                          + requests.get(1).body());
+              CanvasFunctionRun terminal = runs.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.FAILED, terminal.status());
+              assertEquals(
+                  assetId, codec.decode(terminal.stateJson()).adapterState().get("assetId"));
+            });
+  }
+
+  private HttpServer createSeedanceRecoveryServer(
+      List<RecordedRequest> requests, String executionId, String assetId) throws IOException {
+    HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext(
+        "/",
+        exchange -> {
+          // 根 handler 记录所有请求（包括上传和重提），只允许按序查原执行及其返回的资产。
+          try (exchange) {
+            String body =
+                new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            RecordedRequest request =
+                new RecordedRequest(
+                    exchange.getRequestMethod(),
+                    exchange.getRequestURI().getPath(),
+                    exchange.getRequestHeaders().getFirst("Authorization"),
+                    body);
+            requests.add(request);
+            String responseId;
+            String stdout;
+            if (requests.size() == 1
+                && "GET".equals(request.method())
+                && ("/api/executions/" + executionId).equals(request.path())) {
+              responseId = executionId;
+              stdout =
+                  "{\"status\":\"submitted\",\"submitted\":true,\"assetId\":\"" + assetId + "\"}";
+            } else if (requests.size() == 2
+                && "POST".equals(request.method())
+                && "/api/opencli/execute".equals(request.path())
+                && isSeedanceStatusRequest(body, assetId)) {
+              responseId = "seedance-status-query";
+              stdout = "{\"status\":\"cancelled\"}";
+            } else {
+              exchange.sendResponseHeaders(400, -1);
+              return;
+            }
+            byte[] response =
+                """
+            {"status":200,"code":"OK","success":true,"data":{"id":"%s","status":"SUCCEEDED",
+             "stdoutTruncated":false,"stderrTruncated":false,"stdout":%s,"resources":[]}}
+            """
+                    .formatted(responseId, HTTP_MAPPER.writeValueAsString(stdout))
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+          }
+        });
+    server.start();
+    runningServers.add(server);
+    return server;
+  }
+
+  private static boolean isSeedanceStatusRequest(String body, String assetId) {
+    JsonNode args = HTTP_MAPPER.readTree(body).path("argv");
+    if (!args.isArray()) {
+      return false;
+    }
+    List<String> argv = args.valueStream().map(JsonNode::asString).toList();
+    int searchKey = argv.indexOf("--search_key");
+    return searchKey >= 2
+        && searchKey == argv.lastIndexOf("--search_key")
+        && searchKey + 1 < argv.size()
+        && argv.subList(0, 2).equals(List.of("jimeng-agent", "status"))
+        && assetId.equals(argv.get(searchKey + 1))
+        && argv.stream().noneMatch(arg -> arg.equals("--submit") || arg.startsWith("--submit="));
+  }
+
   private static String enabledValues(HttpServer server) {
     return "{\"enabled\":true,\"baseUrl\":\"http://127.0.0.1:"
         + server.getAddress().getPort()
@@ -713,6 +927,40 @@ class OpenCliPluginPostgresIntegrationTest {
   }
 
   private record RecordedRequest(String method, String path, String authorization, String body) {}
+
+  /** 使用真实 Canvas Infra；宿主只提供公共依赖和不访问对象存储的替身。 */
+  @TestConfiguration(proxyBeanMethods = false)
+  @EnableTransactionManagement
+  @Import(CanvasInfraAutoConfiguration.class)
+  static class SeedanceRecoveryRuntimeConfiguration {
+    @Bean
+    ContextSnapshotFactory contextSnapshotFactory() {
+      return ContextSnapshotFactory.builder()
+          .contextRegistry(new ContextRegistry())
+          .clearMissing(true)
+          .build();
+    }
+
+    @Bean
+    Clock clock() {
+      return Clock.systemUTC();
+    }
+
+    @Bean
+    CanvasBlobReleaser canvasBlobReleaser() {
+      return mock(CanvasBlobReleaser.class);
+    }
+
+    @Bean
+    PlatformCanvasFunctionBlobAccess canvasFunctionBlobAccess() {
+      return mock(PlatformCanvasFunctionBlobAccess.class);
+    }
+
+    @Bean
+    CanvasBlobResourceMaterializer canvasBlobResourceMaterializer() {
+      return mock(CanvasBlobResourceMaterializer.class);
+    }
+  }
 
   @Configuration(proxyBeanMethods = false)
   static class RegistryConfiguration {
