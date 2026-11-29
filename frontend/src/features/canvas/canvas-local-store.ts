@@ -6,7 +6,10 @@
  * - 写入必须等待 `transaction.oncomplete` 才算真正落盘；`onabort`/`onerror` 一律上报，
  *   绝不依据 `request.onsuccess` 提前宣称已持久化。
  * - IndexedDB 不可用时绝不假装已落盘：内存回退可用于当前标签页会话，但必须向调用方告警。
+ * - 每个库复用一条共享连接（见 `@/shared/lib/indexed-db`），不为单次读写另开连接。
  */
+
+import { openSharedDatabase, type IndexedDbUpgrade } from '@/shared/lib/indexed-db'
 
 import { canvasViewKey } from './canvas-view-key'
 
@@ -68,36 +71,18 @@ export function notifyCanvasStorageError(error: Error): void {
 }
 
 /**
- * 打开（必要时升级）本地数据库。升级回调在 versionchange 事务内创建 object store 与索引。
+ * 获取本地数据库的共享连接（必要时升级）。升级回调在 versionchange 事务内创建 object store 与索引；
+ * 打开失败时上报存储异常。
  */
 export function openCanvasDatabase(
   factory: IDBFactory,
   databaseName: string,
   version: number,
-  upgrade: (db: IDBDatabase, transaction: IDBTransaction | null, oldVersion: number) => void,
+  upgrade: IndexedDbUpgrade,
 ): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    try {
-      const request = factory.open(databaseName, version)
-
-      request.onupgradeneeded = (event) => {
-        const transaction = (event.target as IDBOpenDBRequest | null)?.transaction ?? null
-        upgrade(request.result, transaction, event.oldVersion)
-      }
-
-      request.onsuccess = () => {
-        resolve(request.result)
-      }
-
-      request.onerror = () => {
-        const error = request.error ?? new Error(`Failed to open ${databaseName}`)
-        notifyCanvasStorageError(error)
-        reject(error)
-      }
-    } catch (error) {
-      const storageError = toStorageError(error)
-      notifyCanvasStorageError(storageError)
-      reject(storageError)
-    }
+  return openSharedDatabase(factory, databaseName, version, upgrade).catch((error: unknown) => {
+    const storageError = toStorageError(error)
+    notifyCanvasStorageError(storageError)
+    throw storageError
   })
 }

@@ -217,7 +217,7 @@ Stop 复用 stopRequestId 处理未知结果，覆盖当前 Thread 与完整后�
 `stoppedThreads` 保留逐 Thread 取消事实，根 Composer 与目标编辑区只恢复该根的
 人工 `USER_MESSAGE`，子代理不建立人工草稿；
 `CUSTOM_MESSAGE`、`NOTIFICATION` 与配置命令不恢复草稿。
-IndexedDB 在同一事务保存草稿与已合并的回执身份；响应和 snapshot 共用幂等恢复通道。
+IndexedDB 按库名惰性复用共享连接（收到 `versionchange` 立即关闭并清缓存，连接关闭、升级中止、`blocked` 或打开失败不保留缓存以便重开），并在同一事务保存草稿与已合并的回执身份；响应和 snapshot 共用幂等恢复通道。
 恢复 generation 拒绝跨标签页的陈旧覆盖写，失败明确提示并支持手动重试。
 NOTIFICATION 使用系统样式展示，不进入人类消息队列、上下键历史或草稿。
 审批复用 decisionId，操作者由服务端解析；切换 ALLOW/DENY 生成新身份。
@@ -336,7 +336,7 @@ Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结
 保存失败或画布切换时停止后续删除；删除期间不为目标节点接收新的函数草稿。
 
 草稿、待确认命令与视口统一按 `userId` 与 `canvasId/slot` 区分用户和视图；草稿和待确认命令还按编辑会话隔离。服务端仍按账号校验画布归属。
-IndexedDB 草稿 ACK 物理完成后才删除持久 operation，草稿保存与 ACK 共用序列化链；
+IndexedDB 按库名复用共享连接；草稿 ACK 先按节点合并并在单个 `readwrite` 事务内每节点读写一次，物理完成后才删除持久 operation，草稿保存与 ACK 共用序列化链；
 位置草稿移除时比对旧键集合与坐标，只移除仍匹配该位置的 `position` 字段而不触碰更新后的坐标或其他字段草稿；generation 防止旧响应清除新输入，卸载围栏保护底层存储。
 “已保存”要求 command、draft 均无 pending 且无 storageError。
 bfcache 恢复时复验 scope 所有权，活标签冲突触发安全 reload。

@@ -10,6 +10,7 @@ import {
 import { useCanvasScope } from '@/features/canvas/canvas-controller-scope'
 import { createInitialCanvasState } from '@/features/canvas/canvas-local-state'
 import {
+  ackCanvasDrafts,
   deleteCanvasDraft,
   loadCanvasDrafts,
   saveCanvasDraft,
@@ -94,7 +95,7 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
     expect(loadedSession2[NODE_A]).toBeUndefined()
   })
 
-  it('isolates drafts by explicit view slot', async () => {
+  it('isolates drafts by explicit view slot and userId', async () => {
     const idbFactory = createMockIDBFactory()
     const draft: CanvasNodeDraft = {
       generation: 1,
@@ -106,6 +107,97 @@ describe('Canvas Drafts & IndexedDB Architecture', () => {
 
     expect((await loadCanvasDrafts(CANVAS_ID, { userId: USER_ID, viewSlot: 0, idbFactory }))[NODE_A]).toEqual(draft)
     expect((await loadCanvasDrafts(CANVAS_ID, { userId: USER_ID, viewSlot: 1, idbFactory }))[NODE_A]).toBeUndefined()
+    expect((await loadCanvasDrafts(CANVAS_ID, { userId: 'user-2', viewSlot: 0, idbFactory }))[NODE_A]).toBeUndefined()
+  })
+
+  it('reuses one drafts database connection and reopens it after versionchange or close', async () => {
+    // 测试意图：草稿读写复用同一连接；其他标签页升级或浏览器意外关闭时释放连接，后续读写自动重开且数据仍在。
+    const idbFactory = createMockIDBFactory()
+    const options = { userId: USER_ID, viewSlot: 0, idbFactory }
+    const draft: CanvasNodeDraft = { generation: 1, updatedAt: 1000, position: { x: 1, y: 2 } }
+
+    await saveCanvasDraft(CANVAS_ID, NODE_A, draft, options)
+    await saveCanvasDraft(CANVAS_ID, NODE_B, draft, options)
+    await loadCanvasDrafts(CANVAS_ID, options)
+    expect(idbFactory.openCount('kk-studio.canvas.drafts')).toBe(1)
+
+    idbFactory.fireVersionChange('kk-studio.canvas.drafts')
+    expect(idbFactory.liveConnectionCount('kk-studio.canvas.drafts')).toBe(0)
+
+    await deleteCanvasDraft(CANVAS_ID, NODE_B, options)
+    expect(Object.keys(await loadCanvasDrafts(CANVAS_ID, options))).toEqual([NODE_A])
+    expect(idbFactory.openCount('kk-studio.canvas.drafts')).toBe(2)
+
+    idbFactory.fireClose('kk-studio.canvas.drafts')
+    expect(Object.keys(await loadCanvasDrafts(CANVAS_ID, options))).toEqual([NODE_A])
+    expect(idbFactory.openCount('kk-studio.canvas.drafts')).toBe(3)
+  })
+
+  it('applies every ACK for the same node in one batch while preserving newer generations', async () => {
+    // 测试意图：同一批 ACK 中同一节点的多个字段都要清除，后一个字段的写入不能覆盖前一个字段的清除结果；
+    // 同批内过旧 generation 的 ACK 跳过，匹配 generation 的 ACK 仍生效。
+    const idbFactory = createMockIDBFactory()
+    const options = { userId: USER_ID, viewSlot: 0, idbFactory }
+    await saveCanvasDraft(CANVAS_ID, NODE_A, {
+      generation: 2,
+      updatedAt: 1000,
+      position: { x: 1, y: 2 },
+      text: { name: 'A', markdown: 'text' },
+      groupId: 'group-1',
+    }, options)
+    await saveCanvasDraft(CANVAS_ID, NODE_B, {
+      generation: 1,
+      updatedAt: 1000,
+      position: { x: 3, y: 4 },
+      text: { name: 'B', markdown: 'text' },
+    }, options)
+
+    await ackCanvasDrafts(CANVAS_ID, [
+      { nodeId: NODE_A, field: 'text', generation: 2 },
+      { nodeId: NODE_B, field: 'position', generation: 1 },
+      { nodeId: NODE_A, field: 'position', generation: 2 },
+      { nodeId: NODE_A, field: 'group', generation: 1 },
+      { nodeId: NODE_B, field: 'text', generation: 1 },
+    ], options)
+
+    const persisted = await loadCanvasDrafts(CANVAS_ID, options)
+    expect(persisted[NODE_A]?.position).toBeUndefined()
+    expect(persisted[NODE_A]?.text).toBeUndefined()
+    expect(persisted[NODE_A]?.groupId).toBe('group-1')
+    expect(persisted[NODE_B]).toBeUndefined()
+  })
+
+  it('applies grouped ACKs consistently in memory fallback mode', async () => {
+    // 测试意图：IndexedDB 不可用时的内存回退路径同样按节点合并同批多字段 ACK，并跳过过旧 generation。
+    Object.defineProperty(window, 'indexedDB', { configurable: true, writable: true, value: undefined })
+    const options = { userId: USER_ID, viewSlot: 0 }
+    await saveCanvasDraft(CANVAS_ID, NODE_A, {
+      generation: 2,
+      updatedAt: 1000,
+      position: { x: 1, y: 2 },
+      text: { name: 'A', markdown: 'text' },
+      groupId: 'group-1',
+    }, options)
+    await saveCanvasDraft(CANVAS_ID, NODE_B, {
+      generation: 1,
+      updatedAt: 1000,
+      position: { x: 3, y: 4 },
+      text: { name: 'B', markdown: 'text' },
+    }, options)
+
+    await ackCanvasDrafts(CANVAS_ID, [
+      { nodeId: NODE_A, field: 'text', generation: 2 },
+      { nodeId: NODE_A, field: 'position', generation: 2 },
+      { nodeId: NODE_A, field: 'group', generation: 1 },
+      { nodeId: NODE_B, field: 'position', generation: 1 },
+      { nodeId: NODE_B, field: 'text', generation: 1 },
+    ], options)
+
+    const persisted = await loadCanvasDrafts(CANVAS_ID, options)
+    expect(persisted[NODE_A]?.text).toBeUndefined()
+    expect(persisted[NODE_A]?.position).toBeUndefined()
+    expect(persisted[NODE_A]?.groupId).toBe('group-1')
+    expect(persisted[NODE_B]).toBeUndefined()
   })
 
   it('notifies storage error listeners when IndexedDB transaction fails', async () => {

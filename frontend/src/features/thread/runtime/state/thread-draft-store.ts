@@ -5,6 +5,7 @@ import {
 } from '@/features/thread/composer/composer-parts'
 import { prependCancelledMessages } from '@/features/thread/runtime/state/cancelled-message-parts'
 import type { HarnessStoppedThreadReceiptDTO } from '@/shared/api/generated/contracts'
+import { openSharedDatabase } from '@/shared/lib/indexed-db'
 import { isRecord } from '@/shared/lib/value'
 
 /**
@@ -44,8 +45,7 @@ const DB_NAME_PREFIX = 'kk-studio.thread-drafts:'
 const DB_VERSION = 1
 const STORE_NAME = 'threadDrafts'
 
-// 连接与写入链都按 indexedDB 实现与登录用户身份隔离。
-const connections = new WeakMap<IDBFactory, Map<string, Promise<IDBDatabase>>>()
+// 写入链按 indexedDB 实现与登录用户身份隔离；连接按用户库名共享。
 const writeChains = new WeakMap<IDBFactory, Map<string, Promise<unknown>>>()
 
 function resolveFactory(): IDBFactory | null {
@@ -56,43 +56,22 @@ function databaseName(userId: string): string {
   return `${DB_NAME_PREFIX}${userId}`
 }
 
+function upgradeDrafts(db: IDBDatabase): void {
+  if (!db.objectStoreNames.contains(STORE_NAME)) {
+    db.createObjectStore(STORE_NAME, { keyPath: 'threadId' })
+  }
+}
+
 function openDatabase(factory: IDBFactory, userId: string): Promise<IDBDatabase> {
   if (!userId.trim()) {
     return Promise.reject(new Error('userId is required to access thread drafts'))
   }
-  const name = databaseName(userId)
-  let byName = connections.get(factory)
-  if (byName == null) {
-    byName = new Map()
-    connections.set(factory, byName)
-  }
-  const cached = byName.get(name)
-  if (cached != null) {
-    return cached
-  }
-  const database = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = factory.open(name, DB_VERSION)
-    request.onupgradeneeded = () => {
-      const db = request.result
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'threadId' })
-      }
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => {
-      if (connections.get(factory)?.get(name) === database) {
-        connections.get(factory)?.delete(name)
-      }
-      reject(request.error ?? new Error('Failed to open thread draft database'))
-    }
-  })
-  byName.set(name, database)
-  return database
+  return openSharedDatabase(factory, databaseName(userId), DB_VERSION, upgradeDrafts)
 }
 
 /**
  * 同一用户与 Thread 的读改写串行：回执合并与草稿保存共享同一条链，顺序即调用顺序。
- * 连接在入队时固定，迟到的写任务不会落到之后才建立的连接上。
+ * 任务轮到执行时才获取连接，前一个任务期间连接因 versionchange 关闭也会重新打开。
  */
 function enqueueWrite<T>(
   userId: string,
@@ -103,13 +82,12 @@ function enqueueWrite<T>(
   if (factory == null) {
     return Promise.reject(new Error('IndexedDB is not available'))
   }
-  const database = openDatabase(factory, userId)
   const chains = writeChains.get(factory) ?? new Map<string, Promise<unknown>>()
   writeChains.set(factory, chains)
   const chainKey = JSON.stringify([userId, threadId])
   const previous = chains.get(chainKey) ?? Promise.resolve()
   // 任务在链上前一个写完成后才启动，读改写因此严格按调用顺序串行。
-  const run = () => database.then((db) => task(db))
+  const run = () => openDatabase(factory, userId).then((db) => task(db))
   const next = previous.then(run, run)
   chains.set(chainKey, next.catch(() => undefined))
   return next

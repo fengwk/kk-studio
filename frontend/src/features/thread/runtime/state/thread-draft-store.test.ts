@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { createMockIDBFactory } from '@/test-support/mock-idb'
-
-
+import { createMockIDBFactory, type MockIDBFactory } from '@/test-support/mock-idb'
 import {
   createAttachmentPart,
   createResourcePart,
@@ -334,16 +332,57 @@ describe('thread draft store', () => {
     expect(occurrences(text, 'message B')).toBe(1)
   })
 
-  it('rejects when IndexedDB cannot be opened instead of reporting an empty draft', async () => {
-    // 测试意图：存储资源不可用必须显式失败，绝不能以 null 静默冒充「没有草稿」。
+  it('shares one connection per user database and reopens it after versionchange or close', async () => {
+    // 测试意图：同一用户的读写复用一条连接；其他标签页升级或浏览器意外关闭连接后释放并自动重开；
+    // 用户库彼此独立，一个用户的连接被释放不影响另一个用户。
+    const factory = window.indexedDB as MockIDBFactory
+    const aliceDb = 'kk-studio.thread-drafts:u-alice'
+    const bobDb = 'kk-studio.thread-drafts:u-bob'
+
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('one')], [])
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('two')], [])
+    await loadThreadDraft(USER_A, threadId)
+    await saveThreadDraftParts(USER_B, threadId, [createTextPart('bob')], [])
+    expect(factory.openCount(aliceDb)).toBe(1)
+    expect(factory.openCount(bobDb)).toBe(1)
+
+    factory.fireVersionChange(aliceDb)
+    expect(factory.liveConnectionCount(aliceDb)).toBe(0)
+
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('after upgrade')], [])
+    expect(partsToText((await readRecord(threadId)).parts)).toBe('after upgrade')
+    expect(factory.openCount(aliceDb)).toBe(2)
+    expect(partsToText((await readRecord(threadId, USER_B)).parts)).toBe('bob')
+    expect(factory.openCount(bobDb)).toBe(1)
+
+    factory.fireClose(aliceDb)
+    await saveThreadDraftParts(USER_A, threadId, [createTextPart('after close')], [])
+    expect(partsToText((await readRecord(threadId)).parts)).toBe('after close')
+    expect(factory.openCount(aliceDb)).toBe(3)
+    expect(factory.openCount(bobDb)).toBe(1)
+  })
+
+  it('rejects when IndexedDB cannot be opened, does not cache failure, and retries on next access', async () => {
+    // 测试意图：存储资源不可用必须显式失败，绝不能以 null 静默冒充「没有草稿」；且打开失败不缓存，恢复后可重试成功。
+    const failing = createMockIDBFactory({ shouldFailOpen: true })
+    const healthy = createMockIDBFactory()
+    const open = vi.fn<IDBFactory['open']>()
+      .mockImplementationOnce((name, version) => failing.open(name, version))
+      .mockImplementationOnce((name, version) => failing.open(name, version))
+      .mockImplementation((name, version) => healthy.open(name, version))
     Object.defineProperty(window, 'indexedDB', {
       configurable: true,
       writable: true,
-      value: createMockIDBFactory({ shouldFailOpen: true }),
+      value: { open } as unknown as IDBFactory,
     })
 
     await expect(loadThreadDraft(USER_A, threadId)).rejects.toThrow()
     await expect(saveThreadDraftParts(USER_A, threadId, [createTextPart('draft')], [])).rejects.toThrow()
+
+    await expect(saveThreadDraftParts(USER_A, threadId, [createTextPart('recovered')], []))
+      .resolves.toEqual({ status: 'SAVED' })
+    expect(partsToText((await readRecord(threadId)).parts)).toBe('recovered')
+    expect(open).toHaveBeenCalledTimes(3)
   })
 
   it('rejects when the IndexedDB transaction fails so callers can surface it', async () => {

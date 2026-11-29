@@ -125,6 +125,27 @@ describe('Canvas 待确认操作持久化 (operation store)', () => {
       .toEqual([])
   })
 
+  it('复用共享连接并在 versionchange / close 后自动重开', async () => {
+    // 测试意图：待确认操作库共享单连接；收到 versionchange 或浏览器关闭后释放并自动重开，已存记录不丢失。
+    const idbFactory = createMockIDBFactory()
+    const scoped = { viewSlot: 0, idbFactory, userId: 'user-1', editingSessionId: 'tab-1' }
+    const saved = operation(1, KEY_1, 'first', 0, 'tab-1')
+
+    await saveCanvasOperation(saved, scoped)
+    await loadCanvasOperations(CANVAS_ID, scoped)
+    expect(idbFactory.openCount('kk-studio.canvas.operations')).toBe(1)
+
+    idbFactory.fireVersionChange('kk-studio.canvas.operations')
+    expect(idbFactory.liveConnectionCount('kk-studio.canvas.operations')).toBe(0)
+    expect(await loadCanvasOperations(CANVAS_ID, scoped)).toEqual([saved])
+    expect(idbFactory.openCount('kk-studio.canvas.operations')).toBe(2)
+
+    idbFactory.fireClose('kk-studio.canvas.operations')
+    await deleteCanvasOperation(saved.id, scoped)
+    expect(await loadCanvasOperations(CANVAS_ID, scoped)).toEqual([])
+    expect(idbFactory.openCount('kk-studio.canvas.operations')).toBe(3)
+  })
+
   it('事务 abort 时 reject 并上报存储异常，绝不假装落盘成功', async () => {
     const idbFactory = createMockIDBFactory({ shouldAbortTransaction: true })
     const onError = vi.fn()

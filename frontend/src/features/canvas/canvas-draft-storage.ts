@@ -248,6 +248,7 @@ export async function deleteCanvasDraft(
  * 依据 CanvasDraftAck 列表，在持久层精确清除匹配 generation 的草稿字段。
  * 必须在单个 readwrite transaction 中执行，严格等待 transaction.oncomplete 才算持久落盘完成。
  * 绝不可先删除 operation 后清草稿；如果 transaction abort/error，Promise 立即 reject。
+ * 同一节点的多条 ACK 先合并，每个节点只读写一次记录，避免同批内后写覆盖先写。
  */
 export async function ackCanvasDrafts(
   canvasId: string,
@@ -258,20 +259,24 @@ export async function ackCanvasDrafts(
     return
   }
   const scope = resolveScope(canvasId, options)
+  const acksByNode = groupAcksByNode(acks)
   const factory = resolveIdbFactory(options)
 
   if (!factory) {
-    for (const ack of acks) {
-      const key = `${scope.sessionKey}:${ack.nodeId}`
+    for (const [nodeId, nodeAcks] of acksByNode) {
+      const key = `${scope.sessionKey}:${nodeId}`
       const record = memoryFallbackStore.get(key)
-      if (record && record.draft) {
-        const field = ack.field === 'group' ? 'groupId' : ack.field
-        const next = removeDraftField(record.draft, field, ack.generation)
-        if (next) {
-          memoryFallbackStore.set(key, { ...record, draft: next, updatedAt: Date.now() })
-        } else {
-          memoryFallbackStore.delete(key)
-        }
+      if (!record || !record.draft) {
+        continue
+      }
+      const next = applyAcksToDraft(record.draft, nodeAcks)
+      if (next === record.draft) {
+        continue
+      }
+      if (next) {
+        memoryFallbackStore.set(key, { ...record, draft: next, updatedAt: Date.now() })
+      } else {
+        memoryFallbackStore.delete(key)
       }
     }
     return
@@ -279,48 +284,88 @@ export async function ackCanvasDrafts(
 
   const db = await openCanvasDatabase(factory, DB_NAME, DB_VERSION, upgradeDrafts)
   return new Promise((resolve, reject) => {
+    let settled = false
+    const fail = (error: Error) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      notifyCanvasStorageError(error)
+      reject(error)
+    }
+
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite')
       const store = tx.objectStore(STORE_NAME)
 
-      for (const ack of acks) {
-        const key = `${scope.sessionKey}:${ack.nodeId}`
+      for (const [nodeId, nodeAcks] of acksByNode) {
+        const key = `${scope.sessionKey}:${nodeId}`
         const getReq = store.get(key)
         getReq.onsuccess = () => {
           const record = getReq.result as CanvasDraftRecord | undefined
           if (!record || !record.draft) {
             return
           }
-          const field = ack.field === 'group' ? 'groupId' : ack.field
-          const next = removeDraftField(record.draft, field, ack.generation)
+          const next = applyAcksToDraft(record.draft, nodeAcks)
+          if (next === record.draft) {
+            return
+          }
           if (next) {
-            store.put({ ...record, draft: next, updatedAt: Date.now() })
+            const putReq = store.put({ ...record, draft: next, updatedAt: Date.now() })
+            putReq.onerror = () => {
+              fail(putReq.error ?? new Error(`Failed to update draft for node ${nodeId} while applying ACKs`))
+            }
           } else {
-            store.delete(key)
+            const deleteReq = store.delete(key)
+            deleteReq.onerror = () => {
+              fail(deleteReq.error ?? new Error(`Failed to delete draft for node ${nodeId} while applying ACKs`))
+            }
           }
         }
         getReq.onerror = () => {
-          // Transaction will abort on error
+          fail(getReq.error ?? new Error(`Failed to read draft for node ${nodeId} while applying ACKs`))
         }
       }
 
       tx.oncomplete = () => {
-        resolve()
+        if (!settled) {
+          settled = true
+          resolve()
+        }
       }
       tx.onabort = () => {
-        const error = tx.error ?? new Error('Transaction aborted while applying draft ACKs')
-        notifyCanvasStorageError(error)
-        reject(error)
+        fail(tx.error ?? new Error('Transaction aborted while applying draft ACKs'))
       }
       tx.onerror = () => {
-        const error = tx.error ?? new Error('Transaction failed while applying draft ACKs')
-        notifyCanvasStorageError(error)
-        reject(error)
+        fail(tx.error ?? new Error('Transaction failed while applying draft ACKs'))
       }
     } catch (error) {
-      const storageError = toStorageError(error)
-      notifyCanvasStorageError(storageError)
-      reject(storageError)
+      fail(toStorageError(error))
     }
   })
+}
+
+function groupAcksByNode(acks: CanvasDraftAck[]): Map<string, CanvasDraftAck[]> {
+  const byNode = new Map<string, CanvasDraftAck[]>()
+  for (const ack of acks) {
+    const nodeAcks = byNode.get(ack.nodeId)
+    if (nodeAcks) {
+      nodeAcks.push(ack)
+    } else {
+      byNode.set(ack.nodeId, [ack])
+    }
+  }
+  return byNode
+}
+
+/** 依次应用同一节点的 ACK；全部字段清空后返回 null，表示删除整条草稿。 */
+function applyAcksToDraft(draft: CanvasNodeDraft, acks: CanvasDraftAck[]): CanvasNodeDraft | null {
+  let next: CanvasNodeDraft | null = draft
+  for (const ack of acks) {
+    if (next == null) {
+      return null
+    }
+    next = removeDraftField(next, ack.field === 'group' ? 'groupId' : ack.field, ack.generation)
+  }
+  return next
 }
