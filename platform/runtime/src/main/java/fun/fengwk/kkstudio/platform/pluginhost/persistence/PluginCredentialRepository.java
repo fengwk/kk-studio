@@ -148,7 +148,7 @@ public class PluginCredentialRepository {
         .update();
   }
 
-  /** 领取一条到期的交互凭据并签发刷新租约；到期与租约都以数据库时钟判定。 */
+  /** 领取一条到期的无租约交互凭据并签发刷新租约；已过期的非空租约必须先收敛为结果未知，绝不直接抢占重放。 */
   public Optional<PluginCredentialRow> claimDue(
       List<String> pluginIds, Duration leaseDuration, UUID leaseToken) {
     return jdbc.sql(
@@ -158,7 +158,7 @@ public class PluginCredentialRepository {
                 where plugin_id in (:pluginIds)
                   and status in ('CONNECTED', 'REFRESH_FAILED')
                   and next_refresh_at <= statement_timestamp()
-                  and (refresh_lease_token is null or refresh_lease_until <= statement_timestamp())
+                  and refresh_lease_token is null
                 order by next_refresh_at, plugin_id
                 limit 1
                 for update skip locked

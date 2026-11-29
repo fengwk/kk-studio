@@ -415,6 +415,11 @@ class EnvironmentDaemonWebSocketIntegrationTest {
         EnvironmentTunnel tunnel) {}
 
     @Override
+    public boolean authenticate(DaemonHandshake handshake) {
+      return TEST_TOKEN.equals(handshake.registrationToken());
+    }
+
+    @Override
     public DaemonAdmission admit(DaemonHandshake handshake) {
       if (TEST_TOKEN.equals(handshake.registrationToken())) {
         return ADMITTED;

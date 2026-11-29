@@ -331,6 +331,88 @@ class PostgresqlStopReceiptTest {
   }
 
   @Test
+  void multipleStopsOnSameRootDoNotProduceCartesianDuplicates() {
+    // 测试意图：同一根 Thread 多次执行 Stop 时，按根对读取各自回执集合不会因自身多条根回执产生笛卡尔重复。
+    Tree tree = seedTree("multi-stop");
+    UUID firstRootRequestId = UUID.randomUUID();
+    UUID secondRootRequestId = UUID.randomUUID();
+
+    StoppedThreadReceipt firstRoot =
+        new StoppedThreadReceipt(tree.rootThreadId(), firstRootRequestId, null, 0, List.of());
+    StoppedThreadReceipt firstChild =
+        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+    StoppedThreadReceipt secondRoot =
+        new StoppedThreadReceipt(tree.rootThreadId(), secondRootRequestId, null, 0, List.of());
+    StoppedThreadReceipt secondChild =
+        new StoppedThreadReceipt(tree.childThreadId(), UUID.randomUUID(), null, 0, List.of());
+    StoppedThreadReceipt secondGrand =
+        new StoppedThreadReceipt(tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of());
+
+    insertReceipts(tree.rootThreadId(), firstRootRequestId, List.of(firstRoot, firstChild));
+    insertReceipts(
+        tree.rootThreadId(), secondRootRequestId, List.of(secondRoot, secondChild, secondGrand));
+
+    List<StoppedThreadReceipt> expectedFirst = new ArrayList<>(List.of(firstRoot, firstChild));
+    expectedFirst.sort(Comparator.comparing(StoppedThreadReceipt::threadId, UuidOrder.COMPARATOR));
+    List<StoppedThreadReceipt> expectedSecond =
+        new ArrayList<>(List.of(secondRoot, secondChild, secondGrand));
+    expectedSecond.sort(Comparator.comparing(StoppedThreadReceipt::threadId, UuidOrder.COMPARATOR));
+
+    assertEquals(
+        expectedFirst,
+        store.transaction(
+            tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), firstRootRequestId)));
+    assertEquals(
+        expectedSecond,
+        store.transaction(
+            tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), secondRootRequestId)));
+  }
+
+  @Test
+  void ancestorAndDescendantReusingStopRequestIdAreNotMisidentifiedAsReplay() {
+    // 测试意图：祖先与后代已有各自根回执后，若另一方复用同一 stopRequestId 或子回执派生 ID 查询根回执，绝不误判为历史重放。
+    Tree tree = seedTree("ancestor-descendant");
+    UUID ancestorStopRequestId = UUID.randomUUID();
+    UUID derivedChildStopRequestId = UUID.randomUUID();
+    UUID descendantStopRequestId = UUID.randomUUID();
+
+    insertReceipts(
+        tree.rootThreadId(),
+        ancestorStopRequestId,
+        List.of(
+            new StoppedThreadReceipt(
+                tree.rootThreadId(), ancestorStopRequestId, null, 0, List.of()),
+            new StoppedThreadReceipt(
+                tree.childThreadId(), derivedChildStopRequestId, null, 0, List.of())));
+    insertReceipts(
+        tree.childThreadId(),
+        descendantStopRequestId,
+        List.of(
+            new StoppedThreadReceipt(
+                tree.childThreadId(), descendantStopRequestId, null, 0, List.of()),
+            new StoppedThreadReceipt(
+                tree.grandChildThreadId(), UUID.randomUUID(), null, 0, List.of())));
+
+    // 祖先复用后代的根 stopRequestId：祖先自身从未以该请求作为根执行 Stop，必须返回空集合。
+    assertEquals(
+        List.of(),
+        store.transaction(
+            tx -> tx.stops().loadByRootRequest(tree.rootThreadId(), descendantStopRequestId)));
+
+    // 后代复用祖先的根 stopRequestId：即使后代上有归属该 root_stop_request_id 的子回执，也绝不当作后代根重放。
+    assertEquals(
+        List.of(),
+        store.transaction(
+            tx -> tx.stops().loadByRootRequest(tree.childThreadId(), ancestorStopRequestId)));
+
+    // 后代把派生子 stopRequestId 当作根查询：该行 root_stop_request_id != stop_request_id，必须返回空集合。
+    assertEquals(
+        List.of(),
+        store.transaction(
+            tx -> tx.stops().loadByRootRequest(tree.childThreadId(), derivedChildStopRequestId)));
+  }
+
+  @Test
   void stopReceiptInsertRejectsSetOutsideRootTreeOrMissingRootReceipt() {
     // 测试意图：插入集合必须包含根 Thread 自身回执且每条回执 Thread 位于根树内，否则拒绝且不留残留。
     Tree tree = seedTree("guarded");

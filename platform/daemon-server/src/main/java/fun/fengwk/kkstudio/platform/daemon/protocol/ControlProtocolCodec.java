@@ -25,14 +25,19 @@ public final class ControlProtocolCodec {
     }
   }
 
-  /** 校验后编码一条裸 protobuf 消息。 */
-  public static byte[] encodeBinary(Envelope envelope) {
+  /** 校验出站消息的语义合法性与序列化字节上限（不执行复制成帧）。 */
+  public static void validateBinary(Envelope envelope) {
     ControlProtocolValidator.validate(envelope);
     int size = envelope.getSerializedSize();
     if (size == 0 || size > ControlFraming.MAX_MESSAGE_BYTES) {
       throw new ControlProtocolException(
           "control message length must be in 1.." + ControlFraming.MAX_MESSAGE_BYTES + " bytes");
     }
+  }
+
+  /** 校验后编码一条裸 protobuf 消息。 */
+  public static byte[] encodeBinary(Envelope envelope) {
+    validateBinary(envelope);
     return envelope.toByteArray();
   }
 

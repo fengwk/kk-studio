@@ -90,6 +90,31 @@ final class StorageUploadValidation {
     }
   }
 
+  static void verifyProbedImage(
+      String declared,
+      Integer declaredStoredWidth,
+      Integer declaredStoredHeight,
+      String detected,
+      Long width,
+      Long height) {
+    if (!declared.equals(detected)
+        || width == null
+        || width <= 0
+        || height == null
+        || height <= 0) {
+      throw DomainException.conflict(
+          "STORAGE_VERIFICATION", "uploaded image does not match the declared MIME type");
+    }
+    if (declaredStoredWidth != null
+        && declaredStoredHeight != null
+        && (width.longValue() != declaredStoredWidth.longValue()
+            || height.longValue() != declaredStoredHeight.longValue())) {
+      throw DomainException.conflict(
+          "STORAGE_VERIFICATION",
+          "uploaded image dimensions do not match the declared stored size");
+    }
+  }
+
   static void verifyObject(S3ObjectMetadata head, StorageUpload upload) {
     if (head.contentLength() != upload.getDeclaredSize()) {
       throw DomainException.conflict(

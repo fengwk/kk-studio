@@ -123,7 +123,7 @@ class RemoteMcpExecutableToolTest {
     McpServer server =
         server("https://unused").toBuilder()
             .url(fakeServer.endpointUrl())
-            .headers(Map.of("Authorization", "${KK_TEST_MCP_TOKEN}"))
+            .headers(Map.of("Authorization", "${KK_STUDIO_MCP_TEST_TOKEN}"))
             .build();
     McpTool tool = tool("mcp_srv_echo", "echo");
     when(repository.getByName(SERVER_NAME)).thenReturn(Optional.of(server));

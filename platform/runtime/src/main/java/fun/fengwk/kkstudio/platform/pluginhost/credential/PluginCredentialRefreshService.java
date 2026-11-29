@@ -35,8 +35,7 @@ public final class PluginCredentialRefreshService {
   /** 单次扫描最多终结的行数，避免一次扫描长期占用调度线程。 */
   public static final int MAX_REFRESH_PASSES = 16;
 
-  private static final String LEASE_EXPIRED_ERROR =
-      "plugin credential refresh lease expired before a result was observed";
+  private static final String LEASE_EXPIRED_ERROR = PluginCredentialRow.LEASE_EXPIRED_ERROR;
   private static final String INVALID_RENEWAL_ERROR =
       "plugin credential renewal returned an unusable credential";
   private static final String UNEXPECTED_ERROR =
@@ -65,23 +64,32 @@ public final class PluginCredentialRefreshService {
     if (refreshable.isEmpty()) {
       return 0;
     }
-    int recovered = repository.markExpiredLeasesUncertain(refreshable, LEASE_EXPIRED_ERROR);
-    if (recovered > 0) {
-      log.warn(
-          "Converged {} expired plugin credential refresh lease(s) to REFRESH_UNCERTAIN",
-          recovered);
-    }
     int finalized = 0;
     for (int pass = 0; pass < MAX_REFRESH_PASSES; pass++) {
+      finalized += convergeExpiredLeases(refreshable);
       Optional<PluginCredentialRow> claimed =
           repository.claimDue(
               refreshable, properties.getRefresh().getLeaseDuration(), UUID.randomUUID());
-      if (claimed.isEmpty() || !refreshClaimed(claimed.get())) {
+      if (claimed.isEmpty()) {
+        return finalized;
+      }
+      if (!refreshClaimed(claimed.get())) {
+        finalized += convergeExpiredLeases(List.of(claimed.get().pluginId()));
         return finalized;
       }
       finalized++;
     }
     return finalized;
+  }
+
+  private int convergeExpiredLeases(List<String> pluginIds) {
+    int recovered = repository.markExpiredLeasesUncertain(pluginIds, LEASE_EXPIRED_ERROR);
+    if (recovered > 0) {
+      log.warn(
+          "Converged {} expired plugin credential refresh lease(s) to REFRESH_UNCERTAIN",
+          recovered);
+    }
+    return recovered;
   }
 
   /** 未被租约持有的最早下一次刷新时刻。 */

@@ -99,7 +99,6 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
     if (request == null) {
       throw new IllegalArgumentException("request must not be null");
     }
-    checkAvailable();
 
     MetaData.Request meta =
         new MetaData.Request(
@@ -119,7 +118,6 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
     if (!"GET".equals(request.method())) {
       throw new IllegalArgumentException("openWebSocket request method must be GET");
     }
-    checkAvailable();
 
     MetaData.ConnectRequest meta =
         new MetaData.ConnectRequest(
@@ -132,11 +130,9 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
     return createExchange(meta);
   }
 
-  private void checkAvailable() {
-    synchronized (lock) {
-      if (closed || draining || closedCheck.getAsBoolean()) {
-        throw new IllegalStateException("tunnel session is closed or draining");
-      }
+  private void requireAvailableLocked() {
+    if (closed || draining || closedCheck.getAsBoolean()) {
+      throw new IllegalStateException("tunnel session is closed or draining");
     }
   }
 
@@ -144,23 +140,29 @@ public class DaemonEnvironmentTunnel implements EnvironmentTunnel {
     Http2TunnelExchange exchange = new Http2TunnelExchange();
     exchange.onFinished(() -> removeExchange(exchange));
     synchronized (lock) {
+      requireAvailableLocked();
       activeExchanges.add(exchange);
     }
 
-    session.newStream(
-        new HeadersFrame(meta, null, false),
-        new Promise<>() {
-          @Override
-          public void succeeded(Stream stream) {
-            exchange.attachStream(stream);
-          }
+    try {
+      session.newStream(
+          new HeadersFrame(meta, null, false),
+          new Promise<>() {
+            @Override
+            public void succeeded(Stream stream) {
+              exchange.attachStream(stream);
+            }
 
-          @Override
-          public void failed(Throwable failure) {
-            exchange.failStream(failure);
-          }
-        },
-        exchange.listener());
+            @Override
+            public void failed(Throwable failure) {
+              exchange.failStream(failure);
+            }
+          },
+          exchange.listener());
+    } catch (RuntimeException error) {
+      exchange.failStream(error);
+      throw error;
+    }
 
     return exchange;
   }

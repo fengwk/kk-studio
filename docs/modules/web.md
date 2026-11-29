@@ -248,7 +248,7 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 连接建立后的第一帧是 `connected`，携带本次物理连接的 `eventNodeId` 与 `connectionId`；每次重连都是新身份，
 浏览器据此把 IDE 视图绑定到当前连接，而不是沿用旧代际。
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证。登录失效时发送 `NOT_AUTHENTICATED`，
-立即释放连接的订阅与 IDE 使用证明，并以 4001 关闭。连接的登录与现有订阅权限仍按周期复核，不依赖客户端发帧。
+立即释放连接的订阅与 IDE 使用证明，并以 4001 关闭。连接的登录与现有订阅权限仍按周期复核，不依赖客户端发帧；心跳与周期复核按连接隔离运行时异常，鉴权或权限复核异常按安全失败立即撤销该连接的订阅与 IDE 使用证明并以 1011 关闭，不影响同节点定时任务与其他连接。
 资源为 `{kind:thread|canvas|thread-tree,id}` 或全局 `{kind:interactions|environments}`；
 Thread `version` 与 Canvas `revision` 携 durable cursor，Thread `realtime` 是唯一的真负载事件，
 `interactions` / `environments` 发失效提示；执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
@@ -292,11 +292,11 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 提供 `/ws/daemon` 准入端点，使用 Jetty 原生 `JettyWebSocketServerContainer` 升级 HTTP 连接为 WebSocket（`maxBinaryMessageSize = 1 MiB`）。
 
 准入阶段在升级前严格校验握手：
-- 缺失或非 `websocket` 升级头：HTTP 400 Bad Request 或 426 Upgrade Required。
-- `KK-Daemon-Protocol` 不等于 4：HTTP 426 Upgrade Required，body 为 protobuf 序列化的 `UpgradeRequired`，携带匹配请求平台的目标 Daemon 版本；无法解析发布目标时 body 为空，Daemon 转入失败终止。
-- `KK-Daemon-Platform` 是 `<os>-<arch>` 形式的平台 wire 值（`os` 为 `windows`/`wsl`/`linux`/`macos`，`arch` 为 `amd64`/`arm64`），用于在 426 中解析目标 Daemon 版本；缺失或无法解析时 body 为空。
-- `Authorization: Bearer <token>`：缺失或校验失败返回 HTTP 401 Unauthorized；token 绝不记录入日志或回显到错误响应中。
-- `KK-Daemon-Instance` 必须为规范小写 UUID 格式；非法或畸变参数返回 HTTP 400 Bad Request。
+- 缺失或非 `websocket` 升级头：HTTP 400 Bad Request。
+- `Authorization: Bearer <token>`：缺失或注册凭据不匹配返回 HTTP 401 Unauthorized；token 绝不记录入日志或回显到错误响应中。
+- `KK-Environment-Id` 与 `KK-Daemon-Instance` 必须为规范小写 UUID 格式；缺失、非法或畸变握手参数返回 HTTP 400 Bad Request。
+- `KK-Daemon-Protocol` 不等于 4：服务端先执行不占用连接租约的注册令牌与卡片归属校验（未通过直接返回 401/400，不触发发布版本探测），通过后再返回 HTTP 426 Upgrade Required，body 为 protobuf 序列化的 `UpgradeRequired`，携带匹配请求平台的目标 Daemon 版本；无法解析发布目标时 body 为空，Daemon 转入失败终止。
+- `KK-Daemon-Platform` 是 `<os>-<arch>` 形式的平台 wire 值（`os` 为 `windows`/`wsl`/`linux`/`macos`，`arch` 为 `amd64`/`arm64`），用于在已通过身份校验的 426 中解析目标 Daemon 版本；缺失或无法解析时 body 为空。
 - 准入成功后返回 HTTP 101 Switching Protocols，并在锁外注册 10 秒超时定时器：若 Daemon 未在 10 秒内发起 HTTP/2 连接并成功建立控制通道，连接自动抛弃释放。
 
 底层传输与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。

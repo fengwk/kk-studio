@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.zip.CRC32;
 
 /**
  * MediaFunctionAdapter 单元测试。
@@ -404,6 +405,76 @@ class MediaFunctionAdapterTest {
         IllegalArgumentException.class,
         () -> adapter.execute(context, outOfYRun),
         "解码图像高度不足以满足裁剪区域时必须抛出异常");
+
+    // 极端大整数 x + width 不得因 int 溢出绕过解码后越界校验
+    CanvasFunctionFrozenReference hugeManifestRef =
+        createFrozenReference(CanvasResourceKind.IMAGE, 3_000_000_000L, 3_000_000_000L);
+    context.putOriginal(hugeManifestRef, smallBytes);
+    JsonObject overflowArgs =
+        CanvasJson.parseObject("{\"x\":2147483647,\"y\":0,\"width\":10,\"height\":10}");
+    CanvasFunctionFrozenRun overflowRun =
+        createRun(overflowArgs, List.of(hugeManifestRef), targetResourceId);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> adapter.execute(context, overflowRun),
+        "x + width 发生 int 溢出时必须用 long 算术识别并拒绝越界");
+  }
+
+  /** 验证超大头部宽高（单边超限或总像素超限）在解码完整栅格前即被 ImageReader 头探测拦截，防止解压炸弹撑爆堆内存。 */
+  @Test
+  void executeRejectsOversizedImageHeaderBeforeRasterAllocation() {
+    UUID targetResourceId = UUID.randomUUID();
+    JsonObject args = CanvasJson.parseObject("{\"x\":0,\"y\":0,\"width\":10,\"height\":10}");
+
+    // 单边超过 MAX_DECODED_DIMENSION（20000 x 10 = 200,000 像素，总像素未超但单边超限）
+    byte[] wideHeaderPng = pngHeaderOnly(MediaFunctionAdapter.MAX_DECODED_DIMENSION + 1, 10);
+    CanvasFunctionFrozenReference wideRef =
+        createFrozenReference(
+            CanvasResourceKind.IMAGE, (long) MediaFunctionAdapter.MAX_DECODED_DIMENSION + 1, 10L);
+    FakeExecutionContext wideContext = new FakeExecutionContext();
+    wideContext.putOriginal(wideRef, wideHeaderPng);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> adapter.execute(wideContext, createRun(args, List.of(wideRef), targetResourceId)),
+        "单边超过上限的源图必须在解码完整像素前拒绝");
+
+    // 单边未超（10000 x 5000 = 50,000,000 像素），但总像素超过 MAX_DECODED_PIXELS
+    byte[] pixelBombPng = pngHeaderOnly(10_000, 5_000);
+    CanvasFunctionFrozenReference bombRef =
+        createFrozenReference(CanvasResourceKind.IMAGE, 10_000L, 5_000L);
+    FakeExecutionContext bombContext = new FakeExecutionContext();
+    bombContext.putOriginal(bombRef, pixelBombPng);
+    IllegalArgumentException error =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> adapter.execute(bombContext, createRun(args, List.of(bombRef), targetResourceId)),
+            "总像素超过上限的源图必须在解码完整像素前拒绝");
+    assertThat(error.getMessage()).contains("exceed decode limits");
+  }
+
+  /** 构造仅包含 PNG 签名与合法 IHDR 块（含 CRC）的最小头部字节，无需分配真实像素即可触发 ImageReader 头部解析。 */
+  private static byte[] pngHeaderOnly(int width, int height) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream(33);
+    out.writeBytes(new byte[] {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A});
+    out.writeBytes(new byte[] {0, 0, 0, 13});
+    ByteArrayOutputStream chunkTypeAndData = new ByteArrayOutputStream(17);
+    chunkTypeAndData.writeBytes(new byte[] {'I', 'H', 'D', 'R'});
+    writeBigEndianInt(chunkTypeAndData, width);
+    writeBigEndianInt(chunkTypeAndData, height);
+    chunkTypeAndData.writeBytes(new byte[] {8, 6, 0, 0, 0});
+    byte[] ihdr = chunkTypeAndData.toByteArray();
+    out.writeBytes(ihdr);
+    CRC32 crc = new CRC32();
+    crc.update(ihdr);
+    writeBigEndianInt(out, (int) crc.getValue());
+    return out.toByteArray();
+  }
+
+  private static void writeBigEndianInt(ByteArrayOutputStream out, int value) {
+    out.write((value >>> 24) & 0xFF);
+    out.write((value >>> 16) & 0xFF);
+    out.write((value >>> 8) & 0xFF);
+    out.write(value & 0xFF);
   }
 
   /** 验证当读取或关闭源图片流抛出 IOException 时转换为 IllegalStateException。 */

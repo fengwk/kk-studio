@@ -153,7 +153,8 @@ final class PostgresqlHarnessLocks {
 
   void lockResource(LockKey key) {
     requireCanLock(key);
-    if (locked.add(key)) {
+    if (locked.add(key)
+        && (highestLockRank == null || key.rank().ordinal() > highestLockRank.ordinal())) {
       highestLockRank = key.rank();
     }
   }
@@ -235,7 +236,10 @@ final class PostgresqlHarnessLocks {
     LockKey key = LockKey.work(target);
     if (!locked.contains(key)) {
       lockResource(key);
-      highestWorkTarget = target;
+      if (highestWorkTarget == null
+          || PostgresqlHarnessTransaction.WORK_LOCK_ORDER.compare(target, highestWorkTarget) > 0) {
+        highestWorkTarget = target;
+      }
     }
   }
 

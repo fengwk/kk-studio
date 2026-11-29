@@ -249,6 +249,72 @@ class EnvironmentDaemonAdmissionControllerTest {
     UpgradeRequired proto = UpgradeRequired.parseFrom(response.getContentAsByteArray());
     assertTrue(proto.hasTargetVersion());
     assertEquals(testReleaseProvider.target.targetVersion(), proto.getTargetVersion());
+    assertEquals(1, testSessions.authenticateCalls);
+    assertEquals(0, testSessions.admitCalls);
+    assertEquals(1, testReleaseProvider.calls);
+    assertNoSecretLeak(response);
+  }
+
+  @Test
+  void protocolMismatchWithInvalidTokenReturns401WithoutQueryingReleaseOrAcquiringLease()
+      throws Exception {
+    testSessions.authenticated = false;
+    testReleaseProvider.target = new DaemonReleaseTarget("1.0.0");
+
+    MockHttpServletRequest request = newRequest();
+    request.removeHeader("KK-Daemon-Protocol");
+    request.addHeader("KK-Daemon-Protocol", "1");
+    request.addHeader("KK-Daemon-Platform", "linux-amd64");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    controller.handle(request, response);
+
+    assertEquals(401, response.getStatus());
+    assertEquals(1, testSessions.authenticateCalls);
+    assertEquals(0, testSessions.admitCalls);
+    assertEquals(0, testReleaseProvider.calls);
+    assertNoSecretLeak(response);
+  }
+
+  @Test
+  void protocolMismatchWithMalformedInstanceIdReturns400WithoutQueryingRelease() throws Exception {
+    testReleaseProvider.target = new DaemonReleaseTarget("1.0.0");
+
+    MockHttpServletRequest request = newRequest();
+    request.removeHeader("KK-Daemon-Protocol");
+    request.addHeader("KK-Daemon-Protocol", "1");
+    request.removeHeader("KK-Daemon-Instance");
+    request.addHeader("KK-Daemon-Instance", "not-a-canonical-uuid");
+    request.addHeader("KK-Daemon-Platform", "linux-amd64");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    controller.handle(request, response);
+
+    assertEquals(400, response.getStatus());
+    assertEquals(0, testSessions.authenticateCalls);
+    assertEquals(0, testSessions.admitCalls);
+    assertEquals(0, testReleaseProvider.calls);
+    assertNoSecretLeak(response);
+  }
+
+  @Test
+  void protocolMismatchWhenAuthenticationFailsInternallyReturns500WithoutQueryingRelease()
+      throws Exception {
+    testSessions.authenticateException = new IllegalStateException("database unavailable");
+    testReleaseProvider.target = new DaemonReleaseTarget("1.0.0");
+
+    MockHttpServletRequest request = newRequest();
+    request.removeHeader("KK-Daemon-Protocol");
+    request.addHeader("KK-Daemon-Protocol", "1");
+    request.addHeader("KK-Daemon-Platform", "linux-amd64");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    controller.handle(request, response);
+
+    assertEquals(500, response.getStatus());
+    assertEquals(1, testSessions.authenticateCalls);
+    assertEquals(0, testSessions.admitCalls);
+    assertEquals(0, testReleaseProvider.calls);
     assertNoSecretLeak(response);
   }
 
@@ -330,13 +396,28 @@ class EnvironmentDaemonAdmissionControllerTest {
   }
 
   private static final class TestSessions implements DaemonSessions {
+    private boolean authenticated = true;
+    private RuntimeException authenticateException;
+    private int authenticateCalls;
     private DaemonAdmission admission = new DaemonAdmission.Admitted(ENV_ID, INSTANCE_ID);
     private RuntimeException admitException;
+    private int admitCalls;
     private DaemonHandshake lastHandshake;
     private final List<DaemonAdmission.Admitted> abandoned = new ArrayList<>();
 
     @Override
+    public boolean authenticate(DaemonHandshake handshake) {
+      authenticateCalls++;
+      lastHandshake = handshake;
+      if (authenticateException != null) {
+        throw authenticateException;
+      }
+      return authenticated && !(admission instanceof DaemonAdmission.Rejected);
+    }
+
+    @Override
     public DaemonAdmission admit(DaemonHandshake handshake) {
+      admitCalls++;
       lastHandshake = handshake;
       if (admitException != null) {
         throw admitException;
@@ -358,10 +439,12 @@ class EnvironmentDaemonAdmissionControllerTest {
 
   private static final class TestReleaseProvider implements DaemonReleaseProvider {
     private DaemonReleaseTarget target;
+    private int calls;
 
     @Override
     public Optional<DaemonReleaseTarget> resolveTarget(
         DaemonOperatingSystem operatingSystem, DaemonArchitecture architecture) {
+      calls++;
       return Optional.ofNullable(target);
     }
   }

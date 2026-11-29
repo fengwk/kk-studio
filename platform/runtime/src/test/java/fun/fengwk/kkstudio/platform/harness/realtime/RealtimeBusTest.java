@@ -22,7 +22,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -598,6 +600,73 @@ class RealtimeBusTest {
     assertTrue(interrupted.await(5, TimeUnit.SECONDS));
     assertTrue(resolver.awaitTermination(5, TimeUnit.SECONDS));
     assertEquals(0, resyncs.get());
+  }
+
+  /** 非关闭状态下 referenceResolver 拒绝执行时必须清理死通道并触发目标 Thread 的 resync，后续事件不被死队列卡死。 */
+  @Test
+  void rejectedReferenceScheduleCleansDeadLaneAndResyncsTargetThread() {
+    AtomicBoolean reject = new AtomicBoolean(true);
+    ExecutorService rejectingResolver =
+        new AbstractExecutorService() {
+          @Override
+          public void execute(Runnable command) {
+            if (reject.get()) {
+              throw new RejectedExecutionException("saturated");
+            }
+            command.run();
+          }
+
+          @Override
+          public void shutdown() {}
+
+          @Override
+          public List<Runnable> shutdownNow() {
+            return List.of();
+          }
+
+          @Override
+          public boolean isShutdown() {
+            return false;
+          }
+
+          @Override
+          public boolean isTerminated() {
+            return false;
+          }
+
+          @Override
+          public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return true;
+          }
+        };
+    try (RealtimeBus bus =
+        new RealtimeBus(
+            LOCAL,
+            codec,
+            new PostgresqlRealtimeEventSource(),
+            new RecordingSink(),
+            thread -> false,
+            (origin, thread, id) -> {
+              throw new AssertionError("rejected task must not fetch");
+            },
+            payloadBuffer,
+            rejectingResolver)) {
+      List<RealtimeEvent> received = new ArrayList<>();
+      AtomicInteger targetResyncs = new AtomicInteger();
+      AtomicInteger otherResyncs = new AtomicInteger();
+      bus.subscribe(id(1L), received::add, targetResyncs::incrementAndGet);
+      bus.subscribe(id(2L), ignored -> {}, otherResyncs::incrementAndGet);
+
+      bus.onNotification(codec.encodeReference(REMOTE, id(1L), id(77L)));
+      assertEquals(1, targetResyncs.get());
+      assertEquals(0, otherResyncs.get());
+      assertEquals(List.of(), received);
+
+      // 死队列已被清理：后续到达的普通事件直接投递，不会永远积压在僵尸通道内。
+      RealtimeEvent next = modelDelta("after-rejection");
+      bus.onNotification(codec.encodeEvent(REMOTE, next));
+      assertEquals(List.of(next), received);
+    }
   }
 
   private static void await(CountDownLatch latch) {

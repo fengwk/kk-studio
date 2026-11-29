@@ -355,6 +355,11 @@ class DaemonHttp2ControlStreamCallbackOrderTest {
         TestDaemonSession session) {}
 
     @Override
+    public boolean authenticate(DaemonHandshake handshake) {
+      return true;
+    }
+
+    @Override
     public DaemonAdmission admit(DaemonHandshake handshake) {
       return ADMITTED;
     }

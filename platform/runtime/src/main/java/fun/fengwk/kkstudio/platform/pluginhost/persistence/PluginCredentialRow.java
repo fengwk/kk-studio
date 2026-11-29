@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.pluginhost.persistence;
 
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialProjection;
 
 import java.time.Instant;
 import java.util.Objects;
@@ -21,6 +22,9 @@ public record PluginCredentialRow(
     Instant refreshLeaseUntil,
     long version) {
 
+  public static final String LEASE_EXPIRED_ERROR =
+      "plugin credential refresh lease expired before a result was observed";
+
   public PluginCredentialRow {
     Objects.requireNonNull(generation, "generation");
     Objects.requireNonNull(pluginId, "pluginId");
@@ -29,11 +33,39 @@ public record PluginCredentialRow(
     if (!status.isPersisted()) {
       throw new IllegalArgumentException("status must be a persisted credential status");
     }
+    if ((refreshLeaseToken == null) != (refreshLeaseUntil == null)) {
+      throw new IllegalArgumentException(
+          "refreshLeaseToken and refreshLeaseUntil must be present or absent together");
+    }
   }
 
   /** 刷新租约是否仍被持有且未过期。 */
   public boolean refreshing(Instant now) {
-    return refreshLeaseUntil != null && refreshLeaseUntil.isAfter(now);
+    Objects.requireNonNull(now, "now");
+    return refreshLeaseToken != null && refreshLeaseUntil.isAfter(now);
+  }
+
+  /** 是否存在已过期但尚未收敛的刷新租约。 */
+  public boolean refreshLeaseExpired(Instant now) {
+    Objects.requireNonNull(now, "now");
+    return refreshLeaseToken != null && !refreshLeaseUntil.isAfter(now);
+  }
+
+  /** 结合当前时刻的只读投影：扫描间隙内已过期的刷新租约直接按结果未知返回，不冒充健康凭据。 */
+  public PluginCredentialProjection projection(Instant now) {
+    if (refreshLeaseExpired(now)
+        && (status == PluginCredentialStatus.CONNECTED
+            || status == PluginCredentialStatus.REFRESH_FAILED)) {
+      return new PluginCredentialProjection(
+          PluginCredentialStatus.REFRESH_UNCERTAIN,
+          region,
+          expiresAt,
+          nextRefreshAt,
+          lastRefreshedAt,
+          lastRefreshError != null ? lastRefreshError : LEASE_EXPIRED_ERROR);
+    }
+    return new PluginCredentialProjection(
+        status, region, expiresAt, nextRefreshAt, lastRefreshedAt, lastRefreshError);
   }
 
   @Override

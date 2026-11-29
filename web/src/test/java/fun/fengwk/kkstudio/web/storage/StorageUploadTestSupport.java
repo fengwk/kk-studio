@@ -37,10 +37,10 @@ public class StorageUploadTestSupport {
     request.setSha256(sha256);
     if (mediaType.startsWith("image/")) {
       request.setFormat(mediaType.substring("image/".length()));
-      request.setOriginalWidth(1);
-      request.setOriginalHeight(1);
-      request.setStoredWidth(1);
-      request.setStoredHeight(1);
+      request.setOriginalWidth(16);
+      request.setOriginalHeight(12);
+      request.setStoredWidth(16);
+      request.setStoredHeight(12);
     }
     return storageUploadService.reserve(request);
   }

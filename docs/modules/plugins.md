@@ -56,7 +56,7 @@
 - **类与包**：[`fun.fengwk.kkstudio.plugin.media`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/)，安装定义为 [`MediaPlugin`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaPlugin.java)，自动配置为 [`MediaAutoConfiguration`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaAutoConfiguration.java)。
 - **认证契约**：`PluginAuthSpec.None`，无需认证，不持有凭据，配置与执行均不联网。
 - **配置项**：`enabled`（布尔值，默认 `true`）。停用时实例贡献的 Canvas 函数目录为空。
-- **Canvas 适配器**：[`MediaFunctionAdapter`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaFunctionAdapter.java)，在 Canvas 域仅注册单个 `image.crop` 函数，执行本地无模型依赖的矩形裁剪并输出 PNG 格式图像。
+- **Canvas 适配器**：[`MediaFunctionAdapter`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaFunctionAdapter.java)，在 Canvas 域仅注册单个 `image.crop` 函数，解码完整栅格前先通过 `ImageIO` 读取头部真实宽高以校验单边与总像素上限，再执行本地无模型依赖的矩形裁剪并输出 PNG 格式图像。
 
 ---
 
@@ -107,7 +107,7 @@
 - **Canvas 适配器**：
   提供两个独立的 Canvas 函数适配器：
   - [`GptImage2CanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/GptImage2CanvasFunctionAdapter.java)：适配 ChatGPT 图像生成，通过 OpenCLI Hub 提交 Prompt，等待执行并收集输出图像写入 Storage；
-  - [`SeedanceCanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/SeedanceCanvasFunctionAdapter.java)：适配即梦（Seedance）视频生成，由 [`OpenCliReferenceUploader`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliReferenceUploader.java) 预先将引用素材上传至 Hub，发起长轮询生成任务并在终态物化视频结果。
+  - [`SeedanceCanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/SeedanceCanvasFunctionAdapter.java)：适配即梦（Seedance）视频生成，由 [`OpenCliReferenceUploader`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliReferenceUploader.java) 预先将引用素材上传至 Hub，发起长轮询生成任务并在终态物化视频结果。提交轮询启动后，仅当远端明确返回未创建生成任务时按普通失败处理，超时、网络错误或输出无法确认提交状态时一律转入 `UNKNOWN` 阻止重复提交扣费；恢复时若已有外部资产或执行标识则优先查询原任务。
 
 ---
 

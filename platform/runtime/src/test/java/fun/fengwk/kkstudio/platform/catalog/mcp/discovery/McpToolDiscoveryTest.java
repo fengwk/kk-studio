@@ -144,7 +144,7 @@ class McpToolDiscoveryTest {
 
     McpServer server =
         server(5000L).toBuilder()
-            .headers(Map.of("Authorization", "${MCP_TOKEN}"))
+            .headers(Map.of("Authorization", "${KK_STUDIO_MCP_TOKEN}"))
             .url(fakeServer.endpointUrl())
             .build();
 

@@ -257,6 +257,8 @@ class PluginPersistencePostgresIntegrationTest {
         .params(PLUGIN)
         .update();
     assertFalse(credentials.ownsUnexpiredLease(claimed));
+    // 已过期的非空租约在收敛前绝不允许被 claimDue 直接抢占重放。
+    assertTrue(credentials.claimDue(List.of(PLUGIN), LEASE, lease("preempt")).isEmpty());
     assertEquals(1, credentials.markExpiredLeasesUncertain(List.of(PLUGIN), "lost"));
     PluginCredentialRow uncertain = credentials.find(PLUGIN).orElseThrow();
     assertEquals(PluginCredentialStatus.REFRESH_UNCERTAIN, uncertain.status());

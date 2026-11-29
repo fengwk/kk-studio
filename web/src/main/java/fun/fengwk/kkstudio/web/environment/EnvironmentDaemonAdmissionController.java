@@ -119,14 +119,40 @@ public class EnvironmentDaemonAdmissionController {
       return;
     }
 
+    DaemonHandshake handshake;
+    try {
+      handshake = new DaemonHandshake(environmentId, token, instanceId);
+    } catch (IllegalArgumentException e) {
+      log.warn("rejected malformed daemon handshake parameters");
+      response.sendError(
+          HttpServletResponse.SC_BAD_REQUEST, "Malformed daemon handshake parameters");
+      return;
+    }
+
     if (protocolVersion != ControlProtocolCodec.PROTOCOL_VERSION) {
+      boolean authenticated;
+      try {
+        authenticated = sessions.authenticate(handshake);
+      } catch (IllegalArgumentException e) {
+        log.warn("rejected malformed daemon handshake parameters");
+        response.sendError(
+            HttpServletResponse.SC_BAD_REQUEST, "Malformed daemon handshake parameters");
+        return;
+      } catch (Exception e) {
+        log.error("daemon handshake authentication failed", e);
+        response.sendError(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+        return;
+      }
+      if (!authenticated) {
+        response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
+        return;
+      }
       sendUpgradeRequired(request, response);
       return;
     }
 
     DaemonAdmission admission;
     try {
-      DaemonHandshake handshake = new DaemonHandshake(environmentId, token, instanceId);
       admission = sessions.admit(handshake);
     } catch (IllegalArgumentException e) {
       log.warn("rejected malformed daemon handshake parameters");

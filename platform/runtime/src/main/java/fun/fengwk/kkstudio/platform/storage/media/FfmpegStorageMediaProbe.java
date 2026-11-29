@@ -147,6 +147,8 @@ public class FfmpegStorageMediaProbe {
       mediaType = "image/png";
     } else if ("webp".equals(codec)) {
       mediaType = "image/webp";
+    } else if ("gif".equals(codec)) {
+      mediaType = "image/gif";
     } else if ("hevc".equals(codec)) {
       String brand = majorBrand(format).toLowerCase(Locale.ROOT);
       mediaType = HEIC_BRANDS.contains(brand) ? "image/heic" : "image/heif";
@@ -211,6 +213,9 @@ public class FfmpegStorageMediaProbe {
       return true;
     }
     if ("webp".equals(codec) && hasFormat(format.formatName(), "webp_pipe")) {
+      return true;
+    }
+    if ("gif".equals(codec) && hasFormat(format.formatName(), "gif")) {
       return true;
     }
     return "hevc".equals(codec) && isHeif(format);

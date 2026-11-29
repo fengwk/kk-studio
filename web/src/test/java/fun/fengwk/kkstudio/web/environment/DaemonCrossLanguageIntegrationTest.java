@@ -963,6 +963,11 @@ class DaemonCrossLanguageIntegrationTest {
     }
 
     @Override
+    public boolean authenticate(DaemonHandshake handshake) {
+      return delegate.authenticate(handshake);
+    }
+
+    @Override
     public DaemonAdmission admit(DaemonHandshake handshake) {
       return delegate.admit(handshake);
     }

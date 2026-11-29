@@ -390,7 +390,7 @@ Package 名和 Skill 名均为 1–64 个小写字母或数字，以单个连字
 
 Server 以不可变 name 寻址。列表是有界配置集合，直接返回全部摘要（enabled、timeout、发现状态、
 工具数与版本）；详情额外返回 URL，headers 只以 `{configured}` 事实出现，变量占位符在服务端解析前保持原样。
-headers 作为整体秘密：创建时省略即无 header，只接受 `SET`；更新时字段必填，`KEEP` 保留、`SET` 整体替换、`CLEAR` 清空，`SET` 的值是 header 映射的 JSON 对象文本。
+headers 作为整体秘密：创建时省略即无 header，只接受 `SET`；更新时字段必填，`KEEP` 保留、`SET` 整体替换、`CLEAR` 清空，`SET` 的值是 header 映射的 JSON 对象文本。整值环境变量占位符 `${VAR}` 仅允许引用 `KK_STUDIO_MCP_` 前缀的宿主机环境变量，非该前缀的占位符在 CRUD 保存、配置同步导入、工具发现与调用解析阶段均按校验错误拒绝。
 列表在一次语句中读取全部 Server，工具数另以一次分组查询获取，未发现工具的 Server 计数为零。
 `discovery_status` 只有 `UNVERIFIED` 与 `AVAILABLE`：创建/更新重置为 `UNVERIFIED`，成功发现置为 `AVAILABLE`；
 主动发现遇到上游故障时返回 `502 upstream_failed`，保留既有状态与工具行；输入校验失败仍返回 `400`。
@@ -519,7 +519,7 @@ HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fe
 联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者都回显可空图片事实与响应时刻的 `expiresAt`（Instant）。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
-浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是缩放前尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际尺寸。四类图片事实一起持久化并在 PENDING/READY 响应中原样返回；reserve 对图片要求全部这些事实，complete 信任它们，不再探测或缩放用户上传的图片；非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸（仅作为上传记录自身的展示属性），`storedWidth` / `storedHeight` 是 PUT 字节的实际尺寸。reserve 对图片要求全部四类事实：命中同内容 ACTIVE Blob 时直接复验该 Blob 的已验证媒体类型与像素尺寸，未命中时在 complete 阶段由服务端对实际存储字节执行 ffprobe 探测，核对真实图片 MIME 与像素宽高和声明的 `format`、`storedWidth`、`storedHeight` 一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；PENDING/READY 响应原样返回四类图片事实，非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。
 complete 在专用会话级 upload advisory lock 内做事务外 checksum HEAD 与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
@@ -587,7 +587,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 
 明文 token/code 不落库、不写日志，脚本响应使用 no-store。兑换响应丢失后 code 已被消费，用户重新签发。
 
-`platform-runtime` 适配注册、租约和资源票据；会话代际、在途调用和重连裁决由
+`platform-runtime` 适配注册、租约、官方发布版本短期内存缓存（`OfficialDaemonReleaseProvider` 按目标平台归档缓存完整 tag Release 与 SHA-256 校验探测结果）和资源票据；会话代际、在途调用和重连裁决由
 `platform-daemon-server` 拥有，细节见 [Harness Environment](harness-environment.md)。
 同实例重连依赖 Gateway 在途记录和 Daemon 进程内 journal；新实例接管使旧调用进入
 结果不确定，恢复保证止于这两个进程内记录的生命周期。
@@ -686,11 +686,11 @@ Plugin 只通过作用域 `PluginCredentialAccess` 读取本插件凭据：每�
 `confirmCredentialReset: true`；即使同时录入部分新秘密，未重录的旧字段也会被丢弃，避免发往新目标。
 静态密钥没有 region、过期或刷新时刻，不参与刷新扫描。
 
-刷新以短事务 claim lease（到期与租约有效性都以数据库时钟判定），请求前核验 token、version 与有效截止时刻，
+刷新以短事务 claim lease（到期与租约有效性都以数据库时钟判定，且仅认领 `refresh_lease_token` 为空的候选行），每轮扫描前先将已过期的非空在途租约收敛为 `REFRESH_UNCERTAIN`；请求前核验 token、version 与有效截止时刻，
 事务外只执行一次 renewal，再按 token、version finalize。
 只扫描已声明刷新器的插件，按最早 nextRefreshAt 安排，保存后唤醒，poll 是最慢兜底。
 确定认证拒绝为 REAUTH_REQUIRED，确定未发或确定无效响应为 REFRESH_FAILED；
-已发而无确定响应、过期在途 lease 为 REFRESH_UNCERTAIN，要求重新认证。
+已发而无确定响应、过期在途 lease 为 REFRESH_UNCERTAIN（扫描间隙内租约刚过期的行在凭据读取与管理投影中同样按 `REFRESH_UNCERTAIN` 拒绝与展示），要求重新认证。
 lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保留停止自动重放的边界。
 插件 HTTP 调用收到 401/403 时仅按本次快照的插件 ID、代号和版本 CAS 作废，保护并发轮换及删除后重建的凭据；网络失败不作废凭据。
 

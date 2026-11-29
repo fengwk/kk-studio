@@ -231,10 +231,12 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       return;
     }
 
-    List<OpenCliAdapterState.UploadedInput> uploads;
     if (executionId == null) {
+      if ("SEEDANCE_SUBMITTING".equals(run.stage())) {
+        throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      }
       OpenCliReferenceUploader.UploadResult uploadResult = uploader.uploadAll(context, run, state);
-      uploads = uploadResult.uploads();
+      List<OpenCliAdapterState.UploadedInput> uploads = uploadResult.uploads();
       state = uploadResult.state();
       context.checkpoint("SEEDANCE_SUBMITTING", state);
       Execution submitted;
@@ -250,28 +252,78 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
       executionId = submitted.id();
       state.put(OpenCliAdapterState.EXECUTION_ID, executionId);
       context.checkpoint("SEEDANCE_SUBMISSION_POLLING", state);
-    } else {
-      uploads = OpenCliAdapterState.uploads(state);
-      OpenCliAdapterState.requireCompleteUploads(run, uploads);
     }
-    Execution submission = awaitHubExecution(context, executionId, seedanceHubExecutionTimeout());
-    if (submission.status() != ExecutionStatus.SUCCEEDED) {
-      throw new OpenCliHubException(
-          "Seedance submission Hub execution ended as " + submission.status());
+    resolveSubmittedAsset(context, executionId, state);
+  }
+
+  private String resolveSubmittedAsset(
+      CanvasFunctionExecutionContext context, String executionId, Map<String, Object> state) {
+    Execution submission;
+    try {
+      submission = awaitHubExecution(context, executionId, seedanceHubExecutionTimeout());
+    } catch (RuntimeException failure) {
+      if (!context.isRunning() && failure instanceof IllegalStateException) {
+        throw failure;
+      }
+      log.warn(
+          "Seedance submission polling outcome unknown type={}",
+          failure.getClass().getSimpleName());
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
     }
-    JsonNode submitted = singleStdoutObject(submission.stdout());
-    if (!requiredBoolean(submitted, "submitted")
-        || !"submitted".equals(requiredText(submitted, "status"))) {
-      throw new OpenCliHubException("Seedance submission stdout did not confirm submitted=true");
-    }
-    assetId = requiredText(submitted, "assetId");
-    if (!ASSET_ID.matcher(assetId).matches()) {
-      throw new OpenCliHubException("Seedance submission stdout contains invalid assetId");
-    }
+    String assetId = extractConfirmedAssetId(submission);
     state.remove(OpenCliAdapterState.EXECUTION_ID);
     state.put(OpenCliAdapterState.ASSET_ID, assetId);
     state.put(OpenCliAdapterState.POLL_STARTED_AT, clock.instant().toString());
     context.checkpoint("SEEDANCE_STATUS_WAITING", state);
+    return assetId;
+  }
+
+  private String extractConfirmedAssetId(Execution submission) {
+    JsonNode submitted = trySingleStdoutObject(submission.stdout());
+    if (submission.status() == ExecutionStatus.SUCCEEDED
+        || submission.status() == ExecutionStatus.FAILED) {
+      if (submitted != null && isConfirmedNotSubmitted(submitted)) {
+        throw new OpenCliHubException("Seedance submission confirmed remote task was not created");
+      }
+    }
+    if (submission.status() != ExecutionStatus.SUCCEEDED || submitted == null) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+    }
+    JsonNode submittedFlag = submitted.get("submitted");
+    JsonNode statusField = submitted.get("status");
+    JsonNode assetNode = submitted.get("assetId");
+    if (submittedFlag == null
+        || !submittedFlag.isBoolean()
+        || !submittedFlag.booleanValue()
+        || statusField == null
+        || !statusField.isTextual()
+        || !"submitted".equals(statusField.textValue())
+        || assetNode == null
+        || !assetNode.isTextual()
+        || !ASSET_ID.matcher(assetNode.textValue()).matches()) {
+      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+    }
+    return assetNode.textValue();
+  }
+
+  private static boolean isConfirmedNotSubmitted(JsonNode stdoutObject) {
+    JsonNode submittedFlag = stdoutObject.get("submitted");
+    if (submittedFlag == null || !submittedFlag.isBoolean() || submittedFlag.booleanValue()) {
+      return false;
+    }
+    JsonNode statusField = stdoutObject.get("status");
+    if (statusField != null
+        && (!statusField.isTextual() || "submitted".equals(statusField.textValue()))) {
+      return false;
+    }
+    for (String countKey :
+        List.of("submitRequestCount", "submit_request_count", "submit-request-count")) {
+      JsonNode countNode = stdoutObject.get(countKey);
+      if (countNode != null && (!countNode.isIntegralNumber() || countNode.longValue() > 0L)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   @Override
@@ -281,7 +333,13 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
     Map<String, Object> state = OpenCliAdapterState.copy(run.adapterState());
     String assetId = OpenCliAdapterState.optionalString(state, OpenCliAdapterState.ASSET_ID);
     if (assetId == null) {
-      throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      String submissionExecutionId =
+          OpenCliAdapterState.optionalString(state, OpenCliAdapterState.EXECUTION_ID);
+      if (submissionExecutionId != null && "SEEDANCE_SUBMISSION_POLLING".equals(run.stage())) {
+        assetId = resolveSubmittedAsset(context, submissionExecutionId, state);
+      } else {
+        throw new CanvasFunctionUnknownException(UNKNOWN_SUBMISSION);
+      }
     }
 
     String executionId;
@@ -423,6 +481,25 @@ public class SeedanceCanvasFunctionAdapter implements CanvasFunctionAdapter {
   private Execution awaitHubExecution(
       CanvasFunctionExecutionContext context, String executionId, Duration maxWait) {
     return OpenCliAdapterState.awaitTerminal(client, context, executionId, maxWait, "Seedance");
+  }
+
+  private JsonNode trySingleStdoutObject(String stdout) {
+    if (stdout == null || stdout.isBlank()) {
+      return null;
+    }
+    try {
+      JsonNode root = mapper.readTree(stdout);
+      if (root != null && root.isObject()) {
+        return root;
+      }
+      if (root instanceof ArrayNode array && array.size() == 1 && array.get(0).isObject()) {
+        return array.get(0);
+      }
+      return null;
+    } catch (JacksonException exception) {
+      log.warn("Seedance stdout is not valid JSON type={}", exception.getClass().getSimpleName());
+      return null;
+    }
   }
 
   private JsonNode singleStdoutObject(String stdout) {

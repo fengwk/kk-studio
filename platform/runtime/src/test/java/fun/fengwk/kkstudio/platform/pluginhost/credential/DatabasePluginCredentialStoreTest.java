@@ -102,9 +102,17 @@ class DatabasePluginCredentialStoreTest {
         .thenReturn(Optional.of(row(PluginCredentialStatus.REFRESH_UNCERTAIN, null, null)));
     assertReason(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
 
-    // 过期租约不算刷新在途；到达过期时刻即不可用。
+    // 扫描间隙内租约已过期但尚未写库收敛时，即使 expiresAt 仍在未来也必须按 REFRESH_UNCERTAIN 拒绝，绝不当作健康凭据返回。
     when(repository.find(PLUGIN_ID))
-        .thenReturn(Optional.of(row(PluginCredentialStatus.CONNECTED, NOW, NOW.minusSeconds(1))));
+        .thenReturn(
+            Optional.of(
+                row(PluginCredentialStatus.CONNECTED, NOW.plusSeconds(60), NOW.minusSeconds(1))));
+    assertReason(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
+    assertEquals(PluginCredentialStatus.REFRESH_UNCERTAIN, store.projection(PLUGIN_ID).status());
+
+    // 无刷新租约但到达本地过期时刻即不可用。
+    when(repository.find(PLUGIN_ID))
+        .thenReturn(Optional.of(row(PluginCredentialStatus.CONNECTED, NOW, null)));
     assertReason(PluginCredentialUnavailableReason.EXPIRED);
   }
 

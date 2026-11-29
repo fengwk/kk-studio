@@ -303,11 +303,11 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
       if (outputEnded) {
         return CompletableFuture.completedFuture(null);
       }
-      if (streamClosed) {
-        return CompletableFuture.failedFuture(new CancellationException("stream closed"));
-      }
       if (streamFailure != null) {
         return CompletableFuture.failedFuture(streamFailure);
+      }
+      if (streamClosed) {
+        return CompletableFuture.failedFuture(new CancellationException("stream closed"));
       }
 
       endOutputFuture = new CompletableFuture<>();

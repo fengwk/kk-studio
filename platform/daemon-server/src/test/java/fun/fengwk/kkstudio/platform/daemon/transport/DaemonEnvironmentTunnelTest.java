@@ -367,13 +367,34 @@ class DaemonEnvironmentTunnelTest {
 
     stream.listener.onFailure(stream, 8, "err", new IOException("broken"), Callback.NOOP);
 
-    // 失败后调用 read/write/endOutput 均返回 failedFuture
+    // 失败后调用 read/write/endOutput 均返回底层 IO 失败，不把底层失败遮盖成 CancellationException
     assertThrows(ExecutionException.class, () -> tunnelStream.read().toCompletableFuture().get());
     assertThrows(
         ExecutionException.class,
         () -> tunnelStream.write(ByteBuffer.wrap(new byte[] {1})).toCompletableFuture().get());
+    ExecutionException endErr =
+        assertThrows(
+            ExecutionException.class, () -> tunnelStream.endOutput().toCompletableFuture().get());
+    assertTrue(endErr.getCause() instanceof IOException);
+  }
+
+  @Test
+  void atomicAvailabilityCheckPreventsRegisteringExchangeDuringConcurrentClose() {
+    DaemonEnvironmentTunnel[] holder = new DaemonEnvironmentTunnel[1];
+    DaemonEnvironmentTunnel racingTunnel =
+        new DaemonEnvironmentTunnel(
+            IDENTITY,
+            session,
+            () -> {
+              holder[0].onSessionClosed(new IOException("closed concurrently"));
+              return true;
+            });
+    holder[0] = racingTunnel;
+
     assertThrows(
-        CancellationException.class, () -> tunnelStream.endOutput().toCompletableFuture().get());
+        IllegalStateException.class,
+        () -> racingTunnel.openHttp(new TunnelHttpRequest("GET", "/race", Map.of())));
+    assertEquals(0, session.streamsCreated.size());
   }
 
   @Test

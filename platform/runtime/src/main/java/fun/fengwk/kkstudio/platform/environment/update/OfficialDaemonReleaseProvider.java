@@ -10,12 +10,16 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateArtifact;
 import fun.fengwk.kkstudio.platform.daemon.OfficialReleaseHttp;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,28 +39,72 @@ public class OfficialDaemonReleaseProvider implements DaemonReleaseProvider {
   /** 官方 Release 必须完整包含的固定资产名（与 {@code scripts/daemon/prepare-release.sh} 一致）。 */
   private static final List<String> FIXED_ASSETS = List.of("LICENSE", "THIRD_PARTY_NOTICES");
 
+  static final Duration POSITIVE_CACHE_TTL = Duration.ofMinutes(5);
+  static final Duration NEGATIVE_CACHE_TTL = Duration.ofSeconds(30);
+
   private final OfficialReleaseFeed feed;
 
   private final String targetVersion;
 
+  private final Clock clock;
+
   private final ObjectMapper mapper = JsonMapper.builder().build();
 
+  private final ConcurrentHashMap<CacheKey, CachedResolution> cache = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<CacheKey, Object> locks = new ConcurrentHashMap<>();
+
+  private record CacheKey(String osSegment, DaemonArchitecture architecture) {}
+
+  private record CachedResolution(Optional<DaemonReleaseTarget> target, Instant expiresAt) {}
+
   public OfficialDaemonReleaseProvider(OfficialReleaseFeed feed) {
-    this(feed, PlatformBuildInfo.version());
+    this(feed, PlatformBuildInfo.version(), Clock.systemUTC());
+  }
+
+  public OfficialDaemonReleaseProvider(OfficialReleaseFeed feed, Clock clock) {
+    this(feed, PlatformBuildInfo.version(), clock);
   }
 
   OfficialDaemonReleaseProvider(OfficialReleaseFeed feed, String targetVersion) {
-    this.feed = feed;
+    this(feed, targetVersion, Clock.systemUTC());
+  }
+
+  OfficialDaemonReleaseProvider(OfficialReleaseFeed feed, String targetVersion, Clock clock) {
+    this.feed = Objects.requireNonNull(feed, "feed");
     this.targetVersion = targetVersion == null ? "" : targetVersion.trim();
+    this.clock = Objects.requireNonNull(clock, "clock");
   }
 
   @Override
   public Optional<DaemonReleaseTarget> resolveTarget(
       DaemonOperatingSystem operatingSystem, DaemonArchitecture architecture) {
+    Objects.requireNonNull(operatingSystem, "operatingSystem");
+    Objects.requireNonNull(architecture, "architecture");
     if (targetVersion.isEmpty()
         || !DaemonUpdateArtifact.isSupported(operatingSystem, architecture)) {
       return Optional.empty();
     }
+    CacheKey key = new CacheKey(DaemonUpdateArtifact.osSegment(operatingSystem), architecture);
+    Instant now = clock.instant();
+    CachedResolution cached = cache.get(key);
+    if (cached != null && now.isBefore(cached.expiresAt())) {
+      return cached.target();
+    }
+    synchronized (locks.computeIfAbsent(key, ignored -> new Object())) {
+      Instant refreshedNow = clock.instant();
+      CachedResolution existing = cache.get(key);
+      if (existing != null && refreshedNow.isBefore(existing.expiresAt())) {
+        return existing.target();
+      }
+      Optional<DaemonReleaseTarget> resolved = fetchTarget(operatingSystem, architecture);
+      Duration ttl = resolved.isPresent() ? POSITIVE_CACHE_TTL : NEGATIVE_CACHE_TTL;
+      cache.put(key, new CachedResolution(resolved, refreshedNow.plus(ttl)));
+      return resolved;
+    }
+  }
+
+  private Optional<DaemonReleaseTarget> fetchTarget(
+      DaemonOperatingSystem operatingSystem, DaemonArchitecture architecture) {
     String tag = DaemonUpdateArtifact.tag(targetVersion);
     Optional<String> metadata = feed.readTagRelease(tag);
     if (metadata.isEmpty()) {

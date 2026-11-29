@@ -12,13 +12,18 @@ import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonNumber;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson.JsonObject;
 import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 
+import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -29,6 +34,9 @@ import java.util.UUID;
 public class MediaFunctionAdapter implements CanvasFunctionAdapter {
 
   public static final String FUNCTION_NAME = "image.crop";
+
+  static final int MAX_DECODED_DIMENSION = 16_384;
+  static final long MAX_DECODED_PIXELS = 40_000_000L;
 
   private static final JsonObject ARGS_SCHEMA =
       CanvasJson.parseObject(
@@ -160,12 +168,45 @@ public class MediaFunctionAdapter implements CanvasFunctionAdapter {
     return List.of(materializedId);
   }
 
-  /** 解码冻结引用的原始流；解码器返回 null 表示格式不受支持或数据损坏。 */
+  /** 解码冻结引用的原始流：先通过 ImageReader 读取头部宽高并校验单边与总像素上限，通过后才解码完整栅格。 */
   private static BufferedImage decodeSource(
       CanvasFunctionExecutionContext context, CanvasFunctionFrozenReference reference) {
     BufferedImage sourceImage;
-    try (CanvasFunctionResourceStream stream = context.openOriginal(reference)) {
-      sourceImage = ImageIO.read(stream.content());
+    try (CanvasFunctionResourceStream stream = context.openOriginal(reference);
+        ImageInputStream imageStream = ImageIO.createImageInputStream(stream.content())) {
+      if (imageStream == null) {
+        throw new IllegalStateException("Failed to create ImageInputStream for source image");
+      }
+      Iterator<ImageReader> readers = ImageIO.getImageReaders(imageStream);
+      if (!readers.hasNext()) {
+        throw new IllegalArgumentException(
+            "Failed to decode source image: unsupported format or corrupt data");
+      }
+      ImageReader reader = readers.next();
+      try {
+        reader.setInput(imageStream, true, true);
+        int headerWidth;
+        int headerHeight;
+        try {
+          headerWidth = reader.getWidth(0);
+          headerHeight = reader.getHeight(0);
+        } catch (IIOException | EOFException | RuntimeException exception) {
+          throw new IllegalArgumentException(
+              "Failed to decode source image: unsupported format or corrupt data", exception);
+        }
+        validateDecodedDimensions(headerWidth, headerHeight);
+        try {
+          sourceImage = reader.read(0);
+        } catch (IIOException | EOFException | RuntimeException exception) {
+          throw new IllegalArgumentException(
+              "Failed to decode source image: unsupported format or corrupt data", exception);
+        }
+        if (sourceImage != null) {
+          validateDecodedDimensions(sourceImage.getWidth(), sourceImage.getHeight());
+        }
+      } finally {
+        reader.dispose();
+      }
     } catch (IOException exception) {
       throw new IllegalStateException("Failed to read source image stream", exception);
     }
@@ -176,10 +217,24 @@ public class MediaFunctionAdapter implements CanvasFunctionAdapter {
     return sourceImage;
   }
 
-  /** 解码后的真实尺寸可能与冻结事实不同，因此按解码结果再拒绝一次越界矩形。 */
-  private static void requireWithinDecodedBounds(CropRectangle rect, BufferedImage sourceImage) {
-    if (rect.x() + rect.width() > sourceImage.getWidth()
-        || rect.y() + rect.height() > sourceImage.getHeight()) {
+  private static void validateDecodedDimensions(int width, int height) {
+    long pixels = (long) width * height;
+    if (width <= 0
+        || height <= 0
+        || width > MAX_DECODED_DIMENSION
+        || height > MAX_DECODED_DIMENSION
+        || pixels > MAX_DECODED_PIXELS) {
+      throw new IllegalArgumentException(
+          String.format(
+              "source image dimensions [width=%d, height=%d] exceed decode limits [maxDimension=%d, maxPixels=%d]",
+              width, height, MAX_DECODED_DIMENSION, MAX_DECODED_PIXELS));
+    }
+  }
+
+  /** 解码后的真实尺寸可能与冻结事实不同，因此按解码结果用 long 算术再拒绝一次越界矩形。 */
+  static void requireWithinDecodedBounds(CropRectangle rect, BufferedImage sourceImage) {
+    if ((long) rect.x() + rect.width() > sourceImage.getWidth()
+        || (long) rect.y() + rect.height() > sourceImage.getHeight()) {
       throw new IllegalArgumentException(
           String.format(
               "crop rectangle [x=%d, y=%d, width=%d, height=%d] exceeds decoded image dimensions [width=%d, height=%d]",

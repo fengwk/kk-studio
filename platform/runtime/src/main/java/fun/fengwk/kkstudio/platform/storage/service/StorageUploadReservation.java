@@ -124,9 +124,17 @@ final class StorageUploadReservation {
               UUID hitBlobId = null;
               StorageBlob active = blobRepository.getActiveByHashAndSize(sha256, sizeBytes);
               if (active != null) {
-                if (!requireImageMetadata) {
+                if (imageMetadata == null) {
                   verifyProbedImage(
                       mediaType, active.getMediaType(), active.getWidth(), active.getHeight());
+                } else {
+                  verifyProbedImage(
+                      mediaType,
+                      imageMetadata.storedWidth(),
+                      imageMetadata.storedHeight(),
+                      active.getMediaType(),
+                      active.getWidth(),
+                      active.getHeight());
                 }
                 try {
                   blobManager.retain(active.getId());

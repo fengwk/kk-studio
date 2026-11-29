@@ -260,17 +260,10 @@ public final class PluginManagementService {
     PluginAuthKindDTO authKind = authKindOf(plugin.authenticationSpec());
     dto.setAuthKind(authKind);
     if (authKind != null) {
+      Instant now = clock.instant();
       PluginCredentialProjection projection =
           credential
-              .map(
-                  row ->
-                      new PluginCredentialProjection(
-                          row.status(),
-                          row.region(),
-                          row.expiresAt(),
-                          row.nextRefreshAt(),
-                          row.lastRefreshedAt(),
-                          row.lastRefreshError()))
+              .map(row -> row.projection(now))
               .orElseGet(PluginCredentialProjection::notConnected);
       boolean staticKeyMissing =
           plugin.authenticationSpec() instanceof PluginAuthSpec.StaticKey staticKey

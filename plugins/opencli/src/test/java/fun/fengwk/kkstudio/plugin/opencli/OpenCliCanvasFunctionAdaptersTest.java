@@ -790,7 +790,8 @@ class OpenCliCanvasFunctionAdaptersTest {
 
   @Test
   void seedanceRejectsMalformedSubmissionAndStatusShapesAndHubTerminalFailures() {
-    for (String stdout :
+    // 一旦已调用 client.execute 进入 SEEDANCE_SUBMISSION_POLLING，无法确定证明未创建远端任务的输出/网络/超时一律抛 UNKNOWN。
+    for (String ambiguousStdout :
         List.of(
             "{\"status\":\"submitted\",\"submitted\":false," + "\"assetId\":\"0123456789abcdef\"}",
             "{\"status\":\"submitted\",\"submitted\":true,\"assetId\":\"bad\"}",
@@ -802,7 +803,68 @@ class OpenCliCanvasFunctionAdaptersTest {
           .thenReturn(new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of()));
       when(client.getExecution("submit-exec", 0))
           .thenReturn(
-              new Execution("submit-exec", ExecutionStatus.SUCCEEDED, stdout, "", List.of()));
+              new Execution(
+                  "submit-exec", ExecutionStatus.SUCCEEDED, ambiguousStdout, "", List.of()));
+      CanvasFunctionFrozenRun run =
+          run(
+              adapter.functions().get(0),
+              "x",
+              Map.of("ratio", "16:9", "duration", 5),
+              List.of(),
+              "QUEUED",
+              Map.of());
+      assertThrows(
+          CanvasFunctionUnknownException.class,
+          () -> adapter.submit(new RecordingContext(Map.of()), run));
+    }
+
+    // 提交轮询期间网络异常或 Hub 终态为 TIMED_OUT/CANCELLED/无确认 FAILED，一律进入 UNKNOWN 阻止误重提扣费。
+    for (Execution terminalOrNull :
+        new Execution[] {
+          null,
+          new Execution("submit-exec", ExecutionStatus.TIMED_OUT, "", "", List.of()),
+          new Execution("submit-exec", ExecutionStatus.CANCELLED, "", "", List.of()),
+          new Execution("submit-exec", ExecutionStatus.FAILED, "", "", List.of())
+        }) {
+      OpenCliHubClient client = mock(OpenCliHubClient.class);
+      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+      when(client.execute(any(), anyLong()))
+          .thenReturn(new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of()));
+      if (terminalOrNull == null) {
+        when(client.getExecution("submit-exec", 0))
+            .thenThrow(new OpenCliHubException("Hub poll network failure https://s3cr3t@hub/x"));
+      } else {
+        when(client.getExecution("submit-exec", 0)).thenReturn(terminalOrNull);
+      }
+      CanvasFunctionFrozenRun run =
+          run(
+              adapter.functions().get(0),
+              "x",
+              Map.of("ratio", "16:9", "duration", 5),
+              List.of(),
+              "QUEUED",
+              Map.of());
+      CanvasFunctionUnknownException unknown =
+          assertThrows(
+              CanvasFunctionUnknownException.class,
+              () -> adapter.submit(new RecordingContext(Map.of()), run));
+      assertFalse(unknown.getMessage().contains("s3cr3t"));
+      assertNull(unknown.getCause());
+    }
+
+    // 只有明确返回 submitted=false（且无冲突 status/请求计数）证明远端未创建任务时，才抛普通失败。
+    for (String unsubmittedStdout :
+        List.of(
+            "{\"status\":\"prepared\",\"submitted\":false,\"assetId\":\"0123456789abcdef\"}",
+            "{\"status\":\"failed\",\"submitted\":false,\"submitRequestCount\":0}")) {
+      OpenCliHubClient client = mock(OpenCliHubClient.class);
+      SeedanceCanvasFunctionAdapter adapter = seedanceAdapter(client, ignored -> {});
+      when(client.execute(any(), anyLong()))
+          .thenReturn(new Execution("submit-exec", ExecutionStatus.PENDING, "", "", List.of()));
+      when(client.getExecution("submit-exec", 0))
+          .thenReturn(
+              new Execution(
+                  "submit-exec", ExecutionStatus.FAILED, unsubmittedStdout, "", List.of()));
       CanvasFunctionFrozenRun run =
           run(
               adapter.functions().get(0),
@@ -1153,6 +1215,37 @@ class OpenCliCanvasFunctionAdaptersTest {
             Map.of(OpenCliAdapterState.EXECUTION_ID, "exec-polling", "uploads", List.of())));
 
     assertEquals("0123456789abcdef", context.lastAdapterState.get(OpenCliAdapterState.ASSET_ID));
+
+    // 即使恢复时 manifest 非空且未携带 uploads，只要已有外部 executionId 就优先查询原任务而不重传重提。
+    RecordingContext executeRecoveryContext = new RecordingContext(Map.of());
+    ExecutionResource videoOutput =
+        new ExecutionResource("video.mp4", "video/mp4", 1L, null, "/api/resources/video.mp4");
+    when(client.execute(any(), anyLong()))
+        .thenReturn(
+            new Execution("status-after-recover", ExecutionStatus.PENDING, "", "", List.of()));
+    when(client.getExecution("status-after-recover", 0))
+        .thenReturn(
+            new Execution(
+                "status-after-recover",
+                ExecutionStatus.SUCCEEDED,
+                "{\"status\":\"ready\",\"downloaded\":true}",
+                "",
+                List.of(videoOutput)));
+    when(client.openResource(videoOutput))
+        .thenReturn(
+            new HubResourceStream(new ByteArrayInputStream(new byte[] {3}), 1L, "video/mp4"));
+    assertEquals(
+        List.of(TARGET),
+        adapter.execute(
+            executeRecoveryContext,
+            run(
+                adapter.functions().get(0),
+                "prompt",
+                Map.of("ratio", "16:9"),
+                List.of(image(10L, 0, 100L, "ref.png")),
+                "SEEDANCE_SUBMISSION_POLLING",
+                Map.of(OpenCliAdapterState.EXECUTION_ID, "exec-polling"))));
+    verify(client, never()).upload(anyString(), anyString(), anyLong(), any(InputStream.class));
   }
 
   /** 运行已停止时提交轮询必须立刻失败，不再消耗远端查询。 */
