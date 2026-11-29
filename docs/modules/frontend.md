@@ -337,7 +337,7 @@ Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结
 
 草稿、待确认命令与视口统一按 `userId` 与 `canvasId/slot` 区分用户和视图；草稿和待确认命令还按编辑会话隔离。服务端仍按账号校验画布归属。
 IndexedDB 草稿 ACK 物理完成后才删除持久 operation，草稿保存与 ACK 共用序列化链；
-位置草稿移除时比对旧键集合、字段类型、坐标与 generation，只清理匹配的 `position` 草稿而不触碰更新代际或其他字段草稿；generation 防止旧响应清除新输入，卸载围栏保护底层存储。
+位置草稿移除时比对旧键集合与坐标，只移除仍匹配该位置的 `position` 字段而不触碰更新后的坐标或其他字段草稿；generation 防止旧响应清除新输入，卸载围栏保护底层存储。
 “已保存”要求 command、draft 均无 pending 且无 storageError。
 bfcache 恢复时复验 scope 所有权，活标签冲突触发安全 reload。
 
