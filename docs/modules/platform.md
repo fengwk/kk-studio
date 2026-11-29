@@ -544,7 +544,7 @@ complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结�
 部署时按对象存储最晚落盘上界配置这两项；超出余量的写入可能在墓碑退休后留下孤儿对象。
 
 [`storage/media`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/media/) 在完成上传前探测实际字节。ffprobe 探针按 EXIF 方向换算 JPEG 宽高；动画 WebP 使用整图画布尺寸，当 ffprobe 无法提供尺寸时读取 VP8X 画布头。
-HEIF/HEIC 由 PATH 中的 `heif-info` 验证 MIME 并读取应用裁剪和方向后的主图显示尺寸，不解码像素。浏览器须能读取该图片的显示尺寸才能上传；不能生成预览时仍可使用原件。
+HEIF/HEIC 由 PATH 中的 `kk-studio-heif-probe` 子进程调用 libheif 验证 MIME，并读取应用裁剪和方向后的主图显示尺寸，不解码像素。浏览器须能读取该图片的显示尺寸才能上传；不能生成预览时仍可使用原件。
 探针失败时退回只有 MIME 的 HEAD 元数据，不可用于通过图片尺寸校验，非媒体内容的上传契约不受影响。预览由 ffmpeg 生成；ffprobe/ffmpeg 可执行文件与临时目录（含服务端上传暂存）由
 `kk-studio.storage.media` 配置。用户上传的已缩放图片将原始尺寸与存储尺寸保存在 durable Resource 中，Provider 读取时直接发送存储字节。图片前的英文标签包含 `resource://files/<uuid>`、原始尺寸和显示尺寸；仅当图像实际缩放时提示将坐标映射回原图。插件原图保持不变；首次需要缩放时按原图与档位生成独立 Blob，并在 `storage_image_model_view` 持久化原图、档位、模型视图 Blob 与尺寸。模型视图由该关联持有引用，原图最后一个引用释放时同事务删除关联并释放模型视图。被移到用户消息的工具图片以 `Tool call <toolCallId> image:` 标出来源。
 

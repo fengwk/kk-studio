@@ -147,7 +147,7 @@ step "Checking the media tools and the non-root runtime user"
   command -v ffprobe
   ffmpeg -version | head -n 1
   ffprobe -version | head -n 1
-  heif-info --help
+  kk-studio-heif-probe --help
 '
 
 step "Checking PostgreSQL"

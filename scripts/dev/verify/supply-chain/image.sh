@@ -327,7 +327,7 @@ test "$uid" -ne 0
 java -version
 command -v ffmpeg
 command -v ffprobe
-heif-info --help
+kk-studio-heif-probe --help
 command -v curl
 EOF
 )

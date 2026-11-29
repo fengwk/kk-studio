@@ -6,16 +6,14 @@
 # `web` module via the `distribution` profile, which installs Node 24 + npm 11 and
 # embeds the React build output into BOOT-INF/classes/static.
 #
-# Runtime: Temurin JRE 21 (Ubuntu 22.04 base) with ffmpeg, ffprobe and heif-info
-# for media inspection and transformation. The Fat JAR ships in the image; no Maven, no
-# Node, no source. Healthcheck uses `curl` (already shipped in the JRE base image)
-# against `/actuator/health`. The JVM runs as a dedicated unprivileged `kkstudio`
-# user.
+# Runtime: Temurin JRE 21 (Ubuntu 24.04 Noble base) with FFmpeg and a libheif
+# metadata probe. The Fat JAR ships in the image; no Maven, Node, compiler or source.
+# Healthcheck uses `curl` against `/actuator/health`. The JVM runs as `kkstudio`.
 #
 # Two artifact targets share the same runtime stage:
 #   - `source` (default, last stage): local/dev builds, using the Maven builder below.
 #   - `verified-artifact`: CI main builds, copying the already verified app.jar
-#     from the downloaded artifact context instead of rebuilding.
+#     from the downloaded artifact context, with only the probe source in a named context.
 #
 # ---------- builder ----------
 FROM maven:3.9.11-eclipse-temurin-21 AS builder
@@ -52,27 +50,29 @@ RUN --mount=type=cache,id=kk-studio-maven,target=/root/.m2/repository,sharing=lo
       mvn -U -Pdistribution -pl web -am -DskipTests -B -ntp clean package \
     && cp web/target/kk-studio-web-*.jar /build/app.jar
 
+# Local/dev source; verified builds shadow this stage with a single-directory context.
+FROM scratch AS heif-probe-src
+COPY deploy/local/media/kk-studio-heif-probe.c /kk-studio-heif-probe.c
+
 # ---------- runtime ----------
-FROM eclipse-temurin:21.0.12.1_1-jre-jammy AS runtime-base
+FROM eclipse-temurin:21.0.12.1_1-jre-noble AS runtime-packages
 
 ENV LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     SERVER_PORT=8080 \
     JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75.0"
 
-# Refresh the Ubuntu base packages on every build so the runtime absorbs current
-# Ubuntu security updates before installing Canvas media tools. Then create a
-# dedicated unprivileged user and writable app directory. `curl` is already
+# Refresh the Ubuntu base packages and install media tools from the standard Noble
+# repositories, where libheif receives public security updates. `curl` is already
 # shipped by the JRE base image.
 RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes; \
-    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ffmpeg libheif-examples; \
+    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends ffmpeg libheif1; \
     apt-get clean; \
     rm -rf /var/lib/apt/lists/*; \
     command -v ffmpeg; \
     command -v ffprobe; \
-    heif-info --help; \
     groupadd --system --gid 10001 kkstudio; \
     useradd --system --uid 10001 \
             --gid kkstudio \
@@ -83,9 +83,23 @@ RUN set -eux; \
     mkdir -p /app/logs /app/execution-exits; \
     chown -R kkstudio:kkstudio /app
 
-WORKDIR /app
+FROM runtime-packages AS heif-probe-builder
+RUN set -eux; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends gcc libc6-dev libheif-dev zlib1g-dev pkg-config; \
+    apt-get clean; \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=heif-probe-src /kk-studio-heif-probe.c /tmp/kk-studio-heif-probe.c
+RUN set -eu; \
+    heif_flags="$(pkg-config --cflags --libs libheif)"; \
+    cc -O2 -Wall -Wextra -Werror /tmp/kk-studio-heif-probe.c \
+      $heif_flags -o /usr/local/bin/kk-studio-heif-probe
 
+FROM runtime-packages AS runtime-base
+COPY --from=heif-probe-builder /usr/local/bin/kk-studio-heif-probe /usr/local/bin/kk-studio-heif-probe
+WORKDIR /app
 USER kkstudio
+RUN kk-studio-heif-probe --help
 
 EXPOSE 8080
 

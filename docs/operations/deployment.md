@@ -79,7 +79,7 @@ App 镜像由 [deploy/local/Dockerfile](../../deploy/local/Dockerfile) 构建，
 | 阶段 | 内容 |
 | --- | --- |
 | builder | `maven:3.9.11-eclipse-temurin-21`，BuildKit Maven/npm cache，`mvn -U -Pdistribution -pl web -am -DskipTests -B -ntp clean package` |
-| runtime | `eclipse-temurin:21.0.12.1_1-jre-jammy`，安装 `ffmpeg`（含 `ffprobe`）和 `libheif-examples`（含 `heif-info`），清理 apt lists |
+| runtime | `eclipse-temurin:21.0.12.1_1-jre-noble`，从 Ubuntu 24.04 标准仓库安装 `ffmpeg` 和 `libheif1`，清理 apt lists；只从编译阶段复制 `kk-studio-heif-probe` 可执行文件 |
 | user | `kkstudio:kkstudio`，uid/gid `10001`，`USER kkstudio` |
 | process | `java -jar /app/app.jar`，`JAVA_TOOL_OPTIONS=-XX:MaxRAMPercentage=75.0` |
 | health | `curl -fsS http://127.0.0.1:8080/actuator/health`，15s interval、5s timeout、60s start period、6 retries |

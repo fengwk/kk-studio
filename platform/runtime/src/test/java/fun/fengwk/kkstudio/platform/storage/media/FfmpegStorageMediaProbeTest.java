@@ -96,7 +96,7 @@ class FfmpegStorageMediaProbeTest {
         probe(readFixture(fixture), "absent-ffprobe-for-heif", "image/png"));
   }
 
-  /** 只将 libheif 可核验为静态 HEIC / 通用 HEIF 的主品牌交给 heif-info。 */
+  /** 只将 libheif 可核验为静态 HEIC / 通用 HEIF 的主品牌交给独立 HEIF 探针。 */
   @ParameterizedTest
   @CsvSource({"heim,true", "heis,true", "hevc,false", "hevx,false", "msf1,false"})
   void heifDispatchUsesStaticImageMajorBrands(String brand, boolean candidate) throws IOException {
@@ -115,16 +115,18 @@ class FfmpegStorageMediaProbeTest {
         probe(content, "absent-ffprobe-for-heic", "image/heic"));
   }
 
-  /** 缩略图、非正尺寸、重复主图或其它 MIME 都不能提供 HEIF 事实。 */
+  /** 只接受单行主图事实，拒绝非正尺寸、溢出、额外输出或非静态 HEIF MIME。 */
   @ParameterizedTest
   @ValueSource(
       strings = {
-        "MIME type: image/heic\n  image: 40x80 (id=1), primary\nimage: 32x24 (id=2)",
-        "MIME type: image/heic\nimage: 0x80 (id=1), primary",
-        "MIME type: image/heic\nimage: 40x80 (id=1), primary\nimage: 80x40 (id=2), primary",
-        "MIME type: image/avif\nimage: 40x80 (id=1), primary"
+        "image/heic 0 80\n",
+        "image/heif 40 -80\n",
+        "image/heic 2147483648 80\n",
+        "image/heic 40 80\nimage/heic 80 40\n",
+        "image/heic-sequence 40 80\n",
+        "image/avif 40 80\n"
       })
-  void heifInfoRequiresOneExactPrimaryWithPositiveSizeAndHeifMime(String output) {
+  void heifProbeRequiresOneExactPrimaryWithPositiveSizeAndHeifMime(String output) {
     assertThrows(IllegalArgumentException.class, () -> HeifMediaProbe.parse(output));
   }
 

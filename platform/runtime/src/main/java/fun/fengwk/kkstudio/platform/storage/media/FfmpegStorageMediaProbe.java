@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 基于 ffprobe 与 heif-info 的全局 blob 媒体事实探针。
+ * 基于 ffprobe 与独立 libheif 子进程的全局 blob 媒体事实探针。
  *
  * <p>下载 S3 原始对象到临时目录并探测，返回权威 mediaType/width/height/durationMs； 探测失败（二进制缺失、内容非媒体、 超时、超限）时回退 HEAD
  * 元数据（mediaType + 空尺寸），保证全局上传契约对非媒体内容依旧可用 —— Canvas 资源 DTO 的媒体事实列可空。
