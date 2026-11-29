@@ -26,12 +26,14 @@ type testWriteCloser struct{ bytes.Buffer }
 func (testWriteCloser) Close() error { return nil }
 
 type fakeProcess struct {
-	stdout, stderr io.ReadCloser
-	wait           func(context.Context) (native.ProcessExit, error)
-	spec           *native.ProcessSpec
-	mu             sync.Mutex
-	terminated     int
-	terminateErr   error
+	stdout, stderr    io.ReadCloser
+	wait              func(context.Context) (native.ProcessExit, error)
+	spec              *native.ProcessSpec
+	mu                sync.Mutex
+	terminated        int
+	terminateGrace    time.Duration
+	terminateHeadroom time.Duration
+	terminateErr      error
 }
 
 func (p *fakeProcess) PID() int                                             { return 1 }
@@ -39,10 +41,14 @@ func (p *fakeProcess) Stdin() io.WriteCloser                                { re
 func (p *fakeProcess) Stdout() io.ReadCloser                                { return p.stdout }
 func (p *fakeProcess) Stderr() io.ReadCloser                                { return p.stderr }
 func (p *fakeProcess) Wait(ctx context.Context) (native.ProcessExit, error) { return p.wait(ctx) }
-func (p *fakeProcess) Terminate(context.Context, time.Duration) error {
+func (p *fakeProcess) Terminate(ctx context.Context, grace time.Duration) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.terminated++
+	p.terminateGrace = grace
+	if deadline, ok := ctx.Deadline(); ok {
+		p.terminateHeadroom = time.Until(deadline) - grace
+	}
 	return p.terminateErr
 }
 
@@ -319,9 +325,14 @@ func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	}
 	process.mu.Lock()
 	terminated := process.terminated
+	grace := process.terminateGrace
+	headroom := process.terminateHeadroom
 	process.mu.Unlock()
 	if terminated != 1 {
 		t.Fatalf("terminate calls=%d", terminated)
+	}
+	if grace != 5*time.Second || headroom < time.Second {
+		t.Fatalf("terminate grace=%s force-kill headroom=%s, want 5s grace with >=1s headroom", grace, headroom)
 	}
 }
 

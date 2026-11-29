@@ -91,8 +91,9 @@ func (s *Service) openCommand(ctx context.Context, command *protocol.IdeCommand)
 		return s.resumeView(ctx, parsed, existing)
 	}
 	if existing != nil {
+		browserSession := existing.browserSession
 		s.mu.Unlock()
-		if existing.browserSession != parsed.browserSession {
+		if browserSession != parsed.browserSession {
 			return nil, NewError("view is owned by another browser session", "VIEW_OWNED_BY_OTHER_SESSION")
 		}
 		return nil, NewError("view already exists for this session", "STALE_BINDING")
@@ -154,8 +155,9 @@ func (s *Service) createView(ctx context.Context, parsed parsedOpen, shape strin
 	s.views[view.viewID] = view
 	s.scheduleExpiryLocked(view, time.Time{})
 	s.rememberClaimLocked(parsed.claimID, claimRecord{shape: shape, viewID: view.viewID, epoch: epoch})
+	reply := openReply(view, s.snapshotLocked())
 	s.mu.Unlock()
-	return openReply(view, s.snapshot()), nil
+	return reply, nil
 }
 
 // prepareOpenWorkspace writes and resolves the managed workspace file under a fresh epoch. A view
@@ -395,8 +397,9 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 	view.bindingPending = false
 	s.scheduleExpiryLocked(view, time.Time{})
 	s.rememberClaimLocked(command.claimID, claimRecord{shape: openShape(command), viewID: view.viewID, epoch: newEpoch})
+	reply := openReply(view, s.snapshotLocked())
 	s.mu.Unlock()
-	return openReply(view, s.snapshot())
+	return reply
 }
 
 // markResumeUnverified retains the view as a cleanup failure that needs an explicit close.
@@ -442,14 +445,16 @@ func (s *Service) changeDirectory(ctx context.Context, command *protocol.IdeComm
 	}
 	s.mu.Lock()
 	_, err = s.commitRevisionLocked()
+	var snapshot IdeSnapshot
 	if err == nil {
 		view.directory = directory
+		snapshot = s.snapshotLocked()
 	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, s.failDirectoryPersistence(view, "directory state could not be committed")
 	}
-	return successSnapshot(s.snapshot()), nil
+	return successSnapshot(snapshot), nil
 }
 
 // reconcileDirectoryChange converges service metadata and the managed workspace after a late host confirmation.
@@ -794,12 +799,16 @@ func (s *Service) finishClose(ctx context.Context, view *viewRecord, mode Manage
 			delete(s.views, view.viewID)
 		}
 	}
+	var snapshot IdeSnapshot
+	if err == nil {
+		snapshot = s.snapshotLocked()
+	}
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}
 	s.scheduleIdleStop()
-	return successSnapshot(s.snapshot()), nil
+	return successSnapshot(snapshot), nil
 }
 
 func (s *Service) snapshotForClose(ctx context.Context, view *viewRecord) {

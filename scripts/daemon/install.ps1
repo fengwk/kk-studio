@@ -774,7 +774,7 @@ function Assert-ConfigEnvelope {
         }
     }
     catch {
-        if ($_.Exception.Message -like "配置属于另一张环境卡片*") { throw }
+        if ($_.Exception.Message -like "*配置属于另一张环境卡片*") { throw }
         Throw-Failure "配置格式不是当前版本；未改动现有安装。"
     }
 }

@@ -120,7 +120,7 @@ func convergeAdoptedChildren(ctx context.Context, ownerPID int, grace time.Durat
 	if err != nil {
 		return fmt.Errorf("cannot inspect adopted-child owner session: %w", err)
 	}
-	deadline := time.NewTimer(scopeConvergeBudget)
+	deadline := time.NewTimer(scopeConvergenceBudget(grace))
 	defer deadline.Stop()
 	started := time.Now()
 	for {
@@ -131,6 +131,7 @@ func convergeAdoptedChildren(ctx context.Context, ownerPID int, grace time.Durat
 		if len(children) == 0 {
 			return nil
 		}
+		childGrace := remainingGrace(started, grace)
 		for _, child := range children {
 			if child.Session <= 0 || child.Identity == "" {
 				return errors.New("adopted child identity is unknown")
@@ -139,7 +140,7 @@ func convergeAdoptedChildren(ctx context.Context, ownerPID int, grace time.Durat
 				if child.Session == ownerSession && ownerPID != child.Session {
 					return errors.New("adopted child shares an unowned process session")
 				}
-				if err := convergeSessionExcept(ctx, child.Session, grace, ownerPID); err != nil {
+				if err := convergeSessionExcept(ctx, child.Session, childGrace, ownerPID); err != nil {
 					return err
 				}
 			}
@@ -154,9 +155,6 @@ func convergeAdoptedChildren(ctx context.Context, ownerPID int, grace time.Durat
 		case <-deadline.C:
 			return errors.New("adopted processes did not converge within their deadline")
 		case <-time.After(scopePollInterval):
-		}
-		if grace > 0 && time.Since(started) >= grace {
-			grace = 0
 		}
 	}
 }

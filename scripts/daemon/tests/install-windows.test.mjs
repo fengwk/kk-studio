@@ -180,9 +180,10 @@ describe('Windows installer security: card isolation, credentials and task owner
       'ConvertFrom-Json -ErrorAction Stop',
       '$keys -cne "daemonConfig,environmentId,version"',
       '$value.environmentId -cne $script:TargetEnvironmentId',
-      '配置属于另一张环境卡片',
+      '-like "*配置属于另一张环境卡片*"',
       '配置格式不是当前版本',
     ])
+    assertIncludesNone(envelope, ['-like "配置属于另一张环境卡片*"'])
   })
 
   it('surfaces only the bounded trusted config marker from the preflight', () => {

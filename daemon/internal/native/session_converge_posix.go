@@ -47,8 +47,19 @@ func convergeSessionFenced(ctx context.Context, sid int, grace time.Duration, ex
 	return convergeSessionFencedWithAPI(ctx, sid, grace, excludedPID, anchor, nativePOSIXConvergenceAPI())
 }
 
+func scopeConvergenceBudget(grace time.Duration) time.Duration {
+	if grace < 0 {
+		grace = 0
+	}
+	budget := grace + posixForceKillBudget
+	if budget < scopeConvergeBudget {
+		return scopeConvergeBudget
+	}
+	return budget
+}
+
 func convergeSessionFencedWithAPI(ctx context.Context, sid int, grace time.Duration, excludedPID int, anchor *trackedSession, api posixConvergenceAPI) error {
-	deadline := api.now().Add(scopeConvergeBudget)
+	deadline := api.now().Add(scopeConvergenceBudget(grace))
 	started := api.now()
 	for {
 		members, err := api.members(sid)

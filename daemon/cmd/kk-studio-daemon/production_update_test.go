@@ -6,9 +6,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -124,5 +127,98 @@ func TestProductionFailedUpdateResumesProcesses(t *testing.T) {
 	}
 	if result.GetError() || !strings.Contains(output.String(), "resumed") {
 		t.Fatalf("process.exec after UPDATE_FAILED: error=%v output=%q", result.GetError(), output.String())
+	}
+}
+
+// Verifies cold-start HTTP 426 before any control stream is opened passes the loaded managed
+// installation paths and proxy URL to InstallerRunner, while still rejecting unmanaged paths.
+func TestProductionColdStart426UsesInitialManagedConfigAndProxy(t *testing.T) {
+	upgradeBody, err := proto.Marshal(&protocol.UpgradeRequired{TargetVersion: proto.String("9.9.9")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name              string
+		managed           bool
+		wantInstallerDial bool
+	}{
+		{name: "managed installation passes requireManagedInstallation and uses proxy", managed: true, wantInstallerDial: true},
+		{name: "unmanaged installation is rejected before installer download", managed: false, wantInstallerDial: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			studio := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusUpgradeRequired)
+				_, _ = w.Write(upgradeBody)
+			}))
+			defer studio.Close()
+			studioURL, err := url.Parse(studio.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reverseProxy := httputil.NewSingleHostReverseProxy(studioURL)
+
+			var handshakeProxied atomic.Int32
+			var installerConnects atomic.Int32
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodConnect {
+					if r.Host == "raw.githubusercontent.com:443" {
+						installerConnects.Add(1)
+					}
+					http.Error(w, "blocked external connect in test", http.StatusBadGateway)
+					return
+				}
+				handshakeProxied.Add(1)
+				reverseProxy.ServeHTTP(w, r)
+			}))
+			defer proxy.Close()
+
+			envRoot := filepath.Join(t.TempDir(), "unmanaged")
+			if tc.managed {
+				envRoot = filepath.Join(home, ".kk-studio", "environments", e2eEnvironmentID)
+			}
+			libDir := filepath.Join(envRoot, "lib")
+			if err := native.EnsurePrivateDirectory(libDir); err != nil {
+				t.Fatal(err)
+			}
+			configPath := filepath.Join(envRoot, "daemon.json")
+			body := fmt.Sprintf(
+				`{"environmentId":%q,"version":"0","daemonConfig":{"studioUrl":%q,"proxyUrl":%q}}`,
+				e2eEnvironmentID, studio.URL, proxy.URL,
+			)
+			if err := native.WritePrivateFile(configPath, []byte(body)); err != nil {
+				t.Fatal(err)
+			}
+			if err := native.WritePrivateFile(filepath.Join(envRoot, "daemon.token"), []byte("e2e-test-token\n")); err != nil {
+				t.Fatal(err)
+			}
+
+			initial, err := config.LoadDaemonConfig(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// LoadDaemonConfig binds DistributionDir to os.Executable(); align it to the test layout's lib/.
+			initial.DistributionDir = libDir
+			if initial.ConfigPath != configPath || initial.ProxyURL == nil || *initial.ProxyURL != proxy.URL {
+				t.Fatalf("loaded initial config=%+v", initial)
+			}
+
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			err = (productionRuntime{}).Run(ctx, initial)
+			if err == nil || !strings.Contains(err.Error(), "daemon requires protocol upgrade") {
+				t.Fatalf("Run error = %v, want protocol upgrade failure after 426", err)
+			}
+			if handshakeProxied.Load() == 0 {
+				t.Fatal("cold-start handshake did not use the configured proxyUrl")
+			}
+			gotInstallerDial := installerConnects.Load() > 0
+			if gotInstallerDial != tc.wantInstallerDial {
+				t.Fatalf("installer proxy CONNECT count = %d (dialed=%t), want dialed=%t", installerConnects.Load(), gotInstallerDial, tc.wantInstallerDial)
+			}
+		})
 	}
 }
