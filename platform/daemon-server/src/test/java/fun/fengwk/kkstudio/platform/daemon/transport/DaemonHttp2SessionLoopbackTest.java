@@ -25,6 +25,7 @@ import org.eclipse.jetty.io.Connection;
 import org.eclipse.jetty.server.HttpConfiguration;
 import org.eclipse.jetty.server.Server;
 import org.eclipse.jetty.server.ServerConnector;
+import org.eclipse.jetty.util.Callback;
 import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler;
 import org.eclipse.jetty.util.thread.Scheduler;
 import org.junit.jupiter.api.AfterEach;
@@ -48,11 +49,13 @@ import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -386,6 +389,99 @@ class DaemonHttp2SessionLoopbackTest {
     awaitAbandoned(faultySessions);
     awaitClosed(clientSession);
     assertEquals(List.of(ADMITTED), faultySessions.abandoned);
+  }
+
+  /** 对端沉默且不回 RST 时，客户端主动关闭流必须立即释放本地交换与挂起 Future，且同会话后续交换正常继续。 */
+  @Test
+  void activeExchangeCloseWithSilentPeerReleasesImmediatelyAndAllowsSubsequentExchange()
+      throws Exception {
+    ServerSessionListener listener =
+        new ServerSessionListener() {
+          @Override
+          public void onAccept(Session session) {}
+
+          @Override
+          public Stream.Listener onNewStream(Stream stream, HeadersFrame frame) {
+            MetaData meta = frame.getMetaData();
+            if (meta instanceof MetaData.Request req) {
+              String path = req.getHttpURI().getPath();
+              if ("/control".equals(path)) {
+                MetaData.Response response =
+                    new MetaData.Response(
+                        HttpStatus.OK_200, "OK", HttpVersion.HTTP_2, HttpFields.EMPTY);
+                stream.headers(new HeadersFrame(stream.getId(), response, null, false), NOOP);
+                byte[] ready = loadReadyFrame(ADMITTED.environmentId().value().toString());
+                stream.data(new DataFrame(stream.getId(), ByteBuffer.wrap(ready), false), NOOP);
+                return new Stream.Listener() {};
+              } else if ("/silent-body".equals(path)) {
+                // 回了 200 头但永远不发 body 也不回 RST。
+                MetaData.Response response =
+                    new MetaData.Response(
+                        HttpStatus.OK_200, "OK", HttpVersion.HTTP_2, HttpFields.EMPTY);
+                stream.headers(new HeadersFrame(stream.getId(), response, null, false), NOOP);
+                return new Stream.Listener() {};
+              } else if ("/silent-headers".equals(path)) {
+                // 对端完全沉默，连响应头也不回。
+                return new Stream.Listener() {};
+              } else if ("/echo".equals(path)) {
+                MetaData.Response response =
+                    new MetaData.Response(
+                        HttpStatus.OK_200, "OK", HttpVersion.HTTP_2, HttpFields.EMPTY);
+                stream.headers(
+                    new HeadersFrame(stream.getId(), response, null, false),
+                    Callback.from(
+                        () ->
+                            stream.data(
+                                new DataFrame(
+                                    stream.getId(),
+                                    ByteBuffer.wrap("ok".getBytes(StandardCharsets.UTF_8)),
+                                    true),
+                                NOOP),
+                        err -> {}));
+                return new Stream.Listener() {};
+              }
+            }
+            return new Stream.Listener() {};
+          }
+        };
+
+    LoopbackFixture fixture = startFixture(listener, scheduler);
+    fixture.sessions.openFuture.get(5, TimeUnit.SECONDS);
+
+    DaemonEnvironmentTunnel tunnel = fixture.clientSession.tunnel();
+    TunnelExchange silentBody =
+        tunnel.openHttp(new TunnelHttpRequest("GET", "/silent-body", Map.of()));
+    assertEquals(
+        200, silentBody.responseHeaders().toCompletableFuture().get(5, TimeUnit.SECONDS).status());
+    CompletableFuture<ByteBuffer> pendingRead = silentBody.stream().read().toCompletableFuture();
+
+    TunnelExchange silentHeaders =
+        tunnel.openHttp(new TunnelHttpRequest("GET", "/silent-headers", Map.of()));
+    CompletableFuture<TunnelExchange.Response> pendingHeaders =
+        silentHeaders.responseHeaders().toCompletableFuture();
+
+    assertEquals(2, tunnel.activeExchangeCount());
+
+    silentBody.close();
+    silentHeaders.close();
+
+    // 不依赖对端回 RST：本地活跃计数归零，等待方立即收到 CancellationException。
+    assertEquals(0, tunnel.activeExchangeCount());
+    assertThrows(CancellationException.class, () -> pendingRead.get(1, TimeUnit.SECONDS));
+    assertThrows(CancellationException.class, () -> pendingHeaders.get(1, TimeUnit.SECONDS));
+
+    // 同一 HTTP/2 会话的后续交换照常完成。
+    TunnelExchange echo = tunnel.openHttp(new TunnelHttpRequest("GET", "/echo", Map.of()));
+    assertEquals(
+        200, echo.responseHeaders().toCompletableFuture().get(5, TimeUnit.SECONDS).status());
+    ByteBuffer body = echo.stream().read().toCompletableFuture().get(5, TimeUnit.SECONDS);
+    assertNotNull(body);
+    assertEquals("ok", StandardCharsets.UTF_8.decode(body).toString());
+    echo.close();
+    assertEquals(0, tunnel.activeExchangeCount());
+
+    fixture.clientSession.close();
+    assertTrue(fixture.clientSession.isClosed());
   }
 
   /** 握手完成与失败都是异步发生的：这里用有界轮询观察公开的连接状态。 */

@@ -246,6 +246,20 @@ class WebSocketEndPointTest {
     assertTrue(pipe.closed);
   }
 
+  /** 主动关闭端点时，尚未被 fill 消费的入站消息回调必须立即完成，不悬空底层缓冲。 */
+  @Test
+  void closeReleasesPendingInboundEntryCallback() {
+    AtomicBoolean completed = new AtomicBoolean(false);
+    endPoint.onInboundData(
+        ByteBuffer.wrap(new byte[] {1, 2, 3}),
+        Callback.from(() -> completed.set(true), ignored -> {}));
+
+    endPoint.close();
+
+    assertTrue(completed.get());
+    assertTrue(pipe.closed);
+  }
+
   private static final class TestPipe implements WebSocketPipe {
     private final List<ByteBuffer> sentMessages = new ArrayList<>();
     private final Queue<Callback> pendingCallbacks = new ArrayDeque<>();

@@ -40,7 +40,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`int
 
 ## 受管 IDE
 
-IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发；JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
+IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发；本地视图上下文取消或控制流退场时，transport 立即对该 HTTP/2 流设置读写超时以重置流，直接释放阻塞在流控窗口上的转发协程与视图租用，不等待对端回帧。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
 
 ## 开发与验证
 

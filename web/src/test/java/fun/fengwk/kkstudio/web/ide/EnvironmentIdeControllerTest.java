@@ -23,11 +23,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -61,7 +59,6 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.time.Duration;
 import java.util.Locale;
@@ -92,14 +89,11 @@ class EnvironmentIdeControllerTest {
   void setUp() {
     environmentIdeService = mock(EnvironmentIdeService.class);
     EnvironmentIdeController controller = new EnvironmentIdeController(environmentIdeService);
-    JsonMapper mapper = StrictHttpJsonMapperTestSupport.strictHttp();
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .defaultRequest(post("/").requestAttr("studioPrincipal", PRINCIPAL))
-            .setControllerAdvice(
-                new RequestBodyRequiredValidationAdvice(mapper),
-                new ProblemAdvice(new MessageService()))
-            .setMessageConverters(new JacksonJsonHttpMessageConverter(mapper))
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
+            .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
   }
 

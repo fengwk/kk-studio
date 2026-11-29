@@ -139,7 +139,7 @@ public class HttpBoundaryConfiguration implements WebMvcConfigurer {
   public void extendMessageConverters(List<HttpMessageConverter<?>> converters) {
     for (int i = 0; i < converters.size(); i++) {
       if (converters.get(i) instanceof JacksonJsonHttpMessageConverter) {
-        converters.set(i, new JacksonJsonHttpMessageConverter(strictHttpMapper(mapper)));
+        converters.set(i, new StrictJsonHttpMessageConverter(strictHttpMapper(mapper)));
       }
     }
   }

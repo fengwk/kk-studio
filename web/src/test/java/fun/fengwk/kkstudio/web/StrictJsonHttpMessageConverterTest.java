@@ -1,8 +1,12 @@
-package fun.fengwk.kkstudio.web.advice;
+package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
@@ -10,54 +14,69 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.ResolvableType;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.ObjectReadContext;
+import tools.jackson.core.io.IOContext;
+import tools.jackson.core.json.JsonFactory;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.dto.ApplyCanvasCommandsRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginConfigurationUpdateRequestDTO;
-import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
+import java.io.ByteArrayInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 验证 {@link RequestBodyRequiredValidationAdvice} 在真实 HTTP MockMvc 管道中的必填属性校验行为。
+ * 验证 {@link StrictJsonHttpMessageConverter} 在真实 HTTP MockMvc 管道中的单次流式解析、必填属性校验与转换行为。
  *
  * <p>覆盖用例：
  *
  * <ul>
  *   <li>缺失与显式 null 必填属性校验。
  *   <li>原始 JSON 树检测 primitive 缺失与默认值缺失。
- *   <li>{@link Nullable} 属性省略与显式 null。
+ *   <li>{@link Nullable} 属性省略与显式 null，以及顶层泛型参数 {@code List<@Nullable T>} 注解。
  *   <li>嵌套 DTO、集合元素、Map 键值的递归校验。
  *   <li>开放 JSON Map（{@code Map<String, Object>}）允许其值为 null，且不触发 DTO 自省。
  *   <li>多态（{@link JsonTypeInfo}）与继承类的属性继承自省。
  *   <li>Java Record 的组件必填性与可空性。
+ *   <li>同一请求体仅流式解析 JSON 一次、输入流仅顺序读取一遍。
+ *   <li>非 JSON 请求与 JSON 响应写出不受影响。
  * </ul>
  */
-class RequestBodyRequiredValidationAdviceTest {
+class StrictJsonHttpMessageConverterTest {
 
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
-    JsonMapper mapper = StrictHttpJsonMapperTestSupport.get();
-    RequestBodyRequiredValidationAdvice advice = new RequestBodyRequiredValidationAdvice(mapper);
     TestProbeController controller = new TestProbeController();
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setMessageConverters(
-                new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
-            .setControllerAdvice(advice)
+                new StringHttpMessageConverter(StandardCharsets.UTF_8),
+                StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
   }
 
@@ -302,6 +321,27 @@ class RequestBodyRequiredValidationAdviceTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"tags\": [\"alpha\", null, \"beta\"]}"))
         .andExpect(status().isOk());
+  }
+
+  /** 顶层 @RequestBody 泛型参数同样读取 MethodParameter 类型注解以区分元素可空性。 */
+  @Test
+  void topLevelParameterizedListRespectsNullableTypeUseAnnotation() throws Exception {
+    mockMvc
+        .perform(
+            post("/test/top-nullable-list")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("[\"a\", null, \"b\"]"))
+        .andExpect(status().isOk());
+
+    MvcResult missing =
+        mockMvc
+            .perform(
+                post("/test/top-required-list")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("[\"a\", null]"))
+            .andExpect(status().isBadRequest())
+            .andReturn();
+    assertBadRequestDetail(missing, "[1] is required");
   }
 
   @Test
@@ -631,6 +671,150 @@ class RequestBodyRequiredValidationAdviceTest {
     }
   }
 
+  /** 证明同一请求体只执行一次底层 JSON 解析、输入流只顺序读取一遍，不存在二次缓冲与二次解析。 */
+  @Test
+  void parsesInputStreamExactlyOnceWithoutRebufferingOrReparsing() throws Exception {
+    AtomicInteger parserCreations = new AtomicInteger();
+    CountingJsonFactory countingFactory = new CountingJsonFactory(parserCreations);
+    JsonMapper countingMapper =
+        HttpBoundaryConfiguration.strictHttpMapper(JsonMapper.builder(countingFactory).build());
+    StrictJsonHttpMessageConverter converter = new StrictJsonHttpMessageConverter(countingMapper);
+
+    byte[] payload = "{\"id\":\"rec-42\",\"level\":7}".getBytes(StandardCharsets.UTF_8);
+    AtomicInteger bodyCalls = new AtomicInteger();
+    AtomicInteger totalBytesRead = new AtomicInteger();
+    HttpInputMessage input =
+        new HttpInputMessage() {
+          private final HttpHeaders headers = new HttpHeaders();
+
+          {
+            headers.setContentType(MediaType.APPLICATION_JSON);
+          }
+
+          @Override
+          public InputStream getBody() {
+            bodyCalls.incrementAndGet();
+            return new FilterInputStream(new ByteArrayInputStream(payload)) {
+              @Override
+              public int read() throws IOException {
+                int value = super.read();
+                if (value != -1) {
+                  totalBytesRead.incrementAndGet();
+                }
+                return value;
+              }
+
+              @Override
+              public int read(byte[] b, int off, int len) throws IOException {
+                int count = super.read(b, off, len);
+                if (count > 0) {
+                  totalBytesRead.addAndGet(count);
+                }
+                return count;
+              }
+
+              @Override
+              public synchronized void reset() {
+                throw new AssertionError("input stream must not be reset or re-read");
+              }
+            };
+          }
+
+          @Override
+          public HttpHeaders getHeaders() {
+            return headers;
+          }
+        };
+
+    Object result = converter.read(ResolvableType.forClass(SampleRecord.class), input, null);
+    assertEquals(new SampleRecord("rec-42", null, 7), result);
+    assertEquals(1, bodyCalls.get(), "getBody() must be called only once");
+    assertEquals(1, parserCreations.get(), "JSON stream must be parsed exactly once");
+    assertEquals(payload.length, totalBytesRead.get(), "stream must be read strictly once");
+  }
+
+  /** 可选请求体、纯空白请求体与 null 文本维持原有边界行为。 */
+  @Test
+  void optionalWhitespaceAndNullBodiesPreserveBoundarySemantics() throws Exception {
+    mockMvc
+        .perform(post("/test/optional").contentType(MediaType.APPLICATION_JSON))
+        .andExpect(status().isOk())
+        .andExpect(content().string("null"));
+    mockMvc
+        .perform(post("/test/optional").contentType(MediaType.APPLICATION_JSON).content("null"))
+        .andExpect(status().isOk())
+        .andExpect(content().string("null"));
+    mockMvc
+        .perform(post("/test/optional").contentType(MediaType.APPLICATION_JSON).content("   "))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(post("/test/basic").contentType(MediaType.APPLICATION_JSON).content("   "))
+        .andExpect(status().isBadRequest());
+    mockMvc
+        .perform(post("/test/basic").contentType(MediaType.APPLICATION_JSON).content("null"))
+        .andExpect(status().isBadRequest());
+  }
+
+  /** 非 JSON 请求和 JSON 响应写出不受请求体校验逻辑干扰。 */
+  @Test
+  void plainTextRequestsAndJsonResponsesAreUnaffected() throws Exception {
+    mockMvc
+        .perform(post("/test/plain").contentType(MediaType.TEXT_PLAIN).content("not json at all"))
+        .andExpect(status().isOk())
+        .andExpect(content().string("not json at all"));
+    mockMvc
+        .perform(get("/test/response"))
+        .andExpect(status().isOk())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+        .andExpect(jsonPath("$.id").value("rec-1"))
+        .andExpect(jsonPath("$.level").value(3))
+        .andExpect(jsonPath("$.note").doesNotExist());
+  }
+
+  /** 非 Unicode 字符集与直接按 Class 读取入口同样走单次有界解析与必填校验。 */
+  @Test
+  void nonUnicodeCharsetAndDirectClassReadUseSameBoundedValidation() throws Exception {
+    StrictJsonHttpMessageConverter converter =
+        new StrictJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp(), 64);
+    HttpHeaders latinHeaders = new HttpHeaders();
+    latinHeaders.setContentType(new MediaType("application", "json", StandardCharsets.ISO_8859_1));
+    byte[] payload = "{\"id\":\"latin\",\"level\":2}".getBytes(StandardCharsets.ISO_8859_1);
+    HttpInputMessage latinInput =
+        new HttpInputMessage() {
+          @Override
+          public InputStream getBody() {
+            return new ByteArrayInputStream(payload);
+          }
+
+          @Override
+          public HttpHeaders getHeaders() {
+            return latinHeaders;
+          }
+        };
+    assertEquals(
+        new SampleRecord("latin", null, 2), converter.read(SampleRecord.class, latinInput));
+
+    byte[] oversized =
+        ("{\"id\":\"" + "a".repeat(80) + "\",\"level\":2}").getBytes(StandardCharsets.ISO_8859_1);
+    HttpInputMessage oversizedInput =
+        new HttpInputMessage() {
+          @Override
+          public InputStream getBody() {
+            return new ByteArrayInputStream(oversized);
+          }
+
+          @Override
+          public HttpHeaders getHeaders() {
+            return latinHeaders;
+          }
+        };
+    ResponseStatusException error =
+        assertThrows(
+            ResponseStatusException.class,
+            () -> converter.read(SampleRecord.class, oversizedInput));
+    assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, error.getStatusCode());
+  }
+
   private static void assertBadRequestDetail(MvcResult result, String expectedDetail) {
     Exception resolved = result.getResolvedException();
     assertInstanceOf(
@@ -642,11 +826,69 @@ class RequestBodyRequiredValidationAdviceTest {
     assertEquals(expectedDetail, exception.getReason());
   }
 
+  private static final class CountingJsonFactory extends JsonFactory {
+    private final AtomicInteger parserCreations;
+
+    CountingJsonFactory(AtomicInteger parserCreations) {
+      this.parserCreations = parserCreations;
+    }
+
+    @Override
+    protected JsonParser _createParser(ObjectReadContext readCtxt, IOContext ctxt, InputStream in)
+        throws JacksonException {
+      parserCreations.incrementAndGet();
+      return super._createParser(readCtxt, ctxt, in);
+    }
+
+    @Override
+    protected JsonParser _createParser(ObjectReadContext readCtxt, IOContext ctxt, Reader r)
+        throws JacksonException {
+      parserCreations.incrementAndGet();
+      return super._createParser(readCtxt, ctxt, r);
+    }
+
+    @Override
+    protected JsonParser _createParser(
+        ObjectReadContext readCtxt, IOContext ctxt, byte[] data, int offset, int len)
+        throws JacksonException {
+      parserCreations.incrementAndGet();
+      return super._createParser(readCtxt, ctxt, data, offset, len);
+    }
+
+    @Override
+    protected JsonParser _createParser(
+        ObjectReadContext readCtxt,
+        IOContext ctxt,
+        char[] data,
+        int offset,
+        int len,
+        boolean recyclable)
+        throws JacksonException {
+      parserCreations.incrementAndGet();
+      return super._createParser(readCtxt, ctxt, data, offset, len, recyclable);
+    }
+  }
+
   @RestController
   static final class TestProbeController {
 
     @PostMapping("/test/basic")
     public void basic(@RequestBody BasicDTO body) {}
+
+    @PostMapping("/test/optional")
+    public String optional(@RequestBody(required = false) BasicDTO body) {
+      return body == null ? "null" : body.getName();
+    }
+
+    @PostMapping(value = "/test/plain", consumes = MediaType.TEXT_PLAIN_VALUE)
+    public String plain(@RequestBody String body) {
+      return body;
+    }
+
+    @GetMapping("/test/response")
+    public SampleRecord response() {
+      return new SampleRecord("rec-1", null, 3);
+    }
 
     @PostMapping("/test/primitive")
     public void primitive(@RequestBody PrimitiveDTO body) {}
@@ -668,6 +910,12 @@ class RequestBodyRequiredValidationAdviceTest {
 
     @PostMapping("/test/nullable-scalar-list")
     public void nullableScalarList(@RequestBody NullableScalarListDTO body) {}
+
+    @PostMapping("/test/top-nullable-list")
+    public void topNullableList(@RequestBody List<@Nullable String> body) {}
+
+    @PostMapping("/test/top-required-list")
+    public void topRequiredList(@RequestBody List<String> body) {}
 
     @PostMapping("/test/typed-map")
     public void typedMap(@RequestBody TypedMapDTO body) {}

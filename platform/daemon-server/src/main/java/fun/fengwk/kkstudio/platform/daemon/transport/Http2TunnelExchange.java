@@ -20,28 +20,33 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.function.Consumer;
 
 /**
  * 单条数据面 HTTP/2 流上的隧道交换。
  *
  * <p>每个方向最多一个未完成操作：读在挂起时才 demand，写在流 attach 前先排队；半关闭只关闭输出方向，入站 EOF 之后的读一律返回 {@code null}。
  *
- * <p>所有失败（对端 reset、传输失败、主动关闭）都收敛到同一处：完成未决 future、注销交换，并保证只收敛一次。
+ * <p>所有终止（对端 reset、传输失败、会话断开、本地主动关闭）都收敛到同一处并只生效一次：先在本地完成未决 future、丢弃未读缓冲、清除流引用并从所属隧道注销，
+ * 主动关闭再向仍未结束的流发送 RST_STREAM。本地释放不等待 RST_STREAM 写出或对端回应；终止后迟到的帧与回调一律丢弃。
  */
 final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
 
-  private Runnable onFinished;
+  private final Consumer<Http2TunnelExchange> onFinished;
   private final CompletableFuture<Response> responseHeadersFuture = new CompletableFuture<>();
   private final Object streamLock = new Object();
   private final Queue<PendingWrite> pendingWrites = new ArrayDeque<>();
 
   private Stream stream;
-  private Throwable streamFailure;
-  private boolean streamClosed;
+
+  /** 终止原因；非 {@code null} 即已终止：本地关闭为 {@link CancellationException}，其余为底层失败。 */
+  private Throwable terminal;
+
   private boolean eof;
   private boolean outputEnded;
   private boolean writing;
@@ -51,44 +56,60 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
   private CompletableFuture<Void> activeWriteFuture;
   private CompletableFuture<Void> endOutputFuture;
 
-  /** 登记终止回调；由所属隧道用于把本交换从活跃集合中移除。 */
-  void onFinished(Runnable onFinished) {
-    this.onFinished = onFinished;
+  Http2TunnelExchange(Consumer<Http2TunnelExchange> onFinished) {
+    this.onFinished = Objects.requireNonNull(onFinished, "onFinished must not be null");
   }
 
-  void attachStream(Stream stream) {
+  void attachStream(Stream attached) {
+    boolean resetLateStream = false;
     boolean shouldDemand = false;
+    PendingWrite firstWrite = null;
     synchronized (streamLock) {
-      this.stream = stream;
-      if (streamClosed) {
-        stream.reset(
-            new ResetFrame(stream.getId(), ErrorCode.CANCEL_STREAM_ERROR.code), Callback.NOOP);
-        return;
+      if (terminal != null) {
+        resetLateStream = !attached.isClosed();
+      } else {
+        this.stream = attached;
+        shouldDemand = pendingRead != null;
+        firstWrite = pollNextWriteLocked();
       }
-      if (pendingRead != null) {
-        shouldDemand = true;
-      }
-      if (!pendingWrites.isEmpty()) {
-        triggerFlushWritesLocked();
-      }
+    }
+    if (resetLateStream) {
+      attached.reset(
+          new ResetFrame(attached.getId(), ErrorCode.CANCEL_STREAM_ERROR.code), Callback.NOOP);
+      return;
     }
     if (shouldDemand) {
-      stream.demand();
+      attached.demand();
+    }
+    if (firstWrite != null) {
+      sendWrite(attached, firstWrite);
     }
   }
 
+  /** 以底层失败终止交换；流已由传输层结束，无需再发送 RST_STREAM。 */
   void failStream(Throwable failure) {
-    CompletableFuture<ByteBuffer> readToFail = null;
+    terminate(failure, false);
+  }
+
+  /**
+   * 唯一的终止入口。
+   *
+   * <p>锁内登记终止原因并摘下全部未决操作、未读缓冲与流引用；锁外完成 future、从隧道注销，最后按需发送 RST_STREAM。RST_STREAM 的写出结果不影响本地状态。
+   */
+  private void terminate(Throwable cause, boolean resetStream) {
+    CompletableFuture<ByteBuffer> readToFail;
     List<CompletableFuture<Void>> writesToFail = new ArrayList<>();
-    CompletableFuture<Void> endOutputToFail = null;
+    CompletableFuture<Void> endOutputToFail;
+    Stream s;
+    boolean shouldReset;
     synchronized (streamLock) {
-      if (streamFailure != null) {
+      if (terminal != null) {
         return;
       }
-      streamFailure = failure;
-      streamClosed = true;
+      terminal = cause;
       readToFail = pendingRead;
       pendingRead = null;
+      unreadBuffer = null;
       if (activeWriteFuture != null) {
         writesToFail.add(activeWriteFuture);
         activeWriteFuture = null;
@@ -98,29 +119,34 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
       }
       endOutputToFail = endOutputFuture;
       endOutputFuture = null;
+      s = stream;
+      stream = null;
+      shouldReset = resetStream && s != null && !(eof && outputEnded) && !s.isClosed();
     }
 
-    responseHeadersFuture.completeExceptionally(failure);
+    responseHeadersFuture.completeExceptionally(cause);
     if (readToFail != null) {
-      readToFail.completeExceptionally(failure);
+      readToFail.completeExceptionally(cause);
     }
     for (CompletableFuture<Void> wf : writesToFail) {
-      wf.completeExceptionally(failure);
+      wf.completeExceptionally(cause);
     }
     if (endOutputToFail != null) {
-      endOutputToFail.completeExceptionally(failure);
+      endOutputToFail.completeExceptionally(cause);
     }
-    removeActive();
-  }
-
-  private void removeActive() {
-    onFinished.run();
+    onFinished.accept(this);
+    if (shouldReset) {
+      s.reset(new ResetFrame(s.getId(), ErrorCode.CANCEL_STREAM_ERROR.code), Callback.NOOP);
+    }
   }
 
   Stream.Listener listener() {
     return new Stream.Listener() {
       @Override
       public void onHeaders(Stream source, HeadersFrame frame) {
+        if (isTerminated()) {
+          return;
+        }
         MetaData metaData = frame.getMetaData();
         if (metaData instanceof MetaData.Response response) {
           int status = response.getStatus();
@@ -146,9 +172,15 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
 
       @Override
       public void onDataAvailable(Stream source) {
+        if (isTerminated()) {
+          discardAvailableData(source);
+          return;
+        }
         Stream.Data data = source.readData();
         if (data == null) {
-          source.demand();
+          if (!isTerminated()) {
+            source.demand();
+          }
           return;
         }
         ByteBuffer buffer = data.frame().getByteBuffer();
@@ -161,7 +193,7 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
         if (remaining == 0) {
           if (endStream) {
             onInboundEof();
-          } else {
+          } else if (!isTerminated()) {
             source.demand();
           }
           return;
@@ -171,6 +203,10 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
         ByteBuffer payload = ByteBuffer.wrap(bytes);
 
         synchronized (streamLock) {
+          if (terminal != null) {
+            // 终止后迟到的数据直接丢弃
+            return;
+          }
           if (pendingRead != null) {
             toComplete = pendingRead;
             pendingRead = null;
@@ -202,9 +238,25 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
     };
   }
 
+  private static void discardAvailableData(Stream source) {
+    Stream.Data data;
+    while ((data = source.readData()) != null) {
+      data.release();
+    }
+  }
+
+  private boolean isTerminated() {
+    synchronized (streamLock) {
+      return terminal != null;
+    }
+  }
+
   private void onInboundEof() {
     CompletableFuture<ByteBuffer> toComplete = null;
     synchronized (streamLock) {
+      if (terminal != null) {
+        return;
+      }
       eof = true;
       if (pendingRead != null && unreadBuffer == null) {
         toComplete = pendingRead;
@@ -229,13 +281,10 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
   @Override
   public CompletionStage<ByteBuffer> read() {
     CompletableFuture<ByteBuffer> future;
-    Stream s = null;
+    Stream s;
     synchronized (streamLock) {
-      if (streamFailure != null) {
-        return CompletableFuture.failedFuture(streamFailure);
-      }
-      if (streamClosed) {
-        return CompletableFuture.failedFuture(new CancellationException("stream closed"));
+      if (terminal != null) {
+        return CompletableFuture.failedFuture(terminal);
       }
       if (pendingRead != null) {
         throw new IllegalStateException("a read operation is already pending");
@@ -266,12 +315,11 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
       throw new IllegalArgumentException("source must not be null and must have remaining bytes");
     }
     CompletableFuture<Void> writeFuture = new CompletableFuture<>();
+    Stream s = null;
+    PendingWrite toSend = null;
     synchronized (streamLock) {
-      if (streamFailure != null) {
-        return CompletableFuture.failedFuture(streamFailure);
-      }
-      if (streamClosed) {
-        return CompletableFuture.failedFuture(new CancellationException("stream closed"));
+      if (terminal != null) {
+        return CompletableFuture.failedFuture(terminal);
       }
       if (outputEnded || endOutputFuture != null) {
         throw new IllegalStateException("output direction has already been closed");
@@ -288,65 +336,86 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
       pendingWrites.add(pw);
 
       if (stream != null && !writing) {
-        triggerFlushWritesLocked();
+        s = stream;
+        toSend = pollNextWriteLocked();
       }
-      return writeFuture;
     }
+    if (toSend != null) {
+      sendWrite(s, toSend);
+    }
+    return writeFuture;
   }
 
   @Override
   public CompletionStage<Void> endOutput() {
+    Stream s = null;
+    PendingWrite toSend = null;
+    CompletableFuture<Void> future;
     synchronized (streamLock) {
+      if (terminal != null) {
+        return CompletableFuture.failedFuture(terminal);
+      }
       if (endOutputFuture != null) {
         return endOutputFuture;
       }
       if (outputEnded) {
         return CompletableFuture.completedFuture(null);
       }
-      if (streamFailure != null) {
-        return CompletableFuture.failedFuture(streamFailure);
-      }
-      if (streamClosed) {
-        return CompletableFuture.failedFuture(new CancellationException("stream closed"));
-      }
 
       endOutputFuture = new CompletableFuture<>();
+      future = endOutputFuture;
       PendingWrite pw = new PendingWrite(BufferUtil.EMPTY_BUFFER, endOutputFuture, true);
       pendingWrites.add(pw);
 
       if (stream != null && !writing) {
-        triggerFlushWritesLocked();
+        s = stream;
+        toSend = pollNextWriteLocked();
       }
-      return endOutputFuture;
     }
+    if (toSend != null) {
+      sendWrite(s, toSend);
+    }
+    return future;
   }
 
-  private void triggerFlushWritesLocked() {
-    if (writing || pendingWrites.isEmpty() || stream == null) {
-      return;
+  private PendingWrite pollNextWriteLocked() {
+    if (writing || terminal != null || pendingWrites.isEmpty() || stream == null) {
+      return null;
     }
     writing = true;
     PendingWrite pw = pendingWrites.poll();
     activeWriteFuture = pw.future;
+    return pw;
+  }
 
-    stream.data(
-        new DataFrame(stream.getId(), pw.buffer, pw.isEndStream),
+  private void sendWrite(Stream target, PendingWrite pw) {
+    target.data(
+        new DataFrame(target.getId(), pw.buffer, pw.isEndStream),
         Callback.from(
             () -> {
               CompletableFuture<Void> done;
+              Stream nextStream = null;
+              PendingWrite next = null;
               synchronized (streamLock) {
                 writing = false;
                 done = activeWriteFuture;
                 activeWriteFuture = null;
-                if (pw.isEndStream) {
-                  outputEnded = true;
-                }
-                if (!pendingWrites.isEmpty()) {
-                  triggerFlushWritesLocked();
+                if (terminal == null) {
+                  if (pw.isEndStream) {
+                    outputEnded = true;
+                    endOutputFuture = null;
+                  }
+                  next = pollNextWriteLocked();
+                  if (next != null) {
+                    nextStream = stream;
+                  }
                 }
               }
               if (done != null) {
                 done.complete(null);
+              }
+              if (next != null && nextStream != null) {
+                sendWrite(nextStream, next);
               }
             },
             error -> {
@@ -363,47 +432,10 @@ final class Http2TunnelExchange implements TunnelExchange, TunnelStream {
             }));
   }
 
+  /** 取消整个交换：本地状态立即释放，随后向仍未结束的流发送 RST_STREAM。 */
   @Override
   public void close() {
-    CompletableFuture<ByteBuffer> readToCancel = null;
-    List<CompletableFuture<Void>> writesToCancel = new ArrayList<>();
-    CompletableFuture<Void> endOutputToCancel = null;
-    Stream s = null;
-    synchronized (streamLock) {
-      if (streamClosed) {
-        return;
-      }
-      streamClosed = true;
-      readToCancel = pendingRead;
-      pendingRead = null;
-      if (activeWriteFuture != null) {
-        writesToCancel.add(activeWriteFuture);
-        activeWriteFuture = null;
-      }
-      while (!pendingWrites.isEmpty()) {
-        writesToCancel.add(pendingWrites.poll().future);
-      }
-      endOutputToCancel = endOutputFuture;
-      endOutputFuture = null;
-      s = stream;
-    }
-
-    CancellationException cancel = new CancellationException("tunnel stream closed");
-    responseHeadersFuture.completeExceptionally(cancel);
-    if (readToCancel != null) {
-      readToCancel.completeExceptionally(cancel);
-    }
-    for (CompletableFuture<Void> wf : writesToCancel) {
-      wf.completeExceptionally(cancel);
-    }
-    if (endOutputToCancel != null) {
-      endOutputToCancel.completeExceptionally(cancel);
-    }
-
-    if (s != null) {
-      s.reset(new ResetFrame(s.getId(), ErrorCode.CANCEL_STREAM_ERROR.code), Callback.NOOP);
-    }
-    removeActive();
+    terminate(new CancellationException("tunnel stream closed"), true);
   }
 
   private record PendingWrite(

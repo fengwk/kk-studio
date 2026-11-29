@@ -9,7 +9,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -19,7 +18,6 @@ import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.util.UUID;
 
@@ -33,11 +31,8 @@ class InteractionControllerProblemWireTest {
   private final InteractionService interactionService = mock(InteractionService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(new InteractionController(queryService, interactionService))
-          .setControllerAdvice(
-              new RequestBodyRequiredValidationAdvice(StrictHttpJsonMapperTestSupport.get()),
-              new ProblemAdvice(new MessageService()))
-          .setMessageConverters(
-              new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
+          .setControllerAdvice(new ProblemAdvice(new MessageService()))
+          .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
           .build();
 
   /** ANSWER 子类型的必填字段由边界拒绝，不触达服务，也不再依赖控制器的宽泛 catch。 */

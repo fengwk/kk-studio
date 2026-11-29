@@ -68,7 +68,7 @@ class WebJacksonWiringIntegrationTest extends WebPostgresTestSupport {
         RuntimeException.class,
         () -> selected.getMapper().readValue("{\"id\":1}", ModelVariantDTO.class));
     assertInstanceOf(
-        JacksonJsonHttpMessageConverter.class,
+        StrictJsonHttpMessageConverter.class,
         converters.stream()
             .filter(
                 converter -> converter.canRead(ModelVariantDTO.class, MediaType.APPLICATION_JSON))

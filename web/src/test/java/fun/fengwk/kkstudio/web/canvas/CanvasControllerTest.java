@@ -22,7 +22,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -68,8 +67,8 @@ import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
+import fun.fengwk.kkstudio.web.StrictJsonHttpMessageConverter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.time.Instant;
 import java.util.List;
@@ -122,11 +121,9 @@ class CanvasControllerTest {
         standaloneSetup(controller)
             .defaultRequest(
                 get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
-            .setMessageConverters(new JacksonJsonHttpMessageConverter(objectMapper))
+            .setMessageConverters(new StrictJsonHttpMessageConverter(objectMapper))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
-            .setControllerAdvice(
-                new RequestBodyRequiredValidationAdvice(objectMapper),
-                new ProblemAdvice(new MessageService()))
+            .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
   }
 

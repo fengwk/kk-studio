@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.standal
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -25,7 +24,6 @@ import fun.fengwk.kkstudio.platform.storage.http.StorageController;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
-import fun.fengwk.kkstudio.web.advice.RequestBodyRequiredValidationAdvice;
 
 import java.util.UUID;
 
@@ -44,11 +42,8 @@ class StorageControllerProblemWireTest {
   private final MockMvc mvc =
       standaloneSetup(new StorageController(uploads))
           .defaultRequest(post("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, ACTOR))
-          .setControllerAdvice(
-              new RequestBodyRequiredValidationAdvice(StrictHttpJsonMapperTestSupport.get()),
-              new ProblemAdvice(new MessageService()))
-          .setMessageConverters(
-              new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.strictHttp()))
+          .setControllerAdvice(new ProblemAdvice(new MessageService()))
+          .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
           .build();
 
   /** 上传校验冲突保留稳定原因，而不是走另一套错误信封。 */
