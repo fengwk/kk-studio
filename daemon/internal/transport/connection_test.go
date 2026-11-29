@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/coder/websocket"
@@ -484,56 +485,57 @@ func (w *exclusiveFlushingWriter) Flush() {
 	})
 }
 
-// Verifies handleControl finishes its initial header Flush before waking concurrent Send callers.
+// Verifies a Send waiting before the handler starts cannot block or overlap the initial Flush.
 func TestTransport_HandleControlFlushSerializesWithConcurrentSend(t *testing.T) {
-	cc := &ControlConnection{
-		controlReady: make(chan struct{}),
-		closed:       make(chan struct{}),
-		stopControl:  make(chan struct{}),
-	}
-	writer := &exclusiveFlushingWriter{
-		header:       make(http.Header),
-		firstFlushIn: make(chan struct{}),
-		releaseFlush: make(chan struct{}),
-	}
-	envelope := &protocol.Envelope{
-		MessageType:   protocol.MessageType_ERROR,
-		EnvironmentId: proto.String(testEnvironment),
-		Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("queued")}},
-	}
-	sendDone := make(chan error, 1)
-	go func() {
-		sendDone <- cc.Send(context.Background(), envelope)
-	}()
-	handlerDone := make(chan struct{})
-	go func() {
-		defer close(handlerDone)
-		cc.handleControl(writer, httptest.NewRequest(http.MethodPost, "/control", nil))
-	}()
-	select {
-	case <-writer.firstFlushIn:
-	case <-time.After(2 * time.Second):
-		t.Fatal("handleControl did not enter initial Flush")
-	}
-	select {
-	case err := <-sendDone:
-		t.Fatalf("Send completed while initial Flush was still in progress: %v", err)
-	case <-time.After(25 * time.Millisecond):
-	}
-	close(writer.releaseFlush)
-	select {
-	case err := <-sendDone:
-		if err != nil {
-			t.Fatalf("Send error = %v", err)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		cc := &ControlConnection{
+			controlReady: make(chan struct{}),
+			closed:       make(chan struct{}),
+			stopControl:  make(chan struct{}),
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("Send did not complete after initial Flush")
-	}
-	close(cc.stopControl)
-	<-handlerDone
-	if writer.concurrentUse.Load() {
-		t.Fatal("ResponseWriter experienced concurrent Write/Flush access")
-	}
+		defer close(cc.stopControl)
+		writer := &exclusiveFlushingWriter{
+			header:       make(http.Header),
+			firstFlushIn: make(chan struct{}),
+			releaseFlush: make(chan struct{}),
+		}
+		finishFlush := sync.OnceFunc(func() { close(writer.releaseFlush) })
+		defer finishFlush()
+		envelope := &protocol.Envelope{
+			MessageType:   protocol.MessageType_ERROR,
+			EnvironmentId: proto.String(testEnvironment),
+			Payload:       &protocol.Envelope_Error{Error: &protocol.Error{Message: proto.String("queued")}},
+		}
+		sendDone := make(chan error, 1)
+		go func() { sendDone <- cc.Send(ctx, envelope) }()
+		synctest.Wait()
+		go cc.handleControl(writer, httptest.NewRequest(http.MethodPost, "/control", nil))
+		select {
+		case <-writer.firstFlushIn:
+		case <-time.After(time.Second):
+			t.Fatal("handleControl did not enter initial Flush while Send was waiting")
+		}
+		synctest.Wait()
+		select {
+		case err := <-sendDone:
+			t.Fatalf("Send completed while initial Flush was still in progress: %v", err)
+		default:
+		}
+		finishFlush()
+		select {
+		case err := <-sendDone:
+			if err != nil {
+				t.Fatalf("Send error = %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("Send did not complete after initial Flush")
+		}
+		if writer.concurrentUse.Load() {
+			t.Fatal("ResponseWriter experienced concurrent Write/Flush access")
+		}
+	})
 }
 
 // Verifies per-call deadlines leave /control readable and do not disrupt a concurrent

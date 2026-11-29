@@ -318,11 +318,12 @@ func (c *ControlConnection) Send(ctx context.Context, e *protocol.Envelope) erro
 		return err
 	}
 	defer c.endSend()
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
+	// The handler needs the write lock for its initial flush before signaling readiness.
 	if err := c.awaitControl(ctx); err != nil {
 		return err
 	}
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

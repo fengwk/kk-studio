@@ -57,23 +57,20 @@ func TestPOSIXConvergenceRejectsUnknownIdentityAndExpiredDeadline(t *testing.T) 
 	})
 
 	t.Run("deadline already exhausted", func(t *testing.T) {
-		start := time.Unix(1, 0)
-		clockReads := 0
+		const grace = time.Hour
+		current := time.Unix(1, 0)
 		api := posixConvergenceAPI{
 			members: func(int) ([]sessionMember, error) {
 				return []sessionMember{{PID: 42, Parent: 1, Session: 42, Identity: "identity"}}, nil
 			},
-			kill: func(int, syscall.Signal) error { return nil },
-			now: func() time.Time {
-				clockReads++
-				if clockReads == 4 {
-					return start.Add(scopeConvergeBudget)
-				}
-				return start
+			kill: func(int, syscall.Signal) error {
+				current = current.Add(scopeConvergenceBudget(grace))
+				return nil
 			},
+			now:  func() time.Time { return current },
 			wait: func(context.Context, time.Duration) error { t.Fatal("waited after deadline expiry"); return nil },
 		}
-		if err := convergeSessionFencedWithAPI(context.Background(), 42, time.Hour, 0, nil, api); err == nil || err.Error() != "process scope did not converge within its deadline" {
+		if err := convergeSessionFencedWithAPI(context.Background(), 42, grace, 0, nil, api); err == nil || err.Error() != "process scope did not converge within its deadline" {
 			t.Fatalf("convergence error = %v, want expired deadline", err)
 		}
 	})
