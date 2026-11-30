@@ -3,13 +3,16 @@ package fun.fengwk.kkstudio.platform.harness.builtin.realtime;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementCallback;
+import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -38,6 +41,8 @@ public final class HarnessStreamCatchupService {
   private final JdbcTemplate jdbcTemplate;
   private final UUID originNodeId;
   private final HarnessStreamCatchupNotificationCodec notificationCodec;
+  private final ResourceAccess resourceAccess;
+  private final TransactionOperations admissionTransactions;
 
   public HarnessStreamCatchupService(
       HarnessRuntime runtime,
@@ -45,34 +50,47 @@ public final class HarnessStreamCatchupService {
       ClusterNodePresence clusterNodePresence,
       JdbcTemplate jdbcTemplate,
       UUID originNodeId,
-      HarnessStreamCatchupNotificationCodec notificationCodec) {
+      HarnessStreamCatchupNotificationCodec notificationCodec,
+      ResourceAccess resourceAccess,
+      TransactionOperations admissionTransactions) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.checkpointRequester = Objects.requireNonNull(checkpointRequester, "checkpointRequester");
     this.clusterNodePresence = Objects.requireNonNull(clusterNodePresence, "clusterNodePresence");
     this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate");
     this.originNodeId = Objects.requireNonNull(originNodeId, "originNodeId");
     this.notificationCodec = Objects.requireNonNull(notificationCodec, "notificationCodec");
+    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.admissionTransactions =
+        Objects.requireNonNull(admissionTransactions, "admissionTransactions");
   }
 
   /**
    * 请求追帧；事前只信任目标 Thread 的 durable 快照，不信任客户端 UUID 或 head 事实。
    *
    * <p>只有 durable 状态仍为 {@code RUNNING} 且 attempt 精确匹配时才请求 checkpoint；终态、过期 attempt 或不匹配关联都是
-   * no-op，不创建 Entry / Command / Work，也不推进 Thread version。Thread 不存在时仍由 Runtime typed 异常向上翻译为
-   * 404；数据库查询或跨节点发布失败直接向上传播，不伪造成功。
+   * no-op，不创建 Entry / Command / Work，也不推进 Thread version。不存在或未授权的 Thread 由 {@link ResourceAccess}
+   * 返回 404；数据库查询或跨节点发布失败直接向上传播，不伪造成功。
    */
-  public void catchUp(UUID threadId, UUID invocationId, int attempt) {
+  public void catchUp(StudioPrincipal principal, UUID threadId, UUID invocationId, int attempt) {
+    Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(invocationId, "invocationId");
     if (attempt <= 0) {
       throw DomainException.validation("stream_catchup", "attempt must be positive");
     }
-    GenerationProjection generation = runtime.getThreadSnapshot(threadId).generation();
-    if (generation == null
-        || !invocationId.equals(generation.generationId())
-        || attempt != generation.attempt()
-        || generation.status() != GenerationStatus.RUNNING) {
-      // 非 RUNNING（含终态）、过期 attempt、其它 Thread 的 invocation 或当前并非 Model 上下文：不触碰任何执行状态。
+    boolean admitted =
+        admissionTransactions.execute(
+            status -> {
+              resourceAccess.requireThread(principal, threadId);
+              GenerationProjection generation = runtime.getThreadSnapshot(threadId).generation();
+              return generation != null
+                  && invocationId.equals(generation.generationId())
+                  && attempt == generation.attempt()
+                  && generation.status() == GenerationStatus.RUNNING;
+            });
+    // The admission query and its read-only snapshot transaction have exited before any owner or
+    // cluster dispatch.
+    if (!Boolean.TRUE.equals(admitted)) {
       return;
     }
     if (checkpointRequester.requestCheckpoint(invocationId, attempt)) {

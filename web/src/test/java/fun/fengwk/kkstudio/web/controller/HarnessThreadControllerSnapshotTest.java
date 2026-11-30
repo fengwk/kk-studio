@@ -3,15 +3,20 @@ package fun.fengwk.kkstudio.web.controller;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.transaction.TransactionDefinition;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -29,6 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.time.Instant;
@@ -50,6 +56,27 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("not_found"))
         .andExpect(jsonPath("$.detail").value("thread missing"));
+  }
+
+  /** 权限失败和快照属于同一只读边界；拒绝后不读取 Runtime 或投影。 */
+  @Test
+  void deniesSnapshotInsideReadOnlyRepeatableReadBeforeLoadingData() throws Exception {
+    doThrow(ResourceAccess.notFound()).when(resourceAccess).requireThread(PRINCIPAL, id(1));
+
+    mockMvc.perform(get("/api/harness/threads/" + idText(1))).andExpect(status().isNotFound());
+
+    InOrder order = inOrder(transactionManager, resourceAccess);
+    order
+        .verify(transactionManager)
+        .getTransaction(
+            argThat(
+                definition ->
+                    definition.isReadOnly()
+                        && definition.getIsolationLevel()
+                            == TransactionDefinition.ISOLATION_REPEATABLE_READ));
+    order.verify(resourceAccess).requireThread(PRINCIPAL, id(1));
+    order.verify(transactionManager).rollback(any());
+    verifyNoInteractions(runtime, usageCostProjectionService);
   }
 
   /** 无本地工作和未完成直接委派时透传 IDLE/RUNNABLE，并暴露执行父关系；路由不另行推导状态。 */

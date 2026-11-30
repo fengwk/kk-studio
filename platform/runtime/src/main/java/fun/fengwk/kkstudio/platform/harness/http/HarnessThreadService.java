@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
-import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
@@ -12,19 +14,24 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopResultDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Thread 控制面的应用编排：快照读取时投影费用与环境等待，人工写入只允许执行根并在写后回读权威快照。
@@ -32,12 +39,34 @@ import java.util.UUID;
  * <p>Controller 只负责 HTTP 形状；这里的每个方法都以 Runtime 的 durable 结果为准，不缓存、不推测状态。
  */
 @Service
-@AllArgsConstructor
 public class HarnessThreadService {
 
   private final HarnessRuntime runtime;
   private final UsageCostProjectionService usageCostProjectionService;
   private final EnvironmentWaitProjectionService environmentWaitProjectionService;
+  private final ResourceAccess access;
+  private final TransactionTemplate reads;
+  private final TransactionTemplate writes;
+  private final TransactionTemplate lockingSnapshots;
+
+  public HarnessThreadService(
+      HarnessRuntime runtime,
+      UsageCostProjectionService usageCostProjectionService,
+      EnvironmentWaitProjectionService environmentWaitProjectionService,
+      ResourceAccess access,
+      PlatformTransactionManager transactionManager) {
+    this.runtime = runtime;
+    this.usageCostProjectionService = usageCostProjectionService;
+    this.environmentWaitProjectionService = environmentWaitProjectionService;
+    this.access = access;
+    this.reads = new TransactionTemplate(transactionManager);
+    reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    reads.setReadOnly(true);
+    this.writes = new TransactionTemplate(transactionManager);
+    writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    this.lockingSnapshots = new TransactionTemplate(transactionManager);
+    lockingSnapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+  }
 
   /** Validate a public Thread resource before registering its event subscription. */
   public void requireExistingThread(UUID threadId) {
@@ -47,12 +76,37 @@ public class HarnessThreadService {
   }
 
   /** 读取一致快照；{@code afterEntryId} 为空时返回完整历史，否则返回该游标之后的增量。 */
-  public HarnessThreadSnapshotDTO getSnapshot(UUID threadId, UUID afterEntryId) {
+  public HarnessThreadSnapshotDTO getSnapshot(
+      StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
     ThreadSnapshot snapshot =
-        afterEntryId == null
-            ? runtime.getThreadSnapshot(threadId)
-            : runtime.getThreadSnapshot(threadId, afterEntryId);
+        reads.execute(
+            status -> {
+              access.requireThread(actor, threadId);
+              return afterEntryId == null
+                  ? runtime.getThreadSnapshot(threadId)
+                  : runtime.getThreadSnapshot(threadId, afterEntryId);
+            });
     return snapshotResponse(snapshot);
+  }
+
+  public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
+    return reads.execute(
+        status -> {
+          access.requireThread(actor, threadId);
+          return HarnessRuntimeResponseMapper.toThreadTreeDtos(
+              PublicExecutionTreeQuery.get(runtime, threadId));
+        });
+  }
+
+  public HarnessManualCompactionDTO getCompactionAvailability(
+      StudioPrincipal actor, UUID threadId) {
+    // Runtime preserves its Session/Thread row locks even when only computing availability.
+    return lockingSnapshots.execute(
+        status -> {
+          access.requireThread(actor, threadId);
+          return HarnessRuntimeResponseMapper.toManualCompactionDto(
+              runtime.manualCompactionAvailability(threadId));
+        });
   }
 
   /**
@@ -84,31 +138,48 @@ public class HarnessThreadService {
 
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
-      UUID threadId, UUID executionId, long expectedVersion) {
-    return snapshotResponse(runtime.abandonExecution(threadId, executionId, expectedVersion));
+      StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
+    // Runtime returns a snapshot as part of this call, so its outer transaction must support both.
+    ThreadSnapshot snapshot =
+        lockingSnapshots.execute(
+            status -> {
+              access.lockThread(actor, threadId);
+              return runtime.abandonExecution(threadId, executionId, expectedVersion);
+            });
+    return snapshotResponse(snapshot);
   }
 
   /** 提交手动压缩并回读提交后的当前 Thread。 */
-  public HarnessThreadCompactResultDTO compact(CompactThreadCommand command) {
-    ManualThreadControlGuard.requireExecutionRoot(runtime, command.threadId());
-    CompactThreadResult result = runtime.compactThread(command);
+  public HarnessThreadCompactResultDTO compact(
+      StudioPrincipal actor, CompactThreadCommand command) {
+    CompactThreadResult result =
+        writeOnRoot(actor, command.threadId(), () -> runtime.compactThread(command));
     return HarnessRuntimeResponseMapper.toCompactResultDto(
         result, runtime.getThreadSnapshot(result.thread().id()));
   }
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
-  public HarnessThreadDTO updateYolo(SetThreadYoloCommand command) {
-    ManualThreadControlGuard.requireExecutionRoot(runtime, command.threadId());
-    ThreadState updated = runtime.setThreadYolo(command);
+  public HarnessThreadDTO updateYolo(StudioPrincipal actor, SetThreadYoloCommand command) {
+    ThreadState updated =
+        writeOnRoot(actor, command.threadId(), () -> runtime.setThreadYolo(command));
     return HarnessRuntimeResponseMapper.toThreadDto(runtime.getThreadSnapshot(updated.id()));
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
-  public HarnessThreadStopResultDTO stop(StopCommand command) {
-    ManualThreadControlGuard.requireExecutionRoot(runtime, command.threadId());
-    StopResult result = runtime.stop(command);
+  public HarnessThreadStopResultDTO stop(StudioPrincipal actor, StopCommand command) {
+    StopResult result = writeOnRoot(actor, command.threadId(), () -> runtime.stop(command));
     return HarnessRuntimeResponseMapper.toStopResultDto(
         result, runtime.getThreadSnapshot(result.thread().id()));
+  }
+
+  // Commit the admitted write before calling the Runtime's independent snapshot transaction.
+  private <T> T writeOnRoot(StudioPrincipal actor, UUID threadId, Supplier<T> write) {
+    return writes.execute(
+        status -> {
+          access.lockThread(actor, threadId);
+          ManualThreadControlGuard.requireExecutionRoot(runtime, threadId);
+          return write.get();
+        });
   }
 
   private HarnessThreadSnapshotDTO snapshotResponse(ThreadSnapshot snapshot) {
