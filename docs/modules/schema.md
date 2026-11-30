@@ -16,7 +16,7 @@ Web 和集成测试使用同一份 Flyway 资源。模块提供 SQL 与契约测
 | e2e | migration + disposable admin seed + [e2e seed](../../schema/src/main/resources/db/seed/e2e/R__e2e_seed.sql) |
 | canvas-test | migration + disposable admin seed + [canvas-test seed](../../schema/src/main/resources/db/seed/canvas-test/R__canvas_test_seed.sql) |
 
-`prod` 不预置管理员或 Catalog。首次启动使用 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 创建管理员；后续启动不重置密码。详见[首次安装](../operations/deployment.md#首次安装)。
+`prod` 不预置管理员或 Catalog。Web 启动时在 schema 初始化后为没有用户的库创建首个管理员，不修改现有账号。管理员配置见[首次安装](../operations/deployment.md#首次安装)。
 
 `dev`、`e2e` 与 `canvas-test` 只用于隔离环境，使用公开测试账号 `kkstudio` / `kkstudio`。
 `e2e` 还预置模型目录和受控审批规则，`canvas-test` 则加载测试栈设置。

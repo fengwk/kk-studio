@@ -19,7 +19,7 @@ Environment、Settings 与 Catalog 的实体仓库直接以 `JdbcClient` 承担 
 
 ## Studio 账号与浏览器会话
 
-Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`login_session`），不依赖外部身份提供方。首次安装通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 初始化用户名 `kkstudio` 的管理员；已存在启用管理员时启动不会重置密码。账号密码长度为 8–128 个字符，测试密码 `kkstudio` 不可用于首次管理员密码。
+Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`login_session`），不依赖外部身份提供方。生产空库通过 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD` 初始化首个管理员；可用 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 定制用户名，缺省为 `kkstudio`。配置非法时拒绝初始化，已有启用管理员时不会改名或重置密码；已有用户但无启用管理员时拒绝启动。账号密码长度为 8–128 个字符，测试密码 `kkstudio` 不可用于首次管理员密码。配置方式见[首次安装](../operations/deployment.md#首次安装)。
 
 `POST /api/auth/login` 登录后设置 `studio_session` Cookie，有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
 

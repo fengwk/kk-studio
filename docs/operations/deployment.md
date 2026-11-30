@@ -22,8 +22,8 @@ Compose 中 MinIO 仍使用已记录来源的固定 digest；项目本地构建�
 ## 首次安装
 
 1. 准备 PostgreSQL 与可访问的私有 S3 bucket，确认数据库角色、对象存储凭据和备份策略。
-2. 构建下面的 Fat JAR 或 App 镜像，配置 `prod` 数据源、S3 服务端地址与浏览器公开地址；通过 secret 提供 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD`。
-3. 先启动唯一的 Flyway owner，初始化空库和管理员 `kkstudio`。密码须为 8–128 个字符，不能全为空白或等于公开的测试密码 `kkstudio`。新库缺少有效密码时不会启动；查看应用启动日志中的提示。确认管理员可以登录后，从部署配置移除这个变量；重启不会重置密码。共享数据面的其它 App 在初始化完成后启动，并关闭 Flyway；启用 Worker 的节点使用相同产物与 Plugin 集合。
+2. 构建下面的 Fat JAR 或 App 镜像，配置 `prod` 数据源、S3 服务端地址与浏览器公开地址；通过 secret 提供 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD`。密码须为 8–128 个字符，不能全为空白或等于公开的测试密码 `kkstudio`。如需定制用户名，设置 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME`：须为 1–32 个字符，只含 ASCII 小写字母、数字和 `.`、`_`、`-`，以字母或数字开头；不设置则使用 `kkstudio`，显式留空无效。
+3. 先启动唯一的 Flyway owner，初始化空库和首个管理员。用户名或密码配置非法、或未提供密码时，空库不会完成启动；查看应用启动日志中的提示。登录页预填的是可编辑的 `kkstudio`，如果定制了用户名，请替换后登录。确认能登录后，可从部署配置移除两个初始化变量；已有启用管理员时，后续启动忽略这两个变量，不改名也不重置密码。库中已有用户但没有启用管理员时，启动失败。共享数据面的其它 App 在初始化完成后启动，并关闭 Flyway；启用 Worker 的节点使用相同产物与 Plugin 集合。
 4. 检查 `/actuator/health`、UI、预签名上传/下载与关键业务操作。
    需要宿主工具时再安装 Daemon，并在 Studio 确认 Environment `READY`。
 5. 对外开放前完成 TLS、外部认证与 WebSocket 代理配置，见[生产部署与反向代理](#生产部署与反向代理)；
@@ -105,7 +105,7 @@ docker run -d --name kk-studio-app -p 127.0.0.1:8080:8080 \
   -e SPRING_PROFILES_ACTIVE=prod \
   -e 'KK_STUDIO_DB_URL=jdbc:postgresql://<pg-host>:5432/<database>' \
   -e 'KK_STUDIO_DB_USER=<user>' -e 'KK_STUDIO_DB_PASSWORD=<password>' \
-  -e KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD \
+  -e KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME -e KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD \
   -e 'KK_STUDIO_STORAGE_S3_ENDPOINT=http://<s3-host>:9000' \
   -e 'KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT=https://<browser-reachable-s3-origin>' \
   -e 'KK_STUDIO_STORAGE_S3_REGION=<region>' \
@@ -133,7 +133,7 @@ PostgreSQL 与已配置 bucket 必须先可达，启动失败先诊断连接而�
   将目录设为 `0700`、文件设为 `0600`；仅由 group 或 ACL 授予写权限不足。镜像已为自带目录设置属主，
   但外部挂载可能遮盖镜像目录，部署时须另外准备卷的属主与权限。它与数据库事实共同构成可重试证据，
   journal 存在本身不证明远端进程已退出，也不能替代真实 `STUDIO_EXITED` / `REMOTE_ACKNOWLEDGED` / `NOT_STARTED`。
-- `prod` profile 只加载 schema baseline，不加载 dev/e2e/canvas-test 的 disposable seed；启动会在 Flyway 前拒绝混用 prod 与 disposable profiles。空库的 schema 由 Flyway 的 [`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql) 建立，migration 只由唯一 Flyway owner 执行。生产新库须通过 secret 设置 `KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD`（8–128 个字符且不能全为空白，不能为 `kkstudio`）；它只创建首个管理员，不会在后续启动重置密码，缺失或非法时 fail closed。
+- `prod` profile 只加载 schema baseline，不加载 dev/e2e/canvas-test 的 disposable seed；启动会在 Flyway 前拒绝混用 prod 与 disposable profiles。空库的 schema 由 Flyway 的 [`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql) 建立，migration 只由唯一 Flyway owner 执行。首个管理员的用户名和密码按[首次安装](#首次安装)中的规则配置。
 - `prod` profile 的数据源只来自 `KK_STUDIO_DB_URL`/`KK_STUDIO_DB_USER`/`KK_STUDIO_DB_PASSWORD`，
   没有默认值，缺失时启动失败而不是回退到开发数据库；`SPRING_PROFILES_ACTIVE` 与
   `KK_STUDIO_STORAGE_S3_*` 核心连接属性（endpoint、region、bucket、accessKey、secretKey）同样必须显式提供，

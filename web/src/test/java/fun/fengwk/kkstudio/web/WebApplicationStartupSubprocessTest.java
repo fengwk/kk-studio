@@ -35,42 +35,51 @@ import java.util.stream.Collectors;
 
 /** 只走生产入口：一次性 PostgreSQL 17 与私有 MinIO，不发起任何上游调用。 */
 class WebApplicationStartupSubprocessTest {
+  private static final String USERNAME_ENV = "KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME";
   private static final String PASSWORD_ENV = "KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD";
 
   @TempDir Path temp;
 
   @Test
-  void bootstrapPasswordIsRequiredAndSharedAcrossConcurrentStartsWithoutOverwriting()
+  void bootstrapCredentialsAreValidatedAndSharedAcrossConcurrentStartsWithoutOverwriting()
       throws Exception {
     try (PostgreSQLContainer postgres =
             new PostgreSQLContainer("postgres:17-alpine")
                 .withPassword(UUID.randomUUID().toString());
         StartupMinioFixture minio = StartupMinioFixture.start()) {
       postgres.start();
-      try (Entry mixed = start(postgres, minio, "prod,dev", null)) {
+      try (Entry mixed = start(postgres, minio, "prod,dev", null, null)) {
         mixed.awaitRejection("The prod profile cannot be combined");
       }
       assertRejected(postgres, minio, null);
       assertRejected(postgres, minio, "kkstudio");
+      String approvedPassword = "test-bootstrap-" + UUID.randomUUID();
+      // An explicitly empty environment variable is not the same as an absent variable.
+      try (Entry invalidUsername = start(postgres, minio, "", approvedPassword)) {
+        invalidUsername.awaitRejection(USERNAME_ENV);
+      }
       assertEquals(0, adminCount(postgres));
 
-      String approvedPassword = "test-bootstrap-" + UUID.randomUUID();
+      String username = "studio.ops-admin";
       // Start both nodes before waiting for readiness against the same empty account table.
-      try (Entry first = start(postgres, minio, approvedPassword);
-          Entry second = start(postgres, minio, approvedPassword)) {
+      try (Entry first = start(postgres, minio, username, approvedPassword);
+          Entry second = start(postgres, minio, username, approvedPassword)) {
         first.awaitReady();
         second.awaitReady();
         assertEquals(401, first.get("/api/platform/models").statusCode());
-        first.loginAsBootstrapAdmin(approvedPassword);
-        second.loginAsBootstrapAdmin(approvedPassword);
+        var anonymousAccount = first.get("/api/auth/me");
+        assertEquals(401, anonymousAccount.statusCode());
+        assertFalse(anonymousAccount.body().contains(username));
+        first.loginAsBootstrapAdmin(username, approvedPassword);
+        second.loginAsBootstrapAdmin(username, approvedPassword);
         assertEquals(1, adminCount(postgres));
         assertFalse(first.startupOutput().contains(approvedPassword));
         assertFalse(second.startupOutput().contains(approvedPassword));
       }
 
-      try (Entry restarted = start(postgres, minio, null)) {
+      try (Entry restarted = start(postgres, minio, "", null)) {
         restarted.awaitReady();
-        restarted.loginAsBootstrapAdmin(approvedPassword);
+        restarted.loginAsBootstrapAdmin(username, approvedPassword);
         assertEquals(1, adminCount(postgres));
       }
     }
@@ -82,16 +91,16 @@ class WebApplicationStartupSubprocessTest {
     try (PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:17-alpine");
         StartupMinioFixture minio = StartupMinioFixture.start()) {
       postgres.start();
-      try (Entry entry = start(postgres, minio, profiles, null)) {
+      try (Entry entry = start(postgres, minio, profiles, null, null)) {
         entry.awaitReady();
-        entry.loginAsBootstrapAdmin("kkstudio");
+        entry.loginAsBootstrapAdmin("kkstudio", "kkstudio");
       }
     }
   }
 
   private void assertRejected(
       PostgreSQLContainer postgres, StartupMinioFixture minio, String password) throws Exception {
-    try (Entry entry = start(postgres, minio, password)) {
+    try (Entry entry = start(postgres, minio, null, password)) {
       String output = entry.awaitRejection(PASSWORD_ENV);
       assertFalse(
           output.contains(postgres.getPassword()),
@@ -116,13 +125,18 @@ class WebApplicationStartupSubprocessTest {
     }
   }
 
-  private Entry start(PostgreSQLContainer postgres, StartupMinioFixture minio, String password)
+  private Entry start(
+      PostgreSQLContainer postgres, StartupMinioFixture minio, String username, String password)
       throws Exception {
-    return start(postgres, minio, "prod", password);
+    return start(postgres, minio, "prod", username, password);
   }
 
   private Entry start(
-      PostgreSQLContainer postgres, StartupMinioFixture minio, String profiles, String password)
+      PostgreSQLContainer postgres,
+      StartupMinioFixture minio,
+      String profiles,
+      String username,
+      String password)
       throws Exception {
     Path work = Files.createDirectory(temp.resolve(UUID.randomUUID().toString()));
     int port;
@@ -149,6 +163,9 @@ class WebApplicationStartupSubprocessTest {
     env.put("KK_STUDIO_STORAGE_S3_BUCKET", minio.bucket());
     env.put("KK_STUDIO_STORAGE_S3_ACCESS_KEY", minio.accessKey());
     env.put("KK_STUDIO_STORAGE_S3_SECRET_KEY", minio.secretKey());
+    if (username != null) {
+      env.put(USERNAME_ENV, username);
+    }
     if (password != null) {
       env.put(PASSWORD_ENV, password);
     }
@@ -265,7 +282,7 @@ class WebApplicationStartupSubprocessTest {
           + (Files.exists(applicationLog) ? Files.readString(applicationLog) : "");
     }
 
-    void loginAsBootstrapAdmin(String password) throws Exception {
+    void loginAsBootstrapAdmin(String username, String password) throws Exception {
       var login =
           send(
               request("/api/auth/login")
@@ -273,7 +290,11 @@ class WebApplicationStartupSubprocessTest {
                   .header("Content-Type", "application/json")
                   .POST(
                       HttpRequest.BodyPublishers.ofString(
-                          "{\"username\":\"kkstudio\",\"password\":\"" + password + "\"}")));
+                          "{\"username\":\""
+                              + username
+                              + "\",\"password\":\""
+                              + password
+                              + "\"}")));
       assertEquals(200, login.statusCode());
       String cookie =
           login.headers().allValues("Set-Cookie").stream()

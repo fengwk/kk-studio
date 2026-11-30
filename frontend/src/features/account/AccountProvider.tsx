@@ -104,7 +104,7 @@ export function AccountProvider({ children }: PropsWithChildren) {
     <ApplicationEventProvider enabled={!expired}>
       <div className="account-content" inert={expired}>{children}</div>
       {expired && <Dialog pending onClose={() => undefined} ariaLabel={t('account.sessionExpired')} initialFocusSelector="[name=password]" className="account-relogin">
-        <SignInForm username={user.username} signIn={signIn} />
+        <SignInForm reloginUsername={user.username} signIn={signIn} />
       </Dialog>}
     </ApplicationEventProvider>
   </AccountContext.Provider>

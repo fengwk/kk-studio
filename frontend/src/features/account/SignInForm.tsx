@@ -6,9 +6,9 @@ import { FieldError } from '@/shared/ui/controls/FieldError'
 import { AccountInput } from './AccountField'
 import './SignInForm.css'
 
-export function SignInForm({ signIn, username = '' }: {
+export function SignInForm({ signIn, reloginUsername }: {
   signIn: (username: string, password: string) => Promise<void>
-  username?: string
+  reloginUsername?: string
 }) {
   const { t } = useI18n()
   const [pending, setPending] = useState(false)
@@ -36,8 +36,8 @@ export function SignInForm({ signIn, username = '' }: {
   }
 
   return <form className="sign-in-form" onSubmit={submit}>
-    {!username && <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt={t('account.brand')} width={40} height={40} />}
-    <AccountInput name="username" label={t('account.username')} autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={username} required />
+    {reloginUsername === undefined && <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt={t('account.brand')} width={40} height={40} />}
+    <AccountInput name="username" label={t('account.username')} autoComplete="username" autoCapitalize="none" spellCheck={false} defaultValue={reloginUsername ?? 'kkstudio'} required />
     <AccountInput name="password" label={t('account.password')} type="password" autoComplete="current-password" required />
     {failure && <FieldError role="alert">{failure.kind === 'credentials' ? t('account.invalidCredentials') : failure.message}</FieldError>}
     <Button type="submit" variant="primary" loading={pending}>{t('account.signIn')}</Button>

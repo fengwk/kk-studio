@@ -33,6 +33,8 @@ class ProductionAdminBootstrap implements InitializingBean {
 
   @Override
   public void afterPropertiesSet() {
-    accounts.bootstrapAdmin(System.getenv("KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD"));
+    accounts.bootstrapAdmin(
+        System.getenv("KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME"),
+        System.getenv("KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD"));
   }
 }
