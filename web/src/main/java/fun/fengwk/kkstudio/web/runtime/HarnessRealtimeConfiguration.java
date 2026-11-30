@@ -104,8 +104,7 @@ public class HarnessRealtimeConfiguration {
       PlatformTransactionManager transactionManager) {
     TransactionTemplate admissionTransactions = new TransactionTemplate(transactionManager);
     admissionTransactions.setName("harness-stream-catchup-admission");
-    admissionTransactions.setReadOnly(true);
-    admissionTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    admissionTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
     return new HarnessStreamCatchupService(
         runtime,
         checkpointRequester,

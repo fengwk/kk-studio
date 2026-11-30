@@ -24,6 +24,16 @@ import java.util.UUID;
 /** ThreadCommand 聚合的 PostgreSQL 实现。 */
 final class PostgresqlCommandStore implements CommandStore {
 
+  private static final String QUEUED_SQL =
+      """
+      select *
+      from harness_thread_command
+      where thread_id = ?
+        and applied_entry_id is null
+        and cancelled_at is null
+      order by sequence
+      """;
+
   private final PostgresqlHarnessTransaction tx;
 
   private record CommandSequenceKey(UUID threadId, long sequence) {}
@@ -55,22 +65,17 @@ final class PostgresqlCommandStore implements CommandStore {
     tx.requireLocked(LockKey.thread(threadId));
     tx.requireCanLockRank(LockRank.COMMAND, threadId);
     List<ThreadCommand> commands =
-        tx.queryList(
-            """
-            select *
-            from harness_thread_command
-            where thread_id = ?
-              and applied_entry_id is null
-              and cancelled_at is null
-            order by sequence
-            for update
-            """,
-            PostgresqlHarnessRows.COMMAND,
-            threadId);
+        tx.queryList(QUEUED_SQL + "for update", PostgresqlHarnessRows.COMMAND, threadId);
     for (ThreadCommand command : commands) {
       tx.lockResource(LockKey.command(command.threadId(), command.sequence()));
     }
     return commands;
+  }
+
+  @Override
+  public List<ThreadCommand> listQueued(UUID threadId) {
+    tx.checkOpen();
+    return tx.queryList(QUEUED_SQL, PostgresqlHarnessRows.COMMAND, threadId);
   }
 
   @Override

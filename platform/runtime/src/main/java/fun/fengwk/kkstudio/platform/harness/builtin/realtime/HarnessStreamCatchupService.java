@@ -81,15 +81,14 @@ public final class HarnessStreamCatchupService {
     boolean admitted =
         admissionTransactions.execute(
             status -> {
-              resourceAccess.requireThread(principal, threadId);
+              resourceAccess.lockThread(principal, threadId);
               GenerationProjection generation = runtime.getThreadSnapshot(threadId).generation();
               return generation != null
                   && invocationId.equals(generation.generationId())
                   && attempt == generation.attempt()
                   && generation.status() == GenerationStatus.RUNNING;
             });
-    // The admission query and its read-only snapshot transaction have exited before any owner or
-    // cluster dispatch.
+    // Release the admission and Runtime row locks before any owner or cluster dispatch.
     if (!Boolean.TRUE.equals(admitted)) {
       return;
     }

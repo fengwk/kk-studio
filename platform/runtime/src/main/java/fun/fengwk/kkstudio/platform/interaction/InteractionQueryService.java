@@ -261,8 +261,8 @@ public class InteractionQueryService {
               source.setTitle(placement.workspaceTitle());
               source.setLink("/workspaces/" + placement.workspaceId());
             } else {
-              var root = runtime.getThreadSnapshot(rootId);
-              var agent = root.entryState().baseSettings().agentName();
+              var root = runtime.getThreadHistory(rootId);
+              var agent = root.path().baseSettings().agentName();
               source.setKind("AGENT_TASK");
               source.setId(rootId.toString());
               source.setTitle(agent != null ? agent : root.thread().name());

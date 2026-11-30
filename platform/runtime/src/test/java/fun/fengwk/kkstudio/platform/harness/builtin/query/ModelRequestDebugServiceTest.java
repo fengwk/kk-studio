@@ -44,6 +44,7 @@ import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
@@ -151,7 +152,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void projectsSkillPromptXmlWithoutInstallationDetails() throws Exception {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     LiveTurnPlan.PlannedSkill hiddenSkill =
         new LiveTurnPlan.PlannedSkill(
             "test-package", "dev", "dev description", CURRENT_COMMIT, "observed-head");
@@ -176,7 +177,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void projectsTheSharedPlanIntoTheStructuredContract() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -231,13 +232,13 @@ class ModelRequestDebugServiceTest {
   }
 
   /**
-   * 测试意图：预览是单次不可变 snapshot 上的纯查询——只读取一次 Thread snapshot，把草稿 model / environment 合并进真实 base settings
-   * 后交给共享规划，不做任何写入或控制面调用，也不改动 EntryPath。
+   * 测试意图：预览基于单次 Thread history 的纯查询——只读取一次 state 与完整 EntryPath，把草稿 model / environment 合并进真实 base
+   * settings 后交给共享规划，不做任何写入或控制面调用，也不改动 EntryPath。
    */
   @Test
   void forwardsDraftSelectionToTheSharedPlannerWithoutMutatingThePath() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -245,7 +246,7 @@ class ModelRequestDebugServiceTest {
 
     service.getModelRequestDebug(THREAD_ID, DRAFT_MODEL, DRAFT_ENV);
 
-    verify(runtime).getThreadSnapshot(THREAD_ID);
+    verify(runtime).getThreadHistory(THREAD_ID);
     verifyNoMoreInteractions(runtime);
 
     ArgumentCaptor<BranchSettings> settingsCaptor = ArgumentCaptor.forClass(BranchSettings.class);
@@ -320,11 +321,9 @@ class ModelRequestDebugServiceTest {
                     null,
                     new RootPayload(branchSettings().withEnvironmentName("root-env")),
                     NOW)));
-    ThreadSnapshot root = mock(ThreadSnapshot.class);
-    when(root.thread()).thenReturn(thread(SESSION_ID));
-    when(root.entryState()).thenReturn(EntryCurrentState.from(rootPath));
-    when(runtime.getThreadSnapshot(childId)).thenReturn(snapshot);
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(root);
+    when(runtime.getThreadHistory(childId)).thenReturn(history(snapshot));
+    when(runtime.getThreadHistory(THREAD_ID))
+        .thenReturn(new ThreadHistory(thread(SESSION_ID), rootPath));
     when(turnResolver.planLiveWithSettings(eq(childId), eq(SESSION_ID), eq(path), any()))
         .thenReturn(successfulPlan());
     stubCoderDefinition();
@@ -332,7 +331,7 @@ class ModelRequestDebugServiceTest {
     HarnessModelRequestDebugDTO debug =
         service.getModelRequestDebug(childId, DRAFT_MODEL, DRAFT_ENV);
 
-    verify(runtime).getThreadSnapshot(THREAD_ID);
+    verify(runtime).getThreadHistory(THREAD_ID);
     verify(turnResolver)
         .planLiveWithSettings(
             childId,
@@ -354,7 +353,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void forwardsEnvironmentSelectionPerCall() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -381,7 +380,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void projectsDeterministicRejectionAsStableCodeAndSafeEmptyProjection() throws IOException {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(
@@ -418,7 +417,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void exposesBuiltinFrozenRequestSpecInsteadOfMaterializingToolContext() {
     ThreadSnapshot snapshot = toolContextSnapshot(USER_ENTRY_ID);
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -449,7 +448,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void keepsFrozenInvocationStableAcrossDraftSelectionsAndWhenPreviewRejects() throws IOException {
     ThreadSnapshot snapshot = toolContextSnapshot(USER_ENTRY_ID);
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -485,7 +484,7 @@ class ModelRequestDebugServiceTest {
 
     // 没有 Builtin 当前 generation：冻结视图必须缺席。
     ThreadSnapshot idle = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(idle);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(idle));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(idle.requireFullPath()), any()))
         .thenReturn(
@@ -499,7 +498,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void projectsSubagentConfigurationWithoutRecursionOrCredentials() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -526,7 +525,7 @@ class ModelRequestDebugServiceTest {
   /** 非 builtin 执行无法构造 provider 请求预览，是稳定业务冲突而不是 500。 */
   @Test
   void rejectsNonBuiltinExecutionAsPreviewConflict() {
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(nonBuiltinSnapshot());
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(nonBuiltinSnapshot()));
 
     DomainException error =
         assertThrows(
@@ -540,7 +539,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void rejectsMissingOrInvalidSubagentInsteadOfReturningEmptyConfiguration() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -566,11 +565,11 @@ class ModelRequestDebugServiceTest {
         broken.getMessage());
   }
 
-  /** 测试意图：冻结 spec 由 Builtin 查询提供，与 snapshot generation 的 ID/attempt 相互独立；平台侧只做稳定透传。 */
+  /** 冻结 spec 由 Builtin 查询独立提供，Thread history 不携带 generation；平台侧只做稳定透传。 */
   @Test
-  void readsFrozenInvocationFromBuiltinQueryIndependentlyOfSnapshotGeneration() {
+  void readsFrozenInvocationFromBuiltinQueryIndependentlyOfThreadHistory() {
     ThreadSnapshot snapshot = toolContextSnapshot(USER_ENTRY_ID);
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenReturn(successfulPlan());
@@ -593,7 +592,7 @@ class ModelRequestDebugServiceTest {
   @Test
   void propagatesInfrastructureFailuresInsteadOfProjectingPlanningFailure() {
     ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadSnapshot(THREAD_ID)).thenReturn(snapshot);
+    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
     when(turnResolver.planLiveWithSettings(
             eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
         .thenThrow(new IllegalStateException("catalog is down"));
@@ -610,6 +609,10 @@ class ModelRequestDebugServiceTest {
 
   private static ThreadSnapshot idleSnapshot() {
     return snapshot(basePath(), USER_ENTRY_ID);
+  }
+
+  private static ThreadHistory history(ThreadSnapshot snapshot) {
+    return new ThreadHistory(snapshot.thread(), snapshot.requireFullPath());
   }
 
   private static ThreadSnapshot nonBuiltinSnapshot() {

@@ -6,7 +6,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpecJsonCodec;
@@ -30,7 +30,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Thread Debug 的结构化模型请求投影：一次不可变 snapshot 上加一次共享规划。
+ * Thread Debug 的结构化模型请求投影：当前 Thread durable state 与完整 EntryPath 上的一次只读规划。
  *
  * <p>顶层是现算的 {@code NEXT_REQUEST_PREVIEW}：model 来自本次草稿，执行根使用草稿环境，子线程使用执行根当前环境。其余事实来自 {@link
  * DatabaseTurnResolver#planLiveWithSettings} 的只读规划结果。Agent 引用仍取自 branch settings；预览不检查 branch
@@ -39,9 +39,8 @@ import java.util.UUID;
  * <p>确定性 planning 拒绝只回显稳定 error code，并给出安全的空投影；自由文本拒绝详情绝不外泄。repository / registry / projector
  * 等基础设施或编程异常照常传播，绝不伪装成 planning 失败。
  *
- * <p>只要 snapshot 暴露活动 Driver generation，就独立附加可空的 {@code FROZEN_INVOCATION}：它直接使用 Driver 冻结的
- * canonical request-spec 诊断 JSON，不读取任何 Provider DTO 或 Driver 私有状态。冻结事实只来自原始 snapshot，与草稿 model /
- * environment 无关，也不新建、复制或延长任何持久事实的寿命。
+ * <p>独立附加可空的 {@code FROZEN_INVOCATION}：它直接使用 Builtin 查询提供的冻结 canonical request-spec 诊断 JSON，不读取任何
+ * Provider DTO 或 Driver 私有状态。冻结事实与草稿 model / environment 无关，也不新建、复制或延长任何持久事实的寿命。
  *
  * <p>冻结请求视图与顶层现算预览相互独立——预览被拒绝时冻结事实仍然成立。
  *
@@ -86,13 +85,13 @@ public final class ModelRequestDebugService {
       UUID threadId, ModelSelection model, String environmentName) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(model, "model");
-    ThreadSnapshot snapshot = runtime.getThreadSnapshot(threadId);
-    EntryPath path = snapshot.requireFullPath();
-    UUID rootSessionId = snapshot.thread().sessionId();
-    if (!threadId.equals(snapshot.thread().rootThreadId())) {
-      ThreadSnapshot root = runtime.getThreadSnapshot(snapshot.thread().rootThreadId());
+    ThreadHistory history = runtime.getThreadHistory(threadId);
+    EntryPath path = history.path();
+    UUID rootSessionId = history.thread().sessionId();
+    if (!threadId.equals(history.thread().rootThreadId())) {
+      ThreadHistory root = runtime.getThreadHistory(history.thread().rootThreadId());
       rootSessionId = root.thread().sessionId();
-      environmentName = root.entryState().baseSettings().environmentName();
+      environmentName = root.path().baseSettings().environmentName();
     }
     if (!BuiltinExecution.DRIVER.equals(path.baseSettings().execution().driver())) {
       throw DomainException.conflict(

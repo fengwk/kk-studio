@@ -52,7 +52,7 @@ public class HarnessCommandBatchService {
               ManualThreadControlGuard.requireExecutionRoot(runtime, thread.threadId());
               return acceptanceService.acceptOnThread(actor.userId(), command);
             });
-    // The Runtime snapshot opens its own repeatable-read transaction after acceptance commits.
+    // Read the accepted operation's response in a separate Runtime transaction after commit.
     return toAcceptedDto(accepted);
   }
 

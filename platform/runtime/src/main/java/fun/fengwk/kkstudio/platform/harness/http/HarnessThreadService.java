@@ -46,8 +46,7 @@ public class HarnessThreadService {
   private final EnvironmentWaitProjectionService environmentWaitProjectionService;
   private final ResourceAccess access;
   private final TransactionTemplate reads;
-  private final TransactionTemplate writes;
-  private final TransactionTemplate lockingSnapshots;
+  private final TransactionTemplate lockingTransactions;
 
   public HarnessThreadService(
       HarnessRuntime runtime,
@@ -62,10 +61,8 @@ public class HarnessThreadService {
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
-    this.writes = new TransactionTemplate(transactionManager);
-    writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
-    this.lockingSnapshots = new TransactionTemplate(transactionManager);
-    lockingSnapshots.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+    this.lockingTransactions = new TransactionTemplate(transactionManager);
+    lockingTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
   /** Validate a public Thread resource before registering its event subscription. */
@@ -82,13 +79,13 @@ public class HarnessThreadService {
   }
 
   private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
-    return reads.execute(
-        status -> {
-          access.requireThread(actor, threadId);
-          return afterEntryId == null
-              ? runtime.getThreadSnapshot(threadId)
-              : runtime.getThreadSnapshot(threadId, afterEntryId);
-        });
+    return withThreadLock(
+        actor,
+        threadId,
+        () ->
+            afterEntryId == null
+                ? runtime.getThreadSnapshot(threadId)
+                : runtime.getThreadSnapshot(threadId, afterEntryId));
   }
 
   public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
@@ -96,19 +93,14 @@ public class HarnessThreadService {
         status -> {
           access.requireThread(actor, threadId);
           return HarnessRuntimeResponseMapper.toThreadTreeDtos(
-              PublicExecutionTreeQuery.get(runtime, threadId));
+              PublicExecutionTreeQuery.filter(runtime.readThreadTree(threadId), threadId));
         });
   }
 
   public HarnessManualCompactionDTO getCompactionAvailability(
       StudioPrincipal actor, UUID threadId) {
-    // Runtime preserves its Session/Thread row locks even when only computing availability.
-    return lockingSnapshots.execute(
-        status -> {
-          access.requireThread(actor, threadId);
-          return HarnessRuntimeResponseMapper.toManualCompactionDto(
-              runtime.manualCompactionAvailability(threadId));
-        });
+    return HarnessRuntimeResponseMapper.toManualCompactionDto(
+        withThreadLock(actor, threadId, () -> runtime.manualCompactionAvailability(threadId)));
   }
 
   /**
@@ -141,13 +133,11 @@ public class HarnessThreadService {
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
       StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
-    // Runtime returns a snapshot as part of this call, so its outer transaction must support both.
     ThreadSnapshot snapshot =
-        lockingSnapshots.execute(
-            status -> {
-              access.lockThread(actor, threadId);
-              return runtime.abandonExecution(threadId, executionId, expectedVersion);
-            });
+        withThreadLock(
+            actor,
+            threadId,
+            () -> runtime.abandonExecution(threadId, executionId, expectedVersion));
     return snapshotResponse(snapshot);
   }
 
@@ -176,11 +166,21 @@ public class HarnessThreadService {
 
   // Commit the admitted write before calling the Runtime's independent snapshot transaction.
   private <T> T writeOnRoot(StudioPrincipal actor, UUID threadId, Supplier<T> write) {
-    return writes.execute(
-        status -> {
-          access.lockThread(actor, threadId);
+    return withThreadLock(
+        actor,
+        threadId,
+        () -> {
           ManualThreadControlGuard.requireExecutionRoot(runtime, threadId);
           return write.get();
+        });
+  }
+
+  // Runtime's live snapshot and compaction advisory still take row locks under READ COMMITTED.
+  private <T> T withThreadLock(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
+    return lockingTransactions.execute(
+        status -> {
+          access.lockThread(actor, threadId);
+          return action.get();
         });
   }
 
