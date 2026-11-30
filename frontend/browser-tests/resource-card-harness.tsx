@@ -1,21 +1,22 @@
 import { createRoot } from 'react-dom/client'
 import { useState } from 'react'
-import { Bot, Pencil, Trash2 } from 'lucide-react'
+import { Bot, Box, Download, Pencil, SlidersHorizontal, Trash2 } from 'lucide-react'
 import '@/styles.css'
 import { ResourceCard } from '@/shared/ui/cards/ResourceCard'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
+import { Badge } from '@/shared/ui/data/Badge'
 import { Button } from '@/shared/ui/controls/Button'
 import { CreateCard } from '@/shared/ui/feedback/CreateCard'
 import { AgentForm } from '@/features/catalog/AiAgentResourceForm'
 import { ModelForm } from '@/features/catalog/AiModelResourceForm'
 import { ProviderForm } from '@/features/catalog/AiProviderResourceForm'
 import { emptyAgentDraft, emptyModelDraft, emptyProviderDraft } from '@/features/catalog/ai-resource-draft-codecs'
-import { ModelsPanel, ProvidersPanel } from '@/features/catalog/AiConsolePanels'
+import { AgentsPanel, ModelsPanel, ProvidersPanel } from '@/features/catalog/AiConsolePanels'
 import { ProviderResourceCard } from '@/features/catalog/AiProviderResourceCard'
 import { setLocale } from '@/shared/i18n'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { PluginsTab } from '@/features/extensions/PluginsTab'
-import type { ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
+import type { AgentDTO, ModelDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 const EN = new URLSearchParams(location.search).get('locale') === 'en-US'
 setLocale(EN ? 'en-US' : 'zh-CN')
@@ -214,6 +215,88 @@ const SAMPLE_PROVIDER: ProviderDTO = {
   updatedAt: 1790812800,
 }
 
+const ALT_PROVIDER: ProviderDTO = {
+  ...SAMPLE_PROVIDER,
+  name: 'anthropic',
+  description: 'Anthropic API',
+  providerType: 'anthropic',
+  baseUrl: 'https://api.anthropic.com',
+  credential: { configured: false },
+  modelHttpRetryStatusCodes: null,
+}
+
+const THIRD_PROVIDER: ProviderDTO = {
+  ...SAMPLE_PROVIDER,
+  name: 'deepseek',
+  description: 'DeepSeek 长链路模型服务商，支持高并发推理与多状态码自动重试配置说明',
+  providerType: 'openai',
+  baseUrl: 'https://api.deepseek.com/v1',
+  modelHttpRetryStatusCodes: [429, 500, 502, 503, 504],
+}
+
+const GROUP_MODEL: ModelDTO = {
+  type: 'GROUP',
+  name: 'routing-group',
+  description: '主备路由组',
+  group: {
+    members: [
+      { modelName: 'gpt-4o', variant: 'standard' },
+      { modelName: 'gpt-4o-extended', variant: 'variant-alpha-primary' },
+    ],
+    fallbackStatusCodes: [429, 503],
+    cooldownSeconds: 60,
+  },
+  config: SAMPLE_MODEL.config!,
+  version: '1',
+  createdAt: 0,
+  updatedAt: 0,
+}
+
+const MINIMAL_AGENT: AgentDTO = {
+  name: 'quick-assistant',
+  description: '轻量问答',
+  systemPrompt: null,
+  execution: { driver: 'builtin', settings: { modelName: 'gpt-4o', variant: 'standard' } },
+  config: {
+    tools: [],
+    skills: [],
+    subagents: [],
+  },
+  version: '1',
+  createdAt: 0,
+  updatedAt: 0,
+}
+
+const FULL_AGENT: AgentDTO = {
+  name: 'coding-architect',
+  description: '全功能代码与架构分析 Agent',
+  systemPrompt: null,
+  execution: { driver: 'builtin', settings: { modelName: 'gpt-4o-extended', variant: 'variant-alpha-primary' } },
+  config: {
+    tools: ['read', 'grep', 'bash', 'edit'],
+    skills: [
+      { packageName: 'core', name: 'dev' },
+      { packageName: 'core', name: 'review' },
+      { packageName: 'core', name: 'test' },
+    ],
+    subagents: ['explorer', 'helper', 'reviewer'],
+  },
+  version: '1',
+  createdAt: 0,
+  updatedAt: 0,
+}
+
+const EXTRA_AGENT: AgentDTO = {
+  ...MINIMAL_AGENT,
+  name: 'ops-helper',
+  description: '运维巡检',
+  config: {
+    tools: ['bash'],
+    skills: [],
+    subagents: [],
+  },
+}
+
 function PanelsHarness() {
   const [lastAction, setLastAction] = useState('')
 
@@ -237,7 +320,7 @@ function PanelsHarness() {
       <section id="section-models-populated" aria-label="模型列表">
         <h2>模型（有资源卡）</h2>
         <ModelsPanel
-          models={[SAMPLE_MODEL, LONG_MODEL]}
+          models={[SAMPLE_MODEL, LONG_MODEL, GROUP_MODEL]}
           deletePending={false}
           onCreate={() => setLastAction('create-model-populated')}
           onEdit={() => {}}
@@ -259,12 +342,200 @@ function PanelsHarness() {
       <section id="section-providers-populated" aria-label="供应商列表">
         <h2>供应商（有资源卡）</h2>
         <ProvidersPanel
-          providers={[SAMPLE_PROVIDER]}
+          providers={[SAMPLE_PROVIDER, ALT_PROVIDER, THIRD_PROVIDER]}
           deletePending={false}
           onCreate={() => setLastAction('create-provider-populated')}
           onEdit={() => {}}
           onDelete={() => {}}
         />
+      </section>
+
+      <section id="section-agents-populated" aria-label="Agent 列表">
+        <h2>Agent（有资源卡）</h2>
+        <AgentsPanel
+          agents={[MINIMAL_AGENT, FULL_AGENT, EXTRA_AGENT]}
+          models={[SAMPLE_MODEL, LONG_MODEL, GROUP_MODEL]}
+          deletePending={false}
+          onCreate={() => setLastAction('create-agent-populated')}
+          onEdit={() => {}}
+          onDelete={() => {}}
+        />
+      </section>
+
+      <section id="section-environments-populated" aria-label="环境列表">
+        <h2>环境（有资源卡）</h2>
+        <ResourceGrid>
+          <CreateCard
+            title="新建环境"
+            subtitle="注册新的本地或远端执行节点"
+            onClick={() => setLastAction('create-environment-populated')}
+          />
+          <ResourceCard
+            className="environment-card"
+            icon={<Box aria-hidden="true" />}
+            title="primary-node"
+            subtitle="主构建机"
+            badge={<Badge tone="success">就绪</Badge>}
+            meta={[
+              ['Daemon 版本', '1.3.2'],
+              { label: '更新状态', value: '无进行中的更新', wrap: true },
+            ]}
+            actions={
+              <>
+                <Button size="compact">
+                  <Download aria-hidden="true" />
+                  安装 / 覆盖
+                </Button>
+                <Button variant="secondary" size="compact">
+                  <SlidersHorizontal aria-hidden="true" />
+                  管理
+                </Button>
+              </>
+            }
+          />
+          <ResourceCard
+            className="environment-card"
+            icon={<Box aria-hidden="true" />}
+            title="backup-node"
+            badge={<Badge tone="warning">离线</Badge>}
+            meta={[
+              ['Daemon 版本', '未上报'],
+              { label: '更新状态', value: '运行时暂不可用，请检查节点连接状态', wrap: true },
+            ]}
+            actions={
+              <>
+                <Button size="compact">
+                  <Download aria-hidden="true" />
+                  安装 / 覆盖
+                </Button>
+                <Button variant="secondary" size="compact">
+                  <SlidersHorizontal aria-hidden="true" />
+                  管理
+                </Button>
+              </>
+            }
+          />
+          <ResourceCard
+            className="environment-card"
+            icon={<Box aria-hidden="true" />}
+            title="minimal-node"
+            badge={<Badge tone="info">连接中</Badge>}
+            meta={[
+              ['Daemon 版本', '1.3.1'],
+              { label: '更新状态', value: '无进行中的更新', wrap: true },
+            ]}
+            actions={
+              <>
+                <Button size="compact">
+                  <Download aria-hidden="true" />
+                  安装 / 覆盖
+                </Button>
+                <Button variant="secondary" size="compact">
+                  <SlidersHorizontal aria-hidden="true" />
+                  管理
+                </Button>
+              </>
+            }
+          />
+        </ResourceGrid>
+      </section>
+
+      <section id="section-varying-intros" aria-label="不同介绍长度卡片列表">
+        <h2>合成不同介绍长度卡片</h2>
+        <ResourceGrid>
+          <ResourceCard
+            className="intro-card-short"
+            icon={<Bot aria-hidden="true" />}
+            title="短介绍资源"
+            subtitle="short"
+            meta={[['类型', 'agent']]}
+            actions={
+              <>
+                <Button size="compact" variant="secondary">
+                  <Pencil aria-hidden="true" />
+                  编辑
+                </Button>
+                <Button size="compact" variant="secondary" danger>
+                  <Trash2 aria-hidden="true" />
+                  删除
+                </Button>
+              </>
+            }
+          >
+            <p style={{ margin: 0 }}>一句话介绍。</p>
+          </ResourceCard>
+          <ResourceCard
+            className="intro-card-medium"
+            icon={<Bot aria-hidden="true" />}
+            title="中等介绍资源"
+            subtitle="medium"
+            meta={[['类型', 'model'], ['提供商', 'openai']]}
+            actions={
+              <>
+                <Button size="compact" variant="secondary">
+                  <Pencil aria-hidden="true" />
+                  编辑
+                </Button>
+                <Button size="compact" variant="secondary" danger>
+                  <Trash2 aria-hidden="true" />
+                  删除
+                </Button>
+              </>
+            }
+          >
+            <p style={{ margin: 0 }}>
+              这是一段中等长度的说明文字，用于模拟常见资源卡在两行左右时的内容高度表现。
+            </p>
+          </ResourceCard>
+          <ResourceCard
+            className="intro-card-long"
+            icon={<Bot aria-hidden="true" />}
+            title="超长介绍资源"
+            subtitle="long-description"
+            meta={[
+              ['类型', 'provider'],
+              ['超时', '60 秒'],
+              ['状态', '可用'],
+            ]}
+            actions={
+              <>
+                <Button size="compact" variant="secondary">
+                  <Pencil aria-hidden="true" />
+                  编辑
+                </Button>
+                <Button size="compact" variant="secondary" danger>
+                  <Trash2 aria-hidden="true" />
+                  删除
+                </Button>
+              </>
+            }
+          >
+            <p style={{ margin: 0 }}>
+              这是一段合成的较长介绍内容，用来测试同一资源卡列表在跨行出现多行文本与更多元信息时，所有同行及跨行卡片在桌面端能否随最高卡片自然等高、底部操作按钮保持水平对齐，同时在移动端单列排布下完整展示全部介绍而不被固定高度或横向溢出截断。
+            </p>
+          </ResourceCard>
+          <ResourceCard
+            className="intro-card-row2-short"
+            icon={<Bot aria-hidden="true" />}
+            title="第二行短介绍资源"
+            subtitle="row-two-short"
+            meta={[['类型', 'environment']]}
+            actions={
+              <>
+                <Button size="compact" variant="secondary">
+                  <Pencil aria-hidden="true" />
+                  编辑
+                </Button>
+                <Button size="compact" variant="secondary" danger>
+                  <Trash2 aria-hidden="true" />
+                  删除
+                </Button>
+              </>
+            }
+          >
+            <p style={{ margin: 0 }}>第二行短文本。</p>
+          </ResourceCard>
+        </ResourceGrid>
       </section>
     </main>
   )

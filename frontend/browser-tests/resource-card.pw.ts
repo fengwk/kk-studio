@@ -287,6 +287,134 @@ test.describe('Real Models and Providers panels layout and CreateCard contract',
     await page.screenshot({ path: testInfo.outputPath('desktop-populated-cards.png') })
   })
 
+  // 1280px 多列跨行：同一列表内（模型/供应商/Agent/环境/合成不同介绍长度）跨行卡片等高且操作区底对齐
+  test('equalizes cross-row card heights and aligns actions within each multi-row grid on desktop', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto(PANELS_HARNESS_URL)
+
+    const sections = [
+      '#section-models-populated',
+      '#section-providers-populated',
+      '#section-agents-populated',
+      '#section-environments-populated',
+      '#section-varying-intros',
+    ]
+
+    for (const selector of sections) {
+      const section = page.locator(selector)
+      const gridItems = await section.locator('.resource-grid > *').evaluateAll((items) =>
+        items.map((item) => {
+          const rect = item.getBoundingClientRect()
+          const actions = item.querySelector('.resource-card-actions') as HTMLElement | null
+          const actionsRect = actions?.getBoundingClientRect() ?? null
+          return {
+            x: Math.round(rect.x),
+            y: Math.round(rect.y),
+            height: rect.height,
+            bottomInset: actionsRect ? rect.bottom - actionsRect.bottom : null,
+            scrollHeight: item.scrollHeight,
+            clientHeight: item.clientHeight,
+          }
+        }),
+      )
+
+      expect(gridItems.length, `${selector}: item count`).toBeGreaterThanOrEqual(4)
+      expect(new Set(gridItems.map((item) => item.x)).size, `${selector}: multi-column`).toBeGreaterThanOrEqual(2)
+      expect(new Set(gridItems.map((item) => item.y)).size, `${selector}: multi-row`).toBeGreaterThanOrEqual(2)
+
+      const heights = gridItems.map((item) => item.height)
+      expect(
+        Math.max(...heights) - Math.min(...heights),
+        `${selector}: cross-row heights must match`,
+      ).toBeLessThanOrEqual(1.5)
+
+      for (const item of gridItems) {
+        expect(item.scrollHeight, `${selector}: no vertical clipping`).toBeLessThanOrEqual(item.clientHeight + 1)
+        if (item.bottomInset !== null) {
+          // 16px card bottom padding aligns action containers across all cards.
+          expect(Math.abs(item.bottomInset - 16), `${selector}: action area bottom alignment`).toBeLessThanOrEqual(1.5)
+        }
+      }
+    }
+
+    // 合成不同介绍长度列表按最长卡自然撑高，不锁死固定高度。
+    const introHeight = (await page.locator('#section-varying-intros .intro-card-short').boundingBox())!.height
+    expect(introHeight).toBeGreaterThan(220)
+
+    await page.locator('#section-models-populated').screenshot({
+      path: testInfo.outputPath('desktop-models-cross-row.png'),
+    })
+    await page.locator('#section-varying-intros').screenshot({
+      path: testInfo.outputPath('desktop-cross-row-equal-heights.png'),
+    })
+  })
+
+  // 390px 移动单列：恢复自然排布高度，长介绍与元信息完整展示不被截断
+  test('keeps natural heights without clipping long introductions on 390px mobile', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(PANELS_HARNESS_URL)
+
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }))
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.clientWidth + 1)
+
+    // 合成不同介绍长度卡片在单列下保持自然高度差异，且无垂直/水平截断。
+    const introShort = page.locator('#section-varying-intros .intro-card-short')
+    const introLong = page.locator('#section-varying-intros .intro-card-long')
+    const shortHeight = (await introShort.boundingBox())!.height
+    const longHeight = (await introLong.boundingBox())!.height
+    expect(longHeight).toBeGreaterThan(shortHeight + 30)
+
+    const introMetrics = await page.locator('#section-varying-intros .resource-card').evaluateAll((cards) =>
+      cards.map((card) => {
+        const content = card.querySelector('.resource-card-content') as HTMLElement
+        const actions = card.querySelector('.resource-card-actions') as HTMLElement
+        const cardRect = card.getBoundingClientRect()
+        const contentRect = content.getBoundingClientRect()
+        const actionsRect = actions.getBoundingClientRect()
+        return {
+          cardScrollOverflowY: card.scrollHeight - card.clientHeight,
+          cardScrollOverflowX: card.scrollWidth - card.clientWidth,
+          contentScrollOverflowY: content.scrollHeight - content.clientHeight,
+          contentScrollOverflowX: content.scrollWidth - content.clientWidth,
+          contentAboveActions: contentRect.bottom <= actionsRect.top + 1,
+          contentInsidePadding: contentRect.right <= cardRect.right - 16 + 1,
+        }
+      }),
+    )
+    for (const metric of introMetrics) {
+      expect(metric.cardScrollOverflowY).toBeLessThanOrEqual(1)
+      expect(metric.cardScrollOverflowX).toBeLessThanOrEqual(1)
+      expect(metric.contentScrollOverflowY).toBeLessThanOrEqual(1)
+      expect(metric.contentScrollOverflowX).toBeLessThanOrEqual(1)
+      expect(metric.contentAboveActions).toBe(true)
+      expect(metric.contentInsidePadding).toBe(true)
+    }
+
+    // 真实资源列表在移动单列同样保持自然高度（短卡不撑成高卡或 CreateCard 高度）。
+    const modelGroupHeight = (await page.locator('#section-models-populated .resource-card').nth(2).boundingBox())!.height
+    const modelSingleHeight = (await page.locator('#section-models-populated .resource-card').nth(0).boundingBox())!.height
+    expect(modelSingleHeight).toBeGreaterThan(modelGroupHeight + 30)
+
+    const minimalAgentHeight = (await page.locator('#section-agents-populated .resource-card').nth(0).boundingBox())!.height
+    const fullAgentHeight = (await page.locator('#section-agents-populated .resource-card').nth(1).boundingBox())!.height
+    expect(fullAgentHeight).toBeGreaterThan(minimalAgentHeight + 30)
+
+    const envCreateHeight = (await page.locator('#section-environments-populated .create-card').boundingBox())!.height
+    const envCompactHeight = (await page.locator('#section-environments-populated .resource-card').nth(2).boundingBox())!.height
+    expect(envCreateHeight).toBeGreaterThan(envCompactHeight + 20)
+
+    await page.locator('#section-varying-intros').screenshot({
+      path: testInfo.outputPath('mobile-varying-intros.png'),
+    })
+  })
+
   // 390px 窄屏移动视口：单列自适应、无横向溢出，空态保持最小高度
   test('adapts to 390px mobile viewport without horizontal overflow and retains min-height', async ({
     page,

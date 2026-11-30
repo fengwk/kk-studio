@@ -154,7 +154,7 @@ export function PluginCard({
       }
       meta={rows}
       actions={
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <>
           <Button
             size="compact"
             variant="secondary"
@@ -202,7 +202,7 @@ export function PluginCard({
               </Button>
             )
           ) : null}
-        </div>
+        </>
       }
     >
       {plugin.connectionCheckSupported && !connectionCheckAvailable ? (

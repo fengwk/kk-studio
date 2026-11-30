@@ -118,23 +118,43 @@ function pluginFixture(pluginId: string, name: string): PluginDTO {
 
 const PLUGINS_TAB_LABEL = { 'zh-CN': '插件', 'en-US': 'Plugins' } as const
 
+function simplePluginFixture(pluginId: string, name: string): PluginDTO {
+  return {
+    ...pluginFixture(pluginId, name),
+    authKind: null,
+    status: null,
+    harnessToolNames: ['single_tool'],
+  }
+}
+
+function tallPendingPluginFixture(pluginId: string, name: string): PluginDTO {
+  return {
+    ...pluginFixture(pluginId, name),
+    status: 'REAUTH_REQUIRED',
+    region: 'CN',
+    appliedVersion: '0',
+    connectionCheckSupported: true,
+    applicationError: 'Failed to connect upstream plugin worker during initialization check',
+  }
+}
+
 async function openPluginsTab(
   page: Page,
   locale: keyof typeof PLUGINS_TAB_LABEL,
   viewport: { width: number; height: number },
-) {
-  await page.setViewportSize(viewport)
-  const plugins = [
+  plugins: PluginDTO[] = [
     pluginFixture('comfyui', 'ComfyUI'),
     pluginFixture('minimax-mavis', 'MiniMax Mavis'),
-  ]
+  ],
+) {
+  await page.setViewportSize(viewport)
   // 兜底只读端点返回空数组；插件列表返回真实形状的卡片数据。
   await page.route('**/api/**', (route) => route.fulfill({ json: [] }))
   await page.route('**/api/platform/plugins', (route) => route.fulfill({ json: plugins }))
   await page.goto(
     `/browser-tests/settings-catalog-harness.html${locale === 'en-US' ? '?locale=en-US' : ''}`,
   )
-  if (viewport.width === NARROW.width) {
+  if (viewport.width <= 640) {
     await page.getByRole('button', { name: locale === 'en-US' ? 'Settings categories' : '设置分类' }).click()
     await page.getByRole('option', { name: PLUGINS_TAB_LABEL[locale], exact: true }).click()
   } else {
@@ -143,6 +163,93 @@ async function openPluginsTab(
   await expect(page.locator('.plugin-card')).toHaveCount(plugins.length, { timeout: 15000 })
   return page.locator('.plugin-card').first()
 }
+
+test('preferences tab keeps keyboard shortcut list and heading without read-only description', async ({
+  page,
+}, info) => {
+  await page.setViewportSize(WIDE)
+  await page.route('**/api/**', (route) => route.fulfill({ json: [] }))
+
+  await page.goto('/browser-tests/settings-catalog-harness.html')
+  await expect(page.getByRole('heading', { name: '键盘快捷键' })).toBeVisible()
+  await expect(page.getByText('Shift+Enter')).toBeVisible()
+  await expect(page.getByText('本版本支持的键盘快捷键只读目录。')).toHaveCount(0)
+  await page.locator('.settings-card').screenshot({ path: info.outputPath('settings-preferences-zh-CN.png') })
+
+  await page.goto(EN_SETTINGS_URL)
+  await expect(page.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible()
+  await expect(page.getByText('Shift+Enter')).toBeVisible()
+  await expect(page.getByText('Read-only catalog of the keyboard shortcuts supported by this version.')).toHaveCount(0)
+})
+
+test('plugin cards equalize cross-row heights in multi-column settings and stay natural in single-column', async ({
+  page,
+}, info) => {
+  const plugins = [
+    simplePluginFixture('simple-a', 'Simple Plugin A'),
+    simplePluginFixture('simple-b', 'Simple Plugin B'),
+    tallPendingPluginFixture('tall-pending', 'Tall Pending Plugin'),
+  ]
+
+  // 1440px 设置内容区为 2 列：第 1 行两张简卡必须与第 2 行高卡等高，且动作底对齐。
+  await openPluginsTab(page, 'en-US', WIDE, plugins)
+  const wideMetrics = await page.locator('.plugin-card').evaluateAll((cards) =>
+    cards.map((card) => {
+      const rect = card.getBoundingClientRect()
+      const actionsRect = card.querySelector('.resource-card-actions')!.getBoundingClientRect()
+      return {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        height: rect.height,
+        bottomInset: rect.bottom - actionsRect.bottom,
+      }
+    }),
+  )
+  expect(new Set(wideMetrics.map((m) => m.x)).size).toBe(2)
+  expect(new Set(wideMetrics.map((m) => m.y)).size).toBe(2)
+  const wideHeights = wideMetrics.map((m) => m.height)
+  expect(Math.max(...wideHeights) - Math.min(...wideHeights)).toBeLessThanOrEqual(1.5)
+  for (const metric of wideMetrics) {
+    expect(Math.abs(metric.bottomInset - 16)).toBeLessThanOrEqual(1.5)
+  }
+  await page.locator('.resource-grid').screenshot({ path: info.outputPath('settings-plugins-equal-1440.png') })
+
+  // 900px 在有左侧导航栏的设置页内只余 1 列（< 776px 容器宽度）：保持单列自然高度。
+  await openPluginsTab(page, 'en-US', { width: 900, height: 900 }, plugins)
+  const mediumMetrics = await page.locator('.plugin-card').evaluateAll((cards) =>
+    cards.map((card) => ({
+      x: Math.round(card.getBoundingClientRect().x),
+      height: card.getBoundingClientRect().height,
+    })),
+  )
+  expect(new Set(mediumMetrics.map((m) => m.x)).size).toBe(1)
+  expect(mediumMetrics[2]!.height).toBeGreaterThan(mediumMetrics[0]!.height + 40)
+
+  // 390px 窄屏：单列自然高度、三枚动作按钮换行不截断且无横向溢出。
+  await openPluginsTab(page, 'en-US', NARROW, plugins)
+  const narrowMetrics = await page.locator('.plugin-card').evaluateAll((cards) =>
+    cards.map((card) => {
+      const rect = card.getBoundingClientRect()
+      const buttons = Array.from(card.querySelectorAll('.resource-card-actions button')).map((btn) =>
+        btn.getBoundingClientRect(),
+      )
+      return {
+        height: rect.height,
+        scrollOverflowY: card.scrollHeight - card.clientHeight,
+        scrollOverflowX: card.scrollWidth - card.clientWidth,
+        buttonsClipped: buttons.some((b) => b.right > rect.right - 16 + 1 || b.bottom > rect.bottom - 16 + 1),
+      }
+    }),
+  )
+  expect(narrowMetrics[2]!.height).toBeGreaterThan(narrowMetrics[0]!.height + 40)
+  for (const metric of narrowMetrics) {
+    expect(metric.scrollOverflowY).toBeLessThanOrEqual(1)
+    expect(metric.scrollOverflowX).toBeLessThanOrEqual(1)
+    expect(metric.buttonsClipped).toBe(false)
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(NARROW.width)
+  await page.locator('.resource-grid').screenshot({ path: info.outputPath('settings-plugins-mobile-390.png') })
+})
 
 for (const locale of ['zh-CN', 'en-US'] as const) {
   for (const viewport of [WIDE, NARROW]) {

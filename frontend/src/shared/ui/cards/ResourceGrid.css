@@ -1,13 +1,30 @@
+.resource-grid-container {
+  container: resource-grid / inline-size;
+  width: 100%;
+  min-width: 0;
+}
+
 .resource-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr));
   gap: var(--space-4);
 }
 
+/* 多列时同列表跨行卡片等高；单列窄容器按内容自然高度排布。 */
+@container resource-grid (min-width: 776px) {
+  .resource-grid {
+    grid-auto-rows: 1fr;
+  }
+}
+
 .resource-grid[data-columns='two'] {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: 1fr;
 }
 
 @media (max-width: 640px) {
-  .resource-grid[data-columns='two'] { grid-template-columns: minmax(0, 1fr); }
+  .resource-grid[data-columns='two'] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
 }
