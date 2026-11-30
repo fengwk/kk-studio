@@ -102,6 +102,10 @@ describe('i18n catalog locale alignment', () => {
       Object.keys(catalog).filter((key) => key.startsWith('ai.environment.update.phase.')),
     ).toEqual([])
   })
+
+  it('uses Default / 默认 for workspace.defaultFolder', () => {
+    expect(catalog['workspace.defaultFolder']).toEqual({ 'en-US': 'Default', 'zh-CN': '默认' })
+  })
 })
 
 /**
