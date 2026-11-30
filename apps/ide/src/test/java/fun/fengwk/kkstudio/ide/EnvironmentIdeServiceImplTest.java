@@ -11,6 +11,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -44,6 +45,7 @@ import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -96,6 +98,7 @@ class EnvironmentIdeServiceImplTest {
   private ResourceAccess resourceAccess;
   private SessionBlobRefManager sessionBlobRefManager;
   private StorageBlobRepository blobRepository;
+  private SessionBlobAccess sessionBlobAccess;
   private StorageBlobContentService blobContentService;
   private EnvironmentIdeServiceImpl service;
   private boolean createPreflightExpected;
@@ -110,6 +113,8 @@ class EnvironmentIdeServiceImplTest {
     resourceAccess = mock(ResourceAccess.class);
     sessionBlobRefManager = mock(SessionBlobRefManager.class);
     blobRepository = mock(StorageBlobRepository.class);
+    sessionBlobAccess =
+        new SessionBlobAccess(resourceAccess, sessionBlobRefManager, blobRepository);
     blobContentService = mock(StorageBlobContentService.class);
     service =
         new EnvironmentIdeServiceImpl(
@@ -118,9 +123,7 @@ class EnvironmentIdeServiceImplTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
-            resourceAccess,
-            sessionBlobRefManager,
-            blobRepository,
+            sessionBlobAccess,
             blobContentService);
   }
 
@@ -479,13 +482,75 @@ class EnvironmentIdeServiceImplTest {
         PRINCIPAL,
         binding(7L));
 
-    IdeCommand command = transport.commands.get(1);
+    IdeCommand command =
+        transport.commands.stream()
+            .filter(candidate -> candidate.getAction() == IdeAction.OPEN_ATTACHMENT)
+            .findFirst()
+            .orElseThrow();
     assertEquals(IdeAction.OPEN_ATTACHMENT, command.getAction());
     assertEquals(ATTACHMENT_ID.toString(), command.getAttachmentId());
     assertEquals("hello attachment", command.getAttachmentText());
     assertFalse(command.hasDirectory());
     assertFalse(command.hasDiscard());
-    verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(resourceAccess, times(2)).require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+  }
+
+  @Test
+  void openAttachmentRechecksMembershipAfterReadingBeforeCommandDelivery() {
+    prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
+    AtomicInteger authorizationChecks = new AtomicInteger();
+    doAnswer(
+            invocation -> {
+              if (authorizationChecks.incrementAndGet() == 2) {
+                throw ResourceAccess.notFound();
+              }
+              return null;
+            })
+        .when(resourceAccess)
+        .require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.openAttachment(
+                ENV,
+                VIEW.toString(),
+                ATTACHMENT_SESSION_ID.toString(),
+                ATTACHMENT_ID.toString(),
+                PRINCIPAL,
+                binding(7L)));
+
+    assertEquals(2, authorizationChecks.get());
+    assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
+  }
+
+  @Test
+  void openAttachmentRejectsBlobThatBecomesInactiveAfterReading() {
+    prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
+    StorageBlob active = new StorageBlob();
+    active.setId(ATTACHMENT_ID);
+    active.setMediaType("text/plain");
+    active.setRefCount(1);
+    StorageBlob inactive = new StorageBlob();
+    inactive.setId(ATTACHMENT_ID);
+    inactive.setMediaType("text/plain");
+    inactive.setRefCount(0);
+    when(blobRepository.getById(ATTACHMENT_ID)).thenReturn(active, inactive);
+
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.openAttachment(
+                ENV,
+                VIEW.toString(),
+                ATTACHMENT_SESSION_ID.toString(),
+                ATTACHMENT_ID.toString(),
+                PRINCIPAL,
+                binding(7L)));
+
+    verify(resourceAccess, times(2)).require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(blobContentService).withBlobStream(eq(ATTACHMENT_ID), any(), any());
+    assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
   }
 
   @Test
@@ -997,9 +1062,7 @@ class EnvironmentIdeServiceImplTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
-            resourceAccess,
-            sessionBlobRefManager,
-            blobRepository,
+            sessionBlobAccess,
             blobContentService);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
 
@@ -1169,6 +1232,7 @@ class EnvironmentIdeServiceImplTest {
         .when(blobContentService)
         .withBlobStream(eq(ATTACHMENT_ID), any(), any());
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
+    transport.replies.add(snapshot(7L, summary(7L, CLAIM)));
   }
 
   private List<IdeAction> actions() {

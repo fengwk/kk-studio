@@ -74,7 +74,10 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Reachability;
@@ -128,6 +131,8 @@ class OpenCliPluginPostgresIntegrationTest {
   private static final String PLUGIN_ID = "opencli";
   private static final String GPT_IMAGE_FUNCTION = "gpt-image-2";
   private static final String OPENCLI_PACKAGE_PREFIX = "fun.fengwk.kkstudio.plugin.";
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
   private static final String OPENCLI_AUTO_CONFIGURATION_NAME =
       OPENCLI_PACKAGE_PREFIX + "opencli.OpenCliAutoConfiguration";
   private static final String HTTP_GOLDEN = "fun/fengwk/kkstudio/web/plugin/opencli-http.json";
@@ -627,7 +632,7 @@ class OpenCliPluginPostgresIntegrationTest {
                       new CanvasFunction(
                           functionName,
                           new JsonObject(Map.of("prompt", new JsonText("test video"))))));
-              transactions.start(canvasId, nodeId, requestId.toString(), version);
+              transactions.start(canvasId, nodeId, requestId.toString(), version, PRINCIPAL);
               ClaimedRun original =
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
               // 只持久化旧提交的执行 ID，未确认的提交由生产 RESUME 推进为 SUBMITTED。
@@ -652,7 +657,8 @@ class OpenCliPluginPostgresIntegrationTest {
                   nodeId,
                   requestId.toString(),
                   CanvasFunctionUnknownResolution.RESUME,
-                  "Verified original execution ID");
+                  "Verified original execution ID",
+                  PRINCIPAL);
               ClaimedRun resumed =
                   workStore.claimNext(leaseDuration, UUID.randomUUID()).orElseThrow();
               assertEquals(requestId, resumed.requestId());
@@ -939,6 +945,11 @@ class OpenCliPluginPostgresIntegrationTest {
           .contextRegistry(new ContextRegistry())
           .clearMissing(true)
           .build();
+    }
+
+    @Bean
+    ResourceAccess resourceAccess() {
+      return mock(ResourceAccess.class);
     }
 
     @Bean

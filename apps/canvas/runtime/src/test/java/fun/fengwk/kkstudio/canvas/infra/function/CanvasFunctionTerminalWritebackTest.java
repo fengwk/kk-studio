@@ -257,7 +257,7 @@ class CanvasFunctionTerminalWritebackTest extends CanvasFunctionRuntimeTestSuppo
     assertTrue(resourceRepository.findByOwnerNode(canvasId, node1).isEmpty());
 
     // (b) 取消 node 1 的 Run
-    runtimeTransactions.cancel(canvasId, node1, REQUEST_1);
+    runtimeTransactions.cancel(canvasId, node1, REQUEST_1, PRINCIPAL);
 
     CanvasFunctionRun cancelledRun1 = runRepository.findByNodeId(node1).orElseThrow();
     assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelledRun1.status());

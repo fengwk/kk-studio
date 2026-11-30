@@ -30,6 +30,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.work.WorkClaim;
 
 import java.time.Instant;
@@ -47,6 +49,8 @@ class CanvasFunctionBindingExecutionTest {
   private static final UUID NODE = UUID.randomUUID();
   private static final UUID REQUEST = UUID.randomUUID();
   private static final UUID TARGET = UUID.randomUUID();
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
 
   /** worker 在整个 execute 期间持有目录租用，结束后释放。 */
   @Test
@@ -163,7 +167,7 @@ class CanvasFunctionBindingExecutionTest {
     when(frozen.binding()).thenReturn(new CanvasFunctionBinding(definition));
     when(stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
     CanvasFunctionRunTransactions transactions = mock(CanvasFunctionRunTransactions.class);
-    when(transactions.cancel(CANVAS, NODE, REQUEST.toString())).thenReturn(cancelled);
+    when(transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL)).thenReturn(cancelled);
     CanvasFunctionService service =
         new CanvasFunctionService(
             mock(PostgresqlCanvasStore.class),
@@ -172,7 +176,7 @@ class CanvasFunctionBindingExecutionTest {
             catalogSource.source(),
             stateCodec);
 
-    assertEquals(cancelled, service.cancel(CANVAS, NODE, REQUEST.toString()));
+    assertEquals(cancelled, service.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL));
 
     verify(currentAdapter).cancel(frozen);
     assertEquals(0, catalogSource.openLeases());

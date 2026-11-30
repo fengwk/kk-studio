@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -417,19 +418,35 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .asText();
     uploads.putUploadContent(uploadId, attachment, "text/plain");
     postJson(uploadPath + "/" + uploadId + "/complete", "", 200);
-    String spaceId =
+    String workspaceId =
         postJson(
-                "/api/chat-spaces",
+                "/api/admin/workspaces",
                 """
                 {"title":"IDE attachment","rootFolderName":"Root","defaultAgentName":"default-assistant"}
                 """,
                 200)
             .get("id")
             .asText();
+    UUID adminId =
+        jdbc.queryForObject(
+            "select id from studio_user where username = ?",
+            UUID.class,
+            WebAccountTestFixture.ADMIN_USERNAME);
+    Response memberResponse =
+        browser
+            .newCall(
+                new Request.Builder()
+                    .url(baseUrl() + "/api/admin/workspaces/" + workspaceId + "/members/" + adminId)
+                    .put(RequestBody.create("", JSON))
+                    .build())
+            .execute();
+    try (memberResponse) {
+      assertEquals(204, memberResponse.code(), memberResponse.body().string());
+    }
     UUID sessionId =
         UUID.fromString(
             postJson(
-                    "/api/chat-spaces/" + spaceId + "/sessions",
+                    "/api/workspaces/" + workspaceId + "/sessions",
                     """
                     {"message":[{"type":"ATTACHMENT","uploadId":"%s"}]}
                     """

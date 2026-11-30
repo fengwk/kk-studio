@@ -30,6 +30,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 
 import java.time.Instant;
 import java.util.List;
@@ -45,6 +47,8 @@ class CanvasFunctionServiceTest {
   private static final UUID NODE = UUID.randomUUID();
   private static final UUID REQUEST = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-02-03T04:05:06.123Z");
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
 
   /** start 提交 READY 状态并直接返回事务结果。 */
   @Test
@@ -52,10 +56,11 @@ class CanvasFunctionServiceTest {
     Fixture fixture = new Fixture();
     CanvasFunctionRun ready = run(CanvasFunctionRunStatus.READY);
     CanvasFunctionVersion expectedVersion = version();
-    when(fixture.transactions.start(CANVAS, NODE, REQUEST.toString(), expectedVersion))
+    when(fixture.transactions.start(CANVAS, NODE, REQUEST.toString(), expectedVersion, PRINCIPAL))
         .thenReturn(new CanvasFunctionStartResult(ready, true));
 
-    assertEquals(ready, fixture.service.start(CANVAS, NODE, REQUEST.toString(), expectedVersion));
+    assertEquals(
+        ready, fixture.service.start(CANVAS, NODE, REQUEST.toString(), expectedVersion, PRINCIPAL));
   }
 
   /** expectedVersion 是必填合同：缺失直接在应用服务边界拒绝，不触达事务。 */
@@ -64,8 +69,8 @@ class CanvasFunctionServiceTest {
     Fixture fixture = new Fixture();
     assertThrows(
         NullPointerException.class,
-        () -> fixture.service.start(CANVAS, NODE, REQUEST.toString(), null));
-    verify(fixture.transactions, never()).start(any(), any(), any(), any());
+        () -> fixture.service.start(CANVAS, NODE, REQUEST.toString(), null, PRINCIPAL));
+    verify(fixture.transactions, never()).start(any(), any(), any(), any(), any());
   }
 
   /** get 先区分 Canvas node 不存在，再读取当前/最后 run。 */
@@ -99,10 +104,12 @@ class CanvasFunctionServiceTest {
     TestCanvasFunctionCatalogSource catalogSource = new TestCanvasFunctionCatalogSource(catalog);
     when(frozen.binding()).thenReturn(new CanvasFunctionBinding(definition));
     Fixture cancelFixture = new Fixture(catalogSource.source());
-    when(cancelFixture.transactions.cancel(CANVAS, NODE, REQUEST.toString())).thenReturn(cancelled);
+    when(cancelFixture.transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL))
+        .thenReturn(cancelled);
     when(cancelFixture.stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
 
-    assertEquals(cancelled, cancelFixture.service.cancel(CANVAS, NODE, REQUEST.toString()));
+    assertEquals(
+        cancelled, cancelFixture.service.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL));
     verify(adapter).cancel(frozen);
     // cancel 只按函数名取一次当前目录租用，并在返回前释放。
     assertEquals(0, catalogSource.openLeases());
@@ -123,10 +130,11 @@ class CanvasFunctionServiceTest {
         new TestCanvasFunctionCatalogSource(CanvasFunctionCatalog.from(List.of(adapter)));
     when(frozen.binding()).thenReturn(new CanvasFunctionBinding(definition));
     Fixture fixture = new Fixture(catalogSource.source());
-    when(fixture.transactions.cancel(CANVAS, NODE, REQUEST.toString())).thenReturn(cancelled);
+    when(fixture.transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL))
+        .thenReturn(cancelled);
     when(fixture.stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
 
-    assertEquals(cancelled, fixture.service.cancel(CANVAS, NODE, REQUEST.toString()));
+    assertEquals(cancelled, fixture.service.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL));
 
     verify(adapter).cancel(frozen);
     // 失败路径同样必须释放租用。
@@ -143,11 +151,12 @@ class CanvasFunctionServiceTest {
     TestCanvasFunctionCatalogSource catalogSource =
         new TestCanvasFunctionCatalogSource(CanvasFunctionCatalog.from(List.of(adapter)));
     Fixture fixture = new Fixture(catalogSource.source());
-    when(fixture.transactions.cancel(CANVAS, NODE, REQUEST.toString())).thenReturn(cancelled);
+    when(fixture.transactions.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL))
+        .thenReturn(cancelled);
     when(fixture.stateCodec.decode(cancelled.stateJson()))
         .thenThrow(new IllegalStateException("state unreadable"));
 
-    assertEquals(cancelled, fixture.service.cancel(CANVAS, NODE, REQUEST.toString()));
+    assertEquals(cancelled, fixture.service.cancel(CANVAS, NODE, REQUEST.toString(), PRINCIPAL));
 
     verify(adapter, never()).cancel(any());
     assertEquals(0, catalogSource.openLeases());
@@ -169,12 +178,22 @@ class CanvasFunctionServiceTest {
     // 1. RESUME -> READY (不调 adapter.cancel)
     CanvasFunctionRun resumed = run(CanvasFunctionRunStatus.READY);
     when(fixture.transactions.resolve(
-            CANVAS, NODE, REQUEST.toString(), CanvasFunctionUnknownResolution.RESUME, "verified"))
+            CANVAS,
+            NODE,
+            REQUEST.toString(),
+            CanvasFunctionUnknownResolution.RESUME,
+            "verified",
+            PRINCIPAL))
         .thenReturn(resumed);
     assertEquals(
         resumed,
         fixture.service.resolve(
-            CANVAS, NODE, REQUEST.toString(), CanvasFunctionUnknownResolution.RESUME, "verified"));
+            CANVAS,
+            NODE,
+            REQUEST.toString(),
+            CanvasFunctionUnknownResolution.RESUME,
+            "verified",
+            PRINCIPAL));
     verify(adapter, never()).cancel(any());
 
     // 2. CANCELLED -> CANCELLED (调用 adapter.cancel)
@@ -186,7 +205,8 @@ class CanvasFunctionServiceTest {
             NODE,
             REQUEST.toString(),
             CanvasFunctionUnknownResolution.CANCELLED,
-            "confirmed cancelled"))
+            "confirmed cancelled",
+            PRINCIPAL))
         .thenReturn(cancelled);
     when(fixture.stateCodec.decode(cancelled.stateJson())).thenReturn(frozen);
 
@@ -197,7 +217,8 @@ class CanvasFunctionServiceTest {
             NODE,
             REQUEST.toString(),
             CanvasFunctionUnknownResolution.CANCELLED,
-            "confirmed cancelled"));
+            "confirmed cancelled",
+            PRINCIPAL));
     verify(adapter).cancel(frozen);
 
     // 3. FAILED -> FAILED (不调 adapter.cancel)
@@ -217,7 +238,8 @@ class CanvasFunctionServiceTest {
             NODE,
             REQUEST.toString(),
             CanvasFunctionUnknownResolution.FAILED,
-            "confirmed failed"))
+            "confirmed failed",
+            PRINCIPAL))
         .thenReturn(failed);
     assertEquals(
         failed,
@@ -226,7 +248,8 @@ class CanvasFunctionServiceTest {
             NODE,
             REQUEST.toString(),
             CanvasFunctionUnknownResolution.FAILED,
-            "confirmed failed"));
+            "confirmed failed",
+            PRINCIPAL));
   }
 
   private static CanvasFunctionRun run(CanvasFunctionRunStatus status) {

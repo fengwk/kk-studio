@@ -136,14 +136,20 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     // UNKNOWN 状态下拒绝不同 requestId 的 start，也拒绝直接 cancel
     assertThrows(DomainException.class, () -> startRun(canvasId, targetNodeId, REQUEST_2));
     assertThrows(
-        DomainException.class, () -> runtimeTransactions.cancel(canvasId, targetNodeId, REQUEST_1));
+        DomainException.class,
+        () -> runtimeTransactions.cancel(canvasId, targetNodeId, REQUEST_1, PRINCIPAL));
 
     // resolve RESUME 必须要求非空 verification，并使 Run 回到 READY，submitState 推进为 SUBMITTED
     assertThrows(
         DomainException.class,
         () ->
             runtimeTransactions.resolve(
-                canvasId, targetNodeId, REQUEST_1, CanvasFunctionUnknownResolution.RESUME, ""));
+                canvasId,
+                targetNodeId,
+                REQUEST_1,
+                CanvasFunctionUnknownResolution.RESUME,
+                "",
+                PRINCIPAL));
 
     CanvasFunctionRun resumed =
         runtimeTransactions.resolve(
@@ -151,7 +157,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
             targetNodeId,
             REQUEST_1,
             CanvasFunctionUnknownResolution.RESUME,
-            "manual verification: external job exists with id job-123");
+            "manual verification: external job exists with id job-123",
+            PRINCIPAL);
     assertEquals(CanvasFunctionRunStatus.READY, resumed.status());
     assertEquals("SUBMITTED", resumed.stage());
     assertNull(resumed.error());
@@ -204,7 +211,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
             targetNodeId,
             REQUEST_1,
             CanvasFunctionUnknownResolution.FAILED,
-            "external task confirmed not created");
+            "external task confirmed not created",
+            PRINCIPAL);
     assertEquals(CanvasFunctionRunStatus.FAILED, failedResolved.status());
     assertEquals("FAILED", failedResolved.stage());
     assertEquals("external task confirmed not created", failedResolved.error());
@@ -223,7 +231,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
                 targetNodeId,
                 REQUEST_1,
                 CanvasFunctionUnknownResolution.FAILED,
-                "again"));
+                "again",
+                PRINCIPAL));
 
     // 2. 测试 UNKNOWN -> CANCELLED
     CanvasFunctionRun replacement = startRun(canvasId, targetNodeId, REQUEST_2).run();
@@ -242,7 +251,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
             targetNodeId,
             REQUEST_2,
             CanvasFunctionUnknownResolution.CANCELLED,
-            "external task cancelled by operator");
+            "external task cancelled by operator",
+            PRINCIPAL);
     assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelledResolved.status());
     assertEquals("CANCELLED", cancelledResolved.stage());
     assertEquals("external task cancelled by operator", cancelledResolved.error());
@@ -259,7 +269,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
                 targetNodeId,
                 REQUEST_2,
                 CanvasFunctionUnknownResolution.CANCELLED,
-                "again"));
+                "again",
+                PRINCIPAL));
   }
 
   /** 外层事务回滚必须同时撤销 checkpoint state 与 document version，不能留下部分提交。 */
@@ -360,13 +371,14 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
         DomainException.class,
         () ->
             transactions.execute(
-                status -> runtimeTransactions.cancel(canvasId, nodeId, REQUEST_2)));
+                status -> runtimeTransactions.cancel(canvasId, nodeId, REQUEST_2, PRINCIPAL)));
     assertEquals(
         CanvasFunctionRunStatus.READY, runRepository.findByNodeId(nodeId).orElseThrow().status());
 
     // 当前 requestId 才能取消。
     CanvasFunctionRun cancelled =
-        transactions.execute(status -> runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1));
+        transactions.execute(
+            status -> runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL));
     assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelled.status());
     assertEquals(0, catalogSource.openLeases());
   }
@@ -396,7 +408,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
     assertEquals(truncated, runRepository.findByNodeId(nodeId).orElseThrow().updatedAt());
 
     CanvasFunctionRun cancelled =
-        transactions.execute(status -> fixedClockTransactions.cancel(canvasId, nodeId, REQUEST_1));
+        transactions.execute(
+            status -> fixedClockTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL));
     assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelled.status());
     assertEquals(truncated, runRepository.findByNodeId(nodeId).orElseThrow().updatedAt());
   }
@@ -418,7 +431,8 @@ class CanvasFunctionSubmitRecoveryTest extends CanvasFunctionRuntimeTestSupport 
                         nodeId,
                         REQUEST_2,
                         CanvasFunctionUnknownResolution.RESUME,
-                        "verified")));
+                        "verified",
+                        PRINCIPAL)));
     assertEquals(
         CanvasFunctionRunStatus.READY, runRepository.findByNodeId(nodeId).orElseThrow().status());
     assertEquals(0, catalogSource.openLeases());

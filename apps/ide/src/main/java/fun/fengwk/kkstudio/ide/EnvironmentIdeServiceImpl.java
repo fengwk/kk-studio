@@ -23,13 +23,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -65,9 +62,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
   private final IdeCommandCaller caller;
   private final IdeSnapshots snapshotBoundary;
   private final IdeBindings bindings;
-  private final ResourceAccess resourceAccess;
-  private final SessionBlobRefManager sessionBlobRefManager;
-  private final StorageBlobRepository blobRepository;
+  private final SessionBlobAccess sessionBlobAccess;
   private final StorageBlobContentService blobContentService;
 
   public EnvironmentIdeServiceImpl(
@@ -76,9 +71,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
       IdeBrowserUseGateway browserUse,
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
-      ResourceAccess resourceAccess,
-      SessionBlobRefManager sessionBlobRefManager,
-      StorageBlobRepository blobRepository,
+      SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
@@ -88,10 +81,7 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
     this.snapshotBoundary =
         new IdeSnapshots(caller, transport, requiredSnapshots, bootstrapTickets);
     this.bindings = new IdeBindings(transport, requiredBrowserUse, snapshotBoundary);
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
-    this.sessionBlobRefManager =
-        Objects.requireNonNull(sessionBlobRefManager, "sessionBlobRefManager");
-    this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
+    this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
     this.blobContentService = Objects.requireNonNull(blobContentService, "blobContentService");
   }
 
@@ -414,14 +404,8 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
             requiredPrincipal.userId());
-    resourceAccess.require(requiredPrincipal, Kind.SESSION, parsedSessionId);
-    if (!sessionBlobRefManager.contains(parsedSessionId, parsedResourceId)) {
-      throw DomainException.notFound("resource");
-    }
-    StorageBlob blob = blobRepository.getById(parsedResourceId);
-    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-      throw DomainException.notFound("resource");
-    }
+    StorageBlob blob =
+        sessionBlobAccess.requireActiveBlob(requiredPrincipal, parsedSessionId, parsedResourceId);
     requireSupportedAttachmentType(blob.getMediaType());
     byte[] bytes =
         blobContentService.withBlobStream(
@@ -429,9 +413,25 @@ public class EnvironmentIdeServiceImpl implements EnvironmentIdeService {
             ReadDeadline.after(ATTACHMENT_READ_TIMEOUT),
             EnvironmentIdeServiceImpl::readAttachmentBytes);
     String text = decodeAttachment(bytes);
+    IdeViewSnapshotStore.Snapshot currentSnapshot =
+        snapshotBoundary.refresh(environmentId, binding.identity());
+    requireCurrentView(currentSnapshot, binding.view(), parsedViewId, browserSessionId);
+    Binding currentBinding =
+        requireAuthorizedBinding(
+            environmentId,
+            parsedViewId,
+            browserSessionId,
+            bindingEpoch,
+            request.getExpectedDaemonInstanceId(),
+            requiredPrincipal.userId());
+    sessionBlobAccess.requireActiveBlob(requiredPrincipal, parsedSessionId, parsedResourceId);
     IdeCommand command =
         bindingCommand(
-                IdeAction.OPEN_ATTACHMENT, parsedViewId, browserSessionId, bindingEpoch, binding)
+                IdeAction.OPEN_ATTACHMENT,
+                parsedViewId,
+                browserSessionId,
+                bindingEpoch,
+                currentBinding)
             .toBuilder()
             .setAttachmentId(parsedResourceId.toString())
             .setAttachmentText(text)

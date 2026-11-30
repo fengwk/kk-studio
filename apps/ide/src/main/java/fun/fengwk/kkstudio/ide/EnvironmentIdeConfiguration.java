@@ -9,9 +9,7 @@ import org.springframework.context.annotation.Configuration;
 
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.util.concurrent.ExecutorService;
@@ -51,9 +49,7 @@ public class EnvironmentIdeConfiguration {
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserUseGateway browserUse,
       IdeViewSnapshotStore snapshots,
-      ResourceAccess resourceAccess,
-      SessionBlobRefManager sessionBlobRefManager,
-      StorageBlobRepository blobRepository,
+      SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService) {
     return new EnvironmentIdeServiceImpl(
         ideCommandTransport,
@@ -61,9 +57,7 @@ public class EnvironmentIdeConfiguration {
         browserUse,
         snapshots,
         EnvironmentIdeServiceImpl.DEFAULT_COMMAND_TIMEOUT,
-        resourceAccess,
-        sessionBlobRefManager,
-        blobRepository,
+        sessionBlobAccess,
         blobContentService);
   }
 

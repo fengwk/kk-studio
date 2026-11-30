@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.canvas.infra.function;
 
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -28,6 +29,9 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -69,6 +73,7 @@ public class CanvasFunctionRunTransactions {
   private final CanvasFunctionRunOutputs outputs;
   private final CanvasFunctionRunStateCodec stateCodec;
   private final Clock clock;
+  private final ResourceAccess resourceAccess;
 
   public CanvasFunctionRunTransactions(
       PostgresqlCanvasStore canvasStore,
@@ -80,7 +85,8 @@ public class CanvasFunctionRunTransactions {
       CanvasFunctionRunStateCodec stateCodec,
       CanvasResourceLifecycle resourceLifecycle,
       PlatformCanvasFunctionBlobAccess blobAccess,
-      Clock clock) {
+      Clock clock,
+      ResourceAccess resourceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
@@ -88,6 +94,7 @@ public class CanvasFunctionRunTransactions {
     this.argsCodec = Objects.requireNonNull(argsCodec, "argsCodec");
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.stateCodec = Objects.requireNonNull(stateCodec, "stateCodec");
+    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
     // 毫秒精度是 Run 时间的既有契约（列类型 timestamptz(3)）：同一事务内多次 clock.instant() 必须可比，
     // 且本类与持久化协作者必须共用同一个已截断时钟，否则 terminal/checkpoint 会把纳秒写进库。
     this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofMillis(1));
@@ -108,11 +115,16 @@ public class CanvasFunctionRunTransactions {
    */
   @Transactional
   public CanvasFunctionStartResult start(
-      UUID canvasId, UUID nodeId, String requestId, CanvasFunctionVersion expectedVersion) {
+      UUID canvasId,
+      UUID nodeId,
+      String requestId,
+      CanvasFunctionVersion expectedVersion,
+      StudioPrincipal principal) {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
+    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     NodeRecord node =
         canvasStore
@@ -264,11 +276,13 @@ public class CanvasFunctionRunTransactions {
   }
 
   /** 将活跃 Run 收敛为 CANCELLED，并清理未挂接输出和本次 Run 的 pin。 */
-  @Transactional
-  public CanvasFunctionRun cancel(UUID canvasId, UUID nodeId, String requestId) {
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
+  public CanvasFunctionRun cancel(
+      UUID canvasId, UUID nodeId, String requestId, StudioPrincipal principal) {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
+    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     canvasStore
         .lockNode(canvasId, nodeId)
@@ -307,13 +321,14 @@ public class CanvasFunctionRunTransactions {
    *
    * <p>核查事实必须非空并会被持久化；RESUME 只会把提交事实推进为 {@code SUBMITTED} 并重新进入 READY，因此不会重新提交外部任务。
    */
-  @Transactional
+  @Transactional(propagation = Propagation.REQUIRES_NEW)
   public CanvasFunctionRun resolve(
       UUID canvasId,
       UUID nodeId,
       String requestId,
       CanvasFunctionUnknownResolution resolution,
-      String verification) {
+      String verification,
+      StudioPrincipal principal) {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     if (resolution == null) {
@@ -321,6 +336,7 @@ public class CanvasFunctionRunTransactions {
     }
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     String validatedVerification = CanvasFunctionRunTexts.validateVerification(verification);
+    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     canvasStore
         .lockNode(canvasId, nodeId)

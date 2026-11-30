@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.canvas.http;
 
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -55,7 +57,9 @@ public class CanvasController {
   }
 
   @GetMapping("/{canvasId}")
-  public CanvasSnapshotDTO get(@PathVariable UUID canvasId) {
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public CanvasSnapshotDTO get(@PathVariable UUID canvasId, StudioPrincipal principal) {
+    resourceAccess.require(principal, Kind.CANVAS, canvasId);
     return canvasQueryService
         .findSnapshot(canvasId)
         .map(mapper::toDto)
@@ -73,7 +77,6 @@ public class CanvasController {
       @PathVariable UUID canvasId,
       @RequestBody ApplyCanvasCommandsRequestDTO request,
       StudioPrincipal principal) {
-    resourceAccess.require(principal, Kind.CANVAS, canvasId);
     if (request.getIdempotencyKey() == null) {
       throw DomainException.validation("idempotencyKey", "idempotencyKey is required");
     }
@@ -82,7 +85,7 @@ public class CanvasController {
             canvasId,
             request.getIdempotencyKey(),
             mapper.toCommands(request.getCommands()),
-            principal.userId());
+            principal);
     return switch (result) {
       case CanvasCommandResult.Accepted accepted -> mapper.toDto(accepted.patch());
       case CanvasCommandResult.Conflicted conflicted -> throw conflict(

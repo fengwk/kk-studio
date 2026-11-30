@@ -2,9 +2,13 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -90,16 +94,16 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
     source = complete(alice, source);
     String blobId = source.blobId();
-    String aliceSpace = createSpace(alice, "Alice");
+    String aliceSpace = createSpace("Alice", "attach-owner-a");
     String aliceFolder = rootFolder(alice, aliceSpace);
-    String bobSpace = createSpace(bob, "Bob");
+    String bobSpace = createSpace("Bob", "attach-owner-b");
     String bobFolder = rootFolder(bob, bobSpace);
     String bobSession = createSession(bob, bobSpace, bobFolder, "Bob's own session");
 
     // Cross-user Session attachment is rejected before a session/reference edge is created.
     long refCountBeforeMessageAttempt = blobRefCount(blobId);
     String badBobMessage = attachmentMessage(bobFolder, source.id());
-    postJson("/api/chat-spaces/" + bobSpace + "/sessions", bob, badBobMessage)
+    postJson("/api/workspaces/" + bobSpace + "/sessions", bob, badBobMessage)
         .andExpect(status().isBadRequest());
     assertEquals(refCountBeforeMessageAttempt, blobRefCount(blobId));
     assertEquals(
@@ -132,6 +136,22 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
     getResource(alice, aliceSession, blobId).andExpect(status().isOk());
     getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
+
+    // Membership grants access to a held attachment, not to the same Blob under an unrelated
+    // Session.
+    UUID bobId = userId("attach-owner-b");
+    addMember(aliceSpace, bobId);
+    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isOk());
+    MvcResult stream =
+        getResource(bob, aliceSession, blobId).andExpect(request().asyncStarted()).andReturn();
+    mvc.perform(asyncDispatch(stream))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(CONTENT));
+    getResource(bob, bobSession, blobId).andExpect(status().isNotFound());
+    deleteWithOrigin("/api/admin/workspaces/" + aliceSpace + "/members/" + bobId, administrator)
+        .andExpect(status().isNoContent());
+    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
+    getResource(bob, aliceSession, blobId).andExpect(status().isNotFound());
 
     assertCanvasOwnership(alice, bob, aliceSpace, aliceFolder, bobSpace, bobFolder);
 
@@ -178,7 +198,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             UUID.fromString(canvasId),
             UUID.fromString(blobId)));
 
-    // Canvas signing is keyed by Canvas + blob ID, not the chat-space route or resource-row ID.
+    // Canvas signing is keyed by Canvas + Blob ID, not the Resource row ID.
     String path = "/api/canvas/canvases/" + canvasId + "/blobs/" + blobId;
     postJson(path + "/download-url", owner, "").andExpect(status().isOk());
     postJson(path + "/preview-url", owner, "").andExpect(status().isOk());
@@ -236,7 +256,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     return new Upload(pending.id(), ready.get("blobId").asText());
   }
 
-  private String createSpace(Cookie owner, String title) throws Exception {
+  private String createSpace(String title, String username) throws Exception {
     String body =
         mapper.writeValueAsString(
             Map.of(
@@ -246,14 +266,32 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                 "Root",
                 "defaultAgentName",
                 "default-assistant"));
-    return json(postJson("/api/chat-spaces", owner, body).andExpect(status().isOk()).andReturn())
-        .get("id")
-        .asText();
+    String workspaceId =
+        json(postJson("/api/admin/workspaces", administrator, body)
+                .andExpect(status().isOk())
+                .andReturn())
+            .get("id")
+            .asText();
+    addMember(workspaceId, userId(username));
+    return workspaceId;
+  }
+
+  private UUID userId(String username) {
+    return jdbc.queryForObject(
+        "select id from studio_user where username = ?", UUID.class, username);
+  }
+
+  private void addMember(String workspaceId, UUID userId) throws Exception {
+    mvc.perform(
+            put("/api/admin/workspaces/{workspaceId}/members/{userId}", workspaceId, userId)
+                .cookie(administrator)
+                .header("Origin", ORIGIN))
+        .andExpect(status().isNoContent());
   }
 
   private String rootFolder(Cookie owner, String spaceId) throws Exception {
     return json(mvc.perform(
-                get("/api/chat-spaces/{id}/tree", spaceId).cookie(owner).header("Origin", ORIGIN))
+                get("/api/workspaces/{id}/tree", spaceId).cookie(owner).header("Origin", ORIGIN))
             .andExpect(status().isOk())
             .andReturn())
         .at("/folders/0/id")
@@ -263,7 +301,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private String createSession(Cookie owner, String spaceId, String folderId, String message)
       throws Exception {
     String body = message.startsWith("{") ? message : textMessage(folderId, message);
-    return json(postJson("/api/chat-spaces/" + spaceId + "/sessions", owner, body)
+    return json(postJson("/api/workspaces/" + spaceId + "/sessions", owner, body)
             .andExpect(status().isOk())
             .andReturn())
         .get("sessionId")
@@ -274,7 +312,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
       throws Exception {
     String treeVersion =
         json(mvc.perform(
-                    get("/api/chat-spaces/{id}/tree", spaceId)
+                    get("/api/workspaces/{id}/tree", spaceId)
                         .cookie(owner)
                         .header("Origin", ORIGIN))
                 .andExpect(status().isOk())
@@ -284,7 +322,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     String body =
         mapper.writeValueAsString(
             Map.of("folderId", folderId, "title", title, "expectedTreeVersion", treeVersion));
-    return json(postJson("/api/chat-spaces/" + spaceId + "/canvases", owner, body)
+    return json(postJson("/api/workspaces/" + spaceId + "/canvases", owner, body)
             .andExpect(status().isOk())
             .andReturn())
         .get("id")

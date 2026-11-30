@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAcces
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.time.Clock;
@@ -41,6 +42,12 @@ import java.util.UUID;
       CanvasHttpAutoConfiguration.class
     })
 public class CanvasInfraTestApplication {
+
+  /** 宿主负责成员授权；独立 Canvas 测试只验证领域事务。 */
+  @Bean
+  ResourceAccess resourceAccess() {
+    return mock(ResourceAccess.class);
+  }
 
   /**
    * 能力目录由宿主组合；模块测试用可替换目录的 Mockito 替身，使「冻结绑定只按同一定义执行」可被真实断言。

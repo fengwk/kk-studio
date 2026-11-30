@@ -172,6 +172,7 @@ class CanvasControllerTest {
     assertNullPresent(json, "/nodes/0/function");
     assertNullPresent(json, "/nodes/0/run");
     assertNullPresent(json, "/nodes/1/run/error");
+    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
   }
 
   /** 测试意图：Canvas 不拥有 Session，工作上下文属于 Harness，因此不注册任何 canvas session 归属入口。 */
@@ -219,7 +220,7 @@ class CanvasControllerTest {
   @Test
   void typedCommandBatchMapsToDomainRecordsGroupByGroup() throws Exception {
     when(commandService.applyCommandsFromUploads(
-            any(UUID.class), any(UUID.class), anyList(), any(UUID.class)))
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class)))
         .thenReturn(new CanvasCommandResult.Accepted(patch()));
     ApplyCanvasCommandsRequestDTO request = new ApplyCanvasCommandsRequestDTO();
     request.setIdempotencyKey(COMMAND);
@@ -288,30 +289,27 @@ class CanvasControllerTest {
                         GROUP, new CanvasTransform(0, 0, 400, 200), null),
                     new CanvasCommand.DeleteGroup(GROUP, List.of(NODE_1)),
                     new CanvasCommand.DeleteNode(NODE_2, List.of(), cropFunction()))),
-            eq(PRINCIPAL.userId()));
-    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+            eq(PRINCIPAL));
+    verify(resourceAccess, never()).require(PRINCIPAL, Kind.CANVAS, CANVAS);
   }
 
-  /** Canvas ownership must be checked before the command service can create any resource edge. */
+  /** Snapshot reads require resource authorization before querying the canvas. */
   @Test
-  void rejectsCommandsForCanvasNotOwnedByPrincipal() {
-    ApplyCanvasCommandsRequestDTO request = new ApplyCanvasCommandsRequestDTO();
-    request.setIdempotencyKey(COMMAND);
-    request.setCommands(List.of());
+  void rejectsSnapshotForCanvasNotOwnedByPrincipal() throws Exception {
     doThrow(DomainException.notFound("canvas"))
         .when(resourceAccess)
         .require(PRINCIPAL, Kind.CANVAS, CANVAS);
 
-    assertThrows(DomainException.class, () -> controller.applyCommands(CANVAS, request, PRINCIPAL));
-    verify(commandService, never())
-        .applyCommandsFromUploads(any(UUID.class), any(UUID.class), anyList(), any(UUID.class));
+    mockMvc.perform(get("/api/canvas/canvases/" + CANVAS)).andExpect(status().isNotFound());
+    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(queryService, never()).findSnapshot(CANVAS);
   }
 
   /** 测试意图：冲突整批不写入，409 载荷给出受影响对象、语义组与服务端权威值。 */
   @Test
   void conflictsReturn409WithAffectedTargetsAndServerValues() throws Exception {
     when(commandService.applyCommandsFromUploads(
-            any(UUID.class), any(UUID.class), anyList(), any(UUID.class)))
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class)))
         .thenReturn(
             new CanvasCommandResult.Conflicted(
                 List.of(
@@ -348,7 +346,7 @@ class CanvasControllerTest {
         objectMapper.readValue(commandJson(""), ApplyCanvasCommandsRequestDTO.class);
     DomainException missing = DomainException.notFound("canvas");
     when(commandService.applyCommandsFromUploads(
-            any(UUID.class), any(UUID.class), anyList(), any(UUID.class)))
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class)))
         .thenThrow(missing);
     assertSame(
         missing,
@@ -366,7 +364,8 @@ class CanvasControllerTest {
         DomainException.conflict("IDEMPOTENCY_CONFLICT", "different request");
     doThrow(conflict)
         .when(commandService)
-        .applyCommandsFromUploads(any(UUID.class), any(UUID.class), anyList(), any(UUID.class));
+        .applyCommandsFromUploads(
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class));
     assertSame(
         conflict,
         assertThrows(
@@ -385,7 +384,7 @@ class CanvasControllerTest {
   @Test
   void replayedAcceptanceReturnsRecordedRevisionOnly() throws Exception {
     when(commandService.applyCommandsFromUploads(
-            any(UUID.class), any(UUID.class), anyList(), any(UUID.class)))
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class)))
         .thenReturn(new CanvasCommandResult.Accepted(CanvasPatch.receipt(2L)));
 
     mockMvc
@@ -511,7 +510,8 @@ class CanvasControllerTest {
         .andExpect(jsonPath("$.code").value("validation"));
 
     verify(commandService, never())
-        .applyCommandsFromUploads(any(UUID.class), any(UUID.class), anyList(), any(UUID.class));
+        .applyCommandsFromUploads(
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class));
   }
 
   /** 测试意图：Function args 是任意 JSON object，但仍受 Core 的 object、深度与长度上限约束。 */
@@ -549,7 +549,8 @@ class CanvasControllerTest {
         .andExpect(status().isBadRequest());
 
     verify(commandService, never())
-        .applyCommandsFromUploads(any(UUID.class), any(UUID.class), anyList(), any(UUID.class));
+        .applyCommandsFromUploads(
+            any(UUID.class), any(UUID.class), anyList(), any(StudioPrincipal.class));
   }
 
   /** 不提供画布删除入口。 */

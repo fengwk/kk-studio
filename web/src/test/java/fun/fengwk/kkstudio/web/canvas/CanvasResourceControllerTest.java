@@ -27,7 +27,9 @@ import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUrlMethod;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
@@ -47,24 +49,31 @@ class CanvasResourceControllerTest {
 
   private MockMvc mockMvc;
   private CanvasQueryService queryService;
+  private StorageBlobRepository blobRepository;
   private StorageBlobManager blobManager;
   private ResourceAccess resourceAccess;
 
   @BeforeEach
   void setUp() {
     queryService = mock(CanvasQueryService.class);
+    blobRepository = mock(StorageBlobRepository.class);
     blobManager = mock(StorageBlobManager.class);
     resourceAccess = mock(ResourceAccess.class);
     mockMvc =
         standaloneSetup(
                 new CanvasResourceController(
-                    new CanvasResourceUrlService(queryService, blobManager, resourceAccess)))
+                    new CanvasResourceUrlService(
+                        queryService, blobRepository, blobManager, resourceAccess)))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(
                 new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.get()))
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
     when(queryService.containsHeldBlob(CANVAS, BLOB)).thenReturn(true);
+    StorageBlob activeBlob = new StorageBlob();
+    activeBlob.setId(BLOB);
+    activeBlob.setRefCount(1);
+    when(blobRepository.getById(BLOB)).thenReturn(activeBlob);
   }
 
   /** 原件与预览 URL 返回公开签名数据，但不暴露存储坐标。 */

@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterPresenceConfiguration;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.cluster.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -130,6 +131,7 @@ class ClusterEnvironmentIdeConfigurationTest {
                 ContextSnapshotFactory.class,
                 () -> ContextSnapshotFactory.builder().clearMissing(true).build());
             context.register(
+                SessionBlobAccess.class,
                 EnvironmentIdeConfiguration.class,
                 ClusterEnvironmentIdeConfiguration.class,
                 ClusterPresenceConfiguration.class);

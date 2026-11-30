@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
@@ -63,9 +64,10 @@ class HarnessResourceControllerTest {
     contentService = Mockito.mock(StorageBlobContentService.class);
     blobManager = Mockito.mock(StorageBlobManager.class);
     resourceAccess = Mockito.mock(ResourceAccess.class);
-    controller =
-        new HarnessResourceController(
-            refManager, blobRepository, contentService, blobManager, resourceAccess);
+    SessionBlobAccess sessionBlobAccess =
+        new SessionBlobAccess(resourceAccess, refManager, blobRepository);
+    when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
+    controller = new HarnessResourceController(sessionBlobAccess, contentService, blobManager);
   }
 
   @Test
@@ -80,6 +82,7 @@ class HarnessResourceControllerTest {
     assertEquals(preview, controller.previewUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
     verify(resourceAccess, Mockito.times(2)).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
     verify(refManager, Mockito.times(2)).contains(SESSION_ID, RESOURCE_ID);
+    verify(blobRepository, Mockito.times(2)).getById(RESOURCE_ID);
   }
 
   @Test
@@ -89,6 +92,23 @@ class HarnessResourceControllerTest {
         DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
     verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
     verify(blobManager, never()).presignOriginalUrl(any());
+  }
+
+  @Test
+  void rejectsInactiveBlobBeforeSigningOrStreaming() {
+    StorageBlob inactive = activeBlob();
+    inactive.setRefCount(0);
+    when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
+    when(blobRepository.getById(RESOURCE_ID)).thenReturn(inactive);
+
+    assertThrows(
+        DomainException.class, () -> controller.downloadUrl(SESSION_ID, RESOURCE_ID, PRINCIPAL));
+    assertThrows(
+        DomainException.class,
+        () -> controller.getResource(SESSION_ID, RESOURCE_ID, false, PRINCIPAL));
+
+    verify(blobManager, never()).presignOriginalUrl(any());
+    verify(contentService, never()).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
   }
 
   @Test
@@ -132,7 +152,11 @@ class HarnessResourceControllerTest {
         "default-src 'none'; sandbox", response.getHeaders().getFirst("Content-Security-Policy"));
     assertEquals("resource bytes", output.toString(StandardCharsets.UTF_8));
 
-    InOrder order = inOrder(refManager, blobRepository);
+    InOrder order = inOrder(resourceAccess, refManager, blobRepository);
+    order.verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
+    order.verify(blobRepository).getById(RESOURCE_ID);
+    order.verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
     order.verify(refManager).contains(SESSION_ID, RESOURCE_ID);
     order.verify(blobRepository).getById(RESOURCE_ID);
     verify(contentService).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());

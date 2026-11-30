@@ -2,8 +2,9 @@ package fun.fengwk.kkstudio.web.advice;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -71,10 +72,21 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
         .andExpect(jsonPath("$.detail").value("Expected a canonical resource ID"));
   }
 
+  /** Snapshot reads authorize Canvas membership before revealing whether the Canvas exists. */
+  @Test
+  void canvasSnapshotReadRequiresResourceAccess() throws Exception {
+    mockMvc
+        .perform(
+            get("/api/canvas/canvases/{canvasId}", CANVAS)
+                .header(HttpHeaders.COOKIE, adminCookieHeader()))
+        .andExpect(status().isNotFound());
+
+    verify(access).require(any(), eq(Kind.CANVAS), eq(UUID.fromString(CANVAS)));
+  }
+
   /** Canvas 写入准入的领域错误由组合根输出 problem。 */
   @Test
   void canvasCommandFailuresUseDomainAdvice() throws Exception {
-    doNothing().when(access).require(any(), eq(Kind.CANVAS), eq(UUID.fromString(CANVAS)));
     String request =
         "{\"idempotencyKey\":\""
             + RESOURCE

@@ -22,6 +22,9 @@ import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.canvas.CommandDedup;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -48,6 +51,7 @@ public class CanvasCommandService {
   private final CanvasResourceLifecycle resourceLifecycle;
   private final CanvasCommandPlanner planner;
   private final ObjectProvider<CanvasUploadOwnership> uploadOwnership;
+  private final ResourceAccess resourceAccess;
 
   public CanvasCommandService(
       PostgresqlCanvasStore canvasStore,
@@ -56,7 +60,8 @@ public class CanvasCommandService {
       PostgresqlCanvasFunctionRunRepository runRepository,
       CanvasResourceLifecycle resourceLifecycle,
       CanvasCommandPlanner planner,
-      ObjectProvider<CanvasUploadOwnership> uploadOwnership) {
+      ObjectProvider<CanvasUploadOwnership> uploadOwnership,
+      ResourceAccess resourceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.pinRepository = Objects.requireNonNull(pinRepository, "pinRepository");
@@ -64,6 +69,7 @@ public class CanvasCommandService {
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.planner = Objects.requireNonNull(planner, "planner");
     this.uploadOwnership = Objects.requireNonNull(uploadOwnership, "uploadOwnership");
+    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
   }
 
   private CanvasCommandResult applyCommandsWithHash(
@@ -104,11 +110,12 @@ public class CanvasCommandService {
    */
   @Transactional
   public CanvasCommandResult applyCommandsFromUploads(
-      UUID canvasId, UUID idempotencyKey, List<CanvasCommand> commands, UUID userId) {
-    Objects.requireNonNull(userId, "userId");
+      UUID canvasId, UUID idempotencyKey, List<CanvasCommand> commands, StudioPrincipal principal) {
+    UUID userId = principal.userId();
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(commands, "commands");
+    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
     canvasStore.requireLockedDocument(canvasId);
     String requestHash = CanvasCommandHash.of(commands);
     CommandDedup dedup = canvasStore.findCommandDedup(canvasId, idempotencyKey).orElse(null);
