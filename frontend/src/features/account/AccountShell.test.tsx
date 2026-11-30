@@ -86,17 +86,24 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
 
-    // Sign in -> ready
-    await user.type(screen.getByLabelText('用户名'), 'admin')
+    // Replacing the suggested username signs in with the configured account.
+    expect(screen.getByRole('img', { name: 'KK Studio' })).toBeInTheDocument()
+    const username = screen.getByLabelText('用户名')
+    expect(username).toHaveValue('kkstudio')
+    await user.clear(username)
+    await user.type(username, 'admin')
     await user.type(screen.getByLabelText('密码'), 'password123')
     await user.click(screen.getByRole('button', { name: '登录' }))
     expect(await screen.findByTestId('who')).toHaveTextContent('admin')
+    expect(mockedRequest).toHaveBeenCalledWith('POST /api/auth/login', { body: { username: 'admin', password: 'password123' } })
 
     // Session expiry event opens locked relogin dialog
     act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
-    expect(await screen.findByRole('dialog', { name: '登录已失效' })).toBeInTheDocument()
-    await user.type(screen.getByLabelText('密码'), 'password123')
-    await user.click(screen.getByRole('button', { name: '登录' }))
+    const relogin = within(await screen.findByRole('dialog', { name: '登录已失效' }))
+    expect(relogin.getByLabelText('用户名')).toHaveValue('admin')
+    expect(relogin.queryByRole('img', { name: 'KK Studio' })).not.toBeInTheDocument()
+    await user.type(relogin.getByLabelText('密码'), 'password123')
+    await user.click(relogin.getByRole('button', { name: '登录' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '登录已失效' })).toBeNull())
 
     // Refresh when 401 signs out
@@ -105,6 +112,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
 
     // Sign back in and test explicit signOut
+    await user.clear(screen.getByLabelText('用户名'))
     await user.type(screen.getByLabelText('用户名'), 'admin')
     await user.type(screen.getByLabelText('密码'), 'password123')
     await user.click(screen.getByRole('button', { name: '登录' }))
@@ -167,6 +175,7 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       expect(await screen.findByRole('button', { name: '登录' })).toBeInTheDocument()
 
       // Account B signs in on the same tab -> must hard reload rather than reusing dirty SPA state
+      await user.clear(screen.getByLabelText('用户名'))
       await user.type(screen.getByLabelText('用户名'), 'bob')
       await user.type(screen.getByLabelText('密码'), 'password123')
       await user.click(screen.getByRole('button', { name: '登录' }))
@@ -240,7 +249,10 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
     await user.click(screen.getByRole('menuitem', { name: '退出登录' }))
     const logoutDlg = await screen.findByRole('dialog', { name: '退出登录' })
     expect(logoutDlg).toHaveTextContent('尚有未发送的内容')
-    await user.click(within(logoutDlg).getByRole('button', { name: '退出登录' }))
+    expect(signOut).toHaveBeenCalledTimes(1)
+    const confirmLogout = within(logoutDlg).getByRole('button', { name: '退出登录' })
+    expect(confirmLogout).toHaveClass('btn-primary', 'danger')
+    await user.click(confirmLogout)
     expect(signOut).toHaveBeenCalledTimes(2)
   })
 

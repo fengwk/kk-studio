@@ -45,7 +45,7 @@ export function AccountMenu({ hasUnsentContent = false }: { hasUnsentContent?: b
       <div className="account-dialog-form">
         <p>{t('account.signOutWarning')}</p>
         {logoutError && <FieldError role="alert">{logoutError}</FieldError>}
-        <div className="account-dialog-actions"><Button onClick={() => setDialog(null)} disabled={pending}>{t('shared.cancel')}</Button><Button variant="primary" loading={pending} onClick={() => void logout()}>{logoutLabel}</Button></div>
+        <div className="account-dialog-actions"><Button onClick={() => setDialog(null)} disabled={pending}>{t('shared.cancel')}</Button><Button variant="primary" danger loading={pending} onClick={() => void logout()}>{logoutLabel}</Button></div>
       </div>
     </Dialog>}
     {dialog !== 'logout' && logoutError && <FieldError role="alert">{logoutError}</FieldError>}

@@ -657,10 +657,6 @@ export const settingsCatalog = {
     'en-US': 'Keyboard shortcuts',
     'zh-CN': '键盘快捷键',
   },
-  'settings.shortcuts.description': {
-    'en-US': 'Read-only catalog of the keyboard shortcuts supported by this version.',
-    'zh-CN': '本版本支持的键盘快捷键只读目录。',
-  },
 
   // --- AI Runtime ---
   'settings.section.aiRuntime.description': {

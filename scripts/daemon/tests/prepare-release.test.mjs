@@ -7,7 +7,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 
 import { repositoryRoot } from '../../dev/lib/repo-root.mjs'
-import { writeTarGz } from './support/tar.mjs'
+import { tarNames, writeTarGz } from './support/tar.mjs'
 
 const ROOT = repositoryRoot()
 const SCRIPT = path.join(ROOT, 'scripts/daemon/prepare-release.sh')
@@ -50,7 +50,7 @@ test('prepare-release rejects unsafe or oversized tags before staging', () => {
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-test('prepare-release makes identical archive digests for identical staged inputs', async (t) => {
+test('prepare-release preserves the IDE search dependency in reproducible archives', async (t) => {
   const tar = spawnSync('tar', ['--version'], { encoding: 'utf8' })
   if (!tar.stdout?.includes('GNU tar')) {
     t.skip('release staging requires GNU tar')
@@ -66,7 +66,9 @@ test('prepare-release makes identical archive digests for identical staged input
     writeFileSync(file, contents, options)
   }
   const runtime = path.join(fixture, 'runtime.tar.gz')
-  writeTarGz(runtime, [{ name: 'code-server/entry.js', content: 'fixture runtime\n' }])
+  const ripgrep = 'lib/vscode/node_modules/@vscode/ripgrep-universal'
+  const runtimeFiles = ['entry.js', `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`]
+  writeTarGz(runtime, runtimeFiles.map((file) => ({ name: `code-server/${file}`, content: `fixture ${file}\n` })))
   write('LICENSE', 'fixture license\n')
   write('daemon/THIRD_PARTY_NOTICES', 'fixture notices\n')
   write('daemon/ide-extension/extension.cjs', 'fixture extension\n')
@@ -94,6 +96,10 @@ test('prepare-release makes identical archive digests for identical staged input
     assert.equal(result.status, 0, result.stderr)
     const name = `kk-studio-daemon-v${version}-windows-amd64.tar.gz`
     const output = path.join(fixture, 'daemon/release/windows-amd64', name)
+    const members = tarNames(output)
+    for (const file of runtimeFiles) {
+      assert.ok(members.includes(`runtime/code-server/${file}`), `archive is missing ${file}`)
+    }
     const bytes = readFileSync(output)
     assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the timestamp')
     const sha = digest(bytes)

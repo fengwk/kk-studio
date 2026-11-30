@@ -132,7 +132,7 @@ class StudioAccountServiceTest {
   void bootstrapChecksStateUnderTheLockAndPersistsOnlyTheHash() {
     // The account state must not be read before acquiring the same lock as account edits.
     String password = "approved-bootstrap-password";
-    service.bootstrapAdmin(password);
+    service.bootstrapAdmin(null, password);
 
     var ordered = inOrder(repository);
     ordered.verify(repository).lockAdminMutations();
@@ -148,11 +148,33 @@ class StudioAccountServiceTest {
   }
 
   @Test
+  void bootstrapUsesTheConfiguredUsername() {
+    // A canonical username is saved exactly as configured, including allowed punctuation.
+    service.bootstrapAdmin("studio.ops-admin_1", "approved-bootstrap-password");
+
+    verify(repository).create(any(), eq("studio.ops-admin_1"), anyString(), eq(StudioRole.ADMIN));
+  }
+
+  @Test
+  void bootstrapRejectsInvalidConfiguredUsernamesWithoutWriting() {
+    // An explicitly blank, malformed or noncanonical value never falls back to kkstudio.
+    for (String username : List.of("", " ", "Ops", " ops", "-ops", "a".repeat(33))) {
+      var error =
+          assertThrows(
+              IllegalStateException.class,
+              () -> service.bootstrapAdmin(username, "approved-bootstrap-password"));
+      assertTrue(error.getMessage().contains("KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME"));
+    }
+    verify(repository, never()).create(any(), anyString(), anyString(), any());
+  }
+
+  @Test
   void bootstrapRejectsMissingAndInvalidPasswordsWithoutWriting() {
     // The normal password bounds also apply to the operator-supplied bootstrap value.
-    assertThrows(IllegalStateException.class, () -> service.bootstrapAdmin(null));
+    assertThrows(IllegalStateException.class, () -> service.bootstrapAdmin(null, null));
     for (String password : List.of("short", " ".repeat(8), "a".repeat(129), "kkstudio")) {
-      assertThrows(IllegalStateException.class, () -> service.bootstrapAdmin(password));
+      assertThrows(
+          IllegalStateException.class, () -> service.bootstrapAdmin("studio-admin", password));
     }
     verify(repository, never()).create(any(), anyString(), anyString(), any());
   }
@@ -161,9 +183,13 @@ class StudioAccountServiceTest {
   void bootstrapNeverModifiesAnExistingAccountStore() {
     // A nonempty store without an enabled admin is not a fresh installation.
     when(repository.hasUsers()).thenReturn(true);
-    assertThrows(IllegalStateException.class, () -> service.bootstrapAdmin("unused-password"));
+    assertEquals(
+        "Studio has accounts but no enabled administrator",
+        assertThrows(IllegalStateException.class, () -> service.bootstrapAdmin("", null))
+            .getMessage());
     when(repository.countEnabledAdmins()).thenReturn(1L);
-    service.bootstrapAdmin("unused-password");
+    service.bootstrapAdmin("another-admin", "unused-password");
+    service.bootstrapAdmin("", null);
     verify(repository, never()).create(any(), anyString(), anyString(), any());
     verify(repository, never()).save(any(), anyString(), anyString(), any(), any());
   }

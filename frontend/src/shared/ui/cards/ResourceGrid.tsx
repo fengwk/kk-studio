@@ -14,12 +14,14 @@ export interface ResourceGridProps {
 
 /**
  * 资源栅格：自适应列数、16px 间距；新建卡与资源卡共用同一栅格语言。
- * 窄窗口先减少列数，再让卡内内容自然换行，不缩小文字或挤掉操作。
+ * 多列时同列表跨行卡片等高，单列窄容器按内容自然排布，不缩小文字或挤掉操作。
  */
 export function ResourceGrid({ children, className, ref, columns }: ResourceGridProps) {
   return (
-    <div ref={ref} data-columns={columns} className={['resource-grid', className].filter(Boolean).join(' ')}>
-      {children}
+    <div className="resource-grid-container">
+      <div ref={ref} data-columns={columns} className={['resource-grid', className].filter(Boolean).join(' ')}>
+        {children}
+      </div>
     </div>
   )
 }

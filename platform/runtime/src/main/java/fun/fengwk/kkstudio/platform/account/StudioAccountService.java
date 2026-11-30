@@ -116,13 +116,17 @@ public class StudioAccountService {
 
   /** Initializes a fresh installation without changing any existing accounts. */
   @Transactional(isolation = Isolation.READ_COMMITTED)
-  public void bootstrapAdmin(@Nullable String password) {
+  public void bootstrapAdmin(@Nullable String username, @Nullable String password) {
     repository.lockAdminMutations();
     if (repository.countEnabledAdmins() > 0) {
       return;
     }
     if (repository.hasUsers()) {
       throw new IllegalStateException("Studio has accounts but no enabled administrator");
+    }
+    String adminUsername = username == null ? "kkstudio" : username;
+    if (!isValidUsername(adminUsername)) {
+      throw new IllegalStateException("KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME is not a valid username");
     }
     if (password == null) {
       throw new IllegalStateException(
@@ -133,7 +137,8 @@ public class StudioAccountService {
           "KK_STUDIO_BOOTSTRAP_ADMIN_PASSWORD must contain 8 to 128 characters, cannot be blank,"
               + " and cannot be the disposable test password");
     }
-    repository.create(UUID.randomUUID(), "kkstudio", passwords.encode(password), StudioRole.ADMIN);
+    repository.create(
+        UUID.randomUUID(), adminUsername, passwords.encode(password), StudioRole.ADMIN);
   }
 
   @Transactional
@@ -209,9 +214,13 @@ public class StudioAccountService {
   }
 
   private static void validateUsername(@Nullable String value) {
-    if (value == null || !USERNAME.matcher(value).matches()) {
+    if (!isValidUsername(value)) {
       throw DomainException.validationReason("INVALID_ARGUMENT", "Invalid username");
     }
+  }
+
+  private static boolean isValidUsername(@Nullable String value) {
+    return value != null && USERNAME.matcher(value).matches();
   }
 
   private static void validatePassword(@Nullable String value) {

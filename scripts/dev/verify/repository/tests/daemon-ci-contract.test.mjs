@@ -83,11 +83,8 @@ test('release staging builds the Daemon executable and packages updater-compatib
   assert.match(prepare, /-ldflags/)
   assert.match(prepare, /kk-studio-daemon\.exe/)
   assert.match(prepare, /runtime\/code-server/)
-  assert.match(prepare, /find .* -name rg -o -name rg\.exe/)
-  assert.match(prepare, /-name 'ripgrep\*'/)
   assert.match(prepare, /ide-extension/)
   assert.match(prepare, /\.sha256/)
-  assert.doesNotMatch(prepare, /node_modules|@vscode\/ripgrep/)
 })
 
 test('Unix and Windows installers execute the Daemon binary and internal lock helper', () => {
