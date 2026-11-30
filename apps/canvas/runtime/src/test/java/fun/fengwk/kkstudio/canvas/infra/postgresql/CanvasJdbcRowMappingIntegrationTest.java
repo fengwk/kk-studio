@@ -70,14 +70,13 @@ class CanvasJdbcRowMappingIntegrationTest extends PostgresCanvasInfraTestSupport
     NodeFixture node = addTextNode(canvasId, "text");
     UUID blobId = UUID.randomUUID();
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)"
-            + " values (?, ?, ?, ?, ?, ?)",
+        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, ?, ?, ?)",
         blobId,
         String.format("%064x", blobId.getLeastSignificantBits() & Long.MAX_VALUE),
         3L,
         "image/png",
-        1L,
-        "ACTIVE");
+        1L);
     UUID resourceId = UUID.randomUUID();
     resources.add(
         new CanvasResource(resourceId, canvasId, node.nodeId, 1, blobId, "image", null, T0));

@@ -27,7 +27,7 @@ public class StorageUploadRepository {
 
   private static final String COLUMNS =
       "id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type, declared_size, "
-          + "declared_sha256, image_format, original_width, original_height, stored_width, "
+          + "declared_sha256, original_width, original_height, stored_width, "
           + "stored_height, presigned_put_expires_at, cleanup_requested_at, cleanup_token, "
           + "cleanup_until, created_at";
 
@@ -37,11 +37,11 @@ public class StorageUploadRepository {
       """
       insert into storage_upload (
           id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
-          declared_size, declared_sha256, image_format, original_width, original_height,
+          declared_size, declared_sha256, original_width, original_height,
           stored_width, stored_height, presigned_put_expires_at, created_at
       ) values (
           :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
-          :declaredSize, :declaredSha256, :format, :originalWidth, :originalHeight,
+          :declaredSize, :declaredSha256, :originalWidth, :originalHeight,
           :storedWidth, :storedHeight, :presignedPutExpiresAt, :createdAt
       )
       """;
@@ -75,7 +75,6 @@ public class StorageUploadRepository {
             .param("declaredMediaType", upload.getDeclaredMediaType())
             .param("declaredSize", upload.getDeclaredSize())
             .param("declaredSha256", upload.getDeclaredSha256())
-            .param("format", upload.getFormat())
             .param("originalWidth", upload.getOriginalWidth())
             .param("originalHeight", upload.getOriginalHeight())
             .param("storedWidth", upload.getStoredWidth())
@@ -242,7 +241,6 @@ public class StorageUploadRepository {
     upload.setDeclaredMediaType(rs.getString("declared_media_type"));
     upload.setDeclaredSize(rs.getLong("declared_size"));
     upload.setDeclaredSha256(rs.getString("declared_sha256"));
-    upload.setFormat(rs.getString("image_format"));
     upload.setOriginalWidth(rs.getObject("original_width", Integer.class));
     upload.setOriginalHeight(rs.getObject("original_height", Integer.class));
     upload.setStoredWidth(rs.getObject("stored_width", Integer.class));

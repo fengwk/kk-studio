@@ -48,7 +48,6 @@ import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -1160,7 +1159,7 @@ class EnvironmentIdeServiceImplTest {
     StorageBlob blob = new StorageBlob();
     blob.setId(ATTACHMENT_ID);
     blob.setMediaType(mediaType);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobRepository.getById(ATTACHMENT_ID)).thenReturn(blob);
     doAnswer(
             invocation -> {

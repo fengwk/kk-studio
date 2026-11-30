@@ -48,7 +48,6 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3ObjectStream;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -97,7 +96,7 @@ class StorageBlobContentServiceTest {
     blob.setId(blobId);
     blob.setSizeBytes(payload.length);
     blob.setMediaType("image/png");
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1L);
 
     when(blobManager.retain(blobId)).thenReturn(blob);
     when(s3StorageService.download(StorageObjectKeys.blobOriginal(blobId), 1024L))
@@ -175,7 +174,7 @@ class StorageBlobContentServiceTest {
     blob.setId(blobId);
     blob.setSizeBytes(sizeBytes);
     blob.setMediaType(mediaType);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1L);
     return blob;
   }
 

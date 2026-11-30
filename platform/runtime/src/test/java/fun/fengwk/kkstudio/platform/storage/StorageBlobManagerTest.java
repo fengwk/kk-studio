@@ -24,7 +24,6 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageObjectCleanupService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.time.Duration;
 import java.util.List;
@@ -79,7 +78,6 @@ class StorageBlobManagerTest {
     StorageBlob activeView = new StorageBlob();
     activeView.setId(viewBlobId);
     activeView.setRefCount(1L);
-    activeView.setState(StorageBlobState.ACTIVE);
     when(repository.getById(viewBlobId)).thenReturn(activeView);
     StorageBlobManager manager =
         newManager(
@@ -164,7 +162,6 @@ class StorageBlobManagerTest {
     StorageBlob active = new StorageBlob();
     active.setId(blobId);
     active.setRefCount(1L);
-    active.setState(StorageBlobState.ACTIVE);
     when(repository.getById(blobId)).thenReturn(active);
     S3StorageService s3 = mock(S3StorageService.class);
     StorageObjectCleanupService cleanups = mock(StorageObjectCleanupService.class);
@@ -190,7 +187,6 @@ class StorageBlobManagerTest {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setRefCount(0L);
-    blob.setState(StorageBlobState.DELETING);
     return blob;
   }
 
@@ -215,7 +211,6 @@ class StorageBlobManagerTest {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
     blob.setRefCount(0L);
-    blob.setState(StorageBlobState.DELETING);
     when(repository.releaseOnce(blobId)).thenReturn(true);
     when(repository.getById(blobId)).thenReturn(blob);
     return repository;

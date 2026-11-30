@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -242,7 +241,7 @@ class PlatformResourceContentReaderMediaTest {
     blob.setMediaType("image/png");
     blob.setSizeBytes(3L);
     blob.setSha256(SHA);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     return blob;
   }
 
@@ -252,7 +251,7 @@ class PlatformResourceContentReaderMediaTest {
     blob.setMediaType(mediaType);
     blob.setSizeBytes(sizeBytes);
     blob.setSha256(SHA);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
   }
 

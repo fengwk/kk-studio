@@ -506,8 +506,8 @@ class CatalogReferenceLockIntegrationTest extends PostgresSpringTestSupport {
         UUID.nameUUIDFromBytes(("artifact:" + packageName).getBytes(StandardCharsets.UTF_8));
     String sha256 = String.format("%064x", Math.abs((long) packageName.hashCode()));
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)"
-            + " values (?, ?, 1, 'application/zip', 1, 'ACTIVE')"
+        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, 1, 'application/zip', 1)"
             + " on conflict do nothing",
         blobId,
         sha256);

@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.List;
 import java.util.UUID;
@@ -320,7 +319,7 @@ class GlobalStorageToolResultHistoryMaterializerTest {
       StorageBlobManager blobManager, UUID blobId, String mediaType, long sizeBytes) {
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setMediaType(mediaType);
     blob.setSizeBytes(sizeBytes);
     blob.setSha256(SHA256);

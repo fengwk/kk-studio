@@ -29,8 +29,6 @@ public sealed interface StorageUploadDTO permits StorageUploadPendingDTO, Storag
    */
   Instant getExpiresAt();
 
-  String getFormat();
-
   Integer getOriginalWidth();
 
   Integer getOriginalHeight();

@@ -43,6 +43,8 @@ import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
 import java.util.UUID;
 
@@ -53,8 +55,7 @@ import java.util.UUID;
  * 且释放上传归属、任一步失败必须整体回滚（不留 Session/Thread/Command/Join/引用，也不消费别人的暂存物）、同一命令的精确回放绝不重复消费。
  *
  * <p>测试上下文按 {@link WebPostgresTestSupport} 关闭生产 work dispatcher，因此这里只证明接受事务事实，不依赖任何模型执行；存储后台维护
- * 会在提交后释放上传归属，所以断言只钉住「释放已被请求」而不是瞬时的 ref_count。媒体类型只在存储边界判定，测试用内存 S3 假件的 HEAD
- * 探针取声明类型，因此声明的类型必须与字节一致。
+ * 在提交后清理对象与上传行；上传归属由接受事务当场释放。媒体类型由存储边界探测真实 PNG 字节。
  */
 @Import(WebStorageS3TestConfiguration.class)
 @TestPropertySource(
@@ -74,11 +75,6 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   private static final String MEDIA_NAME = "tiny.png";
   private static final String MEDIA_TYPE = "image/png";
 
-  /** PNG magic 开头的真实字节：媒体类型由存储边界判定，测试声明的类型必须与字节一致。 */
-  private static final byte[] PNG_HEAD = {
-    (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D
-  };
-
   @Autowired private PluginPromptTasks promptTasks;
   @Autowired private PluginPromptResources promptResources;
   @Autowired private HarnessRuntime runtime;
@@ -92,7 +88,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void submitMaterializesStagedMediaIntoDurableSessionResource() {
+  void submitMaterializesStagedMediaIntoDurableSessionResource() throws IOException {
     PluginPromptResources.StagedResource staged = stageMedia();
     assertEquals(1, count("storage_upload", "id", staged.uploadId()));
     assertEquals(
@@ -115,10 +111,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         jdbc.queryForObject(
             "select blob_id from session_blob_ref where session_id = ?", UUID.class, sessionId));
     assertEquals(0, unreleasedUploads(staged.uploadId()));
-    assertEquals(
-        "ACTIVE",
-        jdbc.queryForObject(
-            "select state from storage_blob where id = ?", String.class, staged.blobId()));
+    assertEquals(1L, blobRefCount(staged.blobId()));
     assertEquals(
         1,
         count(
@@ -147,7 +140,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void submitRollsBackEveryHarnessFactWhenStagedMediaCannotBeConsumed() {
+  void submitRollsBackEveryHarnessFactWhenStagedMediaCannotBeConsumed() throws IOException {
     PluginPromptResources.StagedResource staged = stageMedia();
     // 伪造同一个 upload 行的句柄：blob 身份复核必须在接受事务内失败。
     PluginPromptResources.StagedResource forged =
@@ -178,7 +171,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   }
 
   @Test
-  void exactReplayOfAcceptedPromptDoesNotReconsumeMedia() {
+  void exactReplayOfAcceptedPromptDoesNotReconsumeMedia() throws IOException {
     PluginPromptResources.StagedResource staged = stageMedia();
     UUID taskId =
         promptTasks.submit(
@@ -204,9 +197,13 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(0, unreleasedUploads(staged.uploadId()));
   }
 
-  private PluginPromptResources.StagedResource stageMedia() {
-    return promptResources.stage(
-        MEDIA_NAME, MEDIA_TYPE, new ByteArrayInputStream(PNG_HEAD), PNG_HEAD.length);
+  private PluginPromptResources.StagedResource stageMedia() throws IOException {
+    byte[] png;
+    try (InputStream input =
+        getClass().getResourceAsStream("/fun/fengwk/kkstudio/platform/storage/media/tiny.png")) {
+      png = input.readAllBytes();
+    }
+    return promptResources.stage(MEDIA_NAME, MEDIA_TYPE, new ByteArrayInputStream(png), png.length);
   }
 
   /** 按持久形态重建已接受命令：唯一 USER CUSTOM_MESSAGE，内容为前导 reminder、插件文本与媒体占位，身份来自持久命令行。 */

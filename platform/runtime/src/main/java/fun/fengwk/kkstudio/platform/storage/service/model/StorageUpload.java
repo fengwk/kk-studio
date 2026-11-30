@@ -33,9 +33,7 @@ public class StorageUpload {
   /** 客户端声明的小写十六进制 SHA-256（64 字符）。 */
   private String declaredSha256;
 
-  /** Client-asserted image MIME subtype and dimensions; null for non-image uploads. */
-  private String format;
-
+  /** Client-asserted image dimensions; all null for non-images or staging without dimensions. */
   private Integer originalWidth;
 
   private Integer originalHeight;

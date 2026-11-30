@@ -40,12 +40,14 @@ public class StorageBlob {
   /** 活跃引用计数（READY 上传及后续 Canvas/Harness 消费者）。 */
   private long refCount;
 
-  /** 生命周期状态：ACTIVE 或 DELETING。 */
-  private StorageBlobState state;
-
   /** 创建时间（映射 {@code created_at} timestamptz，毫秒精度）。 */
   private Instant createdAt;
 
   /** 更新时间（映射 {@code updated_at} timestamptz，应用侧维护，毫秒精度）。 */
   private Instant updatedAt;
+
+  /** 生命周期由是否仍有 owner 引用派生，不作为独立持久化状态。 */
+  public StorageBlobState getState() {
+    return refCount > 0 ? StorageBlobState.ACTIVE : StorageBlobState.DELETING;
+  }
 }

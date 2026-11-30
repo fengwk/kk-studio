@@ -7,7 +7,6 @@ import org.springframework.stereotype.Repository;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,27 +18,27 @@ import java.util.UUID;
 /**
  * {@code storage_blob} 的 JdbcClient 仓库：去重、引用计数与两阶段删除的原子操作。
  *
- * <p>引用计数与状态切换全部使用条件 UPDATE（{@code state = 'ACTIVE'} 或 {@code ref_count} 边界），由数据库行锁串行化并发
- * retain/release，应用层不持有长事务；去重插入或 retain 由部分唯一索引的 {@code on conflict do update} 原子完成。
+ * <p>引用计数是 blob 生命周期的唯一事实：正数表示可保留，零表示待删除。条件 UPDATE 由数据库行锁串行化并发 retain/release，应用层不持有长事务；去重插入或
+ * retain 由正引用部分唯一索引的 {@code on conflict do update} 原子完成。
  */
 @Repository
 public class StorageBlobRepository {
 
   private static final String COLUMNS =
       "id, sha256, size_bytes, media_type, width, height, duration_ms, archive_index, ref_count, "
-          + "state, created_at, updated_at";
+          + "created_at, updated_at";
 
   private static final String INSERT_ACTIVE_SQL =
       """
       insert into storage_blob (
           id, sha256, size_bytes, media_type, width, height, duration_ms, archive_index,
-          ref_count, state, created_at, updated_at
+          ref_count, created_at, updated_at
       ) values (
           :id, :sha256, :sizeBytes, :mediaType, :width, :height, :durationMs,
           cast(:archiveIndex as jsonb),
-          :refCount, 'ACTIVE', current_timestamp, current_timestamp
+          1, current_timestamp, current_timestamp
       )
-      on conflict (sha256, size_bytes) where state = 'ACTIVE'
+      on conflict (sha256, size_bytes) where ref_count > 0
       do update set ref_count = storage_blob.ref_count + 1, updated_at = current_timestamp
       returning id
       """;
@@ -67,7 +66,7 @@ public class StorageBlobRepository {
             "select "
                 + COLUMNS
                 + " from storage_blob"
-                + " where sha256 = :sha256 and size_bytes = :sizeBytes and state = 'ACTIVE'")
+                + " where sha256 = :sha256 and size_bytes = :sizeBytes and ref_count > 0")
         .param("sha256", sha256)
         .param("sizeBytes", sizeBytes)
         .query(ROW_MAPPER)
@@ -103,7 +102,7 @@ public class StorageBlobRepository {
     boolean sourceActive =
         jdbcClient
             .sql(
-                "select id from storage_blob where id = :sourceBlobId and state = 'ACTIVE' "
+                "select id from storage_blob where id = :sourceBlobId and ref_count > 0 "
                     + "for update")
             .param("sourceBlobId", sourceBlobId)
             .query(UUID.class)
@@ -147,33 +146,28 @@ public class StorageBlobRepository {
     return bindBlob(jdbcClient.sql(INSERT_ACTIVE_SQL), blob).query(UUID.class).single();
   }
 
-  /** 原子 retain：仅当行仍为 ACTIVE 时 {@code ref_count + 1}，否则返回 false。 */
+  /** 原子 retain：仅当行仍有正引用时 {@code ref_count + 1}，否则返回 false。 */
   public boolean incrementRefCount(UUID id) {
     return jdbcClient
             .sql(
                 """
                 update storage_blob
                 set ref_count = ref_count + 1, updated_at = current_timestamp
-                where id = :id and state = 'ACTIVE'
+                where id = :id and ref_count > 0
                 """)
             .param("id", id)
             .update()
         == 1;
   }
 
-  /**
-   * 原子 release：仅当 ACTIVE 且 {@code ref_count > 0} 时减一；减到 0 的同一语句内切换到 DELETING
-   * （状态与引用计数组合不变式在任何语句边界都成立），返回是否发生释放。
-   */
+  /** 原子 release：仅当 {@code ref_count > 0} 时减一；零引用即派生为 DELETING。 */
   public boolean releaseOnce(UUID id) {
     return jdbcClient
             .sql(
                 """
                 update storage_blob
-                set ref_count = ref_count - 1,
-                    state = case when ref_count = 1 then 'DELETING' else state end,
-                    updated_at = current_timestamp
-                where id = :id and state = 'ACTIVE' and ref_count > 0
+                set ref_count = ref_count - 1, updated_at = current_timestamp
+                where id = :id and ref_count > 0
                 """)
             .param("id", id)
             .update()
@@ -188,7 +182,7 @@ public class StorageBlobRepository {
                 """
                 update storage_blob
                 set archive_index = cast(:archiveIndex as jsonb), updated_at = current_timestamp
-                where id = :id and state = 'ACTIVE'
+                where id = :id and ref_count > 0
                 """)
             .param("id", id)
             .param("archiveIndex", archiveIndex)
@@ -196,10 +190,10 @@ public class StorageBlobRepository {
         == 1;
   }
 
-  /** 条件删除 DELETING 行：仅在 S3 对象已删除后调用（{@code ref_count = 0} 兜底）。 */
+  /** 删除零引用行：仅在 S3 对象已删除后调用。 */
   public boolean deleteDeleting(UUID id) {
     return jdbcClient
-            .sql("delete from storage_blob where id = :id and state = 'DELETING' and ref_count = 0")
+            .sql("delete from storage_blob where id = :id and ref_count = 0")
             .param("id", id)
             .update()
         == 1;
@@ -211,7 +205,7 @@ public class StorageBlobRepository {
         .sql(
             """
             select b.id from storage_blob b
-            where b.state = 'DELETING'
+            where b.ref_count = 0
               and not exists (select 1 from storage_upload u where u.blob_id = b.id)
             order by b.updated_at limit :limit
             """)
@@ -229,8 +223,7 @@ public class StorageBlobRepository {
         .param("width", blob.getWidth())
         .param("height", blob.getHeight())
         .param("durationMs", blob.getDurationMs())
-        .param("archiveIndex", blob.getArchiveIndex())
-        .param("refCount", blob.getRefCount());
+        .param("archiveIndex", blob.getArchiveIndex());
   }
 
   private static StorageBlob mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -244,7 +237,6 @@ public class StorageBlobRepository {
     blob.setDurationMs(nullableLong(rs, "duration_ms"));
     blob.setArchiveIndex(rs.getString("archive_index"));
     blob.setRefCount(rs.getLong("ref_count"));
-    blob.setState(StorageBlobState.valueOf(rs.getString("state")));
     blob.setCreatedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)));
     blob.setUpdatedAt(

@@ -42,7 +42,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.awt.image.BufferedImage;
 import java.time.Duration;
@@ -173,7 +172,7 @@ class ReadImageTierProviderInputTest {
     blob.setSizeBytes(image.length);
     blob.setWidth((long) source.getWidth());
     blob.setHeight((long) source.getHeight());
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     StorageBlobManager blobManager = mock(StorageBlobManager.class);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(blob);
     StorageBlobContentService contentService = mock(StorageBlobContentService.class);

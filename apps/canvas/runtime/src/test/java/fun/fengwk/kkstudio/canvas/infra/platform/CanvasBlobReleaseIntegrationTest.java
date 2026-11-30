@@ -113,7 +113,6 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     documents.delete(graph.canvasId(), graph.revision());
     assertEquals(List.of(0L, 0L, 0L, 0L, 0L, 0L, 0L, 0L), graphRows(graph));
     assertEquals(0L, refCount(graph.blobId()));
-    assertEquals("DELETING", blobState(graph.blobId()));
   }
 
   /** 三种未结算状态均保护整个图；UNKNOWN 不得重新请求 Work。 */
@@ -169,7 +168,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
   /** 删除节点：节点 Resource 行与它持有的 Blob 引用同事务释放，引用归零后 Blob 转为 DELETING。 */
   @Test
   void deleteNodeReleasesBoundBlobReference() {
-    UUID blobId = insertBlob("ACTIVE", 1L);
+    UUID blobId = insertBlob(1L);
     CanvasDocument canvas = documents.create(UUID.randomUUID(), "blob-release");
     UUID nodeId = UUID.randomUUID();
     apply(
@@ -182,13 +181,12 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
     assertEquals(0L, count("canvas_resource", "canvas_id = ? and id = ?", canvas.id(), resourceId));
     assertEquals(0L, refCount(blobId), "Resource 行删除必须同事务释放 Blob 引用");
-    assertEquals("DELETING", blobState(blobId));
   }
 
   /** Blob 已无法释放（非 ACTIVE）时节点删除整批回滚，节点与资源行仍然存在。 */
   @Test
   void failedBlobReleaseRollsBackNodeDeletion() {
-    UUID blobId = insertBlob("DELETING", 0L);
+    UUID blobId = insertBlob(0L);
     CanvasDocument canvas = documents.create(UUID.randomUUID(), "blob-release-failure");
     UUID nodeId = UUID.randomUUID();
     apply(
@@ -213,7 +211,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
   private Graph addGraph(CanvasFunctionRunStatus status) {
     // Blob 写入端已为两条资源边各持有一次引用。
-    UUID blobId = insertBlob("ACTIVE", 2L);
+    UUID blobId = insertBlob(2L);
     CanvasDocument canvas = documents.create(UUID.randomUUID(), "graph");
     UUID source = UUID.randomUUID();
     UUID function = UUID.randomUUID();
@@ -286,7 +284,6 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
         1L,
         count("canvas_function_run", "node_id = ? and status = ?", graph.nodeId(), status.name()));
     assertEquals(2L, refCount(graph.blobId()));
-    assertEquals("ACTIVE", blobState(graph.blobId()));
   }
 
   private List<Long> graphRows(Graph graph) {
@@ -319,17 +316,16 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
         nodeId);
   }
 
-  private UUID insertBlob(String state, long refCount) {
+  private UUID insertBlob(long refCount) {
     UUID blobId = UUID.randomUUID();
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)"
-            + " values (?, ?, ?, ?, ?, ?)",
+        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, ?, ?, ?)",
         blobId,
         "0".repeat(64),
         4L,
         "image/png",
-        refCount,
-        state);
+        refCount);
     return blobId;
   }
 
@@ -337,10 +333,6 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
     Long value =
         jdbc.queryForObject("select ref_count from storage_blob where id = ?", Long.class, blobId);
     return value == null ? 0L : value;
-  }
-
-  private String blobState(UUID blobId) {
-    return jdbc.queryForObject("select state from storage_blob where id = ?", String.class, blobId);
   }
 
   @TestConfiguration(proxyBeanMethods = false)

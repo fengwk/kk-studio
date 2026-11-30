@@ -19,9 +19,6 @@ public final class StorageUploadPendingDTO implements StorageUploadDTO {
   private Instant expiresAt;
 
   @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable String format;
-
-  @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable Integer originalWidth;
 
   @JsonInclude(JsonInclude.Include.ALWAYS)

@@ -45,7 +45,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.util.Base64;
 import java.util.List;
@@ -467,7 +466,7 @@ class ProviderResourceMaterializerTest {
     assertTrue(missingText.contains("preview: tiny preview"), missingText);
 
     StorageBlob deleting = activeBlob("image/png", BYTES.length);
-    deleting.setState(StorageBlobState.DELETING);
+    deleting.setRefCount(0);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(deleting);
     List<ProviderMessage> deletingMessages =
         materializer.materialize(
@@ -500,7 +499,7 @@ class ProviderResourceMaterializerTest {
             .get(1));
 
     StorageBlob deleting = activeBlob("image/png", BYTES.length);
-    deleting.setState(StorageBlobState.DELETING);
+    deleting.setRefCount(0);
     when(blobManager.getBlob(BLOB_ID)).thenReturn(deleting);
 
     ProviderTextBlock fallback =
@@ -1403,7 +1402,7 @@ class ProviderResourceMaterializerTest {
     blob.setId(blobId);
     blob.setMediaType(mediaType);
     blob.setSizeBytes(BYTES.length);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
     stubContent(contentService, blobId, mediaType, BYTES);
     String expected = "data:" + mediaType + ";base64," + Base64.getEncoder().encodeToString(BYTES);
@@ -1459,7 +1458,7 @@ class ProviderResourceMaterializerTest {
     blob.setSizeBytes(sizeBytes);
     blob.setWidth(1L);
     blob.setHeight(1L);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     return blob;
   }
 }

@@ -13,8 +13,7 @@ create table storage_blob (
     height        integer,
     duration_ms   bigint,
     archive_index jsonb,
-    ref_count     bigint         not null default 0,
-    state         varchar(16)    not null default 'ACTIVE',
+    ref_count     bigint         not null,
     created_at    timestamptz(3) not null default current_timestamp,
     updated_at    timestamptz(3) not null default current_timestamp,
     constraint ck_storage_blob_sha256 check (sha256 ~ '^[0-9a-f]{64}$'),
@@ -28,14 +27,12 @@ create table storage_blob (
     constraint ck_storage_blob_archive_index check (
         archive_index is null or jsonb_typeof(archive_index) = 'object'
     ),
-    constraint ck_storage_blob_state_ref_count check (
-        (state = 'ACTIVE' and ref_count > 0) or (state = 'DELETING' and ref_count = 0)
-    )
+    constraint ck_storage_blob_ref_count_nonnegative check (ref_count >= 0)
 );
 
-create unique index uk_storage_blob_active_hash
+create unique index uk_storage_blob_positive_hash
     on storage_blob (sha256, size_bytes)
-    where state = 'ACTIVE';
+    where ref_count > 0;
 
 comment on column storage_blob.archive_index is '服务端校验过的 ZIP 归档条目索引（{entries:[{path,size,dataOffset,compressedSize,crc32}]}）；null 表示不是服务端生成的归档';
 
@@ -48,7 +45,6 @@ create table storage_upload (
     declared_media_type varchar(256)   not null,
     declared_size       bigint         not null,
     declared_sha256     char(64)       not null,
-    image_format        varchar(32),
     original_width      integer,
     original_height     integer,
     stored_width        integer,
@@ -63,19 +59,16 @@ create table storage_upload (
     constraint ck_storage_upload_media_type_nonblank check (btrim(declared_media_type) <> ''),
     constraint ck_storage_upload_size_nonneg check (declared_size >= 0),
     constraint ck_storage_upload_sha256 check (declared_sha256 ~ '^[0-9a-f]{64}$'),
-    constraint ck_storage_upload_image_metadata_pair check (
-        (image_format is null and original_width is null and original_height is null
+    constraint ck_storage_upload_image_metadata check (
+        (original_width is null and original_height is null
             and stored_width is null and stored_height is null)
-        or (image_format is not null and original_width is not null and original_height is not null
-            and stored_width is not null and stored_height is not null)
-    ),
-    constraint ck_storage_upload_image_dimensions check (
-        original_width is null or (original_width > 0 and original_height > 0
+        or (original_width is not null and original_height is not null
+            and stored_width is not null and stored_height is not null
+            and declared_media_type in (
+                'image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'
+            )
+            and original_width > 0 and original_height > 0
             and stored_width > 0 and stored_height > 0)
-    ),
-    constraint ck_storage_upload_image_format check (
-        image_format is null or (image_format ~ '^[a-z0-9][a-z0-9.+-]{0,31}$'
-            and declared_media_type = 'image/' || image_format)
     ),
     constraint ck_storage_upload_cleanup_pair check (
         (cleanup_token is null) = (cleanup_until is null)
@@ -107,9 +100,9 @@ create table storage_image_model_view (
         references storage_blob (id) on delete restrict
 );
 
-comment on table storage_image_model_view is 'Durable resized model view for a plugin image, keyed by original blob and image tier; the row owns one reference to view_blob_id and is removed when its source enters DELETING.';
+comment on table storage_image_model_view is 'Durable resized model view for a plugin image, keyed by original blob and image tier; the row owns one reference to view_blob_id and is removed when its source reaches zero references.';
 
-comment on table storage_blob is 'Deduplicated immutable content address of the global blob storage: one ACTIVE row per (sha256, size_bytes) content, with immutable media facts and a counted reference lifecycle ACTIVE -> DELETING -> row removal.';
+comment on table storage_blob is 'Deduplicated immutable content address of the global blob storage: one positive-reference row per (sha256, size_bytes) content, with immutable media facts and a counted reference lifecycle; zero-reference rows are pending deletion.';
 
 comment on column storage_blob.id is 'Blob id (uuid): deterministic S3 keys are derived from it (blobs/{id}/original, blobs/{id}/preview.webp), never persisted.';
 comment on column storage_blob.sha256 is 'Lowercase hex SHA-256 of the original content (64 chars).';
@@ -119,11 +112,10 @@ comment on column storage_blob.width is 'Immutable pixel width probed at complet
 comment on column storage_blob.height is 'Immutable pixel height probed at complete time; null when not probed.';
 comment on column storage_blob.duration_ms is 'Immutable media duration in milliseconds probed at complete time; null for still media.';
 comment on column storage_blob.ref_count is 'Live owner reference count: READY uploads and later application and Harness consumers.';
-comment on column storage_blob.state is 'Lifecycle state: ACTIVE (ref_count > 0) or DELETING (terminal, ref_count = 0).';
 comment on column storage_blob.created_at is 'Row creation time (timestamptz, millisecond precision).';
 comment on column storage_blob.updated_at is 'Application-managed last write time (timestamptz, millisecond precision).';
 
-comment on index uk_storage_blob_active_hash is 'Content dedup: at most one ACTIVE blob row per (sha256, size_bytes); DELETING rows stay outside the key so a new upload of the same content can proceed.';
+comment on index uk_storage_blob_positive_hash is 'Content dedup: at most one positive-reference blob row per (sha256, size_bytes); zero-reference rows stay outside the key so new content references can proceed.';
 
 comment on table storage_upload is 'Per-upload contract: blob_id NULL = PENDING (client PUTs to uploads/{uploadId}/original), non-NULL = READY (blob is retained for this upload). Expiry is created_at + current upload TTL for unclaimed uploads.';
 
