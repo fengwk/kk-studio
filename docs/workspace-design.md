@@ -1,6 +1,6 @@
 # Workspace 产品设计与模型
 
-**侧栏决定打开什么，窗格决定怎么摆。** 用户登录后进入自己的 Chat Space：左侧目录组织会话和画布，底部列出可用环境。Thread、画布和环境里的 VS Code 都进入同一套窗格，可以并排、切换或全屏。设置单独进入，返回时保留工作区。
+**侧栏决定打开什么，窗格决定怎么摆。** 用户登录后选择已分配的 Workspace：左侧目录组织会话和画布，底部列出可用环境。Thread、画布和环境里的 VS Code 都进入同一套窗格，可以并排、切换或全屏。设置单独进入，返回时保留工作区。
 
 [系统设计](system-design.md)描述应用的整体架构。本文说明 Workspace 的产品模型、服务端职责、持久数据与接口。
 
@@ -18,15 +18,15 @@
 
 - **目录**是默认视图。筛选右侧的 `+` 只新建顶层目录；在目录的「…」里新建会话、画布或子目录，创建位置由该目录决定。每个空间至少有一个顶层目录；会话和画布共用顺序，子目录排列在资源之后。在完整目录树中用拖拽移动或排序。触屏按住再拖，直接滑动仍是滚动；拖到列表边缘可自动滚动。放在目录中间移入目录，放在相应行的边缘插到该行前后。新资源或直接拖入目录的资源放在最上面；新建资源时展开所在目录。Thread 按创建顺序排列，空目录只占一行。筛选只匹配名称，显示命中项及其上级目录；筛选时不能拖拽。目录选中只用底色；窗格切换和打开不改变目录的选中行或展开状态。
 - **状态**只列当前空间的公开 Thread，按「需要你、运行中、等待、失败、空闲」分组，组内按最后活动时间倒序。每行同时显示所属会话，便于区分不同会话里的同名 Thread。当前空间有「需要你」时，「状态」标签显示圆点。状态变化不改目录排序；运行中使用黄色轮转图标并尊重减少动态效果，空闲不显示图标。
-- **待处理**是侧栏顶部空间名右侧的收件箱按钮，汇总当前用户全部 Chat Space（含已归档）里的待审批、待回答等人工交互，同一执行根只列一行，每行标明所属空间；有待办时按钮显示数量，侧栏收起时按钮留在收起栏。点击条目进入所属空间，按其窗格布局走统一打开流程，在 Thread 输入框上方处理；打开归档空间不恢复它。插件后台任务不属于 Chat Space，只出现在管理员的待处理末尾；管理员看不到别人的私人空间。待处理只负责发现和跳转，决定只在 Thread 内的交互卡片里提交。
+- **待处理**是侧栏顶部空间名右侧的收件箱按钮，汇总当前用户被分配的空间（含已归档）里的待审批、待回答等人工交互，同一执行根只列一行，每行标明所属空间；有待办时按钮显示数量，侧栏收起时按钮留在收起栏。点击条目进入所属空间，按其窗格布局走统一打开流程，在 Thread 输入框上方处理；打开归档空间时保留其归档状态。插件后台任务不属于 Workspace，只出现在管理员的待处理末尾。待处理只负责发现和跳转，决定只在 Thread 内的交互卡片里提交。
 - **定时**管理当前空间的任务。名称是纯文本，下方只显示有效的下次运行时间；用开关启停，「…」只放「立即运行」和「编辑」。编辑弹窗左下角的「删除任务」删除任务及其执行记录，已产生的会话和 Thread 保留。点「执行记录」在任务下方展开，一次只展开一个任务，先看最新五条，「较新／较早」原地换页。每条显示时间和 Thread 标题；没有可打开的 Thread 时显示原因，不可点击。有 Thread 的记录和目录共用打开流程，不改变目录展开或选中状态。
-- **新会话**在首条消息被接受前只保留为窗格草稿。从目录新建时绑定该目录，直接在空窗格输入时使用首个顶层目录。发送后同步创建 Session、`main` Thread 和目录项，在原窗格继续对话。采用空间的默认 Agent，Composer 保留模型、变体、执行环境和权限设置；空间还没有可用 Agent 时不能发送：有 Agent 可选时，入口打开空间的默认配置；一个 Agent 都没有时，管理员的入口打开 Agent 设置，普通用户只看到原因。非空草稿被替换或关闭前须确认。
+- **新会话**在首条消息被接受前只保留为窗格草稿。从目录新建时绑定该目录，直接在空窗格输入时使用首个顶层目录。发送后同步创建 Session、`main` Thread 和目录项，在原窗格继续对话。未在请求中选择 Agent 时采用空间默认 Agent；也可为本次会话选择 Agent，不改变空间默认值。Composer 保留模型、变体、执行环境和权限设置。非空草稿被替换或关闭前须确认。
 
-### Chat Space
+### Workspace
 
-每个空间属于创建它的用户，只有该用户能看到。点击侧栏的空间名切换。「+ Chat Space」填写名称后创建并进入新空间，初始有一个默认目录和一块可直接输入的窗格。用户首次登录且没有任何空间时，浏览器按当前语言创建一个空间和默认目录。切换空间后按各自的 ID 恢复本机布局。归档当前空间后切到其它活跃空间；每个用户至少保留一个活跃空间。「已归档」里可以恢复并打开。归档不删除内容、改布局、停任务或改变深链访问权限；从「待处理」打开已归档空间时，保留归档状态和最近活跃空间记录。空间只归档，不提供删除；其中的内容按普通资源逐项删除。
+Workspace 由管理员创建并分配成员；创建时没有成员。用户登录后只看到自己有成员关系的空间，管理员也不会因此自动获得空间内容访问权。没有分配空间时显示「尚未分配工作空间」，不自动创建；只有归档空间时从归档入口显式打开。可以归档最后一个活跃空间。归档不撤销成员关系或访问权；成员仍可显式打开并使用内容和定时任务，空间继续保持归档状态。切换空间后按各自 ID 恢复本机布局。
 
-空间菜单用底色标记当前空间，铅笔跟随悬停或键盘高亮的空间行。点其它空间名称可切换；点铅笔或按 F2 可在原地改名，不切换空间。当前空间也可点名称改名。按 Enter 或点保存提交；Esc 取消，点菜单外或按 Tab 关闭且不保存。空名或重名保留输入并提示。改名不改变 ID、资源或布局。默认配置也从同一入口管理。设置独立于空间，返回时保留空间和布局；关闭有未保存改动的设置表单时先确认。
+管理员在「设置 → 系统 → 工作空间」管理空间和成员；成员在工作台选择并使用已分配空间。管理员管理空间元数据不等于成员身份，只有明确分配后才能访问内容。设置独立于空间，返回时保留空间和布局；关闭有未保存改动的设置表单时先确认。
 
 ### 标题内切换
 
@@ -34,14 +34,14 @@
 
 ## 产品如何映射到执行模型
 
-**Chat Space 是实体，工作区不是。** [Chat Space 管理模块](#服务端模型和一致性)负责归属、目录和定时任务；界面上的工作区是侧栏与窗格的组合。`workspace_id` 指向 `chat_space.id`，不另建 Workspace 实体。Harness 只收到执行所需的身份、历史切点或命令，不认识侧栏和窗格。
+**Workspace 是共享内容的归属边界，工作台是侧栏与窗格的组合。** [Workspace 服务](#服务端模型和一致性)负责成员访问、目录和定时任务。Harness 只收到执行所需的身份、历史切点或命令，不认识侧栏和窗格。
 
 ```mermaid
 ---
 title: 目录通过资源边引用 Harness Session 或 Canvas 文档
 ---
 flowchart TB
-  user["用户"] --> space["Chat Space"]
+  user["用户"] --> member["成员分配"] --> space["Workspace"]
   space --> folder["目录"]
   folder --> placement["资源归属边"]
   placement --> session["Harness Session"]:::info
@@ -61,30 +61,30 @@ flowchart TB
 | 从回合末尾新建会话 | 增加 Session 的目录归属边 | 复制有效历史到新 Session，创建 `main`；不复制在途执行 |
 | 打开 Thread、画布或 VS Code | 窗格绑定相应资源；不改变资源归属 | Thread 读取快照；画布和 VS Code 分别走自己的服务 |
 | 触发定时任务 | 记录触发或提交结果；不自动打开窗格 | 使用同一新建、分支或继续入口，有产出时返回 Thread ID |
-| 归档 Chat Space／关闭窗格 | 只改变空间是否出现在活跃列表，或改变本机布局 | 不停止 Thread，不删除历史 |
+| 归档 Workspace／关闭窗格 | 只改变空间是否出现在活跃列表，或改变本机布局 | 不停止 Thread，不删除历史 |
 
 ### 资源归属
 
-`ChatSpace` 是资源的归属边界。`Folder` 是容器；`Session` 和 `Canvas` 是当前可放入目录的资源类型；可见 `Thread` 是 Session 内的执行线。目录资源通过归属关系连接到 Session 或 Canvas，不把执行历史和画布内容复制到工作区模型中。
+`Workspace` 是共享资源的归属边界。`Folder` 是容器；`Session` 和 `Canvas` 是当前可放入目录的资源类型；可见 `Thread` 是 Session 内的执行线。目录资源通过归属关系连接到 Session 或 Canvas，不把执行历史和画布内容复制到工作区模型中。
 
-**ChatSpace 是用户数据的边界。** 每个空间属于一个用户，空间里的目录、会话、Thread、画布、定时任务和附件只对所有者可见，管理员也不例外。工作区接口校验路径中的空间属于当前用户、资源属于该空间，否则一律按不存在处理，深链和事件不会串到别的空间或用户。执行类接口按 Thread 所属空间的所有者授权，见[用户与登录](#用户与登录)。
+空间内容仅对当前成员开放，管理员身份本身不授予成员访问权。工作台与领域接口都须校验成员关系、资源归属及对象自身约束；不属于当前成员或不存在的资源按不可用处理。移除成员后，其后续请求及实时订阅不得继续获得空间正文。附件仍须由对应 Session 或 Canvas 实际持有，成员身份或知道 Blob ID 都不能单独取址。
 
 | 类型 | 拥有的事实 | 打开行为 |
 | --- | --- | --- |
-| ChatSpace | 所有者、目录边界，默认 Agent、环境和权限，归档时间 | 从侧栏创建、切换、归档和恢复；各空间的视图独立。 |
+| Workspace | 成员共享的目录边界、默认 Agent/Environment/YOLO、归档时间与版本 | 管理员创建和分配；成员从工作台打开，视图按空间隔离。 |
 | Folder | 父目录、同级顺序、名称 | 展开或折叠，永不打开窗格。 |
 | Session | 对话标题、Agent 身份、历史树 | 目录行展开 Thread。分享对话时链接始终指向具体 Thread。 |
 | Thread | 执行控制、当前历史头、版本、当前/下次生效的模型和环境 | 复用 `ThreadPanel`、Composer、实时 Timeline 和 Footer。内部子代理、压缩执行线只在其所属对话中显示。 |
 | Canvas | 画布文档、图、节点、引用、运行 | 复用现有 Canvas editor runtime。同一画布的各窗格共享按 Canvas ID 驱动的服务器文档，各自有选中项、缩放和平移；并发仍使用 Canvas revision 与 patch。 |
-| 环境视图 | 环境 ID 和具体功能 | 从侧栏底部按环境打开。目前显示 VS Code，不登记为 ChatSpace 的目录资源。 |
+| 环境视图 | 环境 ID 和具体功能 | 从侧栏底部按环境打开。目前显示 VS Code，不登记为 Workspace 的目录资源。 |
 
 **Session 固定 Agent；Thread 可以改变模型、变体和环境，不换 Driver。** Agent 以名称为主键，名称创建后不可修改。创建 Session 时，Agent 名称写入首条 Thread 的根设置，同时记录在目录边上；目录边对 Agent 的 RESTRICT 外键阻止删除仍被使用的 Agent。已有 Thread 的命令不接受更换 Agent，另一个 Agent 用新 Session。Agent 编辑按运行时规则解析，已接受的回合继续执行其冻结计划。设置切换随下一条用户消息接受或在运行时安全点应用；同一 Session 的可见 Thread 共用缓存隔离身份，不用 Thread ID 替代。
 
 ### 前端路由、布局和草稿
 
-产品只有 `/`、`/chat-spaces/:spaceId`、`/settings/:section` 三类壳层路由。登录是外壳状态，不是路由：未登录时任何地址先显示登录，登录后留在原地址。`/` 跳到最近打开的活跃空间。公开 Thread 和画布的分享地址分别为 `/chat-spaces/:spaceId?thread=:id` 与 `/chat-spaces/:spaceId?canvas=:id`。子 Agent 和压缩执行由所属 Thread 窗格查看。打开前用工作区接口确认资源属于该空间，未知或不属于该空间的资源返回 404；它与点击目录行走同一个 `open`，不会重建布局。设置返回原空间；直接打开设置页时回到最近活跃空间。切换窗格不改变浏览器历史。
+产品路由以 `/workspaces/:workspaceId` 承载工作台，设置使用 `/settings/:section`。登录是外壳状态，不是路由：未登录时任何地址先显示登录，登录后留在原地址。`/` 跳到最近打开且仍可访问的空间；没有成员空间时显示空态，不自动创建。Thread 深链为 `/workspaces/:workspaceId?thread=:id`。打开前复验成员关系和资源归属，无权或不存在的资源按不可用处理；它与点击目录行走同一个 `open`，不会重建布局。设置返回原空间；直接打开设置页时回到最近可访问的空间。切换窗格不改变浏览器历史。
 
-[`WorkspaceRoute`](../frontend/src/app/WorkspaceRoute.tsx) 为当前登录用户加载空间，没有空间时提供创建入口，并为 WorkspaceShell 装配 Canvas、VS Code、Thread 和新会话视图。窗格绑定采用 [`PaneTarget`](../frontend/src/features/workspace/pane-target.ts)：
+[`WorkspaceRoute`](../frontend/src/app/WorkspaceRoute.tsx) 加载当前用户的成员空间；没有空间时显示未分配空态，不提供创建入口。管理员另从系统设置进入空间管理。WorkspaceShell 装配 Canvas、VS Code、Thread 和新会话视图。窗格绑定采用 [`PaneTarget`](../frontend/src/features/workspace/pane-target.ts)：
 
 ```ts
 type PaneTarget =
@@ -102,7 +102,7 @@ Canvas 绑定包含画布 ID 和数字槽位 `viewSlot`（0–7）。打开视�
 - **布局**：最多 8 个叶子。递归计算最小宽高：同轴相加加 1px 分隔线，异轴取较大者，每个叶子 320×240 CSS px。实际可见空间不够时压扁为一个视图，保留原树与比例；窄态仍可逻辑拆分，回到宽态再铺开。宽态在当前叶子放不下两个最小子节点时禁用该方向，给出原因。分隔线拖拽或方向键钳制可见比例，双击回到允许范围内最接近 1/2 的位置。容器尺寸变化只钳制实际展现，不把临时比例写回。
 - **标识、关闭与交换**：多个窗格按显示顺序标为 `A`–`H`，当前窗格的字母有底色。桌面拖字母交换窗格，不交换比例。关闭窗格时用兄弟子树替换父节点，若关闭的是当前窗格，则聚焦兄弟子树的第一个窗格。关闭窗格不删除资源、不停止 Thread；删除资源只解除对应绑定，窗格回到「新会话」。唯一窗格不显示字母或关闭按钮。
 - **全屏**：只在工作区显示当前窗格，暂时隐藏侧栏和其它窗格。标题上的「退出全屏」或 `Esc` 恢复原布局。仅改变显示，不改窗格树、比例、绑定或草稿。切换、全屏和交换时不得重新加载已打开的工作台。
-- **存储**：每浏览器按用户和 ChatSpace 保存布局树、绑定、聚焦 ID、目录展开状态和侧栏宽度。窄屏显示与全屏是临时状态，不另存副本。失效的绑定清除后保留原窗格。草稿文本不随布局同步，不保存到服务端。Canvas 视角不共享选择或滚动位置。布局快照无效时打开默认单窗格；快照内无效的资源绑定只清除该绑定。
+- **存储**：每浏览器按用户和 Workspace 保存布局树、绑定、聚焦 ID、目录展开状态和侧栏宽度。窄屏显示与全屏是临时状态，不另存副本。失效的绑定清除后保留原窗格。草稿文本不随布局同步，不保存到服务端。Canvas 视角不共享选择或滚动位置。布局快照无效时打开默认单窗格；快照内无效的资源绑定只清除该绑定。
 - **键盘**：目录用 roving tabindex。`j/k` 选择，`h/l` 收起、展开或移动到父/子，`r/d` 改名、确认删除；保留方向键、Enter、F2、Delete 和上下文菜单键。改名输入框的可访问名称包含原名称，`Home/End` 留给输入框。标题聚焦时用 `v/s` 向右或向下拆分。输入、下拉、组合输入和无关修饰键照常工作，菜单用自己的方向键。
 - **斜杠命令**：在输入框中键入 `/` 时显示命令，之后只在有匹配时显示；无匹配立即收起，删改回有匹配的文字时自动出现，不移动光标。命令输入只接受以 `/` 开头的单段纯文本，后续空白和路径分隔符都回到普通输入。无匹配的文字和本地文件路径可作为普通消息。`+` 也可打开命令列表：新会话支持上传，已有根 Thread 还支持选模型、停止和 Debug。执行权限由输入区独立的权限菜单切换。
 
@@ -119,45 +119,28 @@ VS Code 复用现有的 Daemon 连接、视图绑定、退出确认和释放流�
 
 ## 用户与登录
 
-**账号密码登录，两种角色，每个 Chat Space 属于一个用户。** 不提供自助注册、单点登录或找回密码；忘记密码由管理员重置。
+**账号密码登录，角色与空间成员关系分别授权。** 不提供自助注册、单点登录或找回密码；忘记密码由管理员重置。
 
 - **初始管理员**：生产首次启动在数据库事务锁内为新库创建管理员，用户名默认为 `kkstudio`，也可在部署时定制。启动不会修改已有账号；确认能登录后可移除初始化变量。操作见[首次安装](operations/deployment.md#首次安装)。用户只能由管理员在设置 → 系统 → 用户中新建；管理员可以修改任何用户的用户名、密码和角色，也可以禁用或重新启用账号，不删除用户。重置密码只作废旧凭据和既有登录。
-- **账号**：用户名 1–32 个字符，只含小写字母、数字和 `.`、`_`、`-`，以字母或数字开头；全局唯一。空间、上传和登录都引用用户 ID，改名不影响它们，之后用新用户名登录。头像显示用户名首字母的大写。密码 8–128 个字符，只保存加盐的 PBKDF2-HMAC-SHA256 哈希，哈希串带算法标识，以后可以换算法。用户资料存为 JSON 对象，由平台账号功能管理。
-- **角色**：管理员（`ADMIN`）和普通用户（`USER`）都使用自己的 Chat Space，以及全局的 Agent、模型和环境（包括 VS Code）。只有管理员能修改 Harness 和系统设置、导入导出配置、管理用户，以及看到和处理插件后台任务；普通用户的设置只有「界面」。至少保留一名启用的管理员。
-- **禁用账号**：禁止登录并作废全部登录 Cookie；定时任务暂停，不再自动触发。已提交的回合不强制停止，空间、历史、附件、任务和执行记录都保留。重新启用账号后可登录，任务保持暂停，由所有者逐个恢复。禁用不赋予管理员读取账号内容的权限。
+- **账号**：用户名 1–32 个字符，只含小写字母、数字和 `.`、`_`、`-`，以字母或数字开头；全局唯一。成员分配、用户上传和登录都引用用户 ID，改名不影响它们，之后用新用户名登录。头像显示用户名首字母的大写。密码 8–128 个字符，只保存加盐的 PBKDF2-HMAC-SHA256 哈希，哈希串带算法标识，以后可以换算法。用户资料存为 JSON 对象，由平台账号功能管理。
+- **角色与成员**：管理员（`ADMIN`）可管理全局配置、用户及 Workspace 元数据和成员；普通用户可使用被分配的空间。管理员不会因管理权限自动成为成员，成员身份也不授予全局配置管理权限。管理员另可看到和处理插件后台任务；普通用户的设置只有「界面」。
+- **禁用账号**：禁止登录并作废全部登录 Cookie；该账号负责运行的定时任务暂停，不再自动触发。已提交的回合不强制停止，空间、历史、附件、任务和执行记录都保留。重新启用后可登录，任务保持暂停，由仍是成员的执行账号显式启用，或由其他成员先接手再启用。禁用不赋予管理员读取空间内容的权限。
 - **隔离范围**：用户之间隔离的是 Studio 里的数据。Agent、模型、提供商、技能包、MCP 服务和环境是全局共享的配置；环境是共享机器。工具和 VS Code 能访问 Daemon 运行账号有权读取或修改的文件，不按 Studio 用户隔离。只给可信的人开账号；不要把 Studio 服务的数据、配置和凭据放在这些环境账号可读的位置。
 - **登录状态**：登录成功后，服务端生成 256 位随机令牌，写入 `HttpOnly`、`SameSite=Strict`、`Path=/` 的 cookie，HTTPS 下另加 `Secure`；数据库只保存令牌的 SHA-256。登录 30 天后失效，不自动续期。退出删除本次登录；修改密码删除该用户的其它登录；管理员重置密码删除该用户的全部登录。HTTP 每次读取当前登录和角色。应用事件连接在握手及处理订阅、快照刷新、IDE 使用证明更新前校验登录，并约每分钟复核登录与现有订阅权限；登录失效则关闭事件连接，移除订阅和 IDE 使用证明；订阅失权则只移除对应订阅。已升级的 IDE 浏览器连接由[入口网关](modules/ide.md#浏览器会话与数据面)另行定期复核登录，失效时关闭该连接。
 - **跨站防护**：登录、退出、非 GET/HEAD 的 Studio API 请求与浏览器 WebSocket 握手必须携带唯一且有效的 `Origin`，且与 Studio 的 scheme、host、有效端口完全一致。GET/HEAD 不改变业务状态，不要求 `Origin`；IDE 数据面继续使用自身的 HTTP 准入规则，共用相同的精确源比较。部署只信任受控代理转发的外部协议、主机和端口；边缘代理覆盖客户端送来的转发头。开发代理不改写浏览器的 Host 或 Origin；脚本和 E2E 使用 Cookie 时也须为这些受检请求发送 Studio Origin。
 - **登录尝试**：用户不存在和密码错误返回同一个错误；用户不存在时同样计算一次哈希，耗时一致。不锁定账户；部署到公网时在反向代理上限制 `/api/auth/login` 的请求频率。
 
-浏览器的 `/api/**`、`/ws/events` 和 `/ide/**` 默认要求登录。SPA 外壳、静态资源和登录端点公开，读取当前用户无有效登录时返回 401。目标主机下载安装脚本沿用一次性安装码，卸载脚本沿用现有契约；`/ws/daemon` 用环境令牌，`/internal/**` 用节点 HMAC，不使用浏览器登录。登录后按资源归属授权：
+浏览器的 `/api/**`、`/ws/events` 和 `/ide/**` 默认要求登录。SPA 外壳、静态资源和登录端点公开，读取当前用户无有效登录时返回 401。目标主机下载安装脚本沿用一次性安装码，卸载脚本沿用现有契约；`/ws/daemon` 用环境令牌，`/internal/**` 用节点 HMAC，不使用浏览器登录。
 
-| 入口 | 授权 |
-| --- | --- |
-| `/api/chat-spaces/**` | 空间的所有者。 |
-| `/api/harness/**` | Thread 或 Session 所属空间的所有者；插件后台任务只限管理员。 |
-| `/api/canvas/canvases/{id}/**` | 画布所属空间的所有者；画布函数目录对所有用户开放。 |
-| `/api/ide/**`、`/ide/**` | 登录用户可为就绪的环境打开 VS Code。控制面从认证 `StudioPrincipal` 取得用户 ID，并将视图绑定到该用户与发起连接的浏览器会话；控制面校验已认证用户、浏览器会话和绑定代次，复用旧绑定时也重新校验。数据面校验登录用户与 IDE Cookie 绑定的用户、视图和当前绑定代次，不另收浏览器会话 ID；恢复视图时更换绑定代次，使旧 Cookie 失效。把文件发送到视图还须通过会话附件授权。 |
-| `/api/platform/storage/uploads/**` | 预约记录上传者；完成、取消只限上传者。 |
-| `/api/platform/config-sync/**`、管理和配置接口 | 只限管理员，含读取配置、同步导出和导入预检；不按 HTTP 方法分类。 |
-| `/api/platform/agent-summaries`、`/api/platform/model-summaries`、`/api/platform/environment-summaries` | 登录用户可读。分别返回 Agent 的执行选择、模型及可选变体、环境的就绪状态和能力，不含凭据、请求头或配置原文。 |
-| 其余 `/api/platform/**` | 默认限管理员；仅逐条开放调用已授权运行时所需的端点。 |
-| `/api/users/**` | 只限管理员。 |
-| `/ws/events` | 订阅按上面的规则校验；`environments` 对所有用户开放，`interactions` 只推送本人的执行根，管理员另含插件后台任务。 |
+空间管理与成员访问走不同入口，见[接口与实时更新](#接口与实时更新)。全局配置与同步仅限管理员；Agent、Model、Environment 摘要及 Canvas 函数目录可供已登录用户选择，不包含凭据。IDE 视图仍绑定登录用户、浏览器与视图代次；访问空间附件还须通过成员和持有关系校验。
 
-**附件只能经由持有它的会话或画布取址。** 不提供凭单个 Blob ID 取址的通用接口。取址同时检查资源归属与 Blob 持有边；两者任一不满足都返回 404。消息只能附带本人的上传；正文里的 `resource://files/<uuid>` 只有在本人的会话、画布或上传已经持有这个文件时才登记，否则按不存在的文件处理。同一个 Blob 可被多份资源持有，不能从 Blob ID 反推唯一所有者。定时任务按所属空间运行，不需要所有者在线。
+**附件只能经由持有它的会话或画布取址。** 不提供凭单个 Blob ID 取址的通用接口。取址同时检查当前成员、资源归属与 Blob 持有边；任一不满足都按不可用处理。上传仍只由上传者预约、完成、取消和消费；空间成员不能消费他人的私人上传。成员移除后不再签发新地址，但已签发的预签名地址在其有效期内仍可能使用。定时任务按配置的执行账号运行，不要求其在线。
 
 ## 服务端模型和一致性
 
-[`apps/workspace`](../apps/workspace) 负责 Chat Space、目录资源与定时任务；[`WorkspaceService`](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceService.java) 管理空间配置、成员分配与成员读取，并提供工作区结构变更的锁边界。工作区通过 Harness 编排接口创建、分支和删除 Session，通过 Canvas 运行时创建和删除画布，并在同一事务中写领域对象和目录边。内部 Session（插件后台任务）不登记为用户资源。Harness、Canvas 和 IDE 的授权按资源所属空间和用户校验；文件访问还须由请求所到的领域核对持有边。`durable_work` 用于后台工作调度，不作为资源所有权依据。
+[`apps/workspace`](../apps/workspace) 负责 Workspace、成员、目录资源与定时任务。工作台服务在工作台路径上校验成员关系，并通过 Harness、Canvas 领域接口创建、分支和删除资源，在同一事务中写入领域对象和目录归属。内部 Session（插件后台任务）不登记为用户资源。Harness、Canvas 和 IDE 的授权按资源所属空间和当前成员校验；文件访问还须由请求所到的领域核对持有边。`durable_work` 用于后台工作调度，不作为资源所有权依据。
 
-| 表 | 字段与约束 |
-| --- | --- |
-| `chat_space` | `id uuid PK`、`owner_user_id FK → studio_user(id) RESTRICT`、`title`、`title_key`、可空 `archived_at`、可空 `default_agent_name FK → agent(name) RESTRICT`、可空 `default_environment_id FK → environment(id) ON DELETE SET NULL`、`default_yolo_enabled`、`version bigint`、`tree_version bigint`。`UNIQUE(owner_user_id,title_key)`：名称去除首尾空白、忽略大小写后在同一用户内唯一，归档空间仍占用名称。 |
-| `workspace_folder` | `id uuid PK`、`workspace_id FK → chat_space`、可空 `parent_id`、`name`、`name_key`、`position int`。`UNIQUE(workspace_id,id)`；复合 FK `(workspace_id,parent_id)` 保证父目录同一空间；同级目录名忽略大小写唯一，根目录用 NULLS NOT DISTINCT 同样约束。禁止以自身或后代为父。 |
-| `workspace_resource` | `workspace_id`、`folder_id`、`position int`、`session_id`、`canvas_id`、`agent_name`。`id uuid PK CHECK(id = coalesce(session_id, canvas_id))`；`CHECK(num_nonnulls(session_id,canvas_id)=1)`；`agent_name` 在且仅在 Session 行非空，`FK → agent(name) RESTRICT`。`UNIQUE(session_id)`、`UNIQUE(canvas_id)`，两列各自是到领域主键的 RESTRICT FK；`(workspace_id,folder_id)` 是到目录的复合 FK；另建 `UNIQUE(workspace_id,session_id)` 供定时引用。Session 标题沿用 `harness_session.name`，Canvas 标题在 Canvas 文档；目录不保存影子标题。 |
-| `workspace_schedule` | `id uuid PK`、`workspace_id FK`、`title`、`message`、`enabled`、`trigger`、`time_zone`、可空 `next_due_at`、`version`；目标用互斥的列组。新建目标绑定 `(workspace_id,folder_id)` 与 `agent_name`；分支/续作绑定 `(workspace_id,session_id)` 与 `(session_id,thread_id)`，分支额外绑定 `(session_id,turn_end_id)`；继续与新建不接收 `turn_end_id`。目标引用均为 RESTRICT。SQL CHECK 约束互斥列组，业务事务验证 `TURN_END` 类型和可见路径。 |
-| `workspace_schedule_run` | `id uuid PK`、`schedule_id FK ON DELETE CASCADE`、`occurrence_key`、`scheduled_at NOT NULL`（手动运行用请求时间）、可空 `started_at`、本次运行的 `time_zone`、`result`（`SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`）、`reason`、可空 `output_thread_id`。`UNIQUE(schedule_id,occurrence_key)`；按 `(schedule_id,scheduled_at DESC,id DESC)` 建分页索引，另为非空 `output_thread_id` 建索引。产出链接用 `ON DELETE SET NULL`，删除产出只清链接，不删执行记录；删除任务时其记录随之删除。 |
+`workspace` 保存名称、归档状态、默认配置及独立的配置版本和目录版本。名称去除首尾空白、忽略大小写后全局唯一，归档仍占名。`workspace_member` 记录 `(workspace_id, user_id)`；同一 Session 或 Canvas 只通过一条放置边归属一个空间。具体约束见 [Schema](modules/schema.md)。
 
 用户和登录由平台层实现：
 
@@ -168,7 +151,7 @@ VS Code 复用现有的 Daemon 连接、视图绑定、退出确认和释放流�
 
 `storage_upload` 的 `owner_user_id FK → studio_user RESTRICT` 记录用户上传的所有者；complete/delete 与资源引用只能作用于本人上传。可信服务端 staging 使用 NULL owner，并且只可由内部 ownerless 调用路径消费，不能作为用户上传的授权旁路。Canvas BLOB 命令的 HTTP 输入是 READY `uploadId`，服务端按已认证用户锁定上传、取权威文件事实并登记 Blob 持有边；持久资源仍保存 `blobId`。
 
-`position` 为各自同级序列内从 0 起的整数，使用可延迟唯一约束保证批量重排。所有目录结构写按 ChatSpace 行 `FOR UPDATE` 串行，在同一事务内更新两侧顺序、递增 `tree_version`、保留至少一个顶层目录并校验无环；文件夹、Session 或 Canvas 的名称实际变更时也递增 `tree_version`；公开 Thread 改名递增 Thread 行版本。同一空间内移动只改归属边，历史 ID、Canvas revision、定时目标和深链不变；不能跨空间移动。删除先取 ChatSpace 行锁，再取 Harness 锁。已有 Thread 的发送、停止、审批和问卷回答不取 ChatSpace 锁：发送和停止与删除取同一 Harness 树锁；审批和问卷回答只锁目标 Thread 行，不锁执行根，删除同样锁住闭包内的全部 Thread 行。删除在锁内复验没有待处理命令、交互或执行，晚到的一方失败而不会穿透。运行状态更新不获取空间锁、不改目录顺序。同一 Session 内公开 Thread 名称唯一，分支和改名在 Session 行锁内校验。归档先锁所有者的 `studio_user` 行，再锁空间行，避免并发归档清空该用户的活跃列表；归档只改 `archived_at` 和版本。改变角色或账号启用状态时先取得同一把用户管理事务锁，再锁用户行，保证至少一名启用的管理员。登录签发令牌前在用户行锁内复验启用状态和密码哈希；禁用和重置在同一把用户行锁内撤销登录。
+目录结构写入须在事务内校验成员资格及目录归属，并维护同级顺序、目录版本和无环约束；资源只可在同一 Workspace 内移动。目录、Thread、Canvas 和执行本身仍使用各自的版本与锁约束。成员移除会撤销其后续业务访问并暂停其负责的该空间定时任务；已接受的执行不因此伪造取消。附件读取除当前成员外，还须验证 Session/Canvas 的实际持有边。账号停用沿用账号登录撤销，并暂停该账号负责的各空间任务。
 
 ### Thread 状态是投影，不是第二套状态机
 
@@ -219,33 +202,28 @@ flowchart TB
 | 从回合末尾分支 | Session、源 Thread、不可变 `turnEndEntryId` | 上一次产出仍有义务；源 Thread 后续消息不会改变分支起点。 |
 | 继续 Thread | 公开 Thread | 目标不处于可接受新回合的安全点，或用户已停止自动执行。 |
 
-每个任务一个 `durable_work(SCHEDULE,id)` 唤醒。定时任务写操作按用户 → 空间 → 任务的顺序加锁。禁用在同一事务中依序锁定该用户的空间（含归档空间）和待暂停的任务，各级按 ID 排序；随后按暂停任务的语义将 `enabled` 设为 `false`、清空 `next_due_at` 并撤销对应唤醒。独立短事务 `claimNext` 后，自动触发在业务事务中按同一顺序取锁，复验所有者启用、以数据库时间确认 `enabled`、版本和 `next_due_at`，再复验目标并锁执行闭包。命令被接受时，用确定性幂等键写 Harness 命令和对应执行记录；跳过或最终未提交的触发只记时间和原因，不挂到旧产出。最终在提交前锁并核验租约，原子推进 `next_due_at` 与 Work，旧 Worker 失权则整体回滚。
+自动执行身份保存在 `ScheduleDTO.runAsUserId`，下次排期只来自 `durable_work.available_at`。只有仍为成员的执行账号可以编辑自动配置或启用任务；其他成员也可暂停或删除任务。成员移除或账号禁用时，相关任务暂停；重新分配或启用账号不会自动恢复。接手须对暂停的任务单独提交 `{expectedVersion, runAsSelf:true}`，接手人只能指定自己，确认配置后再单独启用。
 
-手动「立即运行」使用独立的幂等键，不消耗下一次周期；在锁内复验所有者仍启用，已暂停的任务也可以手动运行。手动运行后展示最新记录，不自动打开窗格；暂停只撤销后续自动触发，不停止已提交回合。编辑只改未来配置，已发生记录保留当次时区和原有 Thread 链接。续作的多次运行各有记录，可以指向同一个 Thread。执行记录只表示触发/提交事实，不把 Thread 当前状态当作历史结果；具体执行在对话中查看。删除任务时在同一事务删除其 Work 和执行记录，不触碰已产生的会话；任务和记录不按数量自动清理，产出按普通资源的删除规则处理。
+手动「立即运行」使用独立的幂等键，不消耗下一次周期；在锁内复验本次操作人仍是当前成员且账号启用，已暂停的任务也可以手动运行。手动运行后展示最新记录，不自动打开窗格；暂停只撤销后续自动触发，不停止已提交回合。编辑只改未来配置，已发生记录保留当次时区和原有 Thread 链接。续作的多次运行各有记录，可以指向同一个 Thread。执行记录只表示触发/提交事实，不把 Thread 当前状态当作历史结果；具体执行在对话中查看。删除任务时在同一事务删除其 Work 和执行记录，不触碰已产生的会话；任务和记录不按数量自动清理，产出按普通资源的删除规则处理。
 
 ## 接口与实时更新
 
 工作区接口如下，DTO 契约以[生成的接口类型](../frontend/src/shared/api/generated/contracts.ts)为准。执行类操作（已有 Thread 的命令批、停止、审批、问卷、快照、压缩）继续用 `/api/harness/threads/{id}` 下的现有接口；Canvas graph 命令、IDE、上传的预约／完成／取消、Provider 和系统设置仍走各自模块的域接口，不把所有写操作塞进通用 Resource API。ID 为 canonical UUID；版本、流序号和金额用现有不丢精度的字符串表法，时间传毫秒。创建和命令提交传 `Idempotency-Key`，重复键与相同内容返回原结果，不同内容返回冲突。
 
-表中相对路径均以 `/api/chat-spaces/{spaceId}` 开头。删除的预期版本通过查询参数传送，JSON 请求体只用于写入配置和动作。
-
-| 请求 | 最小输入与返回 |
+| 入口 | 职责 |
 | --- | --- |
-| `GET/POST /api/chat-spaces` | 列出当前用户的 `ChatSpaceDTO`（`id`、`title`、可空毫秒时间戳 `archivedAt`、字符串 `version`、可空 `defaultAgentName` 与 `defaultEnvironmentId`、`defaultYoloEnabled`）。创建 `{title, rootFolderName, defaultAgentName?, defaultEnvironmentId?, defaultYoloEnabled?}`，所有者为当前用户，同事务建默认目录；界面只要求输入名称，用当前空间的默认配置和当前语言的目录名填充其余字段。 |
-| `PATCH /api/chat-spaces/{spaceId}` | 改名、默认配置、归档或恢复，归档传 `archived:true`，恢复传 `false`；均带 `expectedVersion`。 |
-| `GET /tree` | 返回 `WorkspaceTreeDTO`（`treeVersion`、`folders`）。目录节点为 `WorkspaceFolderDTO`，包含子目录和 `WorkspaceResourceDTO`；Session 资源包含 `WorkspaceThreadDTO` 列表。根目录返回稳定顺序，前端按返回顺序直接展示；只返回公开 Thread。按事务内一致快照构建，Thread 状态来自批量投影，不做 N+1 查询。 |
-| `POST /folders`；`PATCH/DELETE /folders/{folderId}` | 创建 `{parentId,name,expectedTreeVersion}`，追加到同级目录末尾；改名 `{name}`，移动 `{parentId?,beforeId?,expectedTreeVersion}`，无锚点时追加；删空目录。结构变更返回新 `treeVersion`。 |
-| `PATCH /resources/{kind}/{id}` | 改名 `{title}`；移动 `{folderId?,beforeId?,expectedTreeVersion}`，`beforeId` 指同目录序列，跨目录省略 `beforeId` 时置顶。Session 和 Canvas 标题由所属领域持久化。 |
-| `POST /canvases`；`DELETE /canvases/{canvasId}` | `{folderId,title,expectedTreeVersion}` 创建并返回生成的 `ResourceRefDTO`（`kind`、`id`、`treeVersion`）；删除需 `expectedTreeVersion` 与 `expectedRevision`，避免删除后来写入的内容。图编辑仍用 Canvas revision。 |
-| `POST /sessions` | `{folderId?, message, modelSelection?, environmentId?, yoloEnabled?}`；未指定目录时在空间锁内选第一个顶层目录。同事务接受首条命令并建目录边；返回 `{sessionId,threadId,commandId,treeVersion}`。保存草稿不调用此接口。 |
-| `POST /sessions/{id}/branches`；`POST /sessions/{id}/forks` | `{sourceThreadId,turnEndEntryId,title}`；前者返回同一 Session 的新 Thread，后者返回新 Session 和 Thread。`title` 是名称框确认的分支名或新会话名。定时分支与手动分支用同一事务入口。 |
-| `GET/PATCH/DELETE /threads/{id}`；`DELETE /sessions/{id}` | 读取生成的 `WorkspaceThreadPlacementDTO`（包含 Session、目录和 Thread 展示及版本信息），供深链和窗格标题使用；执行快照仍读 Harness 接口。改名带 `expectedVersion`；删除带 `expectedTreeVersion`，对 Thread 带 `expectedVersion`，Session 删除重验全部子执行事实。已有 Thread 的命令批拒绝更换 Agent。 |
-| `GET/POST /schedules`；`PATCH/DELETE /schedules/{id}` | `GET` 列出当前空间任务；`POST` 创建，输入生成的 `ScheduleDraftDTO`。`PATCH` 更新或启停，`DELETE` 删除；更新与删除带 `expectedVersion`。`trigger` 是 `{type:'ONCE',localDate,time}` 或 `{type:'REPEAT', frequency, time?,weekday?,minute?,cron?}`，每种只接收用到的字段；`target` 是 `NEW_SESSION {folderId,agentName}`、`BRANCH {sessionId, sourceThreadId, turnEndEntryId}` 或 `CONTINUE {sessionId,threadId}`。`ScheduleDTO` 含 `nextDueAt,version`，不携带执行记录；试算用 `POST /schedules/preview` 返回 `next[]` 而不写入。 |
-| `POST /schedules/{id}/runs` | 手动触发，每次请求携带独立 `Idempotency-Key`；返回本次 `ScheduleRunDTO`，响应不代表模型执行完成，也不推进 `nextDueAt`。 |
-| `GET /schedules/{id}/runs?before={cursor}` | 展开时才查；省略游标取最新五条，`before` 取下一页较早记录，返回 `{items,olderCursor}`。游标是 `(scheduledAt,id)` 的不透明表示，同一任务内严格按该组合倒序，不查总数、不用偏移量。客户端保留本次展开的页游标以返回较新页，收起后丢弃。`ScheduleRunDTO` 含 `id, scheduledAt, startedAt, timeZone, result, reason` 和可选的 `thread:{sessionId,id,title}`；只返回当前空间可读的公开 Thread，点击时仍按统一打开流程复验。未提交的记录显示调度原因；已提交但没有可读 Thread 时不返回链接。 |
-| `GET /api/harness/interactions` | 带 `rootThreadId` 时返回该根及子执行的待处理审批和问卷；不带时按当前用户可访问的全部空间查询，管理员另含插件后台任务。条目含执行根 ID、标题、最后活动时间及来源；空间来源另带空间 ID 和名称。「待处理」按执行根合并，同根最后一项处理完才移出。 |
+| `GET /api/admin/workspaces`；`POST /api/admin/workspaces` | 管理员列出全量空间元数据，或凭 `Idempotency-Key` 创建空间和默认目录；新空间无成员。 |
+| `PATCH /api/admin/workspaces/{workspaceId}` | 管理员带 `expectedVersion` 改名、改默认值、归档或恢复。 |
+| `GET /api/admin/workspaces/{workspaceId}/members` | 管理员读取成员名单与最小账号摘要，不读取正文。 |
+| `PUT` / `DELETE` `/api/admin/workspaces/{workspaceId}/members/{userId}` | 分配／移除该成员，成功返回 204。 |
+| `GET /api/workspaces` | 当前账号被分配的空间，包括归档项；没有分配返回 `200 []`。 |
+| `/api/workspaces/{workspaceId}/…` | 成员使用目录、Session、Canvas 放置、Thread 定位和定时任务；资源须属于路径指定的空间。 |
 
-附件取址用 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url`、`preview-url` 和 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url`、`preview-url`，均为 POST。Session 取址校验当前用户对 Session 的资源访问权及 `session_blob_ref` 持有边；Canvas 取址校验 Canvas 归属与该画布对 Blob 的持有边。任一不满足均返回 404，不提供凭 Blob ID 的通用取址。接口继续返回现有格式的 S3 预签名 GET 地址，使用存储设置的默认有效期；新取址每次复验授权，已签发的地址到期前仍可用，不写入历史或日志。插件后台 Session 只有管理员可取址，仍须验证持有边。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，校验 Session 访问权、持有边和 Blob ACTIVE 状态。
+Workspace 概要字段为 `WorkspaceDTO(id,title,archivedAt,version,defaultAgentName,defaultEnvironmentId,defaultYoloEnabled)`；创建、修改分别使用 `WorkspaceCreateDTO` 与 `WorkspacePatchDTO`。成员名单是 `WorkspaceMemberDTO(userId,username,enabled)`。会话创建可选 `SessionCreateDTO.agentName`，只影响本次会话，不修改空间默认 Agent。`ScheduleDTO.runAsUserId` 与 `ScheduleRunDTO.actorUserId` 均非空。接手任务仅单独提交 `SchedulePatchDTO.runAsSelf?:boolean`，接手后仍暂停；手动运行记当次请求人，不覆盖自动执行身份。
+
+Harness、Canvas 和 IDE 的空间资源入口按目标解析 Workspace 并校验成员及资源关系。只有确认目标属于系统创建的 `PLUGIN_TASK` 执行根，且根 Session 未放置时，管理员才能走插件任务例外。独立上传入口只校验上传者，不以空间成员资格代替。
+
+附件取址用 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url`、`preview-url` 和 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url`、`preview-url`，均为 POST。Session 取址校验当前用户对 Session 的资源访问权及 `session_blob_ref` 持有边；Canvas 取址校验 Canvas 归属与该画布对 Blob 的持有边。任一不满足均返回 404，不提供凭 Blob ID 的通用取址。接口继续返回现有格式的 S3 预签名 GET 地址，使用存储设置的默认有效期；新取址每次复验授权，已签发的地址到期前仍可用，不写入历史或日志。插件后台 Session 只有管理员可取址，仍须验证持有边。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，校验 Session 访问权、持有边和 Blob 的正引用数。
 
 用户与登录接口不在空间路径下：
 
@@ -260,16 +238,16 @@ flowchart TB
 
 | 状态 | 错误标识（默认是 `reason`） | 客户端动作 |
 | --- | --- | --- |
-| 404 | `WORKSPACE_NOT_FOUND` / `RESOURCE_NOT_FOUND` | 不泄漏该 ID 是否存在于其它空间或属于其他用户。无法打开时提示资源不可用；已删除的资源解除绑定，保留窗格。 |
+| 404 | 空间或资源不可用 | 不区分无权、未放置和不存在。无法打开时提示不可用；已删除的资源解除绑定，保留窗格。 |
 | 400 | `INVALID_FOLDER` / `INVALID_TURN_END` / `INVALID_SCHEDULE` / `INVALID_ARGUMENT` / `WRONG_PASSWORD` | 标到字段；切点必须在指定路径且是真实结束 Entry；修改密码时当前密码错误标在该字段。 |
 | 401 | `NOT_AUTHENTICATED` / `INVALID_CREDENTIALS` | 未登录或登录失效时显示登录；登录失败统一提示用户名或密码错误。 |
-| 403 | `ADMIN_REQUIRED` / `INVALID_ORIGIN` | 普通用户只能访问界面偏好；来源校验失败时请求未执行。 |
+| 403 | `ADMIN_REQUIRED` / `INVALID_ORIGIN` | 需要管理员的操作不会执行；来源校验失败也不会执行请求。 |
 | 409 | `code: version_conflict` / `THREAD_RENAME_RETRY` | 刷新相应列表或目录，保留输入，由用户确认后再提交。 |
 | 409 | `IDEMPOTENCY_KEY_REUSED` | 保留输入、解除请求锁定；用户重新提交时使用新键。 |
-| 409 | `LAST_ACTIVE_CHAT_SPACE` / `CHAT_SPACE_TITLE_EXISTS` / `FOLDER_NAME_EXISTS` / `THREAD_NAME_EXISTS` | 先创建或恢复另一空间再归档；同名时保留输入并换一个名称。 |
+| 409 | `FOLDER_NAME_EXISTS` / `THREAD_NAME_EXISTS` | 同名时保留输入并换一个名称。 |
 | 409 | `USERNAME_EXISTS` / `LAST_ADMIN` | 用户名重复时保留输入；拒绝降级或禁用最后一名启用的管理员。 |
 | 409 | `FOLDER_NOT_EMPTY` / `LAST_ROOT_FOLDER` / `RESOURCE_IN_USE` / `EXECUTION_NOT_SETTLED` | 解释具体目录、公开 Thread 或定时任务；返回安全的 ID/标题供用户打开。Canvas 活跃或未知运行走同一阻塞规则。 |
 
-浏览器沿用 `/ws/events` 的订阅帧，握手时凭登录 cookie 认证。按空间订阅 `{kind:'chat-space',id}`，服务端确认空间属于当前用户后回 `subscribed`。「待处理」列表订阅 `interactions`；插件后台任务只进入管理员的交互投影。当前用户的空间列表订阅无 ID 的 `{kind:'chat-spaces'}`；创建或更新元数据（如改名、归档、修改默认配置）的事务提交后，当前用户收到 `{name:'changed',data:{change:'chat-spaces'}}`，事件不含空间 ID 或名称。
+浏览器沿用 `/ws/events` 的订阅帧，握手时凭登录 cookie 认证。空间内事件订阅 `{kind:'workspace',id:workspaceId}`，服务端按当前成员校验；空间列表订阅 `{kind:'workspaces'}`，不含空间 ID。「待处理」按用户可访问的 Workspace 读取，来源字段 `source.kind` 为 `WORKSPACE` 或 `AGENT_TASK`。分配、撤销及空间元数据变化后，列表订阅收到 `data.change='workspaces'` 提示并重读；事件不携带空间 ID 或成员名单。撤权后移除对应空间订阅，并在发送受保护正文前重新授权。
 
-目录结构或可见树投影变化递增 `treeVersion` 并发 `tree`（`data:{treeVersion}`）；客户端只在版本高于当前目录快照时读取完整目录。公开 Thread 状态变化发 `threads`，数据为 `{change:'threads',treeVersion,thread}`，`thread` 是该执行根的单个 `WorkspaceThreadDTO`，不包含内部子执行列表。目录版本一致且目标已存在时，客户端用完整摘要替换旧行，无须补齐中间 Thread 版本；子执行变化可能在相同根版本下更新状态或最近活动时间。没有基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或重连时读取完整目录恢复。任务配置或触发记录提交后发送 `schedules`，帧数据为 `{scheduleId}`；空间改名、归档或默认配置变化发 `space{version}`。客户端按空间合并 500ms 内的提示，读取对应任务数据。尚未翻页时同步刷新已展开的首页；开始翻页后保留本次已读的页与游标，后台新增记录不改变页边界，收起再展开可查新首页。Thread 改名或删除时从当前目录快照更新记录的标题和可用链接，不改变分页；点击时仍复验。Thread 正文、Canvas patch 与 IDE 事件沿用原有资源订阅。Event 丢失、重连或版本落后时按服务端最新快照对账，旧版本事件不回退状态。事件送达晚于用户另一次操作时，不抢当前焦点或擅自打开刚创建的资源。
+目录结构或可见树投影变化递增 `treeVersion` 并发 `tree`（`data:{treeVersion}`）；客户端只在版本高于当前目录快照时读取完整目录。公开 Thread 状态变化发 `threads`，数据为 `{change:'threads',treeVersion,thread}`，`thread` 是该执行根的单个 `WorkspaceThreadDTO`，不包含内部子执行列表。目录版本一致且目标已存在时，客户端用完整摘要替换旧行，无须补齐中间 Thread 版本；子执行变化可能在相同根版本下更新状态或最近活动时间。没有基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或重连时读取完整目录恢复。任务配置或触发记录提交后发送 `schedules`，帧数据为 `{scheduleId}`；空间改名、归档或默认配置变化发 `workspaces` 列表通知。客户端按空间合并 500ms 内的提示，读取对应任务数据。尚未翻页时同步刷新已展开的首页；开始翻页后保留本次已读的页与游标，后台新增记录不改变页边界，收起再展开可查新首页。Thread 改名或删除时从当前目录快照更新记录的标题和可用链接，不改变分页；点击时仍复验。Thread 正文、Canvas patch 与 IDE 事件沿用原有资源订阅。Event 丢失、重连或版本落后时按服务端最新快照对账，旧版本事件不回退状态。事件送达晚于用户另一次操作时，不抢当前焦点或擅自打开刚创建的资源。

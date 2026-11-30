@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { ApiError, apiErrorDetail } from '@/shared/api/client'
-import type { ChatSpaceDTO, ScheduleDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ScheduleDTO, SchedulePatchDTO, WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
@@ -36,7 +36,7 @@ import './workspace-schedules.css'
 
 export interface WorkspaceSchedulesProps {
   userId: string
-  space: ChatSpaceDTO
+  space: WorkspaceDTO
   tree: WorkspaceTreeDTO
   open: (target: PaneTarget, anchor?: HTMLElement | null) => void
   report: (message: string) => void
@@ -46,6 +46,7 @@ function ScheduleHistoryPanel({
   id,
   spaceId,
   scheduleId,
+  userId,
   cursorState,
   onCursorChange,
   open,
@@ -53,6 +54,7 @@ function ScheduleHistoryPanel({
   id: string
   spaceId: string
   scheduleId: string
+  userId: string
   cursorState: HistoryCursorState
   onCursorChange: (updater: (prev: HistoryCursorState) => HistoryCursorState) => void
   open: (target: PaneTarget, anchor?: HTMLElement | null) => void
@@ -109,6 +111,9 @@ function ScheduleHistoryPanel({
             const runTime = formatScheduleRunTime(run.scheduledAt, run.timeZone, locale)
             const fullTime = formatScheduleFullTime(run.scheduledAt, run.timeZone, locale)
             const isoTime = new Date(run.scheduledAt).toISOString()
+            const actor = t('workspace.schedule.runActor', {
+              user: run.actorUserId === userId ? t('workspace.schedule.self') : run.actorUserId,
+            })
 
             if (run.result === 'SUBMITTED' && run.thread) {
               const targetThread = run.thread
@@ -121,6 +126,7 @@ function ScheduleHistoryPanel({
                     onClick={event => open({ kind: 'thread', threadId: targetThread.id }, event.currentTarget)}
                   >
                     <time dateTime={isoTime} title={fullTime}>{runTime}</time>
+                    <span className="workspace-schedule-identity">{actor}</span>
                     <span className="ui-list-row workspace-schedule-record-main">
                       <span className="ui-list-row-label" title={targetThread.title}>
                         {targetThread.title}
@@ -141,6 +147,7 @@ function ScheduleHistoryPanel({
               <li key={run.id}>
                 <div className="workspace-schedule-record">
                   <time dateTime={isoTime} title={fullTime}>{runTime}</time>
+                  <span className="workspace-schedule-identity">{actor}</span>
                   <span className="workspace-schedule-record-muted">{statusLabel}</span>
                 </div>
               </li>
@@ -198,7 +205,7 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [cursorState, setCursorState] = useState<HistoryCursorState>(INITIAL_HISTORY_CURSORS)
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null)
-  const [togglingId, setTogglingId] = useState<string | null>(null)
+  const [patching, setPatching] = useState(false)
   useManualRunState()
   const [editor, setEditor] = useState<{ schedule: ScheduleDTO | null; reloadCount?: number } | null>(null)
   const [deleting, setDeleting] = useState<{
@@ -212,6 +219,12 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
   const newButtonId = `${baseId}-new-schedule`
 
   const schedules = useMemo(() => schedulesQuery.data ?? [], [schedulesQuery.data])
+  const editingId = editor?.schedule?.id
+  const lostEditAccess = editingId != null && (editor?.schedule?.runAsUserId !== userId
+    || (schedulesQuery.data != null && !schedules.some(item => item.id === editingId && item.runAsUserId === userId)))
+  useEffect(() => {
+    if (lostEditAccess) setEditor(null)
+  }, [lostEditAccess])
 
   // Discard expanded history state if the expanded task no longer exists in the authoritative snapshot.
   useEffect(() => {
@@ -226,14 +239,11 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
     setExpandedId(current => (current === scheduleId ? null : scheduleId))
   }
 
-  async function toggleSchedule(schedule: ScheduleDTO, enabled: boolean) {
-    if (togglingId === schedule.id) return
-    setTogglingId(schedule.id)
+  async function updateSchedule(schedule: ScheduleDTO, change: Pick<SchedulePatchDTO, 'enabled' | 'runAsSelf'>) {
+    if (patching) return
+    setPatching(true)
     try {
-      await patchSchedule(space.id, schedule.id, {
-        expectedVersion: schedule.version,
-        enabled,
-      })
+      await patchSchedule(space.id, schedule.id, { expectedVersion: schedule.version, ...change })
       await queryClient.invalidateQueries({ queryKey: workspaceKeys.schedules(space.id), exact: true })
     } catch (error) {
       if (isVersionConflict(error)) {
@@ -243,7 +253,7 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
         report(error instanceof ApiError ? apiErrorDetail(error) ?? t('shared.requestFailed') : t('shared.requestFailed'))
       }
     } finally {
-      setTogglingId(current => (current === schedule.id ? null : current))
+      setPatching(false)
     }
   }
 
@@ -311,6 +321,7 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
           <ul className="workspace-schedule-list" aria-label={t('workspace.schedules')}>
             {schedules.map(schedule => {
               const runState = manualRunState(manualRunScope(userId, space.id, schedule.id))
+              const runsAsSelf = schedule.runAsUserId === userId
               const isExpanded = expandedId === schedule.id
               const historyId = `${baseId}-history-${schedule.id}`
               const showNextRun = schedule.enabled && schedule.nextDueAt != null && schedule.nextDueAt > now
@@ -322,9 +333,9 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
                     </div>
                     <Switch
                       checked={schedule.enabled}
-                      label={t('workspace.schedule.toggle', { name: schedule.title })}
-                      disabled={togglingId === schedule.id}
-                      onChange={next => void toggleSchedule(schedule, next)}
+                      label={t(runsAsSelf ? 'workspace.schedule.toggle' : 'workspace.schedule.pause', { name: schedule.title })}
+                      disabled={patching || (!runsAsSelf && !schedule.enabled)}
+                      onChange={enabled => void updateSchedule(schedule, { enabled })}
                     />
                     <div className="workspace-schedule-menu">
                       <IconButton
@@ -352,15 +363,26 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
                               disabled: runState === 'running',
                               onSelect: () => void handleRunNow(schedule),
                             },
-                            {
+                            ...(runsAsSelf ? [{
                               label: t('workspace.schedule.edit'),
                               onSelect: () => setEditor({ schedule }),
-                            },
+                            }] : [{
+                              label: t('workspace.schedule.takeOver'),
+                              disabled: schedule.enabled || patching,
+                              onSelect: () => void updateSchedule(schedule, { runAsSelf: true }),
+                            }, {
+                              label: t('workspace.schedule.delete'),
+                              onSelect: () => handleRequestDelete(schedule),
+                            }]),
                           ]}
                         />
                       )}
                     </div>
                   </div>
+
+                  <span className="workspace-schedule-identity">{t('workspace.schedule.runAs', {
+                    user: runsAsSelf ? t('workspace.schedule.self') : schedule.runAsUserId,
+                  })}</span>
 
                   {runState === 'retry' && <p role="status" className="workspace-schedule-empty">{t('workspace.schedule.runPending')}</p>}
 
@@ -394,6 +416,7 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
                       id={historyId}
                       spaceId={space.id}
                       scheduleId={schedule.id}
+                      userId={userId}
                       cursorState={cursorState}
                       onCursorChange={setCursorState}
                       open={open}
@@ -416,7 +439,7 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
         {t('workspace.schedule.new')}
       </Button>
 
-      {editor && (
+      {editor && !lostEditAccess && (
         <ScheduleEditorDialog
           key={editor.reloadCount ?? 0}
           space={space}

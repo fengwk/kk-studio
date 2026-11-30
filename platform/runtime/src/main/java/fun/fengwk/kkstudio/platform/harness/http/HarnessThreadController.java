@@ -44,15 +44,11 @@ import java.util.UUID;
 @RequestMapping("/api/harness/threads")
 public class HarnessThreadController {
 
-  private final HarnessRuntime runtime;
   private final HarnessThreadService threadService;
   private final InteractionService interactionService;
 
   public HarnessThreadController(
-      HarnessRuntime runtime,
-      HarnessThreadService threadService,
-      InteractionService interactionService) {
-    this.runtime = Objects.requireNonNull(runtime, "runtime");
+      HarnessThreadService threadService, InteractionService interactionService) {
     this.threadService = Objects.requireNonNull(threadService, "threadService");
     this.interactionService = Objects.requireNonNull(interactionService, "interactionService");
   }
@@ -63,9 +59,9 @@ public class HarnessThreadController {
    * <p>纯查询，不创建 Command / Entry / Work，也不触碰 version。目标为 COMPACTION 时按不可公开资源返回 404。
    */
   @GetMapping("/{threadId}/tree")
-  public List<HarnessThreadTreeNodeDTO> getTree(@PathVariable UUID threadId) {
-    return HarnessRuntimeResponseMapper.toThreadTreeDtos(
-        PublicExecutionTreeQuery.get(runtime, threadId));
+  public List<HarnessThreadTreeNodeDTO> getTree(
+      @PathVariable UUID threadId, StudioPrincipal principal) {
+    return threadService.getTree(principal, threadId);
   }
 
   /**
@@ -77,8 +73,9 @@ public class HarnessThreadController {
   @GetMapping("/{threadId}")
   public HarnessThreadSnapshotDTO getSnapshot(
       @PathVariable UUID threadId,
-      @RequestParam(name = "afterEntryId", required = false) UUID afterEntryId) {
-    return threadService.getSnapshot(threadId, afterEntryId);
+      @RequestParam(name = "afterEntryId", required = false) UUID afterEntryId,
+      StudioPrincipal principal) {
+    return threadService.getSnapshot(principal, threadId, afterEntryId);
   }
 
   /**
@@ -87,9 +84,9 @@ public class HarnessThreadController {
    * <p>调用现有完整压缩判断，保留真实 token 阈值、ownership 和模型判断。结果是瞬时 advisory，不是 compact 提交许可或 ETag。
    */
   @GetMapping("/{threadId}/compaction-availability")
-  public HarnessManualCompactionDTO getCompactionAvailability(@PathVariable UUID threadId) {
-    return HarnessRuntimeResponseMapper.toManualCompactionDto(
-        runtime.manualCompactionAvailability(threadId));
+  public HarnessManualCompactionDTO getCompactionAvailability(
+      @PathVariable UUID threadId, StudioPrincipal principal) {
+    return threadService.getCompactionAvailability(principal, threadId);
   }
 
   /**
@@ -102,12 +99,13 @@ public class HarnessThreadController {
   public HarnessThreadSnapshotDTO abandonExecution(
       @PathVariable UUID threadId,
       @PathVariable UUID executionId,
-      @RequestBody HarnessExecutionAbandonDTO request) {
+      @RequestBody HarnessExecutionAbandonDTO request,
+      StudioPrincipal principal) {
     HarnessRuntimeRequestMapper.AbandonExecutionTarget target =
         HarnessRuntimeRequestMapper.toAbandonExecutionTarget(
             threadId.toString(), executionId.toString(), request);
     return threadService.abandonExecution(
-        target.threadId(), target.executionId(), target.expectedVersion());
+        principal, target.threadId(), target.executionId(), target.expectedVersion());
   }
 
   /**
@@ -118,10 +116,12 @@ public class HarnessThreadController {
   @PostMapping("/{threadId}/compact")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public HarnessThreadCompactResultDTO compact(
-      @PathVariable UUID threadId, @RequestBody HarnessThreadCompactDTO request) {
+      @PathVariable UUID threadId,
+      @RequestBody HarnessThreadCompactDTO request,
+      StudioPrincipal principal) {
     CompactThreadCommand command =
         HarnessRuntimeRequestMapper.toCompactThreadCommand(threadId.toString(), request);
-    return threadService.compact(command);
+    return threadService.compact(principal, command);
   }
 
   /**
@@ -133,19 +133,23 @@ public class HarnessThreadController {
    */
   @PutMapping("/{threadId}/yolo")
   public HarnessThreadDTO updateYolo(
-      @PathVariable UUID threadId, @RequestBody HarnessThreadYoloUpdateDTO request) {
+      @PathVariable UUID threadId,
+      @RequestBody HarnessThreadYoloUpdateDTO request,
+      StudioPrincipal principal) {
     SetThreadYoloCommand command =
         HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadId.toString(), request);
-    return threadService.updateYolo(command);
+    return threadService.updateYolo(principal, command);
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */
   @PostMapping("/{threadId}/stop")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public HarnessThreadStopResultDTO stop(
-      @PathVariable UUID threadId, @RequestBody HarnessThreadStopDTO request) {
+      @PathVariable UUID threadId,
+      @RequestBody HarnessThreadStopDTO request,
+      StudioPrincipal principal) {
     StopCommand command = HarnessRuntimeRequestMapper.toStopCommand(threadId.toString(), request);
-    return threadService.stop(command);
+    return threadService.stop(principal, command);
   }
 
   /**
@@ -162,6 +166,7 @@ public class HarnessThreadController {
     String operator = principal.userId().toString();
     return HarnessRuntimeResponseMapper.toToolInvocationDto(
         interactionService.decideApproval(
+            principal,
             HarnessRuntimeRequestMapper.toToolApprovalCommand(
                 threadId.toString(), toolInvocationId.toString(), request, operator)));
   }

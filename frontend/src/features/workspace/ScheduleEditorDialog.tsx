@@ -2,13 +2,13 @@ import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiErrorDetail } from '@/shared/api/client'
 import type {
-  ChatSpaceDTO,
   ScheduleDTO,
   SchedulePreviewDTO,
   ScheduleTargetType,
   ScheduleTriggerDTO,
   ScheduleTriggerFrequency,
   ScheduleTriggerType,
+  WorkspaceDTO,
   WorkspaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
@@ -61,7 +61,7 @@ type FieldErrorKey =
   | 'cron'
 
 export interface ScheduleEditorDialogProps {
-  space: ChatSpaceDTO
+  space: WorkspaceDTO
   tree: WorkspaceTreeDTO
   schedule: ScheduleDTO | null
   onReloaded: (schedule: ScheduleDTO) => void

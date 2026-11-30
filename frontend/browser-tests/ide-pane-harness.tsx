@@ -129,7 +129,6 @@ function PaneHarness() {
                   if (existing?.key === key && existing.title === title) return previous
                   return { ...previous, [id]: { key, title } }
                 })}
-                openSpaceSettings={() => {}}
               /> : null,
             }
           }}

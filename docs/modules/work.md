@@ -27,8 +27,9 @@ reschedule(claim, delay) -> 释放租约，下一次处理推迟 delay；有新 
 - [`DurableWorkStore`](../../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java) 是 `durable_work` 的唯一 SQL 实现，每个实例绑定一种 target type。跃迁先由 [`WorkState`](../../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java) 计算，本类只在调用方物理事务中读写行并发送提示。Canvas 注册 `canvasRunWorkQueue`（`CANVAS_RUN`），dispatcher 复用 [`BoundedWorkDispatcher`](../../work/src/main/java/fun/fengwk/kkstudio/work/BoundedWorkDispatcher.java) 做有界 handoff。
 - Harness 的 Work 嵌在 Runtime 的强类型事务里，需要锁序校验与环境亲和性，因此由 [Platform](platform.md#work-的-claim--lease--wake) 用同一 `DurableWorkStore` 读写同一张表，SQL 与事务状态由 Harness 提供的 JDBC 钩子承载。
 - 请求、完成与重排在调用方已有事务时加入，无外层事务时自开短事务，保证事实与提示在同一事务内原子提交。
-- `lockClaimed(claim)` 仅允许在调用方的活动事务中调用，否则抛出 `IllegalStateException`；匹配 token 且租约有效时锁住 Work 行直到事务结束并返回该行，不匹配或过期返回空且不产生锁。调用方先锁业务行，再锁 Work，避免反转锁序；此方法不自行开启事务。调度器归还租约时先在短事务中确认 `lockClaimed` 仍持有，再 `reschedule`。
-- Workspace 的 `SCHEDULE` 在任务到期时唤醒；触发日志与下一次到期时间在任务事务内更新，见 [定时任务](../workspace-design.md#定时触发)。
+- `lockClaimed(claim)` 仅允许在调用方的活动事务中调用，否则抛出 `IllegalStateException`；匹配 token 且租约有效时锁住 Work 行直到事务结束并返回该行，不匹配或过期返回空且不产生锁。调用方先锁业务行，再锁 Work，避免反转锁序；此方法不自行开启事务。一般调度器归还租约时先在短事务中确认 `lockClaimed` 仍持有，再按所属 Work 的既有语义释放或重排。
+- Workspace 的 `SCHEDULE` 规则与执行身份保存在 `workspace_schedule`；下一次待处理排期只由对应 `durable_work.available_at` 表示，`workspace_schedule_run` 记录触发/提交结果，不是模型完成状态。读取列表时从 Work 投影下一次排期；无对应 Work 时为 null。规则变更或改期在同一事务替换 Work，claim、续租和接管均不改变 due。见[定时任务](../workspace-interactions.md#定时任务)。
+- 调度器归还尚未开工的 `SCHEDULE` claim 时，使用仅清租约的释放：保持 `available_at` 与 `wake_version` 不变，并沿用已有通知；token 不匹配或租约过期时不释放。此为 SCHEDULE 专用语义，不改变其他 Work 的通用 `release` 行为（其可将未来 due 拉回当前以便重试）。
 - [`WorkDispatcherLifecycle`](../../work/src/main/java/fun/fengwk/kkstudio/work/WorkDispatcherLifecycle.java) 管理 Canvas dispatcher 的 Spring 生命周期：按 `enabled` 决定是否启动，start 失败关闭 dispatcher 并复位 running，start 与 stop 串行；`BoundedWorkDispatcher` 保持为纯调度组件由其受控托管。
 
 ## 测试

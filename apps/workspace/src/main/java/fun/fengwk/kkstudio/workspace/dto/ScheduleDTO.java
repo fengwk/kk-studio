@@ -13,5 +13,6 @@ public record ScheduleDTO(
     ScheduleTriggerDTO trigger,
     String timeZone,
     ScheduleTargetDTO target,
+    UUID runAsUserId,
     @Nullable Instant nextDueAt,
     long version) {}

@@ -45,6 +45,7 @@ class DurableWorkStoreIntegrationTest {
   private DurableWorkStore issues;
   private DurableWorkStore tools;
   private DurableWorkStore canvasRuns;
+  private DurableWorkStore schedules;
 
   @BeforeAll
   static void migrate() {
@@ -69,6 +70,7 @@ class DurableWorkStoreIntegrationTest {
     issues = new DurableWorkStore("ISSUE", jdbc, transactions);
     tools = new DurableWorkStore("TOOL", jdbc, transactions);
     canvasRuns = new DurableWorkStore("CANVAS_RUN", jdbc, transactions);
+    schedules = new DurableWorkStore("SCHEDULE", jdbc, transactions);
   }
 
   /** 重复请求递增 wakeVersion 并把未来 due 拉回数据库此刻；不同 target type 互不可见。 */
@@ -238,6 +240,61 @@ class DurableWorkStoreIntegrationTest {
         .param("id", id)
         .update();
     assertFalse(issues.release(next));
+  }
+
+  /** SCHEDULE 释放只清 claim；它精确拒绝旧 token、旧 wakeVersion 与过期租约。 */
+  @Test
+  void scheduleReleasePreservesDueAndRequiresExactClaim() {
+    UUID id = UUID.randomUUID();
+    schedules.request(id);
+    jdbc.sql(
+            "update durable_work set available_at = statement_timestamp() - interval '5 minutes'"
+                + " where target_type='SCHEDULE' and target_id=:id")
+        .param("id", id)
+        .update();
+    WorkClaim claim = schedules.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
+    Instant futureDue = Instant.parse("2099-01-01T00:00:00Z");
+    jdbc.sql(
+            "update durable_work set available_at='2099-01-01T00:00:00Z' where target_type='SCHEDULE' and target_id=:id")
+        .param("id", id)
+        .update();
+
+    WorkClaim wrongToken =
+        new WorkClaim(id, claim.claimedWakeVersion(), UUID.randomUUID(), claim.leaseUntil());
+    assertFalse(schedules.releasePreservingDue(wrongToken));
+    WorkClaim wrongVersion =
+        new WorkClaim(id, claim.claimedWakeVersion() + 1, claim.leaseToken(), claim.leaseUntil());
+    assertFalse(schedules.releasePreservingDue(wrongVersion));
+    assertEquals(claim.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
+
+    assertTrue(schedules.releasePreservingDue(claim));
+    var released = schedules.find(id).orElseThrow();
+    assertEquals(futureDue, released.availableAt());
+    assertEquals(claim.claimedWakeVersion(), released.wakeVersion());
+    assertNull(released.leaseToken());
+
+    schedules.request(id);
+    WorkClaim next = schedules.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
+    schedules.request(id);
+    assertFalse(schedules.releasePreservingDue(next));
+    assertThrows(IllegalArgumentException.class, () -> schedules.finishUnchangedClaim(next, null));
+    assertEquals(next.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
+
+    jdbc.sql(
+            "update durable_work set lease_until = statement_timestamp() where target_type='SCHEDULE'"
+                + " and target_id=:id")
+        .param("id", id)
+        .update();
+    var expired =
+        new WorkClaim(
+            id,
+            schedules.find(id).orElseThrow().wakeVersion(),
+            next.leaseToken(),
+            next.leaseUntil());
+    assertFalse(schedules.releasePreservingDue(expired));
+    assertThrows(
+        IllegalArgumentException.class, () -> schedules.finishUnchangedClaim(expired, null));
+    assertFalse(issues.releasePreservingDue(claim));
   }
 
   /** 行锁 API 必须显式加入外层事务，且不接受错误或过期 token。 */

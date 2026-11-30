@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.controller;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,6 +13,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.InteractionController;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
@@ -26,13 +31,17 @@ class InteractionControllerProblemWireTest {
 
   private static final UUID THREAD = new UUID(0L, 101);
   private static final UUID INVOCATION = new UUID(0L, 100);
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(new UUID(0L, 1), "tester", StudioRole.USER);
 
   private final InteractionQueryService queryService = mock(InteractionQueryService.class);
   private final InteractionService interactionService = mock(InteractionService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(new InteractionController(queryService, interactionService))
           .setControllerAdvice(new ProblemAdvice(new MessageService()))
+          .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
           .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
+          .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
           .build();
 
   /** ANSWER 子类型的必填字段由边界拒绝，不触达服务，也不再依赖控制器的宽泛 catch。 */

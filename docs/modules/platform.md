@@ -23,7 +23,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 `POST /api/auth/login` 登录后设置 `studio_session` Cookie，有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
 
-`StudioAccountFilter` 保护 `/api`、`/ws/events` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users` 与多数 `/api/platform` 操作要求 ADMIN；用户上传接口以及只读 Agent、Model、Environment 摘要目录不要求管理员角色。账号停用时，该账号启用中的空间定时任务一并暂停。空间始终按 owner 隔离，管理员也不能访问他人空间。
+`StudioAccountFilter` 保护 `/api`、`/ws/events` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/admin/workspaces` 及多数 `/api/platform` 操作要求 ADMIN；用户上传和只读 Agent、Model、Environment 摘要目录不要求管理员角色。管理员可管理所有空间元数据和成员分配，但管理权限不授予内容访问：工作台内容只对对应空间成员开放，管理员也须显式成为成员。账号停用时，该账号启用中的空间定时任务一并暂停。
 
 [`PostgresqlPersistenceConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/PostgresqlPersistenceConfiguration.java)
 提供 PostgreSQL 异常翻译器，Boot 自动配置的 `JdbcTemplate`、`NamedParameterJdbcTemplate` 和
@@ -185,7 +185,8 @@ Entry 叶子优先逐层删除，Session 单独删除。
 的 SQL，按 target type 过滤；变为可领取时在事务内向 `durable_work` 通知目标类型。
 `WorkStore.request` 要求已锁 owning Thread：插入时使用数据库时间和版本 1；冲突时取较早 available_at、
 递增 wake_version 且保留租约。`WorkStore.reschedule` 使用数据库时间加非负整毫秒延迟，清空租约并保留
-wake_version；认领后存在新 wake 时保留较早的 available_at。
+wake_version；认领后存在新 wake 时保留较早的 available_at。Workspace 定时规则不另存下一次到期列，
+其待处理排期唯一保存在 `durable_work.available_at`。
 
 环境亲和性绑定后冻结：插入冲突时先锁定已有行，再由
 [`WorkState.request`](../../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java)
@@ -201,7 +202,9 @@ Dispatcher 为每次 claim 开一个独立短事务，因此 claim 与 heartbeat
 token/deadline 决定谁仍拥有，三者互不替代。
 
 `WorkStore.lockClaimed` 校验 token 与未过期租约；`WorkStore.renew` 以数据库时间延长且从不缩短租约。
-`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务内通知。
+`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务内通知；
+此通用行为不用于归还未开工的 SCHEDULE claim。SCHEDULE 归还只清空有效租约，保持 due 与 wake_version 不变并沿用已有通知，
+到期时再次触发；token 失配或过期则不释放。规则改期时由任务事务替换 Work，claim、续租和接管不改变待处理排期。
 `WorkStore.complete` 在同一事务中检查 token 与领取时 wake_version：无新 wake 则删除行，
 有新 wake 则释放租约保留行；失去所有权则回滚业务写入。
 
@@ -278,8 +281,12 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 Harness 只读取调用和 Work 事实，在分页之前完成分组；平台环境服务用数据库时间判断
 READY 租约并补齐名称，过滤在线环境后继续扫描候选，确保跨页不拆分同一分组。
 分组用最早调用的 `(createdAt, id)` 排序，与人工等待做 keyset 归并；`total` 是
-同一用户及根过滤条件下的完整可见待处理数，不是当前页长度。按执行根 Session 的归属过滤：
-当前用户的空间（含归档）投影为 `CHAT_SPACE`，owner 附带空间 ID 与标题；未登记的插件后台任务仅管理员可见，投影为 `AGENT_TASK`，优先显示 Agent 名。查询内缓存归属与根读取，显示名称不参与权限判断。工具快照还独立批量读取当前 Work 的
+当前用户及根过滤条件下的完整可见待处理数，不是当前页长度。待办来源以 `source.kind` 区分：
+成员空间任务为 `WORKSPACE`，系统插件任务为 `AGENT_TASK`。Harness 批量解析候选执行根及其 Session，
+再由 Workspace 按去重后的 Session ID 批量查询放置空间和当前用户成员关系；未放置与已放置但非成员
+保持可区分。只有持久事实证明目标属于系统创建时标记为 `PLUGIN_TASK` 的执行根，且根 Session 未放置到产品空间，
+才允许管理员处理该插件任务；普通孤立 Session、已放置但非成员、归属缺失或查询失败均不构成例外。
+查询不加载成员名册，显示名称不参与权限判断。分页可扫描并过滤不可见候选，对外游标只取最后一条可见项，且仅在确认还有可见项时返回；`freshnessAt` 只反映可见等待的变化。工具快照还独立批量读取当前 Work 的
 `requiredEnvironmentId`、`requiredEnvironmentName`、`waitingForEnvironment` 和
 `environmentWaitFreshnessAt`，不从聚合卡片反推调用。名称沿 Work 冻结身份读取环境目录，
 与 Thread 当前环境选择无关；时效边界只取该 READY 环境调用未来的有效 READY 连接租约、
@@ -318,7 +325,7 @@ GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Var
 冻结的组版本隔离成员列表与冷却状态，调用开始后的组更新不混入本次调用。GROUP 的公开
 `config` 只是成员能力的只读派生摘要：上下文/输出取最小值（输出再受上下文约束），工具与推理
 能力取与、输入模态取交集；它不包含组级 pricing、variants 或 defaultVariant。
-Agent 被其它 Agent 的 subagents、插件普通配置、Chat Space 默认设置、Session 或定时任务引用时不能删除，返回 `409 RESOURCE_IN_USE`。前两类引用在 Catalog 删除事务内核验；Chat Space、Session 与定时任务由数据库外键约束并发写入。
+Agent 被其它 Agent 的 subagents、插件普通配置、Workspace 默认设置、Session 或定时任务引用时不能删除，返回 `409 RESOURCE_IN_USE`。前两类引用在 Catalog 删除事务内核验；Workspace、Session 与定时任务由数据库外键约束并发写入。
 
 Provider credential 通过创建请求的可空 `SecretUpdate`（只接受 `SET`）或 PUT 的必填
 `SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入，常规响应只给 `{configured}` 安全投影；配置同步导出显式包含原值。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
@@ -441,7 +448,7 @@ headers 作为整体秘密：创建时省略即无 header，只接受 `SET`；�
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
 在同一物理事务内接受命令：`createSession` 供 Workspace 创建 Session 并接受首条命令，`acceptOnThread` 供既有 Thread 续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 暴露批量 Session/Canvas 归属查询，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 只承接 Thread 执行快照和控制，不提供通用 Session 或创建入口。
+Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表；Workspace 承担空间放置及当前用户成员查询。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread 快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
 
 
@@ -507,19 +514,19 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 在 Harness 边界装配 Provider 与 Tool history 的资源物化器，消费全局 Storage 服务；
 Storage 不 import Harness，存储设施与执行资源边界各自装配。
 
-`storage_blob` 按 ACTIVE 内容的 `(sha256, size_bytes)` 去重；
-upload、Session 与 Canvas 通过各自 owner 边持有引用。
-retain/release 加入调用方事务；引用减至零时切为 DELETING，后台清理 preview、original 和行。
+`storage_blob.ref_count` 是 Blob 生命周期的唯一事实：正数表示可用，零表示待删除；不另存状态字段。
+正引用的 Blob 按 `(sha256, size_bytes)` 去重，upload、Session 与 Canvas 的持有边共同贡献引用计数。
+retain/release 加入调用方事务；最后一条引用释放后进入回收流程，后台清理 preview、original 和 Blob 行。
 `storage/persistence` 的实体仓库直接持有 `JdbcClient`，SQL、行映射与条件 CAS 全部内联；
 `storage/service` 是具体的生命周期服务，不存在单实现接口或 `service/impl` 层，只有两个窄缝是接口：
 `StorageBlobPreviewService` 把预览生成交给媒体实现，`StorageLockConnections` 把上传操作锁的专用物理连接交给组合根提供。
 
 HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/http/StorageController.java)，
 挂在 `/api/platform/storage`：登录用户 `POST /uploads` 预约并记录当前用户 ID，`POST /uploads/{uploadId}/complete` 与 `DELETE /uploads/{uploadId}` 仅允许该上传者完成或取消；分别返回 201、200、204。`{uploadId}` 是类型化 UUID。上传响应是 `type` 判别的 PENDING/READY
-联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者都回显可空图片事实与响应时刻的 `expiresAt`（Instant）。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
+联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者回显可空图片尺寸与响应时刻的 `expiresAt`（Instant），不重复回显图片格式。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
-浏览器上传使用 reserve → PUT → complete。图片 reserve 的 `format` 是已存储字节的 MIME subtype；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸（仅作为上传记录自身的展示属性），`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。reserve 对图片要求全部四类事实：命中同内容 ACTIVE Blob 时直接复验该 Blob 的已验证媒体类型与显示像素尺寸，未命中时在 complete 阶段由服务端探测实际存储字节，核对真实图片 MIME 与显示宽高和声明的 `format`、`storedWidth`、`storedHeight` 一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；PENDING/READY 响应原样返回四类图片事实，非图片不发送这些字段。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+浏览器上传使用 reserve → PUT → complete。图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；去重命中时也复验 Blob 的已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
 complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
@@ -532,8 +539,8 @@ complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结�
 
 `storage_object_cleanup` 按对象键保存删除墓碑及最晚可退休时刻 `retire_after`。所有对象键由独立 UUID 生成且不复用，
 每类写入路径均有明确硬截止：已签发预签名 PUT 的临时键取 `presigned_put_expires_at` 加 `object-cleanup-presigned-grace`；
-服务端 `stage` 临时键、未使用候选键与 `DELETING` Blob 原件取上传操作总预算加 `object-cleanup-server-write-grace`；
-`DELETING` Blob 预览键取单次媒体处理预算加 `object-cleanup-server-write-grace`。同一键重复入队时保留更晚的 `retire_after`
+服务端 `stage` 临时键、未使用候选键与零引用 Blob 原件取上传操作总预算加 `object-cleanup-server-write-grace`；
+零引用 Blob 预览键取单次媒体处理预算加 `object-cleanup-server-write-grace`。同一键重复入队时保留更晚的 `retire_after`
 并前移下次扫描时刻。后台按数据库时间领取到期批次并推进 `next_attempt_at`：删除失败保留墓碑并短退避重试；
 删除成功且数据库时间仍在 `retire_after` 之前时保留墓碑，将下次扫描安排在不超过 `retire_after` 的时刻；
 只有删除开始前的数据库时间已达到 `retire_after` 且随后的 S3 DELETE 成功，才按 `retire_after <= claimed_retire_after`
@@ -554,19 +561,19 @@ Tool 结果先经过无副作用 plan 与硬限校验，再外部化 Binary/Reso
 普通文本内联预算 50 KiB / 2000 行，可信内置 read 为 320 KiB / 2020 行。
 结果暂存失败时尽力清理已准备的 upload；清理失败记录 upload ID 与异常类型，不覆盖结果，
 未清理的 upload 仍由过期清理兜底。
-history materializer 在 mandatory transaction 中锁 READY upload、复验权威媒体事实、
-retain Session 引用并删除 upload owner，整体回滚保留可回收上传。
+history materializer 在 mandatory transaction 中锁 READY upload、复验权威媒体事实，
+校验上传者身份并确认目标 Session 的授权后 retain Session 引用、删除 upload 持有边，整体回滚保留可回收上传。空间成员身份本身不能消费他人的 READY 上传。
 Daemon 字节走对象存储直传，控制协议见 [Harness Environment](harness-environment.md)。
 
 ## Resource URI 与 Session 持有
 
 全局资源以 `resource://files/<uuid>` 标识；技能内容使用 `resource://skills/<package>/<version>/<skill>/<relativePath>`。路径段按 UTF-8 百分号编码，解析时也接受未编码的路径段。URI 不含对象存储键、预签名地址或内部网络位置。
 
-`read` 的 URI 由平台读取器处理，本地绝对路径交给所选 Environment；没有 Environment 时本地路径返回明确错误。`resource://files/<uuid>` 必须是 ACTIVE Blob，且在消费前已由当前 Session 持有；任意 Blob ID 不会凭读取自动建立持有边。可信的 Session 创建/分叉、消息附件或工具结果物化，在各自授权事务内登记持有边。技能 URI 先校验包的当前版本与技能存在，把归档 Blob 登记为当前 Session 的持有，再只下载归档索引中目标条目的压缩范围并解压，解压后的大小与 CRC32 必须与索引一致；文本沿用 `TextReadWindow` 的窗口契约，`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` 以二进制内容返回。
+`read` 的 URI 由平台读取器处理，本地绝对路径交给所选 Environment；没有 Environment 时本地路径返回明确错误。`resource://files/<uuid>` 必须指向 `ref_count > 0` 的 Blob，且在消费前已由当前 Session 持有；任意 Blob ID 不会凭读取自动建立持有边。可信的 Session 创建/分叉、消息附件或工具结果物化，在各自授权事务内登记持有边。技能 URI 先校验包的当前版本与技能存在，把归档 Blob 登记为当前 Session 的持有，再只下载归档索引中目标条目的压缩范围并解压，解压后的大小与 CRC32 必须与索引一致；文本沿用 `TextReadWindow` 的窗口契约，`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` 以二进制内容返回。
 
-`session_blob_ref(session_id, blob_id)` 以 `(session_id, blob_id)` 唯一记录每个 Session 对 Blob 的持有。一条引用对应 Blob `ref_count` 的一次 retain：读取 `resource://files/<uuid>` 前要求当前 Session 已持有；用户消息只能使用当前用户持有的 READY 上传，工具结果登记须通过其获准来源；这些获准写入在接受/物化事务内登记引用。图片和其他媒体结果仍保留原始 `resource://` URI；重复登记幂等，Session fork 为复制的资源各自登记持有；删除 Session 时在删除 Session 行前释放全部引用。只有最后一个持有引用释放后，Blob 才转入 `DELETING`，由异步对象回收处理。
+`session_blob_ref(session_id, blob_id)` 以 `(session_id, blob_id)` 唯一记录每个 Session 对 Blob 的持有。一条持有边对应 Blob `ref_count` 的一次 retain：读取 `resource://files/<uuid>` 前要求当前 Session 已持有；用户消息只能使用当前用户持有的 READY 上传，工具结果登记须通过其获准来源；这些获准写入在接受/物化事务内登记引用。空间成员可以读取已放置内容中由 Session 持有的 Blob，但不能仅凭成员身份或 Blob ID 建立持有；上传预约、完成、取消与 READY 上传消费仍只认上传者。图片和其他媒体结果仍保留原始 `resource://` URI；重复登记幂等，Session fork 为复制的资源各自登记持有；删除 Session 时在删除 Session 行前释放全部引用。`ref_count` 是唯一生命周期事实，最后一条持有边释放后进入异步回收。
 
-Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `/preview-url` 的 POST 完成；两者先校验当前 principal 对 Session 的访问权，再校验 `session_blob_ref` 持有边，任一不满足均按 404。Canvas 对应接口为 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url` 与 `/preview-url`，验证画布归属及其持有的 Blob。接口返回现有格式的短期 S3 预签名 GET URL；不提供按 Blob ID 通用取址，已签发 URL 在有效期内仍可用。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，同样校验 Session 授权、持有边及 ACTIVE Blob。资源 URI 被前端拦截，不能作为浏览器导航地址。
+Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `/preview-url` 的 POST 完成；两者先校验当前 principal 对 Session 的访问权（Workspace 内容须为该空间成员），再校验 `session_blob_ref` 持有边，任一不满足均按 404。Canvas 对应接口为 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url` 与 `/preview-url`，验证画布空间成员资格、画布归属及其持有的 Blob。接口返回现有格式的短期 S3 预签名 GET URL；不提供按 Blob ID 通用取址，已签发 URL 在有效期内仍可用。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}` 为 Markdown 资源链接提供同源预览与下载流，同样校验 Session 授权、持有边及 Blob 正引用。资源 URI 被前端拦截，不能作为浏览器导航地址。
 
 ## Environment
 

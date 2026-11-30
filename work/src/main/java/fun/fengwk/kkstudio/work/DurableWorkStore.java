@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.work;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -395,6 +396,65 @@ public final class DurableWorkStore {
               notifyIfClaimable(claim.targetId());
               return true;
             }));
+  }
+
+  /**
+   * 归还尚未处理的精确 claim：只释放租约，保留 availableAt 和 wakeVersion。
+   *
+   * <p>先锁定 Work 行，再读取数据库时间；只有 token、claimed wakeVersion 与未过期租约全部精确匹配时才释放。失权返回 false。
+   */
+  public boolean releasePreservingDue(WorkClaim claim) {
+    Objects.requireNonNull(claim, "claim");
+    return Boolean.TRUE.equals(
+        jdbc.inTransaction(
+            () -> {
+              Optional<Row> candidate =
+                  jdbc.queryOne(SELECT_ROW_FOR_UPDATE, ROW_MAPPER, targetType, claim.targetId());
+              if (candidate.isEmpty()) {
+                return false;
+              }
+              Row row = candidate.get();
+              Instant now = databaseNow();
+              WorkState state = row.work().state();
+              if (!Objects.equals(state.leaseToken(), claim.leaseToken())
+                  || state.wakeVersion() != claim.claimedWakeVersion()
+                  || !state.hasActiveLeaseAt(now)) {
+                return false;
+              }
+              WorkState released =
+                  state.releasePreservingDue(claim.leaseToken(), claim.claimedWakeVersion(), now);
+              update(claim.targetId(), released);
+              notifyIfClaimable(claim.targetId());
+              return true;
+            }));
+  }
+
+  /**
+   * Delete or reschedule only the exact claimed wake; lost ownership rolls back the caller's write.
+   */
+  public void finishUnchangedClaim(WorkClaim claim, @Nullable Instant following) {
+    Objects.requireNonNull(claim, "claim");
+    jdbc.inTransaction(
+        () -> {
+          WorkState state = lockRow(claim.targetId()).work().state();
+          Instant now = databaseNow();
+          if (state.wakeVersion() != claim.claimedWakeVersion()) {
+            throw new IllegalArgumentException("claimed wakeVersion does not match current");
+          }
+          state.requireActiveLease(claim.leaseToken(), now);
+          if (following == null) {
+            if (!delete(claim.targetId())) {
+              throw new IllegalStateException("Work disappeared after locking");
+            }
+          } else {
+            Instant due = MillisecondTime.requireMillisecondPrecision(following, "following");
+            update(
+                claim.targetId(),
+                state.reschedule(claim.leaseToken(), claim.claimedWakeVersion(), now, due));
+            notifyIfClaimable(claim.targetId());
+          }
+          return null;
+        });
   }
 
   /** 无条件删除 target 的 mailbox 行；返回是否实际删除。 */

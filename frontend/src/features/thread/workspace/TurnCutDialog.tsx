@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
+import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
+import type { TurnCutDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
@@ -30,47 +31,60 @@ export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThr
   const title = normalizeThreadName(name)
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
   const canCreate = title != null && (!hasUnsent || continueWithoutDraft)
-  const [key, setKey] = useState(() => crypto.randomUUID())
   useEffect(() => {
     inputRef.current?.select()
   }, [])
   const create = useMutation({
-    mutationFn: (title: string) => request(kind === 'branch'
-      ? 'POST /api/chat-spaces/{spaceId}/sessions/{id}/branches'
-      : 'POST /api/chat-spaces/{spaceId}/sessions/{id}/forks', {
-      path: { spaceId, id: sessionId },
-      body: { title, sourceThreadId, turnEndEntryId },
+    mutationFn: ({ kind, path, body, key }: {
+      kind: 'branch' | 'fork'
+      path: { workspaceId: string; id: string }
+      body: TurnCutDTO
+      key: string
+    }) => request(kind === 'branch'
+      ? 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches'
+      : 'POST /api/workspaces/{workspaceId}/sessions/{id}/forks', {
+      path, body,
     }, { idempotencyKey: key }),
+    retry: false,
     onSuccess: () => { void cache.invalidateQueries({ queryKey: workspaceKeys.tree(spaceId) }) },
   })
-  const nameConflict = create.error instanceof ApiError && [create.error.reason, create.error.code].includes('THREAD_NAME_EXISTS')
-  const error = nameConflict ? t('ai.chat.branch.nameConflict')
+  const nameConflict = isConflictReason(create.error, 'THREAD_NAME_EXISTS')
+  const validationRejected = create.error instanceof ApiError && create.error.status === 400
+    && create.error.code === 'validation' && Boolean(create.error.reason?.trim() || create.error.detail?.trim())
+  const rejected = nameConflict || validationRejected || isConflictReason(create.error, 'IDEMPOTENCY_KEY_REUSED')
+  const frozen = create.isError && !rejected ? create.variables : undefined
+  const error = frozen ? t('workspace.createOutcomeUnknown')
+    : nameConflict ? t('ai.chat.branch.nameConflict')
     : create.error ? apiErrorDetail(create.error) ?? create.error.message : null
   return <Dialog className="turn-cut-dialog" ariaLabelledBy={`${inputId}-title`}
     onClose={onClose} pending={create.isPending} initialFocusSelector="input">
     <form className="turn-cut-form" onSubmit={(event) => {
       event.preventDefault()
-      if (canCreate && !create.isPending) create.mutate(title, { onSuccess: ({ threadId }) => onCreated(threadId) })
+      if (create.isPending) return
+      const attempt = frozen ?? (canCreate ? {
+        kind, path: { workspaceId: spaceId, id: sessionId },
+        body: { title, sourceThreadId, turnEndEntryId }, key: crypto.randomUUID(),
+      } : undefined)
+      if (attempt) create.mutate(attempt, { onSuccess: ({ threadId }) => onCreated(threadId) })
     }}>
       <h2 id={`${inputId}-title`}>{t(kind === 'branch' ? 'ai.chat.branch.fromHere' : 'ai.chat.branch.forkSession')}</h2>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={inputId}>{t(kind === 'branch' ? 'ai.runtime.branch.branchName' : 'ai.runtime.branch.sessionName')}</FieldLabel>
-        <TextInput ref={inputRef} id={inputId} value={name} required disabled={create.isPending}
+        <TextInput ref={inputRef} id={inputId} value={name} required disabled={create.isPending || frozen != null}
           aria-invalid={error != null} aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={(event) => {
             setName(event.target.value)
-            if (create.isError) {
-              create.reset()
-              setKey(crypto.randomUUID())
-            }
+            if (create.isError) create.reset()
           }} />
         {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       </div>
       {hasUnsent && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
-        disabled={create.isPending} label={t('ai.runtime.branch.continueWithoutDraft')} />}
+        disabled={create.isPending || frozen != null} label={t('ai.runtime.branch.continueWithoutDraft')} />}
       <div className="turn-cut-actions">
         <Button type="button" variant="secondary" onClick={onClose} disabled={create.isPending}>{t('shared.cancel')}</Button>
-        <Button type="submit" disabled={!canCreate} loading={create.isPending}>{t('ai.runtime.branch.create')}</Button>
+        <Button type="submit" disabled={!frozen && !canCreate} loading={create.isPending}>
+          {t(frozen ? 'workspace.retryCreation' : 'ai.runtime.branch.create')}
+        </Button>
       </div>
     </form>
   </Dialog>

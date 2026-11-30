@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -144,16 +145,18 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
         1,
         jdbc.update(
             "with due as (select date_trunc('minute', clock_timestamp()) as at), "
-                + "updated_schedule as (update workspace_schedule set next_due_at=due.at, "
+                + "updated_schedule as (update workspace_schedule set "
                 + "trigger=trigger || jsonb_build_object('localDate', "
                 + "to_char(due.at at time zone 'UTC','YYYY-MM-DD'),'time', "
                 + "to_char(due.at at time zone 'UTC','HH24:MI')) from due where id=? "
-                + "returning id,next_due_at) update durable_work dw set available_at=updated_schedule.next_due_at "
-                + "from updated_schedule where dw.target_type='SCHEDULE' and dw.target_id=updated_schedule.id",
+                + "returning id) update durable_work dw set available_at=due.at "
+                + "from due, updated_schedule where dw.target_type='SCHEDULE' and dw.target_id=updated_schedule.id",
             scheduleId));
     Timestamp dueAt =
         jdbc.queryForObject(
-            "select next_due_at from workspace_schedule where id=?", Timestamp.class, scheduleId);
+            "select available_at from durable_work where target_type='SCHEDULE' and target_id=?",
+            Timestamp.class,
+            scheduleId);
     int sessionsBefore = jdbc.queryForObject("select count(*) from harness_session", Integer.class);
     int threadsBefore = jdbc.queryForObject("select count(*) from harness_thread", Integer.class);
     int commandsBefore =
@@ -234,10 +237,6 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
       jdbc.execute("drop trigger if exists lose_schedule_lease on workspace_schedule_run");
       jdbc.execute("drop function if exists public." + function + "()");
     }
-    assertEquals(
-        dueAt,
-        jdbc.queryForObject(
-            "select next_due_at from workspace_schedule where id=?", Timestamp.class, scheduleId));
     assertEquals(
         dueAt,
         jdbc.queryForObject(
@@ -361,9 +360,6 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
 
   private void makeOverdue(String id) {
     jdbc.update(
-        "update workspace_schedule set next_due_at='2000-01-01T00:00Z' where id=?",
-        UUID.fromString(id));
-    jdbc.update(
         "update durable_work set available_at='2000-01-01T00:00Z' where target_type='SCHEDULE' and target_id=?",
         UUID.fromString(id));
   }
@@ -404,6 +400,7 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
                 .getResponse()
                 .getContentAsString());
     assertEquals(enabled, created.get("enabled").asBoolean());
+    assertEquals(actorUserId().toString(), created.get("runAsUserId").asText());
     return created.get("id").asText();
   }
 
@@ -412,6 +409,7 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
     JsonNode first = manualRun(space, id, key);
     assertEquals(first, manualRun(space, id, key));
     assertEquals("SUBMITTED", first.get("result").asText());
+    assertEquals(actorUserId().toString(), first.get("actorUserId").asText());
     String thread = first.at("/thread/id").asText();
     UUID threadId = UUID.fromString(thread);
     assertTrue(
@@ -422,9 +420,10 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
     Instant base = Instant.parse("2024-01-01T00:00:00Z");
     for (int i = 0; i < 5; i++) {
       jdbc.update(
-          "insert into workspace_schedule_run(id,schedule_id,occurrence_key,scheduled_at,time_zone,result) values(?,?,?,?,?,'SKIPPED')",
+          "insert into workspace_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values(?,?,?,?,?,?,'SKIPPED')",
           UUID.randomUUID(),
           UUID.fromString(id),
+          actorUserId(),
           "pagination-" + i,
           Timestamp.from(base.plusSeconds(i)),
           "UTC");
@@ -477,8 +476,8 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
     JsonNode result =
         mapper.readTree(
             mvc.perform(
-                    post("/api/chat-spaces")
-                        .cookie(login)
+                    post("/api/admin/workspaces")
+                        .cookie(adminCookie())
                         .header("Origin", "http://localhost")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType("application/json")
@@ -488,6 +487,20 @@ class WorkspaceScheduleHttpIntegrationTest extends WebPostgresTestSupport {
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    return "/api/chat-spaces/" + result.get("id").asText();
+    String workspaceId = result.get("id").asText();
+    mvc.perform(
+            put("/api/admin/workspaces/{workspaceId}/members/{userId}", workspaceId, actorUserId())
+                .cookie(adminCookie())
+                .header("Origin", "http://localhost"))
+        .andExpect(status().isNoContent());
+    return "/api/workspaces/" + workspaceId;
+  }
+
+  private Cookie adminCookie() {
+    return new Cookie("studio_session", admin.token());
+  }
+
+  private UUID actorUserId() {
+    return accounts.authenticate(login.getValue()).orElseThrow().userId();
   }
 }

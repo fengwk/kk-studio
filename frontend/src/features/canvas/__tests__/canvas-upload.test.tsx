@@ -136,7 +136,7 @@ describe('useCanvasUploadPipeline', () => {
   })
 
   it('reserves image metadata for the original file bytes', async () => {
-    // 图片 reserve 必须带浏览器解码出的 format 与四尺寸，直传仍是原 File。
+    // 图片 reserve 提交 MIME 和浏览器解码出的四个尺寸，直传仍是原 File。
     const { result, storageService, hashFile } = createHarness()
     const file = imageFile('photo.png')
 
@@ -150,7 +150,6 @@ describe('useCanvasUploadPipeline', () => {
       mediaType: 'image/png',
       sizeBytes: String(file.size),
       sha256: 'photo.png:sha256',
-      format: 'png',
       originalWidth: 12,
       originalHeight: 8,
       storedWidth: 12,
@@ -226,7 +225,6 @@ describe('useCanvasUploadPipeline', () => {
       mediaType: 'image/png',
       sizeBytes: '3',
       sha256: 'upload.png:sha256',
-      format: 'png',
       originalWidth: 12,
       originalHeight: 8,
       storedWidth: 12,

@@ -15,6 +15,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
@@ -104,8 +106,11 @@ class HarnessAcceptanceProblemWireTest {
             mock(StorageBlobManager.class),
             new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT),
             imageLimitResolver);
+    PlatformTransactionManager transactions = mock(PlatformTransactionManager.class);
+    when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
     HarnessCommandBatchService service =
-        new HarnessCommandBatchService(acceptance, runtime, mock(ResourceAccess.class));
+        new HarnessCommandBatchService(
+            acceptance, runtime, mock(ResourceAccess.class), transactions);
     mvc =
         MockMvcBuilders.standaloneSetup(new HarnessThreadCommandBatchController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

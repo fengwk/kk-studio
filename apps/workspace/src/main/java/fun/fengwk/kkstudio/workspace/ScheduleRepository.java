@@ -27,6 +27,8 @@ import java.util.UUID;
 /** Persistence boundary for schedules and their run history. */
 @Repository
 class ScheduleRepository {
+  record ExecutionIdentity(UUID workspaceId, UUID runAsUserId) {}
+
   private final JdbcClient jdbc;
 
   private final HarnessPlacementQuery harness;
@@ -78,6 +80,7 @@ class ScheduleRepository {
             .read(r.getString("trigger"), ScheduleTriggerDTO.class, "schedule trigger"),
         r.getString("time_zone"),
         target,
+        r.getObject("run_as_user_id", UUID.class),
         instant(r, "next_due_at"),
         r.getLong("version"));
   }
@@ -95,25 +98,36 @@ class ScheduleRepository {
   }
 
   private static final String COLUMNS =
-      "id,title,message,enabled,trigger::text trigger,time_zone,next_due_at,version,target_type,folder_id,agent_name,session_id,thread_id,turn_end_id";
+      "s.id,s.title,s.message,s.enabled,s.trigger::text trigger,s.time_zone,w.available_at next_due_at,s.run_as_user_id,s.version,s.target_type,s.folder_id,s.agent_name,s.session_id,s.thread_id,s.turn_end_id";
 
-  ScheduleDTO get(UUID space, UUID id, boolean lock) {
+  private static final String SCHEDULE_WORK_JOIN =
+      " from workspace_schedule s left join durable_work w on w.target_type='SCHEDULE' and w.target_id=s.id ";
+
+  Optional<ScheduleDTO> find(UUID space, UUID id, boolean lock) {
     return jdbc.sql(
             "select "
                 + COLUMNS
-                + " from workspace_schedule where workspace_id=:s and id=:i"
-                + (lock ? " for update" : ""))
+                + SCHEDULE_WORK_JOIN
+                + "where s.workspace_id=:s and s.id=:i"
+                + (lock ? " for update of s" : ""))
         .param("s", space)
         .param("i", id)
         .query(this::map)
-        .optional()
-        .orElseThrow(WorkspaceService::resourceNotFound);
+        .optional();
   }
 
-  Optional<UUID> spaceOf(UUID id) {
-    return jdbc.sql("select workspace_id from workspace_schedule where id=:i")
-        .param("i", id)
-        .query(UUID.class)
+  ScheduleDTO get(UUID space, UUID id, boolean lock) {
+    return find(space, id, lock).orElseThrow(WorkspaceService::resourceNotFound);
+  }
+
+  Optional<ExecutionIdentity> executionIdentity(UUID id) {
+    return jdbc.sql("select workspace_id,run_as_user_id from workspace_schedule where id=:id")
+        .param("id", id)
+        .query(
+            (r, n) ->
+                new ExecutionIdentity(
+                    r.getObject("workspace_id", UUID.class),
+                    r.getObject("run_as_user_id", UUID.class)))
         .optional();
   }
 
@@ -128,7 +142,7 @@ class ScheduleRepository {
 
   List<ScheduleDTO> list(UUID space) {
     return jdbc.sql(
-            "select " + COLUMNS + " from workspace_schedule where workspace_id=:s order by id")
+            "select " + COLUMNS + SCHEDULE_WORK_JOIN + "where s.workspace_id=:s order by s.id")
         .param("s", space)
         .query(this::map)
         .list();
@@ -137,7 +151,7 @@ class ScheduleRepository {
   void insert(UUID space, ScheduleDTO d, String hash) {
     var t = d.target();
     jdbc.sql(
-            "insert into workspace_schedule(id,workspace_id,title,message,enabled,trigger,time_zone,next_due_at,version,create_request_hash,target_type,folder_id,agent_name,session_id,thread_id,turn_end_id) values(:id,:s,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:due,:v,:hash,:type,:folder,:agent,:session,:thread,:turn)")
+            "insert into workspace_schedule(id,workspace_id,title,message,enabled,trigger,time_zone,run_as_user_id,version,create_request_hash,target_type,folder_id,agent_name,session_id,thread_id,turn_end_id) values(:id,:s,:title,:message,:enabled,cast(:trigger as jsonb),:zone,:runAs,:v,:hash,:type,:folder,:agent,:session,:thread,:turn)")
         .param("id", d.id())
         .param("s", space)
         .param("title", d.title())
@@ -145,7 +159,7 @@ class ScheduleRepository {
         .param("enabled", d.enabled())
         .param("trigger", StrictJson.standard().write(d.trigger(), "schedule trigger"))
         .param("zone", d.timeZone())
-        .param("due", offset(d.nextDueAt()))
+        .param("runAs", d.runAsUserId())
         .param("v", d.version())
         .param("hash", hash)
         .param("type", t.type().name())
@@ -164,14 +178,14 @@ class ScheduleRepository {
   void update(UUID space, ScheduleDTO d) {
     var t = d.target();
     jdbc.sql(
-            "update workspace_schedule set title=:title,message=:message,enabled=:enabled,trigger=cast(:trigger as jsonb),time_zone=:zone,next_due_at=:due,version=:v,target_type=:type,folder_id=:folder,agent_name=:agent,session_id=:session,thread_id=:thread,turn_end_id=:turn where workspace_id=:s and id=:id")
+            "update workspace_schedule set title=:title,message=:message,enabled=:enabled,trigger=cast(:trigger as jsonb),time_zone=:zone,run_as_user_id=:runAs,version=version+1,target_type=:type,folder_id=:folder,agent_name=:agent,session_id=:session,thread_id=:thread,turn_end_id=:turn where workspace_id=:s and id=:id and version=:previous")
         .param("title", d.title())
         .param("message", d.message())
         .param("enabled", d.enabled())
         .param("trigger", StrictJson.standard().write(d.trigger(), "schedule trigger"))
         .param("zone", d.timeZone())
-        .param("due", offset(d.nextDueAt()))
-        .param("v", d.version())
+        .param("runAs", d.runAsUserId())
+        .param("previous", d.version() - 1)
         .param("type", t.type().name())
         .param("folder", t.folderId())
         .param("agent", t.agentName())
@@ -201,23 +215,9 @@ class ScheduleRepository {
             .single());
   }
 
-  UUID ownerOf(UUID space) {
-    return jdbc.sql("select owner_user_id from chat_space where id=:s")
-        .param("s", space)
-        .query(UUID.class)
-        .single();
-  }
-
-  void advance(UUID schedule, Instant due) {
-    jdbc.sql("update workspace_schedule set next_due_at=:d where id=:i")
-        .param("d", offset(due))
-        .param("i", schedule)
-        .update();
-  }
-
   Optional<ScheduleRunDTO> findRun(UUID space, UUID schedule, String key) {
     return jdbc.sql(
-            "select r.id,r.scheduled_at,r.started_at,r.time_zone,r.result,r.reason,r.output_thread_id from workspace_schedule_run r join workspace_schedule s on s.id=r.schedule_id where s.workspace_id=:space and r.schedule_id=:schedule and r.occurrence_key=:key")
+            "select r.id,r.scheduled_at,r.started_at,r.time_zone,r.actor_user_id,r.result,r.reason,r.output_thread_id from workspace_schedule_run r join workspace_schedule s on s.id=r.schedule_id where s.workspace_id=:space and r.schedule_id=:schedule and r.occurrence_key=:key")
         .param("space", space)
         .param("schedule", schedule)
         .param("key", key)
@@ -228,6 +228,7 @@ class ScheduleRepository {
                     instant(r, "scheduled_at"),
                     instant(r, "started_at"),
                     r.getString("time_zone"),
+                    r.getObject("actor_user_id", UUID.class),
                     ScheduleRunDTO.Result.valueOf(r.getString("result")),
                     r.getString("reason"),
                     link(space, r.getObject("output_thread_id", UUID.class))))
@@ -261,7 +262,7 @@ class ScheduleRepository {
     }
     var q =
         jdbc.sql(
-                "select r.id,r.scheduled_at,r.started_at,r.time_zone,r.result,r.reason,r.output_thread_id from workspace_schedule_run r join workspace_schedule s on s.id=r.schedule_id where s.workspace_id=:space and r.schedule_id=:schedule and (cast(:at as timestamptz) is null or (r.scheduled_at,r.id)<(cast(:at as timestamptz),:id)) order by r.scheduled_at desc,r.id desc limit 6")
+                "select r.id,r.scheduled_at,r.started_at,r.time_zone,r.actor_user_id,r.result,r.reason,r.output_thread_id from workspace_schedule_run r join workspace_schedule s on s.id=r.schedule_id where s.workspace_id=:space and r.schedule_id=:schedule and (cast(:at as timestamptz) is null or (r.scheduled_at,r.id)<(cast(:at as timestamptz),:id)) order by r.scheduled_at desc,r.id desc limit 6")
             .param("space", space)
             .param("schedule", schedule)
             .param("at", offset(cursorAt))
@@ -274,6 +275,7 @@ class ScheduleRepository {
                         instant(r, "scheduled_at"),
                         instant(r, "started_at"),
                         r.getString("time_zone"),
+                        r.getObject("actor_user_id", UUID.class),
                         ScheduleRunDTO.Result.valueOf(r.getString("result")),
                         r.getString("reason"),
                         link(space, r.getObject("output_thread_id", UUID.class))))
@@ -297,9 +299,10 @@ class ScheduleRepository {
 
   void insertRun(UUID schedule, String key, ScheduleRunDTO run, UUID output) {
     jdbc.sql(
-            "insert into workspace_schedule_run(id,schedule_id,occurrence_key,scheduled_at,started_at,time_zone,result,reason,output_thread_id) values(:id,:s,:key,:at,:started,:zone,:result,:reason,:output)")
+            "insert into workspace_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,started_at,time_zone,result,reason,output_thread_id) values(:id,:s,:actor,:key,:at,:started,:zone,:result,:reason,:output)")
         .param("id", run.id())
         .param("s", schedule)
+        .param("actor", run.actorUserId())
         .param("key", key)
         .param("at", offset(run.scheduledAt()))
         .param("started", offset(run.startedAt()))

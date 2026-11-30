@@ -2,13 +2,13 @@ import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import type { WorkspaceFolderDTO, WorkspaceThreadDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import type { WorkspaceThreadPatch } from '@/shared/app-events/protocol'
 import { workspaceKeys } from './queries'
-import { getSpaceTree } from './workspace-api'
+import { getWorkspaceTree } from './workspace-api'
 
-export function workspaceTreeQuery(query: QueryClient, spaceId: string) {
-  const queryKey = workspaceKeys.tree(spaceId)
+export function workspaceTreeQuery(query: QueryClient, workspaceId: string) {
+  const queryKey = workspaceKeys.tree(workspaceId)
   return queryOptions({ queryKey, queryFn: async ({ signal }) => {
     const before = query.getQueryData<WorkspaceTreeDTO>(queryKey)
-    const snapshot = await getSpaceTree(spaceId, signal)
+    const snapshot = await getWorkspaceTree(workspaceId, signal)
     const current = query.getQueryData<WorkspaceTreeDTO>(queryKey)
     if (!current || current === before) return snapshot
     const version = BigInt(snapshot.treeVersion) - BigInt(current.treeVersion)

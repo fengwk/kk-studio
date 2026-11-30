@@ -7,7 +7,6 @@ export interface ImageDimensions {
 
 export interface ScaledImageFile {
   file: File
-  format: string
   originalWidth: number
   originalHeight: number
   storedWidth: number
@@ -68,7 +67,6 @@ export async function scaleImageFile(file: File, tier: ImageScaleTier): Promise<
     if (!resized) {
       return {
         file,
-        format: mimeSubtype(file.type),
         originalWidth,
         originalHeight,
         storedWidth: originalWidth,
@@ -101,7 +99,6 @@ export async function scaleImageFile(file: File, tier: ImageScaleTier): Promise<
     }
     return {
       file: new File([blob], file.name, { type: outputType, lastModified: file.lastModified }),
-      format: mimeSubtype(outputType),
       originalWidth,
       originalHeight,
       storedWidth: target.width,
@@ -110,11 +107,6 @@ export async function scaleImageFile(file: File, tier: ImageScaleTier): Promise<
   } finally {
     bitmap.close()
   }
-}
-
-function mimeSubtype(mediaType: string): string {
-  const slash = mediaType.indexOf('/')
-  return slash < 0 ? '' : mediaType.slice(slash + 1)
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<Blob> {

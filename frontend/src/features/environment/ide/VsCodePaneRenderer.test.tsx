@@ -68,7 +68,6 @@ describe('VsCodePaneRenderer', () => {
       open: vi.fn(),
       openBeside: vi.fn(),
       onUnsentChange: vi.fn(),
-      openSpaceSettings: vi.fn(),
     }
 
     const { container, rerender } = render(<VsCodePaneRenderer {...props} />)
@@ -100,7 +99,6 @@ describe('VsCodePaneRenderer', () => {
       openBeside: vi.fn(),
       onUnsentChange: vi.fn(),
       onTitleChange,
-      openSpaceSettings: vi.fn(),
     }
 
     mockWorkspace({
@@ -155,7 +153,6 @@ describe('VsCodePaneRenderer', () => {
           open={open}
           openBeside={openBeside}
           onUnsentChange={vi.fn()}
-          openSpaceSettings={vi.fn()}
         />
       </IdePaneCloseContext.Provider>,
     )
