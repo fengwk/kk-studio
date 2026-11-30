@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.workspace;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -14,12 +15,21 @@ import java.util.stream.Collectors;
 class WorkspaceResourceOwnership implements ResourceOwnership {
   private final JdbcClient jdbc;
 
-  WorkspaceResourceOwnership(JdbcClient jdbc) {
+  private final WorkspaceService workspaces;
+
+  WorkspaceResourceOwnership(JdbcClient jdbc, WorkspaceService workspaces) {
     this.jdbc = jdbc;
+    this.workspaces = workspaces;
   }
 
   @Override
-  public Map<UUID, Owner> findOwners(Kind kind, Collection<UUID> ids) {
+  public boolean lockMember(UUID workspaceId, UUID userId) {
+    return workspaces.lockMember(workspaceId, userId);
+  }
+
+  @Override
+  public Map<UUID, Placement> findPlacements(
+      Kind kind, Collection<UUID> ids, @Nullable UUID userId) {
     if (ids.isEmpty()) {
       return Map.of();
     }
@@ -31,20 +41,22 @@ class WorkspaceResourceOwnership implements ResourceOwnership {
     return jdbc
         .sql(
             """
-        select r.id, s.id as space_id, s.title, s.owner_user_id
-        from workspace_resource r join chat_space s on s.id = r.workspace_id
+        select r.id, w.id as workspace_id, w.title, m.user_id is not null as member
+        from workspace_resource r join workspace w on w.id = r.workspace_id
+        left join workspace_member m on m.workspace_id = w.id and m.user_id = cast(:user as uuid)
         where r.%s = any(cast(:ids as uuid[]))
         """
                 .formatted(column))
         .param("ids", ids.toArray(UUID[]::new))
+        .param("user", userId)
         .query(
             (rs, index) ->
                 Map.entry(
                     rs.getObject("id", UUID.class),
-                    new Owner(
-                        rs.getObject("space_id", UUID.class),
+                    new Placement(
+                        rs.getObject("workspace_id", UUID.class),
                         rs.getString("title"),
-                        rs.getObject("owner_user_id", UUID.class))))
+                        rs.getBoolean("member"))))
         .list()
         .stream()
         .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));

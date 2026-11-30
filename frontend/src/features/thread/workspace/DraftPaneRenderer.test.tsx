@@ -81,14 +81,12 @@ function renderDraftPane({
   defaultEnvironmentId = 'env-1' as string | null,
   replace = vi.fn<(next: PaneOpenTarget) => void>(),
   onUnsentChange = vi.fn<(unsent: boolean) => void>(),
-  openSpaceSettings = vi.fn<() => void>(),
 }: {
   user?: StudioAccountDTO | null
   defaultAgentName?: string | null
   defaultEnvironmentId?: string | null
   replace?: (next: PaneOpenTarget) => void
   onUnsentChange?: (unsent: boolean) => void
-  openSpaceSettings?: () => void
 } = {}) {
   const sockets = new FakeWebSocketHarness()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
@@ -100,6 +98,7 @@ function renderDraftPane({
             <DraftPaneRenderer
               space={{
                 id: 'space-1',
+                archivedAt: null,
                 title: 'Workspace',
                 version: '1',
                 defaultAgentName,
@@ -112,14 +111,14 @@ function renderDraftPane({
               open={vi.fn()}
               openBeside={vi.fn()}
               onUnsentChange={onUnsentChange}
-              openSpaceSettings={openSpaceSettings}
+              openSpaceSettings={vi.fn()}
             />
           </MemoryRouter>
         </ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>,
   )
-  return { ...utils, queryClient, replace, onUnsentChange, openSpaceSettings }
+  return { ...utils, queryClient, replace, onUnsentChange }
 }
 
 describe('DraftPaneRenderer', () => {
@@ -139,7 +138,7 @@ describe('DraftPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
-      if (endpoint === 'POST /api/chat-spaces/{spaceId}/sessions') {
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') {
         // The complete wire body and key must already be durable when the request starts.
         expect(sessionStorage.getItem(sendStorageKey)).toBe(JSON.stringify({ key: draftId, body: params.body, rejected: false }))
         return { sessionId: 'sess-1', threadId: 'thread-new', commandId: 'cmd-1', treeVersion: '1' }
@@ -162,11 +161,12 @@ describe('DraftPaneRenderer', () => {
     // Ensure prefetch used the current endpoint and produced a full, cached baseline.
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.threads.snapshot('thread-new'))).toEqual(snapshot))
     expect(mockedRequest).toHaveBeenCalledWith(
-      'POST /api/chat-spaces/{spaceId}/sessions',
+      'POST /api/workspaces/{workspaceId}/sessions',
       expect.objectContaining({
-        path: { spaceId: 'space-1' },
+        path: { workspaceId: 'space-1' },
         body: expect.objectContaining({
           folderId: 'folder-1',
+          agentName: 'default-agent',
           modelSelection: { modelName: 'gpt-test', variant: 'high' },
           yoloEnabled: false,
         }),
@@ -215,7 +215,7 @@ describe('DraftPaneRenderer', () => {
     // A quota error leaves the composer intact and prevents any session POST.
     expect(await screen.findByText('无法保存发送记录，未发送消息；请重试。')).toBeInTheDocument()
     expect(editor).toHaveTextContent('Keep this draft')
-    expect(mockedRequest.mock.calls.map(([endpoint]) => endpoint)).not.toContain('POST /api/chat-spaces/{spaceId}/sessions')
+    expect(mockedRequest.mock.calls.map(([endpoint]) => endpoint)).not.toContain('POST /api/workspaces/{workspaceId}/sessions')
   })
 
   it.each([
@@ -234,7 +234,7 @@ describe('DraftPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
-      if (endpoint === 'POST /api/chat-spaces/{spaceId}/sessions') {
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') {
         sessionCall += 1
         if (sessionCall === 1) throw failure
         if (sessionCall === 2) throw new ApiError('invalid folder', 400, 'validation', undefined, 'INVALID_FOLDER', 'Folder is unavailable')
@@ -258,7 +258,7 @@ describe('DraftPaneRenderer', () => {
 
     // A definite rejection unlocks editing without removing the record before success.
     await waitFor(() => expect(screen.getByText('此目录已不可用。请选择其他目录后再发送。')).toBeInTheDocument())
-    const posts = mockedRequest.mock.calls.filter(([endpoint]) => endpoint === 'POST /api/chat-spaces/{spaceId}/sessions')
+    const posts = mockedRequest.mock.calls.filter(([endpoint]) => endpoint === 'POST /api/workspaces/{workspaceId}/sessions')
     expect(posts).toHaveLength(2)
     expect(posts[1]).toEqual(posts[0])
     expect(JSON.parse(sessionStorage.getItem(sendStorageKey)!)).toEqual({ ...JSON.parse(frozen!), rejected: true })
@@ -266,10 +266,10 @@ describe('DraftPaneRenderer', () => {
     await user.type(editor, ' corrected')
     await user.click(screen.getByRole('button', { name: '发送消息' }))
     await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'thread-recovered' }))
-    const corrected = mockedRequest.mock.calls.filter(([endpoint]) => endpoint === 'POST /api/chat-spaces/{spaceId}/sessions')
+    const corrected = mockedRequest.mock.calls.filter(([endpoint]) => endpoint === 'POST /api/workspaces/{workspaceId}/sessions')
     expect(corrected).toHaveLength(3)
     expect(corrected[2]).toEqual([
-      'POST /api/chat-spaces/{spaceId}/sessions',
+      'POST /api/workspaces/{workspaceId}/sessions',
       expect.objectContaining({ body: expect.objectContaining({ message: [{ type: 'TEXT', text: 'Test retry corrected' }] }) }),
       { idempotencyKey: draftId },
     ])
@@ -277,7 +277,7 @@ describe('DraftPaneRenderer', () => {
 
   // The frozen key can be the original draft ID or one rotated after a confirmed conflict.
   it.each([draftId, '10000000-0000-4000-8000-000000000011'])('keeps the frozen send %s intact when retry requires login', async (key) => {
-    const body = { message: [{ type: 'TEXT', text: 'May already be accepted' }], yoloEnabled: true }
+    const body = { agentName: 'removed-agent', message: [{ type: 'TEXT', text: 'May already be accepted' }], yoloEnabled: true }
     const frozen = JSON.stringify({ key, body, rejected: false })
     sessionStorage.setItem(sendStorageKey, frozen)
     const post = vi.fn()
@@ -287,12 +287,15 @@ describe('DraftPaneRenderer', () => {
       if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
-      if (endpoint === 'POST /api/chat-spaces/{spaceId}/sessions') return post(params, options)
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') return post(params, options)
       throw new Error(`Unexpected endpoint: ${endpoint}`)
     }) as typeof request)
 
     const user = userEvent.setup()
     const { replace } = renderDraftPane()
+    const picker = await screen.findByRole('button', { name: '会话 Agent' })
+    expect(picker).toBeDisabled()
+    expect(picker).toHaveTextContent('removed-agent')
     await user.click(await screen.findByRole('button', { name: '重试' }))
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
     const retry = await screen.findByRole('button', { name: '重试' })
@@ -301,37 +304,54 @@ describe('DraftPaneRenderer', () => {
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'thread-recovered' }))
     expect(post.mock.calls).toEqual(Array.from({ length: 2 }, () => [
-      { path: { spaceId: 'space-1' }, body }, { idempotencyKey: key },
+      { path: { workspaceId: 'space-1' }, body }, { idempotencyKey: key },
     ]))
     expect(sessionStorage.getItem(sendStorageKey)).toBeNull()
   })
 
-  it('handles agent load failure retry, missing default agent, and empty agent list for admin vs user', async () => {
+  it('lets a member choose a usable Agent without a workspace default and freezes it in the request', async () => {
     const user = userEvent.setup()
     let failAgents = true
     mockedRequest.mockImplementation(async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/agent-summaries') {
         if (failAgents) throw new Error('agents down')
-        return READY_AGENTS
+        return [...READY_AGENTS,
+          { ...READY_AGENTS[0]!, name: 'unavailable-agent', driver: null },
+          { ...READY_AGENTS[0]!, name: 'reviewer', variant: 'low' },
+          { name: 'external-agent', description: null, modelName: null, variant: null, driver: 'codex' },
+        ]
       }
-      if (endpoint === 'GET /api/platform/model-summaries') return []
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') throw new ApiError('unavailable', 503)
+      if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       throw new Error(`Unexpected endpoint: ${endpoint}`)
     })
 
-    const openSpaceSettings = vi.fn()
-    renderDraftPane({ defaultAgentName: 'missing-agent', openSpaceSettings })
+    renderDraftPane({ defaultAgentName: null })
     expect(await screen.findByRole('alert')).toHaveTextContent('请求失败')
     failAgents = false
     await user.click(screen.getByRole('button', { name: '重试' }))
 
-    // Now agents loaded, but space's defaultAgentName does not match -> openSpaceSettings button
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('请为空间选择可用的默认 Agent 后再发送。'))
-    await user.click(screen.getByRole('button', { name: '空间设置' }))
-    expect(openSpaceSettings).toHaveBeenCalledTimes(1)
+    await user.type(screen.getByRole('textbox'), 'Review this workspace')
+    const send = screen.getByRole('button', { name: '发送消息' })
+    expect(send).toBeDisabled()
+    const picker = await screen.findByRole('button', { name: '会话 Agent' })
+    await user.click(picker)
+    expect(screen.queryByRole('option', { name: 'unavailable-agent' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('option', { name: 'external-agent' }))
+    expect(screen.getByRole('button', { name: '模型与预设' })).toBeDisabled()
+    await user.click(picker)
+    await user.click(screen.getByRole('option', { name: 'reviewer' }))
+    expect(screen.getByRole('button', { name: '模型与预设' })).toBeEnabled()
+    await user.click(send)
+    expect(await screen.findByRole('alert')).toHaveTextContent('未收到发送结果')
+    expect(picker).toBeDisabled()
+    expect(JSON.parse(sessionStorage.getItem(sendStorageKey)!)).toMatchObject({
+      key: draftId, body: { agentName: 'reviewer', modelSelection: { modelName: 'gpt-test', variant: 'low' } },
+    })
+  })
 
-    // Admin with 0 agents gets link to /settings/agents
-    cleanup()
+  it('offers Agent settings to an admin when the directory is empty', async () => {
     mockedRequest.mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/agent-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return []

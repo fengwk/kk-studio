@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStreamCatchupDTO;
 
@@ -33,7 +34,9 @@ public class HarnessThreadStreamCatchupController {
   @PostMapping("/{threadId}/stream-catchup")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public void catchUp(
-      @PathVariable UUID threadId, @RequestBody HarnessThreadStreamCatchupDTO request) {
-    catchupService.catchUp(threadId, request.getInvocationId(), request.getAttempt());
+      @PathVariable UUID threadId,
+      @RequestBody HarnessThreadStreamCatchupDTO request,
+      StudioPrincipal principal) {
+    catchupService.catchUp(principal, threadId, request.getInvocationId(), request.getAttempt());
   }
 }

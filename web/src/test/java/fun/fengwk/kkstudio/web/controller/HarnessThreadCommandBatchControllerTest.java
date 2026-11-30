@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -21,11 +22,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
@@ -74,6 +78,7 @@ class HarnessThreadCommandBatchControllerTest {
   private HarnessCommandAcceptanceOrchestrator acceptanceService;
   private HarnessRuntime runtime;
   private ResourceAccess resourceAccess;
+  private PlatformTransactionManager transactions;
   private MockMvc mockMvc;
 
   @BeforeEach
@@ -81,9 +86,12 @@ class HarnessThreadCommandBatchControllerTest {
     acceptanceService = mock(HarnessCommandAcceptanceOrchestrator.class);
     runtime = mock(HarnessRuntime.class);
     resourceAccess = mock(ResourceAccess.class);
+    transactions = mock(PlatformTransactionManager.class);
+    when(transactions.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
     HarnessThreadCommandBatchController controller =
         new HarnessThreadCommandBatchController(
-            new HarnessCommandBatchService(acceptanceService, runtime, resourceAccess));
+            new HarnessCommandBatchService(
+                acceptanceService, runtime, resourceAccess, transactions));
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
@@ -109,12 +117,12 @@ class HarnessThreadCommandBatchControllerTest {
   void rejectsThreadNotOwnedByCurrentPrincipalBeforeAcceptance() throws Exception {
     doThrow(ResourceAccess.notFound())
         .when(resourceAccess)
-        .requireThread(PRINCIPAL, UUID.fromString(THREAD_ID));
+        .lockThread(PRINCIPAL, UUID.fromString(THREAD_ID));
 
     postBatch(THREAD_ID, messageBatch(userMessageCommand(COMMAND_KEY)))
         .andExpect(status().isNotFound());
 
-    verify(resourceAccess).requireThread(PRINCIPAL, UUID.fromString(THREAD_ID));
+    verify(resourceAccess).lockThread(PRINCIPAL, UUID.fromString(THREAD_ID));
     verifyNoInteractions(acceptanceService, runtime);
   }
 
@@ -139,10 +147,18 @@ class HarnessThreadCommandBatchControllerTest {
         .andExpect(jsonPath("$.acceptedCommands[0].type").value("USER_MESSAGE"))
         .andExpect(jsonPath("$.replayed").value(false));
 
+    InOrder authorizationOrder = inOrder(transactions, resourceAccess, runtime, acceptanceService);
+    authorizationOrder.verify(transactions).getTransaction(any());
+    authorizationOrder.verify(resourceAccess).lockThread(PRINCIPAL, UUID.fromString(THREAD_ID));
+    authorizationOrder.verify(runtime).findRootThreadId(UUID.fromString(THREAD_ID));
+    authorizationOrder
+        .verify(acceptanceService)
+        .acceptOnThread(eq(PRINCIPAL.userId()), any(AcceptCommandsCommand.class));
+
     ArgumentCaptor<AcceptCommandsCommand> commandCaptor =
         ArgumentCaptor.forClass(AcceptCommandsCommand.class);
     verify(acceptanceService).acceptOnThread(eq(PRINCIPAL.userId()), commandCaptor.capture());
-    verify(resourceAccess).requireThread(PRINCIPAL, UUID.fromString(THREAD_ID));
+    verify(resourceAccess).lockThread(PRINCIPAL, UUID.fromString(THREAD_ID));
     AcceptCommandsTarget.Thread target =
         assertInstanceOf(AcceptCommandsTarget.Thread.class, commandCaptor.getValue().target());
     assertEquals(UUID.fromString(THREAD_ID), target.threadId());
@@ -157,7 +173,8 @@ class HarnessThreadCommandBatchControllerTest {
     assertEquals(
         UUID.fromString(COMMAND_KEY), commandCaptor.getValue().commands().get(1).idempotencyKey());
 
-    verify(runtime).getThreadSnapshot(UUID.fromString(AUTHORITATIVE_THREAD_ID));
+    authorizationOrder.verify(transactions).commit(any());
+    authorizationOrder.verify(runtime).getThreadSnapshot(UUID.fromString(AUTHORITATIVE_THREAD_ID));
   }
 
   /** 纯 USER_MESSAGE 不带 cursor：body 只带 commands，映射为无 cursor 的同 Thread 接受请求；带 cursor 即 400。 */
@@ -174,7 +191,7 @@ class HarnessThreadCommandBatchControllerTest {
     ArgumentCaptor<AcceptCommandsCommand> commandCaptor =
         ArgumentCaptor.forClass(AcceptCommandsCommand.class);
     verify(acceptanceService).acceptOnThread(eq(PRINCIPAL.userId()), commandCaptor.capture());
-    verify(resourceAccess).requireThread(PRINCIPAL, UUID.fromString(THREAD_ID));
+    verify(resourceAccess).lockThread(PRINCIPAL, UUID.fromString(THREAD_ID));
     AcceptCommandsTarget.Thread target =
         assertInstanceOf(AcceptCommandsTarget.Thread.class, commandCaptor.getValue().target());
     assertEquals(UUID.fromString(THREAD_ID), target.threadId());

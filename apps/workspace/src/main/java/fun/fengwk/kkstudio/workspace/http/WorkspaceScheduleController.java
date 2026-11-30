@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/chat-spaces/{spaceId}/schedules")
+@RequestMapping("/api/workspaces/{workspaceId}/schedules")
 public class WorkspaceScheduleController {
   private final WorkspaceSchedules schedules;
 
@@ -35,60 +35,60 @@ public class WorkspaceScheduleController {
   }
 
   @GetMapping
-  public List<ScheduleDTO> list(StudioPrincipal actor, @PathVariable UUID spaceId) {
-    return schedules.list(actor, spaceId);
+  public List<ScheduleDTO> list(StudioPrincipal actor, @PathVariable UUID workspaceId) {
+    return schedules.list(actor, workspaceId);
   }
 
   @PostMapping("/preview")
   public SchedulePreviewDTO preview(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @RequestBody SchedulePreviewRequestDTO request) {
-    return schedules.preview(actor, spaceId, request);
+    return schedules.preview(actor, workspaceId, request);
   }
 
   @PostMapping
   public ScheduleDTO create(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody ScheduleDraftDTO request) {
-    return schedules.create(actor, spaceId, WorkspaceInput.uuid(key), request);
+    return schedules.create(actor, workspaceId, WorkspaceInput.uuid(key), request);
   }
 
   @PatchMapping("/{id}")
   public ScheduleDTO patch(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestBody SchedulePatchDTO request) {
-    return schedules.patch(actor, spaceId, id, request);
+    return schedules.patch(actor, workspaceId, id, request);
   }
 
   @DeleteMapping("/{id}")
   public void delete(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestParam String expectedVersion) {
-    schedules.delete(actor, spaceId, id, WorkspaceInput.version(expectedVersion));
+    schedules.delete(actor, workspaceId, id, WorkspaceInput.version(expectedVersion));
   }
 
   @GetMapping("/{id}/runs")
   public ScheduleRunPageDTO runs(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestParam(required = false) String before) {
-    return schedules.runs(actor, spaceId, id, before);
+    return schedules.runs(actor, workspaceId, id, before);
   }
 
   @PostMapping("/{id}/runs")
   public ScheduleRunDTO run(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestHeader("Idempotency-Key") String key) {
-    return schedules.run(actor, spaceId, id, WorkspaceInput.uuid(key));
+    return schedules.run(actor, workspaceId, id, WorkspaceInput.uuid(key));
   }
 }

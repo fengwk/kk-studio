@@ -265,9 +265,11 @@ Ctrl+P 文件候选搜索继续使用 VS Code 自带的 ripgrep，不依赖 LSP�
 - HTTP 在途读取结束时合并期间更新过的行，迟到基线不覆盖新事件。
 - 目录拓扑变化、缺基线/目标行、较新目录版本、resync 或断线恢复才重新读取完整树。
 - 数据库投影从 LISTEN 回调移到已有有界串行发布路径；无订阅不做重投影，过载或失败转 resync，不静默丢最终状态。
-- 按[共享 Workspace 成员方案](workspace-membership.md#实时撤权与客户端状态)同步「我的空间」：分配或移除只刷新当事人的列表；空间改名或归档刷新其现成员的列表。订阅不接受客户端指定的用户 ID。
+- 按[共享 Workspace 成员方案](workspace-membership.md#实时撤权与客户端状态)同步「我的空间」：分配或移除只刷新当事人的列表，空间元数据变化刷新现成员的列表。发送端在交付受保护帧前按主库当前权限最终准入；通知仅用于加速失效。客户端丢弃失权正文、缓存与订阅，个人草稿及未知请求不转交或自动重发。
 
 验收以普通 Thread 状态变化的额外 Workspace tree GET 为零为准。结构操作继续全量恢复，不把行级增量宣传为全树拓扑增量。
+
+Workspace 成员资格只授权 Studio 产品资源，不转移 IDE 窗口所有权或个人浏览器视图。IDE 视图仍绑定登录用户、browser session 与当前连接；附件进入 IDE 同时要求当前成员资格和本人视图授权。`workspacePath`、`.code-workspace` 与宿主文件属于 Environment/OS 边界，不等同产品 Workspace；共享 Environment 上的终端、工具与 VS Code 仍受 Daemon 的 OS 账号权限控制。
 
 ## 工作区与对话交互
 

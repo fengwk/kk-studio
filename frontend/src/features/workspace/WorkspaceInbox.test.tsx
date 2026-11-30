@@ -35,7 +35,7 @@ describe('WorkspaceInbox', () => {
                 environmentName: 'dev',
                 waitingCount: 1,
                 createdAt: 99,
-                owner: { kind: 'CHAT_SPACE', id: spaceA, title: 'Studio' },
+                source: { kind: 'WORKSPACE', id: spaceA, title: 'Studio' },
               },
               {
                 type: 'INPUT',
@@ -47,7 +47,7 @@ describe('WorkspaceInbox', () => {
                 toolName: 'question',
                 argumentsJson: '{}',
                 createdAt: 10,
-                owner: { kind: 'CHAT_SPACE', id: spaceA, title: 'Studio' },
+                source: { kind: 'WORKSPACE', id: spaceA, title: 'Studio' },
               },
             ],
             nextCursor: 'next-page',
@@ -68,7 +68,7 @@ describe('WorkspaceInbox', () => {
                 argumentsJson: '{}',
                 queuedSameFileCount: 0,
                 createdAt: 20,
-                owner: { kind: 'CHAT_SPACE', id: spaceA, title: 'Studio' },
+                source: { kind: 'WORKSPACE', id: spaceA, title: 'Studio' },
               },
               {
                 type: 'INPUT',
@@ -80,7 +80,7 @@ describe('WorkspaceInbox', () => {
                 toolName: 'question',
                 argumentsJson: '{}',
                 createdAt: 50,
-                owner: { kind: 'SYSTEM', id: id(40), title: '' },
+                source: { kind: 'AGENT_TASK', id: id(40), title: '' },
               },
             ],
             nextCursor: null,
@@ -99,14 +99,14 @@ describe('WorkspaceInbox', () => {
               toolName: 'question',
               argumentsJson: '{}',
               createdAt: 60,
-              owner: { kind: 'CHAT_SPACE', id: spaceB, title: 'Support' },
+              source: { kind: 'WORKSPACE', id: spaceB, title: 'Support' },
             },
           ],
           nextCursor: null,
           total: 1,
         }), { headers: { 'Content-Type': 'application/json' } })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceB}/threads/${rootB}`) {
+      if (url.pathname === `/api/workspaces/${spaceB}/threads/${rootB}`) {
         return new Response(JSON.stringify({
           sessionId: id(32),
           sessionTitle: 'Incident',
@@ -122,13 +122,12 @@ describe('WorkspaceInbox', () => {
     const sockets = new FakeWebSocketHarness()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onOpen = vi.fn()
-    const view = render(
-      <QueryClientProvider client={client}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
-          <WorkspaceInbox userId="user-1" onOpen={onOpen} />
-        </ApplicationEventProvider>
-      </QueryClientProvider>,
-    )
+    const inbox = (ids: string[]) => <QueryClientProvider client={client}>
+      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <WorkspaceInbox userId="user-1" spaces={ids.map(id => ({ id }))} onOpen={onOpen} />
+      </ApplicationEventProvider>
+    </QueryClientProvider>
+    const view = render(inbox([spaceA, spaceB]))
 
     const socket = sockets.openLatest()
     await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: { kind: 'interactions' } }))
@@ -156,7 +155,12 @@ describe('WorkspaceInbox', () => {
     fireEvent.click(item)
     expect(onOpen).toHaveBeenCalledWith(spaceB, rootB)
 
-    view.unmount()
+    // Revoking another assigned Workspace removes its rows immediately, even if an Inbox reply still includes them.
+    fireEvent.click(trigger)
+    view.rerender(inbox([spaceA]))
+    expect(screen.queryByRole('button', { name: /Support/ })).not.toBeInTheDocument()
+    expect(await screen.findByText('No pending interactions')).toBeInTheDocument()
+    await waitFor(() => expect(client.getQueryCache().findAll({ queryKey: ['workspace-inbox', 'user-1', [spaceA, spaceB]] })).toEqual([]))
   })
 
   it('shows loading, error, empty, disabled non-space rows, and closes on Escape or outside pointerdown', async () => {
@@ -168,7 +172,7 @@ describe('WorkspaceInbox', () => {
     render(
       <QueryClientProvider client={client}>
         <ApplicationEventProvider url="ws://test/ws/events" socketFactory={new FakeWebSocketHarness().factory}>
-          <WorkspaceInbox userId="user-2" onOpen={onOpen} />
+          <WorkspaceInbox userId="user-2" spaces={[]} onOpen={onOpen} />
         </ApplicationEventProvider>
       </QueryClientProvider>,
     )
@@ -192,7 +196,7 @@ describe('WorkspaceInbox', () => {
     fireEvent.pointerDown(document.body)
     expect(screen.queryByRole('region', { name: 'Pending interactions' })).toBeNull()
 
-    // Non-CHAT_SPACE item is disabled with fallback title
+    // Agent-task item is disabled without inventing a Workspace placement
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({
       items: [{
         type: 'INPUT',
@@ -204,7 +208,7 @@ describe('WorkspaceInbox', () => {
         toolName: 'question',
         argumentsJson: '{}',
         createdAt: 100,
-        owner: { kind: 'SYSTEM', id: id(92), title: '' },
+        source: { kind: 'AGENT_TASK', id: id(92), title: '' },
       }],
       nextCursor: null,
       total: 1,

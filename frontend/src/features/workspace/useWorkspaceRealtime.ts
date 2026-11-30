@@ -8,7 +8,7 @@ import { workspaceKeys } from './queries'
 import { applyWorkspaceThreadPatch } from './workspace-tree-query'
 
 function isFirstScheduleRunsPage(queryKey: readonly unknown[], spaceId: string, scheduleId?: string): boolean {
-  if (queryKey[0] !== 'chat-spaces' || queryKey[1] !== spaceId || queryKey[2] !== 'schedules' || queryKey[4] !== 'runs') {
+  if (queryKey[0] !== 'workspaces' || queryKey[1] !== spaceId || queryKey[2] !== 'schedules' || queryKey[4] !== 'runs') {
     return false
   }
   if (scheduleId && queryKey[3] !== scheduleId) return false
@@ -16,7 +16,7 @@ function isFirstScheduleRunsPage(queryKey: readonly unknown[], spaceId: string, 
   return isRecord(cursor) && cursor.before === null
 }
 
-export function useWorkspaceRealtime(spaceId: string) {
+export function useWorkspaceRealtime(spaceId: string, onAccessLost?: () => void) {
   const query = useQueryClient()
   const events = useApplicationEvents()
   useEffect(() => {
@@ -68,10 +68,19 @@ export function useWorkspaceRealtime(spaceId: string) {
       schedules = allScheduleRuns = false
       scheduleIds.clear()
     }
-    function sync() { recoverTree = schedules = allScheduleRuns = true; flush() }
-    const unsubscribe = events.subscribe({ kind: 'chat-space', id: spaceId }, {
-      onSubscribed: sync, onResync: sync, onError: sync,
+    function sync() { if (active) { recoverTree = schedules = allScheduleRuns = true; flush() } }
+    const unsubscribe = events.subscribe({ kind: 'workspace', id: spaceId }, {
+      onSubscribed: sync, onResync: sync,
+      onError: code => {
+        if (!active) return
+        if (code !== 'RESOURCE_NOT_FOUND') { sync(); return }
+        active = false
+        clearTimeout(timer)
+        void query.cancelQueries()
+        onAccessLost?.()
+      },
       onEvent: (name, data) => {
+        if (!active) return
         if (name === 'tree' && isRecord(data) && typeof data.treeVersion === 'string') {
           const current = readTree()
           const version = BigInt(data.treeVersion)
@@ -101,5 +110,5 @@ export function useWorkspaceRealtime(spaceId: string) {
       },
     })
     return () => { active = false; unsubscribe(); clearTimeout(timer) }
-  }, [events, query, spaceId])
+  }, [events, onAccessLost, query, spaceId])
 }

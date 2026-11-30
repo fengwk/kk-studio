@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
@@ -50,7 +52,23 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.thread.threadId").value(idText(7)))
         .andExpect(jsonPath("$.version").value("3"));
 
+    verify(resourceAccess).lockThread(PRINCIPAL, id(7));
     verify(runtime).abandonExecution(id(7), id(9), 4L);
+  }
+
+  /** 撤权后人工控制不得查询执行根、写入或回读。 */
+  @Test
+  void revokedMemberCannotUpdateYolo() throws Exception {
+    doThrow(ResourceAccess.notFound()).when(resourceAccess).lockThread(PRINCIPAL, id(1));
+
+    mockMvc
+        .perform(
+            put("/api/harness/threads/" + idText(1) + "/yolo")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"yoloEnabled\":true}"))
+        .andExpect(status().isNotFound());
+
+    verifyNoInteractions(runtime);
   }
 
   /** 意图：非字符串/非规范版本与非 canonical UUID 在调用 Runtime 前以 400 拒绝。 */

@@ -3,13 +3,13 @@ package fun.fengwk.kkstudio.workspace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -43,6 +43,7 @@ public class WorkspaceSchedules {
 
   private static final class RejectedSubmission extends RuntimeException {
     private final ScheduleDTO schedule;
+    private final UUID actorUserId;
     private final String occurrence;
     private final Instant scheduled;
     private final Instant started;
@@ -50,12 +51,14 @@ public class WorkspaceSchedules {
 
     private RejectedSubmission(
         ScheduleDTO schedule,
+        UUID actorUserId,
         String occurrence,
         Instant scheduled,
         Instant started,
         DomainException cause) {
       super(cause);
       this.schedule = schedule;
+      this.actorUserId = actorUserId;
       this.occurrence = occurrence;
       this.scheduled = scheduled;
       this.started = started;
@@ -80,7 +83,7 @@ public class WorkspaceSchedules {
     this.triggerTransaction.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
   }
 
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ScheduleDTO> list(StudioPrincipal actor, UUID space) {
     spaces.get(actor, space);
     return repository.list(space);
@@ -95,8 +98,9 @@ public class WorkspaceSchedules {
 
   @Transactional
   public ScheduleDTO create(StudioPrincipal actor, UUID space, UUID key, ScheduleDraftDTO draft) {
-    lock(actor, space);
-    UUID id = WorkspaceService.derivedId("schedule", space, key);
+    spaces.lock(actor, space);
+    UUID scope = WorkspaceService.derivedId("actor-workspace", actor.userId(), space);
+    UUID id = WorkspaceService.derivedId("schedule", scope, key);
     String hash = WorkspacePlacements.fingerprint(draft);
     var existing = repository.creationHash(space, id);
     if (existing.isPresent()) {
@@ -115,15 +119,35 @@ public class WorkspaceSchedules {
 
   @Transactional
   public ScheduleDTO patch(StudioPrincipal actor, UUID space, UUID id, SchedulePatchDTO patch) {
-    lock(actor, space);
+    spaces.lock(actor, space);
     var old = repository.get(space, id, true);
     requireVersion(old, WorkspaceInput.version(patch.expectedVersion()));
-    var draft =
-        new ScheduleDraftDTO(
-            value(patch.title(), old.title()), value(patch.message(), old.message()),
-            value(patch.enabled(), old.enabled()), value(patch.trigger(), old.trigger()),
-            value(patch.timeZone(), old.timeZone()), value(patch.target(), old.target()));
-    var schedule = configure(actor, space, id, old.version() + 1, draft, old);
+    boolean changesConfiguration =
+        patch.title() != null
+            || patch.message() != null
+            || patch.trigger() != null
+            || patch.timeZone() != null
+            || patch.target() != null;
+    ScheduleDTO schedule;
+    if (Boolean.TRUE.equals(patch.runAsSelf())) {
+      if (old.enabled() || changesConfiguration || patch.enabled() != null) {
+        throw invalid();
+      }
+      schedule = paused(old, actor.userId());
+    } else if (Boolean.FALSE.equals(patch.enabled()) && !changesConfiguration) {
+      schedule = paused(old, old.runAsUserId());
+    } else {
+      if (!actor.userId().equals(old.runAsUserId())) {
+        throw DomainException.forbidden(
+            "SCHEDULE_RUN_AS_REQUIRED", "Only the execution account may edit or enable a schedule");
+      }
+      var draft =
+          new ScheduleDraftDTO(
+              value(patch.title(), old.title()), value(patch.message(), old.message()),
+              value(patch.enabled(), old.enabled()), value(patch.trigger(), old.trigger()),
+              value(patch.timeZone(), old.timeZone()), value(patch.target(), old.target()));
+      schedule = configure(actor, space, id, old.version() + 1, draft, old);
+    }
     repository.update(space, schedule);
     // Replacing the mailbox fences claims acquired under the previous configuration version.
     refreshWork(schedule);
@@ -133,14 +157,14 @@ public class WorkspaceSchedules {
 
   @Transactional
   public void delete(StudioPrincipal actor, UUID space, UUID id, long expectedVersion) {
-    lock(actor, space);
+    spaces.lock(actor, space);
     requireVersion(repository.get(space, id, true), expectedVersion);
     work.delete(id);
     repository.delete(space, id);
     WorkspaceNotifications.schedules(jdbc, space, id);
   }
 
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ScheduleRunPageDTO runs(StudioPrincipal actor, UUID space, UUID id, String before) {
     spaces.get(actor, space);
     repository.get(space, id, false);
@@ -149,18 +173,18 @@ public class WorkspaceSchedules {
 
   public ScheduleRunDTO run(StudioPrincipal actor, UUID space, UUID id, UUID key) {
     Instant requested = repository.now();
-    String occurrence = "manual:" + key;
+    String occurrence = "manual:" + actor.userId() + ":" + key;
     try {
       return triggerTransaction.execute(
           status -> {
-            lock(actor, space);
+            spaces.lock(actor, space);
             return trigger(
                 actor, space, repository.get(space, id, true), occurrence, requested, false);
           });
     } catch (RejectedSubmission rejected) {
       return triggerTransaction.execute(
           status -> {
-            lock(actor, space);
+            spaces.lock(actor, space);
             repository.get(space, id, true);
             return recordRejection(space, rejected);
           });
@@ -172,7 +196,7 @@ public class WorkspaceSchedules {
   }
 
   public void release(WorkClaim claim) {
-    work.release(claim);
+    work.releasePreservingDue(claim);
   }
 
   public void auto(WorkClaim claim) {
@@ -185,44 +209,48 @@ public class WorkspaceSchedules {
 
   private void auto(WorkClaim claim, RejectedSubmission rejected) {
     UUID id = claim.targetId();
-    var space = repository.spaceOf(id);
-    if (space.isEmpty()) {
+    var identity = repository.executionIdentity(id).orElse(null);
+    if (identity == null) {
       return;
     }
-    var owner = repository.ownerOf(space.get());
-    if (!users.acquireEnabled(owner)) {
+    UUID space = identity.workspaceId();
+    UUID userId = identity.runAsUserId();
+    var access = users.shareAccess(userId);
+    spaces.lockWorkspace(space);
+    boolean member = spaces.lockMember(space, userId);
+    var schedule = repository.find(space, id, true).orElse(null);
+    if (schedule == null || !schedule.enabled() || !userId.equals(schedule.runAsUserId())) {
       return;
     }
-    var actor = new StudioPrincipal(owner, "", StudioRole.USER);
-    spaces.lock(actor, space.get());
-    if (repository.creationHash(space.get(), id).isEmpty()) {
-      return;
-    }
-    var schedule = repository.get(space.get(), id, true);
+    var mailbox = work.find(id).orElse(null);
     Instant now = repository.now();
-    Instant due = schedule.nextDueAt();
-    if (!schedule.enabled()
-        || due == null
-        || due.isAfter(now)
-        || work.find(id)
-            .filter(
-                w ->
-                    w.wakeVersion() == claim.claimedWakeVersion()
-                        && claim.leaseToken().equals(w.leaseToken())
-                        && w.leaseUntil().isAfter(now)
-                        && due.equals(w.availableAt()))
-            .isEmpty()) {
+    if (mailbox == null
+        || mailbox.availableAt().isAfter(now)
+        || mailbox.wakeVersion() != claim.claimedWakeVersion()
+        || !claim.leaseToken().equals(mailbox.leaseToken())
+        || !mailbox.leaseUntil().isAfter(now)) {
       return;
     }
-    var latest =
-        ScheduleTiming.previous(schedule.trigger(), schedule.timeZone(), now)
-            .filter(at -> !at.isBefore(due));
-    Instant occurrence = latest.orElse(due);
+    if (access == null || !access.enabled() || !member) {
+      repository.update(space, paused(schedule, userId));
+      work.finishUnchangedClaim(claim, null);
+      WorkspaceNotifications.schedules(jdbc, space, id);
+      return;
+    }
     if (rejected == null) {
-      trigger(actor, space.get(), schedule, "auto:" + occurrence, occurrence, latest.isEmpty());
+      Instant due = mailbox.availableAt();
+      var latest =
+          ScheduleTiming.previous(schedule.trigger(), schedule.timeZone(), now)
+              .filter(at -> !at.isBefore(due));
+      Instant occurrence = latest.orElse(due);
+      var actor = new StudioPrincipal(userId, "", access.role());
+      trigger(actor, space, schedule, "auto:" + occurrence, occurrence, latest.isEmpty());
     } else {
-      // The live claim above still fences the same configuration and mailbox.
-      recordRejection(space.get(), rejected);
+      if (!userId.equals(rejected.actorUserId)
+          || schedule.version() != rejected.schedule.version()) {
+        return;
+      }
+      recordRejection(space, rejected);
     }
     // A later minute can become due between the failed submission and its outcome transaction.
     // Keep that occurrence pending instead of advancing it without a submission attempt.
@@ -231,12 +259,7 @@ public class WorkspaceSchedules {
         next(schedule.trigger(), schedule.timeZone(), advanceFrom, 1).stream()
             .findFirst()
             .orElse(null);
-    repository.advance(id, following);
-    if (following == null) {
-      work.complete(claim);
-    } else {
-      work.rescheduleAt(claim, following);
-    }
+    work.finishUnchangedClaim(claim, following);
   }
 
   private ScheduleRunDTO trigger(
@@ -260,7 +283,8 @@ public class WorkspaceSchedules {
         output = targets.submit(actor, space, schedule, key, previous);
       } catch (DomainException rejection) {
         // Roll back partial Harness writes and its physical lock ledger before recording failure.
-        throw new RejectedSubmission(schedule, occurrence, scheduled, started, rejection);
+        throw new RejectedSubmission(
+            schedule, actor.userId(), occurrence, scheduled, started, rejection);
       }
     }
     String reason = expired ? "EXPIRED" : output == null ? "EXECUTION_NOT_SETTLED" : null;
@@ -270,6 +294,7 @@ public class WorkspaceSchedules {
             scheduled,
             started,
             schedule.timeZone(),
+            actor.userId(),
             output != null ? Result.SUBMITTED : Result.SKIPPED,
             reason,
             null);
@@ -290,6 +315,7 @@ public class WorkspaceSchedules {
             rejected.scheduled,
             rejected.started,
             schedule.timeZone(),
+            rejected.actorUserId,
             Result.NOT_SUBMITTED,
             rejected.reason,
             null);
@@ -298,11 +324,18 @@ public class WorkspaceSchedules {
     return record;
   }
 
-  private void lock(StudioPrincipal actor, UUID space) {
-    if (!users.acquireEnabled(actor.userId())) {
-      throw DomainException.unauthorized("NOT_AUTHENTICATED", "Account is disabled");
-    }
-    spaces.lock(actor, space);
+  private static ScheduleDTO paused(ScheduleDTO schedule, UUID runAsUserId) {
+    return new ScheduleDTO(
+        schedule.id(),
+        schedule.title(),
+        schedule.message(),
+        false,
+        schedule.trigger(),
+        schedule.timeZone(),
+        schedule.target(),
+        runAsUserId,
+        null,
+        schedule.version() + 1);
   }
 
   private ScheduleDTO configure(
@@ -321,7 +354,7 @@ public class WorkspaceSchedules {
         || draft.enabled() == null) {
       throw invalid();
     }
-    targets.validate(actor, space, draft.target());
+    targets.validate(space, draft.target());
     boolean timingUnchanged =
         old != null
             && old.trigger().equals(draft.trigger())
@@ -344,6 +377,7 @@ public class WorkspaceSchedules {
         draft.trigger(),
         draft.timeZone(),
         draft.target(),
+        actor.userId(),
         due,
         version);
   }

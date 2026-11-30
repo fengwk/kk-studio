@@ -14,9 +14,9 @@ Pane 布局、未发送输入、上传进度与编辑草稿由浏览器保存。
 QueryClient → ApplicationContributions → Account。账号进入已登录状态后挂载 ApplicationEvent，由共享 manager 管理订阅。
 查询默认关闭自动 retry 与窗口聚焦刷新。
 
-[`AppRouter`](../../frontend/src/app/router.tsx) 声明 `/`、`/chat-spaces/:spaceId` 和 `/settings/:section`。登录不改变地址；`/` 进入本浏览器最近访问的活跃空间，或服务端返回的首个活跃空间，不隐式创建资源。
+[`AppRouter`](../../frontend/src/app/router.tsx) 声明 `/`、`/workspaces/:workspaceId` 和 `/settings/:section`。登录不改变地址；`/` 在本次成员列表中选择仍可访问的活跃空间。无分配显示空态，只有归档项时显示归档入口，不隐式创建空间。
 
-[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单（`AccountMenu`）、[`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx)、[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)、Canvas（复用 `CanvasWorkbench`）与 [`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)、IDE 异步关闭守卫（`IdePaneCloseContext` / `IdeWorkspaceProvider`）及 [`EnvironmentList`](../../frontend/src/features/environment/ide/EnvironmentList.tsx) 组装进 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx)。外壳只认识窗格契约（`PaneTarget` / `PaneRendererProps` / `PaneRenderers`）与通用 `PaneLayout`：目录、当前空间状态与定时任务（[`WorkspaceSchedules`](../../frontend/src/features/workspace/WorkspaceSchedules.tsx) 与 [`ScheduleEditorDialog`](../../frontend/src/features/workspace/ScheduleEditorDialog.tsx)）入口、跨空间 [`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx)、环境操作、窗格内替换/openBeside 和 `?thread=` / `?canvas=` 深链共用打开流程（空草稿直接打开，否则弹出目标选择层；替换或关闭含未发送输入的窗格先确认，IDE 视图先等待关闭守卫；已在别处打开的 Thread 或同环境同 viewId 的 VS Code 移到目标窗格并让原窗格回到新会话（侧栏与 New Window 每次分配独立 viewId），Canvas 可多窗格打开）。目录和目录菜单支持行内新建目录、行内改名与桌面原生 / 触屏长按拖拽移动；定时页签通过 `/api/chat-spaces/{spaceId}/schedules*` 管理空间定时任务（`enabled` 独立开关、预览校验、`expectedVersion` 乐观锁与 409 回读保留输入、立即运行只新增运行记录并展开最新记录、单任务内联执行记录游标栈分页及复用外壳打开对应 Thread 且不改目录状态）。窗格布局、目录展开和侧栏宽度以 `(userId, spaceId)` 为键保存在浏览器；窄屏抽屉仅在焦点位于外壳 DOM 内时消费 `Escape`，避免拦截已 portal 弹层的 `Escape`。`chat-space` WebSocket 的 `tree`、`threads`、`space` 与 `schedules` 只经 500ms 合并后失效回读，不直接写入缓存；`WorkspaceInbox` 分页读取无 `rootThreadId` 的 `GET /api/harness/interactions`（排除 `ENVIRONMENT_WAIT`，按 `rootThreadId` 去重并优先 `CHAT_SPACE`），通过全局 `interactions` `changed` 帧刷新，点击切入所属空间并打开对应 Thread。更多工作区设计见 [工作区设计](../workspace-design.md) 与 [工作区交互契约](../workspace-interactions.md)。
+[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单、Thread、Canvas、IDE 与 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx) 组合。外壳通过窗格契约提供目录、空间内内容、定时任务、跨空间待办及环境操作；布局、目录展开和侧栏宽度按 `(userId, workspaceId)` 保存。空间资源使用 `/api/workspaces/{workspaceId}/…`；空间管理使用 `/api/admin/workspaces`。工作区路由与成员访问按 Workspace ID 定位。更多现行交互见[工作区设计](../workspace-design.md)与[工作区交互契约](../workspace-interactions.md)。
 [`WorkspaceSidebar`](../../frontend/src/features/workspace/WorkspaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`WorkspaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
@@ -102,11 +102,11 @@ Thread Snapshot 只有一份 query 缓存，通过
 并发提示、按原 query 回读权威树；较新的合法 WS 快照取消并取代迟到的 HTTP 结果。投影失败或坏载荷
 保留旧树并显示刷新失败，继续接收后续推送。没有定时回读。
 
-Workspace 目录按 `{kind:'chat-space',id}` 订阅。`tree` 事件携带递增后的 `treeVersion`，只在它严格高于缓存版本时触发完整目录 GET；重复或旧提示不导致重复读取。`threads` 事件携带 `{change:'threads',treeVersion,thread}`，其中 `thread` 是单个公开执行根的 `WorkspaceThreadDTO`。目录版本一致且目标已存在时，摘要是完整的一行而非操作序列，可跨 Thread 版本直接替换缓存中的旧行，保留其他分支。较旧 Thread 版本和重复摘要丢弃；子执行变化可能在同一根版本下更新状态或最近活动时间。迟到的 HTTP 响应不覆盖请求期间收到的较新补丁。没有目录基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或 WebSocket 重连时，全量读取目录恢复。
+空间内订阅 `{kind:'workspace',id:workspaceId}`。`tree` 的 `treeVersion` 严格高于本地版本时重读目录；`threads` 的完整行摘要在目录版本匹配且目标存在时直接替换，不触发完整目录 GET。相同根版本的子执行变化仍可更新状态；迟到的目录响应不覆盖更新的摘要。缺少有效基线、收到 `resync` 或重连时回读目录。
 
-空间列表按无 ID 的 `{kind:'chat-spaces'}` 资源订阅。`changed` 事件的 `data` 固定为 `{change:'chat-spaces'}`，只表示当前登录用户的空间列表已变化；收到后读取权威空间列表，不从事件内容推断名称或 ID。
+「我的空间」订阅 `{kind:'workspaces'}`，不带 ID；收到 `data.change='workspaces'` 时重读自己的列表，管理页使用独立查询。确认撤权后卸载失权窗格、取消相关请求与订阅，并丢弃迟到结果、正文和签名 URL 缓存。切换账号或恢复标签页时不展示未经验证的旧正文；个人草稿与未知请求键隔离保留，不转交或自动重发。网络错误不等同撤权。
 
-待处理交互列表订阅全局 `interactions`：[`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx) 在 `changed`、首次订阅与 `resync` 时失效重读 `GET /api/harness/interactions`（分页排空并排除 `ENVIRONMENT_WAIT`，按 `rootThreadId` 去重、优先归属 `CHAT_SPACE` 的条目）。
+待处理交互列表订阅全局 `interactions`：[`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx) 在 `changed`、首次订阅与 `resync` 时失效重读 `GET /api/harness/interactions`。来源字段 `source.kind` 使用 `WORKSPACE` 或 `AGENT_TASK`；可见范围由服务端按当前授权决定。
 环境注册表与连接租约订阅 environments：changed、subscribed 与 resync 都回读权威列表；
 连接失效是时间事实而非写入事实，客户端只按最早的 `statusExpiresAt` 排一次回读（越过截止点一个短容差），
 不轮询、也不维护本地过期集合，租约续期或任何 changed 更新数据后自动重排。
@@ -164,7 +164,7 @@ Tool、Skill、Subagent 和 Cache 检查器展示结构化事实。
 
 ## Workspace 与 Thread 提交控制
 
-工作区以 `(userId, space.id)` 挂载：Chat Space 在 [`SpaceDefaults`](../../frontend/src/features/workspace/SpaceDefaults.tsx) 中配置默认 Agent、Environment 与 YOLO 开关；新建空间继承当前空间默认值，新空白草稿窗格继承当前空间的默认设置，已有 Thread、分支与 fork 沿各自历史恢复设置，不受空间默认值改动影响。
+工作区客户端状态以 `(userId, workspaceId)` 隔离。草稿可通过 `SessionCreateDTO.agentName` 选择本次会话的 Agent；未选择时使用空间默认值。修改空间默认值走管理接口，不覆盖已有 Thread、分支和 fork 恢复的设置。
 Thread 异步操作按 `(threadId, binding epoch)` 隔离；即使 A → B → A，旧绑定的迟到结果
 也不能改写当前 UI 或清除新 pending 记录，原 Thread 的草稿持久化仍按自身身份处理。
 
@@ -173,8 +173,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 
 已关闭 `TURN_END` 回合 footer 提供“从此处分支”与“从此处新建会话”入口，
 分别经 `EntryBranchContext` / `EntryForkContext` 打开 [`TurnCutDialog`](../../frontend/src/features/thread/workspace/TurnCutDialog.tsx)：
-按后端规则规范化名称（`normalizeThreadName`）后提交 `POST /api/chat-spaces/{spaceId}/sessions/{id}/branches`
-或 `POST /api/chat-spaces/{spaceId}/sessions/{id}/forks`，创建成功后直接在当前窗格替换为返回的 Thread；
+规范化名称后提交 `POST /api/workspaces/{workspaceId}/sessions/{id}/branches` 或 `POST /api/workspaces/{workspaceId}/sessions/{id}/forks`，创建成功后在当前窗格打开返回的 Thread；
 409 `THREAD_NAME_EXISTS` 与校验错误留在弹窗中原地反馈。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
@@ -185,7 +184,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 未被只读层或 Debug 覆盖时复用 Composer 聚焦并把光标放在既有文字末尾；选择其他 pane
 会作废迟到意图，后台 Snapshot 更新不会再次抢焦点。
 已计划但尚未执行的 Composer 聚焦也在 pane 失去 workspace 焦点时取消。
-本地快照按 `(userId, spaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
+本地快照按 `(userId, workspaceId)` 保存布局、各窗格的 `PaneTarget` 绑定、目录展开与侧栏宽度；
 无效的布局快照回到默认单草稿状态。有效布局中的缺失或无效绑定显示为新会话草稿；
 同一画布槽位重复绑定时，仅保留布局顺序中的第一个绑定。服务端已保存的对话与画布仍可从当前空间打开。
 
@@ -210,7 +209,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 [`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
 `ThreadPane` 与命令控制 Hook 只消费必填投影；命令批直接从该投影构建。
 
-草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、Chat Space 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新后仍可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
+草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、Workspace 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新并确认仍有访问权限后可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
 
 已有 Thread 的命令批在发送前冻结幂等键、payload 与顺序；设置批次还冻结 cursor。
 `pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
@@ -248,7 +247,7 @@ Thread ID 前 8 位，悬停查看完整值，复制按钮复制完整 ID。
 
 根交互区与工作区共用 `InteractionCardBody` / `ApprovalCard`。非文件变更工具的审批显示一次完整 `argumentsJson`（含 bash 的 workdir），
 默认权限原因本地化，额外原因完整展示；允许是唯一主动作，拒绝复用共享 Button 的 ghost + danger。
-跨空间待办由 `WorkspaceInbox` 展示所属 `owner.title` 并跳转所属空间与执行根；根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
+跨空间待办由 `WorkspaceInbox` 展示所属 Workspace 并跳转到对应空间与执行根；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`。根面板内交互卡片只按需呈现 `subagent` 入口，不重复显示归属标签。
 审批与问卷的写回仍使用原始 Thread 与 invocation 身份，来源导航不改变它。两者遇到 409 时与成功提交一样
 先回读最新事实（失效交互列表并请求 Thread 快照刷新）：事项已不在待处理列表就按已由其他端处理移出列表，
 仍在待处理就解除锁定、改用新的决定或提交身份，等用户重新确认，不重放被拒的旧决定。
@@ -291,7 +290,7 @@ RUNNING、EXIT_PENDING 与 WAITING 都计入活跃数，停止控制独立展示
 不重复根节点，不绘制无活跃后代的空壳。根本地空闲仍继续查询，整树 Stop 仍然可用。
 树行、Task 卡和系统回执使用 `ThreadInspectionButton` 在当前窗格打开只读子 Thread。根层保持挂载但隐藏，
 保留草稿、上传和阅读位置；返回时弹出当前查看层，不动浏览器历史。内部执行没有公开的页面地址；
-公开 Thread 通过 Chat Space 深链打开。执行树刷新失败保留最后有效快照并显示错误。
+公开 Thread 通过 `/workspaces/:workspaceId?thread=…` 深链打开；服务端验证成员资格，明确不可访问的深链不以其他空间代替。执行树刷新失败保留最后有效快照并显示错误。
 输入编排由 `ThreadComposer` 持有，DOM、光标、IME 与 Pill 由 `ComposerEditor` 隔离。
 工具卡片按各自 invocation 的结果判定终态：同批其他调用尚未物化 durable 结果时，
 已完成调用仍显示其结果，等待审批的调用保持未决。结果配对使用

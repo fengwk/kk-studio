@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { MAX_PANES } from './panes/model'
@@ -54,7 +54,7 @@ export type PaneFocusIntent = {
 
 /** What the workspace gives the component that renders one pane target. */
 export type PaneRendererProps<T extends PaneTarget> = {
-  space: ChatSpaceDTO
+  space: WorkspaceDTO
   target: T
   /** The pane is the focused pane. */
   active: boolean
@@ -68,8 +68,6 @@ export type PaneRendererProps<T extends PaneTarget> = {
   onUnsentChange: (unsent: boolean) => void
   /** Report a dynamic display title for this pane's header; cleared when the target changes. */
   onTitleChange?: (title: string | undefined) => void
-  /** Open the space's default configuration (default Agent, environment and permission). */
-  openSpaceSettings: () => void
   /** One-shot focus request targeting this pane's composer once ready and uncontested. */
   focusIntent?: PaneFocusIntent
   /** Acknowledge consumption or invalidation of a focus request token. */

@@ -1,24 +1,23 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import org.jspecify.annotations.Nullable;
+
 import java.util.Collection;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
-/** The product placement of Harness sessions and Canvas documents, including archived spaces. */
+/** Product placement of Harness sessions and Canvas documents, including archived workspaces. */
 public interface ResourceOwnership {
   enum Kind {
     SESSION,
     CANVAS
   }
 
-  record Owner(UUID spaceId, String spaceTitle, UUID ownerUserId) {}
+  record Placement(UUID workspaceId, String workspaceTitle, boolean member) {}
 
-  /** Missing/unregistered IDs are omitted from the result. */
-  Map<UUID, Owner> findOwners(Kind kind, Collection<UUID> ids);
+  /** Unregistered IDs are omitted. A null user requests scope only, never membership. */
+  Map<UUID, Placement> findPlacements(Kind kind, Collection<UUID> ids, @Nullable UUID userId);
 
-  default Optional<Owner> findOwner(Kind kind, UUID id) {
-    return Optional.ofNullable(findOwners(kind, List.of(id)).get(id));
-  }
+  /** Holds the member row for share until the caller's transaction ends. */
+  boolean lockMember(UUID workspaceId, UUID userId);
 }

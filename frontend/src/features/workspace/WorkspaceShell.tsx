@@ -1,15 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PanelLeftOpen } from 'lucide-react'
-import { ApiError, apiErrorDetail, isConflictReason } from '@/shared/api/client'
-import type { ChatSpaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import { ApiError, apiErrorDetail, isConflictReason, isNotFoundError } from '@/shared/api/client'
+import type { WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
-import { createUuid } from '@/shared/lib/uuid'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { NameDialog } from '@/shared/ui/overlays/NameDialog'
 import { CanvasCreationDialog } from './CanvasCreationDialog'
 import { isVersionConflict } from './workspace-action-retry'
 import { newDraft } from './pane-bindings'
@@ -17,7 +15,6 @@ import type { PaneRenderers, PaneOpenTarget } from './pane-target'
 import { PaneLayout } from './panes'
 import { workspaceKeys } from './queries'
 import { indexRows, treeRows, type TreeDrop, type TreeRow } from './resource-tree'
-import { SpaceDefaults } from './SpaceDefaults'
 import { SpaceMenu } from './SpaceMenu'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
@@ -25,26 +22,28 @@ import { WorkspaceInbox } from './WorkspaceInbox'
 import { WorkspaceSchedules } from './WorkspaceSchedules'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar } from './WorkspaceSidebar'
 import { WorkspaceStatus, WorkspaceTree } from './WorkspaceTree'
-import { createCanvas, createFolder, createSpace, deleteTreeRow, getThreadPlacement, moveTreeRow, patchSpace, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
+import { createCanvas, createFolder, deleteTreeRow, getThreadPlacement, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
 import { workspaceTreeQuery } from './workspace-tree-query'
 import './workspace-shell.css'
 
 const workspaceErrors = {
   FOLDER_NAME_EXISTS: 'workspace.nameExists',
-  CHAT_SPACE_TITLE_EXISTS: 'workspace.nameExists', THREAD_NAME_EXISTS: 'workspace.nameExists',
+  THREAD_NAME_EXISTS: 'workspace.nameExists',
   THREAD_RENAME_RETRY: 'workspace.versionConflict',
-  LAST_ACTIVE_CHAT_SPACE: 'workspace.lastSpace', FOLDER_NOT_EMPTY: 'workspace.folderNotEmpty',
+  FOLDER_NOT_EMPTY: 'workspace.folderNotEmpty',
   LAST_ROOT_FOLDER: 'workspace.lastRoot', RESOURCE_IN_USE: 'workspace.inUse',
   EXECUTION_NOT_SETTLED: 'workspace.notSettled',
 } as const
 
 export type WorkspaceShellProps = {
   userId: string
-  space: ChatSpaceDTO
-  spaces: ChatSpaceDTO[]
+  space: WorkspaceDTO
+  spaces: WorkspaceDTO[]
   selectSpace: (id: string) => void
   openInteraction: (spaceId: string, threadId: string) => void
   goToSettings: () => void
+  onAccessLost?: () => void
+  verifyingAccess?: boolean
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
   environments?: ComponentType<{ open: OpenTarget }>
@@ -55,10 +54,20 @@ export type WorkspaceShellProps = {
 
 export function WorkspaceShell(props: WorkspaceShellProps) {
   const { t } = useI18n()
-  useWorkspaceRealtime(props.space.id)
-  const tree = useQuery(workspaceTreeQuery(useQueryClient(), props.space.id))
-  if (!tree.data) return <StateBlock title={t(tree.isError ? 'workspace.unavailable' : 'workspace.loading')} tone={tree.isError ? 'danger' : undefined} />
-  return <WorkspaceBody {...props} tree={tree.data} />
+  const [denied, setDenied] = useState(false)
+  const { onAccessLost } = props
+  const reject = useCallback(() => { setDenied(true); onAccessLost?.() }, [onAccessLost])
+  useWorkspaceRealtime(props.space.id, reject)
+  const tree = useQuery({ ...workspaceTreeQuery(useQueryClient(), props.space.id), enabled: !denied })
+  const notFound = isNotFoundError(tree.error)
+  useEffect(() => { if (notFound) reject() }, [notFound, reject])
+  if (denied || notFound || !tree.data) {
+    const unavailable = denied || tree.isError
+    return <StateBlock title={t(unavailable ? 'workspace.unavailable' : 'workspace.loading')} tone={unavailable ? 'danger' : undefined} />
+  }
+  return <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
+    <WorkspaceBody {...props} tree={tree.data} />
+  </Activity>
 }
 
 function loadSidebar(key: string): { width: number; expanded?: string[] } {
@@ -83,14 +92,13 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
   const [drawer, setDrawer] = useState(false)
   const [notice, setNotice] = useState<{ title: string; detail?: string | null }>()
   const report = useCallback((title: string) => setNotice({ title }), [])
-  const [creation, setCreation] = useState<{ kind: 'canvas'; folderId: string } | { kind: 'space'; key: string }>()
+  const [creation, setCreation] = useState<string>()
   const [deletion, setDeletion] = useState<{ row: TreeRow; request: TreeDeletion; busy?: boolean; error?: string }>()
-  const [defaults, setDefaults] = useState(false)
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
   const consumed = useRef('')
-  const panes = useWorkspacePanes({ userId, space, rows: index, renderers, closeView, report, openSpaceSettings: () => setDefaults(true) })
+  const panes = useWorkspacePanes({ userId, space, rows: index, renderers, closeView, report })
   const fullscreen = panes.layoutProps.fullscreen
   const openPane = panes.open
   const errorText = (error: unknown) => {
@@ -105,14 +113,14 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     }
     return t('shared.requestFailed')
   }
-  const refresh = (isSpace: boolean) => query.invalidateQueries({ queryKey: isSpace ? workspaceKeys.spaces() : workspaceKeys.tree(space.id), exact: true })
-  async function write<T>(run: () => Promise<T>, isSpace = false) {
+  const refresh = () => query.invalidateQueries({ queryKey: workspaceKeys.tree(space.id), exact: true })
+  async function write<T>(run: () => Promise<T>) {
     try {
       const result = await run()
-      await refresh(isSpace)
+      await refresh()
       return result
     } catch (error) {
-      if (isVersionConflict(error) || isConflictReason(error, 'THREAD_RENAME_RETRY')) await refresh(isSpace)
+      if (isVersionConflict(error) || isConflictReason(error, 'THREAD_RENAME_RETRY')) await refresh()
       throw new Error(errorText(error), { cause: error })
     }
   }
@@ -159,10 +167,9 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     else next.delete(id)
     return next
   }), [])
-  function create(kind: 'canvas' | 'session' | 'space', parentId?: string) {
+  function create(kind: 'canvas' | 'session', parentId?: string) {
     if (kind === 'session') { if (parentId) toggle(parentId, true); open(newDraft(parentId)); return }
-    if (kind === 'canvas' && parentId) setCreation({ kind, folderId: parentId })
-    if (kind === 'space') setCreation({ kind, key: createUuid() })
+    if (parentId) setCreation(parentId)
   }
   function move(row: TreeRow, drop: TreeDrop) {
     void write(() => moveTreeRow(space.id, row, drop, tree.treeVersion)).then(() => {
@@ -173,7 +180,10 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     const expectedTreeVersion = tree.treeVersion
     const { id, kind } = row
     if (kind === 'canvas') {
-      void readCanvasRevision(id).then(expectedRevision => setDeletion({ row, request: { kind, id, expectedTreeVersion, expectedRevision } }))
+      void query.fetchQuery({
+        queryKey: [...workspaceKeys.tree(space.id), 'canvasRevision', id],
+        queryFn: ({ signal }) => readCanvasRevision(id, signal),
+      }).then(expectedRevision => setDeletion({ row, request: { kind, id, expectedTreeVersion, expectedRevision } }))
         .catch(error => report(errorText(error)))
     } else if (kind === 'thread') {
       const parent = row.parentId && index.get(row.parentId)
@@ -197,14 +207,8 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     }}>
     <WorkspaceSidebar fullscreen={fullscreen} storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
-      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={() => create('space')}
-        settings={() => setDefaults(true)} rename={async (item, title) => { await write(() => patchSpace(item.id, { title, expectedVersion: item.version }), true) }}
-        archive={(item, archived) => void write(() => patchSpace(item.id, { archived, expectedVersion: item.version }), true)
-          .then(() => {
-            if (!archived) selectSpace(item.id)
-            else { const next = spaces.find(candidate => !candidate.archivedAt && candidate.id !== item.id); if (next) selectSpace(next.id) }
-          }).catch((error: Error) => report(error.message))} />}
-      inbox={<WorkspaceInbox userId={userId} onOpen={(spaceId, threadId) => { if (drawer) closeDrawer(); openInteraction(spaceId, threadId) }} />}
+      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} />}
+      inbox={<WorkspaceInbox userId={userId} spaces={spaces} onOpen={(spaceId, threadId) => { if (drawer) closeDrawer(); openInteraction(spaceId, threadId) }} />}
       needsAttention={[...index.values()].some(row => row.kind === 'thread' && row.thread.state === 'NEEDS_YOU')}
       panels={{
         directory: <WorkspaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow} create={create}
@@ -227,13 +231,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     {notice && <Dialog title={notice.title} onClose={() => setNotice(undefined)}>
       {notice.detail && <p className="modal-body">{notice.detail}</p>}
     </Dialog>}
-    {creation?.kind === 'space' && <NameDialog title={t('workspace.newSpace')}
-      onCancel={() => setCreation(undefined)} onConfirm={async name => {
-        const next = await write(() => createSpace({ title: name, rootFolderName: t('workspace.defaultFolder'),
-          defaultAgentName: space.defaultAgentName, defaultEnvironmentId: space.defaultEnvironmentId, defaultYoloEnabled: space.defaultYoloEnabled }, creation.key), true)
-        setCreation(undefined); selectSpace(next.id)
-      }} />}
-    {creation?.kind === 'canvas' && <CanvasCreationDialog folderId={creation.folderId} treeVersion={tree.treeVersion}
+    {creation && <CanvasCreationDialog folderId={creation} treeVersion={tree.treeVersion}
       onCancel={() => setCreation(undefined)} onCreate={async ({ folderId, name, expectedTreeVersion, key }) => {
         const canvas = await write(() => createCanvas(space.id, { folderId, title: name, expectedTreeVersion }, key))
         toggle(folderId, true); setCreation(undefined); open({ kind: 'canvas', canvasId: canvas.id })
@@ -252,6 +250,5 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
           })
       },
     } : null} />
-    {defaults && <SpaceDefaults space={space} onClose={() => setDefaults(false)} save={body => write(() => patchSpace(space.id, body), true)} />}
   </div>
 }

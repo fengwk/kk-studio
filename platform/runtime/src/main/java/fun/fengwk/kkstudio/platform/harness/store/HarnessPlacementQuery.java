@@ -1,8 +1,12 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +24,87 @@ public class HarnessPlacementQuery {
   public record SessionTitle(UUID id, String title) {}
 
   public record PublicThread(UUID id, UUID sessionId, UUID rootId, String title, long version) {}
+
+  public record ThreadRoot(UUID threadId, UUID rootId, UUID sessionId, ThreadKind kind) {}
+
+  /** Only existing targets with an existing canonical root have a product scope. */
+  public List<ThreadRoot> threadRoots(Collection<UUID> threadIds) {
+    if (threadIds.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            """
+        select t.id as thread_id, r.id as root_id, r.session_id, r.kind
+        from harness_thread t join harness_thread r on r.id = t.root_thread_id
+        where t.id in (:ids) and r.root_thread_id = r.id and r.parent_thread_id is null
+        """)
+        .param("ids", threadIds)
+        .query(
+            (rs, row) ->
+                new ThreadRoot(
+                    rs.getObject("thread_id", UUID.class),
+                    rs.getObject("root_id", UUID.class),
+                    rs.getObject("session_id", UUID.class),
+                    ThreadKind.valueOf(rs.getString("kind"))))
+        .list();
+  }
+
+  /** Session-only access requires a plugin root in the Session and no unrelated execution tree. */
+  public boolean isPluginTaskSession(UUID sessionId) {
+    return jdbc.sql(
+            """
+        select exists (
+          select 1 from harness_thread r
+          where r.session_id = :session and r.id = r.root_thread_id
+            and r.parent_thread_id is null and r.kind = 'PLUGIN_TASK'
+            and not exists (
+              select 1 from harness_thread t where t.session_id = r.session_id and t.root_thread_id <> r.id
+            )
+        )
+        """)
+        .param("session", sessionId)
+        .query(Boolean.class)
+        .single();
+  }
+
+  public record EnvironmentWorkFreshness(
+      UUID rootId, UUID environmentId, @Nullable Instant workChangeAt) {}
+
+  /** Includes future/leased READY work, not just work that can be claimed now. */
+  public List<EnvironmentWorkFreshness> environmentWorkFreshness(
+      @Nullable UUID rootFilter, @Nullable EnvironmentWorkFreshness after, int limit) {
+    return jdbc.sql(
+            """
+        select t.root_thread_id, w.required_environment_id,
+               least(
+                 min(w.available_at) filter (where w.available_at > transaction_timestamp()),
+                 min(w.lease_until) filter (where w.lease_until > transaction_timestamp())
+               ) as change_at
+        from harness_tool_invocation i
+        join harness_thread t on t.id = i.thread_id
+        join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
+        where i.status = 'READY' and w.required_environment_id is not null
+          and (cast(:rootFilter as uuid) is null or t.root_thread_id = :rootFilter)
+          and (cast(:afterRoot as uuid) is null
+               or (t.root_thread_id, w.required_environment_id) > (:afterRoot, :afterEnvironment))
+        group by t.root_thread_id, w.required_environment_id
+        order by t.root_thread_id, w.required_environment_id
+        limit :limit
+        """)
+        .param("rootFilter", rootFilter)
+        .param("afterRoot", after == null ? null : after.rootId())
+        .param("afterEnvironment", after == null ? null : after.environmentId())
+        .param("limit", limit)
+        .query(
+            (rs, row) -> {
+              var changeAt = rs.getTimestamp("change_at");
+              return new EnvironmentWorkFreshness(
+                  rs.getObject("root_thread_id", UUID.class),
+                  rs.getObject("required_environment_id", UUID.class),
+                  changeAt == null ? null : changeAt.toInstant());
+            })
+        .list();
+  }
 
   public List<SessionTitle> sessions(Collection<UUID> ids) {
     if (ids.isEmpty()) {

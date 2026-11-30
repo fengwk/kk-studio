@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -28,8 +29,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.InteractionOwnerDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 
@@ -67,9 +68,10 @@ class InteractionControllerTest {
   void listsInteractionsWithDefaultLimitAndUnionDiscriminators() throws Exception {
     // 默认 limit=50；每个条目只携带自身形态的字段，判别属性为 type。
     InteractionPageDTO page = new InteractionPageDTO();
-    InteractionOwnerDTO owner = new InteractionOwnerDTO();
-    owner.setKind("CHAT_SPACE");
-    owner.setId("chat-1");
+    InteractionSourceDTO source = new InteractionSourceDTO();
+    source.setKind("WORKSPACE");
+    source.setId("workspace-1");
+    source.setLink("/workspaces/workspace-1");
     page.setItems(
         List.of(
             new InteractionDTO.Input(
@@ -77,14 +79,14 @@ class InteractionControllerTest {
                 THREAD.toString(),
                 "session-1",
                 THREAD.toString(),
-                owner,
+                source,
                 "call-1",
                 "ask_user",
                 "{\"questions\":[]}",
                 Instant.parse("2026-03-01T10:00:00Z")),
             new InteractionDTO.EnvironmentWait(
                 THREAD.toString(),
-                owner,
+                source,
                 "env-1",
                 "dev",
                 2,
@@ -97,7 +99,9 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.items[0].type").value("INPUT"))
         .andExpect(jsonPath("$.items[0].toolInvocationId").value(INVOCATION.toString()))
         .andExpect(jsonPath("$.items[0].threadId").value(THREAD.toString()))
-        .andExpect(jsonPath("$.items[0].owner.kind").value("CHAT_SPACE"))
+        .andExpect(jsonPath("$.items[0].source.kind").value("WORKSPACE"))
+        .andExpect(jsonPath("$.items[0].source.link").value("/workspaces/workspace-1"))
+        .andExpect(jsonPath("$.items[0].owner").doesNotExist())
         .andExpect(jsonPath("$.items[0].argumentsJson").value("{\"questions\":[]}"))
         .andExpect(jsonPath("$.items[0].createdAt").hasJsonPath())
         .andExpect(jsonPath("$.items[0].waitingCount").doesNotExist())
@@ -145,7 +149,7 @@ class InteractionControllerTest {
             new ToolInputReceipt(
                 SUBMISSION, ACTOR.toString(), Instant.parse("2026-03-01T10:00:00Z")),
             false);
-    when(interactionService.submitInput(any())).thenReturn(acceptance);
+    when(interactionService.submitInput(any(), any())).thenReturn(acceptance);
 
     mvc.perform(
             post(
@@ -170,7 +174,8 @@ class InteractionControllerTest {
 
     ArgumentCaptor<ToolInputSubmissionCommand> captor =
         ArgumentCaptor.forClass(ToolInputSubmissionCommand.class);
-    verify(interactionService).submitInput(captor.capture());
+    verify(interactionService)
+        .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
     ToolInputSubmissionCommand command = captor.getValue();
     assertEquals(THREAD, command.threadId());
     assertEquals(INVOCATION, command.toolInvocationId());
@@ -183,7 +188,7 @@ class InteractionControllerTest {
   @Test
   void declinesWithoutAnswersStillUseAuthenticatedActor() throws Exception {
     // 拒答不携带任何答案，但仍记录当前用户 ID。
-    when(interactionService.submitInput(any()))
+    when(interactionService.submitInput(any(), any()))
         .thenReturn(
             new ToolInputAcceptance(
                 THREAD,
@@ -212,7 +217,8 @@ class InteractionControllerTest {
 
     ArgumentCaptor<ToolInputSubmissionCommand> captor =
         ArgumentCaptor.forClass(ToolInputSubmissionCommand.class);
-    verify(interactionService).submitInput(captor.capture());
+    verify(interactionService)
+        .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
     ToolInputSubmissionCommand command = captor.getValue();
     assertTrue(command.declined());
     assertEquals(List.of(), command.answers());

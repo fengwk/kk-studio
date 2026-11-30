@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type {
-  ChatSpaceDTO,
   HarnessSessionEntryDTO,
   ScheduleDTO,
   ScheduleRunPageDTO,
+  WorkspaceDTO,
   WorkspaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
@@ -33,6 +33,7 @@ import {
 } from './schedule-helpers'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { WorkspaceSchedules } from './WorkspaceSchedules'
+import * as workspaceApi from './workspace-api'
 
 const id = (suffix: number) => `10000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`
 const spaceId = id(1)
@@ -46,7 +47,7 @@ const schedule2Id = id(11)
 const cut1Id = id(21)
 const cut2Id = id(22)
 
-const sampleSpace: ChatSpaceDTO = {
+const sampleSpace: WorkspaceDTO = {
   id: spaceId,
   title: 'Studio',
   defaultAgentName: 'Coder',
@@ -286,7 +287,7 @@ function RealtimeProbe({
   open,
   report,
 }: {
-  space: ChatSpaceDTO
+  space: WorkspaceDTO
   tree: WorkspaceTreeDTO
   open: (target: PaneTarget, anchor?: HTMLElement | null) => void
   report: (message: string) => void
@@ -303,7 +304,73 @@ describe('WorkspaceSchedules', () => {
 
   afterEach(() => {
     setLocale('zh-CN')
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('allows other members to pause, run manually and take over without enabling the rule', async () => {
+    const userId = id(99)
+    const otherUserId = id(98)
+    let rule: ScheduleDTO = {
+      id: schedule1Id,
+      title: '共享任务',
+      runAsUserId: otherUserId,
+      message: '检查构建',
+      enabled: true,
+      trigger: { type: 'REPEAT', frequency: 'DAILY', time: '10:00' },
+      timeZone: 'UTC',
+      target: { type: 'CONTINUE', sessionId, threadId: thread1Id },
+      nextDueAt: null,
+      version: '1',
+    }
+    const previousRun = {
+      id: id(80), actorUserId: otherUserId, scheduledAt: 1, startedAt: null, timeZone: 'UTC',
+      result: 'SUBMITTED' as const, reason: null, thread: null,
+    }
+    const manualRun = { ...previousRun, id: id(81), actorUserId: userId, scheduledAt: 2 }
+    vi.spyOn(workspaceApi, 'listSchedules').mockImplementation(async () => [rule])
+    const runs = [previousRun]
+    vi.spyOn(workspaceApi, 'listScheduleRuns').mockImplementation(async () => ({ items: [...runs], olderCursor: null }))
+    const runNow = vi.spyOn(workspaceApi, 'runScheduleNow').mockImplementation(async () => {
+      runs.unshift(manualRun)
+      return manualRun
+    })
+    const patch = vi.spyOn(workspaceApi, 'patchSchedule')
+      .mockImplementationOnce(async () => (rule = { ...rule, enabled: false, version: '2' }))
+      .mockImplementationOnce(async () => (rule = { ...rule, runAsUserId: userId, version: '3' }))
+    const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={cache}>
+      <WorkspaceSchedules userId={userId} space={sampleSpace} tree={sampleTree} open={vi.fn()} report={vi.fn()} />
+    </QueryClientProvider>)
+
+    expect(await screen.findByText(`自动执行人：${otherUserId}`)).toBeInTheDocument()
+    const menu = screen.getByRole('button', { name: '共享任务的操作' })
+    fireEvent.click(menu)
+    expect(screen.queryByRole('menuitem', { name: '编辑' })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: '接手自动执行' })).toBeDisabled()
+    fireEvent.click(menu)
+    const pause = screen.getByRole('switch', { name: '暂停「共享任务」' })
+    fireEvent.click(pause)
+    await waitFor(() => expect(pause).toHaveAttribute('aria-checked', 'false'))
+    expect(pause).toBeDisabled()
+    expect(patch).toHaveBeenNthCalledWith(1, spaceId, schedule1Id, { expectedVersion: '1', enabled: false })
+
+    fireEvent.click(menu)
+    fireEvent.click(screen.getByRole('menuitem', { name: '立即运行' }))
+    expect(await screen.findByText('触发人：你')).toBeInTheDocument()
+    expect(runNow).toHaveBeenCalledWith(spaceId, schedule1Id, expect.any(String))
+    expect(screen.getByText(`自动执行人：${otherUserId}`)).toBeInTheDocument()
+
+    fireEvent.click(menu)
+    fireEvent.click(screen.getByRole('menuitem', { name: '接手自动执行' }))
+    const enable = await screen.findByRole('switch', { name: '启用「共享任务」' })
+    await waitFor(() => expect(enable).toBeEnabled())
+    expect(enable).toHaveAttribute('aria-checked', 'false')
+    expect(patch).toHaveBeenNthCalledWith(2, spaceId, schedule1Id, { expectedVersion: '2', runAsSelf: true })
+    expect(screen.getByText('自动执行人：你')).toBeInTheDocument()
+    expect(screen.getByText(`触发人：${otherUserId}`)).toBeInTheDocument()
+    fireEvent.click(menu)
+    expect(screen.getByRole('menuitem', { name: '编辑' })).toBeEnabled()
   })
 
   it('toggles switches with expectedVersion, enforces single expanded history, paginates by cursor, opens threads and handles run-now', async () => {
@@ -311,6 +378,7 @@ describe('WorkspaceSchedules', () => {
     const schedules: ScheduleDTO[] = [
       {
         id: schedule1Id,
+        runAsUserId: id(99),
         title: '每日构建日报',
         message: '汇总构建',
         enabled: true,
@@ -322,6 +390,7 @@ describe('WorkspaceSchedules', () => {
       },
       {
         id: schedule2Id,
+        runAsUserId: id(99),
         title: '缓存命中率回归',
         message: '检查缓存',
         enabled: false,
@@ -339,6 +408,7 @@ describe('WorkspaceSchedules', () => {
           {
             id: id(50),
             scheduledAt: Date.UTC(2026, 10, 24, 1, 0),
+            actorUserId: id(99),
             startedAt: Date.UTC(2026, 10, 24, 1, 0),
             timeZone: 'Asia/Shanghai',
             result: 'SUBMITTED',
@@ -348,6 +418,7 @@ describe('WorkspaceSchedules', () => {
           {
             id: id(51),
             scheduledAt: Date.UTC(2026, 10, 23, 1, 0),
+            actorUserId: id(99),
             startedAt: null,
             timeZone: 'Asia/Shanghai',
             result: 'SUBMITTED',
@@ -362,6 +433,7 @@ describe('WorkspaceSchedules', () => {
           {
             id: id(60),
             scheduledAt: Date.UTC(2026, 10, 24, 2, 0),
+            actorUserId: id(99),
             startedAt: null,
             timeZone: 'Asia/Shanghai',
             result: 'SKIPPED',
@@ -376,6 +448,7 @@ describe('WorkspaceSchedules', () => {
           {
             id: id(61),
             scheduledAt: Date.UTC(2026, 10, 23, 2, 0),
+            actorUserId: id(99),
             startedAt: Date.UTC(2026, 10, 23, 2, 0),
             timeZone: 'Asia/Shanghai',
             result: 'SUBMITTED',
@@ -390,10 +463,10 @@ describe('WorkspaceSchedules', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'GET') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'GET') {
         return jsonResponse(schedules)
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
         const body = JSON.parse(String(init?.body)) as { expectedVersion: string; enabled: boolean }
         expect(body.expectedVersion).toBe('1')
         schedules[0] = {
@@ -404,12 +477,13 @@ describe('WorkspaceSchedules', () => {
         }
         return jsonResponse(schedules[0])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule2Id}/runs` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule2Id}/runs` && method === 'POST') {
         const headers = new Headers(init?.headers)
         expect(headers.get('Idempotency-Key')).toBeTruthy()
         const added = {
           id: id(70),
           scheduledAt: Date.UTC(2026, 10, 25, 2, 0),
+          actorUserId: id(99),
           startedAt: Date.UTC(2026, 10, 25, 2, 0),
           timeZone: 'Asia/Shanghai',
           result: 'SUBMITTED' as const,
@@ -498,6 +572,7 @@ describe('WorkspaceSchedules', () => {
     const schedules: ScheduleDTO[] = [
       {
         id: schedule1Id,
+        runAsUserId: id(99),
         title: '周报草稿',
         message: '整理周报',
         enabled: true,
@@ -514,7 +589,7 @@ describe('WorkspaceSchedules', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'GET') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'GET') {
         return jsonResponse(schedules)
       }
       if (url.pathname === '/api/platform/agent-summaries' && method === 'GET') {
@@ -549,10 +624,10 @@ describe('WorkspaceSchedules', () => {
           unconfirmedExecutions: [],
         })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/preview` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/preview` && method === 'POST') {
         return jsonResponse({ next: [Date.UTC(2026, 10, 27, 9, 0), Date.UTC(2026, 11, 4, 9, 0)] })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
         const body = JSON.parse(String(init?.body)) as { expectedVersion: string; title: string }
         versions.push(body.expectedVersion)
         if (body.expectedVersion !== schedules[0]!.version) {
@@ -561,7 +636,7 @@ describe('WorkspaceSchedules', () => {
         schedules[0] = { ...schedules[0]!, title: body.title, version: '3' }
         return jsonResponse(schedules[0])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}` && method === 'DELETE') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}` && method === 'DELETE') {
         const version = url.searchParams.get('expectedVersion')!
         versions.push(version)
         if (version !== schedules[0]!.version) {
@@ -647,11 +722,12 @@ describe('WorkspaceSchedules', () => {
     expect(screen.getByRole('button', { name: '新建定时任务' })).toHaveFocus()
   })
 
-  it('refreshes schedules and expanded first history page on chat-space schedules WebSocket events', async () => {
+  it('refreshes schedules and expanded first history page on workspace schedules WebSocket events', async () => {
     const ws = new FakeWebSocketHarness()
     let phase = 1
     const schedule: ScheduleDTO = {
       id: schedule1Id,
+      runAsUserId: id(99),
       title: 'WS 同步任务',
       message: '检查同步',
       enabled: true,
@@ -664,10 +740,10 @@ describe('WorkspaceSchedules', () => {
 
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules`) {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules`) {
         return jsonResponse([{ ...schedule, title: phase === 1 ? 'WS 同步任务' : 'WS 已更新任务' }])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}/runs`) {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}/runs`) {
         return jsonResponse({
           items: phase === 1
             ? []
@@ -675,6 +751,7 @@ describe('WorkspaceSchedules', () => {
                 {
                   id: id(88),
                   scheduledAt: Date.UTC(2026, 10, 26, 9, 15),
+                  actorUserId: id(99),
                   startedAt: Date.UTC(2026, 10, 26, 9, 15),
                   timeZone: 'UTC',
                   result: 'SUBMITTED',
@@ -709,7 +786,7 @@ describe('WorkspaceSchedules', () => {
       })
       socket.emitServer({
         type: 'subscribed',
-        resource: { kind: 'chat-space', id: spaceId },
+        resource: { kind: 'workspace', id: spaceId },
         cursor: '0',
       })
     })
@@ -722,7 +799,7 @@ describe('WorkspaceSchedules', () => {
     act(() => {
       socket.emitServer({
         type: 'event',
-        resource: { kind: 'chat-space', id: spaceId },
+        resource: { kind: 'workspace', id: spaceId },
         name: 'schedules',
         data: { scheduleId: schedule1Id },
       })
@@ -740,7 +817,7 @@ describe('WorkspaceSchedules', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'GET') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'GET') {
         return jsonResponse(created)
       }
       if (url.pathname === '/api/platform/agent-summaries' && method === 'GET') {
@@ -772,13 +849,13 @@ describe('WorkspaceSchedules', () => {
           generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
         })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/preview` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/preview` && method === 'POST') {
         if (previewBehavior === 'empty') return jsonResponse({ next: [] })
         if (previewBehavior === 'bad_cron') return jsonResponse({ reason: 'INVALID_SCHEDULE', detail: 'bad' }, 400)
         if (previewBehavior === 'server_err') return jsonResponse({ detail: 'boom' }, 500)
         return jsonResponse({ next: [Date.UTC(2026, 11, 1, 9, 0)] })
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'POST') {
         if (createBehavior === 'invalid_turn') {
           createBehavior = 'invalid_sched'
           return jsonResponse({ reason: 'INVALID_TURN_END', detail: 'bad turn' }, 400)
@@ -794,6 +871,7 @@ describe('WorkspaceSchedules', () => {
         const body = JSON.parse(String(init?.body)) as { title: string; message: string; trigger: ScheduleDTO['trigger']; timeZone: string; target: ScheduleDTO['target'] }
         const item: ScheduleDTO = {
           id: schedule1Id,
+          runAsUserId: id(99),
           title: body.title,
           message: body.message,
           enabled: true,
@@ -879,6 +957,7 @@ describe('WorkspaceSchedules', () => {
   it('reports toggle, runNow, delete conflict, and list/history fetch errors', async () => {
     const schedule: ScheduleDTO = {
       id: schedule1Id,
+      runAsUserId: id(99),
       title: 'Err Task',
       message: 'msg',
       enabled: true,
@@ -894,29 +973,29 @@ describe('WorkspaceSchedules', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'GET') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'GET') {
         if (listFails) return jsonResponse({ detail: 'down' }, 500)
         return jsonResponse([schedule])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}` && method === 'PATCH') {
         return jsonResponse({ code: 'version_conflict', detail: 'stale' }, 409)
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}/runs` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}/runs` && method === 'POST') {
         runKeys.push(new Headers(init?.headers).get('idempotency-key'))
         return runKeys.length === 1
           ? jsonResponse({ detail: 'run failed' }, 500)
           : jsonResponse({ code: 'not_found', reason: 'RESOURCE_NOT_FOUND', detail: 'Schedule no longer exists' }, 404)
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}/runs` && method === 'GET') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}/runs` && method === 'GET') {
         return jsonResponse({ detail: 'history failed' }, 500)
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/${schedule1Id}` && method === 'DELETE') {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/${schedule1Id}` && method === 'DELETE') {
         return jsonResponse({ code: 'version_conflict', detail: 'stale' }, 409)
       }
       if (url.pathname === '/api/platform/agent-summaries') {
         return jsonResponse([{ name: 'Coder', description: '' }])
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/preview`) {
+      if (url.pathname === `/api/workspaces/${spaceId}/schedules/preview`) {
         return jsonResponse({ next: [Date.UTC(2026, 11, 1, 9, 0)] })
       }
       return jsonResponse({}, 404)

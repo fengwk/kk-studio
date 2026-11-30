@@ -122,12 +122,10 @@ vi.mock('@/shared/lib/upload-file', async (importOriginal) => {
 
 vi.mock('@/shared/lib/image-metadata', () => ({
   readOriginalImageMetadata: vi.fn(async (file: File) => {
-    const format = file.type.startsWith('image/') ? file.type.slice('image/'.length) : ''
-    if (!format) {
+    if (!file.type.startsWith('image/') || file.type === 'image/') {
       throw new Error('unsupported image media type')
     }
     return {
-      format,
       originalWidth: 2,
       originalHeight: 3,
       storedWidth: 2,
@@ -666,7 +664,6 @@ describe('useCanvasController real snapshot runtime', () => {
       mediaType: 'image/png',
       sizeBytes: '3',
       sha256: FAKE_SHA256,
-      format: 'png',
       originalWidth: 2,
       originalHeight: 3,
       storedWidth: 2,

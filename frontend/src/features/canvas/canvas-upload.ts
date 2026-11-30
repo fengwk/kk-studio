@@ -111,7 +111,6 @@ export function useCanvasUploadPipeline(options: CanvasUploadPipelineOptions): C
         sha256,
         ...(imageMetadata
           ? {
-            format: imageMetadata.format,
             originalWidth: imageMetadata.originalWidth,
             originalHeight: imageMetadata.originalHeight,
             storedWidth: imageMetadata.storedWidth,
