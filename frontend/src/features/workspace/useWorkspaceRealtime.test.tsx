@@ -3,6 +3,7 @@ import { act, cleanup, render } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WorkspaceThreadDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeWebSocketHarness, type FakeWebSocket } from '@/test-support/fake-websocket'
 import { workspaceKeys } from './queries'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
@@ -15,11 +16,12 @@ const treeVersion = '9007199254740993'
 const threadVersion = '9007199254741000'
 const main: WorkspaceThreadDTO = { id: id(5), title: 'Main', version: threadVersion, state: 'IDLE', reason: null, lastActivityAt: 1 }
 const spare: WorkspaceThreadDTO = { ...main, id: id(6), title: 'Spare' }
+const other: WorkspaceThreadDTO = { ...main, id: id(10), title: 'Other' }
 const snapshot: WorkspaceTreeDTO = { treeVersion, folders: [
   { id: id(2), name: 'Root', resources: [], children: [
     { id: id(3), name: 'Nested', children: [], resources: [{ kind: 'SESSION', id: id(4), title: 'Session', threads: [main, spare] }] },
   ] },
-  { id: id(7), name: 'Other', resources: [], children: [] },
+  { id: id(7), name: 'Other', children: [], resources: [{ kind: 'SESSION', id: id(11), title: 'Other session', threads: [other] }] },
 ] }
 const threads = (tree: WorkspaceTreeDTO) => tree.folders[0].children[0].resources[0].threads!
 const json = (tree: WorkspaceTreeDTO) => new Response(JSON.stringify(tree), { headers: { 'Content-Type': 'application/json' } })
@@ -29,7 +31,7 @@ function emitThread(socket: FakeWebSocket, thread: WorkspaceThreadDTO, version =
   socket.emitServer({ type: 'event', resource, name: 'threads', data: { change: 'threads', treeVersion: version, thread } })
 }
 
-async function setup() {
+async function setup(paneThreads: WorkspaceThreadDTO[] = []) {
   vi.useFakeTimers()
   const sockets = new FakeWebSocketHarness()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -40,8 +42,24 @@ async function setup() {
     useQuery(workspaceTreeQuery(query, resource.id))
     return null
   }
+  // Model open panes as active observers of their own snapshot queries.
+  function PaneSnapshot({ threadId }: { threadId: string }) {
+    useQuery({
+      queryKey: queryKeys.threads.snapshot(threadId),
+      initialData: { threadId },
+      staleTime: Infinity,
+      queryFn: async () => {
+        await fetch(`/api/harness/threads/${threadId}`)
+        return { threadId }
+      },
+    })
+    return null
+  }
   render(<QueryClientProvider client={query}>
-    <ApplicationEventProvider socketFactory={sockets.factory}><Workspace /></ApplicationEventProvider>
+    <ApplicationEventProvider socketFactory={sockets.factory}>
+      <Workspace />
+      {paneThreads.map(({ id }) => <PaneSnapshot key={id} threadId={id} />)}
+    </ApplicationEventProvider>
   </QueryClientProvider>)
   const connect = async () => {
     const socket = sockets.latest!
@@ -68,10 +86,13 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('patches exactly one public thread without a second GET for status or duplicate/equal/older frames', async () => {
-  const { socket, get, tree } = await setup()
+it('replaces one row across a large version jump without refetching the tree or two unrelated panes', async () => {
+  const { query, socket, get, tree } = await setup([spare, other])
   const before = tree()
-  const running = { ...main, state: 'RUNNING', version: '9007199254741001' } as const
+  const paneKeys = [spare, other].map(thread => queryKeys.threads.snapshot(thread.id))
+  const beforePanes = paneKeys.map(key => query.getQueryState(key))
+  // A complete row can replace the cached row even across a jump of 18 versions.
+  const running = { ...main, state: 'RUNNING', version: '9007199254741018' } as const
   act(() => emitThread(socket, running))
   const patched = tree()
   expect(threads(patched)[0]).toEqual(running)
@@ -93,6 +114,7 @@ it('patches exactly one public thread without a second GET for status or duplica
   act(() => emitThread(socket, { ...running, state: 'NEEDS_YOU', lastActivityAt: 2 }))
   await tick(500)
   expect(threads(tree())[0]).toEqual({ ...running, state: 'NEEDS_YOU', lastActivityAt: 2 })
+  paneKeys.forEach((key, i) => expect(query.getQueryState(key)).toBe(beforePanes[i]))
   expect(get).not.toHaveBeenCalled()
 })
 
@@ -132,9 +154,19 @@ it('joins a local topology refresh, then fully reconciles updates missed while d
   expect(get).toHaveBeenCalledTimes(2)
 })
 
+it('recovers the full tree when a row event arrives without a structure baseline', async () => {
+  const { query, socket, get, tree } = await setup()
+  act(() => query.getQueryCache().find({ queryKey: key, exact: true })!.reset())
+  expect(query.getQueryData(key)).toBeUndefined()
+  act(() => emitThread(socket, main))
+  expect(query.getQueryData(key)).toBeUndefined()
+  await tick(500)
+  expect(get).toHaveBeenCalledTimes(1)
+  expect(tree()).toEqual(snapshot)
+})
+
 it.each([
   ['missing row', { ...main, id: id(99) }, treeVersion],
-  ['thread version gap', { ...main, version: '9007199254741002' }, treeVersion],
   ['ahead of the cached structure', main, '9007199254740994'],
 ] as const)('coalesces duplicate recovery hints for %s into one read', async (_, thread, version) => {
   const { socket, get } = await setup()

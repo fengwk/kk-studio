@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -30,7 +29,6 @@ import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSour
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRefreshTrigger;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
@@ -47,7 +45,6 @@ import javax.sql.DataSource;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -94,9 +91,7 @@ public class ApplicationEventConfiguration {
       SystemSettingsSnapshot systemSettingsSnapshot,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
       WorkspaceNotifications workspace,
-      ResourceAccess access,
-      HarnessRuntime runtime,
-      WorkspaceTreeService workspaceTree) {
+      WorkspaceThreadEventPublisher workspaceThreadEvents) {
     HarnessNotificationBinding threadVersions = harnessNotifications.threadVersionsNotification();
     HarnessNotificationBinding threadSnapshots = harnessNotifications.threadSnapshotsNotification();
     HarnessNotificationBinding executionTree = harnessNotifications.executionTreeNotification();
@@ -124,11 +119,13 @@ public class ApplicationEventConfiguration {
                 threadSnapshots.channel(),
                 payload -> {
                   threadSnapshots.onNotification().accept(payload);
-                  workspaceThreadChanged(workspace, access, runtime, workspaceTree, payload);
+                  workspaceThreadEvents.onNotification(payload);
                 },
                 threadSnapshots.onResync()),
             new PostgresqlNotificationHandler(
-                WorkspaceNotifications.CHANNEL, workspace::onNotification, workspace::resync),
+                WorkspaceNotifications.CHANNEL,
+                workspace::onNotification,
+                workspaceThreadEvents::resync),
             new PostgresqlNotificationHandler(
                 WorkspaceNotifications.CHAT_SPACES_CHANNEL,
                 workspace::onChatSpacesNotification,
@@ -265,37 +262,13 @@ public class ApplicationEventConfiguration {
         workspace);
   }
 
-  private static void workspaceThreadChanged(
+  @Bean(destroyMethod = "close")
+  WorkspaceThreadEventPublisher workspaceThreadEventPublisher(
       WorkspaceNotifications workspace,
       ResourceAccess access,
       HarnessRuntime runtime,
-      WorkspaceTreeService workspaceTree,
-      String payload) {
-    UUID thread;
-    try {
-      thread = Uuids.parseCanonical(payload, "threadId");
-    } catch (IllegalArgumentException ex) {
-      workspace.resync();
-      return;
-    }
-    var root = runtime.findRootThreadId(thread);
-    if (root.isEmpty()) {
-      return;
-    }
-    var session = access.rootSession(root.get());
-    if (session.isEmpty()) {
-      return;
-    }
-    access
-        .owner(Kind.SESSION, session.get())
-        .ifPresent(
-            owner ->
-                workspaceTree
-                    .threadSnapshot(owner.spaceId(), root.get())
-                    .ifPresent(
-                        projection ->
-                            workspace.threads(
-                                owner.spaceId(), projection.treeVersion(), projection.thread())));
+      WorkspaceTreeService workspaceTree) {
+    return new WorkspaceThreadEventPublisher(workspace, access, runtime, workspaceTree, 128);
   }
 
   @Bean(name = "applicationEventTreeExecutor", destroyMethod = "shutdownNow")
