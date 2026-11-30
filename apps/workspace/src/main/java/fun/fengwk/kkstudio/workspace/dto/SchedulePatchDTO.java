@@ -9,4 +9,5 @@ public record SchedulePatchDTO(
     @Nullable Boolean enabled,
     @Nullable ScheduleTriggerDTO trigger,
     @Nullable String timeZone,
-    @Nullable ScheduleTargetDTO target) {}
+    @Nullable ScheduleTargetDTO target,
+    @Nullable Boolean runAsSelf) {}

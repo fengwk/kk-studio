@@ -475,9 +475,9 @@ class WorkspacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into workspace_schedule
-            (id, workspace_id, title, message, enabled, trigger, time_zone, next_due_at,
+            (id, workspace_id, title, message, enabled, trigger, time_zone,
              run_as_user_id, create_request_hash, target_type, folder_id, agent_name)
-        values (:id, :workspace, 'Test schedule', 'Run', true, '{}'::jsonb, 'UTC', current_timestamp,
+        values (:id, :workspace, 'Test schedule', 'Run', true, '{}'::jsonb, 'UTC',
                 :user, repeat('0', 64), 'NEW_SESSION', :folder, :agent)
         """)
         .param("id", schedule)

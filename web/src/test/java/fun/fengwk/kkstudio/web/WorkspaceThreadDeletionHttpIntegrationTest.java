@@ -187,9 +187,10 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
     // Same derived title on a different branch reaches the genuine Harness name rejection.
     String schedule = branchSchedule.get("id").asText();
     UUID rejectedKey = UUID.randomUUID();
+    UUID actorId = accounts.authenticate(login.getValue()).orElseThrow().userId();
     UUID commandKey =
         UUID.nameUUIDFromBytes(
-            (schedule + ":manual:" + rejectedKey).getBytes(StandardCharsets.UTF_8));
+            (schedule + ":manual:" + actorId + ":" + rejectedKey).getBytes(StandardCharsets.UTF_8));
     mvc.perform(
             post(space + "/sessions/" + session + "/branches")
                 .cookie(login)
@@ -205,6 +206,7 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
     var rejected = manualRun(space, schedule, rejectedKey);
     assertEquals("NOT_SUBMITTED", rejected.get("result").asText());
     assertEquals("THREAD_NAME_EXISTS", rejected.get("reason").asText());
+    assertEquals(actorId.toString(), rejected.get("actorUserId").asText());
     assertEquals(rejected, manualRun(space, schedule, rejectedKey));
   }
 

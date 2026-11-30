@@ -2,20 +2,30 @@ package fun.fengwk.kkstudio.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -27,14 +37,24 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.workspace.dto.ScheduleDTO;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleDraftDTO;
 import fun.fengwk.kkstudio.workspace.dto.SchedulePatchDTO;
+import fun.fengwk.kkstudio.workspace.dto.ScheduleRunDTO;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleTargetDTO;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Frequency;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleTriggerDTO.Type;
 
+import java.sql.DriverManager;
+import java.sql.SQLException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real PostgreSQL persistence coverage for schedule configuration, due work, and run history. */
 @Testcontainers
@@ -48,6 +68,16 @@ class WorkspaceSchedulesPostgresIntegrationTest {
         .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
         .load()
         .migrate();
+  }
+
+  @BeforeEach
+  void resetScheduleWork() {
+    // claim() scans the entire mailbox, so no test may see another test's overdue schedule.
+    var jdbc =
+        JdbcClient.create(
+            new DriverManagerDataSource(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword()));
+    jdbc.sql("delete from durable_work where target_type='SCHEDULE'").update();
   }
 
   /** A schedule's configuration, due work, execution record, and deletion stay in sync. */
@@ -83,6 +113,7 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               key,
               new ScheduleDraftDTO("Daily check", "Check status", true, trigger, "UTC", target));
       assertEquals(1, created.version());
+      assertEquals(owner.userId(), created.runAsUserId());
       assertNotNull(created.nextDueAt());
       assertEquals(created.id(), schedules.list(owner, space.id()).getFirst().id());
       assertEquals(
@@ -93,6 +124,15 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               .query(Integer.class)
               .single());
 
+      jdbc.sql(
+              "update durable_work set available_at=statement_timestamp() - interval '1 minute'"
+                  + " where target_type='SCHEDULE' and target_id=:id")
+          .param("id", created.id())
+          .update();
+      var previousConfigurationClaim = schedules.claim().orElseThrow();
+      var claimedSchedule = schedules.list(owner, space.id()).getFirst();
+      assertEquals(created.id(), claimedSchedule.id());
+      assertNotNull(claimedSchedule.nextDueAt());
       var changedTrigger =
           new ScheduleTriggerDTO(
               Type.REPEAT, Frequency.CRON, null, null, null, null, "*/2 * * * *");
@@ -102,25 +142,57 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               space.id(),
               created.id(),
               new SchedulePatchDTO(
-                  "1", "Changed", "Updated message", null, changedTrigger, null, null));
+                  "1", "Changed", "Updated message", null, changedTrigger, null, null, null));
       assertEquals(2, changed.version());
       assertEquals("Changed", changed.title());
       assertEquals("Updated message", changed.message());
-      assertNotNull(changed.nextDueAt());
+      assertTrue(changed.nextDueAt().isAfter(claimedSchedule.nextDueAt()));
       assertEquals(changedTrigger, changed.trigger());
+      schedules.release(previousConfigurationClaim);
+      assertTrue(
+          jdbc.sql(
+                  "select lease_token is null from durable_work"
+                      + " where target_type='SCHEDULE' and target_id=:id")
+              .param("id", created.id())
+              .query(Boolean.class)
+              .single());
+      assertEquals(
+          changed.nextDueAt(),
+          jdbc.sql(
+                  "select available_at from durable_work"
+                      + " where target_type='SCHEDULE' and target_id=:id")
+              .param("id", created.id())
+              .query(OffsetDateTime.class)
+              .single()
+              .toInstant());
+      schedules.patch(
+          owner,
+          space.id(),
+          created.id(),
+          new SchedulePatchDTO("2", null, null, null, trigger, null, null, null));
 
       jdbc.sql(
-              "update workspace_schedule set next_due_at=date_trunc('milliseconds', statement_timestamp() - interval '2 minutes') where id=:id")
-          .param("id", created.id())
-          .update();
-      jdbc.sql(
-              "update durable_work set available_at=(select next_due_at from workspace_schedule where id=:id) where target_type='SCHEDULE' and target_id=:id")
+              "update durable_work set available_at=date_trunc('milliseconds', statement_timestamp() - interval '2 minutes') where target_type='SCHEDULE' and target_id=:id")
           .param("id", created.id())
           .update();
       var claim = schedules.claim().orElseThrow();
       assertEquals(created.id(), claim.targetId());
-      // Releasing an acquired due item makes it available to another dispatcher attempt.
+      String dueBeforeRelease =
+          jdbc.sql(
+                  "select available_at::text from durable_work where target_type='SCHEDULE' and target_id=:id")
+              .param("id", created.id())
+              .query(String.class)
+              .single();
+      // Returning an unprocessed schedule claim preserves its due time and makes it claimable
+      // again.
       schedules.release(claim);
+      assertEquals(
+          dueBeforeRelease,
+          jdbc.sql(
+                  "select available_at::text from durable_work where target_type='SCHEDULE' and target_id=:id")
+              .param("id", created.id())
+              .query(String.class)
+              .single());
       var reclaimed = schedules.claim().orElseThrow();
       assertEquals(created.id(), reclaimed.targetId());
       schedules.auto(reclaimed);
@@ -135,8 +207,8 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               owner,
               space.id(),
               created.id(),
-              new SchedulePatchDTO("2", null, null, false, null, null, null));
-      assertEquals(3, disabled.version());
+              new SchedulePatchDTO("3", null, null, false, null, null, null, null));
+      assertEquals(4, disabled.version());
       assertFalse(disabled.enabled());
       assertNull(disabled.nextDueAt());
       assertEquals(
@@ -152,8 +224,8 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               owner,
               space.id(),
               created.id(),
-              new SchedulePatchDTO("3", null, null, true, null, null, null));
-      assertEquals(4, enabled.version());
+              new SchedulePatchDTO("4", null, null, true, null, null, null, null));
+      assertEquals(5, enabled.version());
       assertTrue(enabled.enabled());
       assertNotNull(enabled.nextDueAt());
       assertEquals(
@@ -164,7 +236,7 @@ class WorkspaceSchedulesPostgresIntegrationTest {
               .query(Integer.class)
               .single());
 
-      schedules.delete(owner, space.id(), created.id(), 4);
+      schedules.delete(owner, space.id(), created.id(), 5);
       assertTrue(schedules.list(owner, space.id()).isEmpty());
       assertEquals(
           0,
@@ -177,6 +249,380 @@ class WorkspaceSchedulesPostgresIntegrationTest {
           0,
           jdbc.sql("select count(*) from workspace_schedule_run where schedule_id=:id")
               .param("id", created.id())
+              .query(Integer.class)
+              .single());
+    }
+  }
+
+  /** Revocation is scoped to the assigned workspace and execution account. */
+  @Test
+  void workspaceRevocationAccountSuspensionTakeoverAndManualIdentity() {
+    try (var context = serviceContext()) {
+      var jdbc = context.getBean(JdbcClient.class);
+      var spaces = context.getBean(WorkspaceService.class);
+      var schedules = context.getBean(WorkspaceSchedules.class);
+      var admin = testUser(context, "schedule-revocation-admin");
+      var runner = testUser(context, "schedule-revocation-runner");
+      var observer = testUser(context, "schedule-revocation-observer");
+      UUID workspaceOne = createSpace(spaces, admin, "Schedule revocation one");
+      UUID workspaceTwo = createSpace(spaces, admin, "Schedule revocation two");
+      spaces.addMember(admin, workspaceOne, runner.userId());
+      spaces.addMember(admin, workspaceOne, observer.userId());
+      spaces.addMember(admin, workspaceTwo, runner.userId());
+      spaces.addMember(admin, workspaceTwo, observer.userId());
+
+      // A request key is idempotent per creator, not shared by all workspace members.
+      UUID sharedCreateKey = UUID.randomUUID();
+      var runnerScoped =
+          createSchedule(
+              jdbc,
+              schedules,
+              runner,
+              workspaceOne,
+              sharedCreateKey,
+              "Actor-scoped creation",
+              "schedule-actor-scoped-agent");
+      var observerScoped =
+          createSchedule(
+              jdbc,
+              schedules,
+              observer,
+              workspaceOne,
+              sharedCreateKey,
+              "Actor-scoped creation",
+              "schedule-actor-scoped-agent");
+      assertNotEquals(runnerScoped.id(), observerScoped.id());
+      assertEquals(runner.userId(), runnerScoped.runAsUserId());
+      assertEquals(observer.userId(), observerScoped.runAsUserId());
+
+      // Other members can pause but not edit; explicit takeover leaves the task paused.
+      var takeoverTarget =
+          createSchedule(
+              jdbc,
+              schedules,
+              runner,
+              workspaceOne,
+              UUID.randomUUID(),
+              "Takeover target",
+              "schedule-takeover-agent");
+      assertThrows(
+          DomainException.class,
+          () ->
+              schedules.patch(
+                  observer,
+                  workspaceOne,
+                  takeoverTarget.id(),
+                  new SchedulePatchDTO(
+                      "1", "Unauthorized edit", null, null, null, null, null, null)));
+      var paused =
+          schedules.patch(
+              observer,
+              workspaceOne,
+              takeoverTarget.id(),
+              new SchedulePatchDTO("1", null, null, false, null, null, null, null));
+      assertFalse(paused.enabled());
+      assertEquals(
+          "INVALID_SCHEDULE",
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      schedules.patch(
+                          observer,
+                          workspaceOne,
+                          takeoverTarget.id(),
+                          new SchedulePatchDTO("2", null, null, true, null, null, null, true)))
+              .reason());
+      var takenOver =
+          schedules.patch(
+              observer,
+              workspaceOne,
+              takeoverTarget.id(),
+              new SchedulePatchDTO("2", null, null, null, null, null, null, true));
+      assertEquals(observer.userId(), takenOver.runAsUserId());
+      assertFalse(takenOver.enabled());
+
+      var observerWorkspaceOneSchedule = observerScoped;
+      var runnerWorkspaceTwoSchedule =
+          createSchedule(
+              jdbc,
+              schedules,
+              runner,
+              workspaceTwo,
+              UUID.randomUUID(),
+              "Runner in workspace two",
+              "schedule-w2-runner-agent");
+
+      // The same manual key from two members is distinct and records each clicking identity.
+      UUID manualKey = UUID.randomUUID();
+      var runnerManual =
+          schedules.run(runner, workspaceTwo, runnerWorkspaceTwoSchedule.id(), manualKey);
+      var observerManual =
+          schedules.run(observer, workspaceTwo, runnerWorkspaceTwoSchedule.id(), manualKey);
+      assertEquals(runner.userId(), runnerManual.actorUserId());
+      assertEquals(observer.userId(), observerManual.actorUserId());
+      assertNotEquals(runnerManual.id(), observerManual.id());
+      assertEquals(runner.userId(), runnerWorkspaceTwoSchedule.runAsUserId());
+
+      // Revoking W1 access fences even a claim that already left the mailbox.
+      jdbc.sql(
+              "update durable_work set available_at='2000-01-01T00:00:00Z' where target_type='SCHEDULE' and target_id=:id")
+          .param("id", runnerScoped.id())
+          .update();
+      var revokedClaim = schedules.claim().orElseThrow();
+      assertEquals(runnerScoped.id(), revokedClaim.targetId());
+      spaces.removeMember(admin, workspaceOne, runner.userId());
+      schedules.auto(revokedClaim);
+      assertTrue(schedules.runs(observer, workspaceOne, runnerScoped.id(), null).items().isEmpty());
+      assertFalse(
+          schedules.list(observer, workspaceOne).stream()
+              .filter(schedule -> schedule.id().equals(runnerScoped.id()))
+              .findFirst()
+              .orElseThrow()
+              .enabled());
+      assertEquals(0, workCount(jdbc, runnerScoped.id()));
+      assertTrue(
+          schedules.list(observer, workspaceOne).stream()
+              .filter(schedule -> schedule.id().equals(observerWorkspaceOneSchedule.id()))
+              .findFirst()
+              .orElseThrow()
+              .enabled());
+      assertEquals(1, workCount(jdbc, observerWorkspaceOneSchedule.id()));
+      assertTrue(
+          schedules.list(observer, workspaceTwo).stream()
+              .filter(schedule -> schedule.id().equals(runnerWorkspaceTwoSchedule.id()))
+              .findFirst()
+              .orElseThrow()
+              .enabled());
+      assertEquals(1, workCount(jdbc, runnerWorkspaceTwoSchedule.id()));
+
+      // Account suspension pauses the runner's W2 work and restoring access does not resume it.
+      new TransactionTemplate(context.getBean(JdbcTransactionManager.class))
+          .executeWithoutResult(
+              status -> {
+                jdbc.sql("update studio_user set disabled_at=statement_timestamp() where id=:user")
+                    .param("user", runner.userId())
+                    .update();
+                context.getBean(WorkspaceScheduleSuspension.class).suspend(runner.userId());
+              });
+      assertFalse(
+          schedules.list(observer, workspaceTwo).stream()
+              .filter(schedule -> schedule.id().equals(runnerWorkspaceTwoSchedule.id()))
+              .findFirst()
+              .orElseThrow()
+              .enabled());
+      assertEquals(0, workCount(jdbc, runnerWorkspaceTwoSchedule.id()));
+      jdbc.sql("update studio_user set disabled_at=null where id=:user")
+          .param("user", runner.userId())
+          .update();
+      spaces.addMember(admin, workspaceOne, runner.userId());
+      assertFalse(
+          schedules.list(runner, workspaceTwo).stream()
+              .filter(schedule -> schedule.id().equals(runnerWorkspaceTwoSchedule.id()))
+              .findFirst()
+              .orElseThrow()
+              .enabled());
+      assertEquals(0, workCount(jdbc, runnerWorkspaceTwoSchedule.id()));
+
+      var fallbackSchedule =
+          createSchedule(
+              jdbc,
+              schedules,
+              runner,
+              workspaceTwo,
+              UUID.randomUUID(),
+              "Fallback revocation target",
+              "schedule-fallback-agent");
+      jdbc.sql(
+              "update durable_work set available_at='2000-01-01T00:00:00Z' where target_type='SCHEDULE' and target_id=:id")
+          .param("id", fallbackSchedule.id())
+          .update();
+      var staleClaim = schedules.claim().orElseThrow();
+      assertEquals(fallbackSchedule.id(), staleClaim.targetId());
+      jdbc.sql("delete from workspace_member where workspace_id=:space and user_id=:user")
+          .param("space", workspaceTwo)
+          .param("user", runner.userId())
+          .update();
+
+      // A still-valid claim whose execution identity lost membership is fenced without a run.
+      schedules.auto(staleClaim);
+      var suspended =
+          schedules.list(observer, workspaceTwo).stream()
+              .filter(schedule -> schedule.id().equals(fallbackSchedule.id()))
+              .findFirst()
+              .orElseThrow();
+      assertFalse(suspended.enabled());
+      assertEquals(fallbackSchedule.version() + 1, suspended.version());
+      assertEquals(0, workCount(jdbc, fallbackSchedule.id()));
+      assertEquals(
+          0,
+          jdbc.sql("select count(*) from workspace_schedule_run where schedule_id=:id")
+              .param("id", fallbackSchedule.id())
+              .query(Integer.class)
+              .single());
+    }
+  }
+
+  /**
+   * A rejected automatic submission rolls back writes and preserves the next overdue occurrence.
+   */
+  @Test
+  void rejectedAutomaticSubmissionRollsBackAndAdvancesFromRejectedOccurrence() {
+    try (var context = serviceContext(true)) {
+      var jdbc = context.getBean(JdbcClient.class);
+      var spaces = context.getBean(WorkspaceService.class);
+      var schedules = context.getBean(WorkspaceSchedules.class);
+      var actor = testUser(context, "schedule-auto-rejection");
+      UUID space = createSpace(spaces, actor, "Schedule auto rejection");
+      spaces.addMember(actor, space, actor.userId());
+      var schedule =
+          createSchedule(
+              jdbc,
+              schedules,
+              actor,
+              space,
+              UUID.randomUUID(),
+              "Rejected automatic run",
+              "schedule-auto-rejection-agent");
+
+      Instant pgMinute =
+          jdbc.sql("select date_trunc('minute', statement_timestamp())")
+              .query(OffsetDateTime.class)
+              .single()
+              .toInstant();
+      Instant rejectedAt = pgMinute.minus(Duration.ofMinutes(3));
+      jdbc.sql(
+              "update durable_work set available_at=:due"
+                  + " where target_type='SCHEDULE' and target_id=:id")
+          .param("due", rejectedAt.atOffset(ZoneOffset.UTC))
+          .param("id", schedule.id())
+          .update();
+      var claim = schedules.claim().orElseThrow();
+      assertEquals(schedule.id(), claim.targetId());
+
+      var repository = context.getBean(ScheduleRepository.class);
+      var fixedClock = new AtomicBoolean(true);
+      var completionStatus = new AtomicInteger(-1);
+      doAnswer(invocation -> fixedClock.get() ? rejectedAt : invocation.callRealMethod())
+          .when(repository)
+          .now();
+      var targets = context.getBean(ScheduleTargets.class);
+      doAnswer(
+              invocation -> {
+                jdbc.sql("update workspace_schedule set title='rolled back' where id=:id")
+                    .param("id", schedule.id())
+                    .update();
+                TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                      @Override
+                      public void afterCompletion(int status) {
+                        completionStatus.set(status);
+                        fixedClock.set(false);
+                      }
+                    });
+                throw DomainException.validationReason(
+                    "TEST_SUBMISSION_REJECTED", "Submission rejected for integration test");
+              })
+          .when(targets)
+          .submit(
+              any(StudioPrincipal.class),
+              eq(space),
+              any(ScheduleDTO.class),
+              any(UUID.class),
+              nullable(UUID.class));
+
+      schedules.auto(claim);
+
+      assertEquals(TransactionSynchronization.STATUS_ROLLED_BACK, completionStatus.get());
+      assertFalse(fixedClock.get());
+      assertEquals(
+          "Rejected automatic run",
+          jdbc.sql("select title from workspace_schedule where id=:id")
+              .param("id", schedule.id())
+              .query(String.class)
+              .single());
+      var run = schedules.runs(actor, space, schedule.id(), null).items().getFirst();
+      assertEquals(ScheduleRunDTO.Result.NOT_SUBMITTED, run.result());
+      assertEquals(actor.userId(), run.actorUserId());
+      assertEquals(rejectedAt, run.scheduledAt());
+
+      Instant nextDue =
+          jdbc.sql(
+                  "select available_at from durable_work"
+                      + " where target_type='SCHEDULE' and target_id=:id")
+              .param("id", schedule.id())
+              .query(OffsetDateTime.class)
+              .single()
+              .toInstant();
+      assertEquals(rejectedAt.plus(Duration.ofMinutes(1)), nextDue);
+      Instant actualPgNow =
+          jdbc.sql("select statement_timestamp()").query(OffsetDateTime.class).single().toInstant();
+      assertFalse(nextDue.isAfter(actualPgNow));
+    }
+  }
+
+  /** Manual rejection compensation must reauthorize after its failed submission transaction. */
+  @Test
+  void manualRejectionDoesNotRecordAfterMembershipIsRevoked() {
+    try (var context = serviceContext()) {
+      var jdbc = context.getBean(JdbcClient.class);
+      var spaces = context.getBean(WorkspaceService.class);
+      var schedules = context.getBean(WorkspaceSchedules.class);
+      var actor = testUser(context, "schedule-manual-rejection");
+      UUID space = createSpace(spaces, actor, "Schedule manual rejection");
+      spaces.addMember(actor, space, actor.userId());
+      var schedule =
+          createSchedule(
+              jdbc,
+              schedules,
+              actor,
+              space,
+              UUID.randomUUID(),
+              "Rejected manual run",
+              "schedule-manual-rejection-agent");
+      var completionStatus = new AtomicInteger(-1);
+      var deletedMemberships = new AtomicInteger(-1);
+      var targets = context.getBean(ScheduleTargets.class);
+      doAnswer(
+              invocation -> {
+                jdbc.sql("update workspace_schedule set title='rolled back' where id=:id")
+                    .param("id", schedule.id())
+                    .update();
+                TransactionSynchronizationManager.registerSynchronization(
+                    new TransactionSynchronization() {
+                      @Override
+                      public void afterCompletion(int status) {
+                        completionStatus.set(status);
+                        deletedMemberships.set(
+                            deleteMembershipIndependently(space, actor.userId()));
+                      }
+                    });
+                throw DomainException.validationReason(
+                    "TEST_SUBMISSION_REJECTED", "Submission rejected for integration test");
+              })
+          .when(targets)
+          .submit(
+              any(StudioPrincipal.class),
+              eq(space),
+              any(ScheduleDTO.class),
+              any(UUID.class),
+              nullable(UUID.class));
+
+      assertThrows(
+          DomainException.class,
+          () -> schedules.run(actor, space, schedule.id(), UUID.randomUUID()));
+
+      assertEquals(TransactionSynchronization.STATUS_ROLLED_BACK, completionStatus.get());
+      assertEquals(1, deletedMemberships.get());
+      assertEquals(
+          "Rejected manual run",
+          jdbc.sql("select title from workspace_schedule where id=:id")
+              .param("id", schedule.id())
+              .query(String.class)
+              .single());
+      assertEquals(
+          0,
+          jdbc.sql("select count(*) from workspace_schedule_run where schedule_id=:id")
+              .param("id", schedule.id())
               .query(Integer.class)
               .single());
     }
@@ -224,6 +670,68 @@ class WorkspaceSchedulesPostgresIntegrationTest {
     }
   }
 
+  private static UUID createSpace(WorkspaceService spaces, StudioPrincipal admin, String title) {
+    return spaces
+        .create(
+            admin,
+            UUID.randomUUID(),
+            new WorkspaceService.Create(title + " " + UUID.randomUUID(), "Root", null, null, false))
+        .id();
+  }
+
+  private static ScheduleDTO createSchedule(
+      JdbcClient jdbc,
+      WorkspaceSchedules schedules,
+      StudioPrincipal actor,
+      UUID space,
+      UUID key,
+      String title,
+      String agentName) {
+    UUID folder =
+        jdbc.sql("select id from workspace_folder where workspace_id=:space")
+            .param("space", space)
+            .query(UUID.class)
+            .single();
+    jdbc.sql(
+            "insert into agent (name, config) values (:name, '{}'::jsonb) on conflict (name)"
+                + " do nothing")
+        .param("name", agentName)
+        .update();
+    var target =
+        new ScheduleTargetDTO(
+            ScheduleTargetDTO.Type.NEW_SESSION, folder, agentName, null, null, null, null);
+    var trigger =
+        new ScheduleTriggerDTO(Type.REPEAT, Frequency.CRON, null, null, null, null, "* * * * *");
+    return schedules.create(
+        actor,
+        space,
+        key,
+        new ScheduleDraftDTO(title, "Check status", true, trigger, "UTC", target));
+  }
+
+  private static int deleteMembershipIndependently(UUID spaceId, UUID userId) {
+    try (var connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        var statement =
+            connection.prepareStatement(
+                "delete from workspace_member where workspace_id=? and user_id=?")) {
+      statement.setObject(1, spaceId);
+      statement.setObject(2, userId);
+      return statement.executeUpdate();
+    } catch (SQLException ex) {
+      throw new AssertionError("Could not revoke membership after rejected submission", ex);
+    }
+  }
+
+  private static int workCount(JdbcClient jdbc, UUID scheduleId) {
+    return jdbc.sql(
+            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+        .param("id", scheduleId)
+        .query(Integer.class)
+        .single();
+  }
+
   private static StudioPrincipal testUser(
       AnnotationConfigApplicationContext context, String username) {
     UUID id = UUID.randomUUID();
@@ -241,6 +749,10 @@ class WorkspaceSchedulesPostgresIntegrationTest {
   }
 
   private static AnnotationConfigApplicationContext serviceContext() {
+    return serviceContext(false);
+  }
+
+  private static AnnotationConfigApplicationContext serviceContext(boolean spyScheduleRepository) {
     var dataSource =
         new DriverManagerDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
@@ -252,16 +764,26 @@ class WorkspaceSchedulesPostgresIntegrationTest {
         WorkspacePlacements.class,
         WorkspaceResourceOwnership.class,
         WorkspaceSchedules.class,
-        ScheduleRepository.class,
+        WorkspaceScheduleSuspension.class,
         StudioUserLock.class);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
     context.registerBean(
         JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
     context.registerBean(HarnessPlacementQuery.class, () -> mock(HarnessPlacementQuery.class));
     context.registerBean(StudioAccountService.class, () -> mock(StudioAccountService.class));
-    context.registerBean(
-        WorkspaceScheduleSuspension.class, () -> mock(WorkspaceScheduleSuspension.class));
     context.registerBean(ScheduleTargets.class, () -> mock(ScheduleTargets.class));
+    if (spyScheduleRepository) {
+      context.registerBean(
+          ScheduleRepository.class,
+          () ->
+              spy(
+                  new ScheduleRepository(
+                      context.getBean(JdbcClient.class),
+                      context.getBean(HarnessPlacementQuery.class),
+                      context.getBean(WorkspacePlacements.class))));
+    } else {
+      context.register(ScheduleRepository.class);
+    }
     context.refresh();
     return context;
   }

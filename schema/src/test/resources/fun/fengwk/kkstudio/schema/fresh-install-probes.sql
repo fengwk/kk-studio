@@ -259,12 +259,9 @@ select pg_temp.assert_true('Canvas, workspace and schedule structure matches V1'
     and exists(select 1 from information_schema.columns
         where table_schema = 'public' and table_name = 'workspace_schedule_run'
             and column_name = 'actor_user_id' and is_nullable = 'NO')
-    and exists(select 1 from information_schema.columns
+    and not exists(select 1 from information_schema.columns
         where table_schema = 'public' and table_name = 'workspace_schedule'
             and column_name = 'next_due_at')
-    and not exists(select 1 from pg_constraint
-        where conrelid = 'workspace_schedule'::regclass and contype = 'c'
-            and pg_get_constraintdef(oid) ilike '%next_due_at%')
     and exists(select 1 from pg_attribute
         where attrelid = 'workspace_resource'::regclass and attname = 'id' and attgenerated = 's')
     and exists(select 1 from pg_attrdef d

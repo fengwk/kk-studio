@@ -131,6 +131,16 @@ public record WorkState(
     return new WorkState(nextAvailableAt, wakeVersion, null, null, requiredEnvironmentId);
   }
 
+  /** 在 claim 的 wakeVersion 仍是当前版本且 lease 有效时，只释放 lease，不改变 due。 */
+  public WorkState releasePreservingDue(UUID token, long claimedWakeVersion, Instant now) {
+    requireActiveLease(token, now);
+    requireClaimedWakeVersion(claimedWakeVersion);
+    if (claimedWakeVersion != wakeVersion) {
+      throw new IllegalArgumentException("claimed wakeVersion does not match current");
+    }
+    return new WorkState(availableAt, wakeVersion, null, null, requiredEnvironmentId);
+  }
+
   /** 当前 lease 在 {@code now} 是否仍有效。 */
   public boolean hasActiveLeaseAt(Instant now) {
     return leaseUntil != null && leaseUntil.isAfter(now);
