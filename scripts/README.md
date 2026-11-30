@@ -33,6 +33,7 @@ systemd/launchd 服务，测试入口见
 | --- | --- | --- |
 | 本机 Backend + Vite 生命周期 | [dev/app.sh](dev/app.sh) `start` / `stop` / `restart` / `status` / `logs` / `tail` | JDK 21、Maven、Node/npm、curl、jq、lsof，PostgreSQL/S3 配置；按 revision 构建 Backend、按需安装前端依赖，默认回收 18080/5173 端口监听者，日志在 `runtime/dev` |
 | 连接外部数据面的本机 preview | [dev/shared-preview.sh](dev/shared-preview.sh)，同上子命令 | 复用 app 入口，另需 owner-only 配置文件，默认 `$HOME/.config/kk-studio/shared-preview.env`；固定 prod、禁用 Flyway 与本机 Harness worker |
+| 离线生成 VS Code 主题预览 | [dev/preview/vscode-theme/build.py](dev/preview/vscode-theme/build.py) `--output <绝对目录>` | Python 3.10+ 标准库；读取前端语义 token，输出声明式 VSIX 和 JSON，不安装扩展、不改用户设置；[预览与撤销](dev/preview/vscode-theme/README.md) |
 
 数据面配置模板：[dev/shared-preview.env.example](dev/shared-preview.env.example)。`app.sh` 的 e2e profile 可同步完整的真实 Provider 凭据对，不要把带真实凭据的启动误当成完全离线操作。操作说明见[开发与测试](../docs/operations/development-and-testing.md)。
 
@@ -54,6 +55,7 @@ systemd/launchd 服务，测试入口见
 | 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker，`--with-app` 另需 Node，覆盖 Blob、Canvas revision/typed commands、fake Function 与工作区对话；创建/删除栈与数据卷 |
 | Seedance prepare-only smoke | [dev/verify/smoke/seedance-prepare.mjs](dev/verify/smoke/seedance-prepare.mjs) | 显式 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、`SEEDANCE_WORKSPACE_ID`、`OPENCLI_HUB_BASE_URL`；只做页面准备，不提交生成或下载视频 |
 | 文档与仓库结构 | [dev/verify/repository/check.mjs](dev/verify/repository/check.mjs) | Node，只读 |
+| 主题映射与 VSIX 结构 | [dev/preview/vscode-theme/check.py](dev/preview/vscode-theme/check.py) | Python 3.10+ 标准库，临时目录双次构建；检查 token、语法高亮、包结构与基础对比度，不启动 VS Code |
 | 生成契约（前端传输、Daemon 协议代码与能力 Schema）生成/漂移 | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node；按 Web 控制器签名用真实 HTTP Jackson mapper 生成/比对 [frontend/src/shared/api/generated/contracts.ts](../frontend/src/shared/api/generated/contracts.ts)，根据 control.proto 校验 [daemon/internal/protocol](../daemon/internal/protocol)，并通过 capabilities.mjs 校验 Java classpath Schema 与 Go Schema 一致，只跑 `-pl web -am` 定向 reactor；`check.sh` 只读，`write.sh` 会改协议代码或前端契约，需人工审阅 diff。`mvn verify` 跑 Java 产物测试（含前端契约与能力 Schema 逐字节比较），不执行这个 shell，也不跑 Go schema 测试 |
 | 当前代码树敏感数据门禁 | [dev/verify/repository/check-sensitive-data.mjs](dev/verify/repository/check-sensitive-data.mjs) | Node、git，只读；命中只报告规则与位置，不回显敏感值 |
 | Git 历史敏感数据审计 | [dev/verify/repository/check-sensitive-history.mjs](dev/verify/repository/check-sensitive-history.mjs) | Node、git；扫描本地可见 refs 与当前树，可选抓取公开 PR refs 到隔离临时仓库；`--baseline` 只让门禁忽略该 revision 已可达对象里的命中，报告仍完整；Daemon Release 同时检查公开 PR refs，以上一个发布 tag 为基线，之后新出现的高置信度命中或扫描不完整时停止，脱敏报告留在 runner 临时目录 |

@@ -16,6 +16,7 @@
 | 理解工作区的产品概念和模型 | [产品设计与模型映射](workspace-design.md) |
 | 核对工作区操作的接口、事务和事件 | [交互与底层链路](workspace-interactions.md) |
 | 修改工作区的颜色、间距、焦点和组件样式 | [视觉语言与组件体系](workspace-ui.md) |
+| 评审 Workspace/IDE 重构、性能与体验改进并试用主题 | [实施设计与主题预览](workspace-implementation.md)（目标设计，不代表全部已发布） |
 | 核对 Resource URI、技能内容与 Session 持有关系 | [Platform：Resource URI 与 Session 持有](modules/platform.md#resource-uri-与-session-持有) |
 | 核对内置工具与异步委派的行为契约 | [内置工具与异步委派](modules/builtin-tools.md) |
 | 运行仓库脚本，先确认命令、前置条件与副作用 | [脚本入口索引](../scripts/README.md) |

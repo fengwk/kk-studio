@@ -86,7 +86,7 @@ rm -rf "$PREVIEW_DATA" "$PREVIEW_EXTS" "$OUT_DIR"
 ```json
 {
   "workbench.colorCustomizations": {
-    "[Default Dark Modern]": {
+    "[Dark Modern]": {
       "editor.background": "#101412"
     }
   }
