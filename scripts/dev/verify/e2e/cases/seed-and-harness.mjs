@@ -14,7 +14,6 @@ import {
   createWorkspaceBranch,
   createWorkspaceFork,
   createWorkspaceSession,
-  createWorkspaceSpace,
   deleteWorkspaceSession,
   getThreadSnapshot,
   waitForQuiescentThread,
@@ -191,10 +190,7 @@ registerCase({
   docs: 'POST /api/harness/builtin/threads/{threadId}/model-request-debug 以 UI 草稿 {model, environmentName}（environmentName 可空，null 表示未选 Environment）在真实 snapshot 上只读现算；响应回显草稿 model/env，tools/skills/subagents 投影符合预览契约；frozenInvocation 与草稿选择相互独立（本 Thread 无活动 Invocation 时显式 null）；缺 model 或非 canonical environmentName => 400，GET => 405；查询不改变 head/version/nextCommandSequence、不入队命令、不启动 Invocation',
   async run(ctx) {
     const target = await resolveAnyCatalogTarget(ctx)
-    const space = await createWorkspaceSpace(ctx, {
-      title: `e2e-model-debug-${cid().slice(0, 8)}`,
-      defaultAgentName: target.agent.name,
-    })
+    const space = { id: await ctx.createSpace(`e2e-model-debug-${cid().slice(0, 8)}`, { defaultAgentName: target.agent.name }) }
     let created
     try {
       created = await createWorkspaceSession(ctx, space.id, {
@@ -243,11 +239,11 @@ registerCase({
 registerCase({
   id: 'thread.workspace_session_branch_fork',
   level: 'L1',
-  title: 'Chat Space Session、分支与分叉使用当前 API',
-  docs: '经 Chat Space 创建 Session；通过 /api/harness/threads/{id} 读取 Thread 的 TURN_END 切点，再经 Workspace branches/forks 创建分支与新 Session，不调用真实模型',
+  title: 'Workspace Session、分支与分叉使用当前 API',
+  docs: '经 Workspace 创建 Session；通过 /api/harness/threads/{id} 读取 Thread 的 TURN_END 切点，再经 Workspace branches/forks 创建分支与新 Session，不调用真实模型',
   async run(ctx) {
-    const spaceId = await ctx.createSpace(`e2e-session-${cid().slice(0, 8)}`)
-    const created = await createWorkspaceSession(ctx, spaceId, {
+    const workspaceId = await ctx.createSpace(`e2e-session-${cid().slice(0, 8)}`)
+    const created = await createWorkspaceSession(ctx, workspaceId, {
       idempotencyKey: cid(),
       message: [{ type: 'TEXT', text: `workspace session ${cid().slice(0, 8)}` }],
       modelSelection: { modelName: `missing-e2e-model-${cid().slice(0, 8)}`, variant: 'default' },
@@ -258,18 +254,18 @@ registerCase({
     const settled = await getThreadSnapshot(ctx, created.threadId)
     const turnEnd = settled.entries.filter((entry) => entry.entryType === 'TURN_END').at(-1)
     assert(turnEnd, `Session must settle at a TURN_END before branching: ${JSON.stringify(settled.entries)}`)
-    const branch = await createWorkspaceBranch(ctx, spaceId, created.sessionId, {
+    const branch = await createWorkspaceBranch(ctx, workspaceId, created.sessionId, {
       idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E branch',
     })
     assert(branch.sessionId === created.sessionId && branch.threadId, JSON.stringify(branch))
-    const fork = await createWorkspaceFork(ctx, spaceId, created.sessionId, {
+    const fork = await createWorkspaceFork(ctx, workspaceId, created.sessionId, {
       idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E fork',
     })
     assert(fork.sessionId !== created.sessionId && fork.threadId, JSON.stringify(fork))
-    let tree = (await ctx.call('GET', `/api/chat-spaces/${spaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/chat-spaces/${spaceId}/sessions/${fork.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
-    tree = (await ctx.call('GET', `/api/chat-spaces/${spaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/chat-spaces/${spaceId}/sessions/${created.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
+    let tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
+    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${fork.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
+    tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
+    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${created.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
   },
 })
 

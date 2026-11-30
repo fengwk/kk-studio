@@ -10,11 +10,11 @@ registerCase({
   id: 'session.attachment_sign_and_stream',
   level: 'L1',
   title: '会话附件持有关系、下载签名与同源流',
-  docs: '上传 PNG 并通过 Chat Space 创建持有它的会话；验证下载签名、预览签名和同源流读取，无持有关系时返回 404。无需真实 Provider。',
+  docs: '上传 PNG 并通过 Workspace 创建持有它的会话；验证下载签名、预览签名和同源流读取，无持有关系时返回 404。无需真实 Provider。',
   async run(ctx) {
-    const spaceId = await ctx.createSpace()
+    const workspaceId = await ctx.createSpace(`e2e-attachment-${cid().slice(0, 8)}`)
     const upload = await uploadPng(ctx)
-    const { sessionId } = await createWorkspaceSession(ctx, spaceId, {
+    const { sessionId } = await createWorkspaceSession(ctx, workspaceId, {
       idempotencyKey: cid(),
       message: [{ type: 'TEXT', text: 'Image attachment.' }, { type: 'ATTACHMENT', uploadId: upload.id }],
     })
@@ -32,7 +32,7 @@ registerCase({
     assert(stream.status === 200 && stream.headers.get('content-type') === 'image/png' && stream.text.startsWith('\uFFFDPNG'),
       'same-origin stream did not return the PNG')
 
-    const unrelated = await createWorkspaceSession(ctx, spaceId, {
+    const unrelated = await createWorkspaceSession(ctx, workspaceId, {
       idempotencyKey: cid(), message: [{ type: 'TEXT', text: 'No attachment.' }],
     })
     await expectHttpError(

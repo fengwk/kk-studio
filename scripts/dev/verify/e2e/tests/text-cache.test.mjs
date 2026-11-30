@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
+import { createWorkspaceSpace } from '../lib/harness.mjs'
 import { REAL_MODEL_DEFINITIONS } from '../lib/real-models.mjs'
 import { getCase } from '../run-matrix.mjs'
 
@@ -13,6 +14,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   const artifacts = []
   const deleted = []
   const spaceId = randomUUID()
+  const userId = randomUUID()
   const rootId = randomUUID()
   let thread
   let agentName
@@ -24,6 +26,10 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     entryId: randomUUID(), entryType, payload,
   })
   return {
+    userId,
+    async createSpace(title, { defaultAgentName }) {
+      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    },
     artifacts,
     deleted,
     get requestCount() { return requestCount },
@@ -32,10 +38,13 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (method === 'POST' && url === '/api/chat-spaces') {
+      if (method === 'POST' && url === '/api/admin/workspaces') {
         return response({ id: spaceId, title: options.body.title, version: '0', defaultAgentName: options.body.defaultAgentName }, 201)
       }
-      if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
+      if (method === 'PUT' && url === `/api/admin/workspaces/${spaceId}/members/${userId}`) {
+        return response(null, 204)
+      }
+      if (method === 'POST' && url === `/api/workspaces/${spaceId}/sessions`) {
         const sessionId = randomUUID()
         const threadId = randomUUID()
         thread = { threadId, sessionId, name: 'cache-test', parentThreadId: null,
@@ -65,12 +74,13 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         deleted.push(url)
         return response(null, 204)
       }
-      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) return response({ treeVersion: '2' })
-      if (method === 'GET' && url === '/api/chat-spaces') {
+      if (method === 'GET' && url === `/api/workspaces/${spaceId}/tree`) return response({ treeVersion: '2' })
+      if (method === 'GET' && url === '/api/admin/workspaces') {
         return response([{ id: spaceId, version: '3', defaultAgentName: agentName }])
       }
-      if (method === 'PATCH' && url === `/api/chat-spaces/${spaceId}`) {
-        assert.deepEqual(body, { expectedVersion: '3', defaultAgentName: null })
+      if (method === 'PATCH' && url === `/api/admin/workspaces/${spaceId}`) {
+        assert.equal(body.expectedVersion, '3')
+        assert.equal(body.defaultAgentName, null)
         return response({ id: spaceId, version: '4', defaultAgentName: null })
       }
       if (url === '/api/platform/providers') {

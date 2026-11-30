@@ -31,6 +31,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createHttpClient, httpJson, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
+import { canonicalUuid, createWorkspaceSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -86,7 +87,11 @@ class CaseContext {
     reportDir,
     resultsOnly,
     client,
+    admin,
+    user,
   }) {
+    this.admin = admin ?? this
+    this.user = user
     this.baseUrl = baseUrl
     this.request = client?.request ?? ((path, { method = 'GET', body, timeoutMs, headers } = {}) =>
       httpJson(baseUrl, method, path, body, timeoutMs, headers))
@@ -128,21 +133,19 @@ class CaseContext {
     return this.request(requestPath, { method, body, timeoutMs })
   }
 
-  async createSpace(title = `E2E ${randomUUID()}`) {
-    const { json } = await this.request('/api/chat-spaces', {
-      method: 'POST', headers: { 'Idempotency-Key': randomUUID() },
-      body: { title, rootFolderName: 'E2E', defaultAgentName: 'default-assistant' },
-    })
-    return json.id
+  async createSpace(title = `E2E ${randomUUID()}`, { defaultAgentName = 'default-assistant' } = {}) {
+    const workspace = await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.user.id })
+    return workspace.id
   }
 
   async createUser() {
     const username = `e2e-${randomUUID().slice(0, 16)}`
     const password = randomUUID()
-    await this.request('/api/users', { method: 'POST', body: { username, password, role: 'USER' } })
+    await this.admin.request('/api/users', { method: 'POST', body: { username, password, role: 'USER' } })
     const client = createHttpClient({ baseUrl: this.baseUrl })
-    await client.login(username, password)
-    return new CaseContext({ baseUrl: this.baseUrl, client })
+    const user = await client.login(username, password)
+    canonicalUuid(user?.id, 'test user id')
+    return new CaseContext({ baseUrl: this.baseUrl, client, admin: this.admin, user })
   }
 }
 
@@ -592,8 +595,11 @@ async function main(argv) {
     if (!args.resultsOnly) console.log(`Report dir: ${runDir}`)
   }
 
+  const { json: user } = await httpJson(args.baseUrl, 'GET', '/api/auth/me')
+  canonicalUuid(user?.id, 'administrator id')
   const ctx = new CaseContext({
     baseUrl: args.baseUrl,
+    user,
     baseUrlB: args.distributed ? args.baseUrlB : '',
     daemonEnv: args.daemonEnv,
     real: args.real,

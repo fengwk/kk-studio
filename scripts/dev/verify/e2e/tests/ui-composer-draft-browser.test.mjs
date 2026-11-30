@@ -38,7 +38,7 @@ async function startFixtureServer() {
       res.writeHead(userId ? 200 : 401, { 'Content-Type': 'application/json' })
       return res.end(JSON.stringify(userId ? { id: userId, username: userId, role: 'USER', profile: {} } : {}))
     }
-    const spaceMatch = url.pathname.match(/^\/chat-spaces\/([^/]+)$/)
+    const spaceMatch = url.pathname.match(/^\/workspaces\/([^/]+)$/)
     if (spaceMatch && userId) {
       const spaceId = decodeURIComponent(spaceMatch[1])
       const panesKey = `workspace-panes:${JSON.stringify([userId, spaceId])}`

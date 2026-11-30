@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { createWorkspaceSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 import { problemError } from './fixtures/problem.mjs'
 
 const id = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`
+const userId = id(90)
 
 test('seed case reads the execution contract, including a null builtin variant', async () => {
   // Execute the registered case against a faithful catalog response, not a source-text probe.
@@ -67,11 +69,14 @@ function modelRequestDebugFixture() {
     if (method === 'GET' && pathname === '/api/platform/models') {
       return { status: 200, json: [model] }
     }
-    if (method === 'POST' && pathname === '/api/chat-spaces') {
+    if (method === 'POST' && pathname === '/api/admin/workspaces') {
       space = { id: id(1), title: body.title, defaultAgentName: body.defaultAgentName, version: '0' }
       return { status: 201, json: { ...space } }
     }
-    if (method === 'POST' && pathname === `/api/chat-spaces/${space?.id}/sessions`) {
+    if (method === 'PUT' && pathname === `/api/admin/workspaces/${space?.id}/members/${userId}`) {
+      return { status: 204, json: null }
+    }
+    if (method === 'POST' && pathname === `/api/workspaces/${space?.id}/sessions`) {
       session = { sessionId: id(3), threadId: id(4), commandId: id(5), treeVersion: '1' }
       const { threadId, sessionId } = session
       thread = {
@@ -135,23 +140,31 @@ function modelRequestDebugFixture() {
         },
       }
     }
-    if (method === 'GET' && pathname === `/api/chat-spaces/${space?.id}/tree`) {
+    if (method === 'GET' && pathname === `/api/workspaces/${space?.id}/tree`) {
       return { status: 200, json: { treeVersion: '1' } }
     }
-    if (method === 'DELETE' && pathname === `/api/chat-spaces/${space?.id}/sessions/${session?.sessionId}`) {
+    if (method === 'DELETE' && pathname === `/api/workspaces/${space?.id}/sessions/${session?.sessionId}`) {
       return { status: 204, json: null }
     }
-    if (method === 'GET' && pathname === '/api/chat-spaces') {
+    if (method === 'GET' && pathname === '/api/admin/workspaces') {
       return { status: 200, json: [space] }
     }
-    if (method === 'PATCH' && pathname === `/api/chat-spaces/${space?.id}`) {
-      space.defaultAgentName = body.defaultAgentName
+    if (method === 'PATCH' && pathname === `/api/admin/workspaces/${space?.id}`) {
+      Object.assign(space, body)
       return { status: 200, json: space }
     }
     throw new Error(`unexpected call ${method} ${pathname}`)
   }
   const request = async (path, options = {}) => call(options.method || 'GET', path, options.body)
-  return { ctx: { call, request }, requests }
+  const ctx = {
+    call,
+    request,
+    userId,
+    async createSpace(title, { defaultAgentName }) {
+      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    },
+  }
+  return { ctx, requests }
 }
 
 test('model request debug case executes the draft wire and read-only invariants', async () => {

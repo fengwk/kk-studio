@@ -9,7 +9,6 @@ import { createServer } from 'node:http'
 
 import { assert, assertExactFields, cid, expectHttpError, sleep } from '../lib/http.mjs'
 import {
-  createWorkspaceSpace,
   createWorkspaceSession,
   deleteWorkspaceSession,
   getThreadSnapshot,
@@ -33,7 +32,7 @@ const INPUT_FIELDS = [
   'threadId',
   'sessionId',
   'rootThreadId',
-  'owner',
+  'source',
   'toolCallId',
   'toolName',
   'argumentsJson',
@@ -44,7 +43,7 @@ const INPUT_FIELDS = [
 const ENVIRONMENT_WAIT_FIELDS = [
   'type',
   'rootThreadId',
-  'owner',
+  'source',
   'environmentId',
   'environmentName',
   'waitingCount',
@@ -62,7 +61,7 @@ function interactionFields(item) {
  */
 const INTERACTION_PAGE_FIELDS = ['items', 'nextCursor', 'total', 'freshnessAt']
 
-const OWNER_FIELDS = ['kind', 'id', 'title', 'link']
+const SOURCE_FIELDS = ['kind', 'id', 'title', 'link']
 const RECEIPT_FIELDS = [
   'threadId',
   'toolInvocationId',
@@ -88,7 +87,7 @@ function parseArguments(interaction) {
 
 function assertInteraction(
   interaction,
-  { threadId, rootThreadId, sessionId, chatSpaceId, chatSpaceTitle, questionnaire, label },
+  { threadId, rootThreadId, sessionId, workspaceId, workspaceTitle, questionnaire, label },
 ) {
   assertExactFields(interaction, INPUT_FIELDS, `${label} interaction`)
   assert(
@@ -104,13 +103,13 @@ function assertInteraction(
       && assertInstant(interaction.createdAt) >= 0,
     JSON.stringify(interaction),
   )
-  assertExactFields(interaction.owner, OWNER_FIELDS, `${label} interaction owner`)
+  assertExactFields(interaction.source, SOURCE_FIELDS, `${label} interaction source`)
   assert(
-    interaction.owner.kind === 'CHAT_SPACE'
-      && interaction.owner.id === chatSpaceId
-      && interaction.owner.title === chatSpaceTitle
-      && interaction.owner.link === `/chat-spaces/${chatSpaceId}`,
-    JSON.stringify(interaction.owner),
+    interaction.source.kind === 'WORKSPACE'
+      && interaction.source.id === workspaceId
+      && interaction.source.title === workspaceTitle
+      && interaction.source.link === `/workspaces/${workspaceId}`,
+    JSON.stringify(interaction.source),
   )
   assert(
     JSON.stringify(parseArguments(interaction)) === JSON.stringify(questionnaire),
@@ -221,7 +220,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；distributed 容器内无法回连宿主 loopback。
   requires: ['host-mock'],
   title: '统一人工交互 API：ask_user 待处理列表、答案物化与门禁',
-  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）：GET /api/harness/interactions 按当前用户可见的 Chat Space 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），owner 展示名取自 Chat Space 与执行根 Thread 的权威数据；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的请求体是 ANSWER / DECLINE 联合（未知字段、缺失 submissionId/answers、DECLINE 携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
+  docs: '本地 OpenAI SSE mock 触发内置 ask_user（Runtime 按 provenance 冻结为 WAITING_INPUT，不进审批）：GET /api/harness/interactions 按当前用户可见的 Workspace 归属返回 (createdAt, invocation) 升序 keyset 分页（limit 默认 50、[1,100]、非法参数 400），页内含与分页位置无关的真实可见待处理总数 total，并携带可省略的权威回读时刻 freshnessAt（本 case 无环境 Tool 等待时省略）；可选 rootThreadId 按执行根过滤（返回该根及其后代，响应项保留来源 threadId/sessionId 并给出 rootThreadId；不存在的根 404、非法 canonical 400），非法 rootThreadId 或缺省过滤下的 total 与可见集一致；INPUT 条目是判别联合分支，只携带冻结问卷原文、调用坐标与归属（没有审批或环境聚合字段），source 展示名取自 Workspace 与执行根 Thread 的权威数据；POST /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input 的请求体是 ANSWER / DECLINE 联合（未知字段、缺失 submissionId/answers、DECLINE 携带答案 400；答案不满足冻结问卷 409；未知目标 409），接受后同 submissionId 精确重放 materialized=true，换 submissionId 409；回答物化为 ToolResult 后交互消失、Thread 以答案收敛',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const marker = `INTERACTION-PENDING-${suffix}`
@@ -296,10 +295,8 @@ registerCase({
       agent = agentResponse.json
       assert(agent?.name, JSON.stringify(agentResponse.json))
 
-      space = await createWorkspaceSpace(ctx, {
-        title: `e2e-interaction-${suffix}`,
-        defaultAgentName: agent.name,
-      })
+      const title = `e2e-interaction-${suffix}`
+      space = { id: await ctx.createSpace(title, { defaultAgentName: agent.name }), title }
 
       // 分页参数边界：limit 必须落在 [1,100]，cursor 必须是服务端给出的 keyset。
       for (const query of ['?limit=0', '?limit=101', '?limit=abc', '?cursor=not-a-cursor']) {
@@ -324,8 +321,8 @@ registerCase({
           threadId,
           rootThreadId: threadId,
           sessionId: String(sessionId),
-          chatSpaceId: space.id,
-          chatSpaceTitle: space.title,
+          workspaceId: space.id,
+          workspaceTitle: space.title,
           questionnaire,
           label: 'pending',
         },

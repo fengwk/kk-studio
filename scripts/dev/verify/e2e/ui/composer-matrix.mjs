@@ -16,6 +16,7 @@ import { runWorkspaceContractMatrix, waitForThreadSnapshot } from './workspace-c
 export { expectStorage } from './workspace-helpers.mjs'
 import {
   activeOptionText,
+  authenticatedApiUserId,
   bindBlankComposer as bindWorkspaceBlankComposer,
   bindThreadComposer as bindWorkspaceThreadComposer,
   caretOffset,
@@ -1025,6 +1026,7 @@ async function createWorkspaceHoldingQueueFixture(
     state.space = await createWorkspaceSpace(apiCtx, {
       title,
       defaultAgentName: state.agent.name,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     const created = await createWorkspaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
@@ -1086,6 +1088,7 @@ async function createBlankWorkspaceFixture(apiCtx, { title }) {
       title,
       defaultAgentName: target.agent.name,
       defaultYoloEnabled: false,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     return {
       ...state,
@@ -1117,6 +1120,7 @@ async function createWorkspaceDurableHistoryFixture(
       title,
       defaultAgentName: target.agent.name,
       defaultYoloEnabled: false,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     const created = await createWorkspaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),

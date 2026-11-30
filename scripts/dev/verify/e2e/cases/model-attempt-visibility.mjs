@@ -4,7 +4,6 @@ import { assert, cid, sleep } from '../lib/http.mjs'
 import {
   acceptCommandBatch,
   getThreadSnapshot,
-  createWorkspaceSpace,
   createWorkspaceSession,
   deleteWorkspaceSession,
   setExecutionCommand,
@@ -102,10 +101,7 @@ registerCase({
       agent = agentResponse.json
       assert(agent?.name && agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName === model.name, JSON.stringify(agentResponse.json))
 
-      space = await createWorkspaceSpace(ctx, {
-        title: `e2e-attempt-visibility-${suffix}`,
-        defaultAgentName: agent.name,
-      })
+      space = { id: await ctx.createSpace(`e2e-attempt-visibility-${suffix}`, { defaultAgentName: agent.name }) }
       // Workspace Session creation starts the initial model turn; select an unavailable model so the turn
       // settles without contacting the mock, then submit the real model selection on the existing Thread.
       const created = await createWorkspaceSession(ctx, space.id, {

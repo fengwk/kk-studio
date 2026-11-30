@@ -16,7 +16,7 @@ import {
  * - GET  /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request：历史请求预览
  * - WS   /ws/events：应用级 Thread/Canvas 事件订阅
  * - GET  /api/platform/environments：只读 Environment 注册表
- * - /api/chat-spaces：工作区及 Session、branch、fork 创建；创建请求使用 canonical UUID Idempotency-Key。
+ * - /api/workspaces：工作区及 Session、branch、fork 创建；创建请求使用 canonical UUID Idempotency-Key。
  *
  * 命令批次命令按固定顺序携带 SET_EXECUTION、SET_ENVIRONMENT 前缀及恰一条末尾 USER_MESSAGE；
  * CUSTOM_MESSAGE、NOTIFICATION 在产品 HTTP 面被拒绝。
@@ -287,34 +287,52 @@ function assertAcceptedCommandList(accepted, commands, threadId) {
   }
 }
 
-/** Create a Chat Space with an explicit default agent when a case needs isolated model behavior. */
-export async function createWorkspaceSpace(ctx, { title, defaultAgentName }) {
-  assert(typeof title === 'string' && title.trim(), 'space title must be non-blank')
-  assert(typeof defaultAgentName === 'string' && defaultAgentName.trim(), 'defaultAgentName must be non-blank')
-  const response = await ctx.request('/api/chat-spaces', {
+/** Create an empty Workspace using the authenticated administrator. */
+export async function createEmptyWorkspace(admin, { title, defaultAgentName = null, defaultYoloEnabled = false }) {
+  assert(typeof title === 'string' && title.trim(), 'workspace title must be non-blank')
+  assert(defaultAgentName === null || (typeof defaultAgentName === 'string' && defaultAgentName.trim()),
+    'defaultAgentName must be null or non-blank')
+  const response = await admin.request('/api/admin/workspaces', {
     method: 'POST',
     headers: { 'Idempotency-Key': cid() },
-    body: { title, rootFolderName: 'E2E', defaultAgentName, defaultYoloEnabled: false },
+    body: { title, rootFolderName: 'E2E', defaultAgentName, defaultYoloEnabled },
   })
   const space = response.json ?? response
-  canonicalUuid(space.id, 'space.id')
+  canonicalUuid(space.id, 'workspace.id')
   return space
+}
+
+export async function setWorkspaceMembership(admin, workspaceId, userId, assigned) {
+  canonicalUuid(workspaceId, 'workspaceId')
+  canonicalUuid(userId, 'userId')
+  const method = assigned ? 'PUT' : 'DELETE'
+  const { status } = await admin.request(`/api/admin/workspaces/${workspaceId}/members/${userId}`, { method })
+  assert(status === 204, `${method} workspace member: expected 204, got ${status}`)
+}
+
+/** Product creation grants no access, even to the administrator who created the Workspace. */
+export async function createWorkspaceSpace(ctx, { userId, ...workspaceOptions }) {
+  canonicalUuid(userId, 'userId')
+  const admin = ctx.admin ?? ctx
+  const workspace = await createEmptyWorkspace(admin, workspaceOptions)
+  await setWorkspaceMembership(admin, workspace.id, userId, true)
+  return workspace
 }
 
 /** Create a workspace Session through its public idempotent creation API. */
 export async function createWorkspaceSession(
   ctx,
   spaceId,
-  { idempotencyKey, folderId = null, message, modelSelection = null, environmentId = null, yoloEnabled = null },
+  { idempotencyKey, folderId = null, message, agentName = null, modelSelection = null, environmentId = null, yoloEnabled = null },
 ) {
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
   if (folderId !== null) canonicalUuid(folderId, 'folderId')
   assert(Array.isArray(message) && message.length > 0, 'session message must be a non-empty content array')
-  const response = await ctx.request(`/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions`, {
+  const response = await ctx.request(`/api/workspaces/${encodeURIComponent(spaceId)}/sessions`, {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: { folderId, message, modelSelection, environmentId, yoloEnabled },
+    body: { folderId, message, agentName, modelSelection, environmentId, yoloEnabled },
   })
   const created = response.json ?? response
   canonicalUuid(created.sessionId, 'created.sessionId')
@@ -324,59 +342,55 @@ export async function createWorkspaceSession(
   return created
 }
 
-/** Delete a Session and release its temporary Agent from the owning Chat Space defaults. */
+/** Delete a Session as a member, then release the temporary Workspace default Agent as admin. */
 export async function deleteWorkspaceSession(ctx, spaceId, sessionId) {
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(sessionId, 'sessionId')
-  const tree = (await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)).json
+  const tree = (await ctx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)).json
   await ctx.call(
     'DELETE',
-    `/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
   )
-  const spaces = (await ctx.call('GET', '/api/chat-spaces')).json
-  assert(Array.isArray(spaces), `expected Chat Space list: ${JSON.stringify(spaces)}`)
-  const space = spaces.find((item) => item.id === spaceId)
-  assert(space, `Chat Space ${spaceId} missing from collection`)
+  const admin = ctx.admin ?? ctx
+  const space = await getAdminWorkspace(admin, spaceId)
   if (space.defaultAgentName != null) {
-    await ctx.call('PATCH', `/api/chat-spaces/${encodeURIComponent(spaceId)}`, {
+    await admin.call('PATCH', `/api/admin/workspaces/${spaceId}`, {
       expectedVersion: space.version,
       defaultAgentName: null,
     })
   }
 }
 
-/** Read a Chat Space resource tree for workspace verification and cleanup. */
+/** Read a Workspace resource tree for verification and cleanup. */
 export async function getWorkspaceTree(ctx, spaceId) {
   canonicalUuid(spaceId, 'spaceId')
-  const response = await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
+  const response = await ctx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)
   assert(response.status === 200, `get workspace tree failed: HTTP ${response.status}`)
   const tree = response.json ?? response
   assert(tree && Array.isArray(tree.folders), `expected workspace tree: ${JSON.stringify(tree)}`)
   return tree
 }
 
-/** Release temporary defaults and archive a test Chat Space when another active space exists. */
+async function getAdminWorkspace(admin, workspaceId) {
+  const { json: workspaces } = await admin.call('GET', '/api/admin/workspaces')
+  assert(Array.isArray(workspaces), `expected admin Workspace list: ${JSON.stringify(workspaces)}`)
+  const workspace = workspaces.find((item) => item.id === workspaceId)
+  assert(workspace, `Workspace ${workspaceId} missing from admin list`)
+  return workspace
+}
+
+/** Release temporary defaults and archive a test Workspace through the management API. */
 export async function archiveWorkspaceSpace(ctx, spaceId) {
-  canonicalUuid(spaceId, 'spaceId')
-  const spaces = (await ctx.call('GET', '/api/chat-spaces')).json
-  assert(Array.isArray(spaces), `expected Chat Space list: ${JSON.stringify(spaces)}`)
-  const activeSpaces = spaces.filter((item) => !item.archivedAt)
-  let space = activeSpaces.find((item) => item.id === spaceId)
-  if (!space) return
-  if (space.defaultAgentName != null || space.defaultEnvironmentId != null) {
-    const patched = await ctx.call('PATCH', `/api/chat-spaces/${encodeURIComponent(spaceId)}`, {
-      expectedVersion: space.version,
-      defaultAgentName: null,
-      defaultEnvironmentId: null,
-    })
-    space = patched.json ?? { ...space, version: String(BigInt(space.version) + 1n) }
-  }
-  if (activeSpaces.length > 1) {
-    await ctx.call('PATCH', `/api/chat-spaces/${encodeURIComponent(spaceId)}`, {
-      expectedVersion: space.version,
-      archived: true,
-    })
-  }
+  canonicalUuid(spaceId, 'workspaceId')
+  const admin = ctx.admin ?? ctx
+  const workspace = await getAdminWorkspace(admin, spaceId)
+  if (workspace.archivedAt != null && workspace.defaultAgentName == null && workspace.defaultEnvironmentId == null) return
+  await admin.call('PATCH', `/api/admin/workspaces/${spaceId}`, {
+    expectedVersion: workspace.version,
+    archived: true,
+    defaultAgentName: null,
+    defaultEnvironmentId: null,
+  })
 }
 
 /** Create a same-Session branch at a completed turn boundary. */
@@ -391,7 +405,7 @@ export async function createWorkspaceBranch(ctx, spaceId, sessionId, {
   })
 }
 
-/** Fork a completed turn into a new Session in the same Chat Space. */
+/** Fork a completed turn into a new Session in the same Workspace. */
 export async function createWorkspaceFork(ctx, spaceId, sessionId, {
   idempotencyKey,
   sourceThreadId,
@@ -413,7 +427,7 @@ async function createWorkspaceTurnCut(ctx, spaceId, sessionId, operation, {
   canonicalUuid(turnEndEntryId, 'turnEndEntryId')
   assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
   const response = await ctx.request(
-    `/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/${operation}`,
+    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/${operation}`,
     {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },

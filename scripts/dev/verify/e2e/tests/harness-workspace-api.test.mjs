@@ -19,21 +19,26 @@ const created = {
   treeVersion: '1',
 }
 
-test('workspace space creation can select a case-specific default agent', async () => {
-  // Test intent: isolated mock-model cases configure their Agent on a Space rather than a Chat.
+test('workspace fixture uses the administrator to create and explicitly assign the member', async () => {
+  // The member is not the administrator and cannot call either management endpoint.
   const space = { id: cid(), title: 'mock space' }
+  const userId = cid()
   const calls = []
-  const ctx = {
+  const ctx = { admin: {
     async request(path, options) {
       calls.push({ path, options })
-      return { json: space }
+      return options.method === 'PUT' ? { status: 204 } : { status: 200, json: space }
     },
-  }
+  } }
   assert.deepEqual(await createWorkspaceSpace(ctx, {
     title: space.title,
     defaultAgentName: 'mock-agent',
+    userId,
   }), space)
-  assert.equal(calls[0].path, '/api/chat-spaces')
+  assert.deepEqual(calls.map(({ path, options }) => [options.method, path]), [
+    ['POST', '/api/admin/workspaces'],
+    ['PUT', `/api/admin/workspaces/${space.id}/members/${userId}`],
+  ])
   assert.deepEqual(calls[0].options.body, {
     title: space.title,
     rootFolderName: 'E2E',
@@ -43,7 +48,7 @@ test('workspace space creation can select a case-specific default agent', async 
   assert.match(calls[0].options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
 })
 
-test('workspace session creation uses the Chat Space API and idempotency header', async () => {
+test('workspace session creation uses the member API and idempotency header', async () => {
   // Test intent: new sessions are Workspace-owned resources, not Harness owner-aware batches.
   const spaceId = cid()
   const key = cid()
@@ -57,15 +62,17 @@ test('workspace session creation uses the Chat Space API and idempotency header'
   assert.deepEqual(await createWorkspaceSession(ctx, spaceId, {
     idempotencyKey: key,
     message: [{ type: 'TEXT', text: 'hello' }],
+    agentName: 'selected-agent',
     modelSelection: { modelName: 'model', variant: 'default' },
   }), created)
   assert.equal(calls.length, 1)
-  assert.equal(calls[0].path, `/api/chat-spaces/${spaceId}/sessions`)
+  assert.equal(calls[0].path, `/api/workspaces/${spaceId}/sessions`)
   assert.equal(calls[0].options.method, 'POST')
   assert.deepEqual(calls[0].options.headers, { 'Idempotency-Key': key })
   assert.deepEqual(calls[0].options.body, {
     folderId: null,
     message: [{ type: 'TEXT', text: 'hello' }],
+    agentName: 'selected-agent',
     modelSelection: { modelName: 'model', variant: 'default' },
     environmentId: null,
     yoloEnabled: null,
@@ -91,8 +98,8 @@ test('workspace branch and fork use current Session turn-cut endpoints', async (
   }
   await createWorkspaceBranch(ctx, spaceId, sessionId, input)
   await createWorkspaceFork(ctx, spaceId, sessionId, input)
-  assert.equal(calls[0].path, `/api/chat-spaces/${spaceId}/sessions/${sessionId}/branches`)
-  assert.equal(calls[1].path, `/api/chat-spaces/${spaceId}/sessions/${sessionId}/forks`)
+  assert.equal(calls[0].path, `/api/workspaces/${spaceId}/sessions/${sessionId}/branches`)
+  assert.equal(calls[1].path, `/api/workspaces/${spaceId}/sessions/${sessionId}/forks`)
   for (const call of calls) {
     assert.equal(call.options.method, 'POST')
     assert.deepEqual(call.options.headers, { 'Idempotency-Key': input.idempotencyKey })
@@ -113,7 +120,7 @@ test('workspace Session cleanup removes the resource and clears the temporary de
     async call(method, path, body) {
       calls.push({ method, path, body })
       if (method === 'GET' && path.endsWith('/tree')) return { json: { treeVersion: '2' } }
-      if (method === 'GET' && path === '/api/chat-spaces') {
+      if (method === 'GET' && path === '/api/admin/workspaces') {
         return { json: [{ id: spaceId, version: '3', defaultAgentName: 'temp-agent' }] }
       }
       return { status: 200, json: {} }
@@ -121,10 +128,10 @@ test('workspace Session cleanup removes the resource and clears the temporary de
   }
   await deleteWorkspaceSession(ctx, spaceId, sessionId)
   assert.deepEqual(calls.map(({ method, path }) => [method, path]), [
-    ['GET', `/api/chat-spaces/${spaceId}/tree`],
-    ['DELETE', `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=2`],
-    ['GET', '/api/chat-spaces'],
-    ['PATCH', `/api/chat-spaces/${spaceId}`],
+    ['GET', `/api/workspaces/${spaceId}/tree`],
+    ['DELETE', `/api/workspaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=2`],
+    ['GET', '/api/admin/workspaces'],
+    ['PATCH', `/api/admin/workspaces/${spaceId}`],
   ])
   assert.deepEqual(calls.at(-1).body, { expectedVersion: '3', defaultAgentName: null })
 })
@@ -150,39 +157,24 @@ test('workspace creation helpers reject malformed identities before HTTP', async
   assert.equal(calls, 0)
 })
 
-test('workspace space archive clears defaults and skips archiving the sole active space', async () => {
-  // Test intent: temporary UI spaces must release agent/env defaults and never violate LAST_ACTIVE_CHAT_SPACE.
+test('admin cleanup releases defaults and archives even the sole active Workspace', async () => {
   const spaceId = cid()
-  const otherSpaceId = cid()
   const calls = []
-  const makeCtx = (spaces) => ({
+  const ctx = { admin: {
     async call(method, path, body) {
       calls.push({ method, path, body })
-      if (method === 'GET' && path === '/api/chat-spaces') return { status: 200, json: spaces }
-      if (method === 'PATCH') {
-        return { status: 200, json: { id: spaceId, version: String(BigInt(body.expectedVersion) + 1n) } }
+      if (method === 'GET' && path === '/api/admin/workspaces') {
+        return { status: 200, json: [{ id: spaceId, version: '7', defaultAgentName: 'temp-agent', defaultEnvironmentId: cid() }] }
       }
+      if (method === 'PATCH' && path === `/api/admin/workspaces/${spaceId}`) return { status: 200 }
       throw new Error(`unexpected ${method} ${path}`)
     },
-  })
-
-  await archiveWorkspaceSpace(makeCtx([
-    { id: spaceId, version: '4', defaultAgentName: 'temp-agent', defaultEnvironmentId: null, archivedAt: null },
-    { id: otherSpaceId, version: '1', defaultAgentName: null, defaultEnvironmentId: null, archivedAt: null },
-  ]), spaceId)
-  assert.deepEqual(calls.map(({ method, body }) => [method, body]), [
-    ['GET', undefined],
-    ['PATCH', { expectedVersion: '4', defaultAgentName: null, defaultEnvironmentId: null }],
-    ['PATCH', { expectedVersion: '5', archived: true }],
-  ])
-
-  calls.length = 0
-  await archiveWorkspaceSpace(makeCtx([
-    { id: spaceId, version: '7', defaultAgentName: 'temp-agent', defaultEnvironmentId: null, archivedAt: null },
-  ]), spaceId)
-  assert.deepEqual(calls.map(({ method, body }) => [method, body]), [
-    ['GET', undefined],
-    ['PATCH', { expectedVersion: '7', defaultAgentName: null, defaultEnvironmentId: null }],
+  } }
+  await archiveWorkspaceSpace(ctx, spaceId)
+  assert.deepEqual(calls, [
+    { method: 'GET', path: '/api/admin/workspaces', body: undefined },
+    { method: 'PATCH', path: `/api/admin/workspaces/${spaceId}`,
+      body: { expectedVersion: '7', archived: true, defaultAgentName: null, defaultEnvironmentId: null } },
   ])
 })
 
@@ -192,7 +184,7 @@ test('getWorkspaceTree validates UUID and returns the workspace folder tree', as
   const ctx = {
     async call(method, path) {
       assert.equal(method, 'GET')
-      assert.equal(path, `/api/chat-spaces/${spaceId}/tree`)
+      assert.equal(path, `/api/workspaces/${spaceId}/tree`)
       return { status: 200, json: tree }
     },
   }

@@ -17,20 +17,22 @@ const registerCase = createCaseAdder(cases)
 const ENV_C_NAME = 'distributed-c'
 
 async function createDistributedSession(ctx, suffix, agentName, message) {
-  const spaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
-  const spaceResponse = await ctx.request(`/api/chat-spaces/${spaceId}`, { method: 'GET' })
-  assert(spaceResponse.status === 200, `get Chat Space status ${spaceResponse.status}`)
-  const patchResponse = await ctx.request(`/api/chat-spaces/${spaceId}`, {
+  const workspaceId = await ctx.createSpace(`e2e-dist-${suffix}`)
+  const spacesResponse = await ctx.request('/api/admin/workspaces', { method: 'GET' })
+  assert(spacesResponse.status === 200, `list workspaces status ${spacesResponse.status}`)
+  const space = spacesResponse.json.find((item) => item.id === workspaceId)
+  assert(space, `workspace ${workspaceId} missing from admin list`)
+  const patchResponse = await ctx.request(`/api/admin/workspaces/${workspaceId}`, {
     method: 'PATCH',
     body: {
-      expectedVersion: spaceResponse.json.version,
+      expectedVersion: space.version,
       defaultAgentName: agentName,
       defaultEnvironmentId: ENV_C_ID,
       defaultYoloEnabled: true,
     },
   })
-  assert(patchResponse.status === 200, `patch Chat Space status ${patchResponse.status}`)
-  const created = await ctx.request(`/api/chat-spaces/${spaceId}/sessions`, {
+  assert(patchResponse.status === 200, `patch Workspace status ${patchResponse.status}`)
+  const created = await ctx.request(`/api/workspaces/${workspaceId}/sessions`, {
     method: 'POST',
     headers: { 'Idempotency-Key': randomUUID() },
     body: { message: [{ type: 'TEXT', text: message }], environmentId: ENV_C_ID, yoloEnabled: true },

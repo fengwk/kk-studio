@@ -25,7 +25,7 @@ registerCase({
   title: 'HTTP 错误响应按 Accept-Language 返回英文或中文',
   docs: 'Domain error 与类型化参数校验保持 problem status/code/detail，仅本地化 title；不支持语言回退英文',
   async run(ctx) {
-    const unknownSpacePath = '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree'
+    const unknownSpacePath = '/api/workspaces/00000000-0000-0000-0000-000000000999/tree'
     const englishDomain = problemBody(
       await localizedGet(ctx, unknownSpacePath, 'en-US', { status: 404, code: 'not_found' }),
     )
