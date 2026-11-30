@@ -4,7 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.ServletException;
@@ -16,6 +20,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -25,8 +30,8 @@ import java.util.UUID;
 
 class StudioAccountFilterTest {
   private final StudioAccountService accounts = mock(StudioAccountService.class);
-  private final StudioAccountFilter filter =
-      new StudioAccountFilter(accounts, mock(HandlerExceptionResolver.class));
+  private final HandlerExceptionResolver problems = mock(HandlerExceptionResolver.class);
+  private final StudioAccountFilter filter = new StudioAccountFilter(accounts, problems);
 
   @ParameterizedTest
   @CsvSource({
@@ -37,7 +42,8 @@ class StudioAccountFilterTest {
     "/api/platform/config-sync/import,500",
     "/api/platform/config-sync/check-import,200",
     "/api/platform/config-sync/check-import,400",
-    "/api/platform/settings,200"
+    "/api/platform/settings,200",
+    "/api/admin/workspaces,200"
   })
   void apiPolicyIsPresentBeforeDownstreamProcessing(String path, int status) throws Exception {
     authorizeAdmin();
@@ -98,6 +104,26 @@ class StudioAccountFilterTest {
           });
       assertEquals("private, max-age=60", response.getHeader(HttpHeaders.CACHE_CONTROL));
     }
+  }
+
+  @Test
+  void adminApiRejectsAuthenticatedNonAdmin() throws Exception {
+    var request = new MockHttpServletRequest("GET", "/api/admin/workspaces");
+    var response = new MockHttpServletResponse();
+    when(accounts.authenticate(null))
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+
+    filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
+
+    verify(problems)
+        .resolveException(
+            eq(request),
+            eq(response),
+            isNull(),
+            argThat(
+                error ->
+                    error instanceof DomainException domain
+                        && "ADMIN_REQUIRED".equals(domain.reason())));
   }
 
   private void authorizeAdmin() {

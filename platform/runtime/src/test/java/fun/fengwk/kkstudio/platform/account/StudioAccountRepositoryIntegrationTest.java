@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.account;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -15,6 +16,8 @@ import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchem
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -22,6 +25,7 @@ import java.util.UUID;
  */
 class StudioAccountRepositoryIntegrationTest {
   private StudioAccountRepository repository;
+  private StudioUserLock userLock;
 
   @BeforeEach
   void setUp() throws SQLException {
@@ -37,6 +41,7 @@ class StudioAccountRepositoryIntegrationTest {
                 PostgresSchemaSupport.POSTGRES.getUsername(),
                 PostgresSchemaSupport.POSTGRES.getPassword()));
     repository = new StudioAccountRepository(jdbc, JsonMapper.builder().build());
+    userLock = new StudioUserLock(jdbc);
   }
 
   @Test
@@ -60,6 +65,40 @@ class StudioAccountRepositoryIntegrationTest {
     assertEquals(StudioRole.USER, updated.role());
     assertFalse(updated.enabled());
     assertTrue(repository.byUsername("alice").isEmpty());
+  }
+
+  @Test
+  void summariesBatchReturnsOnlyPublicFieldsAndIgnoresUnknownIds() {
+    UUID firstId = UUID.randomUUID();
+    UUID secondId = UUID.randomUUID();
+    repository.create(firstId, "alice", "secret-hash", StudioRole.USER);
+    repository.create(secondId, "bob", "another-secret-hash", StudioRole.ADMIN);
+    repository.save(secondId, "bob", null, StudioRole.ADMIN, false);
+
+    assertEquals(
+        Set.of(
+            new StudioAccountRepository.Summary(firstId, "alice", true),
+            new StudioAccountRepository.Summary(secondId, "bob", false)),
+        Set.copyOf(repository.summaries(List.of(firstId, secondId, UUID.randomUUID()))));
+    assertTrue(repository.summaries(List.of()).isEmpty());
+  }
+
+  @Test
+  void sharedUserAccessReadsRoleAndEnabledAndTreatsMissingAsAbsent() {
+    UUID enabledId = UUID.randomUUID();
+    UUID disabledId = UUID.randomUUID();
+    repository.create(enabledId, "enabled", "hash", StudioRole.ADMIN);
+    repository.create(disabledId, "disabled", "hash", StudioRole.USER);
+    repository.save(disabledId, "disabled", null, StudioRole.USER, false);
+
+    assertTrue(userLock.shareEnabled(enabledId));
+    assertFalse(userLock.shareEnabled(disabledId));
+    assertFalse(userLock.shareEnabled(UUID.randomUUID()));
+    assertEquals(
+        new StudioUserLock.Access(StudioRole.ADMIN, true), userLock.shareAccess(enabledId));
+    assertEquals(
+        new StudioUserLock.Access(StudioRole.USER, false), userLock.shareAccess(disabledId));
+    assertNull(userLock.shareAccess(UUID.randomUUID()));
   }
 
   @Test

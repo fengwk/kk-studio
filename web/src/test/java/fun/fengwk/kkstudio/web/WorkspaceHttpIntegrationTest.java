@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,11 +77,17 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials admin;
   private MockMvc mvc;
   private Cookie login;
+  private UUID adminId;
 
   @BeforeEach
   void configure() {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(filter).build();
     login = new Cookie("studio_session", admin.token());
+    adminId =
+        accounts
+            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+            .user()
+            .id();
   }
 
   /**
@@ -185,10 +192,17 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals("2", tree(space).get("treeVersion").asText());
     assertAgentInUse();
     mvc.perform(
-            write(patch(space), key, "{\"expectedVersion\":\"0\",\"title\":\"Renamed workspace\"}"))
+            write(
+                patch(adminSpace(space)),
+                key,
+                "{\"expectedVersion\":\"0\",\"title\":\"Renamed workspace\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.defaultAgentName").value("default-assistant"));
-    mvc.perform(write(patch(space), key, "{\"expectedVersion\":\"1\",\"defaultAgentName\":null}"))
+    mvc.perform(
+            write(
+                patch(adminSpace(space)),
+                key,
+                "{\"expectedVersion\":\"1\",\"defaultAgentName\":null}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.defaultAgentName").doesNotExist());
     assertAgentInUse();
@@ -602,7 +616,9 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
         String key = UUID.randomUUID().toString();
         mvc.perform(
                 write(
-                    patch(space), key, "{\"expectedVersion\":\"0\",\"title\":\"New space title\"}"))
+                    patch(adminSpace(space)),
+                    key,
+                    "{\"expectedVersion\":\"0\",\"title\":\"New space title\"}"))
             .andExpect(status().isOk());
         assertEquals("1", ownerFrames.next("event", "space").at("/data/version").asText());
         mvc.perform(
@@ -694,7 +710,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
   @Test
   void listsSpacesAndMutatesFoldersThroughTheHttpController() throws Exception {
     String space = createSpace();
-    mvc.perform(get("/api/chat-spaces").cookie(login))
+    mvc.perform(get("/api/workspaces").cookie(login))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$[0].id").value(space.substring(space.lastIndexOf('/') + 1)));
 
@@ -754,14 +770,24 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     var result =
         mvc.perform(
                 write(
-                    post("/api/chat-spaces"),
+                    post("/api/admin/workspaces"),
                     UUID.randomUUID().toString(),
                     """
         {"title":"Workspace","rootFolderName":"Root","defaultAgentName":"default-assistant"}
         """))
             .andExpect(status().isOk())
             .andReturn();
-    return "/api/chat-spaces/" + json(result).get("id").asText();
+    String space = "/api/workspaces/" + json(result).get("id").asText();
+    mvc.perform(
+            put(adminSpace(space) + "/members/" + adminId)
+                .cookie(login)
+                .header("Origin", "http://localhost"))
+        .andExpect(status().isNoContent());
+    return space;
+  }
+
+  private String adminSpace(String space) {
+    return "/api/admin/workspaces/" + space.substring(space.lastIndexOf('/') + 1);
   }
 
   private JsonNode tree(String space) throws Exception {

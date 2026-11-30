@@ -107,7 +107,7 @@ class ScheduleRepository {
         .param("i", id)
         .query(this::map)
         .optional()
-        .orElseThrow(ChatSpaceService::resourceNotFound);
+        .orElseThrow(WorkspaceService::resourceNotFound);
   }
 
   Optional<UUID> spaceOf(UUID id) {
@@ -201,33 +201,11 @@ class ScheduleRepository {
             .single());
   }
 
-  List<UUID> lockSpaces(UUID owner) {
-    return jdbc.sql("select id from chat_space where owner_user_id=:o order by id for update")
-        .param("o", owner)
-        .query(UUID.class)
-        .list();
-  }
-
-  List<UUID> lockEnabled(UUID space) {
-    return jdbc.sql(
-            "select id from workspace_schedule where workspace_id=:s and enabled order by id for update")
-        .param("s", space)
-        .query(UUID.class)
-        .list();
-  }
-
   UUID ownerOf(UUID space) {
     return jdbc.sql("select owner_user_id from chat_space where id=:s")
         .param("s", space)
         .query(UUID.class)
         .single();
-  }
-
-  void pause(UUID schedule) {
-    jdbc.sql(
-            "update workspace_schedule set enabled=false,next_due_at=null,version=version+1 where id=:i")
-        .param("i", schedule)
-        .update();
   }
 
   void advance(UUID schedule, Instant due) {

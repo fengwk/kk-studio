@@ -10,6 +10,7 @@ import java.util.UUID;
 
 public record SessionCreateDTO(
     @Nullable UUID folderId,
+    @Nullable String agentName,
     List<HarnessUserMessageContentDTO> message,
     @Nullable HarnessModelSelectionDTO modelSelection,
     @Nullable UUID environmentId,

@@ -129,6 +129,24 @@ class StudioAccountServiceTest {
   }
 
   @Test
+  void summariesReturnsOnlyRequestedPublicAccountFieldsAndHandlesEmptyInput() {
+    UUID secondUserId = UUID.randomUUID();
+    when(repository.summaries(List.of(USER_ID, secondUserId)))
+        .thenReturn(
+            List.of(
+                new StudioAccountRepository.Summary(USER_ID, "alice", true),
+                new StudioAccountRepository.Summary(secondUserId, "bob", false)));
+
+    assertEquals(
+        List.of(
+            new StudioAccountService.UserSummary(USER_ID, "alice", true),
+            new StudioAccountService.UserSummary(secondUserId, "bob", false)),
+        service.summaries(List.of(USER_ID, secondUserId)));
+    assertEquals(List.of(), service.summaries(List.of()));
+    verify(repository).summaries(List.of());
+  }
+
+  @Test
   void bootstrapChecksStateUnderTheLockAndPersistsOnlyTheHash() {
     // The account state must not be read before acquiring the same lock as account edits.
     String password = "approved-bootstrap-password";

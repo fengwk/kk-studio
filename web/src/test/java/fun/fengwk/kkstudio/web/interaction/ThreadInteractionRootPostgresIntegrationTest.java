@@ -108,7 +108,7 @@ import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
-import fun.fengwk.kkstudio.workspace.ChatSpaceService;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -181,7 +181,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   @Autowired private InteractionService interactionService;
   @Autowired private EnvironmentWaitProjectionService environmentWaitProjectionService;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private ChatSpaceService chatSpaceService;
+  @Autowired private WorkspaceService chatSpaceService;
   @Autowired private StudioAccountService accounts;
   @LocalServerPort private int port;
   @Autowired private Clock clock;
@@ -272,7 +272,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     var viewerPrincipal = accounts.authenticate(viewer.token()).orElseThrow();
     UUID visible = bindChat(viewerPrincipal, other.sessionId());
     jdbc.update(
-        "update chat_space set archived_at = now(), title = 'Archived interaction space' where id = ?",
+        "update workspace set archived_at = now(), title = 'Archived interaction space' where id = ?",
         archived);
 
     try (var client = HttpClient.newHttpClient()) {
@@ -1090,17 +1090,17 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private UUID bindChat(StudioPrincipal principal, UUID sessionId) {
     String title = "space-" + UUID.randomUUID();
 
-    ChatSpaceService.Space space =
+    WorkspaceService.Space space =
         chatSpaceService.create(
-            principal,
+            PRINCIPAL,
             UUID.randomUUID(),
-            new ChatSpaceService.Create(title, "root", AGENT, null, false));
+            new WorkspaceService.Create(title, "root", AGENT, null, false));
+    chatSpaceService.addMember(PRINCIPAL, space.id(), principal.userId());
     jdbc.update(
         """
-        insert into workspace_resource (id, workspace_id, folder_id, session_id, position, agent_name)
-        select ?, workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
+        insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)
+        select workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
         """,
-        sessionId,
         sessionId,
         AGENT,
         space.id());

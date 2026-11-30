@@ -25,6 +25,8 @@ import java.util.regex.Pattern;
 public class StudioAccountService {
   public record Login(String token, StudioAccountDTO user) {}
 
+  public record UserSummary(UUID userId, String username, boolean enabled) {}
+
   private static final Pattern USERNAME = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,31}$");
   private final StudioAccountRepository repository;
   private final List<AccountScheduleSuspension> scheduleSuspensions;
@@ -112,6 +114,13 @@ public class StudioAccountService {
   @Transactional(readOnly = true)
   public List<StudioUserDTO> list() {
     return repository.list().stream().map(this::view).toList();
+  }
+
+  @Transactional(readOnly = true)
+  public List<UserSummary> summaries(List<UUID> ids) {
+    return repository.summaries(ids).stream()
+        .map(user -> new UserSummary(user.userId(), user.username(), user.enabled()))
+        .toList();
   }
 
   /** Initializes a fresh installation without changing any existing accounts. */

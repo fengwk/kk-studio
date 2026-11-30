@@ -13,17 +13,14 @@ import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.workspace.ChatSpaceService;
 import fun.fengwk.kkstudio.workspace.FolderService;
 import fun.fengwk.kkstudio.workspace.WorkspaceInput;
 import fun.fengwk.kkstudio.workspace.WorkspaceResources;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
 import fun.fengwk.kkstudio.workspace.WorkspaceSessions;
 import fun.fengwk.kkstudio.workspace.WorkspaceTreeService;
 import fun.fengwk.kkstudio.workspace.dto.BranchCreatedDTO;
 import fun.fengwk.kkstudio.workspace.dto.CanvasCreateDTO;
-import fun.fengwk.kkstudio.workspace.dto.ChatSpaceCreateDTO;
-import fun.fengwk.kkstudio.workspace.dto.ChatSpaceDTO;
-import fun.fengwk.kkstudio.workspace.dto.ChatSpacePatchDTO;
 import fun.fengwk.kkstudio.workspace.dto.FolderCreateDTO;
 import fun.fengwk.kkstudio.workspace.dto.FolderCreatedDTO;
 import fun.fengwk.kkstudio.workspace.dto.FolderPatchDTO;
@@ -34,6 +31,7 @@ import fun.fengwk.kkstudio.workspace.dto.SessionCreateDTO;
 import fun.fengwk.kkstudio.workspace.dto.SessionCreatedDTO;
 import fun.fengwk.kkstudio.workspace.dto.ThreadRenameDTO;
 import fun.fengwk.kkstudio.workspace.dto.TurnCutDTO;
+import fun.fengwk.kkstudio.workspace.dto.WorkspaceDTO;
 import fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceKind;
 import fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadPlacementDTO;
 import fun.fengwk.kkstudio.workspace.dto.WorkspaceTreeDTO;
@@ -43,16 +41,16 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/chat-spaces")
+@RequestMapping("/api/workspaces")
 public class WorkspaceController {
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final FolderService folders;
   private final WorkspaceTreeService tree;
   private final WorkspaceResources resources;
   private final WorkspaceSessions sessions;
 
   WorkspaceController(
-      ChatSpaceService spaces,
+      WorkspaceService spaces,
       FolderService folders,
       WorkspaceTreeService tree,
       WorkspaceResources resources,
@@ -64,8 +62,8 @@ public class WorkspaceController {
     this.sessions = sessions;
   }
 
-  private static ChatSpaceDTO toDto(ChatSpaceService.Space space) {
-    return new ChatSpaceDTO(
+  static WorkspaceDTO toDto(WorkspaceService.Space space) {
+    return new WorkspaceDTO(
         space.id(),
         space.title(),
         space.archivedAt() == null ? null : space.archivedAt().toInstant(),
@@ -76,69 +74,25 @@ public class WorkspaceController {
   }
 
   @GetMapping
-  public List<ChatSpaceDTO> list(StudioPrincipal actor) {
+  public List<WorkspaceDTO> list(StudioPrincipal actor) {
     return spaces.list(actor).stream().map(WorkspaceController::toDto).toList();
   }
 
-  @PostMapping
-  public ChatSpaceDTO create(
-      StudioPrincipal actor,
-      @RequestHeader("Idempotency-Key") String key,
-      @RequestBody ChatSpaceCreateDTO request) {
-    return toDto(
-        spaces.create(
-            actor,
-            WorkspaceInput.uuid(key),
-            new ChatSpaceService.Create(
-                request.title(),
-                request.rootFolderName(),
-                request.defaultAgentName(),
-                request.defaultEnvironmentId(),
-                Boolean.TRUE.equals(request.defaultYoloEnabled()))));
+  @GetMapping("/{workspaceId}/tree")
+  public WorkspaceTreeDTO tree(StudioPrincipal actor, @PathVariable UUID workspaceId) {
+    return tree.tree(actor, workspaceId);
   }
 
-  @PatchMapping("/{spaceId}")
-  public ChatSpaceDTO patch(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @RequestBody ChatSpacePatchDTO request) {
-    if (request.title() == null
-        && request.archived() == null
-        && !request.hasDefaultAgentName()
-        && !request.hasDefaultEnvironmentId()
-        && request.defaultYoloEnabled() == null) {
-      throw WorkspaceInput.invalid("At least one space change is required");
-    }
-    return toDto(
-        spaces.patch(
-            actor,
-            spaceId,
-            new ChatSpaceService.Patch(
-                WorkspaceInput.version(request.expectedVersion()),
-                request.title(),
-                request.archived(),
-                request.hasDefaultAgentName()
-                    ? new ChatSpaceService.Change<>(request.defaultAgentName())
-                    : null,
-                request.hasDefaultEnvironmentId()
-                    ? new ChatSpaceService.Change<>(request.defaultEnvironmentId())
-                    : null,
-                request.defaultYoloEnabled())));
-  }
-
-  @GetMapping("/{spaceId}/tree")
-  public WorkspaceTreeDTO tree(StudioPrincipal actor, @PathVariable UUID spaceId) {
-    return tree.tree(actor, spaceId);
-  }
-
-  @PostMapping("/{spaceId}/folders")
+  @PostMapping("/{workspaceId}/folders")
   public FolderCreatedDTO createFolder(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody FolderCreateDTO request) {
     var result =
         folders.create(
             actor,
-            spaceId,
+            workspaceId,
             WorkspaceInput.uuid(key),
             new FolderService.Create(
                 request.parentId(),
@@ -147,10 +101,10 @@ public class WorkspaceController {
     return new FolderCreatedDTO(result.id(), Long.toString(result.treeVersion()));
   }
 
-  @PatchMapping("/{spaceId}/folders/{folderId}")
+  @PatchMapping("/{workspaceId}/folders/{folderId}")
   public WorkspaceTreeVersionDTO patchFolder(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID folderId,
       @RequestBody FolderPatchDTO request) {
     if (request.name() != null) {
@@ -159,39 +113,40 @@ public class WorkspaceController {
           || request.beforeId() != null) {
         throw WorkspaceInput.invalid("Rename and move are separate operations");
       }
-      return WorkspaceTreeVersionDTO.of(folders.rename(actor, spaceId, folderId, request.name()));
+      return WorkspaceTreeVersionDTO.of(
+          folders.rename(actor, workspaceId, folderId, request.name()));
     }
     return WorkspaceTreeVersionDTO.of(
         folders.move(
             actor,
-            spaceId,
+            workspaceId,
             folderId,
             request.parentId(),
             request.beforeId(),
             WorkspaceInput.version(request.expectedTreeVersion())));
   }
 
-  @DeleteMapping("/{spaceId}/folders/{folderId}")
+  @DeleteMapping("/{workspaceId}/folders/{folderId}")
   public WorkspaceTreeVersionDTO deleteFolder(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID folderId,
       @RequestParam String expectedTreeVersion) {
     return WorkspaceTreeVersionDTO.of(
-        folders.delete(actor, spaceId, folderId, WorkspaceInput.version(expectedTreeVersion)));
+        folders.delete(actor, workspaceId, folderId, WorkspaceInput.version(expectedTreeVersion)));
   }
 
-  @PatchMapping("/{spaceId}/resources/{kind}/{id}")
+  @PatchMapping("/{workspaceId}/resources/{kind}/{id}")
   public WorkspaceTreeVersionDTO patchResource(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable WorkspaceResourceKind kind,
       @PathVariable UUID id,
       @RequestBody ResourcePatchDTO request) {
     return WorkspaceTreeVersionDTO.of(
         resources.patch(
             actor,
-            spaceId,
+            workspaceId,
             switch (kind) {
               case SESSION -> Kind.SESSION;
               case CANVAS -> Kind.CANVAS;
@@ -200,98 +155,99 @@ public class WorkspaceController {
             request));
   }
 
-  @PostMapping("/{spaceId}/canvases")
+  @PostMapping("/{workspaceId}/canvases")
   public ResourceRefDTO createCanvas(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody CanvasCreateDTO request) {
-    return resources.createCanvas(actor, spaceId, WorkspaceInput.uuid(key), request);
+    return resources.createCanvas(actor, workspaceId, WorkspaceInput.uuid(key), request);
   }
 
-  @DeleteMapping("/{spaceId}/canvases/{canvasId}")
+  @DeleteMapping("/{workspaceId}/canvases/{canvasId}")
   public WorkspaceTreeVersionDTO deleteCanvas(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID canvasId,
       @RequestParam String expectedTreeVersion,
       @RequestParam String expectedRevision) {
     return WorkspaceTreeVersionDTO.of(
         resources.deleteCanvas(
             actor,
-            spaceId,
+            workspaceId,
             canvasId,
             WorkspaceInput.version(expectedTreeVersion),
             WorkspaceInput.version(expectedRevision)));
   }
 
-  @PostMapping("/{spaceId}/sessions")
+  @PostMapping("/{workspaceId}/sessions")
   public SessionCreatedDTO createSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody SessionCreateDTO request) {
-    return sessions.create(actor, spaceId, WorkspaceInput.uuid(key), request);
+    return sessions.create(actor, workspaceId, WorkspaceInput.uuid(key), request);
   }
 
-  @PostMapping("/{spaceId}/sessions/{id}/branches")
+  @PostMapping("/{workspaceId}/sessions/{id}/branches")
   public BranchCreatedDTO branch(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody TurnCutDTO request) {
-    return sessions.branch(actor, spaceId, id, WorkspaceInput.uuid(key), request);
+    return sessions.branch(actor, workspaceId, id, WorkspaceInput.uuid(key), request);
   }
 
-  @PostMapping("/{spaceId}/sessions/{id}/forks")
+  @PostMapping("/{workspaceId}/sessions/{id}/forks")
   public ForkCreatedDTO fork(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestHeader("Idempotency-Key") String key,
       @RequestBody TurnCutDTO request) {
-    return sessions.fork(actor, spaceId, id, WorkspaceInput.uuid(key), request);
+    return sessions.fork(actor, workspaceId, id, WorkspaceInput.uuid(key), request);
   }
 
-  @GetMapping("/{spaceId}/threads/{id}")
+  @GetMapping("/{workspaceId}/threads/{id}")
   public WorkspaceThreadPlacementDTO thread(
-      StudioPrincipal actor, @PathVariable UUID spaceId, @PathVariable UUID id) {
-    return tree.thread(actor, spaceId, id);
+      StudioPrincipal actor, @PathVariable UUID workspaceId, @PathVariable UUID id) {
+    return tree.thread(actor, workspaceId, id);
   }
 
-  @PatchMapping("/{spaceId}/threads/{id}")
+  @PatchMapping("/{workspaceId}/threads/{id}")
   public WorkspaceThreadPlacementDTO renameThread(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestBody ThreadRenameDTO request) {
-    return sessions.rename(actor, spaceId, id, request);
+    return sessions.rename(actor, workspaceId, id, request);
   }
 
-  @DeleteMapping("/{spaceId}/threads/{id}")
+  @DeleteMapping("/{workspaceId}/threads/{id}")
   public WorkspaceTreeVersionDTO deleteThread(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestParam String expectedTreeVersion,
       @RequestParam String expectedVersion) {
     return WorkspaceTreeVersionDTO.of(
         sessions.deleteThread(
             actor,
-            spaceId,
+            workspaceId,
             id,
             WorkspaceInput.version(expectedTreeVersion),
             WorkspaceInput.version(expectedVersion)));
   }
 
-  @DeleteMapping("/{spaceId}/sessions/{id}")
+  @DeleteMapping("/{workspaceId}/sessions/{id}")
   public WorkspaceTreeVersionDTO deleteSession(
       StudioPrincipal actor,
-      @PathVariable UUID spaceId,
+      @PathVariable UUID workspaceId,
       @PathVariable UUID id,
       @RequestParam String expectedTreeVersion) {
     return WorkspaceTreeVersionDTO.of(
-        sessions.deleteSession(actor, spaceId, id, WorkspaceInput.version(expectedTreeVersion)));
+        sessions.deleteSession(
+            actor, workspaceId, id, WorkspaceInput.version(expectedTreeVersion)));
   }
 }

@@ -114,7 +114,7 @@
                                          cross-module session, tree, and schedule paths are checked below
                                          after web has produced its execution data. -->
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.workspace.ChatSpaceService</include>
+                                        <include>fun.fengwk.kkstudio.workspace.WorkspaceService</include>
                                         <include>fun.fengwk.kkstudio.workspace.WorkspacePlacements</include>
                                         <include>fun.fengwk.kkstudio.workspace.WorkspaceResourceOwnership</include>
                                         <include>fun.fengwk.kkstudio.workspace.WorkspaceInput</include>

@@ -2,11 +2,14 @@ package fun.fengwk.kkstudio.workspace.dto;
 
 import org.jspecify.annotations.Nullable;
 
+import java.time.Instant;
 import java.util.UUID;
 
-public record ChatSpaceCreateDTO(
+public record WorkspaceDTO(
+    UUID id,
     String title,
-    String rootFolderName,
+    @Nullable Instant archivedAt,
+    String version,
     @Nullable String defaultAgentName,
     @Nullable UUID defaultEnvironmentId,
-    @Nullable Boolean defaultYoloEnabled) {}
+    boolean defaultYoloEnabled) {}

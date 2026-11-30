@@ -100,6 +100,28 @@ class StudioAccountRepository {
         .list();
   }
 
+  record Summary(UUID userId, String username, boolean enabled) {}
+
+  List<Summary> summaries(List<UUID> ids) {
+    if (ids.isEmpty()) {
+      return List.of();
+    }
+    return jdbc.sql(
+            """
+        select id, username, disabled_at is null as enabled
+        from studio_user
+        where id in (:ids)
+        """)
+        .param("ids", ids)
+        .query(
+            (rs, row) ->
+                new Summary(
+                    rs.getObject("id", UUID.class),
+                    rs.getString("username"),
+                    rs.getBoolean("enabled")))
+        .list();
+  }
+
   private User map(ResultSet rs, int row) throws SQLException {
     return new User(
         rs.getObject("id", UUID.class),

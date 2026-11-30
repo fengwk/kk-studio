@@ -1536,9 +1536,8 @@ comment on column canvas_command_dedup.accepted_revision is '首次接受时的 
 alter table canvas_resource
     add constraint fk_canvas_resource_blob foreign key (blob_id)
     references storage_blob (id) on delete restrict;
-create table chat_space (
+create table workspace (
     id                     uuid          primary key,
-    owner_user_id          uuid          not null references studio_user (id) on delete restrict,
     title                  varchar(256)  not null,
     title_key              text          not null,
     archived_at            timestamptz(3),
@@ -1548,28 +1547,35 @@ create table chat_space (
     version                bigint        not null default 0,
     tree_version           bigint        not null default 0,
     create_request_hash    text          not null,
-    constraint ck_chat_space_create_hash check (create_request_hash ~ '^[0-9a-f]{64}$'),
-    constraint uk_chat_space_owner_title unique (owner_user_id, title_key),
-    constraint ck_chat_space_versions check (version >= 0 and tree_version >= 0),
-    constraint ck_chat_space_title check (title <> '' and title_key <> '')
+    constraint ck_workspace_create_hash check (create_request_hash ~ '^[0-9a-f]{64}$'),
+    constraint uk_workspace_title unique (title_key),
+    constraint ck_workspace_versions check (version >= 0 and tree_version >= 0),
+    constraint ck_workspace_title check (title <> '' and title_key <> '')
 );
 
-comment on table chat_space is '用户拥有的工作区边界；归档不移除目录、资源或执行历史';
-comment on column chat_space.id is '空间 ID，也是工作区树的标识';
-comment on column chat_space.owner_user_id is '空间所有者；管理员不能访问他人的空间';
-comment on column chat_space.title is '去除首尾空白后的空间名称';
-comment on column chat_space.title_key is '同一用户下忽略大小写的名称键，含归档空间';
-comment on column chat_space.archived_at is '归档时间；为空表示活跃';
-comment on column chat_space.default_agent_name is '默认 Agent，可为空；引用时不可删除 Agent';
-comment on column chat_space.default_environment_id is '默认环境，环境删除时清空';
-comment on column chat_space.default_yolo_enabled is '新建会话默认权限';
-comment on column chat_space.version is '空间配置版本，不因目录结构变化递增';
-comment on column chat_space.tree_version is '目录结构版本，结构写在空间行锁内递增';
-comment on column chat_space.create_request_hash is '原始创建参数的 SHA-256；配置变化不影响创建重放';
+create table workspace_member (
+    workspace_id uuid not null references workspace (id) on delete restrict,
+    user_id      uuid not null references studio_user (id) on delete restrict,
+    constraint pk_workspace_member primary key (workspace_id, user_id)
+);
+
+create index idx_workspace_member_user on workspace_member (user_id, workspace_id);
+
+comment on table workspace is '工作空间边界；归档不移除目录、资源或执行历史';
+comment on column workspace.id is '空间 ID，也是工作区树的标识';
+comment on column workspace.title is '去除首尾空白后的空间名称';
+comment on column workspace.title_key is '全系统忽略大小写的名称键，含归档空间';
+comment on column workspace.archived_at is '归档时间；为空表示活跃';
+comment on column workspace.default_agent_name is '默认 Agent，可为空；引用时不可删除 Agent';
+comment on column workspace.default_environment_id is '默认环境，环境删除时清空';
+comment on column workspace.default_yolo_enabled is '新建会话默认权限';
+comment on column workspace.version is '空间配置版本，不因目录结构变化递增';
+comment on column workspace.tree_version is '目录结构版本，结构写在空间行锁内递增';
+comment on column workspace.create_request_hash is '原始创建参数的 SHA-256；配置变化不影响创建重放';
 
 create table workspace_folder (
     id           uuid          primary key,
-    workspace_id uuid          not null references chat_space (id) on delete restrict,
+    workspace_id uuid          not null references workspace (id) on delete restrict,
     parent_id    uuid,
     name         varchar(256)  not null,
     name_key     text          not null,
@@ -1594,7 +1600,7 @@ create table workspace_folder (
 
 comment on table workspace_folder is '空间目录；跨空间父关系由复合外键禁止，事务持空间锁校验无环';
 comment on column workspace_folder.id is '目录 ID';
-comment on column workspace_folder.workspace_id is '所属 Chat Space';
+comment on column workspace_folder.workspace_id is '所属 Workspace';
 comment on column workspace_folder.parent_id is '同一空间的父目录；为空表示顶层';
 comment on column workspace_folder.name is '去除首尾空白后的目录名称';
 comment on column workspace_folder.name_key is '同级忽略大小写的目录名称键';
@@ -1603,7 +1609,7 @@ comment on column workspace_folder.create_request_hash is '独立创建目录的
 comment on column workspace_folder.created_tree_version is '独立创建目录首次提交返回的树版本；重放不改变它';
 
 create table workspace_resource (
-    id           uuid        primary key,
+    id           uuid        generated always as (coalesce(session_id, canvas_id)) stored primary key,
     workspace_id uuid        not null,
     folder_id    uuid        not null,
     position     integer     not null,
@@ -1625,7 +1631,6 @@ create table workspace_resource (
         deferrable initially deferred,
     constraint ck_workspace_resource_position check (position >= 0),
     constraint ck_workspace_resource_kind check (num_nonnulls(session_id, canvas_id) = 1),
-    constraint ck_workspace_resource_id check (id = coalesce(session_id, canvas_id)),
     constraint ck_workspace_resource_agent check ((session_id is null) = (agent_name is null))
 );
 
@@ -1643,13 +1648,14 @@ comment on column workspace_resource.initial_command_id is '首条消息接受�
 
 create table workspace_schedule (
     id uuid primary key,
-    workspace_id uuid not null references chat_space (id) on delete restrict,
+    workspace_id uuid not null references workspace (id) on delete restrict,
     title varchar(256) not null,
     message text not null,
     enabled boolean not null,
     trigger jsonb not null,
     time_zone text not null,
     next_due_at timestamptz(3),
+    run_as_user_id uuid not null references studio_user (id) on delete restrict,
     version bigint not null default 1,
     create_request_hash text not null,
     target_type varchar(16) not null,
@@ -1684,6 +1690,7 @@ create table workspace_schedule (
 create table workspace_schedule_run (
     id uuid primary key,
     schedule_id uuid not null references workspace_schedule (id) on delete cascade,
+    actor_user_id uuid not null references studio_user (id) on delete restrict,
     occurrence_key text not null,
     scheduled_at timestamptz(3) not null,
     started_at timestamptz(3),
@@ -1699,18 +1706,22 @@ create table workspace_schedule_run (
 
 comment on table workspace_schedule is '空间定时任务配置及下一次计划触发时间';
 comment on column workspace_schedule.create_request_hash is '创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放';
+comment on column workspace_schedule.run_as_user_id is '自动执行绑定的账号，不因成员变化而改写';
 comment on column workspace_schedule.target_type is 'NEW_SESSION、BRANCH 或 CONTINUE';
 comment on column workspace_schedule.trigger is '一次性或重复触发规则';
 comment on column workspace_schedule.version is '配置版本，从 1 开始';
 comment on table workspace_schedule_run is '定时任务触发记录；任务删除时级联删除';
+comment on column workspace_schedule_run.actor_user_id is '本次手动请求人或自动触发绑定的账号';
 comment on column workspace_schedule_run.occurrence_key is '自动触发的确定性幂等键；手动触发使用请求键';
 comment on column workspace_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 
 create index idx_workspace_schedule_space on workspace_schedule (workspace_id, id);
+create index idx_workspace_schedule_enabled_identity
+    on workspace_schedule (run_as_user_id, workspace_id, id) where enabled;
 create index idx_workspace_schedule_run_page on workspace_schedule_run (schedule_id, scheduled_at desc, id desc);
 create index idx_workspace_schedule_run_output on workspace_schedule_run (output_thread_id)
     where output_thread_id is not null;
 
-create index idx_chat_space_default_agent on chat_space (default_agent_name) where default_agent_name is not null;
-create index idx_chat_space_default_environment on chat_space (default_environment_id) where default_environment_id is not null;
+create index idx_workspace_default_agent on workspace (default_agent_name) where default_agent_name is not null;
+create index idx_workspace_default_environment on workspace (default_environment_id) where default_environment_id is not null;
 create index idx_workspace_resource_agent on workspace_resource (agent_name) where agent_name is not null;

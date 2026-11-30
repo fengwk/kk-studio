@@ -10,8 +10,8 @@ import tools.jackson.databind.annotation.JsonPOJOBuilder;
 import java.util.UUID;
 
 /** Omitted defaults stay unchanged; explicit null clears them. */
-@JsonDeserialize(builder = ChatSpacePatchDTO.Builder.class)
-public record ChatSpacePatchDTO(
+@JsonDeserialize(builder = WorkspacePatchDTO.Builder.class)
+public record WorkspacePatchDTO(
     String expectedVersion,
     @Nullable String title,
     @Nullable Boolean archived,
@@ -53,8 +53,8 @@ public record ChatSpacePatchDTO(
       hasEnvironment = true;
     }
 
-    public ChatSpacePatchDTO build() {
-      return new ChatSpacePatchDTO(
+    public WorkspacePatchDTO build() {
+      return new WorkspacePatchDTO(
           expectedVersion,
           title,
           archived,

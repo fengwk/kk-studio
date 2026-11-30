@@ -31,7 +31,7 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.ClientFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.IdeUseFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
-import fun.fengwk.kkstudio.workspace.ChatSpaceService;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.util.HashMap;
 import java.util.List;
@@ -82,7 +82,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
   private final Map<String, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
   private final ResourceAccess access;
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final ScheduledFuture<?> heartbeatTask;
   private final ScheduledFuture<?> pingTask;
 
@@ -96,7 +96,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
       ResourceAccess access,
-      ChatSpaceService spaces) {
+      WorkspaceService spaces) {
     this(
         hub,
         codec,
@@ -120,7 +120,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
-      ChatSpaceService spaces) {
+      WorkspaceService spaces) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
@@ -152,7 +152,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
-      ChatSpaceService spaces) {
+      WorkspaceService spaces) {
     this(
         hub,
         codec,
@@ -343,7 +343,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     private StudioPrincipal principal;
     private final StudioAccountService accounts;
     private final ResourceAccess access;
-    private final ChatSpaceService spaces;
+    private final WorkspaceService spaces;
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, Subscription> subscriptions = new ConcurrentHashMap<>();
 
@@ -370,7 +370,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         StudioPrincipal principal,
         StudioAccountService accounts,
         ResourceAccess access,
-        ChatSpaceService spaces,
+        WorkspaceService spaces,
         long nowNanos) {
       this.hub = hub;
       this.codec = codec;

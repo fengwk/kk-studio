@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -29,6 +30,7 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -39,6 +41,7 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
   @Autowired private StudioAccountFilter filter;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ObjectMapper mapper;
+  @Autowired private StudioAccountService accounts;
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials admin;
   private MockMvc mvc;
   private Cookie login;
@@ -263,7 +266,7 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
     JsonNode created =
         mapper.readTree(
             mvc.perform(
-                    post("/api/chat-spaces")
+                    post("/api/admin/workspaces")
                         .cookie(login)
                         .header("Origin", "http://localhost")
                         .header("Idempotency-Key", UUID.randomUUID().toString())
@@ -274,7 +277,18 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
                 .andReturn()
                 .getResponse()
                 .getContentAsString());
-    return "/api/chat-spaces/" + created.get("id").asText();
+    String workspaceId = created.get("id").asText();
+    UUID adminId =
+        accounts
+            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+            .user()
+            .id();
+    mvc.perform(
+            put("/api/admin/workspaces/" + workspaceId + "/members/" + adminId)
+                .cookie(login)
+                .header("Origin", "http://localhost"))
+        .andExpect(status().isNoContent());
+    return "/api/workspaces/" + workspaceId;
   }
 
   private UUID insertEntry(UUID session, UUID parent, EntryPayload payload) {

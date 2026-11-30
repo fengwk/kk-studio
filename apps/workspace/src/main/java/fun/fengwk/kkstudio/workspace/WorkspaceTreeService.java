@@ -33,7 +33,7 @@ import java.util.stream.Collectors;
 
 @Service
 public class WorkspaceTreeService {
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final WorkspacePlacements placements;
   private final HarnessPlacementQuery harness;
   private final ObjectProvider<HarnessRuntime> runtime;
@@ -41,7 +41,7 @@ public class WorkspaceTreeService {
   private final JdbcClient jdbc;
 
   WorkspaceTreeService(
-      ChatSpaceService spaces,
+      WorkspaceService spaces,
       WorkspacePlacements placements,
       HarnessPlacementQuery harness,
       ObjectProvider<HarnessRuntime> runtime,
@@ -140,7 +140,7 @@ public class WorkspaceTreeService {
       return Optional.empty();
     }
     Long treeVersion =
-        jdbc.sql("select tree_version from chat_space where id = :space")
+        jdbc.sql("select tree_version from workspace where id = :space")
             .param("space", space)
             .query(Long.class)
             .optional()
@@ -174,7 +174,7 @@ public class WorkspaceTreeService {
   }
 
   WorkspaceThreadPlacementDTO threadPlacement(UUID space, UUID id) {
-    var thread = harness.thread(id).orElseThrow(ChatSpaceService::resourceNotFound);
+    var thread = harness.thread(id).orElseThrow(WorkspaceService::resourceNotFound);
     var edge = placements.require(space, thread.sessionId(), Kind.SESSION);
     var title = harness.sessions(List.of(thread.sessionId())).getFirst().title();
     var status =
