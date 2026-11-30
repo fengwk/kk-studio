@@ -76,7 +76,7 @@ class InteractionRootAttributionConsistencyTest {
     placementQuery = mock(HarnessPlacementQuery.class);
     queryService =
         new InteractionQueryService(access, environmentService, runtimes, placementQuery);
-    interactionService = new InteractionService(runtimes);
+    interactionService = new InteractionService(runtimes, access);
   }
 
   /** 测试意图：查询只做一次可见 Thread 批量解析；提交独立验证同一后代来源的真实根。 */
@@ -129,10 +129,11 @@ class InteractionRootAttributionConsistencyTest {
     when(runtime.submitToolInput(any(ToolInputSubmissionCommand.class)))
         .thenReturn(mock(ToolInputAcceptance.class));
 
-    interactionService.submitInput(command);
+    interactionService.submitInput(ACTOR, command);
 
-    // 查询仅批量解析一次可见性；只有写入路径解析后代根。
+    // 查询仅批量解析一次可见性；写入在同一后代的真实根上实施权限围栏。
     verify(access, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
+    verify(access).lockThread(ACTOR, childThreadId);
     verify(runtime, times(1)).findRootThreadId(childThreadId);
   }
 

@@ -261,13 +261,13 @@ class DurableWorkStoreIntegrationTest {
 
     WorkClaim wrongToken =
         new WorkClaim(id, claim.claimedWakeVersion(), UUID.randomUUID(), claim.leaseUntil());
-    assertFalse(schedules.releaseScheduleClaim(wrongToken));
+    assertFalse(schedules.releasePreservingDue(wrongToken));
     WorkClaim wrongVersion =
         new WorkClaim(id, claim.claimedWakeVersion() + 1, claim.leaseToken(), claim.leaseUntil());
-    assertFalse(schedules.releaseScheduleClaim(wrongVersion));
+    assertFalse(schedules.releasePreservingDue(wrongVersion));
     assertEquals(claim.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
 
-    assertTrue(schedules.releaseScheduleClaim(claim));
+    assertTrue(schedules.releasePreservingDue(claim));
     var released = schedules.find(id).orElseThrow();
     assertEquals(futureDue, released.availableAt());
     assertEquals(claim.claimedWakeVersion(), released.wakeVersion());
@@ -276,8 +276,8 @@ class DurableWorkStoreIntegrationTest {
     schedules.request(id);
     WorkClaim next = schedules.claimNext(UUID.randomUUID(), LEASE).orElseThrow();
     schedules.request(id);
-    assertFalse(schedules.releaseScheduleClaim(next));
-    assertThrows(IllegalArgumentException.class, () -> schedules.finishScheduleClaim(next, null));
+    assertFalse(schedules.releasePreservingDue(next));
+    assertThrows(IllegalArgumentException.class, () -> schedules.finishUnchangedClaim(next, null));
     assertEquals(next.leaseToken(), schedules.find(id).orElseThrow().leaseToken());
 
     jdbc.sql(
@@ -291,10 +291,10 @@ class DurableWorkStoreIntegrationTest {
             schedules.find(id).orElseThrow().wakeVersion(),
             next.leaseToken(),
             next.leaseUntil());
-    assertFalse(schedules.releaseScheduleClaim(expired));
+    assertFalse(schedules.releasePreservingDue(expired));
     assertThrows(
-        IllegalArgumentException.class, () -> schedules.finishScheduleClaim(expired, null));
-    assertThrows(IllegalStateException.class, () -> issues.releaseScheduleClaim(claim));
+        IllegalArgumentException.class, () -> schedules.finishUnchangedClaim(expired, null));
+    assertFalse(issues.releasePreservingDue(claim));
   }
 
   /** 行锁 API 必须显式加入外层事务，且不接受错误或过期 token。 */

@@ -4,7 +4,6 @@ export const workspaceCatalog = {
   'workspace.spaces': { 'en-US': 'Workspaces', 'zh-CN': '工作空间' },
   'workspace.noSpace': { 'en-US': 'No workspaces assigned', 'zh-CN': '尚未分配工作空间' },
   'workspace.noActive': { 'en-US': 'No active workspaces', 'zh-CN': '没有活跃的工作空间' },
-  'workspace.spaceDefaults': { 'en-US': 'Space defaults', 'zh-CN': '空间默认配置' },
   'workspace.archived': { 'en-US': 'Archived', 'zh-CN': '已归档' },
   'workspace.defaultFolder': { 'en-US': 'Default', 'zh-CN': '默认' },
   'workspace.inbox': { 'en-US': 'Pending interactions', 'zh-CN': '待处理' },

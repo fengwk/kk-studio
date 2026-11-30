@@ -111,7 +111,7 @@ class MessageServiceTest {
     assertEquals("system settings", messageService.resourceDisplayName("system_settings"));
     assertEquals("MCP server", messageService.resourceDisplayName("mcp_server"));
     assertEquals("skill package", messageService.resourceDisplayName("skill_package"));
-    assertEquals("space", messageService.resourceDisplayName("chat_space"));
+    assertEquals("workspace", messageService.resourceDisplayName("workspace"));
     assertEquals("folder", messageService.resourceDisplayName("folder"));
     assertEquals("session", messageService.resourceDisplayName("session"));
     assertEquals("thread", messageService.resourceDisplayName("thread"));
@@ -126,7 +126,7 @@ class MessageServiceTest {
     assertEquals("系统设置", messageService.resourceDisplayName("system_settings"));
     assertEquals("MCP 服务", messageService.resourceDisplayName("mcp_server"));
     assertEquals("技能包", messageService.resourceDisplayName("skill_package"));
-    assertEquals("空间", messageService.resourceDisplayName("chat_space"));
+    assertEquals("工作空间", messageService.resourceDisplayName("workspace"));
     assertEquals("文件夹", messageService.resourceDisplayName("folder"));
     assertEquals("会话", messageService.resourceDisplayName("session"));
     assertEquals("Thread", messageService.resourceDisplayName("thread"));
@@ -139,16 +139,16 @@ class MessageServiceTest {
   void localizesResourceNotFoundTitlesInEnglishAndChinese() {
     LocaleContextHolder.setLocale(Locale.US);
     assertEquals(
-        "The space was not found.",
-        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "chat_space")));
+        "The workspace was not found.",
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "workspace")));
     assertEquals(
         "The folder was not found.",
         messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "folder")));
 
     LocaleContextHolder.setLocale(Locale.SIMPLIFIED_CHINESE);
     assertEquals(
-        "未找到空间。",
-        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "chat_space")));
+        "未找到工作空间。",
+        messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "workspace")));
     assertEquals(
         "未找到文件夹。",
         messageService.domainMessage(DomainErrorCode.NOT_FOUND, Map.of("resource", "folder")));

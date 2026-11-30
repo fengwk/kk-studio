@@ -399,14 +399,11 @@ public final class DurableWorkStore {
   }
 
   /**
-   * 仅供 SCHEDULE 归还尚未处理的 claim：释放租约但保留排期与 wakeVersion。
+   * 归还尚未处理的精确 claim：只释放租约，保留 availableAt 和 wakeVersion。
    *
    * <p>先锁定 Work 行，再读取数据库时间；只有 token、claimed wakeVersion 与未过期租约全部精确匹配时才释放。失权返回 false。
    */
-  public boolean releaseScheduleClaim(WorkClaim claim) {
-    if (!"SCHEDULE".equals(targetType)) {
-      throw new IllegalStateException("releaseScheduleClaim requires a SCHEDULE store");
-    }
+  public boolean releasePreservingDue(WorkClaim claim) {
     Objects.requireNonNull(claim, "claim");
     return Boolean.TRUE.equals(
         jdbc.inTransaction(
@@ -432,11 +429,11 @@ public final class DurableWorkStore {
             }));
   }
 
-  /** Finishes a SCHEDULE occurrence, fencing all enclosing transaction writes on lost ownership. */
-  public void finishScheduleClaim(WorkClaim claim, @Nullable Instant following) {
-    if (!"SCHEDULE".equals(targetType)) {
-      throw new IllegalStateException("finishScheduleClaim requires a SCHEDULE store");
-    }
+  /**
+   * Delete or reschedule only the exact claimed wake; lost ownership rolls back the caller's write.
+   */
+  public void finishUnchangedClaim(WorkClaim claim, @Nullable Instant following) {
+    Objects.requireNonNull(claim, "claim");
     jdbc.inTransaction(
         () -> {
           WorkState state = lockRow(claim.targetId()).work().state();
@@ -447,7 +444,7 @@ public final class DurableWorkStore {
           state.requireActiveLease(claim.leaseToken(), now);
           if (following == null) {
             if (!delete(claim.targetId())) {
-              throw new IllegalStateException("Schedule Work disappeared after locking");
+              throw new IllegalStateException("Work disappeared after locking");
             }
           } else {
             Instant due = MillisecondTime.requireMillisecondPrecision(following, "following");

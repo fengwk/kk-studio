@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.workspace;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -82,7 +83,7 @@ public class WorkspaceSchedules {
     this.triggerTransaction.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
   }
 
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public List<ScheduleDTO> list(StudioPrincipal actor, UUID space) {
     spaces.get(actor, space);
     return repository.list(space);
@@ -163,7 +164,7 @@ public class WorkspaceSchedules {
     WorkspaceNotifications.schedules(jdbc, space, id);
   }
 
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ScheduleRunPageDTO runs(StudioPrincipal actor, UUID space, UUID id, String before) {
     spaces.get(actor, space);
     repository.get(space, id, false);
@@ -195,7 +196,7 @@ public class WorkspaceSchedules {
   }
 
   public void release(WorkClaim claim) {
-    work.releaseScheduleClaim(claim);
+    work.releasePreservingDue(claim);
   }
 
   public void auto(WorkClaim claim) {
@@ -232,7 +233,7 @@ public class WorkspaceSchedules {
     }
     if (access == null || !access.enabled() || !member) {
       repository.update(space, paused(schedule, userId));
-      work.finishScheduleClaim(claim, null);
+      work.finishUnchangedClaim(claim, null);
       WorkspaceNotifications.schedules(jdbc, space, id);
       return;
     }
@@ -258,7 +259,7 @@ public class WorkspaceSchedules {
         next(schedule.trigger(), schedule.timeZone(), advanceFrom, 1).stream()
             .findFirst()
             .orElse(null);
-    work.finishScheduleClaim(claim, following);
+    work.finishUnchangedClaim(claim, following);
   }
 
   private ScheduleRunDTO trigger(

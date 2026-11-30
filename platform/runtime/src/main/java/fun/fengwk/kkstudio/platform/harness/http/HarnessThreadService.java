@@ -78,15 +78,17 @@ public class HarnessThreadService {
   /** 读取一致快照；{@code afterEntryId} 为空时返回完整历史，否则返回该游标之后的增量。 */
   public HarnessThreadSnapshotDTO getSnapshot(
       StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
-    ThreadSnapshot snapshot =
-        reads.execute(
-            status -> {
-              access.requireThread(actor, threadId);
-              return afterEntryId == null
-                  ? runtime.getThreadSnapshot(threadId)
-                  : runtime.getThreadSnapshot(threadId, afterEntryId);
-            });
-    return snapshotResponse(snapshot);
+    return snapshotResponse(readSnapshot(actor, threadId, afterEntryId));
+  }
+
+  private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
+    return reads.execute(
+        status -> {
+          access.requireThread(actor, threadId);
+          return afterEntryId == null
+              ? runtime.getThreadSnapshot(threadId)
+              : runtime.getThreadSnapshot(threadId, afterEntryId);
+        });
   }
 
   public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
@@ -155,21 +157,21 @@ public class HarnessThreadService {
     CompactThreadResult result =
         writeOnRoot(actor, command.threadId(), () -> runtime.compactThread(command));
     return HarnessRuntimeResponseMapper.toCompactResultDto(
-        result, runtime.getThreadSnapshot(result.thread().id()));
+        result, readSnapshot(actor, result.thread().id(), null));
   }
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
   public HarnessThreadDTO updateYolo(StudioPrincipal actor, SetThreadYoloCommand command) {
     ThreadState updated =
         writeOnRoot(actor, command.threadId(), () -> runtime.setThreadYolo(command));
-    return HarnessRuntimeResponseMapper.toThreadDto(runtime.getThreadSnapshot(updated.id()));
+    return HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null));
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
   public HarnessThreadStopResultDTO stop(StudioPrincipal actor, StopCommand command) {
     StopResult result = writeOnRoot(actor, command.threadId(), () -> runtime.stop(command));
     return HarnessRuntimeResponseMapper.toStopResultDto(
-        result, runtime.getThreadSnapshot(result.thread().id()));
+        result, readSnapshot(actor, result.thread().id(), null));
   }
 
   // Commit the admitted write before calling the Runtime's independent snapshot transaction.
