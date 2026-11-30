@@ -9,7 +9,7 @@ import java.util.UUID;
 /**
  * 待处理分页的 keyset 游标：{@code <epochMilli>:<uuid>}，精确对应 storage 的 {@code (created_at, id)} 排序键。
  *
- * <p>游标只定位「已消费到的最后一行」，因此即使本该页被权限/归属过滤后为空，客户端仍可原样回传它继续翻页，不会漏项或死循环。
+ * <p>对外只编码已返回给调用方的最后一项；源扫描使用各自的内部位置。
  */
 final class InteractionCursor {
 
@@ -18,7 +18,7 @@ final class InteractionCursor {
   private final Instant createdAt;
   private final UUID id;
 
-  private InteractionCursor(Instant createdAt, UUID id) {
+  InteractionCursor(Instant createdAt, UUID id) {
     this.createdAt = createdAt;
     this.id = id;
   }

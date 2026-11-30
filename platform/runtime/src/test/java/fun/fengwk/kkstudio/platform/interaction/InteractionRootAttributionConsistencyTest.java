@@ -31,20 +31,19 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Owner;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess.VisibleThread;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * 根归属一致性：查询与提交/审批对同一点代来源必须解析出同一真实执行根。
- *
- * <p>本测试刻意让查询与写入共享同一 Runtime stub 与 owner stub：同一点代来源只有一个根，查询据此投影 owner，写入据此验证目标存在。
- */
+/** 根归属一致性：查询按可见 Thread 事实投影来源与真实根，提交按 Runtime 解析同一后代来源的真实根。 */
 class InteractionRootAttributionConsistencyTest {
 
   private static final UUID ZERO_UUID = new UUID(0L, 0L);
@@ -59,6 +58,7 @@ class InteractionRootAttributionConsistencyTest {
   private EnvironmentService environmentService;
   private ObjectProvider<HarnessRuntime> runtimes;
   private HarnessRuntime runtime;
+  private HarnessPlacementQuery placementQuery;
   private InteractionQueryService queryService;
   private InteractionService interactionService;
 
@@ -73,28 +73,30 @@ class InteractionRootAttributionConsistencyTest {
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(), false));
     access = mock(ResourceAccess.class);
-    queryService = new InteractionQueryService(access, environmentService, runtimes);
+    placementQuery = mock(HarnessPlacementQuery.class);
+    queryService =
+        new InteractionQueryService(access, environmentService, runtimes, placementQuery);
     interactionService = new InteractionService(runtimes);
   }
 
-  /** 测试意图：同一后代来源的根归属在查询与提交间一致——查询按根的 owner 绑定投影归属，提交按同一根的绑定加归属锁，两个入口对同一后代各调用一次同源根解析。 */
+  /** 测试意图：查询只做一次可见 Thread 批量解析；提交独立验证同一后代来源的真实根。 */
   @Test
-  void queryAndSubmitResolveSameDescendantRootAttribution() {
+  void queryAndSubmitAttributeSameDescendantToRoot() {
     UUID childThreadId = id(100);
     UUID rootThreadId = id(101);
     UUID rootSessionId = id(400);
-    UUID ownerId = id(200);
+    UUID workspaceId = id(200);
 
     when(runtime.findRootThreadId(childThreadId)).thenReturn(Optional.of(rootThreadId));
-    when(access.owner(Kind.SESSION, rootSessionId))
-        .thenReturn(Optional.of(new Owner(ownerId, "owner", ACTOR.userId())));
+    when(access.visibleThreads(ACTOR, List.of(childThreadId)))
+        .thenReturn(
+            Map.of(
+                childThreadId,
+                new VisibleThread(
+                    new ThreadRoot(childThreadId, rootThreadId, rootSessionId, ThreadKind.USER),
+                    new Placement(workspaceId, "workspace", true))));
 
-    // 查询：后代行先按根定位，再经根快照取得根 Session，最后按根 Thread 绑定解析 owner。
-    ThreadState rootThread = mock(ThreadState.class);
-    when(rootThread.sessionId()).thenReturn(rootSessionId);
-    ThreadSnapshot rootSnapshot = mock(ThreadSnapshot.class);
-    when(rootSnapshot.thread()).thenReturn(rootThread);
-    when(runtime.getThreadSnapshot(rootThreadId)).thenReturn(rootSnapshot);
+    // 查询：来源与真实根及根 Session 由同一次可见性查询返回。
     PendingInteraction row =
         new PendingInteraction(
             id(900),
@@ -106,8 +108,6 @@ class InteractionRootAttributionConsistencyTest {
             "{}",
             null,
             Instant.parse("2026-03-01T10:00:00Z"));
-    when(runtime.listPendingInteractions(Instant.EPOCH, ZERO_UUID, 10))
-        .thenReturn(new PendingInteractionPage(List.of(row), false));
     when(runtime.listPendingInteractions(
             Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(List.of(row), false));
@@ -118,11 +118,11 @@ class InteractionRootAttributionConsistencyTest {
     InteractionDTO.Input dto = assertInstanceOf(InteractionDTO.Input.class, page.getItems().get(0));
     assertEquals(childThreadId.toString(), dto.threadId());
     assertEquals(rootThreadId.toString(), dto.rootThreadId());
-    assertEquals(ownerId.toString(), dto.owner().getId());
-    assertEquals("CHAT_SPACE", dto.owner().getKind());
-    assertEquals("owner", dto.owner().getTitle());
+    assertEquals(workspaceId.toString(), dto.source().getId());
+    assertEquals("WORKSPACE", dto.source().getKind());
+    assertEquals("workspace", dto.source().getTitle());
 
-    // 提交：同一点代来源也按相同 Runtime 事实解析真实根。
+    // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
     ToolInputSubmissionCommand command =
         new ToolInputSubmissionCommand(
             childThreadId, id(102), id(103), "alice", false, List.of(List.of("ans")));
@@ -131,9 +131,9 @@ class InteractionRootAttributionConsistencyTest {
 
     interactionService.submitInput(command);
 
-    // 两个入口对同一后代各做一次同源根解析，命中同一真实根。
-    verify(runtime, times(2)).findRootThreadId(childThreadId);
-    verify(access).owner(Kind.SESSION, rootSessionId);
+    // 查询仅批量解析一次可见性；只有写入路径解析后代根。
+    verify(access, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
+    verify(runtime, times(1)).findRootThreadId(childThreadId);
   }
 
   /** 无产品归属时独立任务使用 agent 名；缺失 agent 名时使用根名称。 */
@@ -141,7 +141,7 @@ class InteractionRootAttributionConsistencyTest {
   void standaloneTaskFallsBackToRootName() {
     UUID root = id(1);
     UUID session = id(2);
-    stubSingleRoot(root, session);
+    stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);
     ThreadState thread = mock(ThreadState.class);
     when(thread.kind()).thenReturn(ThreadKind.PLUGIN_TASK);
     when(thread.name()).thenReturn("root name");
@@ -154,15 +154,17 @@ class InteractionRootAttributionConsistencyTest {
     when(runtime.getThreadSnapshot(root)).thenReturn(snapshot);
 
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
-    assertEquals("AGENT_TASK", dto.owner().getKind());
-    assertEquals(root.toString(), dto.owner().getId());
-    assertEquals("root name", dto.owner().getTitle());
-    assertNull(dto.owner().getLink());
-    verify(access).owner(Kind.SESSION, session);
+    assertEquals("AGENT_TASK", dto.source().getKind());
+    assertEquals(root.toString(), dto.source().getId());
+    assertEquals("root name", dto.source().getTitle());
+    assertNull(dto.source().getLink());
+    verify(access, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 
-  private void stubSingleRoot(UUID root, UUID session) {
-    when(runtime.findRootThreadId(root)).thenReturn(Optional.of(root));
+  private void stubSingleRoot(UUID root, UUID session, ThreadKind kind) {
+    when(access.visibleThreads(ACTOR, List.of(root)))
+        .thenReturn(
+            Map.of(root, new VisibleThread(new ThreadRoot(root, root, session, kind), null)));
     PendingInteraction row =
         new PendingInteraction(
             id(9),
@@ -174,8 +176,6 @@ class InteractionRootAttributionConsistencyTest {
             "{}",
             null,
             Instant.parse("2026-03-01T10:00:00Z"));
-    when(runtime.listPendingInteractions(Instant.EPOCH, ZERO_UUID, 10))
-        .thenReturn(new PendingInteractionPage(List.of(row), false));
     when(runtime.listPendingInteractions(
             Instant.EPOCH, ZERO_UUID, InteractionQueryService.COUNT_PAGE_SIZE))
         .thenReturn(new PendingInteractionPage(List.of(row), false));
