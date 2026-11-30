@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
@@ -25,6 +25,7 @@ import type { EnvironmentSummaryDTO, WorkspaceFolderDTO, WorkspaceTreeDTO } from
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { Button } from '@/shared/ui/controls/Button'
+import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
 import { TurnCutDialog } from './TurnCutDialog'
 import './thread-workspace.css'
@@ -38,12 +39,32 @@ export function ThreadPaneRenderer(props: Props) {
 
 function LoadedPane(props: Props) {
   const projection = useThreadProjection(props.target.threadId)
+  const rootRef = useRef<HTMLDivElement>(null)
   const environments = useQuery({
     queryKey: queryKeys.environments.summaries,
     queryFn: () => request('GET /api/platform/environment-summaries', {}),
   }).data ?? emptyEnvironments
-  if (projection.isRoot === true && !projection.unavailable && !isNotFoundError(projection.snapshotQuery.error)) {
-    return <RootPane {...props} projection={projection} environments={environments} />
+  const unavailable = projection.unavailable || isNotFoundError(projection.snapshotQuery.error)
+  const editableRoot = projection.isRoot === true && !unavailable
+
+  const { focusIntent, onConsumeFocusIntent } = props
+
+  usePaneFocusIntentGuard({
+    focusIntent,
+    active: props.active,
+    rootRef,
+    onInvalidate: onConsumeFocusIntent,
+  })
+
+  useEffect(() => {
+    const token = focusIntent?.token
+    if (token != null && (projection.isRoot === false || unavailable)) {
+      onConsumeFocusIntent?.(token)
+    }
+  }, [focusIntent?.token, onConsumeFocusIntent, projection.isRoot, unavailable])
+
+  if (editableRoot) {
+    return <RootPane {...props} projection={projection} environments={environments} rootRef={rootRef} />
   }
   return <ReadOnlyPane projection={projection} environments={environments} onUnsentChange={props.onUnsentChange} />
 }
@@ -59,9 +80,20 @@ function ReadOnlyPane({ projection, environments, onUnsentChange }: {
     views={{ initialConversationScrollTop: null }} />
 }
 
-function RootPane({ active, onUnsentChange, projection, environments, replace, space }: Props & {
+function RootPane({
+  active,
+  onUnsentChange,
+  projection,
+  environments,
+  replace,
+  space,
+  focusIntent,
+  onConsumeFocusIntent,
+  rootRef,
+}: Props & {
   projection: ThreadProjection
   environments: EnvironmentSummaryDTO[]
+  rootRef: RefObject<HTMLDivElement | null>
 }) {
   const { t } = useI18n()
   const cache = useQueryClient()
@@ -77,8 +109,28 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
   const inspection = inspections.at(-1)
   const covered = inspection != null
   const debug = views.mode === 'debug'
+  const composerDisabled = controller.disabled || !draft
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
+
+  useEffect(() => {
+    if (!focusIntent) {
+      return
+    }
+    if (!active || debug || covered) {
+      onConsumeFocusIntent?.(focusIntent.token)
+      return
+    }
+    if (composerDisabled) {
+      return
+    }
+    const blockedByOverlay = hasActiveUiOverlay() || Boolean(rootRef.current?.closest('[inert]'))
+    const stolenExternal = focusIntent.source === 'send' && isExternalFocusedElement(rootRef.current)
+    if (!blockedByOverlay && !stolenExternal) {
+      composerRef.current?.focus()
+    }
+    onConsumeFocusIntent?.(focusIntent.token)
+  }, [active, composerDisabled, covered, debug, focusIntent, onConsumeFocusIntent, rootRef])
 
   function inspect(id: string, options?: ThreadNavigationOptions) {
     setInspections((previous) => id === threadId && !options?.afterEntryId ? [] : [...previous, { threadId: id, ...options }])
@@ -108,7 +160,7 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
   }
 
   return <ThreadNavigationContext.Provider value={inspect}>
-    <div className="workspace-thread-view" hidden={covered} onKeyDown={(event) => {
+    <div ref={rootRef} className="workspace-thread-view" hidden={covered} onKeyDown={(event) => {
       if (debug && isDebugCloseEscape(event)) {
         event.preventDefault()
         event.stopPropagation()
@@ -118,7 +170,12 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
       <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered}>
         <EntryBranchContext.Provider value={(id) => startCut('branch', id)}>
           <EntryForkContext.Provider value={(id) => startCut('fork', id)}>
-            {debug && <Button variant="secondary" onClick={closeDebug}>{t('ai.runtime.debug.close')}</Button>}
+            {debug && (
+              <header className="workspace-thread-debug-header">
+                <h2 className="workspace-thread-debug-title">{t('ai.runtime.debug.title')}</h2>
+                <Button variant="secondary" size="compact" onClick={closeDebug}>{t('ai.runtime.debug.close')}</Button>
+              </header>
+            )}
             <ThreadPane projection={projection} environments={environments} views={views}
               activity={{
                 widgets: <ActiveThreadTree tree={tree} currentThreadId={threadId} />,
@@ -141,7 +198,7 @@ function RootPane({ active, onUnsentChange, projection, environments, replace, s
                   composerRef,
                   parts: controller.draft,
                   pending: controller.pending,
-                  disabled: controller.disabled || !draft,
+                  disabled: composerDisabled,
                   focusOnEscape: active,
                   scope: JSON.stringify([user?.id ?? '', threadId]),
                   onPartsChange: controller.setDraft,

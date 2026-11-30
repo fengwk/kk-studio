@@ -27,12 +27,14 @@ function createRecord(overrides: Partial<ThreadEventRecord> = {}): ThreadEventRe
 }
 
 describe('ThreadEventDetail', () => {
-  it('renders title, structured details, and pretty raw payload JSON', () => {
-    // 意图：验证事件详情面板完整呈现标题、details 列表（包含 dl/dt/dd 结构）与 rawJson。
+  it('renders structured details and pretty raw payload JSON without an entry heading or close button', () => {
+    // 意图：验证事件详情面板直接展示结构化 details 与 rawJson，不渲染冗余的条目标题与右列关闭按钮。
     const record = createRecord()
     render(<ThreadEventDetail record={record} onClose={vi.fn()} />)
 
-    expect(screen.getByRole('heading', { level: 3, name: 'ACTIVE_TOOL_INVOCATION' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { level: 3 })).toBeNull()
+    expect(screen.queryByRole('button', { name: /关闭/ })).toBeNull()
+    expect(screen.getByLabelText('事件详情')).toBeInTheDocument()
     expect(screen.getByText('状态')).toBeInTheDocument()
     expect(screen.getByText('已完成')).toBeInTheDocument()
     expect(screen.getByText('调用 ID')).toBeInTheDocument()
@@ -50,15 +52,15 @@ describe('ThreadEventDetail', () => {
     expect(payloadPre?.textContent).toContain('"status": "COMPLETED"')
   })
 
-  it('calls onClose when clicking close button', () => {
-    // 意图：验证点击右上角关闭按钮能够触发 onClose 回调以退出事件详情视图。
+  it('calls onClose when pressing Escape on the detail panel', () => {
+    // 意图：验证无右列关闭按钮时，在事件详情面板内按 Escape 仍触发 onClose 局部关闭详情。
     const onClose = vi.fn()
     const record = createRecord()
     render(<ThreadEventDetail record={record} onClose={onClose} />)
 
-    const closeButton = screen.getByRole('button', { name: '关闭事件详情' })
-    expect(closeButton).toBeInTheDocument()
-    fireEvent.click(closeButton)
+    const panel = screen.getByLabelText('事件详情')
+    expect(panel).toHaveFocus()
+    fireEvent.keyDown(panel, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 

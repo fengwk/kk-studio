@@ -804,7 +804,7 @@ export const chatCatalog = {
   },
   'ai.runtime.status.contextText': {
     'en-US': 'ctx {{used}}/{{total}}',
-    'zh-CN': '上下文 {{used}}/{{total}}',
+    'zh-CN': 'ctx {{used}}/{{total}}',
   },
   'ai.runtime.status.contextUsageTitleKnown': {
     'en-US': 'Context occupancy, latest model call estimate: ~{{used}} / {{total}} tokens',
@@ -1050,10 +1050,6 @@ export const chatCatalog = {
     'en-US': 'Event details',
     'zh-CN': '事件详情',
   },
-  'ai.runtime.event.closeDetail': {
-    'en-US': 'Close event details',
-    'zh-CN': '关闭事件详情',
-  },
   'ai.runtime.debug.tabPreview': {
     'en-US': 'Request Preview',
     'zh-CN': '请求预览',
@@ -1082,9 +1078,17 @@ export const chatCatalog = {
     'en-US': 'Currently planned tool environment',
     'zh-CN': '当前规划的工具环境',
   },
+  'ai.runtime.debug.title': {
+    'en-US': 'Debug',
+    'zh-CN': 'Debug',
+  },
   'ai.runtime.debug.close': {
     'en-US': 'Close Debug',
     'zh-CN': '关闭 Debug',
+  },
+  'ai.runtime.debug.backToDetail': {
+    'en-US': 'Back to detail',
+    'zh-CN': '返回详情',
   },
   'ai.runtime.debug.noEnvironmentSelected': {
     'en-US': 'No environment selected',

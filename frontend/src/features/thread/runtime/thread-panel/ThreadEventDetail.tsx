@@ -1,11 +1,10 @@
-import { useEffect, useRef, type KeyboardEvent, type Ref, type RefObject } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type RefObject } from 'react'
 import { KeyValue, KeyValueRow } from '@/shared/ui/data/KeyValue'
 import { Code } from '@/shared/ui/data/Mono'
-import { Eye, LoaderCircle, X } from 'lucide-react'
+import { Eye, LoaderCircle } from 'lucide-react'
 import type { ThreadEventRecord } from '@/features/thread/runtime/thread-timeline/thread-events'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
-import { IconButton } from '@/shared/ui/controls/IconButton'
 
 /**
  * 只读 Event 详情视图：位于 Debug 视图详情列。
@@ -17,33 +16,35 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 export function ThreadEventDetail({
   record,
   onClose,
-  closeButtonRef,
-  autoFocusCloseButton = true,
+  panelRef,
+  autoFocusPanel = true,
+  restorePreviewFocus = false,
   onRequestHistoricalPreview,
   historicalPreviewLoading = false,
 }: {
   record: ThreadEventRecord
   onClose: () => void
-  closeButtonRef?: Ref<HTMLButtonElement>
-  autoFocusCloseButton?: boolean
+  panelRef?: RefObject<HTMLElement | null>
+  autoFocusPanel?: boolean
+  restorePreviewFocus?: boolean
   onRequestHistoricalPreview?: (entryId: string) => void
   historicalPreviewLoading?: boolean
 }) {
   const { t } = useI18n()
-  const containerRef = useRef<HTMLElement>(null)
-  const internalCloseBtnRef = useRef<HTMLButtonElement>(null)
-  const resolvedCloseBtnRef = (closeButtonRef as RefObject<HTMLButtonElement | null>) ?? internalCloseBtnRef
+  const internalPanelRef = useRef<HTMLElement | null>(null)
+  const resolvedPanelRef = panelRef ?? internalPanelRef
+  const previewBtnRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    if (autoFocusCloseButton) {
-      const btn = resolvedCloseBtnRef.current
-      if (btn) {
-        btn.focus({ preventScroll: true })
-      } else {
-        containerRef.current?.focus({ preventScroll: true })
-      }
+    if (restorePreviewFocus) {
+      const target = previewBtnRef.current ?? resolvedPanelRef.current
+      target?.focus({ preventScroll: true })
+      return
     }
-  }, [autoFocusCloseButton, resolvedCloseBtnRef])
+    if (autoFocusPanel) {
+      resolvedPanelRef.current?.focus({ preventScroll: true })
+    }
+  }, [autoFocusPanel, resolvedPanelRef, restorePreviewFocus])
 
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing || event.keyCode === 229) {
@@ -72,23 +73,13 @@ export function ThreadEventDetail({
 
   return (
     <section
-      ref={containerRef}
+      ref={resolvedPanelRef}
       tabIndex={-1}
+      data-ui-focus="none"
       className="thread-event-detail"
       aria-label={t('ai.runtime.event.detailTitle')}
       onKeyDown={handleKeyDown}
     >
-      <header className="thread-event-detail-header">
-        <h3>{record.title}</h3>
-        <IconButton
-          ref={resolvedCloseBtnRef}
-          size="compact"
-          label={t('ai.runtime.event.closeDetail')}
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
-        </IconButton>
-      </header>
       {record.details.length > 0 ? (
         <KeyValue>
           {record.details.map((row, index) => (
@@ -101,6 +92,7 @@ export function ThreadEventDetail({
       {canPreviewHistoricalRequest ? (
         <div className="thread-event-detail-actions">
           <Button
+            ref={previewBtnRef}
             variant="secondary"
             data-testid="historical-request-preview"
             title={t('ai.runtime.debug.historicalRequestHint')}

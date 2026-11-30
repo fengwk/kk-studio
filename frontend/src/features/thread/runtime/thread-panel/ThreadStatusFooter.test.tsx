@@ -24,7 +24,7 @@ describe('ThreadStatusFooter', () => {
       />,
     )
     const footer = screen.getByLabelText('Thread 状态')
-    expect(footer).toHaveTextContent('上下文 —/128k')
+    expect(footer).toHaveTextContent('ctx —/128K')
     const title = hoverLines(lineOf(footer))
     expect(title).toHaveLength(5)
     expect(title[0]).toBe('未选择环境')
@@ -64,7 +64,7 @@ describe('ThreadStatusFooter', () => {
     const spans = [...footer.querySelectorAll('.thread-status-line span')]
     expect(spans.map((span) => span.textContent)).toEqual([
       'local',
-      '上下文 61/128k',
+      'ctx 61/128K',
       '↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s',
     ])
   })
@@ -135,7 +135,7 @@ describe('ThreadStatusFooter', () => {
     const lines = [...footer.querySelectorAll('.thread-status-line')]
     expect(lines).toHaveLength(1)
     expect(lines[0].textContent).toBe(
-      'local ∣ 上下文 61/128k ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s',
+      'local ∣ ctx 61/128K ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s',
     )
     const title = hoverLines(lines[0])
     // 环境 + 上下文 + 用量两行（token/cache）+ 费用行：既无冗余的累计标题行，也没有被压缩成一行。
@@ -171,7 +171,7 @@ describe('ThreadStatusFooter', () => {
     const lines = [...footer.querySelectorAll('.thread-status-line')]
     expect(lines).toHaveLength(1)
     expect(lines[0].textContent).toBe(
-      '未选择环境 ∣ 上下文 0/128k ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
+      '未选择环境 ∣ ctx 0/128K ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
     )
     // 零用量/无定价/无测速样本时 hover 仍有完整 5 行结构。
     expect(hoverLines(lines[0])).toHaveLength(5)
@@ -189,7 +189,7 @@ describe('ThreadStatusFooter', () => {
     act(() => setLocale('en-US'))
     const line = lineOf(screen.getByLabelText('Thread status'))
     expect(line.textContent).toBe(
-      'dev · unavailable ∣ ctx —/128k ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
+      'dev · unavailable ∣ ctx —/128K ∣ ↑0 · ↓0 · R0 · W0 · — · cache 0.00% · — tok/s',
     )
     const unavailableTitle = hoverLines(line)
     expect(unavailableTitle).toHaveLength(5)
@@ -211,7 +211,22 @@ describe('ThreadStatusFooter', () => {
     const readyTitle = hoverLines(line)
     expect(readyTitle).toHaveLength(5)
     expect(readyTitle[0]).toBe('Environment: dev')
-    expect(line.textContent).toBe('dev ∣ ctx 61/128k ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s')
+    expect(line.textContent).toBe('dev ∣ ctx 61/128K ∣ ↑30 · ↓9 · R14 · W17 · $0.5 · cache 22.95% · 18 tok/s')
+  })
+
+  it('renders ctx 11K/272K in zh-CN while preserving Thread 状态 aria-label', () => {
+    act(() => setLocale('zh-CN'))
+    render(
+      <ThreadStatusFooter
+        contextWindow={272_000}
+        branchUsage={{
+          input: 0, output: 0, cacheRead: 0, cacheWrite: 0,
+          reasoning: 0, providerTotal: 0, cost: null, contextInputTokens: 11_000,
+        }}
+      />,
+    )
+    const footer = screen.getByLabelText('Thread 状态')
+    expect(footer).toHaveTextContent('ctx 11K/272K')
   })
 })
 

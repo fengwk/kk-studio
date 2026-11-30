@@ -90,8 +90,8 @@ export function buildThreadStatusModel(
     segments.push({
       key: 'context',
       text: t('ai.runtime.status.contextText', {
-        used: hasContext ? formatCompactTokens(usedContext) : t('ai.runtime.status.noData'),
-        total: formatCompactTokens(contextWindow),
+        used: hasContext ? formatContextTokens(usedContext) : t('ai.runtime.status.noData'),
+        total: formatContextTokens(contextWindow),
       }),
       title: hasContext
         ? t('ai.runtime.status.contextUsageTitleKnown', {
@@ -156,6 +156,12 @@ const NO_MODEL_CALL_USAGE: TurnUsage = {
 
 function positiveFinite(value: number | undefined): number | null {
   return value != null && Number.isFinite(value) && value > 0 ? value : null
+}
+
+/** 上下文比例以大写 `K` 缩写千位（如 `11K/272K`），不足千位保持原数值不加后缀。 */
+function formatContextTokens(count: number): string {
+  const formatted = formatCompactTokens(count)
+  return formatted.endsWith('k') ? `${formatted.slice(0, -1)}K` : formatted
 }
 
 /**

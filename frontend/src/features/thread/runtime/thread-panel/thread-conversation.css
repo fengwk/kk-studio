@@ -442,6 +442,11 @@ pre.thread-system-prompt-body {
   white-space: nowrap;
 }
 
+.thread-debug-inspector-back-row {
+  display: flex;
+  align-items: center;
+}
+
 pre.thread-event-detail-payload {
   padding: 10px 12px;
   border-radius: 8px;

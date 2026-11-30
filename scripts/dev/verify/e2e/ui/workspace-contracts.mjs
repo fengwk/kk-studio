@@ -254,7 +254,7 @@ export async function runWorkspaceContractMatrix(ui) {
           const line = footer.locator('.thread-status-line')
           assert(await line.count() === 1, `Footer must render exactly one status line: ${await footer.innerText()}`)
           const escapedEnvName = escapeRegExp(fixture.otherEnvironment.name)
-          const expectedStats = '∣ ctx 30/4.1k ∣ ↑16 · ↓9 · R14 · W0 · $0.000034 · cache 46.67% · '
+          const expectedStats = '∣ ctx 30/4.1K ∣ ↑16 · ↓9 · R14 · W0 · $0.000034 · cache 46.67% · '
           const expectedPattern = new RegExp(
             `^${escapedEnvName} · (?:unavailable|不可用) ${escapeRegExp(expectedStats)}(?:—|\\d+(?:\\.\\d+)?) tok\\/s$`,
           )

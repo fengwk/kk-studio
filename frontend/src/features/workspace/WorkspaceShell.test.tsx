@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -6,7 +7,7 @@ import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ChatSpaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
-import type { PaneOpenTarget, PaneRenderers } from './pane-target'
+import type { PaneOpenTarget, PaneRendererProps, PaneRenderers, PaneTarget } from './pane-target'
 import { isPaneTarget } from './pane-target'
 import { workspaceKeys } from './queries'
 import type { TreeRow } from './resource-tree'
@@ -193,6 +194,7 @@ describe('WorkspaceShell', () => {
     openInteraction?: (spaceId: string, threadId: string) => void
     goToSettings?: () => void
     spaces?: ChatSpaceDTO[]
+    renderers?: Partial<PaneRenderers>
   } = {}) {
     const sockets = new FakeWebSocketHarness()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -214,7 +216,7 @@ describe('WorkspaceShell', () => {
             selectSpace={selectSpace}
             openInteraction={openInteraction}
             goToSettings={goToSettings}
-            renderers={createStubRenderers()}
+            renderers={overrides.renderers ?? createStubRenderers()}
             account={unsent => <span data-testid="account-unsent">{String(unsent)}</span>}
             environments={props => {
               envHelpers = props
@@ -970,5 +972,71 @@ describe('WorkspaceShell', () => {
     expect(createdSpaces).toEqual([
       expect.objectContaining({ title: '新空间', rootFolderName: '默认' }),
     ])
+  })
+
+  it('skips PanePicker and preserves binding/unsent draft when reopening the displayed Thread in a single pane, while keeping multi-pane picker', async () => {
+    const tree = makeTree()
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      return jsonResponse({}, 404)
+    })
+
+    const baseRenderers = createStubRenderers()
+    let threadMounts = 0
+    function ThreadWithDraftAndFocus({
+      target,
+      onUnsentChange,
+      focusIntent,
+    }: PaneRendererProps<Extract<PaneTarget, { kind: 'thread' }>>) {
+      const [mounts] = useState(() => ++threadMounts)
+      return (
+        <div data-testid={`thread-${target.threadId}`} data-mounts={mounts} data-focus-source={focusIntent?.source ?? 'none'}>
+          Thread {target.threadId}
+          <button type="button" onClick={() => onUnsentChange(true)}>mark-unsent</button>
+        </div>
+      )
+    }
+
+    renderShell({
+      renderers: {
+        ...baseRenderers,
+        thread: props => <ThreadWithDraftAndFocus {...props} />,
+      },
+    })
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Debug Session' }))
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Main Thread' }))
+    const threadCard = await screen.findByTestId(`thread-${thread1Id}`)
+    expect(threadCard).toHaveAttribute('data-mounts', '1')
+    expect(threadCard).toHaveAttribute('data-focus-source', 'open')
+    fireEvent.click(within(threadCard).getByText('mark-unsent'))
+    expect(screen.getByTestId('account-unsent')).toHaveTextContent('true')
+
+    // Reopen same Thread in single pane from Directory and Status: no PanePicker, no discard confirm, no remount, draft kept.
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Main Thread' }))
+    expect(screen.queryByRole('dialog', { name: 'Open in pane' })).toBeNull()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(screen.getByTestId(`thread-${thread1Id}`)).toHaveAttribute('data-mounts', '1')
+    expect(screen.getByTestId('account-unsent')).toHaveTextContent('true')
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Main Thread Debug Session' }))
+    expect(screen.queryByRole('dialog', { name: 'Open in pane' })).toBeNull()
+    expect(screen.getByTestId(`thread-${thread1Id}`)).toHaveAttribute('data-mounts', '1')
+    expect(screen.getByTestId('account-unsent')).toHaveTextContent('true')
+
+    // Reopening a DIFFERENT thread in single pane STILL opens PanePicker.
+    fireEvent.click(screen.getByRole('button', { name: 'Worker Thread Debug Session' }))
+    const diffPicker = await screen.findByRole('dialog', { name: 'Open in pane' })
+    fireEvent.keyDown(diffPicker, { key: 'Escape' })
+
+    // Split into 2 panes (second pane starts as empty draft and takes Worker Thread directly) ->
+    // once both panes are non-draft, reopening same Thread STILL shows PanePicker.
+    fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Worker Thread Debug Session' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Main Thread Debug Session' }))
+    expect(await screen.findByRole('dialog', { name: 'Open in pane' })).toBeInTheDocument()
   })
 })

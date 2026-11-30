@@ -1,3 +1,4 @@
+import { useState, type RefObject } from 'react'
 import { AlertCircle } from 'lucide-react'
 import {
   ThreadDebugInspector,
@@ -29,6 +30,7 @@ export function ThreadDebugDetailColumn({
   historicalPreviewError,
   historicalPreviewLoading,
   closeButtonRef,
+  detailPanelRef,
   onClose,
   onDismissHistoricalPreview,
   onRequestHistoricalPreview,
@@ -43,11 +45,20 @@ export function ThreadDebugDetailColumn({
   historicalPreviewError: string | null
   historicalPreviewLoading: boolean
   closeButtonRef: React.Ref<HTMLButtonElement>
+  detailPanelRef?: RefObject<HTMLElement | null>
   onClose: () => void
   onDismissHistoricalPreview?: () => void
   onRequestHistoricalPreview?: (entryId: string) => void
 }) {
   const { t } = useI18n()
+  const previewOpen = historicalPreview != null
+  const [prevPreviewOpen, setPrevPreviewOpen] = useState(previewOpen)
+  const [returningFromPreview, setReturningFromPreview] = useState(false)
+  if (previewOpen !== prevPreviewOpen) {
+    setPrevPreviewOpen(previewOpen)
+    setReturningFromPreview(!previewOpen && prevPreviewOpen)
+  }
+
   return (
     <section
       id={tabPanelId}
@@ -61,9 +72,10 @@ export function ThreadDebugDetailColumn({
         <ThreadDebugInspector
           selection={{ type: 'preview', preview: historicalPreview }}
           debug={debug}
+          headerMode="back"
           onClose={() => onDismissHistoricalPreview?.()}
           closeButtonRef={closeButtonRef}
-          autoFocusCloseButton={!wide}
+          autoFocusCloseButton
         />
       ) : selection && (!selectionNeedsDebug(selection) || debug != null) ? (
         <ThreadDebugInspector
@@ -84,8 +96,9 @@ export function ThreadDebugDetailColumn({
           <ThreadEventDetail
             record={selectedRecord}
             onClose={onClose}
-            closeButtonRef={closeButtonRef}
-            autoFocusCloseButton={!wide}
+            panelRef={detailPanelRef}
+            autoFocusPanel={!wide}
+            restorePreviewFocus={returningFromPreview}
             onRequestHistoricalPreview={onRequestHistoricalPreview}
             historicalPreviewLoading={historicalPreviewLoading}
           />

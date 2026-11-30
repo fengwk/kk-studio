@@ -185,12 +185,27 @@ export function useComposerFocus({
       })
     }
 
+    const handleDocumentFocusIn = (event: FocusEvent) => {
+      if (focusTimerRef.current === null) {
+        return
+      }
+      const target = event.target as Node | null
+      if (target && !container.contains(target)) {
+        clearFocusTimer()
+        restoreFocusRef.current = false
+      }
+    }
+
     container.addEventListener('focusin', handleFocusIn)
     container.addEventListener('focusout', handleFocusOut)
+    document.addEventListener('focus', handleDocumentFocusIn, true)
+    document.addEventListener('focusin', handleDocumentFocusIn, true)
 
     return () => {
       container.removeEventListener('focusin', handleFocusIn)
       container.removeEventListener('focusout', handleFocusOut)
+      document.removeEventListener('focus', handleDocumentFocusIn, true)
+      document.removeEventListener('focusin', handleDocumentFocusIn, true)
     }
     // focusTimerRef 是稳定的 ref 对象：列出它不改变重跑时机（仍只在容器变化时重挂监听）。
   }, [clearFocusTimer, containerRef, focusTimerRef])

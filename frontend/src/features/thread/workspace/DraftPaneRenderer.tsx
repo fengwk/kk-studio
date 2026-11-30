@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
 import { clearStoredComposerDraft, restoreComposerDraft } from '@/features/thread/composer/composer-draft'
@@ -16,6 +16,7 @@ import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
+import { hasActiveUiOverlay, isComposerEditorTarget, isExternalFocusedElement } from './pane-focus-guard'
 import { clearSessionSend, loadSessionSend, saveSessionSend, type SessionSendRecord } from './session-send-record'
 import { useComposerModels } from './useComposerModels'
 import { usePaneDraft } from './usePaneDraft'
@@ -31,11 +32,29 @@ export function DraftPaneRenderer(props: Props) {
   return <DraftPane key={storageKey} {...props} storageKey={storageKey} />
 }
 
-function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, target, storageKey }: Props & { storageKey: string }) {
+function DraftPane({
+  active,
+  onUnsentChange,
+  openSpaceSettings,
+  replace,
+  onRequestComposerFocus,
+  space,
+  target,
+  storageKey,
+}: Props & { storageKey: string }) {
   const { t } = useI18n()
   const { user } = useAccount()
   const cache = useQueryClient()
+  const draftRootRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const activeRef = useRef(active)
+  const sendOwnsFocusRef = useRef(false)
+  useLayoutEffect(() => {
+    activeRef.current = active
+    if (!active) {
+      sendOwnsFocusRef.current = false
+    }
+  }, [active])
   const scope = `workspace-draft:${JSON.stringify([user?.id ?? '', space.id, target.draftId])}`
   const [stored, setStored] = useState(() => {
     try {
@@ -88,6 +107,7 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
     retry: false,
     networkMode: 'always',
     onError: (error, record) => {
+      sendOwnsFocusRef.current = false
       // 键冲突明确拒绝了当前请求体；鉴权失败和其他未知结果仍须原样重放。
       const conflicted = isConflictReason(error, 'IDEMPOTENCY_KEY_REUSED')
       // 非应用 400 也会得到客户端回退的 validation code，须有应用字段才允许纠正。
@@ -104,7 +124,9 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
         setStorageError(t('ai.runtime.action.storageClearFailed'))
       }
     },
-    onSettled: () => { sending.current = false },
+    onSettled: () => {
+      sending.current = false
+    },
     onSuccess: ({ threadId }) => {
       // 接受后读取服务端快照，不制造临时历史；首条命令在快照中是排队项或已物化的消息。
       void cache.prefetchQuery({
@@ -114,6 +136,23 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
       void cache.invalidateQueries({ queryKey: workspaceKeys.tree(space.id) })
     },
   })
+
+  useEffect(() => {
+    if (!send.isPending || !sendOwnsFocusRef.current) {
+      return
+    }
+    const invalidate = (event: Event) => {
+      if (!isComposerEditorTarget(event.target, draftRootRef.current)) {
+        sendOwnsFocusRef.current = false
+      }
+    }
+    document.addEventListener('pointerdown', invalidate, true)
+    document.addEventListener('focusin', invalidate, true)
+    return () => {
+      document.removeEventListener('pointerdown', invalidate, true)
+      document.removeEventListener('focusin', invalidate, true)
+    }
+  }, [send.isPending])
 
   const locked = send.isPending || retryRecord != null
   function submit(body?: SessionCreateDTO) {
@@ -135,10 +174,18 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
       setStorageError(t('ai.runtime.action.storageFailed'))
       return
     }
+    sendOwnsFocusRef.current = activeRef.current
+      && !hasActiveUiOverlay()
+      && !isExternalFocusedElement(draftRootRef.current)
     sending.current = true
     setStorageError(null)
     send.mutate(record, {
       onSuccess: ({ threadId, cleared }) => {
+        const shouldHandoffFocus = sendOwnsFocusRef.current
+          && activeRef.current
+          && !hasActiveUiOverlay()
+          && !isExternalFocusedElement(draftRootRef.current)
+        sendOwnsFocusRef.current = false
         if (!cleared) {
           setStorageError(t('ai.runtime.action.storageClearFailed'))
           return
@@ -146,6 +193,9 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
         setStored({ record: null, unreadable: false })
         clearParts()
         onUnsentChange(false)
+        if (shouldHandoffFocus) {
+          onRequestComposerFocus?.()
+        }
         replace({ kind: 'thread', threadId })
       },
     })
@@ -172,7 +222,8 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
       : send.error ? apiErrorDetail(send.error) ?? send.error.message : null
   )
 
-  return <ThreadPanel
+  return <div className="workspace-thread-view" ref={draftRootRef}>
+    <ThreadPanel
     transcript={{ messages: [], queuedMessages: [], loading: false, error: null, bodyRef }}
     activity={{ working: false, actionError, onDismissActionError: () => { setStorageError(null); if (!sending.current) send.reset() } }}
     controls={<RootThreadControlArea rootThreadId={null} messages={[]} queuedMessages={[]} notice={<>
@@ -215,5 +266,6 @@ function DraftPane({ active, onUnsentChange, openSpaceSettings, replace, space, 
     slots={{ footer: <ThreadStatusFooter
       environment={environment ? { environmentId: environment.id, environmentName: environment.name } : null}
       environmentReady={environment?.ready} /> }}
-  />
+    />
+  </div>
 }

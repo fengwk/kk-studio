@@ -4,7 +4,7 @@ import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
 import { bindBeside, bindPane, canOpenDirectly, newDraft, reconcileBindings, sameTarget } from './pane-bindings'
-import { isPaneTarget, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
+import { isPaneTarget, type PaneFocusIntent, type PaneOpenTarget, type PaneRendererProps, type PaneRenderers, type PaneTarget } from './pane-target'
 import { closePane, paneIds, usePaneState, type PaneState, type Rect } from './panes'
 
 export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null) => void
@@ -43,6 +43,15 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
   const [unsent, setUnsent] = useState<Readonly<Record<string, string>>>({})
   const [pick, setPick] = useState<{ target: PaneOpenTarget; anchor?: HTMLElement | null }>()
   const [confirm, setConfirm] = useState<{ run: () => void }>()
+  const focusSeq = useRef(0)
+  const [focusIntent, setFocusIntent] = useState<(PaneFocusIntent & { paneId: string }) | null>(null)
+  const armFocusIntent = useCallback((paneId: string, source: PaneFocusIntent['source']) => {
+    focusSeq.current += 1
+    setFocusIntent({ paneId, token: focusSeq.current, source })
+  }, [])
+  const consumeFocusIntent = useCallback((token: number) => {
+    setFocusIntent(current => (current?.token === token ? null : current))
+  }, [])
   const bounds = useRef<Rect>({ x: 0, y: 0, width: 0, height: 0 })
   const onSizeChange = useCallback((box: Rect) => { bounds.current = box }, [])
   const setState = useCallback<Dispatch<SetStateAction<Bindings>>>(action => {
@@ -57,16 +66,30 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
     if (locking.current) return
     const current = state.bindings[id]
     if (next && sameTarget(current, next)) {
-      setState(previous => ({ ...previous, focusedPaneId: id }))
+      setState(previous => (previous.focusedPaneId === id ? previous : { ...previous, focusedPaneId: id }))
+      if (next.kind === 'thread' && !replacementAlreadyAuthorized) {
+        armFocusIntent(id, 'open')
+      }
       return
     }
     const run = () => {
-      if (current?.kind !== 'vscode') { setState(update); return }
+      if (current?.kind !== 'vscode') {
+        setState(update)
+        if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
+          armFocusIntent(id, 'open')
+        }
+        return
+      }
       locking.current = true
       setBusy(true)
       void closeView(current.viewId).then(ok => {
-        if (ok) store(previous => sameTarget(previous.bindings[id], current)
-          ? reconcileBindings(update(previous), () => true) : previous)
+        if (ok) {
+          store(previous => sameTarget(previous.bindings[id], current)
+            ? reconcileBindings(update(previous), () => true) : previous)
+          if (next?.kind === 'thread' && !replacementAlreadyAuthorized) {
+            armFocusIntent(id, 'open')
+          }
+        }
       }).catch(() => report(t('shared.requestFailed'))).finally(() => {
         locking.current = false
         setBusy(false)
@@ -79,7 +102,18 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
   const open: OpenTarget = (target, anchor) => {
     if (locking.current) return
     if (canOpenDirectly(state, state.focusedPaneId, hasUnsent)) {
-      setState(previous => bindPane(previous, previous.focusedPaneId, target))
+      const paneId = state.focusedPaneId
+      setState(previous => bindPane(previous, paneId, target))
+      if (target.kind === 'thread') {
+        armFocusIntent(paneId, 'open')
+      }
+    } else if (
+      paneIds(state.layout).length === 1
+      && target.kind === 'thread'
+      && sameTarget(state.bindings[state.focusedPaneId], target)
+    ) {
+      // Single pane already displays this Thread: skip PanePicker and preserve binding/draft.
+      armFocusIntent(state.focusedPaneId, 'open')
     } else setPick({ target, anchor })
   }
 
@@ -99,6 +133,9 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
         else report(t('pane.closeBeforeOpening'))
       },
       openSpaceSettings,
+      focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token, source: focusIntent.source } : undefined,
+      onConsumeFocusIntent: consumeFocusIntent,
+      onRequestComposerFocus: () => armFocusIntent(id, 'send'),
       onUnsentChange: value => setUnsent(previous => {
         if (value) return previous[id] === key ? previous : { ...previous, [id]: key }
         if (previous[id] !== key) return previous

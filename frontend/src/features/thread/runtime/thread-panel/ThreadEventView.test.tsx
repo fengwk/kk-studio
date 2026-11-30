@@ -151,8 +151,10 @@ describe('ThreadEventView', () => {
     )
 
     const inspector = screen.getByTestId('thread-debug-inspector')
-    // 历史重放不能标成草稿预览
-    expect(screen.queryByRole('heading', { level: 3, name: '请求预览' })).not.toBeInTheDocument()
+    // 历史重放不能标成草稿预览，且事件详情触发的历史请求预览去掉标题与 ×，顶部保留紧凑「返回详情」动作
+    expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回详情' })).toHaveClass('is-compact')
     expect(inspector.textContent).toContain('HISTORICAL_REQUEST_PREVIEW')
     expect(inspector.textContent).toContain('reconstructed under current definitions')
     expect(screen.getByTestId('preview-request-body')).toHaveTextContent('"reconstructed": true')
@@ -449,15 +451,15 @@ describe('ThreadEventView', () => {
       const eventRow = screen.getByRole('option', { name: /First Event/ })
       await user.click(eventRow)
 
-      // 自动切到详情页签并展示事件详情
+      // 自动切到详情页签并直接展示事件详情（无标题与 ×），焦点落到详情面板
       expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('heading', { level: 3, name: 'First Event' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /关闭事件详情/ })).not.toBeInTheDocument()
+      const detailPanel = screen.getByLabelText('事件详情')
+      expect(detailPanel).toHaveTextContent('e1')
+      expect(detailPanel).toHaveFocus()
 
-      // 焦点转移到关闭按钮
-      const closeBtn = screen.getByRole('button', { name: '关闭事件详情' })
-      expect(closeBtn).toBeInTheDocument()
-
-      // 按 Escape 局部关闭详情，并恢复焦点到触发元素
+      // 按 Escape 局部关闭详情，并恢复焦点到事件列表
       await user.keyboard('{Escape}')
       expect(eventsTab).toHaveAttribute('aria-selected', 'true')
       expect(detailTab).toHaveAttribute('aria-selected', 'false')
@@ -477,7 +479,7 @@ describe('ThreadEventView', () => {
       triggerResize(800)
       rerender(view('initial'))
       expect(screen.getByRole('tab', { name: '详情' })).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('button', { name: '关闭事件详情' })).toHaveFocus()
+      expect(screen.getByLabelText('事件详情')).toHaveFocus()
       await user.click(screen.getByRole('tab', { name: '事件' }))
       await user.keyboard('{ArrowRight}')
       expect(screen.getByRole('tab', { name: '详情' })).toHaveFocus()
@@ -653,9 +655,10 @@ describe('ThreadEventView', () => {
       const user = userEvent.setup()
       render(<ResponsiveHarness />)
 
-      // 初始宽模式下选择 Second Event
+      // 初始宽模式下选择 Second Event：直接展示细节且无标题/关闭按钮
       await user.click(screen.getByRole('option', { name: /Second Event/ }))
-      expect(screen.getByRole('heading', { level: 3, name: 'Second Event' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+      expect(screen.getByLabelText('事件详情')).toHaveTextContent('e2')
 
       // 缩窄为 800px
       await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
@@ -664,13 +667,13 @@ describe('ThreadEventView', () => {
       expect(shell).toHaveAttribute('data-layout', 'narrow')
       const detailTab = screen.getByRole('tab', { name: '详情' })
       expect(detailTab).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('heading', { level: 3, name: 'Second Event' })).toBeInTheDocument()
+      expect(screen.getByLabelText('事件详情')).toHaveTextContent('e2')
 
       // 再拉宽为 1400px
       await user.click(screen.getByRole('button', { name: 'Trigger Wide' }))
       expect(shell).toHaveAttribute('data-layout', 'wide')
       // 宽模式三列同时展示且 Second Event 仍为选中状态
-      expect(screen.getByRole('heading', { level: 3, name: 'Second Event' })).toBeInTheDocument()
+      expect(screen.getByLabelText('事件详情')).toHaveTextContent('e2')
       expect(screen.getByText('You are an expert assistant.')).toBeInTheDocument()
     })
 
@@ -753,7 +756,7 @@ describe('ThreadEventView', () => {
       expect(listbox).toHaveFocus()
       // 可以继续按 ArrowDown 键直接导航
       await user.keyboard('{ArrowDown}')
-      expect(screen.getByRole('heading', { level: 3, name: 'Second Event' })).toBeInTheDocument()
+      expect(screen.getByLabelText('事件详情')).toHaveTextContent('e2')
     })
 
     it('supports direct ThreadEventDetail rendering, autoFocus, and Escape handling', async () => {
@@ -767,29 +770,98 @@ describe('ThreadEventView', () => {
             rawJson: '{"foo":"bar"}',
           })}
           onClose={onClose}
-          autoFocusCloseButton={true}
+          autoFocusPanel={true}
         />,
       )
 
-      const closeBtn = screen.getByRole('button', { name: '关闭事件详情' })
-      expect(closeBtn).toHaveFocus()
+      const panel = screen.getByLabelText('事件详情')
+      expect(panel).toHaveFocus()
 
       // 验证 composing 状态下按 Escape 不触发 onClose
-      fireEvent.keyDown(closeBtn, { key: 'Escape', isComposing: true })
+      fireEvent.keyDown(panel, { key: 'Escape', isComposing: true })
       expect(onClose).not.toHaveBeenCalled()
 
       // 正常按 Escape 触发关闭
       await user.keyboard('{Escape}')
       expect(onClose).toHaveBeenCalledTimes(1)
 
-      // autoFocusCloseButton = false 时不自动聚焦关闭按钮
+      // autoFocusPanel = false 时不自动聚焦详情面板
       rerender(
         <ThreadEventDetail
           record={record('e-test-2', { title: 'No AutoFocus' })}
           onClose={onClose}
-          autoFocusCloseButton={false}
+          autoFocusPanel={false}
         />,
       )
+    })
+
+    it('returns from event-triggered historical preview to event detail on back click or Escape in narrow and wide modes', async () => {
+      const user = userEvent.setup()
+      const onDismiss = vi.fn()
+      function PreviewReturnHarness() {
+        const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
+        const [preview, setPreview] = useState<{
+          kind: 'HISTORICAL_REQUEST_PREVIEW'
+          providerType: string
+          modelName: string
+          bodyByteSize: number
+          bodyJson: string
+          sourceHeadEntryId: string | null
+          generatedAt: number
+        } | null>(null)
+        return (
+          <div>
+            <button type="button" onClick={() => triggerResize(800)}>Trigger Narrow</button>
+            <ThreadEventView
+              events={[record('e-hist', { title: 'ASSISTANT', historicalPreviewEligible: true })]}
+              selectedEventId={selectedEventId}
+              onSelectedEventIdChange={setSelectedEventId}
+              historicalPreview={preview}
+              onRequestHistoricalPreview={() => setPreview({
+                kind: 'HISTORICAL_REQUEST_PREVIEW',
+                providerType: 'OPENAI',
+                modelName: 'MiniMax',
+                bodyByteSize: 18,
+                bodyJson: '{"msg":"hist"}',
+                sourceHeadEntryId: null,
+                generatedAt: 1790488800,
+              })}
+              onDismissHistoricalPreview={() => {
+                onDismiss()
+                setPreview(null)
+              }}
+            />
+          </div>
+        )
+      }
+
+      render(<PreviewReturnHarness />)
+      await user.click(screen.getByRole('button', { name: 'Trigger Narrow' }))
+      await user.click(screen.getByRole('option', { name: /ASSISTANT/ }))
+      // 选中事件行会自动触发一次清历史预览，重置计数后再验证返回/Escape 行为
+      onDismiss.mockClear()
+      await user.click(screen.getByTestId('historical-request-preview'))
+
+      const backBtn = screen.getByRole('button', { name: '返回详情' })
+      expect(backBtn).toHaveClass('is-compact')
+      expect(backBtn).toHaveFocus()
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /关闭检查器/ })).not.toBeInTheDocument()
+
+      await user.click(backBtn)
+      expect(onDismiss).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole('tab', { name: '详情' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('historical-request-preview')).toHaveFocus()
+
+      // 再次打开并用 Escape 局部关闭回到详情，再按 Escape 才关闭详情回到事件列
+      await user.click(screen.getByTestId('historical-request-preview'))
+      await user.keyboard('{Escape}')
+      expect(onDismiss).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('tab', { name: '详情' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByTestId('historical-request-preview')).toHaveFocus()
+
+      await user.keyboard('{Escape}')
+      expect(screen.getByRole('tab', { name: '事件' })).toHaveAttribute('aria-selected', 'true')
     })
 
     it('verifies localized tablist aria-label and tab names under zh-CN and en-US', async () => {

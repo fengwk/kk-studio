@@ -72,6 +72,7 @@ export function ThreadEventView({
     activeTab,
     setActiveTab,
     detailCloseBtnRef,
+    detailPanelRef,
     handleCloseDetail,
     handleSelectEvent,
     handleSelectInspector,
@@ -182,6 +183,7 @@ export function ThreadEventView({
           historicalPreviewError={historicalPreviewError}
           historicalPreviewLoading={historicalPreviewLoading}
           closeButtonRef={detailCloseBtnRef}
+          detailPanelRef={detailPanelRef}
           onClose={handleCloseDetail}
           onDismissHistoricalPreview={onDismissHistoricalPreview}
           onRequestHistoricalPreview={onRequestHistoricalPreview}
