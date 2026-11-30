@@ -68,30 +68,36 @@ describe('TurnCutDialog', () => {
     await user.click(screen.getByRole('button', { name: '创建' }))
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('branch-2'))
     expect(mockedRequest).toHaveBeenLastCalledWith(
-      'POST /api/chat-spaces/{spaceId}/sessions/{id}/branches',
+      'POST /api/workspaces/{workspaceId}/sessions/{id}/branches',
       {
-        path: { spaceId: 'space-1', id: 'sess-1' },
+        path: { workspaceId: 'space-1', id: 'sess-1' },
         body: { title: '新分支', sourceThreadId: 'thread-1', turnEndEntryId: 'entry-1' },
       },
       { idempotencyKey: expect.any(String) },
     )
   })
 
-  it('forks to a new session, shows generic error, and closes on cancel', async () => {
+  it('retries an unknown fork result with the same request and lets the user close the dialog', async () => {
     const user = userEvent.setup()
-    mockedRequest.mockRejectedValueOnce(new Error('server error'))
+    mockedRequest.mockRejectedValue(new Error('server error'))
 
     const { onClose } = renderDialog('fork')
     expect(screen.getByRole('heading', { name: '从此处新建会话' })).toBeInTheDocument()
     expect(screen.getByLabelText('会话名称')).toHaveValue('会话 · 分叉')
 
     await user.click(screen.getByRole('button', { name: '创建' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('server error')
+    expect(await screen.findByRole('alert')).toHaveTextContent('未收到创建回执')
     expect(mockedRequest).toHaveBeenCalledWith(
-      'POST /api/chat-spaces/{spaceId}/sessions/{id}/forks',
+      'POST /api/workspaces/{workspaceId}/sessions/{id}/forks',
       expect.any(Object),
       { idempotencyKey: expect.any(String) },
     )
+
+    expect(screen.getByLabelText('会话名称')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '重试创建' }))
+    await screen.findByRole('alert')
+    expect(mockedRequest.mock.calls).toHaveLength(2)
+    expect(mockedRequest.mock.calls[1]).toEqual(mockedRequest.mock.calls[0])
 
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(onClose).toHaveBeenCalledTimes(1)

@@ -65,6 +65,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.workspace-schedule-identity {
+  font-size: var(--font-size-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
 .workspace-schedule-disclosure {
   display: flex;
   align-items: center;

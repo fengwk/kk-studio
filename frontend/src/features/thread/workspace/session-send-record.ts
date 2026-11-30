@@ -31,8 +31,9 @@ function isSessionSend(value: unknown): value is SessionSend {
   }
   if (!hasExactKeys(value, keys)) return false
   const { body } = value
-  const { message, folderId, environmentId, modelSelection, yoloEnabled } = body
-  return Object.keys(body).every((key) => ['message', 'folderId', 'environmentId', 'modelSelection', 'yoloEnabled'].includes(key))
+  const { message, folderId, agentName, environmentId, modelSelection, yoloEnabled } = body
+  return Object.keys(body).every((key) => ['message', 'folderId', 'agentName', 'environmentId', 'modelSelection', 'yoloEnabled'].includes(key))
+    && (agentName == null || nonBlank(agentName))
     && Array.isArray(message) && message.length > 0 && message.every(isMessagePart)
     && (folderId == null || nonBlank(folderId)) && (environmentId == null || nonBlank(environmentId))
     && (yoloEnabled == null || typeof yoloEnabled === 'boolean')
