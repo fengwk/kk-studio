@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixture'
-import type { ScheduleDTO, ScheduleTargetDTO, ScheduleTriggerDTO } from '../src/shared/api/generated/contracts'
+import type { ScheduleDTO, SchedulePatchDTO, ScheduleRunDTO, ScheduleTargetDTO, ScheduleTriggerDTO } from '../src/shared/api/generated/contracts'
 
 const path = '/browser-tests/workspace-shell-harness.html'
 const id = (suffix: number) => `10000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`
@@ -15,6 +15,8 @@ const sched2Id = id(41)
 const sched3Id = id(42)
 const cut1Id = id(51)
 const cut2Id = id(52)
+const currentUserId = 'browser-test'
+const otherUserId = id(80)
 
 async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<void>) {
   const manualAttempts: string[] = []
@@ -58,6 +60,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
   const schedules: ScheduleDTO[] = [
     {
       id: sched1Id,
+      runAsUserId: currentUserId,
       title: 'Daily build digest',
       message: 'Summarize CI failures from the last 24 hours.',
       enabled: true,
@@ -69,6 +72,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
     },
     {
       id: sched2Id,
+      runAsUserId: otherUserId,
       title: 'Cache hit regression',
       message: 'Compare prompt cache metrics across main and branch.',
       enabled: true,
@@ -80,6 +84,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
     },
     {
       id: sched3Id,
+      runAsUserId: currentUserId,
       title: 'Weekly draft',
       message: 'Draft weekly summary notes.',
       enabled: false,
@@ -91,10 +96,11 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
     },
   ]
 
-  const runsBySchedule: Record<string, Array<Record<string, unknown>>> = {
+  const runsBySchedule: Record<string, ScheduleRunDTO[]> = {
     [sched1Id]: [
       {
         id: id(101),
+        actorUserId: currentUserId,
         scheduledAt: Date.UTC(2026, 10, 25, 1, 0),
         startedAt: Date.UTC(2026, 10, 25, 1, 0),
         timeZone: 'Asia/Shanghai',
@@ -104,6 +110,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       },
       {
         id: id(102),
+        actorUserId: currentUserId,
         scheduledAt: Date.UTC(2026, 10, 24, 1, 0),
         startedAt: null,
         timeZone: 'Asia/Shanghai',
@@ -116,6 +123,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       if (index === 2) {
         return {
           id: id(200 + index),
+          actorUserId: otherUserId,
           scheduledAt: Date.UTC(2026, 10, 25 - index, 2, 0),
           startedAt: null,
           timeZone: 'Asia/Shanghai',
@@ -126,6 +134,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       }
       return {
         id: id(200 + index),
+        actorUserId: otherUserId,
         scheduledAt: Date.UTC(2026, 10, 25 - index, 2, 0),
         startedAt: Date.UTC(2026, 10, 25 - index, 2, 0),
         timeZone: 'Asia/Shanghai',
@@ -161,10 +170,10 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
     const url = new URL(route.request().url())
     const method = route.request().method()
 
-    if (url.pathname === '/api/chat-spaces' && method === 'GET') {
+    if (url.pathname === '/api/workspaces' && method === 'GET') {
       return route.fulfill({ json: spaces })
     }
-    if (url.pathname === `/api/chat-spaces/${spaceId}/tree` && method === 'GET') {
+    if (url.pathname === `/api/workspaces/${spaceId}/tree` && method === 'GET') {
       return route.fulfill({ json: tree })
     }
     if (url.pathname === '/api/harness/interactions' && method === 'GET') {
@@ -228,10 +237,10 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
         },
       })
     }
-    if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'GET') {
+    if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'GET') {
       return route.fulfill({ json: schedules })
     }
-    if (url.pathname === `/api/chat-spaces/${spaceId}/schedules/preview` && method === 'POST') {
+    if (url.pathname === `/api/workspaces/${spaceId}/schedules/preview` && method === 'POST') {
       const body = route.request().postDataJSON() as { trigger: { type: string; localDate?: string; time?: string; cron?: string } }
       if (body.trigger.type === 'ONCE' && body.trigger.localDate && body.trigger.localDate < '2026-01-01') {
         return route.fulfill({ json: { next: [] } })
@@ -241,11 +250,12 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       }
       return route.fulfill({ json: { next: [futureTs, futureTs + 86_400_000, futureTs + 172_800_000] } })
     }
-    if (url.pathname === `/api/chat-spaces/${spaceId}/schedules` && method === 'POST') {
+    if (url.pathname === `/api/workspaces/${spaceId}/schedules` && method === 'POST') {
       expect(route.request().headers()['idempotency-key']).toBeTruthy()
       const body = route.request().postDataJSON() as Record<string, unknown>
       const created: ScheduleDTO = {
         id: id(nextSeq++),
+        runAsUserId: currentUserId,
         title: String(body.title),
         message: String(body.message),
         enabled: true,
@@ -260,7 +270,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       return route.fulfill({ status: 201, json: created })
     }
 
-    const runsMatch = new RegExp(`^/api/chat-spaces/${spaceId}/schedules/([^/]+)/runs$`).exec(url.pathname)
+    const runsMatch = new RegExp(`^/api/workspaces/${spaceId}/schedules/([^/]+)/runs$`).exec(url.pathname)
     if (runsMatch && method === 'GET') {
       const targetId = runsMatch[1]!
       const all = runsBySchedule[targetId] ?? []
@@ -278,8 +288,9 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       const scope = `${targetId}:${key}`
       const receipt = runReceipts.get(scope)
       if (receipt) return route.fulfill({ status: 201, json: receipt })
-      const added = {
+      const added: ScheduleRunDTO = {
         id: id(nextSeq++),
+        actorUserId: currentUserId,
         scheduledAt: Date.now(),
         startedAt: Date.now(),
         timeZone: 'Asia/Shanghai',
@@ -295,13 +306,13 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
       return route.fulfill({ status: 201, json: added })
     }
 
-    const itemMatch = new RegExp(`^/api/chat-spaces/${spaceId}/schedules/([^/]+)$`).exec(url.pathname)
+    const itemMatch = new RegExp(`^/api/workspaces/${spaceId}/schedules/([^/]+)$`).exec(url.pathname)
     if (itemMatch && method === 'PATCH') {
       const targetId = itemMatch[1]!
       const index = schedules.findIndex(item => item.id === targetId)
       if (index < 0) return route.fulfill({ status: 404 })
       const current = schedules[index]!
-      const body = route.request().postDataJSON() as { expectedVersion: string; enabled?: boolean; title?: string; message?: string; trigger?: typeof current.trigger; timeZone?: string; target?: typeof current.target }
+      const body = route.request().postDataJSON() as SchedulePatchDTO
       if (conflictNextPatch) {
         conflictNextPatch = false
         current.version = String(Number(current.version) + 1)
@@ -312,6 +323,13 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
         })
       }
       expect(body.expectedVersion).toBe(current.version)
+      if (body.runAsSelf) {
+        expect(body).toEqual({ expectedVersion: current.version, runAsSelf: true })
+        expect(current.enabled).toBe(false)
+        current.runAsUserId = currentUserId
+      } else if (current.runAsUserId !== currentUserId) {
+        expect(body).toEqual({ expectedVersion: current.version, enabled: false })
+      }
       current.version = String(Number(current.version) + 1)
       if (typeof body.enabled === 'boolean') {
         current.enabled = body.enabled
@@ -347,7 +365,7 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
     pushSchedulesEvent: (scheduleId?: string) =>
       sendWsEvent?.({
         type: 'event',
-        resource: { kind: 'chat-space', id: spaceId },
+        resource: { kind: 'workspace', id: spaceId },
         name: 'schedules',
         data: scheduleId ? { scheduleId } : {},
       }),
@@ -443,6 +461,32 @@ test('recovers a lost manual run receipt across sidebar tab changes and reload',
   await expect.poll(() => harness.manualAttempts.length).toBe(3)
   expect(harness.manualAttempts[2]).not.toBe(harness.manualAttempts[0])
   expect(harness.runsBySchedule[sched3Id]).toHaveLength(originalCount + 2)
+})
+
+test('shows the manual actor separately from the automatic runner before and after takeover', async ({ page }) => {
+  const harness = await setupSchedulesHarness(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(path)
+  await page.getByRole('tab', { name: 'Schedules' }).click()
+
+  await expect(page.getByText(`Automatic runs: ${otherUserId}`)).toBeVisible()
+  const pause = page.getByRole('switch', { name: 'Pause Cache hit regression' })
+  await pause.click()
+  await expect(pause).toBeDisabled()
+  await expect(pause).toHaveAttribute('aria-checked', 'false')
+  const menu = page.getByRole('button', { name: 'Actions for Cache hit regression' })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Run now' }).click()
+  const run = page.getByRole('button', { name: /Manual run output/ })
+  await expect(run).toContainText('Triggered by: You')
+  expect(harness.schedules[1]!.runAsUserId).toBe(otherUserId)
+
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Take over automatic runs' }).click()
+  const enable = page.getByRole('switch', { name: 'Enable Cache hit regression' })
+  await expect(enable).toBeEnabled()
+  await expect(enable).toHaveAttribute('aria-checked', 'false')
+  await expect(page.getByRole('button', { name: /Regression #7/ })).toContainText(`Triggered by: ${otherUserId}`)
 })
 
 test('covers schedule controls, history pagination, unified thread open, 409 recovery, focus restoration and WS refresh', async ({ page }) => {
@@ -583,6 +627,7 @@ test('covers schedule controls, history pagination, unified thread open, 409 rec
   harness.schedules[1]!.title = 'Cache hit regression v2'
   harness.runsBySchedule[sched2Id]!.unshift({
     id: id(299),
+    actorUserId: otherUserId,
     scheduledAt: Date.now(),
     startedAt: Date.now(),
     timeZone: 'Asia/Shanghai',

@@ -5,11 +5,11 @@ import {
   manualInteractions,
 } from '@/shared/lib/interactions'
 
-const owner = {
-  kind: 'CHAT_SPACE',
+const source = {
+  kind: 'WORKSPACE' as const,
   id: 'space-1',
   title: 'Workspace',
-  link: '/chat-spaces/space-1',
+  link: '/workspaces/space-1',
 }
 
 const input: InteractionDTO = {
@@ -18,7 +18,7 @@ const input: InteractionDTO = {
   threadId: 'th-1',
   sessionId: 'sess-1',
   rootThreadId: 'root-1',
-  owner,
+  source,
   toolCallId: 'call-1',
   toolName: 'ask_user',
   argumentsJson: '{}',
@@ -32,10 +32,13 @@ const approval: InteractionDTO = {
   queuedSameFileCount: 0,
 }
 
-const environmentWait = (rootThreadId: string, environmentId: string): InteractionDTO => ({
+const environmentWait = (
+  rootThreadId: string,
+  environmentId: string,
+): InteractionDTO => ({
   type: 'ENVIRONMENT_WAIT',
   rootThreadId,
-  owner,
+  source,
   createdAt: 1790503200000,
   environmentId,
   environmentName: 'archlinux',

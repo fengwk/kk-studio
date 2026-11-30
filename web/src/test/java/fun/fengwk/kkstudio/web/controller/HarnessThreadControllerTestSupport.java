@@ -9,6 +9,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -43,6 +46,8 @@ abstract class HarnessThreadControllerTestSupport {
   protected InteractionService interactionService;
   protected UsageCostProjectionService usageCostProjectionService;
   protected EnvironmentService environmentService;
+  protected ResourceAccess resourceAccess;
+  protected PlatformTransactionManager transactionManager;
   protected MockMvc mockMvc;
   protected static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(id(1), "alice", StudioRole.USER);
@@ -54,18 +59,24 @@ abstract class HarnessThreadControllerTestSupport {
     interactionService = mock(InteractionService.class);
     usageCostProjectionService = mock(UsageCostProjectionService.class);
     environmentService = mock(EnvironmentService.class);
+    resourceAccess = mock(ResourceAccess.class);
+    transactionManager = mock(PlatformTransactionManager.class);
+    when(transactionManager.getTransaction(any()))
+        .thenAnswer(call -> new SimpleTransactionStatus());
     when(usageCostProjectionService.project(any())).thenReturn(Map.of());
     HarnessThreadController controller =
         new HarnessThreadController(
-            runtime,
             new HarnessThreadService(
                 runtime,
                 usageCostProjectionService,
-                new EnvironmentWaitProjectionService(runtime, environmentService)),
+                new EnvironmentWaitProjectionService(runtime, environmentService),
+                resourceAccess,
+                transactionManager),
             interactionService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                controller, new HarnessModelRequestDebugController(modelRequestDebugService))
+                controller,
+                new HarnessModelRequestDebugController(modelRequestDebugService, resourceAccess))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .defaultRequest(
                 get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))

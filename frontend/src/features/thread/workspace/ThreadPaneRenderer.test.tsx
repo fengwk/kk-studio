@@ -138,7 +138,6 @@ function renderThreadPane({
               open={noop}
               openBeside={noop}
               onUnsentChange={onUnsentChange}
-              openSpaceSettings={noop}
               focusIntent={focusIntent}
               onConsumeFocusIntent={onConsumeFocusIntent}
             />
@@ -257,7 +256,7 @@ describe('ThreadPaneRenderer', () => {
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
-      if (endpoint === 'POST /api/chat-spaces/{spaceId}/sessions/{id}/branches') return { sessionId: SESSION, threadId: 'new-branch' }
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches') return { sessionId: SESSION, threadId: 'new-branch' }
       return {}
     }) as unknown as typeof apiClient.request)
 

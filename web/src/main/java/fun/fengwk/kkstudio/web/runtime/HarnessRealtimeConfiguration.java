@@ -6,6 +6,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -21,6 +24,7 @@ import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSour
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeNotificationCodec;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import javax.sql.DataSource;
 
@@ -95,13 +99,21 @@ public class HarnessRealtimeConfiguration {
       ClusterNodePresence clusterNodePresence,
       DataSource dataSource,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
-      HarnessStreamCatchupNotificationCodec notificationCodec) {
+      HarnessStreamCatchupNotificationCodec notificationCodec,
+      ResourceAccess resourceAccess,
+      PlatformTransactionManager transactionManager) {
+    TransactionTemplate admissionTransactions = new TransactionTemplate(transactionManager);
+    admissionTransactions.setName("harness-stream-catchup-admission");
+    admissionTransactions.setReadOnly(true);
+    admissionTransactions.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     return new HarnessStreamCatchupService(
         runtime,
         checkpointRequester,
         clusterNodePresence,
         new JdbcTemplate(dataSource),
         nodeInstanceId,
-        notificationCodec);
+        notificationCodec,
+        resourceAccess,
+        admissionTransactions);
   }
 }

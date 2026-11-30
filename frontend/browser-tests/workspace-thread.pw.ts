@@ -12,7 +12,7 @@ const secondSessionId = '10000000-0000-4000-8000-000000000010'
 const inspectionChildThreadId = '10000000-0000-4000-8000-000000000011'
 const execution = { driver: 'builtin', settings: { modelName: 'Code model', variant: 'max' } }
 const branchSettings = { agentName: 'assistant', execution, environmentName: null }
-const api = `/api/chat-spaces/${spaceId}`
+const api = `/api/workspaces/${spaceId}`
 const referenceMessage = '对比三种缓存 ID 方案对 prompt cache 命中率的影响。'
 
 async function captureWidths(page: Page, state: string) {

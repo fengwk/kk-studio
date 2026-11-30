@@ -28,10 +28,10 @@ Web 和集成测试使用同一份 Flyway 资源。模块提供 SQL 与契约测
 
 | V1 分段 | 表与事实 | 语义事实源 |
 | --- | --- | --- |
-| 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与有界对象删除墓碑 | [Storage](platform.md#storageblob-与-resource) |
+| 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与有界对象删除墓碑；`ref_count` 是 Blob 唯一生命周期事实 | [Storage](platform.md#storageblob-与-resource) |
 | 2 平台内核存储 | `studio_user`、`login_session`；environment、environment_connection、cluster_node、system_setting；harness_session/entry/thread/thread_command/realtime_subscription/tool_invocation/execution_exit/thread_join/thread_stop_receipt；durable_work；session_blob_ref | [Environment](harness-environment.md)、[Harness Runtime](harness-runtime.md)、[Durable Work](work.md)、[Storage](platform.md#storageblob-与-resource) |
 | 3 平台 Driver 存储 | provider、model（MODEL/GROUP 共用名称空间）、model_group_cooldown、agent、skill_package、skill_package_git_source；plugin_configuration、plugin_credential、plugin_auth_attempt；mcp_server、mcp_tool；builtin_model_invocation | [Platform Catalog](platform.md#catalog)、[Plugin 配置存储](platform.md#plugin-配置存储)、[Platform MCP](platform.md#mcp-server-与运行时工具目录) |
-| 4 产品 | Canvas：canvas_document/group/node/resource/function_run/function_resource_pin/command_dedup；Workspace：chat_space、workspace_folder、workspace_resource、workspace_schedule、workspace_schedule_run | [Canvas](canvas.md)、[Workspace](workspace.md) |
+| 4 产品 | Canvas：canvas_document/group/node/resource/function_run/function_resource_pin/command_dedup；Workspace：workspace、workspace_member、workspace_folder、workspace_resource、workspace_schedule、workspace_schedule_run | [Canvas](canvas.md)、[Workspace](workspace.md) |
 
 ```text
 storage_blob
@@ -63,14 +63,17 @@ canvas_document
   |                   +--< canvas_function_resource_pin >-- canvas_resource
   +--< canvas_command_dedup
 
-chat_space --< workspace_folder
-chat_space --< workspace_resource >-- harness_session
+workspace --< workspace_member >-- studio_user
+workspace --< workspace_folder
+workspace --< workspace_resource >-- harness_session
 workspace_resource >-- canvas_document
+workspace --< workspace_schedule --< workspace_schedule_run
+workspace_schedule --? durable_work('SCHEDULE', schedule_id)
 
 ```
 
 `durable_work` 通过 `(target_type, target_id)` 表示各模块的调度目标，目标 ID 不设到具体业务表的外键；
-可选的 `required_environment_id` 引用 Environment。Workspace 定时任务以 `workspace_schedule` 保存规则、时区、下一次到期时间及 NEW_SESSION/BRANCH/CONTINUE 目标，以 `workspace_schedule_run` 按 occurrence key 记录幂等执行结果；其到期 Work 与租约仍由 `durable_work` 持有。
+可选的 `required_environment_id` 引用 Environment。Workspace 定时任务以 `workspace_schedule` 保存规则、时区和 NEW_SESSION/BRANCH/CONTINUE 目标；`run_as_user_id` 引用账号而非成员行，撤权后仍保留原执行身份。启用任务的待处理时间只保存在对应 `durable_work.available_at`，不在规则表重复保存。`workspace_schedule_run` 按 occurrence key 去重，记录触发/提交结果以及当次 `actor_user_id`，不代表模型完成状态。
 Canvas Resource 与 pin 使用同画布外键，Run 保存 requestId，调度与租约保存在 `durable_work`。
 父链区间、权限、workflow 合法性和输出完整性由应用验证。表、列的准确清单与约束名直接查 V1。
 约束行为由 schema 模块的 fresh-install 探针在真实 PostgreSQL 上逐条验证。
@@ -88,7 +91,7 @@ Platform Driver 分段声明 `builtin_model_invocation`；`durable_work.target_t
 ## 数据库兜底的不变量
 
 实体 UUID 和业务版本由应用生成。复合外键保持 Entry 父链、Thread head、
-Run 区间和节点资源属于同一聚合；Workspace 文件夹与资源的 position 唯一约束为 `DEFERRABLE INITIALLY DEFERRED`，允许同一事务调整顺序并在提交时检查唯一性。CHECK 约束防御形状，业务授权与转换由 service 决定。
+Run 区间和节点资源属于同一聚合；Workspace 成员以 `(workspace_id, user_id)` 唯一关联空间与账号，成员资格不由管理员角色推导；文件夹与资源的 position 唯一约束为 `DEFERRABLE INITIALLY DEFERRED`，允许同一事务调整顺序并在提交时检查唯一性。CHECK 约束防御形状，业务授权与转换由 service 决定。
 Agent、Environment 等目录名称的 canonical 化只在应用写入路径完成，数据库只兜底长度、首尾空白与 `/` 等形状约束。
 所有外键为即时校验，删除依赖由应用按明确顺序处理；MCP 工具随所属 server 级联删除，`mcp_tool.name` 由数据库约束前缀 `mcp_<server_name>_` 与规范化小写段格式。
 
@@ -129,8 +132,8 @@ Work lease 成对，环境亲和性由各模块声明。Fill First 模型组的�
 Environment 的当前运行状态与更新进度不入库：`appliedVersion`、`proxyUrl`、配置错误与更新进度只存在于
 Daemon 内存与 Server 当前控制代际的缓存，不持久化更新历史与历史查询。
 
-ACTIVE Blob 必须有正引用，DELETING 必须零引用，ACTIVE 内容以 hash/size 部分唯一。
-PENDING upload 的 candidate id 在 complete 创建 Blob 后才绑定真实外键；签发过预签名 PUT 的上传行在
+Blob 的 `ref_count` 是唯一生命周期事实：正数表示可用，零表示待删除；不另存状态字段。内容以 hash/size 和正引用部分唯一。
+PENDING upload 的 candidate id 在 complete 创建 Blob 后才绑定真实外键；上传用 MIME 声明格式，不另存格式字段；四个图片尺寸同为空或同为正值，由上传契约校验。签发过预签名 PUT 的上传行在
 `presigned_put_expires_at` 持久化最新签名失效时刻。对象清理墓碑与最后数据库事实消失同事务登记并携带
 `retire_after`，后台在截止前复扫以清理迟到写入，在数据库时间达到 `retire_after` 后完成确认删除并按
 CAS 条件移除墓碑；存储写入本身的阻断仍属于对象存储能力边界。

@@ -10,11 +10,8 @@ export const chatCatalog = {
     'en-US': 'Chat',
     'zh-CN': '对话',
   },
-  'ai.runtime.draft.defaultAgentMissing': {
-    'en-US': 'Select an available default Agent for this space to send a message.',
-    'zh-CN': '请为空间选择可用的默认 Agent 后再发送。',
-  },
-  'ai.runtime.draft.spaceSettings': { 'en-US': 'Space settings', 'zh-CN': '空间设置' },
+  'ai.runtime.draft.agent': { 'en-US': 'Session Agent', 'zh-CN': '会话 Agent' },
+  'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
   'ai.runtime.draft.agentSettings': { 'en-US': 'Agent settings', 'zh-CN': 'Agent 设置' },
   'ai.runtime.draft.sendUnknown': {
     'en-US': 'The send result is unknown. Retry to recover the original session.',

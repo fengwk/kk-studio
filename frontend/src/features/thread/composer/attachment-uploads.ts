@@ -33,7 +33,6 @@ export interface AttachmentUpload {
   detached: boolean
   /** 图片输入档位（仅图片有效；读取系统默认设置；其它媒体为 undefined）。 */
   imageTier?: ImageInputTier
-  format?: string
   originalWidth?: number
   originalHeight?: number
   storedWidth?: number

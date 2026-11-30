@@ -11,7 +11,7 @@ export function AppRouter() {
   return <Routes>
     <Route path="/settings/:section" element={<Suspense fallback={<StateBlock title={t('settings.loading')} />}><SettingsRoute /></Suspense>} />
     <Route path="/" element={<Suspense fallback={<StateBlock title={t('workspace.loading')} />}><WorkspaceRoute /></Suspense>} />
-    <Route path="/chat-spaces/:spaceId" element={<Suspense fallback={<StateBlock title={t('workspace.loading')} />}><WorkspaceRoute /></Suspense>} />
+    <Route path="/workspaces/:workspaceId" element={<Suspense fallback={<StateBlock title={t('workspace.loading')} />}><WorkspaceRoute /></Suspense>} />
     <Route path="*" element={<StateBlock title={t('workspace.unavailable')} tone="danger" />} />
   </Routes>
 }

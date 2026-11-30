@@ -15,8 +15,7 @@ import java.util.UUID;
 /**
  * 「等待环境」的只读查询：把 {@code harness_tool_invocation} 与 {@code durable_work} 的等待事实聚合为待处理投影。
  *
- * <p>全部查询只读、不产生锁，时间条件统一使用数据库时钟 {@code statement_timestamp()}，与 Work claim 的 due / lease 判定处于同一
- * 时间域；这些投影只用于提示刷新，绝不创建或推进任何执行事实。
+ * <p>全部查询只读、不产生锁。多页候选在同一读取事务内使用固定的数据库时间，避免 Work 在翻页时移动分组键。这些投影只用于提示刷新，绝不创建或推进执行事实。
  */
 final class PostgresqlEnvironmentToolWaits {
 
@@ -38,8 +37,8 @@ final class PostgresqlEnvironmentToolWaits {
           join durable_work w on w.target_type = 'TOOL' and w.target_id = i.id
           where i.status = 'READY'
             and w.required_environment_id is not null
-            and w.available_at <= statement_timestamp()
-            and (w.lease_until is null or w.lease_until <= statement_timestamp())
+            and w.available_at <= transaction_timestamp()
+            and (w.lease_until is null or w.lease_until <= transaction_timestamp())
       ),
       grouped as (
           select root_thread_id,

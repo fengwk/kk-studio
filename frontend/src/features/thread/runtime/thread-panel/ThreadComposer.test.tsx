@@ -18,7 +18,6 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 vi.mock('@/shared/lib/image-scaler', () => ({
   scaleImageFile: vi.fn(async (file: File) => ({
     file,
-    format: file.type.slice('image/'.length),
     originalWidth: 1,
     originalHeight: 1,
     storedWidth: 1,
@@ -2236,14 +2235,17 @@ describe('ThreadComposer attachment pills', () => {
     expect(screen.getByText(/上传中… 10%/)).toBeInTheDocument()
     releaseHash()
     await waitForIdleUploads()
-    // wire 请求只有 filename/mediaType/sizeBytes/sha256（mediaKind 是本地分类键）。
-    expect(reserveUpload).toHaveBeenCalledWith(expect.objectContaining({
+    // wire 请求带 MIME 和尺寸，不带重复 format 或本地分类 mediaKind。
+    expect(reserveUpload).toHaveBeenCalledWith({
       filename: 'photo.png',
       mediaType: 'image/png',
       sizeBytes: '64',
       sha256: 'a'.repeat(64),
-    }))
-    expect(reserveUpload.mock.calls[0]?.[0]).not.toHaveProperty('mediaKind')
+      originalWidth: 1,
+      originalHeight: 1,
+      storedWidth: 1,
+      storedHeight: 1,
+    })
     // PENDING = 必须直传后 complete；句柄在 complete 后保持不变。
     expect(uploadFile).toHaveBeenCalledTimes(1)
     expect(completeUpload).toHaveBeenCalledWith('up-1')

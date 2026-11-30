@@ -1,6 +1,6 @@
 # Workspace 交互与底层链路
 
-每个用户动作只走一条路径。本文按动作说明前端状态、接口、服务端事务、事件与失败反馈。持久模型和接口边界见[Workspace 产品设计与模型](workspace-design.md)；Chat Space 与其创建、更新数据结构以生成的 `ChatSpaceDTO`、`ChatSpaceCreateDTO`、`ChatSpacePatchDTO` 为准，定义见[生成的接口类型](../frontend/src/shared/api/generated/contracts.ts)。接口相对路径以 `/api/chat-spaces/{spaceId}` 开头。
+每个用户动作只走一条路径。本文按动作说明前端状态、接口、服务端事务、事件与失败反馈。持久模型和接口边界见[Workspace 产品设计与模型](workspace-design.md)；Workspace 与成员契约以生成的 `WorkspaceDTO`、`WorkspaceMemberDTO`、`WorkspaceCreateDTO`、`WorkspacePatchDTO` 为准，定义见[生成的接口类型](../frontend/src/shared/api/generated/contracts.ts)。工作台接口的完整路径为 `/api/workspaces/{workspaceId}/…`，正文中的工作台路径是其相对路径；管理接口使用 `/api/admin/workspaces`。
 
 ## 三类前端状态
 
@@ -10,7 +10,7 @@
 | 草稿 | 新会话和 Thread 输入框里尚未发送的内容 | 窗格内存，可持久化的输入保存在浏览器 |
 | 服务端快照 | 当前用户、空间列表、目录树、定时任务、执行记录页、Thread 快照、画布文档 | 查询缓存；拓扑变化按版本读取目录，Thread 状态由公开根摘要增量更新 |
 
-所有请求都凭登录 cookie 认证，访问不属于本人的空间或资源一律返回 404。写操作另外遵守同一组规则：
+所有请求都凭登录 cookie 认证。工作台资源须同时属于当前用户有成员关系的 Workspace；管理员管理权不隐式提供成员访问权。访问无权、未放置或不存在的资源均返回 404。业务写入在接受事务内复验账号和成员资格。写操作另外遵守同一组规则：
 
 - 创建类请求带 `Idempotency-Key`。结果未知时沿用原键及请求体；资源存在时重放原结果，物理删除后同一键可用派生的 ID 再次创建。
 - 目录结构写入带 `expectedTreeVersion`，配置写入带 `expectedVersion`。冲突时重新读取，保留用户正在输入的内容。
@@ -20,7 +20,7 @@
 
 **登录与退出**
 
-- 前端：未登录时整页显示登录，只有用户名、密码和「登录」。成功后读取空间列表，进入原地址或最近打开的空间；该用户还没有空间时按当前语言创建一个。
+- 前端：未登录时整页显示登录，只有用户名、密码和「登录」。成功后读取成员空间列表，进入原地址或最近打开且仍可访问的空间；没有已分配空间时显示未分配空态，不自动创建。
 - 接口：`POST /api/auth/login`；`POST /api/auth/logout`。两者都校验 Studio Origin；登录成功写入 HttpOnly Cookie。
 - 失败：用户不存在、密码错误和账号禁用都返回 `INVALID_CREDENTIALS`，提示「用户名或密码错误」。
 - 退出：头像菜单的「退出登录」。有未发送的内容时先确认；成功后清空查询缓存、关闭本页的实时连接并显示登录。布局按用户保存在本机，下次登录恢复。
@@ -77,9 +77,9 @@
 
 **发送首条消息**
 
-- 前端：窗格目标是 `PaneTarget` 的 `{ kind: 'draft', draftId, folderId? }`。发送前保存本次请求，发送期间锁定输入；收到接受回执后将目标替换为 `{ kind: 'thread', threadId }` 并清除草稿。未收到结果时，在同一标签页刷新仍显示「重试」；不自动重发，手动重试沿用原请求。空间没有可用 Agent 时不能发出新请求：有 Agent 可选时打开空间默认配置；一个也没有时，管理员可打开 Agent 设置，普通用户只看到原因。
-- 接口：`POST /sessions`，初次发送用草稿 ID。若服务端明确返回 `IDEMPOTENCY_KEY_REUSED`，保留输入并恢复编辑；用户再次发送时才生成新键。
-- 事务：锁空间行 → 校验目录属于该空间、默认 Agent 存在 → Harness 创建 Session、ROOT（根设置含 Agent 名称）和 `main` Thread，并接受首条命令 → 写目录边（含 Agent 名称，排在所在目录最上面）→ `tree_version` 加一。Session 标题取首条消息的前 40 个字符。
+- 前端：窗格目标是 `PaneTarget` 的 `{ kind: 'draft', draftId, folderId? }`。发送前保存本次请求，发送期间锁定输入；收到接受回执后将目标替换为 `{ kind: 'thread', threadId }` 并清除草稿。未收到结果时，在同一标签页刷新仍显示「重试」；不自动重发，手动重试沿用原请求。可为本次会话选择 Agent；未选择时使用 Workspace 默认 Agent，不改变该默认值。
+- 接口：`POST /sessions` 创建 Session，初次发送用草稿 ID；`SessionCreateDTO.agentName` 可指定本次会话 Agent，不改变 Workspace 默认值。若服务端明确返回 `IDEMPOTENCY_KEY_REUSED`，保留输入并恢复编辑；用户再次发送时才生成新键。
+- 事务：校验当前成员、目录归属及本次 Agent（未指定时使用空间默认值）→ Harness 创建 Session、ROOT（根设置含 Agent 名称）和 `main` Thread，并接受首条命令 → 写入目录归属。Session 标题取首条消息的前 40 个字符。
 - 事件：`tree`；之后正文经 `thread` 订阅推送。
 - 失败：目录已被删除时返回 `INVALID_FOLDER`，保留输入并要求改选目录。
 
@@ -93,8 +93,8 @@
 
 **审批与问卷**
 
-- 发现：侧栏顶部的「待处理」复用 `GET /api/harness/interactions`。服务端按登录用户可读的全部 Chat Space（含归档）授权，按执行根合并记录，每行显示所属空间。「状态」的「需要你」只列当前空间，来自目录树的状态投影。
-- 打开：点击待处理条目时，先复验空间和 Thread 归属，进入该空间并恢复其布局，再走统一的窗格打开流程；不恢复已归档空间。子 Agent 发起的交互显示在所属执行根的卡片里，提交仍使用实际发起的 Thread 和工具调用 ID。
+- 发现：侧栏顶部的「待处理」通过 `GET /api/harness/interactions` 汇总当前用户被分配的 Workspace（含归档）中的交互，按执行根合并记录，每行显示所属空间。「状态」的「需要你」只列当前空间，来自目录树的状态投影。
+- 打开：点击待处理条目时，先复验成员关系及 Thread 归属，进入该空间并恢复其布局，再走统一的窗格打开流程；已归档时保持归档状态，不取消归档。子 Agent 发起的交互显示在所属执行根的卡片里，提交仍使用实际发起的 Thread 和工具调用 ID。
 - 处理：只在 Thread 输入框上方的交互卡片提交。发送后暂时禁用卡片；收到冲突时回读实际待办，移除已处理的项，仍待处理时解锁。
 - 接口：审批为 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，回答为同一路径下的 `POST …/input`。
 - 事务：只锁目标 Thread 行，再锁同一批工具调用，写入决定并请求后续执行；不锁执行根。
@@ -158,33 +158,27 @@
 - 事务：锁空间行 → 按文档、节点、运行、执行的顺序加锁 → 有 `READY`、`RUNNING` 或 `UNKNOWN` 的运行时拒绝 → 释放运行固定的资源，删除节点、分组、运行状态和资源关联 → 删除目录边和文档 → `tree_version` 加一。文件对象异步回收。
 - 事件：`tree`；绑定该画布的窗格回到「新会话」。
 
-## Chat Space
+## Workspace 与成员
 
-| 动作 | 接口 | 服务端 | 前端结果 |
-| --- | --- | --- | --- |
-| 用户首次登录且没有空间 | `GET` 后 `POST /api/chat-spaces` | 同一事务创建空间和默认目录，名称用当前语言 | 遇到同名冲突（另一个标签页刚创建）时重新读取列表。 |
-| 创建 | `POST /api/chat-spaces` | 同上；名称在同一用户内忽略大小写唯一；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 进入新空间，只有一个「新会话」窗格。 |
-| 切换 | 无写入 | 订阅新空间、退订旧空间 | 按空间 ID 恢复本机布局。 |
-| 改名 | `PATCH /api/chat-spaces/{spaceId}`，带 `expectedVersion` | 校验名称在该用户内忽略大小写唯一，含归档空间；只改标题；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 当前行原地编辑。保存成功更新菜单行和侧栏标题；重名或版本冲突保留输入。ID、资源和布局不变。 |
-| 默认配置 | 同一接口，带 `expectedVersion` | 只改默认 Agent、环境或权限；提交后同样通知该用户的 `chat-spaces` 订阅 | ID、资源和布局不变。 |
-| 归档 | 同一接口，`archived: true` | 锁所有者的用户行，确认该用户还有其它活跃空间后写 `archived_at`；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 切到另一个活跃空间；只剩一个活跃空间时返回 `LAST_ACTIVE_CHAT_SPACE`。 |
-| 恢复 | 同一接口，`archived: false` | 清空 `archived_at` | 进入该空间，目录、资源和布局都在。 |
+管理员在系统设置中使用 `/api/admin/workspaces` 创建和维护 Workspace；创建后没有成员。管理员可读取全量空间元数据并管理成员，成员名单通过 `GET /api/admin/workspaces/{workspaceId}/members` 获取。对 `/api/admin/workspaces/{workspaceId}/members/{userId}` 的 `PUT` 分配成员，`DELETE` 移除成员，两者成功返回 204。管理权限不构成成员资格；管理员须显式加入空间，才能访问其目录、对话、画布或任务。
+
+工作台调用 `GET /api/workspaces` 获取当前用户的 Workspace 列表；无分配时显示「尚未分配工作空间」，不会自动创建。列表包含归档项；归档不撤销成员关系，成员仍可显式打开并使用归档空间。空间内操作使用 `/api/workspaces/{workspaceId}/…`，由服务端校验成员及目标资源归属。分配、移除和空间元数据变化后，客户端经 `{kind:'workspaces'}` 列表订阅重读；变更提示数据为 `change:'workspaces'`。空间内更新走 `{kind:'workspace',id:workspaceId}` 订阅。待处理来源字段 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`。
+
+成员移除后，新请求与实时推送必须重新授权；已被接受的执行不因此自动取消。附件访问还要求 Session/Canvas 实际持有 Blob；空间成员关系或知道 Blob ID 都不能代替持有关系。上传预约、完成、取消和消费仍由上传者控制，成员不能消费他人的私人上传。撤权后不再签发新的预签名地址，已签发的地址仍可在有效期内使用。
 
 ## 定时任务
 
 **新建与编辑**
 
-- 前端：编辑弹窗。触发规则变化时调用 `POST /schedules/preview` 显示最近三次运行时间；保存时字段错误标在对应字段，保存以打开时的任务版本为准。冲突时刷新列表并保留表单，禁用保存，直到用户主动放弃修改并重新读取最新配置。
-- 接口：`GET /schedules` 查询当前空间任务；`POST /schedules` 创建；`PATCH /schedules/{id}` 更新（带 `expectedVersion`）。
-- 事务：锁空间行和任务行 → 校验目标（新建位置的目录、Agent，或分支切点、续作 Thread）→ 计算 `next_due_at` → 写入任务和对应的唤醒 Work。
-- 事件：任务配置提交后发送 `schedules`，数据为 `{scheduleId}`。
-- 失败：`INVALID_SCHEDULE` 标出无效配置；`code: version_conflict` 刷新任务列表，保留输入并要求重新确认。
+定时任务属于 Workspace，自动执行身份由非空 `ScheduleDTO.runAsUserId` 表示。创建时由服务端将当前成员设为执行人，不接受指定其他账号。成员移除后，其负责的该空间任务暂停；账号禁用时，同账号负责的各空间任务暂停。重新加入或重新启用不会自动恢复任务。
+
+用 `GET /schedules` 读取任务，`POST /schedules/preview` 试算未来三次，`POST /schedules` 创建，`PATCH /schedules/{id}` 带 `expectedVersion` 更新。只有仍是成员的执行账号可以编辑自动配置或启用任务。成员可对暂停的任务单独提交 `{expectedVersion, runAsSelf:true}` 接手；确认配置后再启用，历史记录不随接手改写。遇版本冲突时回读任务并保留输入，由用户重新确认。
 
 **启停、立即运行和删除**
 
-- 启停：开关调用 `PATCH /schedules/{id}`（`{enabled, expectedVersion}`）。暂停只取消之后的自动触发，不停止已提交的回合。
-- 立即运行：`POST /schedules/{id}/runs`。发送前在当前浏览器标签页保存幂等键；未收到结果时，切换面板或在同一标签页刷新后仍可用原键重试。确认结果后，下次主动运行才用新键。与自动触发走同一个业务事务，但不推进 `next_due_at`，暂停的任务也能运行。收到执行记录后展开该任务的最新一页，不打开窗格。
-- 删除：编辑弹窗里的「删除任务」，确认后用编辑弹窗打开时的版本调用 `DELETE /schedules/{id}?expectedVersion=…`。冲突时刷新列表，须重新打开任务核对后才能再次删除。同一事务删除任务、唤醒 Work 和执行记录，已产生的会话和 Thread 保留。
+- 暂停：成员用 `PATCH /schedules/{id}` 关闭自动触发，不停止已提交回合。
+- 立即运行：任一成员用 `POST /schedules/{id}/runs` 以本人身份触发，暂停任务也可运行。不改自动执行人或排期；结果未知时保留原 `Idempotency-Key`，不自动重发。
+- 删除：成员确认后用 `DELETE /schedules/{id}?expectedVersion=…` 删除任务、Work 和运行记录，保留已经产生的 Session/Thread。
 
 **执行记录**
 
@@ -194,11 +188,7 @@
 
 **自动触发**
 
-1. Worker 用独立短事务领取到期的唤醒 Work。
-2. 业务事务按所有者 → 空间 → 任务加锁；所有者仍启用时，用数据库时间确认 `enabled`、版本和 `next_due_at`，再复验目标并锁住目标执行闭包。
-3. 可以提交时，用确定性的幂等键接受 Harness 命令，写入 `SUBMITTED` 记录和产出 Thread；不能提交时写入 `SKIPPED` 或 `NOT_SUBMITTED` 记录和原因。
-4. 提交前核验租约，并原子推进 `next_due_at` 和唤醒 Work；租约已失效则整体回滚。
-5. 提交后发 `schedule`；产生新会话时另发 `tree`。
+下一次待处理排期只存于 `durable_work.available_at`，任务摘要将它投影为 `nextDueAt`；没有 Work 时返回 `null`。Worker 领取到期 Work 后，在业务事务内复验执行账号、成员资格、规则和租约，再触发并推进或移除 Work。运行记录的 `actorUserId` 是当次手动请求人或自动执行账号，记录提交结果而非模型完成。
 
 ## 环境
 

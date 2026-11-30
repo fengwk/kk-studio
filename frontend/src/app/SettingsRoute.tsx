@@ -14,6 +14,7 @@ import { SettingsToolbar } from '@/features/settings/SettingsToolbar'
 import { SystemSettingsSchemaRenderer } from '@/features/settings/SystemSettingsSchemaRenderer'
 import { SyncTab } from '@/features/settings/sync/SyncTab'
 import { useSystemSettingsEditor } from '@/features/settings/useSystemSettingsEditor'
+import { WorkspacesPage } from '@/features/settings/workspaces/WorkspacesPage'
 import { useAccount } from '@/features/account/account-context'
 import { OverlayHost } from '@/platform/workbench/WorkbenchSlots'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
@@ -56,6 +57,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
+        { value: 'workspaces', label: t('settings.sections.workspaces') },
         { value: 'plugins', label: t('settings.tabs.plugins') },
         ...serverSections.map((item) => ({ value: item.key, label: item.key === 'environment' ? t('settings.sections.environmentDefaults') : t(requireTranslationKey(item.labelKey)) })),
         { value: 'sync', label: t('settings.tabs.sync') },
@@ -76,6 +78,7 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   if (section === 'preferences') content = <GeneralTab />
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
   else if (section === 'users') content = <UsersPage />
+  else if (section === 'workspaces' && user?.role === 'ADMIN') content = <WorkspacesPage key={user.id} adminId={user.id} />
   else if (section === 'plugins') content = <PluginsTab />
   else if (section === 'sync') content = <SyncTab reloadSettings={editor.reload} settingsDirty={editor.dirty} />
   else if (error) content = <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>

@@ -396,7 +396,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5
 双节点分布式，外加独立的 UI 矩阵。每个 level 的 case 数、标题、输入、期望 wire 与覆盖边界
 以 `--list` / `--docs` 当前输出为准，不要复制 case 清单；默认执行哪些 case 由 flag 组合和 case 的
-`requires` 共同决定。默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有者取址、同源附件流及双用户隔离。双用户隔离用例同时覆盖无 ID `chat-spaces` 资源的 owner-only 创建、改名、归档提示；`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和跨用户取址拒绝。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
+`requires` 共同决定。默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
 精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 阅读 case 结果时还需保留两个边界：
@@ -662,9 +662,9 @@ runner 使用 Node 内置 `fetch`，单请求超时 `5000ms`。隔离栈就绪�
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
 | `health` | 16 | `GET /actuator/health`，验证 `status=UP` | 0 | `<=250ms` | `>=50` | 20 |
 | `catalog` | 16 | 带会话 Cookie 请求 `GET /api/platform/models`，验证目录列表（隔离栈未预置模型时为空） | 0 | `<=500ms` | `>=25` | 20 |
-| `canvas` | 4 | `POST /api/chat-spaces/{spaceId}/canvases`，验证 HTTP 200 和 `{kind, id, treeVersion}` | 0 | `<=1500ms` | `>=5` | 20 |
+| `canvas` | 4 | 空间内创建 Canvas，验证接受回执包含资源标识和目录版本 | 0 | `<=1500ms` | `>=5` | 20 |
 
-计时前为每个 Canvas worker 创建独立空间并读取根目录及初始树版本。预热和测量使用同一批空间；
+Canvas 场景用独立空间、根目录及初始树版本作为测试数据。预热和测量使用同一批空间；
 每个 worker 串行创建画布，每次写入使用新的幂等键，下一次请求的 `expectedTreeVersion` 取自上次回执。
 
 阈值与响应校验由 [`runner.mjs`](../../scripts/dev/verify/performance/runner.mjs) 定义。
@@ -862,7 +862,7 @@ Environment 保留注册令牌摘要与完整卡片配置，同名更新保持�
 导入会深度校验 `daemonConfig`，已知非法设置不会被条目级跳过；同名更新以文件为准覆盖备注与配置，
 令牌摘要、备注与 `daemonConfig` 在同一次原子更新中生效。
 
-配置文件不保存 Chat Space、Session、Thread、Canvas、执行历史、Blob 引用，
+配置文件不保存 Workspace、成员分配、定时任务、Session、Thread、Canvas、执行历史、Blob 引用，
 连接租约和发现快照，也不包含部署级数据库/S3 参数或 Plugin 秘密。
 需要完整恢复时使用全库备份及匹配的对象存储备份，而不是配置 YAML。
 

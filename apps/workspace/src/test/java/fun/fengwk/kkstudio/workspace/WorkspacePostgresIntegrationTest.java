@@ -18,6 +18,7 @@ import org.springframework.context.annotation.FilterType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -31,8 +32,12 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
+import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -189,9 +194,9 @@ class WorkspacePostgresIntegrationTest {
     }
   }
 
-  /** Pending the resource-ownership slice: this still asserts the legacy owner port. */
+  /** Batch placement lookup retains archived scope and evaluates membership per caller. */
   @Test
-  void batchOwnershipPreservesSpaceAndResourceKind() {
+  void batchPlacementPreservesWorkspaceAndResourceKind() {
     try (var context = serviceContext()) {
       var spaces = context.getBean(WorkspaceService.class);
       var ownership = context.getBean(ResourceOwnership.class);
@@ -205,14 +210,96 @@ class WorkspacePostgresIntegrationTest {
       var otherSpace = create(spaces, second, "Other");
       UUID a = placeCanvas(jdbc, archivedSpace.id());
       UUID b = placeCanvas(jdbc, otherSpace.id());
+      var ids = List.of(a, b, a, UUID.randomUUID());
+
       assertEquals(
           Map.of(
-              a,
-              new ResourceOwnership.Owner(archivedSpace.id(), "Archived", first.userId()),
-              b,
-              new ResourceOwnership.Owner(otherSpace.id(), "Other", second.userId())),
-          ownership.findOwners(ResourceOwnership.Kind.CANVAS, List.of(a, b, a, UUID.randomUUID())));
-      assertEquals(Map.of(), ownership.findOwners(ResourceOwnership.Kind.SESSION, List.of(a, b)));
+              a, new ResourceOwnership.Placement(archivedSpace.id(), "Archived", true),
+              b, new ResourceOwnership.Placement(otherSpace.id(), "Other", false)),
+          ownership.findPlacements(ResourceOwnership.Kind.CANVAS, ids, first.userId()));
+      assertEquals(
+          Map.of(
+              a, new ResourceOwnership.Placement(archivedSpace.id(), "Archived", false),
+              b, new ResourceOwnership.Placement(otherSpace.id(), "Other", true)),
+          ownership.findPlacements(ResourceOwnership.Kind.CANVAS, ids, second.userId()));
+      assertEquals(
+          Map.of(
+              a, new ResourceOwnership.Placement(archivedSpace.id(), "Archived", false),
+              b, new ResourceOwnership.Placement(otherSpace.id(), "Other", false)),
+          ownership.findPlacements(ResourceOwnership.Kind.CANVAS, ids, null));
+      assertEquals(
+          Map.of(),
+          ownership.findPlacements(ResourceOwnership.Kind.SESSION, List.of(a, b), first.userId()));
+    }
+  }
+
+  /** Canvas writes require current membership and lock only the account and membership rows. */
+  @Test
+  void canvasWriteLockRequiresMembershipAndLocksOnlyAdmissionRows() throws SQLException {
+    try (var context = serviceContext();
+        var observer =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+      var spaces = context.getBean(WorkspaceService.class);
+      var access = context.getBean(ResourceAccess.class);
+      var admin = testUser(context, "resource-access-admin");
+      var member = testMember(context, "resource-access-member");
+      var workspace =
+          spaces.create(
+              admin,
+              UUID.randomUUID(),
+              new WorkspaceService.Create("Resource access", "Root", null, null, false));
+      spaces.addMember(admin, workspace.id(), member.userId());
+      UUID canvas = placeCanvas(context.getBean(JdbcClient.class), workspace.id());
+      var transactions = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+
+      assertThrows(
+          IllegalTransactionStateException.class, () -> access.lock(member, Kind.CANVAS, canvas));
+      assertEquals(
+          "RESOURCE_NOT_FOUND",
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      transactions.executeWithoutResult(
+                          status -> access.lock(admin, Kind.CANVAS, canvas)))
+              .reason());
+
+      transactions.executeWithoutResult(
+          status -> {
+            access.lock(member, Kind.CANVAS, canvas);
+            try {
+              assertNowaitBlocked(
+                  observer,
+                  "select id from studio_user where id = ? for update nowait",
+                  member.userId());
+              assertNowaitBlocked(
+                  observer,
+                  "select user_id from workspace_member "
+                      + "where workspace_id = ? and user_id = ? for update nowait",
+                  workspace.id(),
+                  member.userId());
+              try (var statement =
+                  observer.prepareStatement(
+                      "select id from workspace where id = ? for update nowait")) {
+                statement.setObject(1, workspace.id());
+                try (var result = statement.executeQuery()) {
+                  assertTrue(result.next());
+                }
+              }
+            } catch (SQLException e) {
+              throw new AssertionError(e);
+            }
+          });
+
+      spaces.removeMember(admin, workspace.id(), member.userId());
+      assertEquals(
+          "RESOURCE_NOT_FOUND",
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      transactions.executeWithoutResult(
+                          status -> access.lock(member, Kind.CANVAS, canvas)))
+              .reason());
     }
   }
 
@@ -475,9 +562,9 @@ class WorkspacePostgresIntegrationTest {
     jdbc.sql(
             """
         insert into workspace_schedule
-            (id, workspace_id, title, message, enabled, trigger, time_zone, next_due_at,
+            (id, workspace_id, title, message, enabled, trigger, time_zone,
              run_as_user_id, create_request_hash, target_type, folder_id, agent_name)
-        values (:id, :workspace, 'Test schedule', 'Run', true, '{}'::jsonb, 'UTC', current_timestamp,
+        values (:id, :workspace, 'Test schedule', 'Run', true, '{}'::jsonb, 'UTC',
                 :user, repeat('0', 64), 'NEW_SESSION', :folder, :agent)
         """)
         .param("id", schedule)
@@ -560,6 +647,17 @@ class WorkspacePostgresIntegrationTest {
     }
   }
 
+  private static void assertNowaitBlocked(Connection connection, String sql, UUID... parameters)
+      throws SQLException {
+    try (var statement = connection.prepareStatement(sql)) {
+      for (int i = 0; i < parameters.length; i++) {
+        statement.setObject(i + 1, parameters[i]);
+      }
+      var error = assertThrows(PSQLException.class, statement::executeQuery);
+      assertEquals("55P03", error.getSQLState());
+    }
+  }
+
   private static UUID placeCanvas(JdbcClient jdbc, UUID space) {
     UUID canvas = UUID.randomUUID();
     jdbc.sql("insert into canvas_document (id, title) values (:id, 'Canvas')")
@@ -639,6 +737,8 @@ class WorkspacePostgresIntegrationTest {
         FolderService.class,
         WorkspaceResourceOwnership.class,
         WorkspacePlacements.class,
+        HarnessPlacementQuery.class,
+        ResourceAccess.class,
         StudioUserLock.class);
     context.registerBean(JsonMapper.class, () -> JsonMapper.builder().build());
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));

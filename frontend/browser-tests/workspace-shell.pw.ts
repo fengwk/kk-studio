@@ -52,9 +52,9 @@ async function setup(page: Page, initialOptions?: {
     ],
   }
   const spaces = [
-    { id: spaceId, title: 'Studio', version: '1', archivedAt: null as number | null, defaultYoloEnabled: false },
-    { id: otherSpace, title: 'Support', version: '1', archivedAt: null as number | null, defaultYoloEnabled: false },
-    { id: archivedSpace, title: 'Old Space', version: '1', archivedAt: 100 as number | null, defaultYoloEnabled: false },
+    { id: spaceId, title: 'Studio', version: '1', archivedAt: null as number | null, defaultAgentName: null, defaultEnvironmentId: null, defaultYoloEnabled: false },
+    { id: otherSpace, title: 'Support', version: '1', archivedAt: null as number | null, defaultAgentName: null, defaultEnvironmentId: null, defaultYoloEnabled: false },
+    { id: archivedSpace, title: 'Old Space', version: '1', archivedAt: 100 as number | null, defaultAgentName: null, defaultEnvironmentId: null, defaultYoloEnabled: false },
   ]
   const interactions = initialOptions?.interactions ?? [
     {
@@ -64,7 +64,7 @@ async function setup(page: Page, initialOptions?: {
       environmentName: 'runner',
       waitingCount: 1,
       createdAt: 10,
-      owner: { kind: 'CHAT_SPACE', id: otherSpace, title: 'Support' },
+      source: { kind: 'WORKSPACE', id: otherSpace, title: 'Support' },
     },
     {
       type: 'INPUT',
@@ -76,7 +76,7 @@ async function setup(page: Page, initialOptions?: {
       toolName: 'question',
       argumentsJson: '{}',
       createdAt: 1,
-      owner: { kind: 'CHAT_SPACE', id: otherSpace, title: 'Support' },
+      source: { kind: 'WORKSPACE', id: otherSpace, title: 'Support' },
     },
     {
       type: 'APPROVAL',
@@ -89,7 +89,7 @@ async function setup(page: Page, initialOptions?: {
       argumentsJson: '{}',
       queuedSameFileCount: 0,
       createdAt: 2,
-      owner: { kind: 'CHAT_SPACE', id: otherSpace, title: 'Support' },
+      source: { kind: 'WORKSPACE', id: otherSpace, title: 'Support' },
     },
   ]
   let sendWsEvent: ((frame: unknown) => void) | undefined
@@ -106,23 +106,13 @@ async function setup(page: Page, initialOptions?: {
 
   await page.route('**/api/**', route => {
     const url = new URL(route.request().url()), method = route.request().method()
-    if (url.pathname === '/api/chat-spaces') {
-      if (method !== 'POST') return route.fulfill({ json: spaces })
-      expect(route.request().headers()['idempotency-key']).toBeTruthy()
-      const item = { ...spaces[0]!, id: id(3), title: route.request().postDataJSON().title, archivedAt: null }
-      spaces.push(item)
-      return route.fulfill({ json: item })
+    if (url.pathname === '/api/harness/interactions') {
+      expect(url.searchParams.has('rootThreadId')).toBe(false)
+      return route.fulfill({ json: { items: interactions, total: interactions.length, nextCursor: null } })
     }
-    const space = spaces.find(item => url.pathname === `/api/chat-spaces/${item.id}`)
-    if (space && method === 'PATCH') {
-      const body = route.request().postDataJSON()
-      expect(body.expectedVersion).toBe(space.version)
-      space.version = String(Number(space.version) + 1)
-      if (body.title) space.title = body.title
-      if ('archived' in body) space.archivedAt = body.archived ? 100 : null
-      return route.fulfill({ json: space })
-    }
-    if (url.pathname === `/api/chat-spaces/${archivedSpace}/tree`) return route.fulfill({ json: archivedTree })
+    if (url.pathname === '/api/workspaces' && method === 'GET') return route.fulfill({ json: spaces })
+    if (!url.pathname.startsWith('/api/workspaces/')) return route.fulfill({ status: 404, body: `Unhandled ${url.pathname}` })
+    if (url.pathname === `/api/workspaces/${archivedSpace}/tree`) return route.fulfill({ json: archivedTree })
     if (url.pathname.endsWith('/tree')) return route.fulfill({ json: tree })
     if (url.pathname.endsWith(`/threads/${thread}`)) {
       return route.fulfill({
@@ -138,10 +128,6 @@ async function setup(page: Page, initialOptions?: {
       return route.fulfill({
         json: { sessionId: id(16), sessionTitle: 'Postmortem', folderId: id(15), title: 'Root cause', state: 'NEEDS_YOU', version: '0' },
       })
-    }
-    if (url.pathname === '/api/harness/interactions') {
-      expect(url.searchParams.has('rootThreadId')).toBe(false)
-      return route.fulfill({ json: { items: interactions, total: interactions.length, nextCursor: null } })
     }
     if (url.pathname.endsWith('/folders') && method === 'POST') {
       expect(route.request().headers()['idempotency-key']).toMatch(/^[0-9a-f-]{36}$/)
@@ -211,7 +197,7 @@ async function setup(page: Page, initialOptions?: {
     tree,
     interactions,
     pushTreeChange: () => sendWsEvent?.({
-      type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'tree', data: { treeVersion: tree.treeVersion },
+      type: 'event', resource: { kind: 'workspace', id: spaceId }, name: 'tree', data: { treeVersion: tree.treeVersion },
     }),
     pushInteractionChange: (rootId: string) => sendWsEvent?.({
       type: 'event',
@@ -372,7 +358,7 @@ test('keeps the Thread rename draft after a retryable serialization conflict', a
   const harness = await setup(page)
   const item = harness.tree.folders[0]!.resources[0]!.threads![0]!
   const attempts: Array<{ title: string; expectedVersion: string }> = []
-  await page.route(`**/api/chat-spaces/${spaceId}/threads/${thread}`, route => {
+  await page.route(`**/api/workspaces/${spaceId}/threads/${thread}`, route => {
     expect(route.request().method()).toBe('PATCH')
     const body = route.request().postDataJSON() as typeof attempts[number]
     attempts.push(body)
@@ -407,7 +393,7 @@ for (const kind of ['folder', 'canvas'] as const) {
     const attempts: Array<{ key: string | undefined; body: string | null }> = []
     const created = id(81)
     const title = 'Created once'
-    await page.route(`**/api/chat-spaces/${spaceId}/${kind === 'folder' ? 'folders' : 'canvases'}`, route => {
+    await page.route(`**/api/workspaces/${spaceId}/${kind === 'folder' ? 'folders' : 'canvases'}`, route => {
       const request = route.request()
       attempts.push({ key: request.headers()['idempotency-key'], body: request.postData() })
       const body = request.postDataJSON()
@@ -470,7 +456,7 @@ for (const kind of ['folder', 'canvas'] as const) {
   })
 }
 
-test('switches, creates, renames, archives and restores Chat Spaces', async ({ page }) => {
+test('switches between assigned workspaces and can select an archived workspace', async ({ page }) => {
   await setup(page)
   await page.goto(path)
   const trigger = page.locator('.workspace-space-trigger')
@@ -478,22 +464,10 @@ test('switches, creates, renames, archives and restores Chat Spaces', async ({ p
   await page.getByRole('menuitem', { name: 'Support' }).click()
   await expect(trigger).toHaveText('Support')
   await trigger.click()
-  await page.getByRole('menuitem', { name: 'New Chat Space' }).click()
-  await page.getByRole('dialog').getByRole('textbox').fill('Research')
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
-  await expect(trigger).toHaveText('Research')
-  await trigger.click()
-  await page.getByRole('menuitem', { name: 'Research' }).press('F2')
-  await page.getByRole('textbox', { name: 'Rename Research' }).fill('Lab')
-  await page.getByRole('textbox', { name: 'Rename Research' }).press('Enter')
-  await expect(trigger).toHaveText('Lab')
-  await trigger.click()
-  await page.getByRole('menuitem', { name: 'Archive current space' }).click()
-  await expect(trigger).toHaveText('Studio')
-  await trigger.click()
   await page.getByRole('menuitem', { name: 'Archived' }).click()
-  await page.getByRole('menuitem', { name: 'Lab' }).click()
-  await expect(trigger).toHaveText('Lab')
+  await page.getByRole('menuitem', { name: 'Old Space' }).click()
+  await expect(trigger).toHaveText('Old Space')
+  await expect(page.getByRole('treeitem', { name: 'Legacy' })).toBeVisible()
 })
 
 test('refreshes inbox via WebSocket, deduplicates roots and switches to archived space on click', async ({ page }) => {
@@ -514,7 +488,7 @@ test('refreshes inbox via WebSocket, deduplicates roots and switches to archived
       toolName: 'question',
       argumentsJson: '{}',
       createdAt: 5,
-      owner: { kind: 'CHAT_SPACE', id: archivedSpace, title: 'Old Space' },
+      source: { kind: 'WORKSPACE', id: archivedSpace, title: 'Old Space' },
     },
     {
       type: 'INPUT',
@@ -526,7 +500,7 @@ test('refreshes inbox via WebSocket, deduplicates roots and switches to archived
       toolName: 'question',
       argumentsJson: '{}',
       createdAt: 9,
-      owner: { kind: 'SYSTEM', id: id(18), title: '' },
+      source: { kind: 'AGENT_TASK', id: id(18), title: '' },
     },
   )
   pushInteractionChange(archivedThread)

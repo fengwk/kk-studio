@@ -16,6 +16,7 @@ import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
+import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isComposerEditorTarget, isExternalFocusedElement } from './pane-focus-guard'
 import { clearSessionSend, loadSessionSend, saveSessionSend, type SessionSendRecord } from './session-send-record'
 import { useComposerModels } from './useComposerModels'
@@ -35,7 +36,6 @@ export function DraftPaneRenderer(props: Props) {
 function DraftPane({
   active,
   onUnsentChange,
-  openSpaceSettings,
   replace,
   onRequestComposerFocus,
   space,
@@ -67,6 +67,7 @@ function DraftPane({
   const sending = useRef(false)
   const retryRecord = !stored.unreadable && stored.record && !stored.record.value.rejected ? stored.record : null
   const { parts, changeParts, clearParts } = usePaneDraft(scope, onUnsentChange, retryRecord != null)
+  const [agentName, setAgentName] = useState<string | undefined>(stored.record?.value.body.agentName ?? undefined)
   const [model, setModel] = useState<HarnessModelSelectionDTO>()
   const [environmentName, setEnvironmentName] = useState<string | null>(null)
   const [yolo, setYolo] = useState<boolean>()
@@ -79,18 +80,26 @@ function DraftPane({
     queryKey: queryKeys.environments.summaries,
     queryFn: () => request('GET /api/platform/environment-summaries', {}),
   })
-  const agent = agents.data?.find(({ name, driver }) => name === space.defaultAgentName && driver != null)
-  const modelSelection = model ?? (agent?.modelName ? { modelName: agent.modelName, variant: agent.variant } : null)
+  const availableAgents = agents.data?.filter(({ driver }) => driver != null) ?? []
+  const agent = availableAgents.find(({ name }) => name === (agentName ?? space.defaultAgentName))
+  const defaultModel = agent?.modelName ? { modelName: agent.modelName, variant: agent.variant } : null
+  const modelSelection = retryRecord ? retryRecord.value.body.modelSelection ?? null
+    : agent?.driver === 'builtin' ? model ?? defaultModel : null
+  const shownAgentName = retryRecord ? retryRecord.value.body.agentName : agent?.name
+  const agentOptions = availableAgents.map(({ name }) => ({ value: name, label: name }))
+  if (shownAgentName && !agentOptions.some(({ value }) => value === shownAgentName)) {
+    agentOptions.unshift({ value: shownAgentName, label: shownAgentName })
+  }
   const environment = environments.data?.find(({ id, name }) => environmentName == null
     ? id === space.defaultEnvironmentId : name === environmentName)
   const environmentLabel = space.defaultEnvironmentId ? t('ai.runtime.draft.environmentDefault') : undefined
-  const yoloEnabled = yolo ?? space.defaultYoloEnabled
+  const yoloEnabled = retryRecord?.value.body.yoloEnabled ?? yolo ?? space.defaultYoloEnabled
 
   const send = useMutation({
     mutationFn: async (record: SessionSendRecord) => {
       const { body, key } = record.value
-      const result = await request('POST /api/chat-spaces/{spaceId}/sessions', {
-        path: { spaceId: space.id }, body,
+      const result = await request('POST /api/workspaces/{workspaceId}/sessions', {
+        path: { workspaceId: space.id }, body,
       }, { idempotencyKey: key })
       try {
         if (clearSessionSend(storageKey, record)) {
@@ -209,11 +218,9 @@ function DraftPane({
       {apiErrorDetail(agents.error) ?? t('shared.requestFailed')}
       <Button variant="secondary" onClick={() => void agents.refetch()}>{t('ai.interaction.retry')}</Button>
     </div>
-    : agents.data && !agent && <div className="thread-draft-notice" role="status">
-      {t(agents.data.length ? 'ai.runtime.draft.defaultAgentMissing' : 'ai.chat.noAgents')}
-      {agents.data.length > 0
-        ? <Button variant="secondary" onClick={openSpaceSettings}>{t('ai.runtime.draft.spaceSettings')}</Button>
-        : user?.role === 'ADMIN' && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
+    : !retryRecord && agents.data && availableAgents.length === 0 && <div className="thread-draft-notice" role="status">
+      {t('ai.chat.noAgents')}
+      {user?.role === 'ADMIN' && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
     </div>
   const conflicted = stored.record?.value.conflicted || isConflictReason(send.error, 'IDEMPOTENCY_KEY_REUSED')
   const actionError = storageError ?? (stored.unreadable ? t('ai.runtime.action.storageFailed') : null) ?? (
@@ -229,6 +236,15 @@ function DraftPane({
     controls={<RootThreadControlArea rootThreadId={null} messages={[]} queuedMessages={[]} notice={<>
       {conflicted && <div className="thread-draft-notice" role="alert">{t('ai.runtime.draft.sendConflict')}</div>}
       {notice}
+      {agentOptions.length > 0 && <div className="thread-draft-notice">
+        <Select compact aria-label={t('ai.runtime.draft.agent')} placeholder={t('ai.runtime.draft.selectAgent')}
+          value={shownAgentName ?? ''} options={agentOptions} disabled={locked || agents.isError}
+          onChange={name => {
+            if (name === agent?.name) return
+            setAgentName(name)
+            setModel(undefined)
+          }} />
+      </div>}
     </>}
       composer={{
         parts,
@@ -240,9 +256,10 @@ function DraftPane({
         onPartsChange: changeParts,
         onHistoryPartsChange: changeParts,
         onSubmit: (payload: ComposerPart[]) => {
-          if (locked) return
+          if (locked || !agent || agents.isError) return
           submit({
             folderId: target.folderId,
+            agentName: agent.name,
             message: partsToMessageContents(payload),
             modelSelection,
             environmentId: environmentName == null ? undefined : environment?.id,

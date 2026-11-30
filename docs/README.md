@@ -1,7 +1,7 @@
 # 文档导航
 
 首次使用从[项目 README](../README.md)开始；理解代码先读[系统设计](system-design.md)。
-模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。
+模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。共享 Workspace、定时执行与存储按[成员方案](workspace-membership.md)的最终契约说明；不代表任一发行版或部署已经切换。
 
 ## 我现在要做什么
 
@@ -66,7 +66,7 @@
 | 文档 | 回答的问题 |
 | --- | --- |
 | [Canvas](modules/canvas.md) | Graph 聚合、typed command 与 Function run 如何定义、持久化和终结？ |
-| [Workspace](modules/workspace.md) | Chat Space、目录、资源归属和定时任务如何保持一致，并通过工作区入口创建与管理执行资源？ |
+| [Workspace](modules/workspace.md) | 空间管理、成员访问、资源放置和定时任务如何分工？ |
 | [IDE](modules/ide.md) | Chat 内同源 code-server 视图如何经 Daemon 命令通道、权威快照与复用数据连接打开、恢复和转发？ |
 
 ### 组合根与前端

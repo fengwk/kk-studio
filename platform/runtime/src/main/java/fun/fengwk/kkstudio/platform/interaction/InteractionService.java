@@ -9,6 +9,8 @@ import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.Objects;
 
@@ -21,10 +23,13 @@ import java.util.Objects;
 public class InteractionService {
 
   private final InteractionRootResolver rootResolver;
+  private final ResourceAccess resourceAccess;
 
   /** 创建统一交互写入口。 */
-  public InteractionService(ObjectProvider<HarnessRuntime> runtimes) {
+  public InteractionService(
+      ObjectProvider<HarnessRuntime> runtimes, ResourceAccess resourceAccess) {
     this.rootResolver = new InteractionRootResolver(runtimes);
+    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
   }
 
   /**
@@ -34,10 +39,21 @@ public class InteractionService {
    * 决定，本入口只补齐产品 owner 的外层串行化。
    */
   @Transactional
-  public ToolInputAcceptance submitInput(ToolInputSubmissionCommand command) {
+  public ToolInputAcceptance submitInput(
+      StudioPrincipal principal, ToolInputSubmissionCommand command) {
+    Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
+    resourceAccess.lockThread(principal, command.threadId());
     rootResolver.requireRootId(command.threadId());
-    return requireRuntime().submitToolInput(command);
+    ToolInputSubmissionCommand authenticatedCommand =
+        new ToolInputSubmissionCommand(
+            command.threadId(),
+            command.toolInvocationId(),
+            command.submissionId(),
+            principal.userId().toString(),
+            command.declined(),
+            command.answers());
+    return requireRuntime().submitToolInput(authenticatedCommand);
   }
 
   /**
@@ -46,10 +62,20 @@ public class InteractionService {
    * <p>Runtime 在当前事务中完成审批决策；后续外部派发由消费 Work 的执行流程按当前状态与授权判定。
    */
   @Transactional
-  public ToolInvocation decideApproval(ToolApprovalCommand command) {
+  public ToolInvocation decideApproval(StudioPrincipal principal, ToolApprovalCommand command) {
+    Objects.requireNonNull(principal, "principal");
     Objects.requireNonNull(command, "command");
+    resourceAccess.lockThread(principal, command.threadId());
     rootResolver.requireRootId(command.threadId());
-    return requireRuntime().decideToolApproval(command);
+    ToolApprovalCommand authenticatedCommand =
+        new ToolApprovalCommand(
+            command.threadId(),
+            command.toolInvocationId(),
+            command.decision(),
+            command.decisionId(),
+            principal.userId().toString(),
+            command.reason());
+    return requireRuntime().decideToolApproval(authenticatedCommand);
   }
 
   private HarnessRuntime requireRuntime() {

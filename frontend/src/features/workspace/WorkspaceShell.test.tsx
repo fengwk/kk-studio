@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import type { ChatSpaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
 import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
 import type { PaneOpenTarget, PaneRendererProps, PaneRenderers, PaneTarget } from './pane-target'
@@ -31,33 +31,27 @@ const env1Id = id(40)
 const view1Id = id(41)
 const view2Id = id(42)
 
-const baseSpaces: ChatSpaceDTO[] = [
+const baseSpaces: WorkspaceDTO[] = [
   {
     id: spaceId,
     title: 'Studio',
-    defaultAgentName: 'Coder',
-    defaultEnvironmentId: null,
-    defaultYoloEnabled: false,
     archivedAt: null,
     version: '1',
+    defaultYoloEnabled: false,
   },
   {
     id: space2Id,
     title: 'Lab',
-    defaultAgentName: null,
-    defaultEnvironmentId: null,
-    defaultYoloEnabled: false,
     archivedAt: null,
     version: '1',
+    defaultYoloEnabled: false,
   },
   {
     id: archivedSpaceId,
     title: 'Old Space',
-    defaultAgentName: null,
-    defaultEnvironmentId: null,
-    defaultYoloEnabled: false,
     archivedAt: 1000,
     version: '1',
+    defaultYoloEnabled: false,
   },
 ]
 
@@ -110,7 +104,7 @@ function jsonResponse(body: unknown, status = 200) {
 
 function createStubRenderers(): Partial<PaneRenderers> {
   return {
-    draft: ({ target, active, openBeside, onUnsentChange, replace, openSpaceSettings }) => (
+    draft: ({ target, active, openBeside, onUnsentChange, replace }) => (
       <div data-testid={`draft-${target.draftId}`} data-active={String(active)}>
         <span>Draft {target.folderId ?? 'root'}</span>
         <button type="button" onClick={() => onUnsentChange(true)}>mark-unsent</button>
@@ -118,7 +112,6 @@ function createStubRenderers(): Partial<PaneRenderers> {
         <button type="button" onClick={() => openBeside({ kind: 'canvas', canvasId: canvas1Id })}>open-beside-canvas</button>
         <button type="button" onClick={() => replace({ kind: 'thread', threadId: thread1Id })}>replace-thread</button>
         <button type="button" onClick={() => replace({ kind: 'vscode', environmentId: env1Id, viewId: view1Id })}>replace-vscode</button>
-        <button type="button" onClick={openSpaceSettings}>open-settings</button>
       </div>
     ),
     thread: ({ target }) => <div data-testid={`thread-${target.threadId}`}>Thread {target.threadId}</div>,
@@ -200,7 +193,7 @@ describe('WorkspaceShell', () => {
     selectSpace?: (id: string) => void
     openInteraction?: (spaceId: string, threadId: string) => void
     goToSettings?: () => void
-    spaces?: ChatSpaceDTO[]
+    spaces?: WorkspaceDTO[]
     renderers?: Partial<PaneRenderers>
   } = {}) {
     const sockets = new FakeWebSocketHarness()
@@ -271,7 +264,7 @@ describe('WorkspaceShell', () => {
     }))
     vi.mocked(fetch).mockImplementation(async input => {
       const path = new URL(String(input), 'http://localhost').pathname
-      return path === `/api/chat-spaces/${spaceId}/tree` ? jsonResponse(makeTree()) : jsonResponse({}, 404)
+      return path === `/api/workspaces/${spaceId}/tree` ? jsonResponse(makeTree()) : jsonResponse({}, 404)
     })
 
     renderShell()
@@ -279,165 +272,40 @@ describe('WorkspaceShell', () => {
     expect(screen.getByText('Draft root')).toBeInTheDocument()
   })
 
-  it('shows loading and error states before tree loads, and handles space menu, defaults, archive, and space creation', async () => {
-    let failTree = true
-    let failRename = true
-    let failDefaults = true
-    const createdSpaces: Array<{ title: string; rootFolderName: string }> = []
+  it('loads the workspace, exposes no workspace-management writes, and lets an archived workspace be selected', async () => {
     const tree = makeTree()
-
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
+    let failTree = true
+    vi.mocked(fetch).mockImplementation(async input => {
       const url = new URL(String(input), 'http://localhost')
-      const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree` && method === 'GET') {
-        if (failTree) return jsonResponse({ detail: 'bad' }, 500)
-        return jsonResponse(tree)
-      }
-      if (url.pathname === '/api/harness/interactions') {
-        return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      }
-      if (url.pathname === `/api/chat-spaces/${spaceId}` && method === 'PATCH') {
-        const body = JSON.parse(String(init?.body)) as { title?: string; archived?: boolean }
-        if (body.title !== undefined && failRename) {
-          failRename = false
-          return jsonResponse({ reason: 'CHAT_SPACE_TITLE_EXISTS', detail: 'exists' }, 409)
-        }
-        if (body.title === undefined && body.archived === undefined && failDefaults) {
-          failDefaults = false
-          return jsonResponse({ detail: 'save failed' }, 500)
-        }
-        return jsonResponse({ ...baseSpaces[0]!, ...body, version: '2' })
-      }
-      if (url.pathname === `/api/chat-spaces/${archivedSpaceId}` && method === 'PATCH') {
-        return jsonResponse({ ...baseSpaces[2]!, archivedAt: null, version: '2' })
-      }
-      if (url.pathname === '/api/chat-spaces' && method === 'POST') {
-        createdSpaces.push(JSON.parse(String(init?.body)) as { title: string; rootFolderName: string })
-        return jsonResponse({
-          id: id(99),
-          title: 'Created Space',
-          defaultAgentName: 'Coder',
-          defaultEnvironmentId: null,
-          defaultYoloEnabled: false,
-          archivedAt: null,
-          version: '1',
-        }, 201)
-      }
-      if (url.pathname === '/api/platform/agent-summaries') {
-        return jsonResponse([{ name: 'Coder', description: '' }, { name: 'Planner', description: '' }])
-      }
-      if (url.pathname === '/api/platform/environment-summaries') {
-        return jsonResponse([{ id: env1Id, name: 'Dev Env', status: 'RUNNING' }])
-      }
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return failTree ? jsonResponse({}, 500) : jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
       return jsonResponse({}, 404)
     })
 
     const { queryClient, selectSpace, goToSettings } = renderShell()
     expect(screen.getByText('Loading workspace')).toBeInTheDocument()
     expect(await screen.findByText('Resource unavailable')).toBeInTheDocument()
-
     failTree = false
     await queryClient.resetQueries({ queryKey: workspaceKeys.tree(spaceId) })
     expect(await screen.findByRole('tree', { name: 'Directory' })).toBeInTheDocument()
-
-    // Settings button
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
     expect(goToSettings).toHaveBeenCalledTimes(1)
 
-    // SpaceMenu: open, keyboard nav, inline rename empty error -> 409 error -> success
-    const spaceBtn = screen.getByRole('button', { name: 'Studio' })
-    fireEvent.click(spaceBtn)
-    const menu = screen.getByRole('menu', { name: 'Chat Spaces' })
-    const currentItem = within(menu).getByRole('menuitem', { name: 'Studio' })
-    expect(currentItem).toHaveFocus()
-    fireEvent.keyDown(currentItem, { key: 'ArrowDown' })
-    const labItem = within(menu).getByRole('menuitem', { name: 'Lab' })
-    expect(labItem).toHaveFocus()
-    fireEvent.keyDown(labItem, { key: 'End' })
-    const archivedItem = within(menu).getByRole('menuitem', { name: 'Archived' })
-    expect(archivedItem).toHaveFocus()
-    fireEvent.keyDown(archivedItem, { key: 'Home' })
-    expect(currentItem).toHaveFocus()
-    fireEvent.keyDown(currentItem, { key: 'ArrowUp' })
-    expect(archivedItem).toHaveFocus()
+    const spaceButton = screen.getByRole('button', { name: 'Studio' })
+    fireEvent.click(spaceButton)
+    const menu = screen.getByRole('menu')
+    const studio = within(menu).getByRole('menuitem', { name: 'Studio' })
+    expect(studio).toHaveFocus()
+    fireEvent.keyDown(studio, { key: 'ArrowDown' })
+    expect(within(menu).getByRole('menuitem', { name: 'Lab' })).toHaveFocus()
+    expect(within(menu).getAllByRole('menuitem').map(item => item.textContent?.trim())).toEqual(['Studio', 'Lab', 'Archived'])
+    expect(menu.querySelectorAll('button:not([role="menuitem"])')).toHaveLength(0)
 
-    // Click current space to start inline rename
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Studio' }))
-    const renameInput = within(menu).getByLabelText('Rename Studio')
-    // Navigation keys must stay in the inline text field while editing.
-    fireEvent.keyDown(renameInput, { key: 'Home' })
-    expect(renameInput).toHaveFocus()
-    fireEvent.change(renameInput, { target: { value: '   ' } })
-    fireEvent.submit(renameInput.closest('form')!)
-    expect(within(menu).getByRole('alert')).toHaveTextContent('Enter a name.')
-
-    // Escape cancels inline edit, then F2 starts it again
-    fireEvent.keyDown(renameInput, { key: 'Escape' })
-    const studioItem = within(menu).getByRole('menuitem', { name: 'Studio' })
-    await waitFor(() => expect(studioItem).toHaveFocus())
-    fireEvent.keyDown(studioItem, { key: 'F2' })
-    const renameInput2 = within(menu).getByLabelText('Rename Studio')
-    fireEvent.change(renameInput2, { target: { value: 'Studio Renamed' } })
-    fireEvent.submit(renameInput2.closest('form')!)
-    expect(await within(menu).findByRole('alert')).toHaveTextContent('This name already exists.')
-
-    fireEvent.submit(renameInput2.closest('form')!)
-    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Chat Spaces' })).toBeNull())
-
-    // Select another space
-    fireEvent.click(spaceBtn)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Lab' }))
-    expect(selectSpace).toHaveBeenCalledWith(space2Id)
-
-    // Archived spaces toggle and restore
-    fireEvent.click(spaceBtn)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archived' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Old Space' }))
-    await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(archivedSpaceId))
-
-    // Archive current space selects next active space
-    fireEvent.click(spaceBtn)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive current space' }))
-    await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(space2Id))
-
-    // New Chat Space dialog
-    fireEvent.click(spaceBtn)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'New Chat Space' }))
-    const createDialog = await screen.findByRole('dialog', { name: 'New Chat Space' })
-    fireEvent.change(within(createDialog).getByRole('textbox'), { target: { value: 'Created Space' } })
-    fireEvent.click(within(createDialog).getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(id(99)))
-    expect(createdSpaces).toEqual([
-      expect.objectContaining({ title: 'Created Space', rootFolderName: 'Default' }),
-    ])
-
-    // SpaceDefaults dialog: error then success
-    fireEvent.click(spaceBtn)
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Space defaults' }))
-    const defaultsDialog = await screen.findByRole('dialog', { name: 'Space defaults' })
-    await waitFor(() => expect(within(defaultsDialog).getByRole('button', { name: 'Confirm' })).toBeEnabled())
-
-    fireEvent.click(within(defaultsDialog).getByLabelText('Default agent'))
-    fireEvent.click(await screen.findByRole('option', { name: 'Planner' }))
-    fireEvent.click(within(defaultsDialog).getByLabelText('Default environment'))
-    fireEvent.click(await screen.findByRole('option', { name: 'Dev Env' }))
-    const yoloCheckbox = within(defaultsDialog).getByRole('checkbox')
-    expect(yoloCheckbox.closest('.ui-checkbox')).not.toBeNull()
-    fireEvent.click(yoloCheckbox)
-
-    fireEvent.click(within(defaultsDialog).getByRole('button', { name: 'Confirm' }))
-    expect(await within(defaultsDialog).findByRole('alert')).toHaveTextContent('Request failed')
-    fireEvent.click(within(defaultsDialog).getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Space defaults' })).toBeNull())
-
-    // Outside pointerdown and Tab close SpaceMenu
-    fireEvent.click(spaceBtn)
-    expect(screen.getByRole('menu', { name: 'Chat Spaces' })).toBeInTheDocument()
-    fireEvent.pointerDown(document.body)
-    expect(screen.queryByRole('menu', { name: 'Chat Spaces' })).toBeNull()
-    fireEvent.click(spaceBtn)
-    fireEvent.keyDown(screen.getByRole('menu', { name: 'Chat Spaces' }), { key: 'Tab' })
-    expect(screen.queryByRole('menu', { name: 'Chat Spaces' })).toBeNull()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Archived' }))
+    const archivedSpace = within(menu).getByRole('menuitem', { name: 'Old Space' })
+    expect(archivedSpace).toBeEnabled()
+    fireEvent.click(archivedSpace)
+    expect(selectSpace).toHaveBeenCalledWith(archivedSpaceId)
   })
 
   it('drives tree navigation, filtering, CRUD, status tab, sidebar collapse/drawer/resize, and realtime sync', async () => {
@@ -448,9 +316,9 @@ describe('WorkspaceShell', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/folders` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/folders` && method === 'POST') {
         if (failFolderCreate) {
           failFolderCreate = false
           return jsonResponse({ reason: 'FOLDER_NAME_EXISTS', detail: 'dup' }, 409)
@@ -459,7 +327,7 @@ describe('WorkspaceShell', () => {
         tree.folders.push({ id: newFolderId, name: 'NewDir', children: [], resources: [] })
         return jsonResponse({ id: newFolderId, name: 'NewDir' }, 201)
       }
-      if (url.pathname === `/api/chat-spaces/${spaceId}/canvases` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/canvases` && method === 'POST') {
         const newCanvasId = id(56)
         tree.folders[0]!.resources.push({ id: newCanvasId, title: 'New Canvas', kind: 'CANVAS', threads: [] })
         return jsonResponse({ id: newCanvasId, title: 'New Canvas' }, 201)
@@ -599,10 +467,10 @@ describe('WorkspaceShell', () => {
     act(() => {
       sock.open()
       sock.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
-      sock.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
-      sock.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'tree', data: { treeVersion: '2' } })
-      sock.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'space', data: { version: '2' } })
-      sock.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'schedules', data: {} })
+      sock.emitServer({ type: 'subscribed', resource: { kind: 'workspace', id: spaceId }, cursor: '0' })
+      sock.emitServer({ type: 'event', resource: { kind: 'workspace', id: spaceId }, name: 'tree', data: { treeVersion: '2' } })
+      sock.emitServer({ type: 'event', resource: { kind: 'workspace', id: spaceId }, name: 'space', data: { version: '2' } })
+      sock.emitServer({ type: 'event', resource: { kind: 'workspace', id: spaceId }, name: 'schedules', data: {} })
     })
   })
 
@@ -613,9 +481,9 @@ describe('WorkspaceShell', () => {
 
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/threads/${thread1Id}`) {
+      if (url.pathname === `/api/workspaces/${spaceId}/threads/${thread1Id}`) {
         if (failPlacement) return jsonResponse({}, 404)
         return jsonResponse({ sessionId: session1Id, sessionTitle: 'Debug', folderId: folder1Id, title: 'Main Thread', state: 'IDLE', version: '1' })
       }
@@ -703,7 +571,7 @@ describe('WorkspaceShell', () => {
     const tree = makeTree()
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
       return jsonResponse({}, 404)
     })
@@ -740,9 +608,9 @@ describe('WorkspaceShell', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/folders` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/folders` && method === 'POST') {
         const body = JSON.parse(String(init?.body)) as { parentId?: string; name: string; expectedTreeVersion: string }
         const headers = new Headers(init?.headers)
         folderPosts.push({ key: headers.get('Idempotency-Key'), body })
@@ -829,9 +697,9 @@ describe('WorkspaceShell', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      if (url.pathname === `/api/chat-spaces/${spaceId}/folders` && method === 'POST') {
+      if (url.pathname === `/api/workspaces/${spaceId}/folders` && method === 'POST') {
         const body = JSON.parse(String(init?.body)) as { parentId?: string; name: string; expectedTreeVersion: string }
         const headers = new Headers(init?.headers)
         folderPosts.push({ key: headers.get('Idempotency-Key'), body })
@@ -924,8 +792,8 @@ describe('WorkspaceShell', () => {
     act(() => {
       sock.open()
       sock.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
-      sock.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
-      sock.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'tree', data: { treeVersion: '7' } })
+      sock.emitServer({ type: 'subscribed', resource: { kind: 'workspace', id: spaceId }, cursor: '0' })
+      sock.emitServer({ type: 'event', resource: { kind: 'workspace', id: spaceId }, name: 'tree', data: { treeVersion: '7' } })
     })
     mode = 'succeed'
     await user.click(within(treeEl).getByRole('button', { name: 'Retry creation' }))
@@ -958,7 +826,7 @@ describe('WorkspaceShell', () => {
     vi.mocked(fetch).mockImplementation(async (input, init) => {
       const url = new URL(String(input), 'http://localhost')
       const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
       if (url.pathname.includes('/folders/') && method === 'PATCH') {
         renamePatches.push(String(init?.body))
@@ -986,52 +854,11 @@ describe('WorkspaceShell', () => {
     expect(renamePatches).toHaveLength(1)
   })
 
-  // 测试意图：验证 zh-CN 下新建空间传入默认目录名「默认」，且不修改树中已有目录名。
-  it('passes 默认 as rootFolderName in zh-CN when creating a space without modifying existing folders', async () => {
-    setLocale('zh-CN')
-    const tree = makeTree()
-    const createdSpaces: Array<{ title: string; rootFolderName: string }> = []
-
-    vi.mocked(fetch).mockImplementation(async (input, init) => {
-      const url = new URL(String(input), 'http://localhost')
-      const method = (init?.method ?? 'GET').toUpperCase()
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
-      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
-      if (url.pathname === '/api/chat-spaces' && method === 'POST') {
-        createdSpaces.push(JSON.parse(String(init?.body)) as { title: string; rootFolderName: string })
-        return jsonResponse({
-          id: id(95),
-          title: '新空间',
-          defaultAgentName: null,
-          defaultEnvironmentId: null,
-          defaultYoloEnabled: false,
-          archivedAt: null,
-          version: '1',
-        }, 201)
-      }
-      return jsonResponse({}, 404)
-    })
-
-    const { selectSpace } = renderShell()
-    const treeEl = await screen.findByRole('tree', { name: '目录' })
-    expect(within(treeEl).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: '新建 Chat Space' }))
-    const createDialog = await screen.findByRole('dialog', { name: '新建 Chat Space' })
-    fireEvent.change(within(createDialog).getByRole('textbox'), { target: { value: '新空间' } })
-    fireEvent.click(within(createDialog).getByRole('button', { name: '确认' }))
-    await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(id(95)))
-    expect(createdSpaces).toEqual([
-      expect.objectContaining({ title: '新空间', rootFolderName: '默认' }),
-    ])
-  })
-
   it('skips PanePicker and preserves binding/unsent draft when reopening the displayed Thread in a single pane, while keeping multi-pane picker', async () => {
     const tree = makeTree()
     vi.mocked(fetch).mockImplementation(async (input) => {
       const url = new URL(String(input), 'http://localhost')
-      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
       return jsonResponse({}, 404)
     })

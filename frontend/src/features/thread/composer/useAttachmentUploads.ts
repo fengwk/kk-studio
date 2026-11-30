@@ -183,7 +183,6 @@ export function useAttachmentUploads(options?: {
         progress: 0,
         previewUrl: null,
         imageTier,
-        format: undefined,
         originalWidth: undefined,
         originalHeight: undefined,
         storedWidth: undefined,

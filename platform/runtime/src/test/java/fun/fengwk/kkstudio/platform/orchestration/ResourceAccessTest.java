@@ -2,141 +2,174 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessResourceFailureException;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Owner;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 class ResourceAccessTest {
-  private ObjectProvider<ResourceOwnership> ownershipProvider;
-  private ObjectProvider<HarnessRuntime> runtimeProvider;
+  private static final UUID ACTOR_ID = new UUID(0, 1);
+  private static final StudioPrincipal ACTOR =
+      new StudioPrincipal(ACTOR_ID, "user", StudioRole.USER);
+  private static final StudioPrincipal ADMIN =
+      new StudioPrincipal(ACTOR_ID, "admin", StudioRole.ADMIN);
+  private static final UUID WORKSPACE = new UUID(0, 2);
+  private static final UUID SESSION = new UUID(0, 3);
+  private static final UUID ROOT = new UUID(0, 4);
+  private static final UUID CHILD = new UUID(0, 5);
+  private static final Placement MEMBER = new Placement(WORKSPACE, "workspace", true);
+  private static final Placement NON_MEMBER = new Placement(WORKSPACE, "workspace", false);
+
+  private ObjectProvider<ResourceOwnership> port;
   private ResourceOwnership ownership;
-  private HarnessRuntime runtime;
+  private HarnessPlacementQuery harness;
+  private StudioUserLock users;
   private ResourceAccess access;
 
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    ownershipProvider = mock(ObjectProvider.class);
-    runtimeProvider = mock(ObjectProvider.class);
+    port = mock(ObjectProvider.class);
     ownership = mock(ResourceOwnership.class);
-    runtime = mock(HarnessRuntime.class);
-    when(ownershipProvider.getIfAvailable()).thenReturn(ownership);
-    when(runtimeProvider.getObject()).thenReturn(runtime);
-    access = new ResourceAccess(ownershipProvider, runtimeProvider);
+    harness = mock(HarnessPlacementQuery.class);
+    users = mock(StudioUserLock.class);
+    when(port.getIfAvailable()).thenReturn(ownership);
+    access = new ResourceAccess(port, harness, users);
   }
 
+  /** A registered resource never grants access by role or by its actorless scope. */
   @Test
-  void registeredResourcesAreVisibleOnlyToTheirOwnerIncludingAdmins() {
-    UUID id = UUID.randomUUID();
-    UUID ownerId = UUID.randomUUID();
-    Owner owner = new Owner(UUID.randomUUID(), "space", ownerId);
-    when(ownership.findOwner(Kind.CANVAS, id)).thenReturn(Optional.of(owner));
-
-    assertEquals(Optional.of(owner), access.owner(Kind.CANVAS, id));
-    assertTrue(access.allows(principal(ownerId, StudioRole.USER), Kind.CANVAS, id));
-    assertFalse(access.allows(principal(UUID.randomUUID(), StudioRole.ADMIN), Kind.CANVAS, id));
-  }
-
-  @Test
-  void missingOwnershipAllowsOnlyAdminSessionFallback() {
-    UUID session = UUID.randomUUID();
-    when(ownership.findOwner(Kind.SESSION, session)).thenReturn(Optional.empty());
-
-    assertTrue(
-        access.allows(principal(UUID.randomUUID(), StudioRole.ADMIN), Kind.SESSION, session));
-    assertFalse(
-        access.allows(principal(UUID.randomUUID(), StudioRole.USER), Kind.SESSION, session));
+  void placementIsNotAuthorization() {
     UUID canvas = UUID.randomUUID();
-    when(ownership.findOwner(Kind.CANVAS, canvas)).thenReturn(Optional.empty());
-    assertFalse(access.allows(principal(UUID.randomUUID(), StudioRole.ADMIN), Kind.CANVAS, canvas));
+    when(ownership.findPlacements(Kind.CANVAS, List.of(canvas), null))
+        .thenReturn(Map.of(canvas, NON_MEMBER));
+    when(ownership.findPlacements(Kind.CANVAS, List.of(canvas), ACTOR_ID))
+        .thenReturn(Map.of(canvas, MEMBER));
+    assertEquals(Optional.of(NON_MEMBER), access.placement(Kind.CANVAS, canvas));
+    assertTrue(access.allows(ACTOR, Kind.CANVAS, canvas));
+    when(ownership.findPlacements(Kind.CANVAS, List.of(canvas), ACTOR_ID))
+        .thenReturn(Map.of(canvas, NON_MEMBER));
+    assertFalse(access.allows(ACTOR, Kind.CANVAS, canvas));
+    denied(() -> access.require(ADMIN, Kind.CANVAS, canvas));
   }
 
+  /** A Session-only request needs proof that the entire Session belongs to a plugin task. */
   @Test
-  void absentOwnershipPortUsesTheSameUnregisteredSessionPolicy() {
-    @SuppressWarnings("unchecked")
-    ObjectProvider<ResourceOwnership> absent = mock(ObjectProvider.class);
-    when(absent.getIfAvailable()).thenReturn(null);
-    ResourceAccess withoutOwnership = new ResourceAccess(absent, runtimeProvider);
-
-    assertTrue(
-        withoutOwnership.allows(
-            principal(UUID.randomUUID(), StudioRole.ADMIN), Kind.SESSION, UUID.randomUUID()));
-    assertFalse(
-        withoutOwnership.allows(
-            principal(UUID.randomUUID(), StudioRole.USER), Kind.SESSION, UUID.randomUUID()));
+  void standaloneSessionExceptionRequiresPositiveProof() {
+    denied(() -> access.require(ADMIN, Kind.SESSION, SESSION));
+    when(harness.isPluginTaskSession(SESSION)).thenReturn(true);
+    assertTrue(access.allows(ADMIN, Kind.SESSION, SESSION));
+    assertFalse(access.allows(ACTOR, Kind.SESSION, SESSION));
+    assertFalse(access.allows(ADMIN, Kind.CANVAS, SESSION));
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
+        .thenReturn(Map.of(SESSION, NON_MEMBER));
+    assertFalse(access.allows(ADMIN, Kind.SESSION, SESSION));
   }
 
+  /** Missing infrastructure is not evidence of an unplaced plugin Session. */
   @Test
-  void threadAccessResolvesRootSessionBeforeCheckingOwnership() {
-    UUID thread = UUID.randomUUID();
-    UUID root = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    UUID user = UUID.randomUUID();
-    when(runtime.findRootThreadId(thread)).thenReturn(Optional.of(root));
-    when(runtime.findThreadSessionId(root)).thenReturn(Optional.of(session));
-    when(ownership.findOwner(Kind.SESSION, session))
-        .thenReturn(Optional.of(new Owner(UUID.randomUUID(), "space", user)));
+  void missingOwnershipAndFailuresDoNotGrantPluginException() {
+    when(port.getIfAvailable()).thenReturn(null);
+    denied(() -> access.require(ADMIN, Kind.SESSION, SESSION));
+    denied(() -> access.requireThread(ADMIN, ROOT));
+    verifyNoInteractions(harness);
 
-    assertTrue(access.allowsThread(principal(user, StudioRole.USER), thread));
-    verify(runtime).findRootThreadId(thread);
-    verify(runtime).findThreadSessionId(root);
-  }
-
-  @Test
-  void interactionRootUsesAdminPluginRootFallbackOnlyWhenOwnerMissing() {
-    UUID root = UUID.randomUUID();
-    UUID session = UUID.randomUUID();
-    when(runtime.findThreadSessionId(root)).thenReturn(Optional.of(session));
-    when(ownership.findOwner(Kind.SESSION, session)).thenReturn(Optional.empty());
-    when(runtime.findExecutionRootKind(root)).thenReturn(Optional.of(ThreadKind.PLUGIN_TASK));
-
-    assertTrue(access.allowInteractionRoot(principal(UUID.randomUUID(), StudioRole.ADMIN), root));
-    when(runtime.findExecutionRootKind(root)).thenReturn(Optional.of(ThreadKind.USER));
-    assertFalse(access.allowInteractionRoot(principal(UUID.randomUUID(), StudioRole.ADMIN), root));
-  }
-
-  @Test
-  void interactionFallbackIsLazyAndRequireMethodsHideDeniedResources() {
-    AtomicBoolean checked = new AtomicBoolean();
-    StudioPrincipal user = principal(UUID.randomUUID(), StudioRole.USER);
-    assertFalse(
-        ResourceAccess.allowsInteraction(
-            user,
-            Optional.empty(),
-            () -> {
-              checked.set(true);
-              return true;
-            }));
-    assertFalse(checked.get());
-
-    DomainException failure =
+    when(port.getIfAvailable()).thenReturn(ownership);
+    var failure = new DataAccessResourceFailureException("database unavailable");
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID)).thenThrow(failure);
+    assertSame(
+        failure,
         assertThrows(
-            DomainException.class, () -> access.require(user, Kind.CANVAS, UUID.randomUUID()));
-    assertEquals(DomainErrorCode.NOT_FOUND, failure.code());
-    assertEquals("RESOURCE_NOT_FOUND", failure.reason());
-    assertThrows(DomainException.class, () -> access.requireThread(user, UUID.randomUUID()));
+            DataAccessResourceFailureException.class,
+            () -> access.allows(ADMIN, Kind.SESSION, SESSION)));
   }
 
-  private static StudioPrincipal principal(UUID id, StudioRole role) {
-    return new StudioPrincipal(id, "user", role);
+  /** Thread authorization follows its canonical root, never a guessed Session or missing target. */
+  @Test
+  void threadAccessRequiresDurableTargetAndRoot() {
+    when(harness.threadRoots(List.of(CHILD)))
+        .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
+    assertEquals(Optional.of(SESSION), access.rootSession(CHILD));
+    assertFalse(access.allowsThread(ADMIN, CHILD));
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
+        .thenReturn(Map.of(SESSION, MEMBER));
+    assertTrue(access.allowsThread(ACTOR, CHILD));
+    denied(() -> access.requireThread(ADMIN, ROOT));
+  }
+
+  @Test
+  void pluginChildrenUseRootScopeButCannotBeInteractionRoots() {
+    when(harness.threadRoots(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.PLUGIN_TASK)));
+    when(harness.threadRoots(List.of(CHILD)))
+        .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.PLUGIN_TASK)));
+    assertTrue(access.allowsThread(ADMIN, CHILD));
+    assertFalse(access.allowsThread(ACTOR, CHILD));
+    assertTrue(access.allowInteractionRoot(ADMIN, ROOT));
+    assertFalse(access.allowInteractionRoot(ADMIN, CHILD));
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
+        .thenReturn(Map.of(SESSION, NON_MEMBER));
+    assertFalse(access.allowInteractionRoot(ADMIN, ROOT));
+  }
+
+  /** A racing removal can win after the initial lookup; only the member lock admits the write. */
+  @Test
+  void threadWriteLocksAccountFirstAndRequiresMemberShareLock() {
+    when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.ADMIN, true));
+    when(harness.threadRoots(List.of(CHILD)))
+        .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.USER)));
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
+        .thenReturn(Map.of(SESSION, MEMBER));
+    when(ownership.lockMember(WORKSPACE, ACTOR_ID)).thenReturn(true, false);
+    access.lockThread(ADMIN, CHILD);
+    var ordered = inOrder(users, harness, ownership);
+    ordered.verify(users).shareAccess(ACTOR_ID);
+    ordered.verify(harness).threadRoots(List.of(CHILD));
+    ordered.verify(ownership).findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID);
+    ordered.verify(ownership).lockMember(WORKSPACE, ACTOR_ID);
+    denied(() -> access.lockThread(ADMIN, CHILD));
+  }
+
+  /** Write admission uses the locked, enabled account rather than the principal's cached role. */
+  @Test
+  void pluginWritesUseCurrentAccountRoleAndEnabledStatus() {
+    when(users.shareAccess(ACTOR_ID))
+        .thenReturn(new StudioUserLock.Access(StudioRole.ADMIN, false));
+    denied(() -> access.lockThread(ADMIN, ROOT));
+    denied(() -> access.lock(ADMIN, Kind.SESSION, SESSION));
+    verifyNoInteractions(harness, ownership);
+
+    when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.USER, true));
+    when(harness.isPluginTaskSession(SESSION)).thenReturn(true);
+    denied(() -> access.lock(ADMIN, Kind.SESSION, SESSION));
+    when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.ADMIN, true));
+    access.lock(ACTOR, Kind.SESSION, SESSION);
+  }
+
+  private static void denied(Runnable attempt) {
+    assertEquals("RESOURCE_NOT_FOUND", assertThrows(DomainException.class, attempt::run).reason());
   }
 }

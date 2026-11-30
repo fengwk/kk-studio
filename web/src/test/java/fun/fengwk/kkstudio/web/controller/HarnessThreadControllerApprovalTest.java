@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -52,7 +53,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
    */
   @Test
   void approvalRejectsUnknownNonActorFieldWhileValidPayloadStillSucceeds() throws Exception {
-    when(interactionService.decideApproval(any(ToolApprovalCommand.class)))
+    when(interactionService.decideApproval(eq(PRINCIPAL), any(ToolApprovalCommand.class)))
         .thenReturn(HarnessRuntimeTestFixtures.waitingApprovalTool());
 
     mockMvc
@@ -85,7 +86,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
         .andExpect(status().isBadRequest());
 
     ArgumentCaptor<ToolApprovalCommand> captor = ArgumentCaptor.forClass(ToolApprovalCommand.class);
-    verify(interactionService, times(1)).decideApproval(captor.capture());
+    verify(interactionService, times(1)).decideApproval(eq(PRINCIPAL), captor.capture());
     assertEquals(ToolApprovalDecision.DENIED, captor.getValue().decision());
     assertEquals("denied", captor.getValue().reason());
     verifyNoInteractions(runtime);
@@ -123,7 +124,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
   /** 意图：审批路由返回决策后的权威 Invocation，并证明 actor 来自认证主体 userId。 */
   @Test
   void approvalRouteReturnsWaitingInvocationAndActorFromPrincipal() throws Exception {
-    when(interactionService.decideApproval(any(ToolApprovalCommand.class)))
+    when(interactionService.decideApproval(eq(PRINCIPAL), any(ToolApprovalCommand.class)))
         .thenReturn(HarnessRuntimeTestFixtures.waitingApprovalTool());
     mockMvc
         .perform(
@@ -138,7 +139,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.status").value("WAITING_APPROVAL"));
 
     ArgumentCaptor<ToolApprovalCommand> captor = ArgumentCaptor.forClass(ToolApprovalCommand.class);
-    verify(interactionService).decideApproval(captor.capture());
+    verify(interactionService).decideApproval(eq(PRINCIPAL), captor.capture());
     assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().decision());
     // 审批 actor 只能来自认证主体 userId，请求体不携带身份。
     assertEquals(PRINCIPAL.userId().toString(), captor.getValue().actor());
@@ -152,7 +153,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
   void approvalRouteOnChildThreadTargetsThatThreadInvocation() throws Exception {
     UUID childThreadId = id(7);
     UUID toolInvocationId = id(100);
-    when(interactionService.decideApproval(any(ToolApprovalCommand.class)))
+    when(interactionService.decideApproval(eq(PRINCIPAL), any(ToolApprovalCommand.class)))
         .thenReturn(HarnessRuntimeTestFixtures.waitingApprovalTool());
 
     mockMvc
@@ -168,7 +169,7 @@ class HarnessThreadControllerApprovalTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.status").value("WAITING_APPROVAL"));
 
     ArgumentCaptor<ToolApprovalCommand> captor = ArgumentCaptor.forClass(ToolApprovalCommand.class);
-    verify(interactionService).decideApproval(captor.capture());
+    verify(interactionService).decideApproval(eq(PRINCIPAL), captor.capture());
     assertEquals(childThreadId, captor.getValue().threadId());
     assertEquals(toolInvocationId, captor.getValue().toolInvocationId());
     assertEquals(ToolApprovalDecision.ALLOWED, captor.getValue().decision());

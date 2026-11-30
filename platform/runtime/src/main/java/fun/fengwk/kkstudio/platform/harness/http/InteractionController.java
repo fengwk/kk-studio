@@ -70,7 +70,8 @@ public class InteractionController {
       StudioPrincipal principal) {
     String actor = principal.userId().toString();
     ToolInputAcceptance acceptance =
-        interactionService.submitInput(toCommand(request, threadId, toolInvocationId, actor));
+        interactionService.submitInput(
+            principal, toCommand(request, threadId, toolInvocationId, actor));
     return toResultDto(acceptance);
   }
 

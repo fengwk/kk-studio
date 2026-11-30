@@ -10,7 +10,7 @@ import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { workspaceTreeQuery } from './workspace-tree-query'
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const resource = { kind: 'chat-space', id: id(1) } as const
+const resource = { kind: 'workspace', id: id(1) } as const
 const key = workspaceKeys.tree(resource.id)
 const treeVersion = '9007199254740993'
 const threadVersion = '9007199254741000'

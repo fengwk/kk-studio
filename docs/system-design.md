@@ -1,6 +1,6 @@
 # 系统设计
 
-`kk-studio` 是自托管 AI 工作台，Studio 内建账号与角色负责浏览器登录和授权；每个账号拥有自己的 Chat Space。
+`kk-studio` 是自托管 AI 工作台，Studio 内建账号与角色负责浏览器登录和授权；管理员分配共享 Workspace，成员在同一个空间中协作。
 浏览器是工作台前端，Studio 节点由 [`web`](../web/pom.xml) 装配的 Spring Boot 应用承担目录、持久执行与宿主集成。
 Environment Daemon 在其运行主机上提供文件、命令与 LSP 能力，code-server 由 Daemon 托管。Daemon 对主机权限的访问边界由操作系统运行账号决定，不提供文件系统沙箱。
 
@@ -15,7 +15,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
 | 层 | 模块 | 职责 |
 | --- | --- | --- |
 | L5 组合根 | [`web`](../web/pom.xml) | 装配模块与插件；HTTP 边界、浏览器事件通道、Daemon 接入、错误映射、SPA 与链路追踪 |
-| L4 产品 | [`apps/workspace`](../apps/workspace/pom.xml) | Chat Space、目录树与 Session/Canvas 资源归属；`/api/chat-spaces` 接口与 DTO |
+| L4 产品 | [`apps/workspace`](../apps/workspace/pom.xml) | Workspace 成员、目录、Session/Canvas 放置与定时任务；空间管理与工作台接口 |
 
 | L4 产品 | [`apps/canvas/spi`](../apps/canvas/spi/pom.xml) | 画布函数 SPI，插件只依赖它 |
 | L4 产品 | [`apps/canvas/runtime`](../apps/canvas/runtime/pom.xml) | 画布领域、typed command、持久化、Function Run、HTTP 接口、DTO 与版本通知 |
@@ -43,7 +43,7 @@ harness 只提供执行引擎与能力契约，平台实现持久化与宿主适
    SPI（网关、`HarnessStore`、`AgentDriver`、`HarnessContributor`）。
 3. 平台业务服务、产品与插件不直接 SQL 访问引擎状态表，不使用 `HarnessStore`，不写只供内部使用的命令，不向
    system prompt 注入内容。引擎状态表的 SQL 只属于平台的引擎存储适配包，并按内核与各 Driver 分包隔离。
-4. 平台需要产品参与时由平台定义 SPI、产品实现（会话归属 `ResourceOwnership`）；产品的扩展点由产品定义 SPI
+4. 平台需要产品参与时由平台定义 SPI、产品实现（资源放置与成员查询 `ResourceOwnership`）；产品的扩展点由产品定义 SPI
    （画布函数）。插件宿主只管理插件生命周期并按类型转交贡献，不解读贡献内容。
 5. 扩展点归消费它的一方：工具与 Contributor 契约在 harness，插件身份、配置与凭据在 `platform/plugin-api`，
    画布函数 SPI 在 Canvas。
@@ -115,7 +115,7 @@ LangChain4j 约束。各模块的契约与实现细节见[文档导航](README.m
 
 `/api` 后的业务域表达资源归属：`/api/platform` 是目录、环境、设置与存储等平台资源；
 `/api/harness` 提供执行事实与控制，`/api/harness/builtin` 是内置 Driver 的接口；
-`/api/chat-spaces` 管理空间、目录与资源归属；`/api/canvas` 提供画布快照、命令与 Function Run，画布创建和删除走空间接口；`/api/ide` 管理 IDE 视图。
+`/api/admin/workspaces` 管理空间配置和成员，`/api/workspaces` 提供成员的空间列表与空间内操作；`/api/canvas` 提供画布快照、命令与 Function Run，画布创建和删除走空间接口；`/api/ide` 管理 IDE 视图。
 浏览器事件与 Daemon 连接分别使用 `/ws/events`、`/ws/daemon`，IDE 数据面使用
 `/ide/{environmentId}/{viewId}/`，节点间接口使用 `/internal`。完整的公开路由及其请求、
 响应类型由生成的 [`ApiRoutes`](../frontend/src/shared/api/generated/contracts.ts) 定义。
@@ -259,20 +259,19 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 
 ### 存储与附件
 
-`storage_blob` 是全局字节事实：内容寻址的 SHA-256、大小、媒体类型、可选归档索引与引用计数，对象实体在 S3，行状态
-只有 `ACTIVE` 与 `DELETING`。
+`storage_blob` 保存 SHA-256、大小、媒体类型、可选归档索引和引用计数，对象实体在 S3。引用数为正时可用，归零后进入回收，不再复活。
 
 - 上传是显式流程：reserve 取得预签名 PUT，complete 校验并探针临时对象后复制最终对象、去重插入 Blob 并绑定上传。
   写对象与绑定期间持有上传操作锁，S3 的 HEAD、复制与删除绝不发生在数据库事务或行锁内。
 - 引用按行记录：Session 用 `session_blob_ref` 逐行 retain 与 release，工具与环境产生的临时资源引用在写入历史前
   物化为 Blob，物化失败则拒绝提交历史。
-- 下载由服务端签发短期 URL，浏览器与 Daemon 都不直接持有长期凭据。
-- 回收先同事务登记带 `retire_after` 的耐久清理墓碑，再由后台在事务外幂等删除对象：截止前复扫清理迟到写入，截止后完成确认删除并按条件移除墓碑；`DELETING` 是终态，迟到写入不会把它改回 `ACTIVE`。
+- 上传在被消费前仅限上传者操作。为产品附件签发短期下载 URL 时，服务端同时校验当前成员与实际持有关系；撤权后不再签发，已签发的 URL 受原有效期约束。浏览器与 Daemon 都不直接持有长期存储凭据。
+- 回收先同事务登记带 `retire_after` 的耐久清理墓碑，再由后台在事务外幂等删除对象：截止前复扫清理迟到写入，截止后完成确认删除并按条件移除墓碑。
 - 过期上传按数据库时钟的 TTL 判定，claim 后不再受 TTL 影响；清理中断由 token 围栏重试。
 
 ### 工作区资源归属
 
-工作区应用拥有 Chat Space、目录与资源归属关系，Session 与 Canvas 均通过 `workspace_resource` 关联所属空间；平台通过 `ResourceOwnership` 批量查询归属并由 `ResourceAccess` 执行授权，不维护产品类型分发 SPI。新 Session、分支、复制及 Canvas 创建经 `/api/chat-spaces/{spaceId}` 下的工作区入口完成，Harness 与 Canvas runtime 继续承担各自执行与文档职责。Agent 删除由 Catalog 在其自身事务边界直接验证引用。
+Workspace 拥有空间、成员与目录，Session 和 Canvas 通过 `workspace_resource` 放置到单一空间。平台 `ResourceAccess` 统一鉴权，向 Workspace 批量查询放置和成员关系；Harness 解析实际执行根及 Session，不访问成员表。空间内的创建和放置由 Workspace 编排，Harness 与 Canvas runtime 继续承担各自执行与文档职责。Agent 删除由 Catalog 在其自身事务边界直接验证引用。
 
 ### Daemon 连接服务
 
@@ -330,11 +329,11 @@ URI 编码与解析、读取鉴权、Session 持有与释放见 [Common：Resour
 
 | 产品 | 模块 | 拥有 | 平台协作 |
 | --- | --- | --- | --- |
-| Workspace | [`apps/workspace`](../apps/workspace/pom.xml) | `chat_space`、`workspace_folder`、`workspace_resource`、`workspace_schedule`、`workspace_schedule_run`；`/api/chat-spaces` 控制器与 DTO | 实现 `ResourceOwnership`，提供空间内资源归属与创建管理 |
+| Workspace | [`apps/workspace`](../apps/workspace/pom.xml) | `workspace`、`workspace_member`、`workspace_folder`、`workspace_resource`、`workspace_schedule`、`workspace_schedule_run`；管理与工作台接口 | 实现平台定义的 `ResourceOwnership` 查询端口 |
 | Canvas | [`apps/canvas/runtime`](../apps/canvas/runtime/pom.xml) | `canvas_*`；Canvas 文档快照、命令与 Function Run | 资源创建/删除经 Workspace 入口，访问由平台校验归属 |
 | IDE | [`apps/ide`](../apps/ide/pom.xml) | 视图与数据面状态；IDE 控制器、过滤器与模块内 DTO | 无（读取平台环境与租约） |
 
-**Workspace**：`/api/chat-spaces` 管理空间、目录、会话和画布的资源归属。Session 创建及首条命令、分支、复制、改名与删除均在空间上下文完成；Harness Runtime 的公开 HTTP 入口只负责既有 Thread 的执行快照与控制。
+**Workspace**：Session 创建及首条命令、分支、复制、改名与删除均在成员的空间上下文中完成；Harness 的领域入口负责既有 Thread 的执行快照与控制，以及 Session 附件访问。接口分工见 [Workspace 产品设计](workspace-design.md#接口与实时更新)。
 
 
 **Canvas**：[`apps/canvas/spi`](../apps/canvas/spi/pom.xml) 只有画布函数 SPI（adapter、冻结运行计划、执行上下
@@ -489,11 +488,11 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 ```
 
 - Thread 按 Entry 游标推送快照，辅以有损 realtime 增量；执行树按根 Thread 推送完整快照。Canvas 的 revision 与
-  Chat Space、Interactions、Environments 的变更事件提示浏览器回读。
+  Workspace、Interactions、Environments 的变更事件提示浏览器回读。
 - Thread 和执行树的单帧快照放不下时，服务端只对该资源发送回读提示。能定位资源的坏载荷也仅影响该资源；
   无法解析的连接级帧仍会终止连接。终态始终来自数据库事实，不从有损增量推断。
 - 通知的生产方拥有 channel 与 payload 协议：Harness 的 thread version、执行树、交互，Canvas 的 revision，
-  Chat Space 的变更与环境变更。`VersionNotificationHub` 承担按 key 注册与以权威 version 作 ack cursor 的通用语义，
+  Workspace 的变更与环境变更。`VersionNotificationHub` 承担按 key 注册与以权威 version 作 ack cursor 的通用语义，
   `NotificationInvalidationHub` 只做定点失效；组合根持有 LISTEN 循环（durable 通知与 realtime 各一条）并按绑定投递与 resync。
 - 通道与帧格式见 [Web](modules/web.md)，合并与恢复见 [Frontend](modules/frontend.md)。
 
@@ -522,7 +521,7 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 | 1 | 共享基础：全局 Blob（`storage_blob` 含 `archive_index`）、上传（`storage_upload`）、图片档位模型视图（`storage_image_model_view`）与对象清理（`storage_object_cleanup`） |
 | 2 | 平台内核存储：账号与登录会话（`studio_user`、`login_session`）、环境（`environment`、`environment_connection`、`cluster_node`）、单行 `system_setting`、Harness 执行协议（`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`durable_work`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`）与 Session 引用（`session_blob_ref`） |
 | 3 | 平台 Driver 存储：目录（`provider`、`model`、`agent`、`model_group_cooldown`）、技能包（`skill_package`、`skill_package_git_source`）、插件（`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt`）、MCP（`mcp_server`、`mcp_tool`）与 `builtin_model_invocation` |
-| 4 | 产品表：Canvas（`canvas_*`）与 Workspace（`chat_space`、`workspace_folder`、`workspace_resource`、`workspace_schedule`、`workspace_schedule_run`） |
+| 4 | 产品表：Canvas（`canvas_*`）与 Workspace（`workspace`、`workspace_member`、`workspace_folder`、`workspace_resource`、`workspace_schedule`、`workspace_schedule_run`） |
 
 - 表与 SQL 只由归属模块访问：产品表由产品模块维护，目录、设置、存储、环境与插件由平台维护，`harness_*` 由平台的
   内核存储适配包维护，`builtin_model_invocation` 由平台的 Builtin 适配包维护。
@@ -533,7 +532,7 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 
 ## 部署与安全条件
 
-Studio 提供内建账号登录与 ADMIN/USER 授权；浏览器会话使用 `HttpOnly`、`SameSite=Strict` 的 `studio_session` Cookie，写 API 与事件 WebSocket 握手执行精确同源校验。空间按所有者隔离，管理员也不能访问他人空间；账号停用会撤销会话并暂停其启用中的空间定时任务。登录授权不替代部署边界的网络保护。默认本地栈监听 `127.0.0.1`；局域网或公网部署必须配置 TLS 与访问控制。多节点部署的节点间流量由应用强制 HTTPS 并校验证书，HMAC 用于节点身份与防重放。
+Studio 提供内建账号登录与 ADMIN/USER 授权；浏览器会话使用 `HttpOnly`、`SameSite=Strict` 的 `studio_session` Cookie，写 API 与事件 WebSocket 握手执行精确同源校验。管理员管理空间与成员，不因角色获得内容访问权；正文只向当前成员开放。移除成员暂停其在该空间的自动任务；账号停用撤销登录并暂停其所有空间的自动任务，成员分配不变。登录授权不替代部署边界的网络保护。默认本地栈监听 `127.0.0.1`；局域网或公网部署必须配置 TLS 与访问控制。多节点部署的节点间流量由应用强制 HTTPS 并校验证书，HMAC 用于节点身份与防重放。
 
 每个 Environment Daemon 在指定主机上以其服务运行账号执行文件、进程、LSP 与受管 IDE 能力；宿主信息仅用于展示和运行协作，不形成沙箱。同一 Environment 的 Daemon 主机由使用它的 Studio 用户共享，不按 Studio 账号隔离主机文件或进程。Daemon 没有文件系统沙箱，能力所及由服务运行账号的主机权限决定。插件与 Contributor 在 Studio 进程内运行，属于可信代码。
 

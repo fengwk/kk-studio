@@ -1646,7 +1646,6 @@ create table workspace_schedule (
     enabled boolean not null,
     trigger jsonb not null,
     time_zone text not null,
-    next_due_at timestamptz(3),
     run_as_user_id uuid not null references studio_user (id) on delete restrict,
     version bigint not null default 1,
     create_request_hash text not null,
@@ -1696,7 +1695,7 @@ create table workspace_schedule_run (
         references harness_thread (id) on delete set null
 );
 
-comment on table workspace_schedule is '空间定时任务配置及下一次计划触发时间';
+comment on table workspace_schedule is '空间定时任务配置及自动执行身份';
 comment on column workspace_schedule.create_request_hash is '创建请求规范化内容的 SHA-256 十六进制摘要，用于幂等重放';
 comment on column workspace_schedule.run_as_user_id is '自动执行绑定的账号，不因成员变化而改写';
 comment on column workspace_schedule.target_type is 'NEW_SESSION、BRANCH 或 CONTINUE';
@@ -1704,7 +1703,7 @@ comment on column workspace_schedule.trigger is '一次性或重复触发规则'
 comment on column workspace_schedule.version is '配置版本，从 1 开始';
 comment on table workspace_schedule_run is '定时任务触发记录；任务删除时级联删除';
 comment on column workspace_schedule_run.actor_user_id is '本次手动请求人或自动触发绑定的账号';
-comment on column workspace_schedule_run.occurrence_key is '自动触发的确定性幂等键；手动触发使用请求键';
+comment on column workspace_schedule_run.occurrence_key is '自动触发按排期时刻去重；手动触发按发起账号和请求键去重';
 comment on column workspace_schedule_run.output_thread_id is '成功提交后可选的产出 Thread；删除产出时清空链接';
 
 create index idx_workspace_schedule_space on workspace_schedule (workspace_id, id);

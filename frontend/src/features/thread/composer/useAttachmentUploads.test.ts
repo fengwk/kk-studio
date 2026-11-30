@@ -22,7 +22,6 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
 vi.mock('@/shared/lib/image-scaler', () => ({
   scaleImageFile: vi.fn(async (file: File) => ({
     file,
-    format: file.type.slice('image/'.length),
     originalWidth: 1,
     originalHeight: 1,
     storedWidth: 1,
@@ -87,18 +86,19 @@ describe('Attachment uploads lifecycle & safety', () => {
 
   it('uploads scaled image bytes with consistent image facts and resizes tier changes from the source file', async () => {
     const service = createFakeStorageService()
-    const source = new File(['source-image'], 'photo.png', { type: 'image/png' })
+    const source = new File(['source-image'], 'photo.webp', { type: 'image/webp' })
+    // 缩放后文件保留原名，但 wire 的 MIME 必须来自实际上传的文件。
     const storedFiles = [
-      new File(['720P-bytes'], 'photo.jpg', { type: 'image/jpeg' }),
-      new File(['1080P-bytes'], 'photo.jpg', { type: 'image/jpeg' }),
+      new File(['720P-bytes'], source.name, { type: 'image/png' }),
+      new File(['1080P-bytes'], source.name, { type: 'image/png' }),
     ]
     vi.mocked(scaleImageFile)
       .mockResolvedValueOnce({
-        file: storedFiles[0], format: 'jpeg', originalWidth: 2000, originalHeight: 1000,
+        file: storedFiles[0], originalWidth: 2000, originalHeight: 1000,
         storedWidth: 1280, storedHeight: 640,
       })
       .mockResolvedValueOnce({
-        file: storedFiles[1], format: 'jpeg', originalWidth: 2000, originalHeight: 1000,
+        file: storedFiles[1], originalWidth: 2000, originalHeight: 1000,
         storedWidth: 1920, storedHeight: 960,
       })
     const { result } = renderHook(() => useAttachmentUploads({
@@ -112,21 +112,25 @@ describe('Attachment uploads lifecycle & safety', () => {
     const localId = imageUpload.localId
     const firstImageRequest = vi.mocked(service.reserveUpload).mock.calls
       .map(([request]) => request)
-      .find((request) => request.mediaType === 'image/jpeg')
+      .find((request) => request.filename === source.name)
     const documentRequest = vi.mocked(service.reserveUpload).mock.calls
       .map(([request]) => request)
       .find((request) => request.mediaType === 'text/plain')
-    expect(firstImageRequest).toMatchObject({
-      mediaType: 'image/jpeg',
-      format: 'jpeg',
+    expect(firstImageRequest).toEqual({
+      filename: source.name,
+      mediaType: 'image/png',
+      sha256: 'same-source-hash',
       originalWidth: 2000,
       originalHeight: 1000,
       storedWidth: 1280,
       storedHeight: 640,
       sizeBytes: String(storedFiles[0]!.size),
     })
-    expect(documentRequest).toMatchObject({
-      format: null,
+    expect(documentRequest).toEqual({
+      filename: 'note.txt',
+      mediaType: 'text/plain',
+      sizeBytes: '3',
+      sha256: 'same-source-hash',
       originalWidth: null,
       originalHeight: null,
       storedWidth: null,

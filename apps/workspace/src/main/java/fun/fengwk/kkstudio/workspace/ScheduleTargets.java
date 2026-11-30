@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleDTO;
 import fun.fengwk.kkstudio.workspace.dto.ScheduleTargetDTO;
@@ -24,7 +23,6 @@ import java.util.UUID;
 class ScheduleTargets {
   private final WorkspacePlacements placements;
   private final HarnessPlacementQuery harness;
-  private final ResourceAccess access;
   private final ObjectProvider<HarnessRuntime> runtimes;
   private final AgentRepository agents;
   private final WorkspaceSessions sessions;
@@ -32,20 +30,18 @@ class ScheduleTargets {
   ScheduleTargets(
       WorkspacePlacements placements,
       HarnessPlacementQuery harness,
-      ResourceAccess access,
       ObjectProvider<HarnessRuntime> runtimes,
       AgentRepository agents,
       WorkspaceSessions sessions) {
     this.placements = placements;
     this.harness = harness;
-    this.access = access;
     this.runtimes = runtimes;
     this.agents = agents;
     this.sessions = sessions;
   }
 
-  void validate(StudioPrincipal actor, UUID space, ScheduleTargetDTO target) {
-    UUID source = requireTarget(actor, space, target);
+  void validate(UUID space, ScheduleTargetDTO target) {
+    UUID source = requireTarget(space, target);
     if (target.turnEndEntryId() != null) {
       try {
         runtimes.getObject().validateBranchCut(source, target.turnEndEntryId());
@@ -58,7 +54,8 @@ class ScheduleTargets {
     }
   }
 
-  private UUID requireTarget(StudioPrincipal actor, UUID space, ScheduleTargetDTO t) {
+  // The caller holds membership for this workspace; placement fences the target to that scope.
+  private UUID requireTarget(UUID space, ScheduleTargetDTO t) {
     if (t == null || t.type() == null) {
       throw WorkspaceSchedules.invalid();
     }
@@ -85,20 +82,19 @@ class ScheduleTargets {
         || (t.threadId() != null) == branch) {
       throw WorkspaceSchedules.invalid();
     }
-    access.require(actor, Kind.SESSION, t.sessionId());
     placements.require(space, t.sessionId(), Kind.SESSION);
     UUID id = branch ? t.sourceThreadId() : t.threadId();
     harness
         .thread(id)
         .filter(thread -> thread.sessionId().equals(t.sessionId()))
-        .orElseThrow(ResourceAccess::notFound);
+        .orElseThrow(WorkspaceService::resourceNotFound);
     return id;
   }
 
   /** Null means the relevant execution tree still has obligations or has been stopped. */
   UUID submit(StudioPrincipal actor, UUID space, ScheduleDTO schedule, UUID key, UUID previous) {
     var t = schedule.target();
-    UUID source = requireTarget(actor, space, t);
+    UUID source = requireTarget(space, t);
     var runtime = runtimes.getObject();
     var roots = new ArrayList<UUID>();
     if (source != null) {

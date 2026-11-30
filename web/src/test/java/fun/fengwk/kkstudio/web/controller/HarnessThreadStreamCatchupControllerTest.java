@@ -7,6 +7,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,6 +20,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadStreamCatchupController;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
@@ -31,6 +36,8 @@ import java.util.UUID;
 /** 冻结的流式追帧 HTTP 契约：成功固定 202；请求形状严格 400；Thread 不存在 404；不匹配/过期 attempt 仍是 202 no-op。 */
 class HarnessThreadStreamCatchupControllerTest {
 
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(new UUID(0L, 5L), "tester", StudioRole.USER);
   private static final UUID THREAD = new UUID(0L, 1L);
   private static final UUID INVOCATION = new UUID(0L, 2L);
   private static final String THREAD_TEXT = THREAD.toString();
@@ -47,6 +54,9 @@ class HarnessThreadStreamCatchupControllerTest {
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+            .defaultRequest(
+                get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
             .setControllerAdvice(
                 new ProblemAdvice(new MessageService()),
                 new HttpBoundaryConfiguration.CanonicalUuidBinding())
@@ -55,7 +65,7 @@ class HarnessThreadStreamCatchupControllerTest {
 
   @Test
   void acceptedRequestReturns202AndForwardsExactTarget() throws Exception {
-    doNothing().when(catchupService).catchUp(THREAD, INVOCATION, 3);
+    doNothing().when(catchupService).catchUp(PRINCIPAL, THREAD, INVOCATION, 3);
 
     mockMvc
         .perform(
@@ -65,7 +75,7 @@ class HarnessThreadStreamCatchupControllerTest {
         .andExpect(status().isAccepted())
         .andExpect(content().string(""));
 
-    verify(catchupService).catchUp(THREAD, INVOCATION, 3);
+    verify(catchupService).catchUp(PRINCIPAL, THREAD, INVOCATION, 3);
   }
 
   @Test
@@ -113,7 +123,7 @@ class HarnessThreadStreamCatchupControllerTest {
                 .content(validBody()))
         .andExpect(status().isBadRequest());
 
-    verify(catchupService, never()).catchUp(any(), any(), anyInt());
+    verify(catchupService, never()).catchUp(any(), any(), any(), anyInt());
   }
 
   @Test
@@ -121,7 +131,7 @@ class HarnessThreadStreamCatchupControllerTest {
     // 领域拒绝必须经真实 HTTP advice 输出 validation，而不是伪造成功。
     doThrow(DomainException.validation("stream_catchup", "attempt must be positive"))
         .when(catchupService)
-        .catchUp(THREAD, INVOCATION, 0);
+        .catchUp(PRINCIPAL, THREAD, INVOCATION, 0);
     mockMvc
         .perform(
             post("/api/harness/builtin/threads/{threadId}/stream-catchup", THREAD_TEXT)

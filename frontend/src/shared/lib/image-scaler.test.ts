@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { computeScaledDimensions } from './image-scaler'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { computeScaledDimensions, scaleImageFile } from './image-scaler'
 
 describe('computeScaledDimensions', () => {
   it('fits landscape, portrait, and square images within the selected tier', () => {
@@ -19,5 +19,35 @@ describe('computeScaledDimensions', () => {
     expect(() => computeScaledDimensions(8000, 5001, 'ORIGINAL')).toThrow(
       'image of 8000x5001 pixels exceeds the decodable pixel budget 40000000',
     )
+  })
+})
+
+describe('scaleImageFile', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('keeps animated GIF bytes at ORIGINAL and rejects a tier that would discard frames', async () => {
+    // 用两个帧走真实动画检测，只替代 jsdom 不支持的浏览器解码。
+    const frame = [0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 0x01, 0]
+    const bytes = Uint8Array.of(
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, // GIF89a
+      0xd0, 0x07, 0xe8, 0x03, 0x80, 0, 0, // 2000×1000 logical screen
+      0, 0, 0, 255, 255, 255, // global color table
+      ...frame, ...frame, 0x3b,
+    )
+    const file = new File([bytes], 'animated.gif', { type: 'image/gif' })
+    const close = vi.fn()
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({ width: 2000, height: 1000, close })))
+
+    const original = await scaleImageFile(file, 'ORIGINAL')
+    expect(original.file).toBe(file)
+    expect(original).toEqual({
+      file,
+      originalWidth: 2000,
+      originalHeight: 1000,
+      storedWidth: 2000,
+      storedHeight: 1000,
+    })
+    await expect(scaleImageFile(file, '720P')).rejects.toThrow('multi-frame image must not be resized to 720P')
+    expect(close).toHaveBeenCalledTimes(2)
   })
 })
