@@ -20,7 +20,7 @@ import java.util.List;
  * </ul>
  *
  * 其余场景返回 {@code null}，由 Spring 返回 404。已映射的 Controller 路径（例如 {@code
- * /api/chat-spaces/{spaceId}/tree}）由 {@code RequestMappingHandlerMapping} 优先匹配，本 resolver 不参与。
+ * /api/workspaces/{workspaceId}/tree}）由 {@code RequestMappingHandlerMapping} 优先匹配，本 resolver 不参与。
  *
  * @author fengwk
  */

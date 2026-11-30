@@ -523,36 +523,6 @@ export interface CanvasTransformDTO {
   height: number
 }
 
-/** Java：fun.fengwk.kkstudio.workspace.dto.ChatSpaceCreateDTO */
-export interface ChatSpaceCreateDTO {
-  title: string
-  rootFolderName: string
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-  defaultYoloEnabled?: boolean | null
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ChatSpaceDTO */
-export interface ChatSpaceDTO {
-  id: string
-  title: string
-  archivedAt?: number | null
-  version: string
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-  defaultYoloEnabled: boolean
-}
-
-/** Java：fun.fengwk.kkstudio.workspace.dto.ChatSpacePatchDTO */
-export interface ChatSpacePatchDTO {
-  expectedVersion: string
-  title?: string | null
-  archived?: boolean | null
-  defaultYoloEnabled?: boolean | null
-  defaultAgentName?: string | null
-  defaultEnvironmentId?: string | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO */
 export interface ConfigSyncExportDTO {
   yaml: string
@@ -1512,7 +1482,7 @@ export interface InteractionInput {
   threadId: string
   sessionId: string
   rootThreadId: string
-  owner: InteractionOwnerDTO
+  source: InteractionSourceDTO
   toolCallId: string
   toolName: string
   argumentsJson: string
@@ -1526,7 +1496,7 @@ export interface InteractionApproval {
   threadId: string
   sessionId: string
   rootThreadId: string
-  owner: InteractionOwnerDTO
+  source: InteractionSourceDTO
   toolCallId: string
   toolName: string
   argumentsJson: string
@@ -1539,7 +1509,7 @@ export interface InteractionApproval {
 export interface InteractionEnvironmentWait {
   type: 'ENVIRONMENT_WAIT'
   rootThreadId: string
-  owner: InteractionOwnerDTO
+  source: InteractionSourceDTO
   environmentId: string
   environmentName: string
   waitingCount: number
@@ -1552,20 +1522,20 @@ export type InteractionDTO =
   | InteractionApproval
   | InteractionEnvironmentWait
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionOwnerDTO */
-export interface InteractionOwnerDTO {
-  kind: string
-  id: string
-  title?: string | null
-  link?: string | null
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO */
 export interface InteractionPageDTO {
   items: InteractionDTO[]
   nextCursor?: string | null
   total: number
   freshnessAt?: number | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO */
+export interface InteractionSourceDTO {
+  kind: string
+  id: string
+  title?: string | null
+  link?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.harness.api.retry.InvocationRetryBackoffStrategy */
@@ -2153,6 +2123,7 @@ export interface ScheduleDTO {
   trigger: ScheduleTriggerDTO
   timeZone: string
   target: ScheduleTargetDTO
+  runAsUserId: string
   nextDueAt?: number | null
   version: string
 }
@@ -2176,6 +2147,7 @@ export interface SchedulePatchDTO {
   trigger?: ScheduleTriggerDTO | null
   timeZone?: string | null
   target?: ScheduleTargetDTO | null
+  runAsSelf?: boolean | null
 }
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.SchedulePreviewDTO */
@@ -2195,6 +2167,7 @@ export interface ScheduleRunDTO {
   scheduledAt: number
   startedAt?: number | null
   timeZone: string
+  actorUserId: string
   result: ScheduleRunResult
   reason?: string | null
   thread?: ScheduleRunThreadDTO | null
@@ -2311,6 +2284,7 @@ export const SECRET_UPDATE_OPERATION_VALUES: readonly SecretUpdateOperation[] = 
 /** Java：fun.fengwk.kkstudio.workspace.dto.SessionCreateDTO */
 export interface SessionCreateDTO {
   folderId?: string | null
+  agentName?: string | null
   message: HarnessUserMessageContentDTO[]
   modelSelection?: HarnessModelSelectionDTO | null
   environmentId?: string | null
@@ -2476,7 +2450,6 @@ export interface StorageUploadPendingDTO {
   id: string
   presignedPut: StoragePresignedUrlDTO
   expiresAt: number
-  format: string | null
   originalWidth: number | null
   originalHeight: number | null
   storedWidth: number | null
@@ -2489,7 +2462,6 @@ export interface StorageUploadReadyDTO {
   id: string
   blobId: string
   expiresAt: number
-  format: string | null
   originalWidth: number | null
   originalHeight: number | null
   storedWidth: number | null
@@ -2507,7 +2479,6 @@ export interface StorageUploadReserveRequestDTO {
   mediaType: string
   sizeBytes: string
   sha256: string
-  format?: string | null
   originalWidth?: number | null
   originalHeight?: number | null
   storedWidth?: number | null
@@ -2899,12 +2870,49 @@ export interface UpdateStudioUserRequestDTO {
   enabled?: boolean | null
 }
 
+/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceCreateDTO */
+export interface WorkspaceCreateDTO {
+  title: string
+  rootFolderName: string
+  defaultAgentName?: string | null
+  defaultEnvironmentId?: string | null
+  defaultYoloEnabled?: boolean | null
+}
+
+/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceDTO */
+export interface WorkspaceDTO {
+  id: string
+  title: string
+  archivedAt?: number | null
+  version: string
+  defaultAgentName?: string | null
+  defaultEnvironmentId?: string | null
+  defaultYoloEnabled: boolean
+}
+
 /** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceFolderDTO */
 export interface WorkspaceFolderDTO {
   id: string
   name: string
   children: WorkspaceFolderDTO[]
   resources: WorkspaceResourceDTO[]
+}
+
+/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceMemberDTO */
+export interface WorkspaceMemberDTO {
+  userId: string
+  username: string
+  enabled: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.workspace.dto.WorkspacePatchDTO */
+export interface WorkspacePatchDTO {
+  expectedVersion: string
+  title?: string | null
+  archived?: boolean | null
+  defaultYoloEnabled?: boolean | null
+  defaultAgentName?: string | null
+  defaultEnvironmentId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceDTO */
@@ -2981,30 +2989,9 @@ export interface WorkspaceTreeVersionDTO {
 }
 
 export interface ApiRoutes {
-  'DELETE /api/chat-spaces/{spaceId}/canvases/{canvasId}': {
-    path: { canvasId: string; spaceId: string }
-    query: { expectedRevision: string; expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/chat-spaces/{spaceId}/folders/{folderId}': {
-    path: { folderId: string; spaceId: string }
-    query: { expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/chat-spaces/{spaceId}/schedules/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedVersion: string }
+  'DELETE /api/admin/workspaces/{workspaceId}/members/{userId}': {
+    path: { userId: string; workspaceId: string }
     response: void
-  }
-  'DELETE /api/chat-spaces/{spaceId}/sessions/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedTreeVersion: string }
-    response: WorkspaceTreeVersionDTO
-  }
-  'DELETE /api/chat-spaces/{spaceId}/threads/{id}': {
-    path: { id: string; spaceId: string }
-    query: { expectedTreeVersion: string; expectedVersion: string }
-    response: WorkspaceTreeVersionDTO
   }
   'DELETE /api/platform/agents/{name}': {
     path: { name: string }
@@ -3048,6 +3035,38 @@ export interface ApiRoutes {
     path: { uploadId: string }
     response: void
   }
+  'DELETE /api/workspaces/{workspaceId}/canvases/{canvasId}': {
+    path: { canvasId: string; workspaceId: string }
+    query: { expectedRevision: string; expectedTreeVersion: string }
+    response: WorkspaceTreeVersionDTO
+  }
+  'DELETE /api/workspaces/{workspaceId}/folders/{folderId}': {
+    path: { folderId: string; workspaceId: string }
+    query: { expectedTreeVersion: string }
+    response: WorkspaceTreeVersionDTO
+  }
+  'DELETE /api/workspaces/{workspaceId}/schedules/{id}': {
+    path: { id: string; workspaceId: string }
+    query: { expectedVersion: string }
+    response: void
+  }
+  'DELETE /api/workspaces/{workspaceId}/sessions/{id}': {
+    path: { id: string; workspaceId: string }
+    query: { expectedTreeVersion: string }
+    response: WorkspaceTreeVersionDTO
+  }
+  'DELETE /api/workspaces/{workspaceId}/threads/{id}': {
+    path: { id: string; workspaceId: string }
+    query: { expectedTreeVersion: string; expectedVersion: string }
+    response: WorkspaceTreeVersionDTO
+  }
+  'GET /api/admin/workspaces': {
+    response: WorkspaceDTO[]
+  }
+  'GET /api/admin/workspaces/{workspaceId}/members': {
+    path: { workspaceId: string }
+    response: WorkspaceMemberDTO[]
+  }
   'GET /api/auth/me': {
     response: StudioAccountDTO
   }
@@ -3061,26 +3080,6 @@ export interface ApiRoutes {
   }
   'GET /api/canvas/functions': {
     response: CanvasFunctionDefinitionDTO[]
-  }
-  'GET /api/chat-spaces': {
-    response: ChatSpaceDTO[]
-  }
-  'GET /api/chat-spaces/{spaceId}/schedules': {
-    path: { spaceId: string }
-    response: ScheduleDTO[]
-  }
-  'GET /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
-    path: { id: string; spaceId: string }
-    query: { before?: string }
-    response: ScheduleRunPageDTO
-  }
-  'GET /api/chat-spaces/{spaceId}/threads/{id}': {
-    path: { id: string; spaceId: string }
-    response: WorkspaceThreadPlacementDTO
-  }
-  'GET /api/chat-spaces/{spaceId}/tree': {
-    path: { spaceId: string }
-    response: WorkspaceTreeDTO
   }
   'GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request': {
     path: { entryId: string; sessionId: string }
@@ -3211,35 +3210,59 @@ export interface ApiRoutes {
   'GET /api/users': {
     response: StudioUserDTO[]
   }
-  'PATCH /api/chat-spaces/{spaceId}': {
-    path: { spaceId: string }
-    body: ChatSpacePatchDTO
-    response: ChatSpaceDTO
+  'GET /api/workspaces': {
+    response: WorkspaceDTO[]
   }
-  'PATCH /api/chat-spaces/{spaceId}/folders/{folderId}': {
-    path: { folderId: string; spaceId: string }
-    body: FolderPatchDTO
-    response: WorkspaceTreeVersionDTO
+  'GET /api/workspaces/{workspaceId}/schedules': {
+    path: { workspaceId: string }
+    response: ScheduleDTO[]
   }
-  'PATCH /api/chat-spaces/{spaceId}/resources/{kind}/{id}': {
-    path: { id: string; kind: WorkspaceResourceKind; spaceId: string }
-    body: ResourcePatchDTO
-    response: WorkspaceTreeVersionDTO
+  'GET /api/workspaces/{workspaceId}/schedules/{id}/runs': {
+    path: { id: string; workspaceId: string }
+    query: { before?: string }
+    response: ScheduleRunPageDTO
   }
-  'PATCH /api/chat-spaces/{spaceId}/schedules/{id}': {
-    path: { id: string; spaceId: string }
-    body: SchedulePatchDTO
-    response: ScheduleDTO
-  }
-  'PATCH /api/chat-spaces/{spaceId}/threads/{id}': {
-    path: { id: string; spaceId: string }
-    body: ThreadRenameDTO
+  'GET /api/workspaces/{workspaceId}/threads/{id}': {
+    path: { id: string; workspaceId: string }
     response: WorkspaceThreadPlacementDTO
+  }
+  'GET /api/workspaces/{workspaceId}/tree': {
+    path: { workspaceId: string }
+    response: WorkspaceTreeDTO
+  }
+  'PATCH /api/admin/workspaces/{workspaceId}': {
+    path: { workspaceId: string }
+    body: WorkspacePatchDTO
+    response: WorkspaceDTO
   }
   'PATCH /api/users/{id}': {
     path: { id: string }
     body: UpdateStudioUserRequestDTO
     response: StudioUserDTO
+  }
+  'PATCH /api/workspaces/{workspaceId}/folders/{folderId}': {
+    path: { folderId: string; workspaceId: string }
+    body: FolderPatchDTO
+    response: WorkspaceTreeVersionDTO
+  }
+  'PATCH /api/workspaces/{workspaceId}/resources/{kind}/{id}': {
+    path: { id: string; kind: WorkspaceResourceKind; workspaceId: string }
+    body: ResourcePatchDTO
+    response: WorkspaceTreeVersionDTO
+  }
+  'PATCH /api/workspaces/{workspaceId}/schedules/{id}': {
+    path: { id: string; workspaceId: string }
+    body: SchedulePatchDTO
+    response: ScheduleDTO
+  }
+  'PATCH /api/workspaces/{workspaceId}/threads/{id}': {
+    path: { id: string; workspaceId: string }
+    body: ThreadRenameDTO
+    response: WorkspaceThreadPlacementDTO
+  }
+  'POST /api/admin/workspaces': {
+    body: WorkspaceCreateDTO
+    response: WorkspaceDTO
   }
   'POST /api/auth/login': {
     body?: StudioLoginRequestDTO
@@ -3276,49 +3299,6 @@ export interface ApiRoutes {
     path: { canvasId: string; nodeId: string }
     body: CanvasFunctionUnknownResolutionDTO
     response: CanvasFunctionRunDTO
-  }
-  'POST /api/chat-spaces': {
-    body: ChatSpaceCreateDTO
-    response: ChatSpaceDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/canvases': {
-    path: { spaceId: string }
-    body: CanvasCreateDTO
-    response: ResourceRefDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/folders': {
-    path: { spaceId: string }
-    body: FolderCreateDTO
-    response: FolderCreatedDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules': {
-    path: { spaceId: string }
-    body: ScheduleDraftDTO
-    response: ScheduleDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules/preview': {
-    path: { spaceId: string }
-    body: SchedulePreviewRequestDTO
-    response: SchedulePreviewDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/schedules/{id}/runs': {
-    path: { id: string; spaceId: string }
-    response: ScheduleRunDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/sessions': {
-    path: { spaceId: string }
-    body: SessionCreateDTO
-    response: SessionCreatedDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/sessions/{id}/branches': {
-    path: { id: string; spaceId: string }
-    body: TurnCutDTO
-    response: BranchCreatedDTO
-  }
-  'POST /api/chat-spaces/{spaceId}/sessions/{id}/forks': {
-    path: { id: string; spaceId: string }
-    body: TurnCutDTO
-    response: ForkCreatedDTO
   }
   'POST /api/harness/builtin/threads/{threadId}/model-request-debug': {
     path: { threadId: string }
@@ -3499,6 +3479,49 @@ export interface ApiRoutes {
   'POST /api/users': {
     body: CreateStudioUserRequestDTO
     response: StudioUserDTO
+  }
+  'POST /api/workspaces/{workspaceId}/canvases': {
+    path: { workspaceId: string }
+    body: CanvasCreateDTO
+    response: ResourceRefDTO
+  }
+  'POST /api/workspaces/{workspaceId}/folders': {
+    path: { workspaceId: string }
+    body: FolderCreateDTO
+    response: FolderCreatedDTO
+  }
+  'POST /api/workspaces/{workspaceId}/schedules': {
+    path: { workspaceId: string }
+    body: ScheduleDraftDTO
+    response: ScheduleDTO
+  }
+  'POST /api/workspaces/{workspaceId}/schedules/preview': {
+    path: { workspaceId: string }
+    body: SchedulePreviewRequestDTO
+    response: SchedulePreviewDTO
+  }
+  'POST /api/workspaces/{workspaceId}/schedules/{id}/runs': {
+    path: { id: string; workspaceId: string }
+    response: ScheduleRunDTO
+  }
+  'POST /api/workspaces/{workspaceId}/sessions': {
+    path: { workspaceId: string }
+    body: SessionCreateDTO
+    response: SessionCreatedDTO
+  }
+  'POST /api/workspaces/{workspaceId}/sessions/{id}/branches': {
+    path: { id: string; workspaceId: string }
+    body: TurnCutDTO
+    response: BranchCreatedDTO
+  }
+  'POST /api/workspaces/{workspaceId}/sessions/{id}/forks': {
+    path: { id: string; workspaceId: string }
+    body: TurnCutDTO
+    response: ForkCreatedDTO
+  }
+  'PUT /api/admin/workspaces/{workspaceId}/members/{userId}': {
+    path: { userId: string; workspaceId: string }
+    response: void
   }
   'PUT /api/auth/password': {
     body: StudioPasswordRequestDTO

@@ -111,7 +111,6 @@ function renderDraftPane({
               open={vi.fn()}
               openBeside={vi.fn()}
               onUnsentChange={onUnsentChange}
-              openSpaceSettings={vi.fn()}
             />
           </MemoryRouter>
         </ApplicationEventProvider>
