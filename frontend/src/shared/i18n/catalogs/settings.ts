@@ -140,6 +140,9 @@ export const settingsCatalog = {
     'en-US': 'Plugins',
     'zh-CN': '插件',
   },
+  'plugins.inbox': { 'en-US': 'Plugin inbox', 'zh-CN': '插件待办' },
+  'plugins.inboxEmpty': { 'en-US': 'No pending plugin tasks', 'zh-CN': '暂无插件待办' },
+  'plugins.inboxRefresh': { 'en-US': 'Refresh', 'zh-CN': '刷新' },
   'plugins.empty': {
     'en-US': 'No plugins installed',
     'zh-CN': '未安装任何插件',
