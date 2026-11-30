@@ -30,10 +30,12 @@ done
 [ -z "$(find "$tmp/ide-extension" -name '*.test.cjs' -print -quit)" ] || fail 'release archive unexpectedly contains the IDE extension test suite'
 [ -f "$tmp/runtime-manifest.json" ] || fail 'archive is missing runtime manifest'
 [ -f "$tmp/LICENSE" ] && [ -f "$tmp/THIRD_PARTY_NOTICES" ] || fail 'archive is missing legal notices'
-ripgrep_binary=$(find "$tmp" -type f \( -name rg -o -name rg.exe \) -print -quit)
-[ -z "$ripgrep_binary" ] || fail "release archive unexpectedly contains ripgrep binary: $ripgrep_binary"
-ripgrep_package=$(find "$tmp/runtime/code-server" -type d -name 'ripgrep*' -print -quit)
-[ -z "$ripgrep_package" ] || fail "release archive unexpectedly contains ripgrep package: $ripgrep_package"
+code_server="$tmp/runtime/code-server"
+node="$code_server/lib/node"
+[ -x "$node" ] || fail 'archive is missing executable bundled Node'
+probe="$code_server/lib/vscode/.kk-studio-smoke-ripgrep.mjs"
+cp -- "$(dirname -- "${BASH_SOURCE[0]}")/smoke-ripgrep.mjs" "$probe"
+env -u NODE_OPTIONS -u NODE_PATH -u npm_config_arch "$node" "$probe" || fail 'bundled code-server ripgrep smoke failed'
 version=$($binary --version 2>&1) || fail 'daemon --version failed'
 [[ $version =~ ^kk-studio-daemon\ [0-9A-Za-z._+-]+$ ]] || fail "unexpected daemon version output: $version"
 if [ "$platform" = linux-amd64 ] || [ "$platform" = linux-arm64 ]; then

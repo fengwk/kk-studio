@@ -173,10 +173,12 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 工作流上传 GitHub Release。安装器不要求宿主 Go、Node 或 JDK；归档包含 Go 可执行文件及供 IDE 使用的冻结
 code-server 运行时。
 
-Windows 发行归档在 `daemon-release` 的 `windows-latest` smoke job 中，用该 runner 默认的 Windows PowerShell
-运行 [scripts/daemon/smoke-archive.ps1](../../scripts/daemon/smoke-archive.ps1)：解包归档，检查 Daemon 可执行文件、
-code-server runtime、IDE extension 与法律文件，执行 daemon `--version`，并拒绝 ripgrep binary 与
-ripgrep package。该步骤只做归档烟测，不执行安装，也没有 Windows PowerShell 5.1 与 PowerShell 7 的双矩阵。
+`daemon-release` 在各原生平台解包并检查 Daemon、code-server、IDE 扩展与法律文件，执行 Daemon `--version`。
+归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从
+`runtime/code-server/lib/vscode` 解析并加载该包，确认 `rgPath` 指向归档内 code-server 运行时中的文件，并执行
+`--version`。Windows 使用 `windows-latest` runner 默认的 Windows PowerShell 运行
+[scripts/daemon/smoke-archive.ps1](../../scripts/daemon/smoke-archive.ps1)，不单独运行 PowerShell 7 矩阵。
+该步骤只做归档烟测，不执行安装。
 Windows 安装器与受管更新的源码契约由上述 Node 测试覆盖；它们不注册真实 ScheduledTasks。
 
 `npm --prefix frontend run test:install:windows` 是 Windows 上的手动入口，验证一行下载命令的 UTF-8、

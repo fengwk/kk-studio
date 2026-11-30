@@ -20,14 +20,25 @@ try {
     $extensionTests = Get-ChildItem -LiteralPath (Join-Path $temp 'ide-extension') -Recurse -File -Filter '*.test.cjs' |
         Select-Object -First 1
     if ($null -ne $extensionTests) { throw 'release archive unexpectedly contains the IDE extension test suite' }
-    $ripgrepBinary = Get-ChildItem -LiteralPath $temp -Recurse -File |
-        Where-Object { $_.Name -in @('rg', 'rg.exe') } |
-        Select-Object -First 1
-    if ($null -ne $ripgrepBinary) { throw "release archive unexpectedly contains ripgrep binary: $($ripgrepBinary.FullName)" }
-    $ripgrepPackage = Get-ChildItem -LiteralPath (Join-Path $temp 'runtime\code-server') -Recurse -Directory |
-        Where-Object { $_.Name -like 'ripgrep*' } |
-        Select-Object -First 1
-    if ($null -ne $ripgrepPackage) { throw "release archive unexpectedly contains ripgrep package: $($ripgrepPackage.FullName)" }
+    $codeServer = Join-Path $temp 'runtime\code-server'
+    $node = Join-Path $codeServer 'lib\node.exe'
+    if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw 'archive is missing bundled Node' }
+    $probe = Join-Path $codeServer 'lib\vscode\.kk-studio-smoke-ripgrep.mjs'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke-ripgrep.mjs') -Destination $probe
+    $savedEnv = @{}
+    try {
+        foreach ($variable in @('NODE_OPTIONS', 'NODE_PATH', 'npm_config_arch')) {
+            $savedEnv[$variable] = [Environment]::GetEnvironmentVariable($variable)
+            [Environment]::SetEnvironmentVariable($variable, $null)
+        }
+        & $node $probe
+        if ($LASTEXITCODE -ne 0) { throw 'bundled code-server ripgrep smoke failed' }
+    }
+    finally {
+        foreach ($variable in $savedEnv.Keys) {
+            [Environment]::SetEnvironmentVariable($variable, $savedEnv[$variable])
+        }
+    }
     $version = & $binary --version
     if ($LASTEXITCODE -ne 0 -or $version -notmatch '^kk-studio-daemon [0-9A-Za-z._+-]+$') { throw 'daemon --version failed' }
     Write-Output "archive smoke ok: $name ($version)"
