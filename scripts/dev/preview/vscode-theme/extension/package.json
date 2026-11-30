@@ -2,7 +2,7 @@
   "name": "kk-studio-theme-preview",
   "displayName": "KK Studio Theme Preview",
   "description": "Purely declarative KK Studio Dark workbench theme preview derived from frontend semantic tokens.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "kk-studio",
   "license": "Apache-2.0",
   "categories": [

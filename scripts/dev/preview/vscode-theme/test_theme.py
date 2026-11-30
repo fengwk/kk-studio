@@ -74,7 +74,7 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
         base_manifest = {
             "publisher": "kk-studio",
             "name": "kk-studio-theme-preview",
-            "version": "0.1.0",
+            "version": check.EXPECTED_PREVIEW_VERSION,
             "engines": {"vscode": "^1.148.0"},
             "contributes": {
                 "themes": [
@@ -87,9 +87,9 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
                 ]
             },
         }
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, "prohibited executable/dependency key present: main"):
             check.verify_manifest({**base_manifest, "main": "./extension.js"}, "fixture-main")
-        with self.assertRaises(AssertionError):
+        with self.assertRaisesRegex(AssertionError, r"engines\.vscode must be"):
             check.verify_manifest({**base_manifest, "engines": {"vscode": "*"}}, "fixture-wildcard")
 
     def test_full_check_and_key_theme_behaviors(self) -> None:
@@ -116,15 +116,12 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
             "panel.background",
             "tab.activeBackground",
         ):
+            self.assertEqual(colors[key], "#0d0f0e")
+
+        for key in ("sideBar.background", "activityBar.background", "statusBar.background"):
             self.assertEqual(colors[key], "#101412")
 
-        for key in (
-            "sideBar.background",
-            "activityBar.background",
-            "titleBar.activeBackground",
-            "statusBar.background",
-            "editorGroupHeader.tabsBackground",
-        ):
+        for key in ("titleBar.activeBackground", "editorGroupHeader.tabsBackground"):
             self.assertEqual(colors[key], "#171c19")
 
         self.assertEqual(colors["input.background"], "#202723")

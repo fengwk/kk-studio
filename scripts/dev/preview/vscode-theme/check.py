@@ -30,6 +30,7 @@ from theme_compiler import (
 DEFAULT_VSCODE_APP = Path("/usr/share/code/resources/app")
 EXPECTED_VSCODE_VERSION = "1.148.0"
 EXPECTED_ENGINE = "^1.148.0"
+EXPECTED_PREVIEW_VERSION = "0.1.1"
 PROHIBITED_MANIFEST_KEYS = {
     "main",
     "browser",
@@ -133,7 +134,7 @@ def verify_manifest(manifest: dict, source_label: str) -> None:
         raise AssertionError(f"{source_label}: unexpected publisher {manifest.get('publisher')!r}")
     if manifest.get("name") != "kk-studio-theme-preview":
         raise AssertionError(f"{source_label}: unexpected name {manifest.get('name')!r}")
-    if manifest.get("version") != "0.1.0":
+    if manifest.get("version") != EXPECTED_PREVIEW_VERSION:
         raise AssertionError(f"{source_label}: unexpected version {manifest.get('version')!r}")
     engines = manifest.get("engines")
     if not isinstance(engines, dict) or engines.get("vscode") != EXPECTED_ENGINE:
@@ -200,7 +201,7 @@ def verify_vsix_package(vsix_path: Path, expected_syntax: dict) -> dict:
         if (
             identity.attrib.get("Id") != "kk-studio-theme-preview"
             or identity.attrib.get("Publisher") != "kk-studio"
-            or identity.attrib.get("Version") != "0.1.0"
+            or identity.attrib.get("Version") != EXPECTED_PREVIEW_VERSION
         ):
             raise AssertionError(f"Unexpected Identity attributes: {identity.attrib}")
 
@@ -291,16 +292,27 @@ def run_checks(vscode_app: Path | None = None) -> dict:
             raise AssertionError(f"High-contrast color must not be overridden: {forbidden}")
 
     expected_mappings = {
-        "editor.background": resolved_tokens["--bg"],
-        "welcomePage.background": resolved_tokens["--bg"],
-        "terminal.background": resolved_tokens["--bg"],
-        "panel.background": resolved_tokens["--bg"],
-        "tab.activeBackground": resolved_tokens["--bg"],
+        "editor.background": resolved_tokens["--stage-bg"],
+        "editorGutter.background": resolved_tokens["--stage-bg"],
+        "breadcrumb.background": resolved_tokens["--stage-bg"],
+        "welcomePage.background": resolved_tokens["--stage-bg"],
+        "terminal.background": resolved_tokens["--stage-bg"],
+        "panel.background": resolved_tokens["--stage-bg"],
+        "tab.activeBackground": resolved_tokens["--stage-bg"],
+        "tab.unfocusedActiveBackground": resolved_tokens["--stage-bg"],
         "editorGroupHeader.tabsBackground": resolved_tokens["--surface"],
-        "sideBar.background": resolved_tokens["--surface"],
-        "activityBar.background": resolved_tokens["--surface"],
+        "editorGroupHeader.connectedTabsBackground": resolved_tokens["--surface"],
+        "surface.background": resolved_tokens["--surface-overlay"],
+        "sideBar.background": resolved_tokens["--surface-overlay"],
+        "activityBar.background": resolved_tokens["--surface-overlay"],
+        "modernActivityBar.background": resolved_tokens["--surface-overlay"],
         "titleBar.activeBackground": resolved_tokens["--surface"],
-        "statusBar.background": resolved_tokens["--surface"],
+        "statusBar.background": resolved_tokens["--bg"],
+        "surface.border": resolved_tokens["--border"],
+        "editor.border": resolved_tokens["--border"],
+        "modernPanel.border": resolved_tokens["--border"],
+        "modernSash.gripForeground": resolved_tokens["--border-hover"],
+        "editorOverviewRuler.border": "#00000000",
         "input.background": resolved_tokens["--surface-raised"],
         "input.border": "#00000000",
         "focusBorder": resolved_tokens["--border"],
@@ -318,6 +330,12 @@ def run_checks(vscode_app: Path | None = None) -> dict:
             raise AssertionError(
                 f"Semantic mapping mismatch for {color_id}: expected {expected_hex}, got {actual_hex}"
             )
+
+    # VS Code draws overview ruler marks below the thumb, so all thumb states need alpha.
+    for state in ("background", "hoverBackground", "activeBackground"):
+        color_id = f"scrollbarSlider.{state}"
+        if not 0 < hex_to_rgba(colors[color_id])[3] < 1:
+            raise AssertionError(f"{color_id} must be visible without covering overview ruler marks")
 
     # 2. Native VS Code color ID registry verification.
     snapshot_path = t_dir / "vendor" / "theme-defaults" / "vscode-color-ids.json"
@@ -382,7 +400,7 @@ def run_checks(vscode_app: Path | None = None) -> dict:
             if out_a[fname]["sha256"] != out_b[fname]["sha256"]:
                 raise AssertionError(f"Build is not byte-for-byte reproducible for {fname}")
 
-        vsix_path = Path(out_a["kk-studio-theme-preview-0.1.0.vsix"]["path"])
+        vsix_path = Path(out_a[f"kk-studio-theme-preview-{EXPECTED_PREVIEW_VERSION}.vsix"]["path"])
         packaged_theme = verify_vsix_package(vsix_path, expected_syntax)
 
         standalone_theme = json.loads(

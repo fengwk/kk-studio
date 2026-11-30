@@ -316,16 +316,18 @@ Debug 标题和关闭按钮同一行对齐；中列选中后右列直接展示�
 
 | 语义 | 当前颜色 | VS Code 区域 |
 | --- | --- | --- |
-| `--bg` | `#101412` | 编辑器、欢迎页、终端、内容面板 |
-| `--surface` | `#171c19` | Explorer、活动栏、标题栏、状态栏、标签栏 |
+| `--stage-bg` | `#0d0f0e` | 编辑器、欢迎页、终端、内容面板 |
+| `--bg` / `--surface-overlay` | `#101412` | 状态栏 / Explorer、活动栏 |
+| `--surface` | `#171c19` | 标题栏、标签栏 |
 | `--surface-hover` | `#1b211e` | 悬浮层次 |
 | `--surface-raised` | `#202723` | 输入框和需要抬高的控件表面 |
-| `--border` | `#2b342f` | 真实分区的 1px 分隔与项目焦点样式 |
+| `--border` | `#2b342f` | 卡片边框、分区的 1px 分隔与项目焦点样式 |
+| `--border-hover` | `#3e4b43` | 分栏拖动手柄 |
 | `--fg` / `--fg-muted` | `#edf2ed` / `#9aa59d` | 正文与次要信息 |
 | `--accent` / `--fg-on-accent` | `#71e79a` / `#102015` | 主按钮、链接和可交互强调 |
 | `--accent-soft` | 强调色 13% 透明度 | 文件列表、菜单、标签的柔和选中态 |
 
-边框只表达真实分组或状态；避免外层 pane 和内层工作台重复包围。错误、警告、信息保留各自颜色，不全部刷成绿色。原生 Dark Modern 的 tokenColors 和 semanticTokenColors 不改，终端 ANSI、代码字体、图标、布局和圆角不在本轮强行重做。颜色主题不能保证所有原生控件的尺寸与 KK Studio 完全一致。
+边框只表达真实分组或状态；避免外层 pane 和内层工作台重复包围。滚动条滑块从 `--fg-muted` 派生，贴近 KK Studio 原生滚动条的明度，同时保留透明度以显示滑块下方的错误和搜索标记。编辑器概览标尺不再使用额外分隔线。错误、警告、信息保留各自颜色。原生 Dark Modern 的 tokenColors 和 semanticTokenColors 不改，主题不调整终端 ANSI、字体、图标、布局或控件尺寸。
 
 主题通过原生 colors/theme 机制生效。首帧背景与最终工作台一致；用户主动选择其他主题后不反复改回，不修改项目中的 `.vscode/settings.json`，不通过共享全局 settings 写入来让 A 窗口影响 B。
 
@@ -333,7 +335,7 @@ Debug 标题和关闭按钮同一行对齐；中列选中后右列直接展示�
 
 本地预览扩展为 `kk-studio.kk-studio-theme-preview`，主题名 `KK Studio Dark`。它只贡献主题，没有 JS 入口、activationEvents、命令、运行依赖或网络请求；语法基线从本机 VS Code 1.148.0 的内建主题固定提取，保留 MIT 来源与校验值。预览限制在匹配版本范围，不能据此声称受管 code-server 已视觉验收。
 
-离线构建输出 VSIX、完整主题 JSON，以及仅工作台颜色的 `workbench.colorCustomizations` JSON。详细命令、隔离预览和撤销见 [主题预览使用说明](../scripts/dev/preview/vscode-theme/README.md)。使用覆盖 JSON 时须合并而不是替换整个 settings；高对比主题应保留原生策略，不把普通深色覆盖全局套到它上面。
+离线构建输出 VSIX、完整主题 JSON，以及仅工作台颜色的 `workbench.colorCustomizations` JSON。隔离预览可使用独立设置体验 10px 编辑器滚动条和紧凑布局；这两项不写进 VSIX，也不改变 Explorer 和终端的滚动条宽度。详细命令、预览和撤销见 [主题预览使用说明](../scripts/dev/preview/vscode-theme/README.md)。使用覆盖 JSON 时须合并而不是替换整个 settings；高对比主题应保留原生策略，不把普通深色覆盖全局套到它上面。
 
 用户确认本地外观后，把同一映射产物作为纯主题贡献随受管发行提供，并在 managed workbench 的默认主题与 startup palette 中采用相同色值。受管版本的 color ID 支持和语法基线单独固定、验证；主题源码生成一次，供首帧与最终主题使用，不维护第二套手写色板。若需要修改 code-server patch，生成新的 runtime 发行版本与 SHA256，再更新 Daemon manifest，不覆盖已有 runtime 资产。
 
