@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.join.ThreadJoin;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.model.ModelRequestMaterializer;
@@ -147,16 +146,21 @@ public final class ProviderRequestPreviewService {
             .orElseThrow(() -> frozenCompactionUnavailable("compaction join does not exist"));
     requireFrozenCompactionJoin(join, frozen, ownerThreadId);
 
-    ThreadSnapshot childSnapshot;
+    ThreadState childThread;
     try {
-      childSnapshot = runtime.getThreadSnapshot(frozen.childThreadId());
+      childThread =
+          runtime
+              .findThreadState(frozen.childThreadId())
+              .orElseThrow(
+                  () ->
+                      DomainException.notFound(
+                          "thread", "thread " + frozen.childThreadId() + " does not exist"));
     } catch (DomainException error) {
       if (error.code() != DomainErrorCode.NOT_FOUND || !"thread".equals(error.resource())) {
         throw error;
       }
       throw frozenCompactionUnavailable("compaction child thread does not exist", error);
     }
-    ThreadState childThread = childSnapshot.thread();
     ThreadConstraints constraints =
         requireFrozenChildThread(childThread, parentSessionId, ownerThreadId, frozen);
 

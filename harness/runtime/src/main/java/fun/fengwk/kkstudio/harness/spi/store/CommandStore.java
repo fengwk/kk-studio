@@ -22,6 +22,9 @@ public interface CommandStore {
   /** 读取 Thread 全部 QUEUED Command；要求 Thread 已锁定，返回行视为已锁定。 */
   List<ThreadCommand> loadQueued(UUID threadId);
 
+  /** 从一致读快照列出 QUEUED Command，不取得或登记写锁。 */
+  List<ThreadCommand> listQueued(UUID threadId);
+
   /** 判断是否存在 sequence 大于给定值的 APPLIED NOTIFICATION Command。 */
   boolean hasAppliedNotificationAfter(UUID threadId, long afterSequence);
 

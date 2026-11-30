@@ -579,6 +579,12 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     String threadUrl = "/api/harness/threads/" + session.get("threadId").asText();
     String canvasUrl = "/api/canvas/canvases/" + canvas.get("id").asText();
     mvc.perform(get(threadUrl).cookie(login)).andExpect(status().isOk());
+    // The HTTP tree stays in a PostgreSQL read-only snapshot and still returns the member's root.
+    mvc.perform(get(threadUrl + "/tree").cookie(login))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].threadId").value(session.get("threadId").asText()));
+    mvc.perform(get(threadUrl + "/compaction-availability").cookie(login))
+        .andExpect(status().isOk());
     mvc.perform(get(canvasUrl).cookie(login)).andExpect(status().isOk());
     accounts.create("other-admin", "workspace-test-account", StudioRole.ADMIN);
     Cookie outsider =

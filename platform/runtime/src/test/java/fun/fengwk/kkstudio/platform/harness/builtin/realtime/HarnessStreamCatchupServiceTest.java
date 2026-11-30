@@ -101,7 +101,7 @@ class HarnessStreamCatchupServiceTest {
               return null;
             })
         .when(resourceAccess)
-        .requireThread(PRINCIPAL, THREAD);
+        .lockThread(PRINCIPAL, THREAD);
     snapshot = mock(ThreadSnapshot.class);
     generation = mock(GenerationProjection.class);
     codec = new HarnessStreamCatchupNotificationCodec();
@@ -149,7 +149,7 @@ class HarnessStreamCatchupServiceTest {
 
   @Test
   void deniedThreadDoesNotReadAttemptOrEnqueueCheckpoint() {
-    doThrow(ResourceAccess.notFound()).when(resourceAccess).requireThread(PRINCIPAL, THREAD);
+    doThrow(ResourceAccess.notFound()).when(resourceAccess).lockThread(PRINCIPAL, THREAD);
 
     assertThrows(
         DomainException.class, () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT));

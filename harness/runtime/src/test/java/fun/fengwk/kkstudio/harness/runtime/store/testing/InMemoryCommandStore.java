@@ -65,18 +65,22 @@ final class InMemoryCommandStore implements CommandStore {
     // 锁序 Thread -> commands：先锁 Thread 才能读它的 mailbox。
     tx.locks().requireLocked(InMemoryHarnessLocks.LockKey.thread(threadId));
     tx.locks().requireCanLockRank(InMemoryHarnessLocks.LockRank.COMMAND, threadId);
-    List<ThreadCommand> queued =
-        state.commands.values().stream()
-            .filter(
-                command ->
-                    command.threadId().equals(threadId)
-                        && command.state() == ThreadCommandState.QUEUED)
-            .sorted(Comparator.comparingLong(ThreadCommand::sequence))
-            .toList();
+    List<ThreadCommand> queued = listQueued(threadId);
     for (ThreadCommand command : queued) {
       tx.locks().lock(InMemoryHarnessLocks.LockKey.command(command.threadId(), command.sequence()));
     }
     return queued;
+  }
+
+  @Override
+  public List<ThreadCommand> listQueued(UUID threadId) {
+    tx.checkOpen();
+    return state.commands.values().stream()
+        .filter(
+            command ->
+                command.threadId().equals(threadId) && command.state() == ThreadCommandState.QUEUED)
+        .sorted(Comparator.comparingLong(ThreadCommand::sequence))
+        .toList();
   }
 
   @Override

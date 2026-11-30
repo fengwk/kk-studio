@@ -62,6 +62,30 @@ class HarnessRuntimeSnapshotTest {
   }
 
   @Test
+  void narrowThreadReadsReturnStateAndCompletePath() {
+    HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
+
+    ThreadState state = runtime.findThreadState(baseline.threadId()).orElseThrow();
+    var history = runtime.getThreadHistory(baseline.threadId());
+
+    assertEquals(baseline.threadId(), state.id());
+    assertEquals(state, history.thread());
+    assertEquals(baseline.rootEntryId(), history.path().head().id());
+    assertEquals(
+        List.of(baseline.rootEntryId()),
+        history.path().entries().stream().map(entry -> entry.id()).toList());
+    assertTrue(runtime.findThreadState(TestIds.id(999)).isEmpty());
+  }
+
+  @Test
+  void missingThreadHistoryIsNotFound() {
+    DomainException error =
+        assertThrows(DomainException.class, () -> runtime.getThreadHistory(TestIds.id(999)));
+    assertEquals(DomainErrorCode.NOT_FOUND, error.code());
+    assertEquals("thread", error.resource());
+  }
+
+  @Test
   void rootBaselineSnapshotExposesNoModelOrTools() {
     HarnessRuntimeTestSupport.Baseline baseline = seedBaseline(store);
     ThreadSnapshot snapshot = runtime.getThreadSnapshot(baseline.threadId());

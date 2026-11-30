@@ -32,6 +32,7 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ExecutionRootFacts;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -254,6 +255,12 @@ public final class HarnessRuntime {
     return store.transaction(tx -> tx.threads().find(threadId).map(ThreadState::sessionId));
   }
 
+  /** 查询 Thread 的当前 durable state；Thread 不存在时为空。 */
+  public Optional<ThreadState> findThreadState(UUID threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return store.transaction(tx -> tx.threads().find(threadId));
+  }
+
   /**
    * Thread durable version 的窄查询：只读取 invalidation cursor，不装载 Entry 历史或运行时上下文。
    *
@@ -352,6 +359,11 @@ public final class HarnessRuntime {
   /** 读取目标 Thread 所属执行树的窄摘要：按不可变 {@code rootThreadId} 取同根全部 Thread。 */
   public List<ThreadTreeNode> getThreadTree(UUID threadId) {
     return treeProjector.project(threadId);
+  }
+
+  /** 在同一个只读快照中投影执行树，不获取树锁或 Thread 行锁。 */
+  public List<ThreadTreeNode> readThreadTree(UUID threadId) {
+    return treeProjector.readSnapshot(threadId);
   }
 
   /**
@@ -632,6 +644,26 @@ public final class HarnessRuntime {
    */
   public ToolInvocation decideToolApproval(ToolApprovalCommand command) {
     return toolInputControl.decideApproval(command);
+  }
+
+  /**
+   * 读取 Thread 当前 durable state 与完整 EntryPath，不读取运行时投影，也不获取锁。
+   *
+   * <p>Thread 不存在时按领域 NOT_FOUND 拒绝。
+   */
+  public ThreadHistory getThreadHistory(UUID threadId) {
+    Objects.requireNonNull(threadId, "threadId");
+    return store.readSnapshot(
+        tx -> {
+          ThreadState thread =
+              tx.threads()
+                  .find(threadId)
+                  .orElseThrow(
+                      () ->
+                          DomainException.notFound(
+                              "thread", "thread " + threadId + " does not exist"));
+          return new ThreadHistory(thread, tx.entries().loadPath(thread.headEntryId()));
+        });
   }
 
   /**

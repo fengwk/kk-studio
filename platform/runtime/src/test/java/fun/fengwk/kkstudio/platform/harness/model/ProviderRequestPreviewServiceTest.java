@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -27,7 +28,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
@@ -37,9 +37,7 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntrySlice;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
@@ -57,8 +55,6 @@ import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
@@ -185,7 +181,7 @@ class ProviderRequestPreviewServiceTest {
   @AfterEach
   void verifyReadOnlyBoundaries() {
     // 测试意图：成功及各类拒绝都只允许读取，不触达 Session 之外的写入口。
-    verify(runtime, atLeast(0)).getThreadSnapshot(any());
+    verify(runtime, atLeast(0)).findThreadState(any());
     verify(runtime, atLeast(0)).getSessionEntries(any());
     verify(runtime, atLeast(0)).findJoin(any());
     verify(runtime, atLeast(0)).findCompactionTurnStart(any(), any());
@@ -255,7 +251,7 @@ class ProviderRequestPreviewServiceTest {
         "the previewed output must not enter its own request prefix");
 
     // 历史预览只读 Session 全树，也不需要任何 Thread。
-    verify(runtime, never()).getThreadSnapshot(any());
+    verify(runtime, never()).findThreadState(any());
   }
 
   /**
@@ -269,8 +265,8 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(parentPath.entries());
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
-        .thenReturn(snapshot(childThread(CHILD_LATER_END_ID), childPath, List.of()));
+    when(runtime.findThreadState(CHILD_THREAD_ID))
+        .thenReturn(Optional.of(childThread(CHILD_LATER_END_ID)));
     when(runtime.getSessionEntries(CHILD_SESSION_ID)).thenReturn(childPath.entries());
     when(turnResolver.planHistorical(eq(CHILD_THREAD_ID), eq(SESSION_ID), any()))
         .thenReturn(
@@ -342,8 +338,8 @@ class ProviderRequestPreviewServiceTest {
 
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
-        .thenReturn(snapshot(childThread(CHILD_LATER_END_ID), compactionChildPath(), List.of()));
+    when(runtime.findThreadState(CHILD_THREAD_ID))
+        .thenReturn(Optional.of(childThread(CHILD_LATER_END_ID)));
     // child Session 中不存在 join 冻结的 finalAnswer：关联不完整，不得猜测。
     when(runtime.getSessionEntries(CHILD_SESSION_ID))
         .thenReturn(List.of(childEntries().getFirst()));
@@ -360,25 +356,26 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(compactionOutputPath().entries());
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    DomainException missing = DomainException.notFound("thread", "child missing");
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID)).thenThrow(missing);
+    when(runtime.findThreadState(CHILD_THREAD_ID)).thenReturn(Optional.empty());
     DomainException rejected =
         assertThrows(
             DomainException.class,
             () -> service.previewHistorical(SESSION_ID, COMPACTION_ENTRY_ID));
     assertEquals(DomainErrorCode.CONFLICT, rejected.code());
     assertEquals("PREVIEW_UNSUPPORTED", rejected.reason());
-    assertSame(missing, rejected.getCause());
+    DomainException missing = assertInstanceOf(DomainException.class, rejected.getCause());
+    assertEquals(DomainErrorCode.NOT_FOUND, missing.code());
+    assertEquals("thread", missing.resource());
 
     DomainException other = DomainException.validation("thread", "invalid");
-    doThrow(other).when(runtime).getThreadSnapshot(CHILD_THREAD_ID);
+    doThrow(other).when(runtime).findThreadState(CHILD_THREAD_ID);
     assertSame(
         other,
         assertThrows(
             DomainException.class,
             () -> service.previewHistorical(SESSION_ID, COMPACTION_ENTRY_ID)));
     DomainException unrelatedMissing = DomainException.notFound("session", "gone");
-    doThrow(unrelatedMissing).when(runtime).getThreadSnapshot(CHILD_THREAD_ID);
+    doThrow(unrelatedMissing).when(runtime).findThreadState(CHILD_THREAD_ID);
     assertSame(
         unrelatedMissing,
         assertThrows(
@@ -395,8 +392,8 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(compactionOutputPath().entries());
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
-        .thenReturn(snapshot(childThread(CHILD_LATER_END_ID), compactionChildPath(), List.of()));
+    when(runtime.findThreadState(CHILD_THREAD_ID))
+        .thenReturn(Optional.of(childThread(CHILD_LATER_END_ID)));
     List<Entry> wrongFinalAnswer = new ArrayList<>(childEntries());
     for (int index = 0; index < wrongFinalAnswer.size(); index++) {
       if (wrongFinalAnswer.get(index).id().equals(CHILD_FINAL_ANSWER_ID)) {
@@ -424,21 +421,17 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
 
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
+    when(runtime.findThreadState(CHILD_THREAD_ID))
         .thenReturn(
-            snapshot(
-                childThread(CHILD_LATER_END_ID, new ThreadConstraints(null, false)),
-                compactionChildPath(),
-                List.of()));
+            Optional.of(childThread(CHILD_LATER_END_ID, new ThreadConstraints(null, false))));
     assertFrozenCompactionRejected();
 
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
+    when(runtime.findThreadState(CHILD_THREAD_ID))
         .thenReturn(
-            snapshot(
+            Optional.of(
                 childThread(
-                    CHILD_LATER_END_ID, new ThreadConstraints(COMPACTION_OUTPUT_BUDGET + 1, false)),
-                compactionChildPath(),
-                List.of()));
+                    CHILD_LATER_END_ID,
+                    new ThreadConstraints(COMPACTION_OUTPUT_BUDGET + 1, false))));
     assertFrozenCompactionRejected();
 
     verify(turnResolver, never()).planHistorical(any(), any(), any());
@@ -489,13 +482,12 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(compactionOutputPath().entries());
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
+    when(runtime.findThreadState(CHILD_THREAD_ID))
         .thenReturn(
-            snapshot(
+            Optional.of(
                 childThread(
-                    CHILD_LATER_END_ID, new ThreadConstraints(COMPACTION_OUTPUT_BUDGET / 2, false)),
-                compactionChildPath(),
-                List.of()));
+                    CHILD_LATER_END_ID,
+                    new ThreadConstraints(COMPACTION_OUTPUT_BUDGET / 2, false))));
     when(runtime.getSessionEntries(CHILD_SESSION_ID)).thenReturn(childEntries());
     when(turnResolver.planHistorical(eq(CHILD_THREAD_ID), eq(SESSION_ID), any()))
         .thenReturn(new LiveTurnPlan.Planned(groupSpec, CONTEXT_WINDOW, List.of(), List.of()));
@@ -526,10 +518,8 @@ class ProviderRequestPreviewServiceTest {
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(compactionOutputPath().entries());
     when(runtime.findJoin(COMPACTION_JOIN_ID))
         .thenReturn(Optional.of(compactionJoin(CHILD_THREAD_ID)));
-    when(runtime.getThreadSnapshot(CHILD_THREAD_ID))
-        .thenReturn(
-            snapshot(
-                childThread(CHILD_LATER_END_ID, constraints), compactionChildPath(), List.of()));
+    when(runtime.findThreadState(CHILD_THREAD_ID))
+        .thenReturn(Optional.of(childThread(CHILD_LATER_END_ID, constraints)));
     when(runtime.getSessionEntries(CHILD_SESSION_ID)).thenReturn(entries);
     when(turnResolver.planHistorical(eq(CHILD_THREAD_ID), eq(SESSION_ID), any()))
         .thenReturn(
@@ -858,29 +848,6 @@ class ProviderRequestPreviewServiceTest {
         List.of(),
         null,
         Map.of("system", "system instruction"));
-  }
-
-  private static ThreadSnapshot snapshot(
-      ThreadState thread, EntryPath path, List<ThreadCommand> queued) {
-    return snapshot(thread, path, queued, ThreadLiveState.IDLE_OR_HISTORICAL);
-  }
-
-  private static ThreadSnapshot snapshot(
-      ThreadState thread, EntryPath path, List<ThreadCommand> queued, ThreadLiveState liveState) {
-    return new ThreadSnapshot(
-        thread,
-        EntryCurrentState.from(path),
-        new EntrySlice(null, path.entries()),
-        queued,
-        null,
-        List.of(),
-        Map.of(),
-        liveState,
-        List.of(),
-        0,
-        false,
-        List.of(),
-        false);
   }
 
   private static ThreadState thread(UUID headEntryId, long nextCommandSequence) {

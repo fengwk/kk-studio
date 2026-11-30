@@ -23,16 +23,14 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -201,7 +199,7 @@ class InteractionQueryServiceTest {
     assertInstanceOf(InteractionSourceDTO.class, dto.source());
     assertEquals(1, page.getTotal());
     verify(access).visibleThreads(ACTOR, List.of(child, hidden));
-    verify(runtime, never()).getThreadSnapshot(any(UUID.class));
+    verify(runtime, never()).getThreadHistory(any(UUID.class));
   }
 
   /**
@@ -415,8 +413,8 @@ class InteractionQueryServiceTest {
   }
 
   /**
-   * A plugin task is visible only through its explicit cue and title; ordinary roots need no
-   * snapshots.
+   * A plugin task is visible only through its explicit cue and title; ordinary roots need no Thread
+   * history lookup.
    */
   @Test
   void visiblePluginTaskUsesPluginTitleWithoutWorkspacePlacement() {
@@ -424,14 +422,13 @@ class InteractionQueryServiceTest {
     UUID session = id(71);
     PendingInteraction row = waiting(id(72), root, session, Instant.EPOCH.plusSeconds(1));
     visiblePlugin(root, root, session);
-    EntryCurrentState entryState = mock(EntryCurrentState.class);
-    when(entryState.baseSettings())
-        .thenReturn(
-            new BranchSettings(
-                "worker", BuiltinExecution.of(ModelSelection.model("m", "v1")), null));
-    ThreadSnapshot snapshot = mock(ThreadSnapshot.class);
-    when(snapshot.entryState()).thenReturn(entryState);
-    when(runtime.getThreadSnapshot(root)).thenReturn(snapshot);
+    ThreadHistory history = mock(ThreadHistory.class);
+    EntryPath path = mock(EntryPath.class);
+    BranchSettings settings = mock(BranchSettings.class);
+    when(history.path()).thenReturn(path);
+    when(path.baseSettings()).thenReturn(settings);
+    when(settings.agentName()).thenReturn("worker");
+    when(runtime.getThreadHistory(root)).thenReturn(history);
     manualPage(List.of(row), false);
 
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 5);
@@ -442,7 +439,7 @@ class InteractionQueryServiceTest {
     assertEquals("AGENT_TASK", source.getKind());
     assertEquals(root.toString(), source.getId());
     assertNull(source.getLink());
-    verify(runtime).getThreadSnapshot(root);
+    verify(runtime).getThreadHistory(root);
     verifyNoInteractions(environmentService);
   }
 
