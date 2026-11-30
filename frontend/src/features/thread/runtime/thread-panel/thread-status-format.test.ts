@@ -60,16 +60,43 @@ describe('thread status formatting', () => {
     expect(model.segments.map((segment) => segment.key)).toEqual(['environment', 'usage'])
   })
 
-  // 不同数量级的窗口沿用 token 缩写规范，不能随 Footer 布局重构改变精度。
+  // 上下文比例使用 ctx 与大写 K，且小于千位时不加 K。
   it.each([
     [999, '999'],
-    [1000, '1.0k'],
-    [10000, '10k'],
+    [1000, '1.0K'],
+    [10000, '10K'],
+    [272000, '272K'],
     [1000000, '1.0M'],
   ])('formats context window %s as %s', (contextWindow, text) => {
     const context = buildThreadStatusModel({ contextWindow }, t).segments
       .find((segment) => segment.key === 'context')
-    expect(context?.text).toBe(`上下文 —/${text}`)
+    expect(context?.text).toBe(`ctx —/${text}`)
+  })
+
+  it('formats context ratio identically with exact ctx and uppercase K in zh-CN and en-US', () => {
+    try {
+      setLocale('zh-CN')
+      const zh = buildThreadStatusModel({
+        contextWindow: 272_000,
+        branchUsage: { ...EMPTY_USAGE, contextInputTokens: 11_000 },
+      }, t).segments.find((segment) => segment.key === 'context')
+      expect(zh?.text).toBe('ctx 11K/272K')
+
+      const zhSmall = buildThreadStatusModel({
+        contextWindow: 999,
+        branchUsage: { ...EMPTY_USAGE, contextInputTokens: 500 },
+      }, t).segments.find((segment) => segment.key === 'context')
+      expect(zhSmall?.text).toBe('ctx 500/999')
+
+      setLocale('en-US')
+      const en = buildThreadStatusModel({
+        contextWindow: 272_000,
+        branchUsage: { ...EMPTY_USAGE, contextInputTokens: 11_000 },
+      }, t).segments.find((segment) => segment.key === 'context')
+      expect(en?.text).toBe('ctx 11K/272K')
+    } finally {
+      setLocale('zh-CN')
+    }
   })
 
   // 上下文占用：已知/未知必须区分，且只使用最近一次调用的估计，绝不用累计输入冒充
@@ -131,7 +158,7 @@ describe('thread status formatting', () => {
       const context = buildThreadStatusModel({ contextWindow: 256_000, branchUsage }, t)
         .segments.find((segment) => segment.key === 'context')
 
-      expect(context?.text).toBe('上下文 —/256k')
+      expect(context?.text).toBe('ctx —/256K')
       expect(branchUsage.contextInputTokens).toBe(contextInputTokens)
     },
   )

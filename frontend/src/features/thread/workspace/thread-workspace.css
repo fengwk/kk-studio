@@ -6,6 +6,28 @@
   flex-direction: column;
 }
 
+.workspace-thread-debug-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.workspace-thread-debug-title {
+  margin: 0;
+  min-height: var(--control-h-compact);
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--fg);
+}
+
 .turn-cut-dialog {
   width: min(440px, calc(100vw - var(--space-4) * 2));
   background: var(--surface);

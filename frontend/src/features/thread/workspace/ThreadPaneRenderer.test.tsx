@@ -7,7 +7,7 @@ import { AccountContext } from '@/features/account/account-context'
 import { createTextPart, partsToText } from '@/features/thread/composer/composer-parts'
 import { loadThreadDraft, saveThreadDraftParts } from '@/features/thread/runtime/state/thread-draft-store'
 import { ThreadPaneRenderer } from '@/features/thread/workspace'
-import type { PaneOpenTarget } from '@/features/workspace/pane-target'
+import type { PaneFocusIntent, PaneOpenTarget } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
@@ -105,11 +105,17 @@ function renderThreadPane({
   replace = vi.fn<(next: PaneOpenTarget) => void>(),
   onUnsentChange = vi.fn<(unsent: boolean) => void>(),
   seedSnapshot = true,
+  active = true,
+  focusIntent,
+  onConsumeFocusIntent,
 }: {
   threadId?: string
   replace?: (next: PaneOpenTarget) => void
   onUnsentChange?: (unsent: boolean) => void
   seedSnapshot?: boolean
+  active?: boolean
+  focusIntent?: PaneFocusIntent
+  onConsumeFocusIntent?: (token: number) => void
 } = {}) {
   const noop = () => {}
   if (seedSnapshot) {
@@ -127,12 +133,14 @@ function renderThreadPane({
             <ThreadPaneRenderer
               space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
               target={{ kind: 'thread', threadId }}
-              active
+              active={active}
               replace={replace}
               open={noop}
               openBeside={noop}
               onUnsentChange={onUnsentChange}
               openSpaceSettings={noop}
+              focusIntent={focusIntent}
+              onConsumeFocusIntent={onConsumeFocusIntent}
             />
           </MemoryRouter>
         </ApplicationEventProvider>
@@ -272,6 +280,10 @@ describe('ThreadPaneRenderer', () => {
     await user.click(screen.getByRole('button', { name: '打开命令表' }))
     await user.click(screen.getByRole('option', { name: /调试/ }))
     const closeDebugBtn = await screen.findByRole('button', { name: '关闭 Debug' })
+    expect(closeDebugBtn).toHaveClass('is-compact')
+    const debugHeader = closeDebugBtn.closest('.workspace-thread-debug-header')!
+    expect(debugHeader).not.toBeNull()
+    expect(debugHeader.querySelector('.workspace-thread-debug-title')).toHaveTextContent('Debug')
     await user.click(closeDebugBtn)
     await waitFor(() => expect(screen.getByRole('textbox')).toBeVisible())
 
@@ -294,5 +306,33 @@ describe('ThreadPaneRenderer', () => {
     renderThreadPane({ threadId: 'missing-thread', onUnsentChange, seedSnapshot: false })
     await waitFor(() => expect(onUnsentChange).toHaveBeenCalledWith(false))
     expect(screen.queryByRole('textbox')).toBeNull()
+  })
+
+  it('focuses composer on open/send focusIntent once editable, and stays unfocused on plain mount or external focus', async () => {
+    const onConsume = vi.fn()
+    const first = renderThreadPane()
+    const editorWithoutIntent = await screen.findByRole('textbox')
+    expect(editorWithoutIntent).not.toHaveFocus()
+    first.unmount()
+
+    renderThreadPane({ focusIntent: { token: 1, source: 'open' }, onConsumeFocusIntent: onConsume })
+    await waitFor(() => expect(onConsume).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
+  })
+
+  it('drops send focusIntent when an external control holds focus at ready time', async () => {
+    const onConsume = vi.fn()
+    const outside = document.createElement('button')
+    outside.textContent = 'External control'
+    document.body.appendChild(outside)
+    outside.focus()
+    try {
+      renderThreadPane({ focusIntent: { token: 2, source: 'send' }, onConsumeFocusIntent: onConsume })
+      await waitFor(() => expect(onConsume).toHaveBeenCalledWith(2))
+      expect(outside).toHaveFocus()
+      expect(screen.getByRole('textbox')).not.toHaveFocus()
+    } finally {
+      outside.remove()
+    }
   })
 })

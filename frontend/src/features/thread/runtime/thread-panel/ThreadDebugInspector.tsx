@@ -1,5 +1,5 @@
 import { useEffect, useRef, type KeyboardEvent, type Ref, type RefObject } from 'react'
-import { X } from 'lucide-react'
+import { ArrowLeft, X } from 'lucide-react'
 import type {
   ThreadModelRequestDebugData,
   ThreadModelRequestDebugSkill,
@@ -16,6 +16,7 @@ import {
   ToolSection,
 } from '@/features/thread/runtime/thread-panel/ThreadDebugInspectorSections'
 import { useI18n } from '@/shared/i18n'
+import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 
 export type DebugInspectorSelection =
@@ -32,12 +33,15 @@ export function ThreadDebugInspector({
   onClose,
   closeButtonRef,
   autoFocusCloseButton = true,
+  headerMode = 'close',
 }: {
   selection: DebugInspectorSelection
   debug?: ThreadModelRequestDebugData | null
   onClose: () => void
   closeButtonRef?: Ref<HTMLButtonElement>
   autoFocusCloseButton?: boolean
+  /** `close` 保留标题与关闭 `×`（左侧预览检查器）；`back` 去掉标题与 `×`，顶部保留紧凑「返回详情」动作。 */
+  headerMode?: 'close' | 'back'
 }) {
   const { t } = useI18n()
   const containerRef = useRef<HTMLElement>(null)
@@ -91,17 +95,31 @@ export function ThreadDebugInspector({
       data-testid="thread-debug-inspector"
       onKeyDown={handleKeyDown}
     >
-      <header className="thread-event-detail-header">
-        <h3>{title}</h3>
-        <IconButton
-          ref={resolvedCloseBtnRef}
-          size="compact"
-          label={t('ai.runtime.debug.inspectorClose')}
-          onClick={onClose}
-        >
-          <X aria-hidden="true" />
-        </IconButton>
-      </header>
+      {headerMode === 'back' ? (
+        <div className="thread-debug-inspector-back-row">
+          <Button
+            ref={resolvedCloseBtnRef}
+            variant="secondary"
+            size="compact"
+            onClick={onClose}
+          >
+            <ArrowLeft size={14} aria-hidden="true" />
+            <span>{t('ai.runtime.debug.backToDetail')}</span>
+          </Button>
+        </div>
+      ) : (
+        <header className="thread-event-detail-header">
+          <h3>{title}</h3>
+          <IconButton
+            ref={resolvedCloseBtnRef}
+            size="compact"
+            label={t('ai.runtime.debug.inspectorClose')}
+            onClick={onClose}
+          >
+            <X aria-hidden="true" />
+          </IconButton>
+        </header>
+      )}
 
       {selection.type === 'tool' && <ToolSection tool={selection.tool} />}
       {selection.type === 'skill' && <SkillSection skill={selection.skill} />}

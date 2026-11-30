@@ -590,3 +590,24 @@ test('verifies deep link, status grouping, open flow deduplication, unsent confi
   await page.getByRole('button', { name: 'Open beside' }).click()
   await expect(page.getByTestId('canvas')).toBeVisible()
 })
+
+test('reopening the currently displayed Thread in a single pane skips PanePicker and preserves binding', async ({ page }) => {
+  await setup(page)
+  await page.goto(`${path}?thread=${thread}`)
+  await expect(page.getByTestId('thread')).toHaveText(thread)
+
+  // Mark the displayed Thread element so any remount/rebind would wipe the marker
+  await page.getByTestId('thread').evaluate((el) => el.setAttribute('data-preserved', 'yes'))
+
+  // Reopen the same Thread (Release notes) from Directory and Status in a single pane
+  await page.getByRole('treeitem', { name: 'Release planning' }).click()
+  await page.getByRole('treeitem', { name: 'Release notes' }).click()
+  await expect(page.getByRole('dialog', { name: 'Open in pane' })).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(page.getByTestId('thread')).toHaveAttribute('data-preserved', 'yes')
+
+  await page.getByRole('tab', { name: 'Status' }).click()
+  await page.getByRole('button', { name: 'Release notes Release planning', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'Open in pane' })).toHaveCount(0)
+  await expect(page.getByTestId('thread')).toHaveAttribute('data-preserved', 'yes')
+})

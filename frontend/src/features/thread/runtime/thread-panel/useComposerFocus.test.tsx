@@ -610,4 +610,36 @@ describe('useComposerFocus', () => {
       vi.useRealTimers()
     }
   })
+
+  // 测试意图：即使 Composer 容器原本未持有焦点，只要 focusTimer 在途期间用户聚焦了外部控件，也必须取消定时聚焦。
+  it('cancels a pending focus timer when an outside control receives focus even before container had focus', () => {
+    vi.useFakeTimers()
+    try {
+      const { unmount } = render(<Harness />)
+      const editor = screen.getByLabelText('给 AI 发送消息')
+      expect(document.activeElement).toBe(document.body)
+
+      // 1. 先确认没有外部聚焦时 focusComposer 确实会在定时器到期后聚焦 editor
+      fireEvent.click(screen.getByRole('button', { name: 'focus composer' }))
+      vi.advanceTimersByTime(32)
+      expect(editor).toHaveFocus()
+      unmount()
+
+      // 2. 容器原本未持有焦点（activeElement=body）时调度 focusComposer，随即聚焦外部控件
+      render(<Harness />)
+      const editor2 = screen.getByLabelText('给 AI 发送消息')
+      const outside2 = screen.getByRole('button', { name: 'outside' })
+      outside2.focus() // clean baseline? No, reset to body:
+      outside2.blur()
+      expect(document.activeElement).toBe(document.body)
+
+      fireEvent.click(screen.getByRole('button', { name: 'focus composer' }))
+      outside2.focus()
+      vi.advanceTimersByTime(32)
+      expect(outside2).toHaveFocus()
+      expect(editor2).not.toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

@@ -271,7 +271,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     const boxEvents = (await colEvents.boundingBox())!
     expect(boxEvents.width).toBeGreaterThan(900)
 
-    // 1. 点击事件项：自动激活详情页签，且焦点自动安全引导至关闭按钮
+    // 1. 点击事件项：自动激活详情页签，不渲染 entry 标题或关闭按钮，焦点安全落到详情面板
     const targetEvent = page.locator('.thread-event').nth(2)
     await targetEvent.click()
 
@@ -280,11 +280,13 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     const boxDetail = (await colDetail.boundingBox())!
     expect(boxDetail.width).toBeGreaterThan(900)
 
-    const closeBtn = colDetail.getByRole('button', { name: /关闭事件详情|Close event detail/ })
-    await expect(closeBtn).toBeFocused()
+    await expect(colDetail.locator('h3')).toHaveCount(0)
+    await expect(colDetail.getByRole('button', { name: /关闭事件详情|Close event detail/ })).toHaveCount(0)
+    const detailPanel = colDetail.locator('.thread-event-detail')
+    await expect(detailPanel).toBeFocused()
 
-    // 2. 点击关闭按钮：回退到事件列表，且焦点恢复至具有键盘交互的 listbox（非不可 focus 的 option div）
-    await closeBtn.click()
+    // 2. 按 Escape 关闭详情：回退到事件列表，且焦点恢复至具有键盘交互的 listbox（非不可 focus 的 option div）
+    await page.keyboard.press('Escape')
     await expect(colEvents).toBeVisible()
     await expect(colDetail).toBeHidden()
     const eventsList = page.locator('.thread-events')
@@ -481,7 +483,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await expect(pane2.locator('[data-testid="thread-debug-placeholder"]')).toBeVisible()
 
     // 在 Pane 1 内部按 Escape 键关闭详情
-    await pane1.getByRole('button', { name: /关闭事件详情|Close event detail/ }).focus()
+    await pane1.locator('.thread-event-detail').focus()
     await page.keyboard.press('Escape')
 
     // Pane 1 详情关闭，显示占位
@@ -563,7 +565,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
       await page.goto('/browser-tests/debug-harness.html?viewState=1')
       await expect(page.locator('[data-event-id="ev-46"]')).toHaveAttribute('aria-selected', 'true')
       if (width < 1100) {
-        await expect(page.getByRole('button', { name: '关闭事件详情' })).toBeFocused()
+        await expect(page.getByLabel('事件详情')).toBeFocused()
         await page.getByRole('tab', { name: '事件', exact: true }).click()
         // 即使存在选中详情，roving 导航也不能被详情自动聚焦打断。
         await page.keyboard.press('ArrowRight')
@@ -591,7 +593,8 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
       if (width < 1100) await page.getByRole('tab', { name: '事件', exact: true }).click()
       await expect.poll(() => events.evaluate((el) => el.scrollTop)).toBe(97)
       if (width < 1100) await page.getByRole('tab', { name: '详情', exact: true }).click()
-      await page.getByRole('button', { name: '关闭事件详情' }).click()
+      await page.locator('.thread-event-detail').focus()
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Refresh history' }).click()
       await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(0)
       await page.getByRole('button', { name: 'Conversation', exact: true }).click()

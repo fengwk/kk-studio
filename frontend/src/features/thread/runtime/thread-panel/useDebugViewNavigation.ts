@@ -26,6 +26,7 @@ export function useDebugViewNavigation({
   bodyRef: RefObject<HTMLDivElement | null>
 }) {
   const detailCloseBtnRef = useRef<HTMLButtonElement>(null)
+  const detailPanelRef = useRef<HTMLElement>(null)
   const pendingDetailFocusRef = useRef(false)
   // 记录唤起详情的来源以及触发元素，以便关闭详情时切回并恢复可见焦点
   const lastDetailSourceRef = useRef<'events' | 'preview'>(
@@ -54,7 +55,11 @@ export function useDebugViewNavigation({
     if (activeTab === 'detail' && pendingDetailFocusRef.current) {
       pendingDetailFocusRef.current = false
       if (layoutMode === 'narrow') {
-        detailCloseBtnRef.current?.focus({ preventScroll: true })
+        if (detailCloseBtnRef.current) {
+          detailCloseBtnRef.current.focus({ preventScroll: true })
+        } else {
+          detailPanelRef.current?.focus({ preventScroll: true })
+        }
       }
     }
   }, [activeTab, layoutMode, selectedEventId, debugSelection])
@@ -113,6 +118,7 @@ export function useDebugViewNavigation({
     activeTab,
     setActiveTab,
     detailCloseBtnRef,
+    detailPanelRef,
     handleCloseDetail,
     handleSelectEvent,
     handleSelectInspector,

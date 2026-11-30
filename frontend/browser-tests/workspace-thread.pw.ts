@@ -377,3 +377,33 @@ test('an invalid folder leaves the unsent draft and explains the failure', async
   await expect(editor).toHaveText('Do not drop this message')
   await expect(unsent(page)).toHaveAttribute('data-unsent', 'true')
 })
+
+test('first-send handoff lets the user keep typing immediately and Debug header aligns compact close with title', async ({ page }) => {
+  await serve(page)
+  await page.goto(harness)
+
+  const editor = page.getByRole('textbox')
+  await editor.click()
+  await page.keyboard.type('First draft')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText('Thread 6', { exact: true })).toBeVisible()
+
+  // New Thread composer receives focus handoff and allows immediate multi-char typing
+  const threadEditor = page.getByRole('textbox')
+  await expect(threadEditor).toBeFocused()
+  await page.keyboard.type('follow up line')
+  await expect(threadEditor).toHaveText('follow up line')
+
+  // Open Debug via command palette -> title and compact Close Debug stay vertically centered on one row
+  await page.getByRole('button', { name: /打开命令表|Open commands/ }).click()
+  await page.getByRole('option', { name: /调试|debug/i }).click()
+  const debugHeader = page.locator('.workspace-thread-debug-header')
+  await expect(debugHeader).toBeVisible()
+  const titleBox = await debugHeader.locator('.workspace-thread-debug-title').boundingBox()
+  const closeBox = await debugHeader.getByRole('button', { name: /关闭 Debug|Close Debug/ }).boundingBox()
+  expect(titleBox).not.toBeNull()
+  expect(closeBox).not.toBeNull()
+  const titleCenterY = titleBox!.y + titleBox!.height / 2
+  const closeCenterY = closeBox!.y + closeBox!.height / 2
+  expect(Math.abs(titleCenterY - closeCenterY)).toBeLessThanOrEqual(2)
+})

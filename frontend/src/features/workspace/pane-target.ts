@@ -46,6 +46,12 @@ export function isPaneTarget(value: unknown): value is PaneTarget {
   }
 }
 
+/** One-shot focus handoff for opening a Thread or replacing a sent draft. */
+export type PaneFocusIntent = {
+  token: number
+  source: 'open' | 'send'
+}
+
 /** What the workspace gives the component that renders one pane target. */
 export type PaneRendererProps<T extends PaneTarget> = {
   space: ChatSpaceDTO
@@ -62,6 +68,12 @@ export type PaneRendererProps<T extends PaneTarget> = {
   onUnsentChange: (unsent: boolean) => void
   /** Open the space's default configuration (default Agent, environment and permission). */
   openSpaceSettings: () => void
+  /** One-shot focus request targeting this pane's composer once ready and uncontested. */
+  focusIntent?: PaneFocusIntent
+  /** Acknowledge consumption or invalidation of a focus request token. */
+  onConsumeFocusIntent?: (token: number) => void
+  /** Request a one-shot composer focus handoff when replacing this pane after a send. */
+  onRequestComposerFocus?: () => void
 }
 
 /** One renderer per target kind. The application layer composes them; the workspace does not import renderers. */

@@ -1,5 +1,5 @@
 import './Button.css'
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 
 /** 设计系统按钮变体：主操作与次要操作。 */
@@ -13,6 +13,7 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
 }
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  ref?: Ref<HTMLButtonElement>
   variant?: ButtonVariant
   /** danger 用于破坏性动作（配合主题的 danger 色）。 */
   danger?: boolean
