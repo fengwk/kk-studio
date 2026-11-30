@@ -46,6 +46,14 @@ public class WorkspaceNotifications {
     return changes.subscribe(spaceId, consumer);
   }
 
+  public boolean hasSpaceListeners() {
+    return changes.hasSubscribers();
+  }
+
+  public boolean hasSpaceListeners(UUID spaceId) {
+    return changes.hasSubscribers(spaceId);
+  }
+
   public Runnable subscribeChatSpaces(UUID userId, Consumer<Change> consumer) {
     return chatSpacesChanges.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
   }

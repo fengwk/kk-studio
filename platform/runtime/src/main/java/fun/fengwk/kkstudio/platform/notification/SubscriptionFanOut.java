@@ -46,6 +46,15 @@ public final class SubscriptionFanOut<E> {
     return once(() -> release(key, consumer));
   }
 
+  /** 当前是否有订阅者；用于跳过不必要的投影，不保证后续投递时的订阅状态。 */
+  public boolean hasSubscribers() {
+    return !globalSubscribers.isEmpty() || !keyedSubscribers.isEmpty();
+  }
+
+  public boolean hasSubscribers(UUID key) {
+    return !globalSubscribers.isEmpty() || (key != null && keyedSubscribers.containsKey(key));
+  }
+
   /** 定点投递：对应 key 的订阅者与全部全局订阅者各收到一次。 */
   public void publish(UUID key, E event) {
     for (Consumer<E> consumer : globalSubscribers) {

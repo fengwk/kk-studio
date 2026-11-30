@@ -77,14 +77,12 @@ export function applyWorkspaceThreadPatch(tree: WorkspaceTreeDTO, patch: Workspa
   const structure = BigInt(patch.treeVersion) - BigInt(tree.treeVersion)
   if (structure !== 0n) return structure > 0n ? null : tree
   const thread = patch.thread
-  let gap = false
-  const result = updateThread(tree, thread.id, row => {
+  // The event carries a complete row, not a delta from the previous thread version.
+  return updateThread(tree, thread.id, row => {
     const version = BigInt(thread.version) - BigInt(row.version)
-    if (version > 1n) gap = true
-    if (gap || version < 0n) return row
+    if (version < 0n) return row
     if (version === 0n && thread.title === row.title && thread.state === row.state
       && (thread.reason ?? null) === (row.reason ?? null) && thread.lastActivityAt === row.lastActivityAt) return row
     return thread
   })
-  return gap ? null : result
 }

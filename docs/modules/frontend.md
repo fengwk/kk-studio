@@ -102,7 +102,7 @@ Thread Snapshot 只有一份 query 缓存，通过
 并发提示、按原 query 回读权威树；较新的合法 WS 快照取消并取代迟到的 HTTP 结果。投影失败或坏载荷
 保留旧树并显示刷新失败，继续接收后续推送。没有定时回读。
 
-Workspace 目录按 `{kind:'chat-space',id}` 订阅。`tree` 事件携带递增后的 `treeVersion`，只在它严格高于缓存版本时触发完整目录 GET；重复或旧提示不导致重复读取。`threads` 事件携带 `{change:'threads',treeVersion,thread}`，其中 `thread` 是单个公开执行根的 `WorkspaceThreadDTO`。目录版本一致且目标已存在时，直接更新共享缓存中的单条摘要，保留其他分支。较旧 Thread 版本和重复摘要丢弃；子执行变化可能在同一根版本下更新状态或最近活动时间。迟到的 HTTP 响应不覆盖请求期间收到的较新补丁。没有目录基线、目录版本超前、Thread 版本跳号、目标不存在、载荷无效或 WebSocket 重连时，全量读取目录恢复。
+Workspace 目录按 `{kind:'chat-space',id}` 订阅。`tree` 事件携带递增后的 `treeVersion`，只在它严格高于缓存版本时触发完整目录 GET；重复或旧提示不导致重复读取。`threads` 事件携带 `{change:'threads',treeVersion,thread}`，其中 `thread` 是单个公开执行根的 `WorkspaceThreadDTO`。目录版本一致且目标已存在时，摘要是完整的一行而非操作序列，可跨 Thread 版本直接替换缓存中的旧行，保留其他分支。较旧 Thread 版本和重复摘要丢弃；子执行变化可能在同一根版本下更新状态或最近活动时间。迟到的 HTTP 响应不覆盖请求期间收到的较新补丁。没有目录基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或 WebSocket 重连时，全量读取目录恢复。
 
 空间列表按无 ID 的 `{kind:'chat-spaces'}` 资源订阅。`changed` 事件的 `data` 固定为 `{change:'chat-spaces'}`，只表示当前登录用户的空间列表已变化；收到后读取权威空间列表，不从事件内容推断名称或 ID。
 

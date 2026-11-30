@@ -88,7 +88,7 @@
 - 前端：`ThreadPanel` 的 Composer。运行中发送的消息进入服务端队列；停止会撤回队列。
 - 接口：`POST /api/harness/threads/{id}/command-batches`；停止为 `POST /api/harness/threads/{id}/stop`，带 `expectedVersion`。
 - 事务：发送取执行树锁 → Session 共享锁 → 祖先链上的 Thread 行锁，写入命令、推进 Thread 版本并请求执行。停止取同一棵执行树的锁，锁住目标及其全部后代，撤回排队命令后按 Driver → 工具 → 执行的顺序结束执行。
-- 事件：正文走 `thread`；状态变化发 `threads`，载荷为 `{change:'threads',treeVersion,thread}`，其中 `thread` 是一个公开执行根的 `WorkspaceThreadDTO`。目录版本相同时增量更新该摘要，子执行可以在相同根版本下改变状态或最近活动时间。没有基线、目录版本超前、Thread 版本跳号、目标不存在、载荷无效或重连时全量读取目录恢复。结构或可见树投影变化递增 `treeVersion`，只在新版本高于本地版本时触发完整读取。
+- 事件：正文走 `thread`；状态变化发 `threads`，载荷为 `{change:'threads',treeVersion,thread}`，其中 `thread` 是一个公开执行根的 `WorkspaceThreadDTO`。目录版本相同且目标已存在时，用完整摘要替换旧行，无须补齐中间 Thread 版本。子执行可以在相同根版本下改变状态或最近活动时间。没有基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或重连时全量读取目录恢复。结构或可见树投影变化递增 `treeVersion`，只在新版本高于本地版本时触发完整读取。
 - 失败：命令要求更换 Agent 时拒绝；版本冲突时重新读取快照。
 
 **审批与问卷**
