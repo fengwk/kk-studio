@@ -8,12 +8,15 @@ import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.workspace.dto.CanvasCreateDTO;
 import fun.fengwk.kkstudio.workspace.dto.ResourcePatchDTO;
 import fun.fengwk.kkstudio.workspace.dto.ResourceRefDTO;
 import fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceKind;
 
+import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -22,16 +25,19 @@ public class WorkspaceResources {
   private final WorkspacePlacements placements;
   private final CanvasDocuments canvases;
   private final ObjectProvider<HarnessRuntime> runtime;
+  private final HarnessPlacementQuery harness;
 
   WorkspaceResources(
       ChatSpaceService spaces,
       WorkspacePlacements placements,
       CanvasDocuments canvases,
-      ObjectProvider<HarnessRuntime> runtime) {
+      ObjectProvider<HarnessRuntime> runtime,
+      HarnessPlacementQuery harness) {
     this.spaces = spaces;
     this.placements = placements;
     this.canvases = canvases;
     this.runtime = runtime;
+    this.harness = harness;
   }
 
   @Transactional
@@ -66,13 +72,25 @@ public class WorkspaceResources {
           || request.beforeId() != null) {
         throw WorkspaceInput.invalid("Rename and move are separate operations");
       }
-      var title = ChatSpaceService.name(request.title(), "title");
+      String title = ChatSpaceService.name(request.title(), "title");
       if (kind == Kind.SESSION) {
-        runtime.getObject().renameSession(new RenameSessionCommand(id, title));
+        var rename = new RenameSessionCommand(id, title);
+        String currentTitle =
+            harness.sessions(List.of(id)).stream()
+                .findFirst()
+                .map(HarnessPlacementQuery.SessionTitle::title)
+                .orElseThrow(ChatSpaceService::resourceNotFound);
+        runtime.getObject().renameSession(rename);
+        if (currentTitle.equals(rename.name())) {
+          return space.treeVersion();
+        }
       } else {
+        if (Objects.equals(canvases.findTitles(List.of(id)).get(id), title)) {
+          return space.treeVersion();
+        }
         canvases.rename(id, title);
       }
-      return spaces.treeChanged(spaceId, space.treeVersion());
+      return spaces.advance(spaceId);
     }
     ChatSpaceService.requireTreeVersion(
         space, WorkspaceInput.version(request.expectedTreeVersion()));

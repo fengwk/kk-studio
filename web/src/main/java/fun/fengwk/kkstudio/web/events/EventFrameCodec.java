@@ -76,6 +76,7 @@ final class EventFrameCodec {
   private static final String CANVAS = ResourceKind.CANVAS.name().toLowerCase();
   private static final String THREAD_TREE = "thread-tree";
   private static final String CHAT_SPACE = "chat-space";
+  private static final String CHAT_SPACES = "chat-spaces";
   private static final String INTERACTIONS = ResourceKind.INTERACTIONS.name().toLowerCase();
   private static final String ENVIRONMENTS = ResourceKind.ENVIRONMENTS.name().toLowerCase();
 
@@ -268,10 +269,16 @@ final class EventFrameCodec {
           node.put("name", "space");
           node.set("data", dataNode("version", Long.toString(space.version())));
         }
-        case WorkspaceNotifications.Threads ignored -> {
+        case WorkspaceNotifications.Threads threads -> {
           node.put("name", "threads");
-          node.set("data", NODES.objectNode());
+          ObjectNode data = NODES.objectNode();
+          data.put("change", "threads");
+          data.put("treeVersion", threads.treeVersion());
+          data.set("thread", snapshotMapper.valueToTree(threads.thread()));
+          node.set("data", data);
         }
+        case WorkspaceNotifications.ChatSpaces ignored -> throw new IllegalArgumentException(
+            "chat-spaces change requires the chat-spaces resource");
         case WorkspaceNotifications.Schedules schedules -> {
           node.put("name", "schedules");
           var data = NODES.objectNode();
@@ -283,6 +290,13 @@ final class EventFrameCodec {
         case WorkspaceNotifications.Resync ignored -> throw new IllegalArgumentException(
             "resync is not an event frame");
       }
+    } else if (signal instanceof Signal.ChatSpacesChanged) {
+      if (resource.kind() != ResourceKind.CHAT_SPACES) {
+        throw new IllegalArgumentException(
+            "chat-spaces change signal requires the chat-spaces resource");
+      }
+      node.put("name", "changed");
+      node.set("data", dataNode("change", CHAT_SPACES));
     } else if (signal instanceof Signal.Resync) {
       throw new IllegalArgumentException("resync signal is not an event frame");
     } else {
@@ -439,13 +453,17 @@ final class EventFrameCodec {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.INTERACTIONS, null);
     }
+    if (CHAT_SPACES.equals(kindName)) {
+      JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
+      return new ResourceKey(ResourceKind.CHAT_SPACES, null);
+    }
     if (ENVIRONMENTS.equals(kindName)) {
       JsonCodecSupport.requireFields(node, GLOBAL_RESOURCE_FIELDS, "frame.resource");
       return new ResourceKey(ResourceKind.ENVIRONMENTS, null);
     }
     throw new IllegalArgumentException(
         "frame.resource.kind must be thread, canvas, thread-tree, chat-space, interactions, or"
-            + " environments");
+            + " chat-spaces, or environments");
   }
 
   private static UUID resourceId(ObjectNode node) {
@@ -460,10 +478,11 @@ final class EventFrameCodec {
       case CANVAS -> node.put("kind", CANVAS);
       case THREAD_TREE -> node.put("kind", THREAD_TREE);
       case CHAT_SPACE -> node.put("kind", CHAT_SPACE);
+      case CHAT_SPACES -> node.put("kind", CHAT_SPACES);
       case INTERACTIONS -> node.put("kind", INTERACTIONS);
       case ENVIRONMENTS -> node.put("kind", ENVIRONMENTS);
     }
-    if (resource.id() != null) {
+    if (resource.id() != null && resource.kind() != ResourceKind.CHAT_SPACES) {
       node.put("id", resource.id().toString());
     }
     return node;
@@ -474,6 +493,7 @@ final class EventFrameCodec {
     return kind == ResourceKind.THREAD
         || kind == ResourceKind.THREAD_TREE
         || kind == ResourceKind.CHAT_SPACE
+        || kind == ResourceKind.CHAT_SPACES
         || kind == ResourceKind.INTERACTIONS
         || kind == ResourceKind.ENVIRONMENTS;
   }

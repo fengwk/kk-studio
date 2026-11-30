@@ -3,19 +3,27 @@ package fun.fengwk.kkstudio.web.events;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.net.URI;
@@ -44,6 +52,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Autowired private ApplicationEventWebSocketHandler handler;
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private JdbcClient jdbc;
+  @Autowired private HarnessRuntime runtime;
 
   @Test
   void handshakeDecodesStrictlyAndClosesOnInvalidFrame() throws Exception {
@@ -57,6 +68,24 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type must be a string\"}",
         collector.nextText());
     assertEquals(1002, collector.nextCloseCode(), "invalid protocol frame must close with 1002");
+  }
+
+  @Test
+  void chatSpacesRejectsClientSuppliedResourceId() throws Exception {
+    FrameCollector collector = new FrameCollector();
+    WebSocket socket = connect(collector);
+    assertConnected(collector);
+
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+
+    JsonNode error = MAPPER.readTree(collector.nextText());
+    assertEquals("error", error.path("type").asText());
+    assertEquals("INVALID_FRAME", error.path("code").asText());
+    assertEquals(1002, collector.nextCloseCode());
   }
 
   @Test
@@ -214,6 +243,128 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         collector.nextText());
 
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void chatSpacesChangesAreSelfOnlyAndDoNotExposeSpaceIdentity() throws Exception {
+    accounts.create("ws-events-other", "StrongPass123!", StudioRole.USER);
+    String otherToken = accounts.login("ws-events-other", "StrongPass123!").token();
+
+    FrameCollector ownerCollector = new FrameCollector();
+    WebSocket ownerSocket = connect(ownerCollector);
+    assertConnected(ownerCollector);
+    ownerSocket.sendText(chatSpacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
+    assertEquals(chatSpacesSubscribedFrame(), ownerCollector.nextText());
+
+    FrameCollector secondTabCollector = new FrameCollector();
+    WebSocket secondTabSocket = connect(secondTabCollector);
+    assertConnected(secondTabCollector);
+    secondTabSocket.sendText(chatSpacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
+    assertEquals(chatSpacesSubscribedFrame(), secondTabCollector.nextText());
+
+    FrameCollector otherCollector = new FrameCollector();
+    WebSocket otherSocket = connect(otherCollector, otherToken);
+    assertConnected(otherCollector);
+    otherSocket.sendText(chatSpacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
+    assertEquals(chatSpacesSubscribedFrame(), otherCollector.nextText());
+
+    String title = "private-space-title-" + UUID.randomUUID();
+    HttpClient http = HttpClient.newHttpClient();
+    String spaceId = createSpace(http, title);
+    assertEquals(chatSpacesChangedFrame(), ownerCollector.nextText());
+    patchSpace(http, spaceId, 0, "renamed-space-" + UUID.randomUUID(), null);
+    assertEquals(chatSpacesChangedFrame(), ownerCollector.nextText());
+    createSpace(http, "active-space-" + UUID.randomUUID());
+    assertEquals(chatSpacesChangedFrame(), ownerCollector.nextText());
+    patchSpace(http, spaceId, 1, null, true);
+    assertEquals(chatSpacesChangedFrame(), ownerCollector.nextText());
+    // Both connections for the authenticated owner receive all four commits, but the
+    // other user sees no hint, including no space identity or change timing.
+    for (int i = 0; i < 4; i++) {
+      assertEquals(chatSpacesChangedFrame(), secondTabCollector.nextText());
+    }
+    assertNull(otherCollector.pollText(500));
+
+    ownerSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+    secondTabSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+    otherSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  @Test
+  void privateDescendantNotificationMapsToPublicRootAndUnplacedRootIsOmitted() throws Exception {
+    HttpClient http = HttpClient.newHttpClient();
+    String spaceId = createSpace(http, "thread-patch-" + UUID.randomUUID());
+    String threadId = createThread(http, spaceId, "thread patch fixture");
+    JsonNode tree = getWorkspaceTree(http, spaceId);
+    JsonNode session = tree.path("folders").get(0).path("resources").get(0);
+    JsonNode expectedThread = session.path("threads").get(0);
+    assertEquals(threadId, expectedThread.path("id").asText());
+
+    FrameCollector collector = new FrameCollector();
+    WebSocket socket = connect(collector);
+    assertConnected(collector);
+    socket.sendText(chatSpaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
+    assertEquals(chatSpaceSubscribedFrame(spaceId), collector.nextText());
+
+    accounts.create("ws-thread-other", "StrongPass123!", StudioRole.USER);
+    String otherToken = accounts.login("ws-thread-other", "StrongPass123!").token();
+    FrameCollector otherCollector = new FrameCollector();
+    WebSocket otherSocket = connect(otherCollector, otherToken);
+    assertConnected(otherCollector);
+    otherSocket.sendText(chatSpaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"error\",\"code\":\"RESOURCE_NOT_FOUND\",\"message\":\"Resource not found\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+            + spaceId
+            + "\"}}",
+        otherCollector.nextText());
+
+    notifyThreadSnapshot(threadId);
+    JsonNode patch = MAPPER.readTree(collector.nextText());
+    assertEquals("event", patch.path("type").asText());
+    assertEquals("chat-space", patch.path("resource").path("kind").asText());
+    assertEquals(spaceId, patch.path("resource").path("id").asText());
+    assertEquals("threads", patch.path("name").asText());
+    assertEquals("threads", patch.path("data").path("change").asText());
+    assertEquals(
+        tree.path("treeVersion").asText(), patch.path("data").path("treeVersion").asText());
+    assertTrue(patch.path("data").path("treeVersion").isString());
+    assertEquals(3, patch.path("data").size());
+    assertEquals(expectedThread, patch.path("data").path("thread"));
+    assertTrue(patch.path("data").path("thread").path("version").isString());
+    assertNull(otherCollector.pollText(500));
+
+    UUID childId = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into harness_thread
+                (id, session_id, parent_thread_id, head_entry_id, creation_request_hash, name,
+                 root_thread_id, yolo_enabled, kind, constraints, execution_control,
+                 input_through_sequence, next_command_sequence, version, created_at, updated_at)
+            select :child, session_id, id, head_entry_id, :hash, 'private-descendant',
+                   root_thread_id, false, 'SUBAGENT', constraints, 'RUNNABLE',
+                   0, 1, 0, statement_timestamp(), statement_timestamp()
+            from harness_thread where id = :root
+            """)
+        .param("child", childId)
+        .param("hash", "0".repeat(64))
+        .param("root", UUID.fromString(threadId))
+        .update();
+    runtime.renameThread(new RenameThreadCommand(childId, "private-renamed"), 0L);
+    JsonNode descendantPatch = MAPPER.readTree(collector.nextText());
+    assertEquals(threadId, descendantPatch.path("data").path("thread").path("id").asText());
+    assertEquals(
+        tree.path("treeVersion").asText(),
+        descendantPatch.path("data").path("treeVersion").asText());
+
+    UUID sessionId = UUID.fromString(session.path("id").asText());
+    jdbc.sql("delete from workspace_resource where workspace_id = :space and session_id = :session")
+        .param("space", UUID.fromString(spaceId))
+        .param("session", sessionId)
+        .update();
+    notifyThreadSnapshot(threadId);
+    assertNull(collector.pollText(500));
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+    otherSocket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 
   @Test
@@ -376,10 +527,36 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   private String createSpace(HttpClient http) throws Exception {
+    return createSpace(http, "ws-oversize-" + UUID.randomUUID());
+  }
+
+  private void patchSpace(
+      HttpClient http, String spaceId, int expectedVersion, String title, Boolean archived)
+      throws Exception {
     String body =
         """
-        {"title":"ws-oversize","rootFolderName":"Root","defaultAgentName":"default-assistant"}
-        """;
+        {"expectedVersion":"%s","title":%s,"archived":%s}
+        """
+            .formatted(
+                expectedVersion,
+                title == null ? "null" : "\"" + title + "\"",
+                archived == null ? "null" : archived.toString());
+    HttpResponse<String> response =
+        http.send(
+            adminRequest(uri("/api/chat-spaces/" + spaceId))
+                .header("Content-Type", "application/json")
+                .method("PATCH", HttpRequest.BodyPublishers.ofString(body))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode(), response.body());
+  }
+
+  private String createSpace(HttpClient http, String title) throws Exception {
+    String body =
+        """
+        {"title":"%s","rootFolderName":"Root","defaultAgentName":"default-assistant"}
+        """
+            .formatted(title);
     HttpResponse<String> response =
         http.send(
             adminRequest(uri("/api/chat-spaces"))
@@ -409,6 +586,26 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             HttpResponse.BodyHandlers.ofString());
     assertEquals(200, response.statusCode(), response.body());
     return MAPPER.readTree(response.body()).path("threadId").asText();
+  }
+
+  private JsonNode getWorkspaceTree(HttpClient http, String spaceId) throws Exception {
+    HttpResponse<String> response =
+        http.send(
+            adminRequest(uri("/api/chat-spaces/" + spaceId + "/tree"))
+                .timeout(Duration.ofSeconds(10))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, response.statusCode(), response.body());
+    return MAPPER.readTree(response.body());
+  }
+
+  private void notifyThreadSnapshot(String threadId) {
+    jdbc.sql("select pg_notify(:channel, :payload)")
+        .param("channel", HarnessNotificationChannel.THREAD_SNAPSHOT)
+        .param("payload", threadId)
+        .query()
+        .listOfRows();
   }
 
   private JsonNode getThreadSnapshot(HttpClient http, String threadId) throws Exception {
@@ -501,12 +698,41 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   private WebSocket connect(FrameCollector collector) throws Exception {
+    String cookie = adminCookieHeader();
+    return connect(collector, cookie.substring(cookie.indexOf('=') + 1));
+  }
+
+  private WebSocket connect(FrameCollector collector, String token) throws Exception {
     return HttpClient.newHttpClient()
         .newWebSocketBuilder()
-        .header("Cookie", adminCookieHeader())
+        .header("Cookie", StudioBrowserSession.COOKIE + "=" + token)
         .header("Origin", origin())
         .buildAsync(URI.create("ws://localhost:" + port + "/ws/events"), collector)
         .get(10, TimeUnit.SECONDS);
+  }
+
+  private static String chatSpacesSubscribeFrame() {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}";
+  }
+
+  private static String chatSpacesSubscribedFrame() {
+    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-spaces\"},\"cursor\":\"0\"}";
+  }
+
+  private static String chatSpacesChangedFrame() {
+    return "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-spaces\"},\"name\":\"changed\",\"data\":{\"change\":\"chat-spaces\"}}";
+  }
+
+  private static String chatSpaceSubscribeFrame(String spaceId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+        + spaceId
+        + "\"}}";
+  }
+
+  private static String chatSpaceSubscribedFrame(String spaceId) {
+    return "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+        + spaceId
+        + "\"},\"cursor\":\"0\"}";
   }
 
   private static final class FrameCollector implements WebSocket.Listener {
@@ -535,6 +761,10 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
       closeCodes.add(statusCode);
       return CompletableFuture.completedFuture(null);
+    }
+
+    private String pollText(long timeoutMillis) throws InterruptedException {
+      return texts.poll(timeoutMillis, TimeUnit.MILLISECONDS);
     }
 
     private String nextText() throws Exception {

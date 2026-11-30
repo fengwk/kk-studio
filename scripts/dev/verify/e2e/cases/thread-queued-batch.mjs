@@ -36,7 +36,7 @@ registerCase({
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；App 在
   // distributed 容器内无法回连宿主 loopback，因此必须排除 host-mock capability。
   requires: ['host-mock'],
-  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）：GET Thread 初始快照后订阅 thread 资源，验证 ACK cursor=0 与紧随其后的 snapshot；首个 USER 启动后 mock 保持响应 open，连续接受两条 THREAD batch 并确认同时 QUEUED 且 sequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
+  docs: '本地受控 OpenAI chat-completions SSE hold mock（免费确定性，不调用真实 Provider）：GET Thread 初始快照后订阅 thread 资源，验证 ACK cursor=0 与紧随其后的 snapshot；订阅 chat-space 后验证公开 WorkspaceThreadDTO 状态事件含 treeVersion 和唯一执行根摘要；首个 USER 启动后 mock 保持响应 open，连续接受两条 THREAD batch 并确认同时 QUEUED 且 sequence 连续；release 首响应后 INPUT 一次性消费冻结 cutoff 内的完整排队快照，request#2 同时携带 first 与 second 且历史顺序 first->second；保留 realtime，连续 snapshot 从初始 head 自行追到闭合 TURN_END，无 HTTP 追更；最终用初始 afterEntryId 增量核对收到的 Entry；最终 entry 顺序 initial USER->assistant->first USER->second USER->assistant，两条 USER 同属一个 TURN_START、head 收敛到闭合 TURN_END、queuedCommands 清空',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const initialMarker = `QUEUE-INITIAL-${suffix}`
@@ -145,6 +145,13 @@ registerCase({
 
       const initialSnapshot = await getThreadSnapshot(ctx, threadId)
       initialHeadEntryId = initialSnapshot.thread.headEntryId
+      const workspaceTreeResponse = await ctx.call(
+        'GET', `/api/chat-spaces/${encodeURIComponent(space.id)}/tree`,
+      )
+      assert(workspaceTreeResponse.status === 200
+        && /^(0|[1-9][0-9]*)$/.test(String(workspaceTreeResponse.json.treeVersion)),
+      `invalid workspace tree baseline: ${JSON.stringify(workspaceTreeResponse.json)}`)
+      const workspaceTreeVersion = String(workspaceTreeResponse.json.treeVersion)
       socket = ctx.openWebSocket('/ws/events')
       socketListener = (event) => {
         try {
@@ -174,6 +181,15 @@ registerCase({
       const pushedEntries = []
       const initialPush = await takeFrame(socketFrames, isSnapshot, 10_000)
       let pushedHead = appendSnapshotDelta(initialPush, threadId, initialHeadEntryId, pushedEntries)
+      socket.send(JSON.stringify({
+        type: 'subscribe',
+        resource: { kind: 'chat-space', id: space.id },
+      }))
+      const workspaceAck = await takeFrame(socketFrames, (frame) => frame?.type === 'subscribed'
+        && frame?.resource?.kind === 'chat-space' && frame?.resource?.id === space.id, 5_000)
+      assertExactKeys(workspaceAck, ['type', 'resource', 'cursor'], 'workspace subscribed frame')
+      assertExactKeys(workspaceAck.resource, ['kind', 'id'], 'workspace subscribed resource')
+      assert(workspaceAck.cursor === '0', JSON.stringify(workspaceAck))
 
       // 首个 Provider request 到达后保持 open；确认 model active 后再入队，确保运行中 cursor 有效。
       await mock.waitForRequests(1, { timeoutMs: 30_000 })
@@ -238,6 +254,31 @@ registerCase({
           mock.requests.map((request) => request.state),
         )}`,
       )
+      const workspaceStatus = await takeFrame(
+        socketFrames,
+        (frame) => frame?.type === 'event'
+          && frame?.resource?.kind === 'chat-space' && frame?.resource?.id === space.id
+          && frame?.name === 'threads' && frame?.data?.thread?.id === threadId
+          && frame?.data?.thread?.state === 'IDLE',
+        10_000,
+      )
+      assertExactKeys(workspaceStatus, ['type', 'resource', 'name', 'data'], 'workspace threads event')
+      assertExactKeys(workspaceStatus.resource, ['kind', 'id'], 'workspace threads resource')
+      assertExactKeys(workspaceStatus.data, ['change', 'treeVersion', 'thread'], 'workspace threads payload')
+      assert(workspaceStatus.name === 'threads'
+        && workspaceStatus.data.change === 'threads'
+        && workspaceStatus.data.treeVersion === workspaceTreeVersion,
+      JSON.stringify(workspaceStatus))
+      const workspaceThread = workspaceStatus.data.thread
+      assertExactKeys(workspaceThread, ['id', 'title', 'state', 'reason', 'version', 'lastActivityAt'],
+        'workspace thread summary')
+      assert(workspaceThread.id === threadId && workspaceThread.state === 'IDLE'
+        && typeof workspaceThread.title === 'string'
+        && typeof workspaceThread.version === 'string'
+        && /^(0|[1-9][0-9]*)$/.test(workspaceThread.version)
+        && Number.isSafeInteger(workspaceThread.lastActivityAt)
+        && (workspaceThread.reason == null || workspaceThread.reason === 'STOPPED'),
+      `workspace thread summary must be the public execution root: ${JSON.stringify(workspaceThread)}`)
       const realtime = await takeFrame(
         socketFrames,
         (frame) => isThisThread(frame) && frame.type === 'event' && frame.name === 'realtime',

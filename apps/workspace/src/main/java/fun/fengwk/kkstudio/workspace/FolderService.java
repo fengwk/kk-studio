@@ -96,6 +96,16 @@ public class FolderService {
   public long rename(StudioPrincipal actor, UUID spaceId, UUID folderId, String requestedName) {
     var space = spaces.lock(actor, spaceId);
     String name = ChatSpaceService.name(requestedName, "name");
+    String currentName =
+        jdbc.sql("select name from workspace_folder where workspace_id = :space and id = :id")
+            .param("space", spaceId)
+            .param("id", folderId)
+            .query(String.class)
+            .optional()
+            .orElseThrow(ChatSpaceService::resourceNotFound);
+    if (currentName.equals(name)) {
+      return space.treeVersion();
+    }
     try {
       int updated =
           jdbc.sql(
@@ -114,7 +124,7 @@ public class FolderService {
     } catch (DuplicateKeyException ex) {
       throw nameExists();
     }
-    return spaces.treeChanged(spaceId, space.treeVersion());
+    return spaces.advance(spaceId);
   }
 
   @Transactional

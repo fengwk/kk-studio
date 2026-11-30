@@ -6,7 +6,9 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.platform.notification.SubscriptionFanOut;
+import fun.fengwk.kkstudio.workspace.dto.WorkspaceThreadDTO;
 
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 
@@ -14,15 +16,19 @@ import java.util.function.Consumer;
 @Component
 public class WorkspaceNotifications {
   public static final String CHANNEL = "workspace_space_changed";
+  public static final String CHAT_SPACES_CHANNEL = "workspace_chat_spaces_changed";
   private final SubscriptionFanOut<Change> changes = new SubscriptionFanOut<>();
+  private final SubscriptionFanOut<Change> chatSpacesChanges = new SubscriptionFanOut<>();
 
-  public sealed interface Change permits Tree, Space, Threads, Schedules, Resync {}
+  public sealed interface Change permits Tree, Space, Threads, ChatSpaces, Schedules, Resync {}
 
   public record Tree(long treeVersion) implements Change {}
 
   public record Space(long version) implements Change {}
 
-  public record Threads() implements Change {}
+  public record Threads(String treeVersion, WorkspaceThreadDTO thread) implements Change {}
+
+  public record ChatSpaces() implements Change {}
 
   public record Schedules(UUID scheduleId) implements Change {}
 
@@ -38,6 +44,27 @@ public class WorkspaceNotifications {
 
   public Runnable subscribe(UUID spaceId, Consumer<Change> consumer) {
     return changes.subscribe(spaceId, consumer);
+  }
+
+  public Runnable subscribeChatSpaces(UUID userId, Consumer<Change> consumer) {
+    return chatSpacesChanges.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
+  }
+
+  static void notifyChatSpaces(JdbcClient jdbc, UUID userId) {
+    jdbc.sql("select pg_notify(:channel, :payload)")
+        .param("channel", CHAT_SPACES_CHANNEL)
+        .param("payload", userId.toString())
+        .query()
+        .listOfRows();
+  }
+
+  public void onChatSpacesNotification(String payload) {
+    try {
+      UUID userId = Uuids.parseCanonical(payload, "userId");
+      chatSpacesChanges.publish(userId, new ChatSpaces());
+    } catch (IllegalArgumentException ex) {
+      resyncChatSpaces();
+    }
   }
 
   public void onNotification(String payload) {
@@ -65,8 +92,8 @@ public class WorkspaceNotifications {
     changes.publish(id, change);
   }
 
-  public void threads(UUID space) {
-    changes.publish(space, new Threads());
+  public void threads(UUID space, String treeVersion, WorkspaceThreadDTO thread) {
+    changes.publish(space, new Threads(treeVersion, thread));
   }
 
   static void schedules(JdbcClient jdbc, UUID space, UUID scheduleId) {
@@ -79,5 +106,9 @@ public class WorkspaceNotifications {
 
   public void resync() {
     changes.broadcast(new Resync());
+  }
+
+  public void resyncChatSpaces() {
+    chatSpacesChanges.broadcast(new Resync());
   }
 }

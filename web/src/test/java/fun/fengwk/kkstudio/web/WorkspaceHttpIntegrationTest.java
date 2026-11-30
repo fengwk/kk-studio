@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
@@ -114,6 +115,31 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.folders[0].resources[0].title").value("First message"))
         .andExpect(jsonPath("$.folders[0].resources[0].threads[0].id").value(thread))
         .andExpect(jsonPath("$.folders[0].resources[0].threads[0].title").value("main"));
+    mvc.perform(
+            write(
+                patch(space + "/resources/SESSION/" + session),
+                key,
+                "{\"title\":\"First message\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("1"));
+    mvc.perform(
+            write(
+                patch(space + "/resources/SESSION/" + session),
+                key,
+                "{\"title\":\"Session title\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("2"));
+    mvc.perform(
+            write(
+                patch(space + "/resources/SESSION/" + session),
+                key,
+                "{\"title\":\"Session title\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("2"));
+    mvc.perform(get(space + "/tree").cookie(login))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.treeVersion").value("2"))
+        .andExpect(jsonPath("$.folders[0].resources[0].title").value("Session title"));
     mvc.perform(get(space + "/threads/" + thread).cookie(login))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.sessionId").value(session));
@@ -121,7 +147,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
             delete(space + "/sessions/" + session)
                 .cookie(login)
                 .header("Origin", "http://localhost")
-                .param("expectedTreeVersion", "1"))
+                .param("expectedTreeVersion", "2"))
         .andExpect(status().isConflict())
         .andExpect(jsonPath("$.reason").value("EXECUTION_NOT_SETTLED"));
     assertEquals(session, tree(space).at("/folders/0/resources/0/id").asText());
@@ -140,16 +166,23 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
             mvc.perform(get(space + "/threads/" + thread).cookie(login))
                 .andExpect(status().isOk())
                 .andReturn());
-    mvc.perform(
-            write(
-                patch(space + "/threads/" + thread),
-                key,
-                """
-        {"title":"Renamed","expectedVersion":"%s"}
-        """
-                    .formatted(placement.get("version").asText())))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.title").value("Renamed"));
+    var renamedPlacement =
+        json(
+            mvc.perform(
+                    write(
+                        patch(space + "/threads/" + thread),
+                        key,
+                        """
+            {"title":"Renamed","expectedVersion":"%s"}
+            """
+                            .formatted(placement.get("version").asText())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("Renamed"))
+                .andReturn());
+    assertEquals(
+        Long.toString(Long.parseLong(placement.get("version").asText()) + 1),
+        renamedPlacement.get("version").asText());
+    assertEquals("2", tree(space).get("treeVersion").asText());
     assertAgentInUse();
     mvc.perform(
             write(patch(space), key, "{\"expectedVersion\":\"0\",\"title\":\"Renamed workspace\"}"))
@@ -180,7 +213,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     String id = result.get("id").asText();
     mvc.perform(write(patch(space + "/resources/CANVAS/" + id), key, "{\"title\":\"Renamed\"}"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.treeVersion").value("1"));
+        .andExpect(jsonPath("$.treeVersion").value("2"));
     assertEquals(
         result,
         json(
@@ -194,7 +227,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
             delete(space + "/canvases/" + id)
                 .cookie(login)
                 .header("Origin", "http://localhost")
-                .param("expectedTreeVersion", "1")
+                .param("expectedTreeVersion", "2")
                 .param("expectedRevision", "10"))
         .andExpect(status().isConflict());
     assertEquals("Renamed", tree(space).at("/folders/0/resources/0/title").asText());
@@ -202,13 +235,13 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
             delete(space + "/canvases/" + id)
                 .cookie(login)
                 .header("Origin", "http://localhost")
-                .param("expectedTreeVersion", "1")
+                .param("expectedTreeVersion", "2")
                 .param("expectedRevision", "0"))
         .andExpect(status().isOk());
-    mvc.perform(write(post(space + "/canvases"), key, template.formatted(folder, "Recreated", "2")))
+    mvc.perform(write(post(space + "/canvases"), key, template.formatted(folder, "Recreated", "3")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.id").value(id))
-        .andExpect(jsonPath("$.treeVersion").value("3"));
+        .andExpect(jsonPath("$.treeVersion").value("4"));
   }
 
   /**
@@ -575,14 +608,27 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
         mvc.perform(
                 write(patch(space + "/folders/" + folder), key, "{\"name\":\"New folder title\"}"))
             .andExpect(status().isOk());
-        assertEquals("2", ownerFrames.next("event", "tree").at("/data/treeVersion").asText());
+        assertEquals("3", ownerFrames.next("event", "tree").at("/data/treeVersion").asText());
         mvc.perform(
                 write(
-                    post(space + "/sessions"),
+                    patch(space + "/folders/" + folder),
                     UUID.randomUUID().toString(),
-                    "{\"message\":[{\"type\":\"TEXT\",\"text\":\"Trigger thread hint\"}]}"))
-            .andExpect(status().isOk());
-        assertEquals(0, ownerFrames.next("event", "threads").get("data").size());
+                    "{\"name\":\"New folder title\"}"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.treeVersion").value("3"));
+        assertNull(ownerFrames.nextIfAny("event", "tree", 300));
+        var createdSession =
+            json(
+                mvc.perform(
+                        write(
+                            post(space + "/sessions"),
+                            UUID.randomUUID().toString(),
+                            "{\"message\":[{\"type\":\"TEXT\",\"text\":\"Trigger thread hint\"}]}"))
+                    .andExpect(status().isOk())
+                    .andReturn());
+        assertEquals(
+            createdSession.get("threadId").asText(),
+            ownerFrames.next("event", "threads").at("/data/thread/id").asText());
       } finally {
         ownerSocket.abort();
         outsiderSocket.abort();
@@ -629,6 +675,19 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
         }
       }
       throw new AssertionError("Missing " + type + " frame");
+    }
+
+    JsonNode nextIfAny(String type, String name, long timeoutMillis) throws InterruptedException {
+      long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+      while (System.nanoTime() < deadline) {
+        var frame = frames.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        if (frame != null
+            && type.equals(frame.path("type").asText())
+            && name.equals(frame.path("name").asText())) {
+          return frame;
+        }
+      }
+      return null;
     }
   }
 

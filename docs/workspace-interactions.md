@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 布局 | 窗格树、窗格绑定、聚焦窗格、目录展开、侧栏宽度 | 浏览器本地，按用户和空间 ID 分开；布局快照无效时使用默认单窗格 |
 | 草稿 | 新会话和 Thread 输入框里尚未发送的内容 | 窗格内存，可持久化的输入保存在浏览器 |
-| 服务端快照 | 当前用户、空间列表、含 Thread 状态的目录树、定时任务、执行记录页、Thread 快照、画布文档 | 查询缓存；事件只触发重新读取 |
+| 服务端快照 | 当前用户、空间列表、目录树、定时任务、执行记录页、Thread 快照、画布文档 | 查询缓存；拓扑变化按版本读取目录，Thread 状态由公开根摘要增量更新 |
 
 所有请求都凭登录 cookie 认证，访问不属于本人的空间或资源一律返回 404。写操作另外遵守同一组规则：
 
@@ -88,7 +88,7 @@
 - 前端：`ThreadPanel` 的 Composer。运行中发送的消息进入服务端队列；停止会撤回队列。
 - 接口：`POST /api/harness/threads/{id}/command-batches`；停止为 `POST /api/harness/threads/{id}/stop`，带 `expectedVersion`。
 - 事务：发送取执行树锁 → Session 共享锁 → 祖先链上的 Thread 行锁，写入命令、推进 Thread 版本并请求执行。停止取同一棵执行树的锁，锁住目标及其全部后代，撤回排队命令后按 Driver → 工具 → 执行的顺序结束执行。
-- 事件：正文走 `thread`；状态变化发 `threads`，目录和状态视图重新读取。
+- 事件：正文走 `thread`；状态变化发 `threads`，载荷为 `{change:'threads',treeVersion,thread}`，其中 `thread` 是一个公开执行根的 `WorkspaceThreadDTO`。目录版本相同时增量更新该摘要，子执行可以在相同根版本下改变状态或最近活动时间。没有基线、目录版本超前、Thread 版本跳号、目标不存在、载荷无效或重连时全量读取目录恢复。结构或可见树投影变化递增 `treeVersion`，只在新版本高于本地版本时触发完整读取。
 - 失败：命令要求更换 Agent 时拒绝；版本冲突时重新读取快照。
 
 **审批与问卷**
@@ -98,7 +98,7 @@
 - 处理：只在 Thread 输入框上方的交互卡片提交。发送后暂时禁用卡片；收到冲突时回读实际待办，移除已处理的项，仍待处理时解锁。
 - 接口：审批为 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，回答为同一路径下的 `POST …/input`。
 - 事务：只锁目标 Thread 行，再锁同一批工具调用，写入决定并请求后续执行；不锁执行根。
-- 事件：当前 Thread 走 `thread`，空间状态走 `threads`；「待处理」用 `interactions` 刷新同一登录用户的待办，重连后重新读取。处理完根下全部人工交互后移出待办。
+- 事件：当前 Thread 走 `thread`；空间状态发 `threads`，增量更新公开执行根摘要；「待处理」用 `interactions` 刷新同一登录用户的待办，重连后重新读取。处理完根下全部人工交互后移出待办。
 - 插件后台任务：只在管理员的「待处理」末尾显示，打开后在窗格里处理。它们不属于任何空间，没有深链。
 
 **从回合末尾分支或新建会话**
@@ -114,8 +114,8 @@
 
 - 前端：在目录行内改名（`r` 或 `F2`），`Enter` 提交、`Esc` 取消；冲突时保留输入并重新读取。
 - 接口：Thread 为 `PATCH /threads/{id}`（`{title, expectedVersion}`），Session 为 `PATCH /resources/SESSION/{id}`（`{title}`）。
-- 事务：Thread 改名依次锁定空间、Session 和 Thread，并校验 `expectedVersion`；返回的执行状态与改名使用同一可重复读事务。序列化冲突回滚并返回可重试的 `409`，不会自动覆盖新版本。Session 标题写入 Harness Session。改名不改变 `tree_version`。
-- 事件：`tree`。
+- 事务：Thread 改名依次锁定空间、Session 和 Thread，并校验 `expectedVersion`；返回的执行状态与改名使用同一可重复读事务。序列化冲突回滚并返回可重试的 `409`，不会自动覆盖新版本。Session 标题写入 Harness Session，实际改名时递增 `tree_version`；Thread 改名只递增 Thread 行版本。
+- 事件：Session 改名发 `tree`；Thread 标题随 `threads` 公开根摘要增量更新。
 
 **删除 Thread 或 Session**
 
@@ -149,7 +149,7 @@
 
 **改名和删除目录**
 
-- 改名：`PATCH /folders/{id}`（`{name}`），校验同级唯一，不改变 `tree_version`，发 `tree`。
+- 改名：`PATCH /folders/{id}`（`{name}`），校验同级唯一；实际改名时递增 `tree_version` 并发 `tree`。
 - 删除：只允许空目录。确认后调用 `DELETE /folders/{id}?expectedTreeVersion=…`；不是最后一个顶层目录、也没有定时任务以它为新建位置时才删除。失败为 `FOLDER_NOT_EMPTY`、`LAST_ROOT_FOLDER` 或 `RESOURCE_IN_USE`。
 
 **删除画布**
@@ -163,11 +163,11 @@
 | 动作 | 接口 | 服务端 | 前端结果 |
 | --- | --- | --- | --- |
 | 用户首次登录且没有空间 | `GET` 后 `POST /api/chat-spaces` | 同一事务创建空间和默认目录，名称用当前语言 | 遇到同名冲突（另一个标签页刚创建）时重新读取列表。 |
-| 创建 | `POST /api/chat-spaces` | 同上；名称在同一用户内忽略大小写唯一 | 进入新空间，只有一个「新会话」窗格。 |
+| 创建 | `POST /api/chat-spaces` | 同上；名称在同一用户内忽略大小写唯一；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 进入新空间，只有一个「新会话」窗格。 |
 | 切换 | 无写入 | 订阅新空间、退订旧空间 | 按空间 ID 恢复本机布局。 |
-| 改名 | `PATCH /api/chat-spaces/{spaceId}`，带 `expectedVersion` | 校验名称在该用户内忽略大小写唯一，含归档空间；只改标题 | 当前行原地编辑。保存成功更新菜单行和侧栏标题，发 `space`；重名或版本冲突保留输入。ID、资源和布局不变。 |
-| 默认配置 | 同一接口，带 `expectedVersion` | 只改默认 Agent、环境或权限 | 发 `space`；ID、资源和布局不变。 |
-| 归档 | 同一接口，`archived: true` | 锁所有者的用户行，确认该用户还有其它活跃空间后写 `archived_at` | 切到另一个活跃空间；只剩一个活跃空间时返回 `LAST_ACTIVE_CHAT_SPACE`。 |
+| 改名 | `PATCH /api/chat-spaces/{spaceId}`，带 `expectedVersion` | 校验名称在该用户内忽略大小写唯一，含归档空间；只改标题；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 当前行原地编辑。保存成功更新菜单行和侧栏标题；重名或版本冲突保留输入。ID、资源和布局不变。 |
+| 默认配置 | 同一接口，带 `expectedVersion` | 只改默认 Agent、环境或权限；提交后同样通知该用户的 `chat-spaces` 订阅 | ID、资源和布局不变。 |
+| 归档 | 同一接口，`archived: true` | 锁所有者的用户行，确认该用户还有其它活跃空间后写 `archived_at`；事务提交后向该用户的 `chat-spaces` 订阅发 `{change:'chat-spaces'}` 提示 | 切到另一个活跃空间；只剩一个活跃空间时返回 `LAST_ACTIVE_CHAT_SPACE`。 |
 | 恢复 | 同一接口，`archived: false` | 清空 `archived_at` | 进入该空间，目录、资源和布局都在。 |
 
 ## 定时任务

@@ -160,7 +160,7 @@ registerCase({
   id: 'workspace.two_user_resource_isolation',
   level: 'L1',
   title: '双用户工作区资源、交互与实时订阅隔离',
-  docs: '两个普通用户各自可访问自己的会话、画布及附件；跨用户访问资源、交互根或为附件签名返回 404，chat-space 订阅被拒绝。',
+  docs: '两个普通用户各自可访问自己的会话、画布及附件；跨用户访问资源、交互根或为附件签名返回 404，chat-space 订阅被拒绝；无 ID 的 chat-spaces 订阅只接收当前用户创建、改名和归档空间的无敏感字段提示。',
   async run(ctx) {
     const first = await ctx.createUser()
     const second = await ctx.createUser()
@@ -233,16 +233,59 @@ registerCase({
     }
 
     const { socket: ownSocket, frames: ownFrames } = openSpaceSocket(first)
+    const { socket: peerSocket, frames: peerFrames } = openSpaceSocket(second)
     try {
-      await waitForSocketOpen(ownSocket)
+      await Promise.all([waitForSocketOpen(ownSocket), waitForSocketOpen(peerSocket)])
       ownSocket.send(JSON.stringify({ type: 'subscribe', resource: { kind: 'chat-space', id: firstSpace } }))
       const ack = await waitForFrame(ownFrames, (frame) => frame?.type === 'subscribed'
         && frame?.resource?.kind === 'chat-space' && frame?.resource?.id === firstSpace)
       assert(Object.keys(ack).sort().join(',') === 'cursor,resource,type'
         && Object.keys(ack.resource).sort().join(',') === 'id,kind'
         && ack.cursor === '0', JSON.stringify(ack))
+
+      for (const [socket, frames] of [[ownSocket, ownFrames], [peerSocket, peerFrames]]) {
+        socket.send(JSON.stringify({ type: 'subscribe', resource: { kind: 'chat-spaces' } }))
+        const collectionAck = await waitForFrame(frames, (frame) => frame?.type === 'subscribed'
+          && frame?.resource?.kind === 'chat-spaces')
+        assert(Object.keys(collectionAck).sort().join(',') === 'cursor,resource,type'
+          && Object.keys(collectionAck.resource).sort().join(',') === 'kind'
+          && collectionAck.cursor === '0', JSON.stringify(collectionAck))
+      }
+
+      const assertCollectionInvalidation = async () => {
+        const event = await waitForFrame(ownFrames, (frame) => frame?.type === 'event'
+          && frame?.resource?.kind === 'chat-spaces')
+        assert(Object.keys(event).sort().join(',') === 'data,name,resource,type'
+          && Object.keys(event.resource).sort().join(',') === 'kind'
+          && event.name === 'changed'
+          && Object.keys(event.data).sort().join(',') === 'change'
+          && event.data.change === 'chat-spaces', JSON.stringify(event))
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        assert(!peerFrames.some((frame) => frame?.type === 'event'
+          && frame?.resource?.kind === 'chat-spaces'),
+        'another user must not receive this user’s chat-spaces invalidation')
+      }
+
+      const notifiedSpace = await first.createSpace(`e2e-notified-${key().slice(0, 8)}`)
+      await assertCollectionInvalidation()
+      const spaces = await json(first, 'GET', '/api/chat-spaces')
+      const notifiedSummary = spaces.find((space) => space.id === notifiedSpace)
+      assert(notifiedSummary?.version, `created chat-space missing from owner list: ${JSON.stringify(spaces)}`)
+      const renamed = await json(first, 'PATCH', `/api/chat-spaces/${notifiedSpace}`, {
+        title: `e2e-renamed-${key().slice(0, 8)}`,
+        expectedVersion: notifiedSummary.version,
+      })
+      assert(renamed.version && renamed.title, JSON.stringify(renamed))
+      await assertCollectionInvalidation()
+      const archived = await json(first, 'PATCH', `/api/chat-spaces/${notifiedSpace}`, {
+        archived: true,
+        expectedVersion: renamed.version,
+      })
+      assert(archived.archivedAt != null, JSON.stringify(archived))
+      await assertCollectionInvalidation()
     } finally {
       ownSocket.close(1000, 'L1 isolation check complete')
+      peerSocket.close(1000, 'L1 isolation check complete')
     }
 
     const { socket: deniedSocket, frames: deniedFrames } = openSpaceSocket(second)

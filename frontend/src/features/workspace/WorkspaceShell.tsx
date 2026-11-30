@@ -25,7 +25,8 @@ import { WorkspaceInbox } from './WorkspaceInbox'
 import { WorkspaceSchedules } from './WorkspaceSchedules'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar } from './WorkspaceSidebar'
 import { WorkspaceStatus, WorkspaceTree } from './WorkspaceTree'
-import { createCanvas, createFolder, createSpace, deleteTreeRow, getSpaceTree, getThreadPlacement, moveTreeRow, patchSpace, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
+import { createCanvas, createFolder, createSpace, deleteTreeRow, getThreadPlacement, moveTreeRow, patchSpace, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
+import { workspaceTreeQuery } from './workspace-tree-query'
 import './workspace-shell.css'
 
 const workspaceErrors = {
@@ -55,7 +56,7 @@ export type WorkspaceShellProps = {
 export function WorkspaceShell(props: WorkspaceShellProps) {
   const { t } = useI18n()
   useWorkspaceRealtime(props.space.id)
-  const tree = useQuery({ queryKey: workspaceKeys.tree(props.space.id), queryFn: ({ signal }) => getSpaceTree(props.space.id, signal) })
+  const tree = useQuery(workspaceTreeQuery(useQueryClient(), props.space.id))
   if (!tree.data) return <StateBlock title={t(tree.isError ? 'workspace.unavailable' : 'workspace.loading')} tone={tree.isError ? 'danger' : undefined} />
   return <WorkspaceBody {...props} tree={tree.data} />
 }

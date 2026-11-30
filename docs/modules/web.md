@@ -249,9 +249,11 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 浏览器据此把 IDE 视图绑定到当前连接，而不是沿用旧代际。
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证。登录失效时发送 `NOT_AUTHENTICATED`，
 立即释放连接的订阅与 IDE 使用证明，并以 4001 关闭。连接的登录与现有订阅权限仍按周期复核，不依赖客户端发帧；心跳与周期复核按连接隔离运行时异常，鉴权或权限复核异常按安全失败立即撤销该连接的订阅与 IDE 使用证明并以 1011 关闭，不影响同节点定时任务与其他连接。
-资源为 `{kind:thread|canvas|thread-tree,id}` 或全局 `{kind:interactions|environments}`；
-Thread `version` 与 Canvas `revision` 携 durable cursor，Thread `realtime` 是唯一的真负载事件，
-`interactions` / `environments` 发失效提示；执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
+资源为 `{kind:thread|canvas|thread-tree|chat-space,id}` 或全局 `{kind:interactions|chat-spaces|environments}`；全局资源订阅帧严格不带 `id`，`chat-spaces` 在服务端绑定到连接当前登录用户，不携带用户或空间标识。Thread `version` 与 Canvas `revision` 携 durable cursor，Thread `realtime` 是唯一的正文事件，`interactions` / `environments` 发失效提示。`chat-spaces` 在空间创建或元数据（如标题、归档状态、默认配置）更新事务提交后发 `{name:'changed',data:{change:'chat-spaces'}}`；该提示没有 cursor，且不携带空间名称或 ID。资源授权仍按当前登录用户隔离。
+
+执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
+
+按空间订阅 `{kind:'chat-space',id}` 后，目录结构或可见树投影发生变化时递增 `treeVersion` 并发送 `{name:'tree',data:{treeVersion}}`；版本为规范非负十进制字符串，客户端仅在其严格高于本地目录版本时失效并读取完整工作区树。普通 Thread 状态变化发 `{name:'threads',data:{change:'threads',treeVersion,thread}}`，不携 cursor；`treeVersion` 是该投影读取时的规范非负十进制目录版本字符串。`thread` 是一个公开执行根的 `WorkspaceThreadDTO`：`id` 为 UUID 字符串、`title` 为字符串、`state` 为 `NEEDS_YOU|RUNNING|WAITING|FAILED|IDLE`、`reason` 可空且当前为 `STOPPED`、`version` 为规范非负十进制字符串、`lastActivityAt` 为毫秒时间数值；对象不包含内部子执行列表。投影在同一提交后读快照中只读取目标执行根、归属和该根的执行事实；未放置的根和私有根不发事件，私有后代变化投影到其公开根。目录版本与缓存一致时，客户端只更新已有的目标摘要；相同根版本下，状态或活动时间仍可能变化。缺少基线、目录版本超前、Thread 版本跳号、目标不存在、载荷无效或重连时，回读完整目录快照。
 订阅先注册上游再读 cursor，sender 先排 subscribed ack 后 activate，首帧通过既有激活缓冲保证 ack 在前；缓冲溢出折叠为 resync。
 
 Thread 的首个本地订阅同时向平台订阅服务登记 `(threadId, nodeInstanceId)` 租约，末个订阅释放或 Hub close

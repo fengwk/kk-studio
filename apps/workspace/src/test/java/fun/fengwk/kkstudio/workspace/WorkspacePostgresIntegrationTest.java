@@ -129,7 +129,8 @@ class WorkspacePostgresIntegrationTest {
       var otherRoot =
           folders.create(
               owner, space, UUID.randomUUID(), new FolderService.Create(null, "Other", 2));
-      assertEquals(3, folders.rename(owner, space, child.id(), "Renamed"));
+      assertEquals(4, folders.rename(owner, space, child.id(), "Renamed"));
+      assertEquals(4, folders.rename(owner, space, child.id(), "Renamed"));
       assertEquals(child, folders.create(owner, space, key, createChild));
       assertEquals(
           "IDEMPOTENCY_KEY_REUSED",
@@ -143,7 +144,7 @@ class WorkspacePostgresIntegrationTest {
           "INVALID_FOLDER",
           assertThrows(
                   DomainException.class,
-                  () -> folders.move(owner, space, root, child.id(), null, 3))
+                  () -> folders.move(owner, space, root, child.id(), null, 4))
               .reason());
       assertEquals(
           DomainErrorCode.VERSION_CONFLICT,
@@ -151,7 +152,7 @@ class WorkspacePostgresIntegrationTest {
                   DomainException.class,
                   () -> folders.move(owner, space, child.id(), otherRoot.id(), null, 2))
               .code());
-      assertEquals(4, folders.move(owner, space, child.id(), otherRoot.id(), null, 3));
+      assertEquals(5, folders.move(owner, space, child.id(), otherRoot.id(), null, 4));
       assertEquals(
           0,
           jdbc.sql("select position from workspace_folder where id = :id")
@@ -166,14 +167,14 @@ class WorkspacePostgresIntegrationTest {
               .single());
       assertEquals(
           "FOLDER_NOT_EMPTY",
-          assertThrows(DomainException.class, () -> folders.delete(owner, space, root, 4))
+          assertThrows(DomainException.class, () -> folders.delete(owner, space, root, 5))
               .reason());
-      assertEquals(5, folders.delete(owner, space, sibling.id(), 4));
-      assertEquals(6, folders.delete(owner, space, root, 5));
-      assertEquals(7, folders.delete(owner, space, child.id(), 6));
+      assertEquals(6, folders.delete(owner, space, sibling.id(), 5));
+      assertEquals(7, folders.delete(owner, space, root, 6));
+      assertEquals(8, folders.delete(owner, space, child.id(), 7));
       assertEquals(
           "LAST_ROOT_FOLDER",
-          assertThrows(DomainException.class, () -> folders.delete(owner, space, otherRoot.id(), 7))
+          assertThrows(DomainException.class, () -> folders.delete(owner, space, otherRoot.id(), 8))
               .reason());
     }
   }
