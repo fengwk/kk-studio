@@ -9,7 +9,6 @@ describe('readOriginalImageMetadata', () => {
 
     await expect(readOriginalImageMetadata(new File(['heic'], 'photo.heic', { type: 'image/heic' })))
       .resolves.toEqual({
-        format: 'heic',
         originalWidth: 640,
         originalHeight: 480,
         storedWidth: 640,
