@@ -85,8 +85,8 @@ class CanvasQueryServiceIntegrationTest extends PostgresCanvasInfraTestSupport {
     NodeFixture node = addFunctionNode(canvasId, "image.crop");
     UUID blobId = UUID.randomUUID();
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)"
-            + " values (?, ?, 1, 'application/octet-stream', 1, 'ACTIVE')",
+        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, 1, 'application/octet-stream', 1)",
         blobId,
         "a".repeat(64));
     CanvasResource resource =

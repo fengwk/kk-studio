@@ -298,11 +298,8 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
                     List.of(new CanvasResourceInput.Blob("image.png", addBlob()))))));
 
     assertTrue(resourceRepository.findById(canvasId, resourceId).isEmpty());
-    // Storage releaseOnce 语义：减到 0 的同一语句内切换为 DELETING。
+    // 最后一个引用归零，生命周期状态由引用计数派生。
     assertEquals(0, blobRefCount(blobId));
-    assertEquals(
-        "DELETING",
-        jdbc.queryForObject("select state from storage_blob where id = ?", String.class, blobId));
   }
 
   /** 仍被 Run pin 的历史资源只解除挂接：行与内容保留，供冻结输入继续读取。 */
@@ -472,8 +469,8 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
   private UUID addBlob() {
     UUID blobId = UUID.randomUUID();
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, width, height, ref_count,"
-            + " state) values (?, ?, ?, ?, ?, ?, 1, 'ACTIVE')",
+        "insert into storage_blob (id, sha256, size_bytes, media_type, width, height, ref_count)"
+            + " values (?, ?, ?, ?, ?, ?, 1)",
         blobId,
         String.format("%064x", blobId.getLeastSignificantBits() & Long.MAX_VALUE),
         3L,

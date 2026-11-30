@@ -17,7 +17,7 @@ public class StorageUploadReserveRequestDTO {
   /** 必填原始文件名：非空白且不超过 512 字符。 */
   private String filename;
 
-  /** 必填声明的媒体类型：合法 media type（≤255 字符、不含控制字符），将作为预签名 PUT 的 signed header。 */
+  /** 必填：实际上传字节的合法 MIME（≤255 字符、不含控制字符），作为预签名 PUT 的 signed header。 */
   private String mediaType;
 
   /** 必填声明的字节大小：非负。 */
@@ -25,9 +25,6 @@ public class StorageUploadReserveRequestDTO {
 
   /** 必填声明的 SHA-256：64 位十六进制摘要（大小写均可，服务端统一小写）。 */
   private String sha256;
-
-  /** 图像文件的存储格式，为存储后字节的 MIME subtype（例如 jpeg、png 或 webp）；非图片为空。 */
-  private @Nullable String format;
 
   /** 图像缩放前的原始像素宽度；非图片为空。 */
   private @Nullable Integer originalWidth;

@@ -78,18 +78,6 @@ final class StorageUploadValidation {
     return bytes;
   }
 
-  static void verifyProbedImage(String declared, String detected, Long width, Long height) {
-    if (("image/png".equals(declared) || "image/jpeg".equals(declared))
-        && (!declared.equals(detected)
-            || width == null
-            || width <= 0
-            || height == null
-            || height <= 0)) {
-      throw DomainException.conflict(
-          "STORAGE_VERIFICATION", "uploaded image does not match the declared MIME type");
-    }
-  }
-
   static void verifyProbedImage(
       String declared,
       Integer declaredStoredWidth,
@@ -97,6 +85,9 @@ final class StorageUploadValidation {
       String detected,
       Long width,
       Long height) {
+    if (!declared.startsWith("image/")) {
+      return;
+    }
     if (!declared.equals(detected)
         || width == null
         || width <= 0
@@ -106,7 +97,6 @@ final class StorageUploadValidation {
           "STORAGE_VERIFICATION", "uploaded image does not match the declared MIME type");
     }
     if (declaredStoredWidth != null
-        && declaredStoredHeight != null
         && (width.longValue() != declaredStoredWidth.longValue()
             || height.longValue() != declaredStoredHeight.longValue())) {
       throw DomainException.conflict(

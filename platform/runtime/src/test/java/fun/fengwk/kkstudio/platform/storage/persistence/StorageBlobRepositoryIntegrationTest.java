@@ -129,6 +129,7 @@ class StorageBlobRepositoryIntegrationTest {
     // 最后一次 release 未提交时，去重插入必须等待数据库裁决，而不是读到旧快照后丢失引用。
     StorageBlob old = blob(5);
     StorageBlob candidate = blob(5);
+    candidate.setRefCount(0L);
     repository.retainOrInsertActive(old);
     ExecutorService executor = Executors.newSingleThreadExecutor();
     try (Connection connection = PostgresSchemaSupport.newConnection()) {
@@ -140,8 +141,7 @@ class StorageBlobRepositoryIntegrationTest {
         backendPid = result.getInt(1);
       }
       try (PreparedStatement release =
-          connection.prepareStatement(
-              "update storage_blob set ref_count = 0, state = 'DELETING' where id = ?")) {
+          connection.prepareStatement("update storage_blob set ref_count = 0 where id = ?")) {
         release.setObject(1, old.getId());
         assertThat(release.executeUpdate()).isEqualTo(1);
       }
@@ -166,6 +166,8 @@ class StorageBlobRepositoryIntegrationTest {
       assertThat(resolved.get(10, TimeUnit.SECONDS)).isEqualTo(candidate.getId());
       assertThat(repository.getById(old.getId()).getState()).isEqualTo(StorageBlobState.DELETING);
       assertThat(repository.getById(candidate.getId()).getRefCount()).isEqualTo(1);
+      assertThat(repository.getById(candidate.getId()).getState())
+          .isEqualTo(StorageBlobState.ACTIVE);
     } finally {
       executor.shutdownNow();
     }
@@ -197,7 +199,6 @@ class StorageBlobRepositoryIntegrationTest {
     blob.setSizeBytes(1024L);
     blob.setMediaType("image/png");
     blob.setRefCount(1L);
-    blob.setState(StorageBlobState.ACTIVE);
     return blob;
   }
 }

@@ -706,7 +706,6 @@ class StoragePluginResourceGatewayTest {
             null,
             null,
             null,
-            null,
             null);
     when(storageUploadService.complete(uploadId)).thenReturn(completed);
 
@@ -842,7 +841,6 @@ class StoragePluginResourceGatewayTest {
                 uploadId.toString(),
                 null,
                 Instant.parse("2026-07-28T10:01:00Z"),
-                null,
                 null,
                 null,
                 null,
@@ -1204,7 +1202,7 @@ class StoragePluginResourceGatewayTest {
     when(storageUploadService.reserveStaged(any()))
         .thenReturn(
             new StorageUploadPendingDTO(
-                null, null, Instant.parse("2026-07-28T10:01:00Z"), null, null, null, null, null));
+                null, null, Instant.parse("2026-07-28T10:01:00Z"), null, null, null, null));
     PluginResourceUnavailableException noId =
         assertThrows(
             PluginResourceUnavailableException.class,
@@ -1218,14 +1216,7 @@ class StoragePluginResourceGatewayTest {
     when(storageUploadService.reserveStaged(any()))
         .thenReturn(
             new StorageUploadPendingDTO(
-                "not-a-uuid",
-                null,
-                Instant.parse("2026-07-28T10:01:00Z"),
-                null,
-                null,
-                null,
-                null,
-                null));
+                "not-a-uuid", null, Instant.parse("2026-07-28T10:01:00Z"), null, null, null, null));
     PluginResourceUnavailableException badId =
         assertThrows(
             PluginResourceUnavailableException.class,
@@ -1325,7 +1316,6 @@ class StoragePluginResourceGatewayTest {
             null,
             null,
             null,
-            null,
             null);
     when(storageUploadService.reserveStaged(any())).thenReturn(upload);
   }
@@ -1336,7 +1326,6 @@ class StoragePluginResourceGatewayTest {
             uploadId.toString(),
             presignedPut,
             Instant.parse("2026-07-28T10:01:00Z"),
-            null,
             null,
             null,
             null,

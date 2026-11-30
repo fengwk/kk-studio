@@ -89,6 +89,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.id").isString())
             .andExpect(jsonPath("$.type").value("PENDING"))
+            .andExpect(jsonPath("$.format").doesNotHaveJsonPath())
             .andExpect(jsonPath("$.blobId").doesNotExist())
             .andExpect(jsonPath("$.presignedPut.method").value("PUT"))
             .andExpect(jsonPath("$.presignedPut.headers['if-none-match']").value("*"))
@@ -126,6 +127,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
             .perform(post("/api/platform/storage/uploads/" + uploadId + "/complete"))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.type").value("READY"))
+            .andExpect(jsonPath("$.format").doesNotHaveJsonPath())
             .andExpect(jsonPath("$.blobId").isString())
             .andExpect(jsonPath("$.presignedPut").doesNotExist())
             .andReturn();
@@ -142,8 +144,8 @@ public class StorageControllerTest extends WebPostgresTestSupport {
             Integer.class),
         "READY delete must first persist a durable cleanup request");
     assertEquals(
-        "DELETING",
-        jdbc.queryForObject("select state from storage_blob", String.class),
+        0L,
+        jdbc.queryForObject("select ref_count from storage_blob", Long.class),
         "last upload reference must be released in the delete transaction");
     assertTrue(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(UUID.fromString(blobId))),
@@ -190,8 +192,7 @@ public class StorageControllerTest extends WebPostgresTestSupport {
 
     assertEquals(
         1,
-        jdbc.queryForObject(
-            "select count(*) from storage_blob where state = 'ACTIVE'", Integer.class),
+        jdbc.queryForObject("select count(*) from storage_blob where ref_count > 0", Integer.class),
         "dedup hit must not create a second blob");
   }
 
@@ -352,7 +353,6 @@ public class StorageControllerTest extends WebPostgresTestSupport {
     request.put("sha256", sha256);
     // Image reserves must report the browser-side image facts; these tests do not depend on them.
     if (mediaType.startsWith("image/")) {
-      request.put("format", mediaType.substring("image/".length()));
       request.put("originalWidth", 1);
       request.put("originalHeight", 1);
       request.put("storedWidth", 1);

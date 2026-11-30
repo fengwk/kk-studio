@@ -842,8 +842,63 @@ select pg_temp.assert_true('storage_blob carries a nullable archive index',
     and exists(select 1 from pg_constraint
         where conrelid = 'storage_blob'::regclass
         and conname = 'ck_storage_blob_archive_index'));
-insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)
-    values (pg_temp.uid(3000), repeat('a', 64), 1, 'application/zip', 1, 'ACTIVE');
+select pg_temp.assert_true('storage_blob state and storage_upload image_format columns are absent',
+    not exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'storage_blob' and column_name = 'state')
+    and not exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'storage_upload' and column_name = 'image_format'));
+select pg_temp.assert_true('storage_blob reference count is required, nonnegative and deduplicated only while positive',
+    exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'storage_blob' and column_name = 'ref_count'
+            and is_nullable = 'NO')
+    and exists(select 1 from pg_constraint
+        where conrelid = 'storage_blob'::regclass
+            and conname = 'ck_storage_blob_ref_count_nonnegative')
+    and exists(select 1 from pg_indexes
+        where schemaname = 'public' and tablename = 'storage_blob'
+            and indexname = 'uk_storage_blob_positive_hash'
+            and strpos(indexdef, 'ref_count > 0') > 0));
+select pg_temp.rejects('a storage_blob reference count cannot be negative',
+    $$insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)
+      values (pg_temp.uid(2999), repeat('9', 64), 1, 'image/png', -1)$$,
+    '23514', 'ck_storage_blob_ref_count_nonnegative');
+select pg_temp.rejects('positive-reference blobs remain unique by content',
+    $$insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)
+      values (pg_temp.uid(3001), repeat('f', 64), 1, 'image/png', 1)$$,
+    '23505', 'uk_storage_blob_positive_hash');
+insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)
+    values (pg_temp.uid(3000), repeat('a', 64), 1, 'application/zip', 1);
+insert into storage_upload (
+    id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256,
+    original_width, original_height, stored_width, stored_height)
+    values
+        (pg_temp.uid(3002), pg_temp.uid(3003), 'heif-image', 'image/heif', 1, repeat('a', 64),
+            100, 100, 100, 100),
+        (pg_temp.uid(3011), pg_temp.uid(3012), 'heic-image', 'image/heic', 1, repeat('a', 64),
+            100, 100, 100, 100),
+        (pg_temp.uid(3013), pg_temp.uid(3014), 'staged-image', 'image/png', 1, repeat('a', 64),
+            null, null, null, null);
+select pg_temp.rejects('image dimensions must be all null or all present',
+    $$insert into storage_upload (
+        id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256,
+        original_width, original_height, stored_width, stored_height)
+      values (pg_temp.uid(3004), pg_temp.uid(3005), 'partial-image', 'image/jpeg', 1, repeat('a', 64),
+        100, null, 100, 100)$$,
+    '23514', 'ck_storage_upload_image_metadata');
+select pg_temp.rejects('dimensions require a supported image MIME type',
+    $$insert into storage_upload (
+        id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256,
+        original_width, original_height, stored_width, stored_height)
+      values (pg_temp.uid(3006), pg_temp.uid(3007), 'unsupported-image', 'image/svg+xml', 1, repeat('a', 64),
+        100, 100, 100, 100)$$,
+    '23514', 'ck_storage_upload_image_metadata');
+select pg_temp.rejects('image dimensions must be positive',
+    $$insert into storage_upload (
+        id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256,
+        original_width, original_height, stored_width, stored_height)
+      values (pg_temp.uid(3008), pg_temp.uid(3009), 'zero-dimension-image', 'image/heic', 1, repeat('a', 64),
+        0, 100, 100, 100)$$,
+    '23514', 'ck_storage_upload_image_metadata');
 select pg_temp.rejects('an archive index must be a JSON object',
     $$update storage_blob set archive_index = '[]'::jsonb where id = pg_temp.uid(3000)$$,
     '23514', 'ck_storage_blob_archive_index');

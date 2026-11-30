@@ -325,16 +325,15 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
     blobAccess.put(new BlobFacts(blobId, mediaType, 3L, 1L, 1L, null));
     jdbc.update(
         "insert into storage_blob "
-            + "(id, sha256, size_bytes, media_type, width, height, ref_count, state) "
-            + "values (?, ?, ?, ?, ?, ?, ?, ?)",
+            + "(id, sha256, size_bytes, media_type, width, height, ref_count) "
+            + "values (?, ?, ?, ?, ?, ?, ?)",
         blobId,
         String.format("%064x", blobId.getLeastSignificantBits() & Long.MAX_VALUE),
         3L,
         mediaType,
         1,
         1,
-        1L,
-        "ACTIVE");
+        1L);
     CanvasResource resource =
         new CanvasResource(
             resourceId,

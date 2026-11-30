@@ -186,6 +186,35 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   }
 
   @Test
+  void stagedImageWithoutDeclaredDimensionsReturnsNullDtoDimensionsAndStoresProbeFacts()
+      throws Exception {
+    byte[] content = tinyPng();
+    StorageUploadReserveRequestDTO request = new StorageUploadReserveRequestDTO();
+    request.setFilename("staged.png");
+    request.setMediaType("image/png");
+    request.setSizeBytes((long) content.length);
+    request.setSha256(sha256Hex(content));
+
+    StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserveStaged(request));
+    assertNull(pending.getOriginalWidth());
+    assertNull(pending.getOriginalHeight());
+    assertNull(pending.getStoredWidth());
+    assertNull(pending.getStoredHeight());
+    putUploadContent(pending.getId(), content, "image/png");
+
+    StorageUploadReadyDTO ready =
+        readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
+    assertNull(ready.getOriginalWidth());
+    assertNull(ready.getOriginalHeight());
+    assertNull(ready.getStoredWidth());
+    assertNull(ready.getStoredHeight());
+    assertEquals("image/png", blobRow(ready.getBlobId()).mediaType());
+    assertEquals(16L, blobRow(ready.getBlobId()).width());
+    assertEquals(12L, blobRow(ready.getBlobId()).height());
+    verify(mediaProbe).probe(any(), any(), any(ReadDeadline.class));
+  }
+
+  @Test
   void serverStageHoldsNoUploadOrBlobRowLockDuringObjectIo() {
     // 每次 S3 网络调用发生时，用独立 PG 连接 NOWAIT 锁定全部 upload/blob 行；任一调用方事务仍持锁都会立即失败。
     byte[] content = "lock-free-stage".getBytes(StandardCharsets.UTF_8);
@@ -465,7 +494,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from storage_blob where state = 'ACTIVE'", Integer.class));
+            "select count(*) from storage_blob where ref_count > 0", Integer.class));
   }
 
   @Test
@@ -508,7 +537,23 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     missingImageMetadata.setMediaType("image/png");
     missingImageMetadata.setSizeBytes(1L);
     missingImageMetadata.setSha256(sha256Hex(new byte[] {1}));
-    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "format");
+    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "all four");
+    missingImageMetadata.setOriginalWidth(16);
+    missingImageMetadata.setOriginalHeight(12);
+    missingImageMetadata.setStoredHeight(12);
+    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "all four");
+
+    missingImageMetadata.setStoredWidth(0);
+    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "must be positive");
+    missingImageMetadata.setStoredWidth(17);
+    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "supported range");
+    missingImageMetadata.setStoredWidth(16);
+    missingImageMetadata.setOriginalWidth(4_000_000);
+    assertValidation(() -> storageUploadService.reserve(missingImageMetadata), "supported range");
+    missingImageMetadata.setOriginalWidth(16);
+    missingImageMetadata.setMediaType("image/svg+xml");
+    assertValidation(
+        () -> storageUploadService.reserve(missingImageMetadata), "supported image MIME");
 
     byte[] content = new byte[] {7};
     StorageUploadDTO upload =
@@ -563,13 +608,11 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     request.setMediaType("image/png");
     request.setSizeBytes((long) content.length);
     request.setSha256(sha256Hex(content));
-    request.setFormat("png");
     request.setOriginalWidth(400);
     request.setOriginalHeight(300);
     request.setStoredWidth(16);
     request.setStoredHeight(12);
     StorageUploadPendingDTO pending = pendingOf(storageUploadService.reserve(request));
-    assertEquals("png", pending.getFormat());
     assertEquals(400, pending.getOriginalWidth());
     assertEquals(300, pending.getOriginalHeight());
     assertEquals(16, pending.getStoredWidth());
@@ -579,7 +622,6 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     StorageUploadReadyDTO ready =
         readyOf(storageUploadService.complete(UUID.fromString(pending.getId())));
 
-    assertEquals("png", ready.getFormat());
     assertEquals(400, ready.getOriginalWidth());
     assertEquals(16, ready.getStoredWidth());
     // storage_blob 仅保存服务端探针核实的存储对象宽高，绝不混入客户端声明的缩放前 originalWidth/Height。
@@ -597,7 +639,6 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     request.setMediaType("image/jpeg");
     request.setSizeBytes((long) content.length);
     request.setSha256(sha256Hex(content));
-    request.setFormat("jpeg");
     request.setOriginalWidth(12);
     request.setOriginalHeight(16);
     request.setStoredWidth(16);
@@ -640,14 +681,12 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     request.setStoredWidth(40);
     request.setStoredHeight(80);
     request.setMediaType("image/heif");
-    request.setFormat("heif");
     StorageUploadPendingDTO wrongMime = pendingOf(storageUploadService.reserve(request));
     putUploadContent(wrongMime.getId(), content, "image/heif");
     assertStorageVerification(
         () -> storageUploadService.complete(UUID.fromString(wrongMime.getId())), "MIME type");
 
     request.setMediaType("image/heic");
-    request.setFormat("heic");
     request.setStoredWidth(80);
     request.setStoredHeight(40);
     StorageUploadPendingDTO wrongSize = pendingOf(storageUploadService.reserve(request));
@@ -689,7 +728,6 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     wrongDimsRequest.setMediaType("image/png");
     wrongDimsRequest.setSizeBytes((long) realPng.length);
     wrongDimsRequest.setSha256(sha256Hex(realPng));
-    wrongDimsRequest.setFormat("png");
     wrongDimsRequest.setOriginalWidth(2);
     wrongDimsRequest.setOriginalHeight(2);
     wrongDimsRequest.setStoredWidth(2);
@@ -706,6 +744,28 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertStorageVerification(
         () -> reserve("disguise.png", "image/png", textBytes.length, sha256Hex(textBytes)),
         "MIME type");
+  }
+
+  @Test
+  void completeRejectsMismatchedFactsOfBlobCreatedAfterReservation() throws Exception {
+    byte[] content = tinyPng();
+    String sha = sha256Hex(content);
+    StorageUploadDTO pending = reserve("image.png", "image/png", content.length, sha);
+    putUploadContent(pending.getId(), content, "image/png");
+
+    // 模拟预约后另一事务提交了相同摘要、但与本次探针不符的媒体事实。
+    UUID existingId = UUID.randomUUID();
+    jdbc.update(
+        "insert into storage_blob (id, sha256, size_bytes, media_type, width, height, ref_count)"
+            + " values (?, ?, ?, 'image/png', 1, 1, 1)",
+        existingId,
+        sha,
+        content.length);
+
+    assertStorageVerification(
+        () -> storageUploadService.complete(UUID.fromString(pending.getId())), "dimensions");
+    assertNull(uploadBlobId(pending.getId()));
+    assertEquals(1L, blobRefCount(existingId.toString()), "the failed retain must roll back");
   }
 
   @Test
@@ -937,7 +997,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from storage_blob where state = 'ACTIVE'", Integer.class));
+            "select count(*) from storage_blob where ref_count > 0", Integer.class));
     assertFalse(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(candidateBlobIdOf(pending.getId()))),
         "the never-bound candidate object must be cleaned");
@@ -1223,8 +1283,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
     assertEquals(
         1,
-        jdbc.queryForObject(
-            "select count(*) from storage_blob where state = 'ACTIVE'", Integer.class),
+        jdbc.queryForObject("select count(*) from storage_blob where ref_count > 0", Integer.class),
         "concurrent completes must dedup to a single ACTIVE blob");
     assertEquals(
         2L,
@@ -1384,7 +1443,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from storage_blob where id = ? and state = 'DELETING'",
+            "select count(*) from storage_blob where id = ? and ref_count = 0",
             Integer.class,
             blobId),
         "object failure must keep the durable DELETING fact");
@@ -1403,13 +1462,13 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     boolean unknownReleased = tx.execute(status -> storageBlobManager.release(UUID.randomUUID()));
     assertFalse(unknownReleased, "release of an unknown blob must be idempotent false");
 
-    UUID deletingBlob = insertRawBlob(StorageBlobState.DELETING, 0L);
+    UUID deletingBlob = insertRawBlob(0L);
     boolean deletingReleased = tx.execute(status -> storageBlobManager.release(deletingBlob));
     assertFalse(deletingReleased, "release of a DELETING blob must be idempotent false");
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from storage_blob where id = ? and state = 'DELETING'",
+            "select count(*) from storage_blob where id = ? and ref_count = 0",
             Integer.class,
             deletingBlob),
         "idempotent release must not mutate the DELETING row");
@@ -1424,7 +1483,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
                 () -> tx.execute(status -> storageBlobManager.retain(UUID.randomUUID())))
             .code());
 
-    UUID deletingBlob = insertRawBlob(StorageBlobState.DELETING, 0L);
+    UUID deletingBlob = insertRawBlob(0L);
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -1711,7 +1770,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
                 () -> storageBlobManager.presignOriginalUrl(UUID.randomUUID()))
             .code());
 
-    UUID deletingBlob = insertRawBlob(StorageBlobState.DELETING, 0L);
+    UUID deletingBlob = insertRawBlob(0L);
     assertEquals(
         DomainErrorCode.NOT_FOUND,
         assertThrows(
@@ -1733,7 +1792,6 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     request.setSha256(sha256);
     String normalizedMediaType = mediaType.trim();
     if (normalizedMediaType.startsWith("image/")) {
-      request.setFormat(normalizedMediaType.substring("image/".length()));
       request.setOriginalWidth(16);
       request.setOriginalHeight(12);
       request.setStoredWidth(16);
@@ -1853,7 +1911,7 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
   private void assertNoActiveBlobReferencesMissingObject() {
     List<UUID> activeBlobIds =
         jdbc.query(
-            "select id from storage_blob where state = 'ACTIVE'",
+            "select id from storage_blob where ref_count > 0",
             (rs, rowNum) -> rs.getObject(1, UUID.class));
     for (UUID blobId : activeBlobIds) {
       assertTrue(
@@ -1880,10 +1938,11 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
 
   private BlobRow blobRow(String blobId) {
     return jdbc.query(
-        "select sha256, size_bytes, media_type, width, height, duration_ms, ref_count, state"
+        "select sha256, size_bytes, media_type, width, height, duration_ms, ref_count"
             + " from storage_blob where id = ?",
         rs -> {
           rs.next();
+          long refCount = rs.getLong("ref_count");
           return new BlobRow(
               rs.getString("sha256"),
               rs.getLong("size_bytes"),
@@ -1891,8 +1950,8 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
               nullableLong(rs.getObject("width")),
               nullableLong(rs.getObject("height")),
               nullableLong(rs.getObject("duration_ms")),
-              rs.getLong("ref_count"),
-              StorageBlobState.valueOf(rs.getString("state")));
+              refCount,
+              refCount > 0 ? StorageBlobState.ACTIVE : StorageBlobState.DELETING);
         },
         UUID.fromString(blobId));
   }
@@ -1901,15 +1960,14 @@ class StorageUploadServiceIntegrationTest extends PostgresSpringTestSupport {
     return value == null ? null : ((Number) value).longValue();
   }
 
-  private UUID insertRawBlob(StorageBlobState state, long refCount) {
+  private UUID insertRawBlob(long refCount) {
     UUID id = UUID.randomUUID();
     jdbc.update(
-        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count, state)"
-            + " values (?, ?, 1, 'image/png', ?, ?)",
+        "insert into storage_blob (id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, 1, 'image/png', ?)",
         id,
         "f".repeat(64),
-        refCount,
-        state.name());
+        refCount);
     return id;
   }
 

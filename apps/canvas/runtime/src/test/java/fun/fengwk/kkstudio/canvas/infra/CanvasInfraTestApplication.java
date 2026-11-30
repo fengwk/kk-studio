@@ -68,14 +68,13 @@ public class CanvasInfraTestApplication {
   @Bean
   CanvasBlobReleaser canvasBlobReleaser(JdbcTemplate jdbc) {
     StorageBlobManager manager = mock(StorageBlobManager.class);
-    // 与 Storage releaseOnce 的单语句不变式一致：减到 0 的同一语句内切换到 DELETING。
+    // 与 Storage releaseOnce 的单语句不变式一致：ref_count 归零后状态由其派生为 DELETING。
     when(manager.release(any()))
         .thenAnswer(
             invocation ->
                 jdbc.update(
-                        "update storage_blob set ref_count = ref_count - 1,"
-                            + " state = case when ref_count - 1 = 0 then 'DELETING' else state end"
-                            + " where id = ? and state = 'ACTIVE' and ref_count >= 1",
+                        "update storage_blob set ref_count = ref_count - 1"
+                            + " where id = ? and ref_count >= 1",
                         invocation.getArgument(0, UUID.class))
                     == 1);
     return new CanvasBlobReleaser(manager);

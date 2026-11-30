@@ -70,7 +70,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -461,7 +460,7 @@ class ProviderReplayMaterializationTransportTest {
     blob.setId(BLOB_ID);
     blob.setMediaType("text/plain");
     blob.setSizeBytes(42L);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     return blob;
   }
 }

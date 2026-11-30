@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -157,7 +156,7 @@ class HarnessResourceControllerTest {
   void downloadsAsAttachmentAndRejectsNonActiveBlobs() {
     when(refManager.contains(SESSION_ID, RESOURCE_ID)).thenReturn(true);
     StorageBlob deletingBlob = activeBlob();
-    deletingBlob.setState(StorageBlobState.DELETING);
+    deletingBlob.setRefCount(0);
     when(blobRepository.getById(RESOURCE_ID)).thenReturn(deletingBlob);
 
     assertThrows(
@@ -165,7 +164,7 @@ class HarnessResourceControllerTest {
         () -> controller.getResource(SESSION_ID, RESOURCE_ID, true, PRINCIPAL));
     verify(contentService, never()).withBlobStream(eq(RESOURCE_ID), any(ReadDeadline.class), any());
 
-    deletingBlob.setState(StorageBlobState.ACTIVE);
+    deletingBlob.setRefCount(1);
     ResponseEntity<StreamingResponseBody> response =
         controller.getResource(SESSION_ID, RESOURCE_ID, true, PRINCIPAL);
 
@@ -178,7 +177,7 @@ class HarnessResourceControllerTest {
     StorageBlob blob = new StorageBlob();
     blob.setId(RESOURCE_ID);
     blob.setMediaType("text/plain");
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     return blob;
   }
 }

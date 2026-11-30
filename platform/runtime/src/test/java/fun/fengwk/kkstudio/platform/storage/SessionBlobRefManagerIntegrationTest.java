@@ -187,9 +187,6 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
           return null;
         });
     assertEquals(0L, storage.blobRefCount(ready.getBlobId()));
-    assertEquals(
-        "DELETING",
-        jdbc.queryForObject("select state from storage_blob where id = ?", String.class, blobUuid));
     assertEquals(1, storageUploadService.expireOnce(), "upload cleanup must precede blob sweep");
     assertEquals(
         0,
@@ -228,7 +225,7 @@ class SessionBlobRefManagerIntegrationTest extends PostgresSpringTestSupport {
   void retainRefRejectsDeletingBlobWithNotFound() {
     String blobId = storage.completeFirstUpload("deleting".getBytes(StandardCharsets.UTF_8));
     UUID blobUuid = UUID.fromString(blobId);
-    jdbc.update("update storage_blob set state = 'DELETING', ref_count = 0 where id = ?", blobUuid);
+    jdbc.update("update storage_blob set ref_count = 0 where id = ?", blobUuid);
     DomainException error =
         assertThrows(
             DomainException.class,

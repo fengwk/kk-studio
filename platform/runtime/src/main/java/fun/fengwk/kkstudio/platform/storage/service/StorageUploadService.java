@@ -272,18 +272,6 @@ public class StorageUploadService {
     S3ObjectMetadata head = headObjectWithChecksumOrFail(uploadId, tempKey, opDeadline);
     verifyObject(head, upload);
     StorageMediaFacts facts = mediaProbe.probe(tempKey, head, opDeadline);
-    if (upload.getFormat() == null) {
-      verifyProbedImage(
-          upload.getDeclaredMediaType(), facts.mediaType(), facts.width(), facts.height());
-    } else {
-      verifyProbedImage(
-          upload.getDeclaredMediaType(),
-          upload.getStoredWidth(),
-          upload.getStoredHeight(),
-          facts.mediaType(),
-          facts.width(),
-          facts.height());
-    }
     UUID blobId = materializeAndBind(upload, facts, uploadTtl, opDeadline);
     return toDTO(upload, blobId, expiresAt(upload.getCreatedAt(), uploadTtl), null);
   }
@@ -415,6 +403,13 @@ public class StorageUploadService {
    */
   private UUID materializeAndBind(
       StorageUpload upload, StorageMediaFacts facts, long uploadTtl, ReadDeadline opDeadline) {
+    verifyProbedImage(
+        upload.getDeclaredMediaType(),
+        upload.getStoredWidth(),
+        upload.getStoredHeight(),
+        facts.mediaType(),
+        facts.width(),
+        facts.height());
     String tempKey = StorageObjectKeys.uploadOriginal(upload.getId());
     // 先物化候选 blob 的最终对象，再让 DB 引用它：DB 绝不引用缺失的最终对象。
     s3StorageService.copyObject(
@@ -580,6 +575,18 @@ public class StorageUploadService {
     }
     // 唯一索引冲突与 retain 在一条语句内完成；与最后一次 release 在 blob 行上串行化。
     UUID blobId = blobRepository.retainOrInsertActive(newCandidateBlob(upload, facts));
+    if (!blobId.equals(upload.getCandidateBlobId())
+        && upload.getDeclaredMediaType().startsWith("image/")) {
+      // 另一个上传可能在预约后建成 Blob；校验实际复用的事实，失败时回滚本次 retain。
+      StorageBlob existing = blobRepository.getById(blobId);
+      verifyProbedImage(
+          upload.getDeclaredMediaType(),
+          upload.getStoredWidth(),
+          upload.getStoredHeight(),
+          existing.getMediaType(),
+          existing.getWidth(),
+          existing.getHeight());
+    }
     // 行锁在手：setBlobIdIfNull 不可能被并发 complete 抢走，失败即上传行状态异常。
     if (!uploadRepository.setBlobIdIfNull(
         upload.getId(),
@@ -724,7 +731,7 @@ public class StorageUploadService {
     return createdAt.plusSeconds(uploadTtlSeconds);
   }
 
-  /** 组装一条待登记的上传行；图片事实缺省时保持五列为 null。 */
+  /** 组装一条待登记的上传行；图片尺寸缺省时保持四列为 null。 */
   static StorageUpload newUpload(
       UUID uploadId,
       UUID candidateBlobId,
@@ -744,7 +751,6 @@ public class StorageUploadService {
     upload.setDeclaredSize(sizeBytes);
     upload.setDeclaredSha256(sha256);
     if (imageMetadata != null) {
-      upload.setFormat(imageMetadata.format());
       upload.setOriginalWidth(imageMetadata.originalWidth());
       upload.setOriginalHeight(imageMetadata.originalHeight());
       upload.setStoredWidth(imageMetadata.storedWidth());
@@ -763,8 +769,6 @@ public class StorageUploadService {
     blob.setWidth(facts.width());
     blob.setHeight(facts.height());
     blob.setDurationMs(facts.durationMs());
-    blob.setRefCount(1L);
-    blob.setState(StorageBlobState.ACTIVE);
     return blob;
   }
 
@@ -784,7 +788,6 @@ public class StorageUploadService {
           upload.getId().toString(),
           presignedPut,
           expiresAt,
-          upload.getFormat(),
           upload.getOriginalWidth(),
           upload.getOriginalHeight(),
           upload.getStoredWidth(),
@@ -794,7 +797,6 @@ public class StorageUploadService {
         upload.getId().toString(),
         blobId.toString(),
         expiresAt,
-        upload.getFormat(),
         upload.getOriginalWidth(),
         upload.getOriginalHeight(),
         upload.getStoredWidth(),

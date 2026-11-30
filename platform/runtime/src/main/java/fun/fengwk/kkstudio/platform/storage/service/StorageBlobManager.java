@@ -95,7 +95,7 @@ public class StorageBlobManager {
   }
 
   /**
-   * 事务内 release：{@code ref_count - 1}，减到 0 时切换 DELETING 并在提交后唤醒后台回收。
+   * 事务内 release：{@code ref_count - 1}，减到 0 时在提交后唤醒后台回收。
    *
    * @return true 表示本次调用释放了一个活跃引用；false 表示 blob 已 DELETING/不存在（幂等，调用方按已释放处理）
    */
@@ -106,8 +106,7 @@ public class StorageBlobManager {
       // 已 DELETING 或不存在：幂等视为已释放。
       return false;
     }
-    // releaseOnce 在引用减到 0 的同一语句内切换到 DELETING（组合不变式在任何语句边界都成立）；
-    // 读回状态决定是否注册提交后清理。
+    // 读回引用计数，决定是否注册提交后清理。
     StorageBlob blob = blobRepository.getById(blobId);
     if (blob != null && blob.getState() == StorageBlobState.DELETING) {
       for (UUID viewBlobId : blobRepository.deleteImageModelViews(blobId)) {
@@ -200,17 +199,14 @@ public class StorageBlobManager {
   }
 
   /**
-   * 短事务复核 DELETING/零引用并把该 blob 的两个对象登记为耐久清理记录；只有提交成功才允许事务外删除对象， 因此对象删除不会与将来的迟到写入形成无事实残留，也不需要在 S3
-   * I/O 期间持有事务。
+   * 短事务复核零引用并把该 blob 的两个对象登记为耐久清理记录；只有提交成功才允许事务外删除对象， 因此对象删除不会与将来的迟到写入形成无事实残留，也不需要在 S3 I/O 期间持有事务。
    */
   private boolean registerDeletingObjects(UUID blobId) {
     Boolean registered =
         transactionTemplate.execute(
             status -> {
               StorageBlob blob = blobRepository.getById(blobId);
-              if (blob == null
-                  || blob.getState() != StorageBlobState.DELETING
-                  || blob.getRefCount() != 0L) {
+              if (blob == null || blob.getRefCount() != 0L) {
                 return false;
               }
               objectCleanupService.enqueueAfterDelay(

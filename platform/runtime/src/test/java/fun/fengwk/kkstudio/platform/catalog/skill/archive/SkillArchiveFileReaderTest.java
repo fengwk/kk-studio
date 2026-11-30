@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -58,7 +57,7 @@ class SkillArchiveFileReaderTest {
 
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex(SkillArchiveIndex.from(archive.index()).encode());
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
@@ -81,7 +80,7 @@ class SkillArchiveFileReaderTest {
 
     StorageBlob pendingBlob = new StorageBlob();
     pendingBlob.setId(blobId);
-    pendingBlob.setState(StorageBlobState.DELETING);
+    pendingBlob.setRefCount(0);
     when(blobManager.getBlob(blobId)).thenReturn(pendingBlob);
 
     IllegalArgumentException deleting =
@@ -95,7 +94,7 @@ class SkillArchiveFileReaderTest {
     UUID blobId = UUID.randomUUID();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex(null);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
@@ -113,7 +112,7 @@ class SkillArchiveFileReaderTest {
             List.of(new SkillArchiveIndex.Entry("other/path.txt", 10L, 0L, 5L, "12345678")));
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex(index.encode());
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
@@ -142,7 +141,7 @@ class SkillArchiveFileReaderTest {
 
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex(SkillArchiveIndex.from(archive.index()).encode());
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
@@ -164,7 +163,7 @@ class SkillArchiveFileReaderTest {
     SkillArchiveIndex.Entry original = SkillArchiveIndex.from(archive.index()).entries().get(0);
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 
     // 偏移错误：范围读取从错误位置开始，inflate 失败或解压结果与摘要不符，两条路径都必须拒绝。
@@ -240,7 +239,7 @@ class SkillArchiveFileReaderTest {
                     "00000000"))); // Wrong CRC
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex(index.encode());
     when(blobManager.getBlob(blobId)).thenReturn(blob);
 

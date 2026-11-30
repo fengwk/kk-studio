@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.platform.storage.s3.S3PresignedUrl;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.time.Instant;
 import java.util.Map;
@@ -155,7 +154,6 @@ class StorageDaemonResourceTicketServiceTest {
             null,
             null,
             null,
-            null,
             null);
     when(uploadService.reserveStaged(any())).thenReturn(malformed);
     StorageDaemonResourceTicketService service = newService(uploadService);
@@ -180,7 +178,7 @@ class StorageDaemonResourceTicketServiceTest {
     UUID blobId = UUID.randomUUID();
     StorageBlob blob = new StorageBlob();
     blob.setId(blobId);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     blob.setArchiveIndex("{}");
     blob.setSizeBytes(321L);
     blob.setSha256(SHA256);
@@ -222,7 +220,6 @@ class StorageDaemonResourceTicketServiceTest {
         null,
         null,
         null,
-        null,
         null);
   }
 
@@ -231,7 +228,6 @@ class StorageDaemonResourceTicketServiceTest {
         uploadId.toString(),
         blobId.toString(),
         Instant.parse("2026-07-28T10:01:00Z"),
-        null,
         null,
         null,
         null,

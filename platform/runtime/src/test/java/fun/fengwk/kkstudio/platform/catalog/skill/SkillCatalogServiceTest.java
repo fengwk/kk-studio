@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -706,7 +705,6 @@ class SkillCatalogServiceTest {
     blob.setSizeBytes(size);
     blob.setMediaType("application/zip");
     blob.setRefCount(1);
-    blob.setState(StorageBlobState.ACTIVE);
     return blob;
   }
 

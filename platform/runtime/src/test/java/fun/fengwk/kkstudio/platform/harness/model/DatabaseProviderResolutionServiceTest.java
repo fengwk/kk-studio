@@ -55,7 +55,6 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobContent;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -537,7 +536,7 @@ class DatabaseProviderResolutionServiceTest {
     blob.setSizeBytes(3L);
     blob.setWidth(1L);
     blob.setHeight(1L);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
     when(contentService.readBlobContent(
             blobId, ProviderInlineBlobReader.Limits.DEFAULT.maxBlobBytes()))
@@ -655,7 +654,7 @@ class DatabaseProviderResolutionServiceTest {
     blob.setId(blobId);
     blob.setMediaType("image/png");
     blob.setSizeBytes(3L);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
     DatabaseProviderResolutionService resolution =
         resolution(
@@ -711,7 +710,7 @@ class DatabaseProviderResolutionServiceTest {
     blob.setId(blobId);
     blob.setMediaType("image/png");
     blob.setSizeBytes(3L);
-    blob.setState(StorageBlobState.ACTIVE);
+    blob.setRefCount(1);
     when(blobManager.getBlob(blobId)).thenReturn(blob);
     ProviderMediaCapabilities capabilities =
         new ProviderMediaCapabilities(

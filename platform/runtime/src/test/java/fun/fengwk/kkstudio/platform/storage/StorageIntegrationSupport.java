@@ -40,7 +40,6 @@ public class StorageIntegrationSupport {
     request.setSizeBytes(size);
     request.setSha256(sha256);
     if (mediaType.startsWith("image/")) {
-      request.setFormat(mediaType.substring("image/".length()));
       request.setOriginalWidth(16);
       request.setOriginalHeight(12);
       request.setStoredWidth(16);

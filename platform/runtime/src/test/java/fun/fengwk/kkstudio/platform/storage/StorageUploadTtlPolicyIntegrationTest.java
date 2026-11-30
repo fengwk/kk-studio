@@ -25,7 +25,6 @@ import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobPreviewService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -194,10 +193,9 @@ class StorageUploadTtlPolicyIntegrationTest extends PostgresSpringTestSupport {
     assertEquals(
         1,
         jdbc.queryForObject(
-            "select count(*) from storage_blob where id = ? and state = ?",
+            "select count(*) from storage_blob where id = ? and ref_count > 0",
             Integer.class,
-            blobId,
-            StorageBlobState.ACTIVE.name()),
+            blobId),
         "a persistently referenced blob must stay ACTIVE");
     assertTrue(
         s3Storage.hasObject(StorageObjectKeys.blobOriginal(blobId)),
