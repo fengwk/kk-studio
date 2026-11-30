@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clearSentComposerDraft,
   loadUnknownUploads,
   persistPendingUnknownUpload,
   removeStoredUnknownUpload,
@@ -65,7 +66,7 @@ describe('composer draft storage', () => {
     const scope = 'thread:t1'
     const source = [
       createTextPart('before'),
-      createResourcePart('00000000-0000-0000-0000-000000000001', 'a.txt', ''),
+      createResourcePart('00000000-0000-0000-0000-000000000001', 'a.txt'),
       createTextPart('after'),
     ]
 
@@ -78,7 +79,6 @@ describe('composer draft storage', () => {
         type: 'RESOURCE',
         blobId: '00000000-0000-0000-0000-000000000001',
         name: 'a.txt',
-        preview: '',
       },
       { type: 'TEXT', text: 'after' },
     ])
@@ -91,7 +91,7 @@ describe('composer draft storage', () => {
     const storage = new MemoryStorage()
     const scope = 'thread:t-tier'
     const source = [
-      createResourcePart('00000000-0000-0000-0000-000000000001', 'photo.png', '', '1080P'),
+      createResourcePart('00000000-0000-0000-0000-000000000001', 'photo.png', undefined, '1080P'),
       createResourcePart('00000000-0000-0000-0000-000000000002', 'orig.png', undefined, 'ORIGINAL'),
     ]
 
@@ -103,7 +103,6 @@ describe('composer draft storage', () => {
         type: 'RESOURCE',
         blobId: '00000000-0000-0000-0000-000000000001',
         name: 'photo.png',
-        preview: '',
         imageTier: '1080P',
       },
       {
@@ -115,23 +114,76 @@ describe('composer draft storage', () => {
     ])
   })
 
-  it('clears storage for blank or attachment-bearing drafts', () => {
+  it('preserves text and durable resource identity when a draft also has an attachment', () => {
+    const storage = new MemoryStorage()
+    const scope = 'thread:t1'
+    const blobId = '00000000-0000-0000-0000-000000000001'
+
+    // 重新打开草稿时，可持久化内容仍在；临时上传和签名预览不会写入 scope。
+    storeComposerDraft(scope, [
+      createTextPart(' before '),
+      createAttachmentPart('upload-1', 'temp.txt'),
+      createResourcePart(blobId, 'photo.png', 'https://storage.example.test/preview?X-Amz-Signature=example', '720P'),
+      createTextPart('\nafter'),
+    ], storage)
+
+    expect(JSON.parse(storage.getItem(draftKey(scope))!)).toEqual({
+      parts: [
+        { type: 'text', text: ' before ' },
+        { type: 'resource', blobId, name: 'photo.png', imageTier: '720P' },
+        { type: 'text', text: '\nafter' },
+      ],
+    })
+    expect(partsToMessageContents(restoreComposerDraft(scope, [], storage))).toEqual([
+      { type: 'TEXT', text: ' before ' },
+      { type: 'RESOURCE', blobId, name: 'photo.png', imageTier: '720P' },
+      { type: 'TEXT', text: '\nafter' },
+    ])
+  })
+
+  it.each([
+    ['attachment-only', [createAttachmentPart('upload-1', 'a.txt')]],
+    ['blank', [createTextPart(' \n ')]],
+  ])('clears stale storage for a %s draft', (_kind, parts) => {
     const storage = new MemoryStorage()
     const scope = 'thread:t1'
     storeComposerDraft(scope, [createTextPart('stale')], storage)
 
-    // File 与上传注册表不可从 localStorage 安全恢复，不能留下不完整的文本影子。
-    storeComposerDraft(
-      scope,
-      [
-        createTextPart('with file'),
-        createAttachmentPart('upload-1', 'a.txt'),
-      ],
-      storage,
-    )
-    expect(storage.getItem(draftKey(scope))).toBeNull()
+    storeComposerDraft(scope, parts, storage)
 
-    storeComposerDraft(scope, [createTextPart(' \n ')], storage)
+    expect(storage.getItem(draftKey(scope))).toBeNull()
+    expect(restoreComposerDraft(scope, [], storage)).toEqual([])
+  })
+
+  it('removes a previously stored preview without losing draft text or resource identity', () => {
+    const storage = new MemoryStorage()
+    const scope = 'thread:t1'
+    const resource = {
+      type: 'resource', blobId: '00000000-0000-0000-0000-000000000001', name: 'photo.png', imageTier: '1080P',
+    }
+    const text = { type: 'text', text: 'draft' }
+    storage.setItem(draftKey(scope), JSON.stringify({
+      parts: [text, { ...resource, preview: 'https://storage.example.test/preview?X-Amz-Signature=example' }],
+    }))
+
+    const restored = restoreComposerDraft(scope, [], storage)
+
+    expect(restored[1]).not.toHaveProperty('preview')
+    expect(JSON.parse(storage.getItem(draftKey(scope))!)).toEqual({ parts: [text, resource] })
+  })
+
+  it('clears the durable subset after send confirmation but leaves newer edits intact', () => {
+    const storage = new MemoryStorage()
+    const scope = 'thread:t1'
+    const parts = [createTextPart(' sent '), createAttachmentPart('upload-1', 'file.txt'), createTextPart('text ')]
+    const message = partsToMessageContents(parts)
+    storeComposerDraft(scope, [...parts, createTextPart('new edit')], storage)
+
+    clearSentComposerDraft(scope, message, storage)
+    expect(partsToText(restoreComposerDraft(scope, [], storage))).toBe(' sent text new edit')
+
+    storeComposerDraft(scope, parts, storage)
+    clearSentComposerDraft(scope, message, storage)
     expect(storage.getItem(draftKey(scope))).toBeNull()
   })
 

@@ -2,9 +2,11 @@ import {
   createResourcePart,
   createTextPart,
   hasMessageContent,
+  partsToMessageContents,
   type ComposerPart,
   type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
+import type { HarnessUserMessageContentDTO } from '@/shared/api/generated/contracts'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 
 const STORAGE_PREFIX = 'kk-studio.composer-draft:'
@@ -14,8 +16,8 @@ function composerDraftStorageKey(scope: string): string {
 }
 
 /**
- * 浏览器可靠持久化 text + durable resource；attachment 依赖页面内上传注册表与 File，
- * 因此 attachment-bearing 草稿只在当前页面会话有效，并清理本地已持久化草稿。
+ * 仅持久化文字和 durable resource 的引用。附件依赖页面内的上传注册表，
+ * 资源预览按需解析；两者都不写入正文草稿。
  */
 export function storeComposerDraft(
   scope: string,
@@ -25,16 +27,16 @@ export function storeComposerDraft(
   if (!scope) {
     return
   }
-  const persistable = parts.every((part) => part.type !== 'attachment')
+  const persistable = parts.filter((part) => part.type !== 'attachment')
   try {
-    if (!persistable || !hasMessageContent(parts)) {
+    if (!hasMessageContent(persistable)) {
       storage.removeItem(composerDraftStorageKey(scope))
       return
     }
     storage.setItem(
       composerDraftStorageKey(scope),
       JSON.stringify({
-        parts: parts.map((part) => {
+        parts: persistable.map((part) => {
           if (part.type === 'text') {
             return { type: 'text', text: part.text }
           }
@@ -42,7 +44,6 @@ export function storeComposerDraft(
             type: 'resource',
             blobId: part.blobId,
             name: part.name,
-            ...(part.preview !== undefined ? { preview: part.preview } : {}),
             ...(part.imageTier ? { imageTier: part.imageTier } : {}),
           }
         }),
@@ -58,11 +59,22 @@ export function storeComposerDraft(
   }
 }
 
-export function clearStoredComposerDraft(
+/** 发送确认后只清理匹配的可持久化正文，保留其他标签页的后续编辑。 */
+export function clearSentComposerDraft(
   scope: string,
+  message: HarnessUserMessageContentDTO[],
   storage: Storage = localStorage,
 ): void {
   if (!scope) {
+    return
+  }
+  const sent = message.filter((part) => part.type !== 'ATTACHMENT').map((part) => (
+    part.type === 'TEXT'
+      ? { type: 'TEXT', text: part.text }
+      : { type: 'RESOURCE', blobId: part.blobId, name: part.name, ...(part.imageTier ? { imageTier: part.imageTier } : {}) }
+  ))
+  const stored = partsToMessageContents(loadStoredComposerDraft(scope, storage))
+  if (JSON.stringify(stored) !== JSON.stringify(sent)) {
     return
   }
   try {
@@ -85,10 +97,13 @@ function loadStoredComposerDraft(
     if (raw == null) {
       return []
     }
-    const parts = parseStoredDraft(raw)
+    const { parts, hadPreview } = parseStoredDraft(raw)
     if (!hasMessageContent(parts)) {
       storage.removeItem(key)
       return []
+    }
+    if (hadPreview) {
+      storeComposerDraft(scope, parts, storage)
     }
     return parts
   } catch {
@@ -111,7 +126,7 @@ export function restoreComposerDraft(
     : loadStoredComposerDraft(scope, storage)
 }
 
-function parseStoredDraft(raw: string): ComposerPart[] {
+function parseStoredDraft(raw: string): { parts: ComposerPart[]; hadPreview: boolean } {
   const parsed: unknown = JSON.parse(raw)
   if (!isRecord(parsed) || !Array.isArray(parsed.parts)) {
     throw new Error('invalid composer draft')
@@ -119,7 +134,8 @@ function parseStoredDraft(raw: string): ComposerPart[] {
   if (!hasExactKeys(parsed, ['parts'])) {
     throw new Error('invalid composer draft fields')
   }
-  return parsed.parts.map((part) => {
+  let hadPreview = false
+  const parts = parsed.parts.map((part) => {
     if (!isRecord(part) || typeof part.type !== 'string') {
       throw new Error('invalid composer draft part')
     }
@@ -144,10 +160,12 @@ function parseStoredDraft(raw: string): ComposerPart[] {
       ) {
         throw new Error('invalid resource draft part')
       }
-      return createResourcePart(part.blobId, part.name, part.preview, part.imageTier)
+      hadPreview ||= part.preview !== undefined
+      return createResourcePart(part.blobId, part.name, undefined, part.imageTier)
     }
     throw new Error('unknown composer draft part')
   })
+  return { parts, hadPreview }
 }
 
 function hasOnlyKeys(record: Record<string, unknown>, keys: string[]): boolean {

@@ -32,7 +32,6 @@ export function fakeStorage(overrides: {
         : {
             type: 'PENDING' as const,
             id,
-            format: null,
             originalWidth: null,
             originalHeight: null,
             storedWidth: null,
@@ -58,7 +57,6 @@ export function fakeStorage(overrides: {
       type: 'READY',
       id: uploadId,
       blobId: `blob-${uploadId}`,
-      format: null,
       originalWidth: null,
       originalHeight: null,
       storedWidth: null,

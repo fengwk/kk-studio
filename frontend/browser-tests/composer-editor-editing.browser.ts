@@ -101,12 +101,12 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     expect(result.mediaType).toBe('image/jpeg')
     expect(result.request).toMatchObject({
       mediaType: 'image/jpeg',
-      format: 'jpeg',
       originalWidth: 1000,
       originalHeight: 2000,
       storedWidth: 640,
       storedHeight: 1280,
     })
+    expect(result.request).not.toHaveProperty('format')
   })
 
   test('真实输入回流 ordered parts，Enter 提交一次并清空草稿', async ({ page }) => {

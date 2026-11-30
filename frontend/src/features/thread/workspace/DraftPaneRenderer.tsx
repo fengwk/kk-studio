@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
-import { clearStoredComposerDraft, restoreComposerDraft } from '@/features/thread/composer/composer-draft'
-import { partsToMessageContents, trimMessageParts, type ComposerPart } from '@/features/thread/composer/composer-parts'
+import { clearSentComposerDraft } from '@/features/thread/composer/composer-draft'
+import { partsToMessageContents, type ComposerPart } from '@/features/thread/composer/composer-parts'
 import { RootThreadControlArea } from '@/features/thread/runtime/panes/RootThreadControlArea'
 import { fetchThreadSnapshot } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { ThreadPanel, ThreadStatusFooter } from '@/features/thread/runtime/thread-panel'
@@ -103,9 +103,7 @@ function DraftPane({
       }, { idempotencyKey: key })
       try {
         if (clearSessionSend(storageKey, record)) {
-          // Another tab can edit this draft while our receipt is pending. Clear only the sent content.
-          const persisted = partsToMessageContents(trimMessageParts(restoreComposerDraft(scope, [])))
-          if (JSON.stringify(persisted) === JSON.stringify(body.message)) clearStoredComposerDraft(scope)
+          clearSentComposerDraft(scope, body.message)
           return { ...result, cleared: true }
         }
       } catch {
