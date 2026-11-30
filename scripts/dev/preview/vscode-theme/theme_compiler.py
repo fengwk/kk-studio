@@ -479,36 +479,20 @@ def compile_theme(
     css_tokens = parse_css_root_tokens(css_path)
     validate_mapping_sources(mapping, css_tokens)
 
+    referenced_tokens: set[str] = set()
+    for expr in mapping["colors"].values():
+        referenced_tokens.update(VAR_TOKEN_RE.findall(expr))
+
     resolved_css_colors: dict[str, str] = {}
-    for token_name, token_expr in css_tokens.items():
-        if token_name.startswith("--palette-") or any(
-            token_name.startswith(prefix)
-            for prefix in (
-                "--bg",
-                "--stage",
-                "--surface",
-                "--hover",
-                "--control",
-                "--wash",
-                "--scrim",
-                "--fg",
-                "--border",
-                "--accent",
-                "--focus",
-                "--success",
-                "--warning",
-                "--danger",
-                "--info",
+    for token_name in sorted(referenced_tokens):
+        if token_name not in css_tokens:
+            raise ThemeCompileError(f"Referenced CSS token not defined in :root: {token_name}")
+        resolved_token_hex = rgba_to_hex(resolve_color_expr(css_tokens[token_name], css_tokens))
+        if not VALID_HEX_RE.match(resolved_token_hex):
+            raise ThemeCompileError(
+                f"Resolved color for {token_name} is invalid: {resolved_token_hex}"
             )
-        ):
-            if token_name in ("--focus-offset", "--fg-glass") and token_name == "--focus-offset":
-                continue
-            try:
-                resolved_css_colors[token_name] = rgba_to_hex(
-                    resolve_color_expr(token_expr, css_tokens)
-                )
-            except ThemeCompileError:
-                pass
+        resolved_css_colors[token_name] = resolved_token_hex
 
     compiled_colors: dict[str, str] = {}
     for color_id, expr in mapping["colors"].items():

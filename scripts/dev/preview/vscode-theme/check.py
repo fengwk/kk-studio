@@ -28,6 +28,8 @@ from theme_compiler import (
 
 
 DEFAULT_VSCODE_APP = Path("/usr/share/code/resources/app")
+EXPECTED_VSCODE_VERSION = "1.148.0"
+EXPECTED_ENGINE = "^1.148.0"
 PROHIBITED_MANIFEST_KEYS = {
     "main",
     "browser",
@@ -87,22 +89,42 @@ def contrast_ratio(fg_hex: str, bg_hex: str, backdrop_hex: str | None = None) ->
 
 
 def extract_live_vscode_color_ids(vscode_app: Path) -> set[str]:
+    if not vscode_app.is_dir():
+        raise AssertionError(f"VS Code resources/app directory not found: {vscode_app}")
+
+    app_pkg_path = vscode_app / "package.json"
+    if not app_pkg_path.is_file():
+        raise AssertionError(f"VS Code package.json not found at {app_pkg_path}")
+    app_pkg = json.loads(app_pkg_path.read_text(encoding="utf-8"))
+    app_version = app_pkg.get("version")
+    if app_version != EXPECTED_VSCODE_VERSION:
+        raise AssertionError(
+            f"Unsupported VS Code app version {app_version!r} at {vscode_app}: "
+            f"minified Ie() registry extractor only supports local VS Code {EXPECTED_VSCODE_VERSION}"
+        )
+
     workbench_js = vscode_app / "out" / "vs" / "workbench" / "workbench.desktop.main.js"
     if not workbench_js.is_file():
         raise AssertionError(f"VS Code workbench bundle not found at {workbench_js}")
     text = workbench_js.read_text(encoding="utf-8", errors="ignore")
+    if not re.search(r"\bfunction Ie\([^)]*\)\{return \w+\.registerColor\(", text):
+        raise AssertionError(
+            f"Expected minified Ie() registerColor helper not found in {workbench_js}"
+        )
+
     ids = set(re.findall(r'\bIe\("([^"]+)"', text))
     extensions_dir = vscode_app / "extensions"
     if extensions_dir.is_dir():
-        for pkg_path in extensions_dir.rglob("package.json"):
-            try:
-                data = json.loads(pkg_path.read_text(encoding="utf-8"))
-            except Exception:
-                continue
-            for item in data.get("contributes", {}).get("colors", []):
+        for pkg_path in sorted(extensions_dir.glob("*/package.json")):
+            data = json.loads(pkg_path.read_text(encoding="utf-8"))
+            colors = data.get("contributes", {}).get("colors", [])
+            if not isinstance(colors, list):
+                raise AssertionError(f"Expected list contributes.colors in {pkg_path}")
+            for item in colors:
                 cid = item.get("id")
-                if isinstance(cid, str):
-                    ids.add(cid)
+                if not isinstance(cid, str) or not cid:
+                    raise AssertionError(f"Invalid color contribution entry in {pkg_path}: {item!r}")
+                ids.add(cid)
     return ids
 
 
@@ -113,6 +135,11 @@ def verify_manifest(manifest: dict, source_label: str) -> None:
         raise AssertionError(f"{source_label}: unexpected name {manifest.get('name')!r}")
     if manifest.get("version") != "0.1.0":
         raise AssertionError(f"{source_label}: unexpected version {manifest.get('version')!r}")
+    engines = manifest.get("engines")
+    if not isinstance(engines, dict) or engines.get("vscode") != EXPECTED_ENGINE:
+        raise AssertionError(
+            f"{source_label}: engines.vscode must be {EXPECTED_ENGINE!r}, got {engines!r}"
+        )
     for key in sorted(PROHIBITED_MANIFEST_KEYS):
         if key in manifest:
             raise AssertionError(f"{source_label}: prohibited executable/dependency key present: {key}")
@@ -189,8 +216,15 @@ def verify_vsix_package(vsix_path: Path, expected_syntax: dict) -> dict:
         license_text = zf.read("extension/LICENSE.txt").decode("utf-8")
         if "MIT" not in notice_text or "Microsoft Corporation" not in notice_text or "1.148.0" not in notice_text:
             raise AssertionError("THIRD_PARTY_NOTICES.md must include MIT notice and VS Code 1.148.0 provenance")
-        if "MIT" not in license_text or "Apache" not in license_text:
-            raise AssertionError("LICENSE.txt must cover project license and third-party MIT notice")
+        for required_phrase in (
+            "Apache License",
+            "Version 2.0, January 2004",
+            "END OF TERMS AND CONDITIONS",
+            "The MIT License (MIT)",
+            "Copyright (c) Microsoft Corporation",
+        ):
+            if required_phrase not in license_text:
+                raise AssertionError(f"LICENSE.txt missing required license text: {required_phrase}")
 
         for name in names:
             payload = zf.read(name).decode("utf-8", errors="ignore")
@@ -236,7 +270,7 @@ def verify_vsix_package(vsix_path: Path, expected_syntax: dict) -> dict:
         return packaged_theme
 
 
-def run_checks(vscode_app: Path | None = None, check_live_vscode: bool = True) -> dict:
+def run_checks(vscode_app: Path | None = None) -> dict:
     t_dir = theme_root_dir()
     r_root = find_repo_root(t_dir)
     artifacts = compile_theme(r_root, t_dir)
@@ -293,13 +327,14 @@ def run_checks(vscode_app: Path | None = None, check_live_vscode: bool = True) -
         raise AssertionError(f"Unknown VS Code color IDs (not in 1.148.0 snapshot): {unknown_in_snapshot}")
 
     live_checked = False
-    live_path = vscode_app if vscode_app is not None else DEFAULT_VSCODE_APP
-    if check_live_vscode and live_path.is_dir():
-        live_ids = extract_live_vscode_color_ids(live_path)
+    registry_source = f"snapshot (VS Code {EXPECTED_VSCODE_VERSION})"
+    if vscode_app is not None:
+        live_ids = extract_live_vscode_color_ids(vscode_app)
         unknown_in_live = sorted(set(colors) - live_ids)
         if unknown_in_live:
-            raise AssertionError(f"Unknown VS Code color IDs (not in {live_path}): {unknown_in_live}")
+            raise AssertionError(f"Unknown VS Code color IDs (not in {vscode_app}): {unknown_in_live}")
         live_checked = True
+        registry_source = f"live:{vscode_app} (VS Code {EXPECTED_VSCODE_VERSION})"
 
     # 3. Syntax integrity check against vendored Dark Modern / Dark+ / Dark VS chain.
     vendor_root = t_dir / "vendor" / "theme-defaults"
@@ -368,6 +403,7 @@ def run_checks(vscode_app: Path | None = None, check_live_vscode: bool = True) -
         "colorCount": len(colors),
         "tokenColorRules": len(expected_syntax["tokenColors"]),
         "semanticTokenColors": len(expected_syntax["semanticTokenColors"]),
+        "registrySource": registry_source,
         "liveVscodeRegistryChecked": live_checked,
         "reproducibleSha256": {k: v["sha256"] for k, v in sorted(out_a.items())},
         "basicContrastRatios": contrast_results,
@@ -382,7 +418,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--vscode-app",
         type=Path,
         default=None,
-        help="Optional path to VS Code resources/app directory for live color registry verification.",
+        help=f"Optional path to local VS Code {EXPECTED_VSCODE_VERSION} resources/app directory for live minified Ie() color registry verification.",
     )
     return parser.parse_args(argv)
 
