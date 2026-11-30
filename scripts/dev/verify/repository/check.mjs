@@ -45,6 +45,7 @@ const documentPaths = [
   'docs/workspace-interactions.md',
   'docs/workspace-ui.md',
   'docs/workspace-implementation.md',
+  'docs/workspace-membership.md',
   ...moduleDocuments.map((name) => `docs/modules/${name}`),
   'docs/operations/deployment.md',
   'docs/operations/development-and-testing.md',
