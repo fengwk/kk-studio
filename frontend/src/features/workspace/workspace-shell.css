@@ -4,6 +4,7 @@
 .workspace-sidebar[data-collapsed] { display: none; }
 .workspace-sidebar-head, .workspace-account { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2); }
 .workspace-sidebar-head { position: relative; padding-block-end: var(--space-1); }
+.workspace-brand { flex: none; margin-inline-start: var(--space-1); }
 .workspace-account { justify-content: space-between; }
 .workspace-rail { display: flex; width: var(--touch-target); flex: none; align-items: center; justify-content: space-between; flex-direction: column; padding-block-start: var(--space-2); }
 .workspace-account[data-rail] { flex-direction: column-reverse; }

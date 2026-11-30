@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApplicationEventProvider, useApplicationEvents } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { PaneLayout } from '@/features/workspace/panes/PaneLayout'
-import { splitPane, closePane, swapPanes, paneIds } from '@/features/workspace/panes/model'
+import { splitPane, closePane, swapPanes, paneIds, type PaneState } from '@/features/workspace/panes/model'
 import { usePaneState } from '@/features/workspace/panes/usePaneState'
-import { bindPane } from '@/features/workspace/pane-bindings'
-import { isPaneTarget, type PaneOpenTarget } from '@/features/workspace/pane-target'
+import { bindPane, sameTarget } from '@/features/workspace/pane-bindings'
+import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from '@/features/workspace/pane-target'
 import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspaceProvider'
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { IdePaneCloseContext } from '@/features/environment/ide/ide-pane-close'
@@ -22,6 +22,9 @@ function PaneHarness() {
   const [state, setState] = usePaneState('ide-pane-harness', 'ide-pane-space', isPaneTarget)
   const [fullscreen, setFullscreen] = useState(false)
   const [closing, setClosing] = useState(false)
+  const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
+  const [pick, setPick] = useState<{ target: PaneOpenTarget; anchor?: HTMLElement | null }>()
+  const locking = useRef(false)
   const events = useApplicationEvents()
   const guards = useRef(new Map<string, () => Promise<boolean>>())
   const closeContext = useMemo(() => ({
@@ -40,22 +43,37 @@ function PaneHarness() {
       return { ...current, bindings }
     }),
   }), [setState])
-  const bind = (id: string, target: PaneOpenTarget) => setState(current => bindPane(current, id, target))
-  const open = (target: PaneOpenTarget) => {
-    const existing = paneIds(state.layout).find(id => {
-      const bound = state.bindings[id]
-      return target.kind === 'vscode' && bound?.kind === 'vscode' && bound.viewId === target.viewId
+
+  function transition(id: string, update: (previous: PaneState<PaneTarget>) => PaneState<PaneTarget>, next?: PaneOpenTarget) {
+    if (locking.current) return
+    const current = state.bindings[id]
+    if (next && sameTarget(current, next)) {
+      setState(previous => ({ ...previous, focusedPaneId: id }))
+      return
+    }
+    if (current?.kind !== 'vscode') {
+      setState(update)
+      return
+    }
+    locking.current = true
+    void (guards.current.get(current.viewId)?.() ?? Promise.resolve(false)).then(ok => {
+      if (ok) {
+        setState(previous => sameTarget(previous.bindings[id], current) ? update(previous) : previous)
+      }
+    }).finally(() => {
+      locking.current = false
     })
-    if (existing) setState(current => ({ ...current, focusedPaneId: existing }))
-    else bind(state.focusedPaneId, target)
   }
-  const openBeside = (id: string, target: PaneOpenTarget) => setState(current => {
-    const empty = paneIds(current.layout).find(pane => pane !== id && current.bindings[pane] == null)
-    const next = empty ? current : splitPane(current, id, 'X')
-    if (!empty && next === current) return current
-    const destination = empty ?? next.focusedPaneId
-    return bindPane(next, destination, target)
-  })
+
+  const open = (target: PaneOpenTarget, anchor?: HTMLElement | null) => {
+    if (locking.current) return
+    if (state.bindings[state.focusedPaneId] == null) {
+      setState(previous => bindPane(previous, previous.focusedPaneId, target))
+    } else {
+      setPick({ target, anchor })
+    }
+  }
+
   async function closeIde() {
     const target = state.bindings[state.focusedPaneId]
     if (target?.kind !== 'vscode') return
@@ -66,6 +84,7 @@ function PaneHarness() {
       setClosing(false)
     }
   }
+
   const ids = paneIds(state.layout)
   return <IdePaneCloseContext.Provider value={closeContext}>
     <main className="ide-harness">
@@ -73,13 +92,48 @@ function PaneHarness() {
         <EnvironmentList open={open} />
       </aside>
       <div className="ide-harness-stage">
-        <PaneLayout state={state} setState={setState} fullscreen={fullscreen} onFullscreenChange={setFullscreen}
-          describePane={(id, target) => ({
-            title: target?.kind === 'vscode' ? 'VS Code' : '新会话',
-            content: target?.kind === 'vscode' ? <VsCodePaneRenderer space={{} as never} target={target}
-              active={id === state.focusedPaneId} replace={next => bind(id, next)} open={open}
-              openBeside={next => openBeside(id, next)} onUnsentChange={() => {}} openSpaceSettings={() => {}} /> : null,
-          })} />
+        <PaneLayout
+          state={state}
+          setState={setState}
+          fullscreen={fullscreen}
+          onFullscreenChange={setFullscreen}
+          onClosePane={id => transition(id, previous => closePane(previous, id))}
+          picker={pick && {
+            returnFocusTo: pick.anchor,
+            onCancel: () => setPick(undefined),
+            onSelect: id => {
+              setPick(undefined)
+              transition(id, previous => bindPane(previous, id, pick.target), pick.target)
+            },
+          }}
+          describePane={(id, target) => {
+            const key = target?.kind === 'vscode' ? `vscode:${target.environmentId}:${target.viewId}` : 'empty'
+            return {
+              title: target?.kind === 'vscode' ? (titles[id]?.key === key ? titles[id].title : 'VS Code') : '新会话',
+              content: target?.kind === 'vscode' ? <VsCodePaneRenderer
+                space={{} as never}
+                target={target}
+                active={id === state.focusedPaneId}
+                replace={next => transition(id, previous => bindPane(previous, id, next), next)}
+                open={open}
+                openBeside={() => {}}
+                onUnsentChange={() => {}}
+                onTitleChange={title => setTitles(previous => {
+                  const existing = previous[id]
+                  if (title == null) {
+                    if (existing?.key !== key) return previous
+                    const next = { ...previous }
+                    delete next[id]
+                    return next
+                  }
+                  if (existing?.key === key && existing.title === title) return previous
+                  return { ...previous, [id]: { key, title } }
+                })}
+                openSpaceSettings={() => {}}
+              /> : null,
+            }
+          }}
+        />
       </div>
     </main>
     <div className="ide-harness-controls" aria-label="测试操作">

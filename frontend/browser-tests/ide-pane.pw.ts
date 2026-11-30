@@ -7,9 +7,13 @@ const ENV = 'a1000000-0000-4000-8000-000000000001'
 const NODE = 'e1000000-0000-4000-8000-000000000001'
 const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 
-async function mockIde(page: Page) {
+async function mockIde(page: Page, options: {
+  environmentName?: string
+  waitForBootstrap?: () => Promise<void>
+} = {}) {
+  const envName = options.environmentName ?? 'local-node'
   const views = new Map<string, Record<string, unknown>>()
-  const opens: Array<{ viewId: string; mode: string; pendingClaim?: string; claimId: string; connectionId: string }> = []
+  const opens: Array<{ viewId: string; mode: string; pendingClaim?: string; claimId: string; connectionId: string; directory?: string | null }> = []
   const closes: boolean[] = []
   const closeResults: Array<'cancel' | 'discard' | 'unavailable'> = []
   let revision = 1000
@@ -44,7 +48,7 @@ async function mockIde(page: Page) {
     }
     if (url.pathname === '/api/platform/environment-summaries') {
       await route.fulfill({ json: [
-        { id: ENV, name: 'local-node', ready: true, status: 'READY', capabilities: [] },
+        { id: ENV, name: envName, ready: true, status: 'READY', capabilities: [] },
         { id: 'a1000000-0000-4000-8000-000000000002', name: 'remote-node', ready: false, status: 'CONNECTING', capabilities: [] },
         { id: 'a1000000-0000-4000-8000-000000000003', name: 'spare-node', ready: false, status: 'OFFLINE', capabilities: [] },
       ] satisfies EnvironmentSummaryDTO[] })
@@ -63,21 +67,43 @@ async function mockIde(page: Page) {
       const pendingClaim = await page.evaluate(([key, viewId]) => (
         JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[viewId]?.pending?.claimId
       ), [ideSessionStorageKey('u-harness'), id] as const)
-      opens.push({ viewId: id, mode: body.mode, claimId: body.claimId, pendingClaim, connectionId: body.connectionId })
+      opens.push({
+        viewId: id,
+        mode: body.mode,
+        claimId: body.claimId,
+        pendingClaim,
+        connectionId: body.connectionId,
+        directory: body.directory ?? null,
+      })
       if (!usage.some(item => item.environmentId === ENV && item.viewId === id && item.claimId === body.claimId)) {
         await route.fulfill({ status: 409, json: { reason: 'STALE_BINDING' } })
         return
       }
       const bindingEpoch = String(++epoch)
+      const existing = views.get(id)
       const view = {
         viewId: id, environmentId: ENV, daemonInstanceId: DAEMON, bindingEpoch,
         browserSessionId: body.browserSessionId, eventNodeId: body.eventNodeId,
-        connectionId: body.connectionId, claimId: body.claimId, directory: null,
+        connectionId: body.connectionId, claimId: body.claimId,
+        directory: existing?.directory ?? body.directory ?? null,
         workspacePath: `/srv/kk-studio/ide/${ENV}/${id}.code-workspace`, state: 'OPEN',
         entryUrl: `/ide/${ENV}/${id}/__ide/bootstrap?token=${id}-${bindingEpoch}`,
       }
       views.set(id, view)
       await route.fulfill({ json: view })
+      return
+    }
+    if (request.method() === 'PUT' && url.pathname.endsWith('/directory')) {
+      const id = url.pathname.split('/').at(-2)!
+      const { directory } = request.postDataJSON() as { directory: string }
+      const view = views.get(id)
+      if (!view) {
+        await route.fulfill({ status: 404, json: { reason: 'VIEW_GONE' } })
+        return
+      }
+      const updated = { ...view, directory, entryUrl: null }
+      views.set(id, updated)
+      await route.fulfill({ json: updated })
       return
     }
     if (url.pathname.endsWith('/close')) {
@@ -102,18 +128,28 @@ async function mockIde(page: Page) {
     await route.fulfill({ status: 404 })
   })
   await page.route('**/ide/**/__ide/bootstrap*', async (route) => {
+    if (options.waitForBootstrap) {
+      await options.waitForBootstrap()
+    }
     const id = new globalThis.URL(route.request().url()).pathname.split('/')[3]!
     const view = views.get(id)!
     await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
       <html><head><meta charset="utf-8"><style>
       body{margin:0;background:#1e1e1e;color:#ccc;font:13px system-ui}
-      header{padding:8px;background:#252526} button{color:inherit;background:#333;border:0;padding:6px 10px}
+      header{display:flex;gap:8px;padding:8px;background:#252526} button{color:inherit;background:#333;border:0;padding:6px 10px}
       textarea{display:block;box-sizing:border-box;width:100%;padding:16px;min-height:8rem;background:transparent;color:#9cdcfe;border:0;resize:none}
-      </style></head><body><header><button type="button" data-testid="mock-new-window">New Window</button></header>
+      </style></head><body><header>
+      <button type="button" data-testid="mock-new-window">New Window</button>
+      <button type="button" data-testid="mock-open-posix">Open POSIX</button>
+      <button type="button" data-testid="mock-open-win-long">Open Win Long</button>
+      </header>
       <textarea aria-label="Editor" spellcheck="false"># Workspace</textarea>
-      <script>document.querySelector('button').onclick = () => parent.postMessage(${JSON.stringify({
-        type: 'kk-studio.ide.native-action', action: 'new-window', viewId: id, bindingEpoch: view.bindingEpoch,
-      })}, location.origin)</script></body></html>` })
+      <script>
+      const base = ${JSON.stringify({ type: 'kk-studio.ide.native-action', viewId: id, bindingEpoch: view.bindingEpoch })};
+      document.querySelector('[data-testid="mock-new-window"]').onclick = () => parent.postMessage({ ...base, action: 'new-window' }, location.origin);
+      document.querySelector('[data-testid="mock-open-posix"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: '/srv/projects/repo-alpha' }, location.origin);
+      document.querySelector('[data-testid="mock-open-win-long"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: 'C:\\\\Users\\\\dev\\\\very-long-workspace-directory-name-for-ellipsis-check\\\\' }, location.origin);
+      </script></body></html>` })
   })
   return { opens, closes, closeResults, adminRequests }
 }
@@ -147,6 +183,51 @@ test('a non-admin can see environments and open VS Code without querying the adm
   expect(adminRequests).toEqual([])
 })
 
+test('hides unloaded iframe behind surface loading overlay without white flash and truncates long pane titles', async ({ page }) => {
+  let releaseBootstrap!: () => void
+  const bootstrapReady = new Promise<void>(resolve => { releaseBootstrap = resolve })
+  await mockIde(page, { waitForBootstrap: () => bootstrapReady })
+  await page.setViewportSize({ width: 1024, height: 760 })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+
+  const workbench = page.locator('.vscode-workbench')
+  const loading = page.locator('.vscode-loading')
+  const frame = page.getByTestId('ide-iframe')
+  await expect(loading).toBeVisible()
+  await expect(frame).toBeHidden()
+  await expect(frame).toHaveCSS('visibility', 'hidden')
+  await expect(loading).toHaveCSS('background-color', 'rgb(23, 28, 25)')
+  await expect(workbench).toHaveCSS('background-color', 'rgb(23, 28, 25)')
+  expect(await loading.boundingBox()).toEqual(await workbench.boundingBox())
+
+  releaseBootstrap()
+  await expect(frame).toBeVisible()
+  await expect(frame).toHaveAttribute('data-loaded', 'true')
+  await expect(loading).toHaveCount(0)
+  const workbenchBox = await workbench.boundingBox()
+  expect(workbenchBox).not.toBeNull()
+  expect(workbenchBox!.height).toBeGreaterThan(300)
+  expect(await frame.boundingBox()).toEqual(workbenchBox)
+
+  const header = page.locator('[data-pane-header]')
+  await expect(header.locator('.ws-pane-title')).toHaveText('VS Code · local-node')
+  await expect(header.locator('.ws-pane-title')).toHaveAttribute('title', 'VS Code · local-node')
+
+  await frame.contentFrame().getByTestId('mock-open-win-long').click()
+  const expectedTitle = 'VS Code · local-node · very-long-workspace-directory-name-for-ellipsis-check'
+  const titleEl = header.locator('.ws-pane-title')
+  await expect(titleEl).toHaveText(expectedTitle)
+  await expect(titleEl).toHaveAttribute('title', expectedTitle)
+
+  // Split to narrow the pane so truncation visibly clips with ellipsis while actions stay visible.
+  await page.getByTestId('split-pane').click()
+  const paneA = page.locator('[data-pane-id]').filter({ has: frame })
+  const truncated = paneA.locator('.ws-pane-title')
+  await expect.poll(async () => truncated.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await expect(paneA.getByRole('button', { name: '全屏' })).toBeVisible()
+})
+
 test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, and sibling close', async ({ page }) => {
   await mockIde(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -176,20 +257,72 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
-test('native new-window creates an independent view while ordinary opening reuses the original', async ({ page }) => {
+test('sidebar and native new-window use the same picker path, derive independent UUIDs, preserve A and guards, and clear stale titles', async ({ page }) => {
   const mock = await mockIde(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
   const old = await openIde(page)
   const check = await stableHost(page)
   const original = old.contentFrame()
   await original.getByRole('textbox').fill('unsaved edits')
+  await original.getByTestId('mock-open-posix').click()
+  await expect(page.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node · repo-alpha')
+
+  // Occupied lone pane: both sidebar </> and New Window open the same PanePicker without auto-splitting.
   await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
-  await expect(old).toHaveCount(1)
+  const picker = page.getByRole('dialog', { name: '打开到窗格' })
+  await expect(picker).toBeVisible()
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+  await expect(original.getByRole('textbox')).toHaveValue('unsaved edits')
+
   await original.getByTestId('mock-new-window').click()
+  await expect(picker).toBeVisible()
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(picker).toHaveCount(0)
+
+  // With two panes, New Window inside A opens PanePicker; selecting B opens an independent view without moving A or inheriting A's directory.
+  await page.getByTestId('split-pane').click()
+  await expect(page.locator('[data-pane-id]')).toHaveCount(2)
+  await original.getByTestId('mock-new-window').click()
+  await expect(picker).toBeVisible()
+  await picker.getByRole('button', { name: 'B：新会话' }).click()
+
   await expect(page.getByTestId('ide-iframe')).toHaveCount(2)
   await check()
-  await expect(page.locator(`[data-ide-view="${mock.opens[0]!.viewId}"]`).contentFrame().getByRole('textbox')).toHaveValue('unsaved edits')
+  const firstViewId = mock.opens[0]!.viewId
+  const secondViewId = mock.opens[1]!.viewId
+  expect(secondViewId).not.toBe(firstViewId)
   expect(mock.opens.map(open => open.mode)).toEqual(['create', 'create'])
-  expect(new Set(mock.opens.map(open => open.viewId)).size).toBe(2)
+  expect(mock.opens[1]!.directory).toBeNull()
+
+  const paneA = page.locator('[data-pane-id]').filter({ has: page.locator(`[data-ide-view="${firstViewId}"]`) })
+  const paneB = page.locator('[data-pane-id]').filter({ has: page.locator(`[data-ide-view="${secondViewId}"]`) })
+  await expect(paneA.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node · repo-alpha')
+  await expect(paneB.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node')
+  await expect(paneA.locator('iframe').contentFrame().getByRole('textbox')).toHaveValue('unsaved edits')
+  await expect(paneB.locator('iframe').contentFrame().getByRole('textbox')).toHaveValue('# Workspace')
+
+  // Selecting A from sidebar </> respects native close guard (cancel retains A; close replaces A with clean title).
+  mock.closeResults.push('cancel', 'discard')
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  await expect(picker).toBeVisible()
+  const cancelled = page.waitForResponse(response => response.url().endsWith('/close') && response.status() === 400)
+  await picker.getByRole('button', { name: /A：VS Code · local-node · repo-alpha/ }).click()
+  await cancelled
+  await check()
+  await expect(paneA.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node · repo-alpha')
+
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  await picker.getByRole('button', { name: /A：VS Code · local-node · repo-alpha/ }).click()
+  await expect.poll(() => mock.opens.length).toBe(3)
+  const thirdViewId = mock.opens[2]!.viewId
+  expect(new Set([firstViewId, secondViewId, thirdViewId]).size).toBe(3)
+  await expect(page.locator(`[data-ide-view="${thirdViewId}"]`)).toBeVisible()
+  await expect(page.getByTestId('ide-iframe')).toHaveCount(2)
+  const replacedPane = page.locator('[data-pane-id]').filter({ has: page.locator(`[data-ide-view="${thirdViewId}"]`) })
+  await expect(replacedPane.locator('[data-pane-header] .ws-pane-title')).toHaveText('VS Code · local-node')
   for (const open of mock.opens) expect(open.pendingClaim).toBe(open.claimId)
 })
 

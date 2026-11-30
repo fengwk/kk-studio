@@ -60,6 +60,8 @@ export type PaneRendererProps<T extends PaneTarget> = {
   openBeside: (next: PaneOpenTarget) => void
   /** Report whether the pane holds unsent input; the workspace confirms before replacing or closing it. */
   onUnsentChange: (unsent: boolean) => void
+  /** Report a dynamic display title for this pane's header; cleared when the target changes. */
+  onTitleChange?: (title: string | undefined) => void
   /** Open the space's default configuration (default Agent, environment and permission). */
   openSpaceSettings: () => void
 }

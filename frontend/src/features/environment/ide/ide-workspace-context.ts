@@ -13,7 +13,7 @@ type IdeWorkspace = {
   connectionState: ApplicationEventConnectionState
   storageUnavailable: boolean
   recoveryError: boolean
-  resolveTarget: (environmentId: string, existingViewId?: string) => VsCodeTarget | null
+  resolveTarget: (environmentId: string) => VsCodeTarget | null
   canOpenAttachment: (environmentId: string) => boolean
   openAttachment: (environmentId: string, sessionId: string, resourceId: string) => Promise<void>
 } & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'retryClaim' | 'dismissCloseError' | 'setPendingShell' | 'maybeRunPendingShell'>

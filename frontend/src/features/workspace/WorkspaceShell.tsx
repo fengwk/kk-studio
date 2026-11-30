@@ -46,7 +46,7 @@ export type WorkspaceShellProps = {
   goToSettings: () => void
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
-  environments?: ComponentType<{ open: OpenTarget; findOpenView: (environmentId: string) => string | undefined }>
+  environments?: ComponentType<{ open: OpenTarget }>
   closeView: (viewId: string) => Promise<boolean>
   wrapPanes: (content: ReactNode, remove: (viewId: string) => void) => ReactNode
   link: { search: string; consume: () => void }
@@ -215,7 +215,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
         status: <WorkspaceStatus index={index} open={openRow} />,
         schedules: <WorkspaceSchedules userId={userId} space={space} tree={tree} open={open} report={report} />,
       }}
-      environments={Environments && <Environments open={open} findOpenView={panes.findOpenView} />}
+      environments={Environments && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="workspace-main" inert={drawer || undefined}>
       {wrapPanes(<PaneLayout {...panes.layoutProps} activeHeaderLeading={!fullscreen && <div className="workspace-mobile-bar">

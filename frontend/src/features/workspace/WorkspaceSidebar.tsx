@@ -48,6 +48,7 @@ export function WorkspaceSidebar({ fullscreen, storage: { key, initialWidth, exp
     {drawerOpen && <button type="button" className="workspace-drawer-backdrop" tabIndex={-1} aria-label={t('workspace.collapseSidebar')} onClick={closeDrawer} />}
     <aside className="workspace-sidebar" data-collapsed={collapsed || undefined} style={{ width }}>
       <div className="workspace-sidebar-head">
+        <img className="workspace-brand" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" aria-hidden="true" width={20} height={20} />
         {spaceMenu}
         {inbox}
         <IconButton className="workspace-desktop-collapse" label={t('workspace.collapseSidebar')} onClick={() => setCollapsed(true)}><PanelLeftClose /></IconButton>

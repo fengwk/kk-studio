@@ -41,6 +41,7 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
   const [busy, setBusy] = useState(false)
   const locking = useRef(false)
   const [unsent, setUnsent] = useState<Readonly<Record<string, string>>>({})
+  const [titles, setTitles] = useState<Readonly<Record<string, { key: string; title: string }>>>({})
   const [pick, setPick] = useState<{ target: PaneOpenTarget; anchor?: HTMLElement | null }>()
   const [confirm, setConfirm] = useState<{ run: () => void }>()
   const bounds = useRef<Rect>({ x: 0, y: 0, width: 0, height: 0 })
@@ -106,11 +107,22 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
         delete next[id]
         return next
       }),
+      onTitleChange: title => setTitles(previous => {
+        const existing = previous[id]
+        if (title == null) {
+          if (existing?.key !== key) return previous
+          const next = { ...previous }
+          delete next[id]
+          return next
+        }
+        if (existing?.key === key && existing.title === title) return previous
+        return { ...previous, [id]: { key, title } }
+      }),
     }
     switch (target.kind) {
       case 'thread': return { title: rows.get(target.threadId)?.name ?? t('pane.thread'), content: renderers.thread && <renderers.thread key={key} {...props} target={target} /> }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
-      case 'vscode': return { title: 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
+      case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
       case 'draft': return { title: t('pane.newSession'), content: renderers.draft && <renderers.draft key={key} {...props} target={target} /> }
     }
   }
@@ -119,9 +131,6 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
     open,
     busy,
     hasUnsentContent: paneIds(state.layout).some(hasUnsent),
-    findOpenView: (environmentId: string) => Object.values(state.bindings)
-      .find((target): target is Extract<PaneTarget, { kind: 'vscode' }> =>
-        target?.kind === 'vscode' && target.environmentId === environmentId)?.viewId,
     removeView: (viewId: string) => store(previous => {
       const id = paneIds(previous.layout).find(id => {
         const target = previous.bindings[id]

@@ -16,7 +16,7 @@ QueryClient → ApplicationContributions → Account。账号进入已登录状�
 
 [`AppRouter`](../../frontend/src/app/router.tsx) 声明 `/`、`/chat-spaces/:spaceId` 和 `/settings/:section`。登录不改变地址；`/` 进入本浏览器最近访问的活跃空间，或服务端返回的首个活跃空间，不隐式创建资源。
 
-[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单（`AccountMenu`）、[`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx)、[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)、Canvas（复用 `CanvasWorkbench`）与 [`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)、IDE 异步关闭守卫（`IdePaneCloseContext` / `IdeWorkspaceProvider`）及 [`EnvironmentList`](../../frontend/src/features/environment/ide/EnvironmentList.tsx) 组装进 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx)。外壳只认识窗格契约（`PaneTarget` / `PaneRendererProps` / `PaneRenderers`）与通用 `PaneLayout`：目录、当前空间状态与定时任务（[`WorkspaceSchedules`](../../frontend/src/features/workspace/WorkspaceSchedules.tsx) 与 [`ScheduleEditorDialog`](../../frontend/src/features/workspace/ScheduleEditorDialog.tsx)）入口、跨空间 [`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx)、环境操作、窗格内替换/openBeside 和 `?thread=` / `?canvas=` 深链共用打开流程（空草稿直接打开，否则弹出目标选择层；替换或关闭含未发送输入的窗格先确认，IDE 视图先等待关闭守卫；已在别处打开的 Thread 或同环境同 viewId 的 VS Code 移到目标窗格并让原窗格回到新会话，Canvas 可多窗格打开）。目录和目录菜单支持行内新建目录、行内改名与桌面原生 / 触屏长按拖拽移动；定时页签通过 `/api/chat-spaces/{spaceId}/schedules*` 管理空间定时任务（`enabled` 独立开关、预览校验、`expectedVersion` 乐观锁与 409 回读保留输入、立即运行只新增运行记录并展开最新记录、单任务内联执行记录游标栈分页及复用外壳打开对应 Thread 且不改目录状态）。窗格布局、目录展开和侧栏宽度以 `(userId, spaceId)` 为键保存在浏览器；窄屏抽屉仅在焦点位于外壳 DOM 内时消费 `Escape`，避免拦截已 portal 弹层的 `Escape`。`chat-space` WebSocket 的 `tree`、`threads`、`space` 与 `schedules` 只经 500ms 合并后失效回读，不直接写入缓存；`WorkspaceInbox` 分页读取无 `rootThreadId` 的 `GET /api/harness/interactions`（排除 `ENVIRONMENT_WAIT`，按 `rootThreadId` 去重并优先 `CHAT_SPACE`），通过全局 `interactions` `changed` 帧刷新，点击切入所属空间并打开对应 Thread。更多工作区设计见 [工作区设计](../workspace-design.md) 与 [工作区交互契约](../workspace-interactions.md)。
+[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单（`AccountMenu`）、[`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx)、[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)、Canvas（复用 `CanvasWorkbench`）与 [`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)、IDE 异步关闭守卫（`IdePaneCloseContext` / `IdeWorkspaceProvider`）及 [`EnvironmentList`](../../frontend/src/features/environment/ide/EnvironmentList.tsx) 组装进 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx)。外壳只认识窗格契约（`PaneTarget` / `PaneRendererProps` / `PaneRenderers`）与通用 `PaneLayout`：目录、当前空间状态与定时任务（[`WorkspaceSchedules`](../../frontend/src/features/workspace/WorkspaceSchedules.tsx) 与 [`ScheduleEditorDialog`](../../frontend/src/features/workspace/ScheduleEditorDialog.tsx)）入口、跨空间 [`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx)、环境操作、窗格内替换/openBeside 和 `?thread=` / `?canvas=` 深链共用打开流程（空草稿直接打开，否则弹出目标选择层；替换或关闭含未发送输入的窗格先确认，IDE 视图先等待关闭守卫；已在别处打开的 Thread 或同环境同 viewId 的 VS Code 移到目标窗格并让原窗格回到新会话（侧栏与 New Window 每次分配独立 viewId），Canvas 可多窗格打开）。目录和目录菜单支持行内新建目录、行内改名与桌面原生 / 触屏长按拖拽移动；定时页签通过 `/api/chat-spaces/{spaceId}/schedules*` 管理空间定时任务（`enabled` 独立开关、预览校验、`expectedVersion` 乐观锁与 409 回读保留输入、立即运行只新增运行记录并展开最新记录、单任务内联执行记录游标栈分页及复用外壳打开对应 Thread 且不改目录状态）。窗格布局、目录展开和侧栏宽度以 `(userId, spaceId)` 为键保存在浏览器；窄屏抽屉仅在焦点位于外壳 DOM 内时消费 `Escape`，避免拦截已 portal 弹层的 `Escape`。`chat-space` WebSocket 的 `tree`、`threads`、`space` 与 `schedules` 只经 500ms 合并后失效回读，不直接写入缓存；`WorkspaceInbox` 分页读取无 `rootThreadId` 的 `GET /api/harness/interactions`（排除 `ENVIRONMENT_WAIT`，按 `rootThreadId` 去重并优先 `CHAT_SPACE`），通过全局 `interactions` `changed` 帧刷新，点击切入所属空间并打开对应 Thread。更多工作区设计见 [工作区设计](../workspace-design.md) 与 [工作区交互契约](../workspace-interactions.md)。
 [`WorkspaceSidebar`](../../frontend/src/features/workspace/WorkspaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`WorkspaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界
@@ -447,9 +447,8 @@ Agent 引用的技能”只是提示，最终阻塞仍以服务端校验为准�
 
 工作区侧栏通过 `GET /api/platform/environment-summaries` 列出当前用户可访问的环境；就绪环境可以打开 VS Code。
 侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
-普通打开优先复用该环境在窗格中的工作台，
-其次复用本浏览器会话已认领的视图。原生 New Window 使用独立 `viewId`：优先占用空的「新会话」窗格，否则拆分当前窗格。
-窗格未放置时不创建服务端视图。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
+侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
+窗格未放置时不创建服务端视图。iframe 在未触发加载完成前隐藏在 `--surface` 载入遮罩之后；拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
 `sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
@@ -477,7 +476,7 @@ IDE 使用列表，再以同一身份 claim 视图；服务端核对 environment
 [开发与测试](../operations/development-and-testing.md#真实-ide-与-daemon-验收) 的真实 IDE 入口执行；只记录实际
 运行结果，不预设固定用例数。
 
-每个 VS Code 视图嵌入在对应工作区窗格（[`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)），由窗格标题 `PaneHeader` 呈现名称与关闭操作；文件和目录由 VS Code 原生界面打开。托管工作台的 Open Folder、New Window 和关闭此工作区分别对应视图目录切换、打开独立视图并落入空窗格或新拆分窗格、以及该窗格的正常关闭。应用只接受来自当前嵌入 iframe、同源且匹配当前 view 与 epoch 的固定动作。
+每个 VS Code 视图嵌入在对应工作区窗格（[`VsCodePaneRenderer`](../../frontend/src/features/environment/ide/VsCodePaneRenderer.tsx)），由窗格标题 `PaneHeader` 呈现 `VS Code · <环境名>`（目录存在时附加目录末段名称，截断并保留 `title` 全文）与关闭操作；文件和目录由 VS Code 原生界面打开。托管工作台的 Open Folder、New Window 和关闭此工作区分别对应视图目录切换、分配独立 `viewId` 并经统一窗格选择器打开、以及该窗格的正常关闭。应用只接受来自当前嵌入 iframe、同源且匹配当前 view 与 epoch 的固定动作。
 
 ### 图表与结构图
 

@@ -55,13 +55,10 @@ export function IdeWorkspaceProvider({ children, userId, storage }: PropsWithChi
     if (query.isSuccess) lifecycle.current?.reconcileEnvironments(new Set(environmentMap.keys()))
   }, [query.isSuccess, environmentMap])
 
-  function resolveTarget(environmentId: string, existingViewId?: string): VsCodeTarget | null {
+  function resolveTarget(environmentId: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)
     if (initial.recoveryError || environment == null || environmentDisplayStatus(environment) !== 'READY') return null
-    const viewId = existingViewId ?? Object.values(claim.viewsRef.current).find((view) => (
-      view.environmentId === environmentId && view.status !== 'detached' && view.status !== 'gone'
-    ))?.viewId ?? createUuid()
-    return { kind: 'vscode', environmentId, viewId }
+    return { kind: 'vscode', environmentId, viewId: createUuid() }
   }
 
   function attachmentView(environmentId: string) {
