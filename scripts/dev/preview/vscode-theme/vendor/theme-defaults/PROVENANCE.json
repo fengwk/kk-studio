@@ -1,0 +1,22 @@
+{
+  "product": "Visual Studio Code",
+  "version": "1.148.0",
+  "distro": "8d776751f96e7726cf67d97f7f00fbc95a505f57",
+  "extensionId": "vscode.theme-defaults",
+  "extensionVersion": "10.0.0",
+  "publisher": "Microsoft Corporation",
+  "repository": "https://github.com/microsoft/vscode.git",
+  "license": "MIT",
+  "notes": "Copied read-only from the local VS Code 1.148.0 built-in theme-defaults extension so offline builds are self-contained and do not reference host installation paths.",
+  "files": {
+    "themes/dark_modern.json": {
+      "sha256": "24e2c79cd2c37769a83f1a89c5e97c8107fd0ec084cd7a021c2ab835d3809074"
+    },
+    "themes/dark_plus.json": {
+      "sha256": "88f5b662378cbe39473a4a8d916a1b4ec580f85858876eaec440288aee2852df"
+    },
+    "themes/dark_vs.json": {
+      "sha256": "38db2163183afd088cf621115087b60a23726856488eabc9fb893aff15b35470"
+    }
+  }
+}
