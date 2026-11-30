@@ -9,10 +9,9 @@ import './environment-list.css'
 
 export interface EnvironmentListProps {
   open: (target: VsCodeTarget, anchor: HTMLButtonElement) => void
-  findOpenView?: (environmentId: string) => string | undefined
 }
 
-export function EnvironmentList({ open, findOpenView }: EnvironmentListProps) {
+export function EnvironmentList({ open }: EnvironmentListProps) {
   const { environments, resolveTarget } = useIdeWorkspace()
   const { t } = useI18n()
 
@@ -33,7 +32,7 @@ export function EnvironmentList({ open, findOpenView }: EnvironmentListProps) {
                 label={t('ai.environment.ide.open', { name: environment.name })}
                 title={t('ai.environment.ide.open', { name: environment.name })}
                 onClick={({ currentTarget }) => {
-                  const target = resolveTarget(environment.id, findOpenView?.(environment.id))
+                  const target = resolveTarget(environment.id)
                   if (target != null) open(target, currentTarget)
                 }}
               >

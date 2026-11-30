@@ -29,6 +29,7 @@ const thread3Id = id(24)
 const canvas1Id = id(30)
 const env1Id = id(40)
 const view1Id = id(41)
+const view2Id = id(42)
 
 const baseSpaces: ChatSpaceDTO[] = [
   {
@@ -122,7 +123,13 @@ function createStubRenderers(): Partial<PaneRenderers> {
     ),
     thread: ({ target }) => <div data-testid={`thread-${target.threadId}`}>Thread {target.threadId}</div>,
     canvas: ({ target }) => <div data-testid={`canvas-${target.canvasId}`}>Canvas {target.canvasId}</div>,
-    vscode: ({ target }) => <div data-testid={`vscode-${target.viewId}`}>VSCode {target.viewId}</div>,
+    vscode: ({ target, onTitleChange }) => (
+      <div data-testid={`vscode-${target.viewId}`}>
+        <span>VSCode {target.viewId}</span>
+        <button type="button" onClick={() => onTitleChange?.(`VS Code · Dev · ${target.viewId.slice(-4)}`)}>set-vscode-title</button>
+        <button type="button" onClick={() => onTitleChange?.(undefined)}>clear-vscode-title</button>
+      </div>
+    ),
   }
 }
 
@@ -204,7 +211,7 @@ describe('WorkspaceShell', () => {
     const closeView = overrides.closeView ?? vi.fn(async () => true)
     const consume = overrides.consume ?? vi.fn()
     let removeViewFn: ((viewId: string) => void) | undefined
-    let envHelpers: { open: (t: PaneOpenTarget) => void; findOpenView: (e: string) => string | undefined } | undefined
+    let envHelpers: { open: (t: PaneOpenTarget) => void } | undefined
 
     const view = render(
       <QueryClientProvider client={queryClient}>
@@ -223,7 +230,7 @@ describe('WorkspaceShell', () => {
               return (
                 <div>
                   <button type="button" onClick={() => props.open({ kind: 'vscode', environmentId: env1Id, viewId: view1Id })}>open-env-vscode</button>
-                  <span data-testid="open-view-id">{props.findOpenView(env1Id) ?? 'none'}</span>
+                  <button type="button" onClick={() => props.open({ kind: 'vscode', environmentId: env1Id, viewId: view2Id })}>open-env-vscode-2</button>
                 </div>
               )
             }}
@@ -658,23 +665,69 @@ describe('WorkspaceShell', () => {
     fireEvent.click(within(draftCard2 as HTMLElement).getByText('open-beside-canvas'))
     expect(await screen.findByTestId(`canvas-${canvas1Id}`)).toBeInTheDocument()
 
-    // Replace draft in pane A with vscode, check findOpenView, attempt close when closeView fails (stays mounted), then removeView
+    // Replace draft in pane A with vscode, update title, open second independent view into pane B without moving A,
+    // attempt close when closeView fails (stays mounted), then removeView cleans up and resets title
     fireEvent.click(within(draftCard2 as HTMLElement).getByText('replace-vscode'))
-    expect(await screen.findByTestId(`vscode-${view1Id}`)).toBeInTheDocument()
-    expect(getEnvHelpers()?.findOpenView(env1Id)).toBe(view1Id)
+    const vscodePane1 = await screen.findByTestId(`vscode-${view1Id}`)
+    expect(vscodePane1).toBeInTheDocument()
+    fireEvent.click(within(vscodePane1).getByText('set-vscode-title'))
+    const pane1Header = vscodePane1.closest('[data-pane-id]')!.querySelector('[data-pane-header]')!
+    expect(pane1Header).toHaveTextContent(`VS Code · Dev · ${view1Id.slice(-4)}`)
 
-    // Attempt to open thread1Id into vscode pane when closeView returns false -> stays vscode
+    // Opening a second independent VS Code view shows PanePicker; choosing B keeps A in place and leaves A's title intact
+    expect(getEnvHelpers()).toBeDefined()
+    fireEvent.click(screen.getByText('open-env-vscode-2'))
+    const pickerVscode = await screen.findByRole('dialog', { name: 'Open in pane' })
+    fireEvent.click(within(pickerVscode).getByRole('button', { name: /^B:/ }))
+    expect(await screen.findByTestId(`vscode-${view2Id}`)).toBeInTheDocument()
+    expect(screen.getByTestId(`vscode-${view1Id}`)).toBeInTheDocument()
+    expect(pane1Header).toHaveTextContent(`VS Code · Dev · ${view1Id.slice(-4)}`)
+    expect(screen.getByTestId(`vscode-${view2Id}`).closest('[data-pane-id]')!.querySelector('[data-pane-header]')!).toHaveTextContent('VS Code')
+
+    // Attempt to open thread1Id into vscode pane A when closeView returns false -> stays vscode
     fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Debug Session' }))
     fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Main Thread' }))
     const picker4 = await screen.findByRole('dialog', { name: 'Open in pane' })
-    fireEvent.click(within(picker4).getByRole('button', { name: /VS Code/ }))
+    fireEvent.click(within(picker4).getByRole('button', { name: new RegExp(`A: VS Code · Dev · ${view1Id.slice(-4)}`) }))
     await waitFor(() => expect(closeView).toHaveBeenCalledWith(view1Id))
     expect(screen.getByTestId(`vscode-${view1Id}`)).toBeInTheDocument()
 
-    // removeView cleans up the vscode pane
+    // removeView cleans up the vscode pane and resets stale title back to default draft title
     act(() => { getRemoveView()?.(view1Id) })
     await waitFor(() => expect(screen.queryByTestId(`vscode-${view1Id}`)).toBeNull())
-    expect(getEnvHelpers()?.findOpenView(env1Id)).toBeUndefined()
+    expect(screen.getByTestId(`vscode-${view2Id}`)).toBeInTheDocument()
+  })
+
+  // 意图：验证仅有一个空窗格时点击侧栏 VS Code 直接打开（无 picker），且替换 viewId 时旧标题立即清除。
+  it('opens directly into a lone empty pane and clears stale vscode title when replaced by another viewId', async () => {
+    const tree = makeTree()
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      return jsonResponse({}, 404)
+    })
+
+    const closeView = vi.fn(async () => true)
+    renderShell({ closeView })
+    await screen.findByRole('tree', { name: 'Directory' })
+
+    // Lone empty pane opens VS Code directly without showing PanePicker
+    fireEvent.click(screen.getByText('open-env-vscode'))
+    expect(screen.queryByRole('dialog', { name: 'Open in pane' })).toBeNull()
+    const view1El = await screen.findByTestId(`vscode-${view1Id}`)
+    const headerEl = view1El.closest('[data-pane-id]')!.querySelector('[data-pane-header]')!
+    fireEvent.click(within(view1El).getByText('set-vscode-title'))
+    expect(headerEl).toHaveTextContent(`VS Code · Dev · ${view1Id.slice(-4)}`)
+
+    // Opening another viewId shows PanePicker; selecting A replaces after closeView and clears stale title
+    fireEvent.click(screen.getByText('open-env-vscode-2'))
+    const picker = await screen.findByRole('dialog', { name: 'Open in pane' })
+    fireEvent.click(within(picker).getByRole('button', { name: new RegExp(`A: VS Code · Dev · ${view1Id.slice(-4)}`) }))
+    await waitFor(() => expect(closeView).toHaveBeenCalledWith(view1Id))
+    expect(await screen.findByTestId(`vscode-${view2Id}`)).toBeInTheDocument()
+    expect(headerEl).toHaveTextContent('VS Code')
+    expect(headerEl).not.toHaveTextContent(view1Id.slice(-4))
   })
 
   // 测试意图：真实 WorkspaceShell 上下文中验证新目录始终显示「保存」「取消」，取消/Esc/外部点击不发 POST 且外部点击不抢回焦点，Save/Enter 只发一次请求。

@@ -182,3 +182,39 @@ export function retainAvailableViews(
   }
   return next
 }
+
+/** 安全提取 Windows 或 POSIX 目录路径的末段名称；空或空白返回 undefined。 */
+export function directoryBasename(directory: string | null | undefined): string | undefined {
+  if (typeof directory !== 'string') {
+    return undefined
+  }
+  const trimmed = directory.trim()
+  if (!trimmed) {
+    return undefined
+  }
+  const withoutTrailing = trimmed.replace(/[\\/]+$/, '')
+  if (!withoutTrailing) {
+    return trimmed[0] === '\\' ? '\\' : '/'
+  }
+  if (/^[A-Za-z]:$/.test(withoutTrailing)) {
+    if (trimmed.includes('\\')) {
+      return `${withoutTrailing}\\`
+    }
+    if (trimmed.includes('/')) {
+      return `${withoutTrailing}/`
+    }
+    return withoutTrailing
+  }
+  const separatorIndex = Math.max(withoutTrailing.lastIndexOf('/'), withoutTrailing.lastIndexOf('\\'))
+  const base = separatorIndex >= 0 ? withoutTrailing.slice(separatorIndex + 1) : withoutTrailing
+  return base || undefined
+}
+
+export function formatVsCodePaneTitle(
+  environmentName: string | null | undefined,
+  directory: string | null | undefined,
+): string {
+  const env = typeof environmentName === 'string' ? environmentName.trim() : ''
+  const dir = directoryBasename(directory)
+  return ['VS Code', env, dir].filter(Boolean).join(' · ')
+}

@@ -11,15 +11,15 @@ const environment = (overrides: Partial<EnvironmentSummaryDTO> = {}): Environmen
 })
 
 describe('EnvironmentList', () => {
-  it('opens the resolved target when the server says ready even after the client deadline', () => {
+  it('opens a resolved independent target when the server says ready even after the client deadline', () => {
     const target = { kind: 'vscode', environmentId: 'env-1', viewId: 'view-1' } as const
     const resolveTarget = vi.fn(() => target)
     vi.mocked(useIdeWorkspace).mockReturnValue({ environments: [environment({ statusExpiresAt: 1 })], resolveTarget } as never)
     const open = vi.fn()
-    render(<EnvironmentList open={open} findOpenView={() => 'view-1'} />)
+    render(<EnvironmentList open={open} />)
     const button = screen.getByRole('button', { name: '在 Dev 打开 VS Code' })
     fireEvent.click(button)
-    expect(resolveTarget).toHaveBeenCalledWith('env-1', 'view-1')
+    expect(resolveTarget).toHaveBeenCalledWith('env-1')
     expect(open).toHaveBeenCalledWith(target, button)
   })
 

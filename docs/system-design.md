@@ -510,7 +510,7 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 - 生成契约 [`contracts.ts`](../frontend/src/shared/api/generated/contracts.ts) 由 web 测试源码的生成器产出，
   用 [`write.sh`](../scripts/dev/verify/generated-contracts/write.sh) 重新生成，漂移由 `TsContractArtifactTest`
   拦截。
-- IDE 视图可由工作区的 IDE pane 承载：窗格切换与布局变化保留同一 iframe；常规页面仍使用独立全宽布局。按 Environment 打开时复用已有视图，不自动创建重复视图。
+- IDE 视图由工作区的 IDE pane 承载：窗格切换与布局变化保留同一 iframe；每次经侧栏或 New Window 打开都会分配独立 `viewId` 并经工作区窗格流程放置，既有多窗格与既有视图保持独立。
 - `shared/app-events` 是唯一的事件通道客户端：严格 codec、重连退避、按资源同步的 hook；页面只消费资源信号。
 
 ## 数据模型

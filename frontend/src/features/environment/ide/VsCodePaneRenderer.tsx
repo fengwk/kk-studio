@@ -1,15 +1,13 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
-import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
 import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
-import { environmentDisplayStatus } from '@/features/environment/environment-utils'
 import { useIdeWorkspace, type VsCodeTarget } from './ide-workspace-context'
 import { IdePaneCloseContext } from './ide-pane-close'
 import { IdePanelStatusBanners } from './IdePanelStatusBanners'
-import { isSameBinding, type IdeViewState } from './ide-view-state'
+import { formatVsCodePaneTitle, isSameBinding, type IdeViewState } from './ide-view-state'
 import { isIdeDirectory } from './ide-session-state'
 import './vscode-pane.css'
 
@@ -26,10 +24,10 @@ const COMMAND_MESSAGES: Record<string, TranslationKey> = {
 }
 
 export function VsCodePaneRenderer(props: PaneRendererProps<VsCodeTarget>) {
-  return <Workbench key={props.target.viewId} {...props} />
+  return <Workbench key={`${props.target.environmentId}:${props.target.viewId}`} {...props} />
 }
 
-function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarget>) {
+function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<VsCodeTarget>) {
   const { t } = useI18n()
   const ide = useIdeWorkspace()
   const closeHost = useContext(IdePaneCloseContext)
@@ -38,11 +36,24 @@ function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarg
   const environment = ide.environments.find(({ id }) => id === environmentId)
   const frame = useRef<HTMLIFrameElement>(null)
   const latest = useRef(ide)
+  const latestOpen = useRef(open)
+  const latestOnTitleChange = useRef(onTitleChange)
   const closeDecision = useRef<((discard: boolean) => void) | null>(null)
   const commandPending = useRef(false)
   const [force, setForce] = useState<{ view: IdeViewState; unavailable: boolean } | null>(null)
   const [directoryError, setDirectoryError] = useState<{ view: IdeViewState; message?: string } | null>(null)
-  useLayoutEffect(() => { latest.current = ide }, [ide])
+  useLayoutEffect(() => {
+    latest.current = ide
+    latestOpen.current = open
+    latestOnTitleChange.current = onTitleChange
+  }, [ide, open, onTitleChange])
+  const paneTitle = formatVsCodePaneTitle(environment?.name, view?.directory)
+  useLayoutEffect(() => {
+    latestOnTitleChange.current?.(paneTitle)
+  }, [paneTitle])
+  useLayoutEffect(() => () => {
+    latestOnTitleChange.current?.(undefined)
+  }, [])
   useEffect(() => {
     let mounted = true
     queueMicrotask(() => { if (mounted) latest.current.ensureView(environmentId, viewId) })
@@ -112,9 +123,9 @@ function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarg
           }
         }).finally(() => { commandPending.current = false })
       } else if (message.action === 'new-window') {
-        const current = latest.current.environments.find(({ id }) => id === environmentId)
-        if (current != null && environmentDisplayStatus(current) === 'READY') {
-          openBeside({ kind: 'vscode', environmentId, viewId: createUuid() })
+        const next = latest.current.resolveTarget(environmentId)
+        if (next != null) {
+          latestOpen.current(next)
         }
       } else if (message.action === 'close-workspace') {
         void close().then((ok) => { if (ok) closeHost?.remove(viewId) })
@@ -122,10 +133,12 @@ function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarg
     }
     window.addEventListener('message', onMessage)
     return () => { unregister?.(); window.removeEventListener('message', onMessage) }
-  }, [closeHost, viewId, environmentId, openBeside])
+  }, [closeHost, viewId, environmentId])
 
   const entryUrl = view?.entryUrl
   const busy = view?.status === 'reconciling' || view?.status === 'binding'
+  const iframeLoaded = entryUrl != null && Boolean(view?.iframeLoaded)
+  const showLoading = (busy && entryUrl == null) || (entryUrl != null && !iframeLoaded)
   return (
     <div className="vscode-pane">
       <IdePanelStatusBanners
@@ -139,8 +152,9 @@ function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarg
         claimError={view?.errorMessage}
         terminalError={view?.terminalError}
         onOpenNewView={() => {
-          if (environment != null && environmentDisplayStatus(environment) === 'READY') {
-            replace({ kind: 'vscode', environmentId, viewId: createUuid() })
+          const next = latest.current.resolveTarget(environmentId)
+          if (next != null) {
+            replace(next)
           }
         }}
         onRetryClaim={() => ide.retryClaim(viewId)}
@@ -154,20 +168,21 @@ function Workbench({ target, openBeside, replace }: PaneRendererProps<VsCodeTarg
         </div>
       )}
       <div className="vscode-workbench">
-        {(busy && entryUrl == null || entryUrl != null && !view?.iframeLoaded) && (
-          <div className="vscode-loading" role="status"><LoadingSpinner />{t('ai.ide.loading')}</div>
-        )}
         {entryUrl != null && (
           <iframe
             ref={frame}
             data-testid="ide-iframe"
             data-ide-view={viewId}
-            title={`${t('ai.ide.title')} · ${environment?.name ?? environmentId}`}
+            data-loaded={iframeLoaded ? 'true' : undefined}
+            title={paneTitle}
             src={entryUrl}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"
             allow="clipboard-read; clipboard-write"
             onLoad={() => ide.handleIframeLoaded(viewId, entryUrl)}
           />
+        )}
+        {showLoading && (
+          <div className="vscode-loading" role="status"><LoadingSpinner />{t('ai.ide.loading')}</div>
         )}
       </div>
       {forceStillValid && (

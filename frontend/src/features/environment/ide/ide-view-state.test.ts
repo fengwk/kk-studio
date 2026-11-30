@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildUsageViews,
+  directoryBasename,
+  formatVsCodePaneTitle,
   initialViews,
   recoveryFromViews,
   type IdeViewState,
@@ -74,5 +76,29 @@ describe('multi-view state', () => {
         bindingEpoch: '3',
       },
     ])
+  })
+
+  // 意图：覆盖 Win/POSIX 路径末段提取和窗格标题拼接，确保空/空白目录不产出后缀，Windows 驱动器与根路径安全。
+  it('formats VS Code pane titles safely for POSIX and Windows paths and omits missing directories', () => {
+    expect(directoryBasename(undefined)).toBeUndefined()
+    expect(directoryBasename(null)).toBeUndefined()
+    expect(directoryBasename('')).toBeUndefined()
+    expect(directoryBasename('   ')).toBeUndefined()
+    expect(directoryBasename('/home/dev/kk-studio')).toBe('kk-studio')
+    expect(directoryBasename('/home/dev/kk-studio///')).toBe('kk-studio')
+    expect(directoryBasename('/')).toBe('/')
+    expect(directoryBasename('C:\\Users\\dev\\my repo\\')).toBe('my repo')
+    expect(directoryBasename('D:/work/app/')).toBe('app')
+    expect(directoryBasename('C:\\')).toBe('C:\\')
+    expect(directoryBasename('C:/')).toBe('C:/')
+    expect(directoryBasename('\\\\server\\share\\folder\\')).toBe('folder')
+    expect(directoryBasename('\\\\server\\share\\')).toBe('share')
+
+    expect(formatVsCodePaneTitle('prod-box', undefined)).toBe('VS Code · prod-box')
+    expect(formatVsCodePaneTitle('prod-box', '   ')).toBe('VS Code · prod-box')
+    expect(formatVsCodePaneTitle('prod-box', '/srv/projects/kk-studio/')).toBe('VS Code · prod-box · kk-studio')
+    expect(formatVsCodePaneTitle('win-box', 'C:\\workspace\\demo-app\\')).toBe('VS Code · win-box · demo-app')
+    expect(formatVsCodePaneTitle(undefined, '/srv/app')).toBe('VS Code · app')
+    expect(formatVsCodePaneTitle(undefined, undefined)).toBe('VS Code')
   })
 })
