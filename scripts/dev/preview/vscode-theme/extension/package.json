@@ -1,0 +1,24 @@
+{
+  "name": "kk-studio-theme-preview",
+  "displayName": "KK Studio Theme Preview",
+  "description": "Purely declarative KK Studio Dark workbench theme preview derived from frontend semantic tokens.",
+  "version": "0.1.0",
+  "publisher": "kk-studio",
+  "license": "Apache-2.0",
+  "categories": [
+    "Themes"
+  ],
+  "engines": {
+    "vscode": "^1.148.0"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "KK Studio Dark",
+        "label": "KK Studio Dark",
+        "uiTheme": "vs-dark",
+        "path": "./themes/kk-studio-dark.json"
+      }
+    ]
+  }
+}
