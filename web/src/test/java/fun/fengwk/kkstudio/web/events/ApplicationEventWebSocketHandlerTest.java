@@ -22,6 +22,8 @@ import org.eclipse.jetty.websocket.api.StatusCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.PongMessage;
@@ -56,6 +58,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
+import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.nio.ByteBuffer;
@@ -70,6 +73,7 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -113,6 +117,8 @@ class ApplicationEventWebSocketHandlerTest {
   private CanvasVersionEventSource canvasVersionSource;
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
+  private WorkspaceNotifications workspaceNotifications;
+  private WorkspaceService workspaces;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ApplicationEventWebSocketHandler handler;
   private WebSocketSession springSession;
@@ -138,6 +144,7 @@ class ApplicationEventWebSocketHandlerTest {
     when(canvasVersionSource.subscribe(any(), any()))
         .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
+    workspaceNotifications = new WorkspaceNotifications();
     hub =
         new ApplicationEventHub(
             harnessChanges,
@@ -146,7 +153,11 @@ class ApplicationEventWebSocketHandlerTest {
             canvasVersionSource,
             environmentChangeSource,
             () -> 512,
-            treePublisher());
+            treePublisher(),
+            null,
+            null,
+            null,
+            workspaceNotifications);
     browserUseRegistry = new IdeBrowserUseRegistry();
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
@@ -181,6 +192,11 @@ class ApplicationEventWebSocketHandlerTest {
   }
 
   private void rebuildHandler(int capacity, long maxBytes) throws Exception {
+    rebuildHandler(capacity, maxBytes, Runnable::run);
+  }
+
+  private void rebuildHandler(int capacity, long maxBytes, Executor admissionExecutor)
+      throws Exception {
     if (heartbeatScheduler != null) {
       heartbeatScheduler.shutdownNow();
     }
@@ -195,6 +211,7 @@ class ApplicationEventWebSocketHandlerTest {
     access = mock(ResourceAccess.class);
     when(access.allowsThread(any(), any())).thenReturn(true);
     when(access.allows(any(), any(), any())).thenReturn(true);
+    workspaces = mock(WorkspaceService.class);
     handler =
         new ApplicationEventWebSocketHandler(
             hub,
@@ -204,10 +221,11 @@ class ApplicationEventWebSocketHandlerTest {
             EVENT_NODE,
             browserUseRegistry,
             heartbeatScheduler,
+            admissionExecutor,
             nowNanos::get,
             accounts,
             access,
-            mock(WorkspaceService.class));
+            workspaces);
     recorder = new SentRecorder();
     Session jettySession = mock(Session.class);
     doAnswer(
@@ -248,6 +266,99 @@ class ApplicationEventWebSocketHandlerTest {
                 StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
                 "test-session"));
     when(((NativeWebSocketSession) springSession).getNativeSession()).thenReturn(jettySession);
+  }
+
+  /** A queued frame must not use an old permission, with or without a delivered removal hint. */
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void queuedWorkspaceFramesCannotPassRevocation(boolean notificationArrivesDuringCheck)
+      throws Exception {
+    Queue<Runnable> admission = new ArrayDeque<>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, admission::add);
+    UUID revoked = UUID.randomUUID();
+    UUID unaffected = UUID.randomUUID();
+    when(workspaces.allows(any(), any())).thenReturn(true);
+    handler.afterConnectionEstablished(springSession);
+    for (UUID workspaceId : List.of(revoked, unaffected)) {
+      handler.handleTextMessage(
+          springSession,
+          textMessage(
+              "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
+                  + workspaceId
+                  + "\"}}"));
+      admission.remove().run();
+      recorder.complete(recorder.sent.size() - 1);
+    }
+    workspaceNotifications.onNotification(revoked + ":workspace:1");
+    workspaceNotifications.onNotification(revoked + ":workspace:2");
+    workspaceNotifications.onNotification(unaffected + ":workspace:1");
+    assertEquals(2, recorder.sent.size());
+    when(workspaces.allows(any(), eq(revoked)))
+        .thenAnswer(
+            invocation -> {
+              if (notificationArrivesDuringCheck) {
+                workspaceNotifications.onWorkspacesNotification(
+                    EVENT_NODE + ":" + revoked + ":removed");
+                return true; // A pre-removal read may finish after the listener has invalidated its
+                // scope.
+              }
+              return false; // Without LISTEN delivery the fresh DB result still rejects the queued
+              // frame.
+            });
+    admission.remove().run();
+    assertEquals(2, recorder.sent.size());
+    admission.remove().run();
+    assertTrue(recorder.sent.getLast().contains("\"type\":\"event\""));
+    assertTrue(recorder.sent.getLast().contains(unaffected.toString()));
+    recorder.complete(2);
+    assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
+    assertTrue(recorder.sent.getLast().contains(revoked.toString()));
+    recorder.complete(3);
+    assertTrue(admission.isEmpty());
+    assertEquals(4, recorder.sent.size());
+  }
+
+  @Test
+  void removingThenReaddingMembershipDoesNotReplayQueuedInboxRoots() throws Exception {
+    Queue<Runnable> admission = new ArrayDeque<>();
+    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, admission::add);
+    var source = mock(HarnessInvalidationChanges.class);
+    when(harnessChanges.interactions()).thenReturn(source);
+    var release = mock(Runnable.class);
+    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> inboxEvents =
+        new AtomicReference<>();
+    when(source.subscribe(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              inboxEvents.set(invocation.getArgument(1));
+              return new HarnessChangeSubscription(0L, release);
+            });
+    handler.afterConnectionEstablished(springSession);
+    handler.handleTextMessage(
+        springSession,
+        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
+    UUID workspace = UUID.randomUUID();
+    UUID oldRoot = UUID.randomUUID();
+    UUID newRoot = UUID.randomUUID();
+    // Hold the ack in transport so the old hint cannot start its permission check.
+    inboxEvents.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
+    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspace + ":removed");
+    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspace + ":added");
+    when(access.allowInteractionRoot(any(), any())).thenReturn(true);
+    inboxEvents.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
+
+    recorder.complete(0);
+    assertEquals(
+        "{\"type\":\"resync\",\"resource\":{\"kind\":\"interactions\"}}", recorder.sent.getLast());
+    assertTrue(admission.isEmpty());
+    recorder.complete(1);
+    admission.remove().run();
+    assertTrue(recorder.sent.getLast().contains(newRoot.toString()));
+    recorder.complete(2);
+    assertEquals(3, recorder.sent.size());
+    verify(access, never()).allowInteractionRoot(any(), eq(oldRoot));
+    verify(access, never()).rootSession(any());
+    verify(release, never()).run();
   }
 
   @Test
@@ -292,6 +403,7 @@ class ApplicationEventWebSocketHandlerTest {
               EVENT_NODE,
               browserUseRegistry,
               realScheduler,
+              Runnable::run,
               nowNanos::get,
               accounts,
               access,
@@ -823,6 +935,9 @@ class ApplicationEventWebSocketHandlerTest {
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
     handler.heartbeatTick();
     verify(releaseCanvas).close();
+    assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
+    assertTrue(recorder.sent.getLast().contains(canvas));
+    recorder.complete(4);
     assertTrue(recorder.sent.getLast().contains("\"type\":\"heartbeat\""));
   }
 
@@ -1288,14 +1403,12 @@ class ApplicationEventWebSocketHandlerTest {
   }
 
   @Test
-  void connectionCloseDuringSubscribeWaitsForTheInFlightSubscribe() throws Exception {
-    // subscribe 卡在 hub 建立上游时关闭连接。closeLock 让建立、登记与关闭互斥：
-    // close 必须等待 in-flight subscribe 完成，再关闭新登记的订阅。
+  void connectionCloseDuringSubscribeDoesNotWaitForUpstreamAndReleasesLateHandle()
+      throws Exception {
+    // 建立上游可能等待数据库；断线不等待，迟到的句柄不得登记或发送 ack。
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     CountDownLatch establishing = new CountDownLatch(1);
     CountDownLatch establishDone = new CountDownLatch(1);
-    CountDownLatch closeTaskStarted = new CountDownLatch(1);
-    CountDownLatch closeDone = new CountDownLatch(1);
     doAnswer(
             inv -> {
               establishing.countDown();
@@ -1312,26 +1425,17 @@ class ApplicationEventWebSocketHandlerTest {
           executor.submit(
               () -> handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD))));
       assertTrue(establishing.await(5, TimeUnit.SECONDS), "subscribe must reach hub establish");
-      Future<?> close =
-          executor.submit(
-              () -> {
-                closeTaskStarted.countDown();
-                handler.afterConnectionClosed(springSession, CloseStatus.NORMAL);
-                closeDone.countDown();
-                return null;
-              });
-      assertTrue(closeTaskStarted.await(5, TimeUnit.SECONDS), "close task must start");
-      // establish 未放行时，close 必须等待 in-flight subscribe 退出 closeLock。
-      assertFalse(
-          closeDone.await(2, TimeUnit.SECONDS), "close must wait for the in-flight subscribe");
-
-      establishDone.countDown(); // 放行建立：subscribe 登记完成后 close 才关闭它
-      close.get(5, TimeUnit.SECONDS);
+      executor
+          .submit(() -> handler.afterConnectionClosed(springSession, CloseStatus.NORMAL))
+          .get(5, TimeUnit.SECONDS);
+      establishDone.countDown();
       frame.get(5, TimeUnit.SECONDS);
     } finally {
       executor.shutdownNow();
     }
-    verify(versionHandle).close(); // close 后不得遗留 hub 订阅。
+    verify(versionHandle).close();
+    assertTrue(
+        recorder.sent.isEmpty(), "closed connection must not acknowledge the late subscription");
   }
 
   @Test

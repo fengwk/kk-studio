@@ -386,7 +386,7 @@ class WorkspacePostgresIntegrationTest {
             DriverManager.getConnection(
                 POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
         var statement = listener.createStatement()) {
-      statement.execute("listen " + WorkspaceNotifications.CHAT_SPACES_CHANNEL);
+      statement.execute("listen " + WorkspaceNotifications.WORKSPACES_CHANNEL);
       var service = context.getBean(WorkspaceService.class);
       var admin = testUser(context, "notify-admin");
       var member = testMember(context, "notify-member");

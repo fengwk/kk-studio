@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Owner;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications.Change;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications.Resync;
@@ -139,8 +139,8 @@ class WorkspaceThreadEventPublisherTest {
     UUID session = UUID.randomUUID();
     when(runtime.findRootThreadId(threadId)).thenReturn(Optional.of(rootId));
     when(runtime.findThreadSessionId(rootId)).thenReturn(Optional.of(session));
-    when(access.owner(Kind.SESSION, session))
-        .thenReturn(Optional.of(new Owner(spaceId, "Space", UUID.randomUUID())));
+    when(access.placement(Kind.SESSION, session))
+        .thenReturn(Optional.of(new Placement(spaceId, "Workspace", true)));
   }
 
   private WorkspaceThreadDTO row(WorkspaceThreadState state) {

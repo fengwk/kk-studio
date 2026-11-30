@@ -85,11 +85,12 @@ final class WorkspaceThreadEventPublisher implements AutoCloseable {
       var space =
           runtime
               .findThreadSessionId(root)
-              .flatMap(session -> access.owner(Kind.SESSION, session))
+              .flatMap(session -> access.placement(Kind.SESSION, session))
               .orElse(null);
-      if (space != null && workspace.hasSpaceListeners(space.spaceId())) {
-        tree.threadSnapshot(space.spaceId(), root)
-            .ifPresent(row -> workspace.threads(space.spaceId(), row.treeVersion(), row.thread()));
+      if (space != null && workspace.hasSpaceListeners(space.workspaceId())) {
+        tree.threadSnapshot(space.workspaceId(), root)
+            .ifPresent(
+                row -> workspace.threads(space.workspaceId(), row.treeVersion(), row.thread()));
       }
     } catch (RuntimeException ex) {
       log.warn("workspace thread projection failed; errorType={}", ex.getClass().getName());

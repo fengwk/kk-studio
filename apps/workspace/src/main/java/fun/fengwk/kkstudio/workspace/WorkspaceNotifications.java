@@ -15,20 +15,21 @@ import java.util.function.Consumer;
 /** Cross-node workspace invalidations. PostgreSQL only delivers notifications after commit. */
 @Component
 public class WorkspaceNotifications {
-  public static final String CHANNEL = "workspace_space_changed";
-  public static final String CHAT_SPACES_CHANNEL = "workspace_chat_spaces_changed";
+  public static final String WORKSPACE_CHANNEL = "workspace_workspace_changed";
+  public static final String WORKSPACES_CHANNEL = "workspace_workspaces_changed";
   private final SubscriptionFanOut<Change> changes = new SubscriptionFanOut<>();
-  private final SubscriptionFanOut<Change> chatSpacesChanges = new SubscriptionFanOut<>();
+  private final SubscriptionFanOut<Change> workspacesChanges = new SubscriptionFanOut<>();
+  private final SubscriptionFanOut<UUID> workspaceRemovals = new SubscriptionFanOut<>();
 
-  public sealed interface Change permits Tree, Space, Threads, ChatSpaces, Schedules, Resync {}
+  public sealed interface Change permits Tree, Workspace, Threads, Workspaces, Schedules, Resync {}
 
   public record Tree(long treeVersion) implements Change {}
 
-  public record Space(long version) implements Change {}
+  public record Workspace(long version) implements Change {}
 
   public record Threads(String treeVersion, WorkspaceThreadDTO thread) implements Change {}
 
-  public record ChatSpaces() implements Change {}
+  public record Workspaces() implements Change {}
 
   public record Schedules(UUID scheduleId) implements Change {}
 
@@ -36,7 +37,7 @@ public class WorkspaceNotifications {
 
   static void notify(JdbcClient jdbc, UUID spaceId, String kind, long version) {
     jdbc.sql("select pg_notify(:channel, :payload)")
-        .param("channel", CHANNEL)
+        .param("channel", WORKSPACE_CHANNEL)
         .param("payload", spaceId + ":" + kind + ":" + version)
         .query()
         .listOfRows();
@@ -54,13 +55,17 @@ public class WorkspaceNotifications {
     return changes.hasSubscribers(spaceId);
   }
 
-  public Runnable subscribeChatSpaces(UUID userId, Consumer<Change> consumer) {
-    return chatSpacesChanges.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
+  public Runnable subscribeWorkspaces(UUID userId, Consumer<Change> consumer) {
+    return workspacesChanges.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
+  }
+
+  public Runnable subscribeWorkspaceRemovals(UUID userId, Consumer<UUID> consumer) {
+    return workspaceRemovals.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
   }
 
   static void notifyMembership(JdbcClient jdbc, UUID workspaceId, UUID userId, boolean removed) {
     jdbc.sql("select pg_notify(:channel, :payload)")
-        .param("channel", CHAT_SPACES_CHANNEL)
+        .param("channel", WORKSPACES_CHANNEL)
         .param("payload", userId + ":" + workspaceId + ":" + (removed ? "removed" : "added"))
         .query()
         .listOfRows();
@@ -69,18 +74,36 @@ public class WorkspaceNotifications {
   static void notifyMembers(JdbcClient jdbc, UUID workspaceId) {
     jdbc.sql(
             "select pg_notify(:channel, user_id::text) from workspace_member where workspace_id=:workspace")
-        .param("channel", CHAT_SPACES_CHANNEL)
+        .param("channel", WORKSPACES_CHANNEL)
         .param("workspace", workspaceId)
         .query()
         .listOfRows();
   }
 
-  public void onChatSpacesNotification(String payload) {
+  public void onWorkspacesNotification(String payload) {
     try {
-      UUID userId = Uuids.parseCanonical(payload, "userId");
-      chatSpacesChanges.publish(userId, new ChatSpaces());
+      String[] fields = payload.split(":", -1);
+      UUID userId = Uuids.parseCanonical(fields[0], "userId");
+      if (fields.length == 1) {
+        workspacesChanges.publish(userId, new Workspaces());
+        return;
+      }
+      if (fields.length != 3) {
+        throw new IllegalArgumentException("invalid workspaces notification");
+      }
+      UUID workspaceId = Uuids.parseCanonical(fields[1], "workspaceId");
+      boolean removed =
+          switch (fields[2]) {
+            case "removed" -> true;
+            case "added" -> false;
+            default -> throw new IllegalArgumentException("invalid membership change");
+          };
+      if (removed) {
+        workspaceRemovals.publish(userId, workspaceId);
+      }
+      workspacesChanges.publish(userId, new Workspaces());
     } catch (IllegalArgumentException ex) {
-      resyncChatSpaces();
+      resyncWorkspaces();
     }
   }
 
@@ -92,12 +115,12 @@ public class WorkspaceNotifications {
       if (fields.length != 3 && fields.length != 4) {
         throw new IllegalArgumentException("invalid workspace notification");
       }
-      id = Uuids.parseCanonical(fields[0], "spaceId");
+      id = Uuids.parseCanonical(fields[0], "workspaceId");
       long version = DecimalLongs.parseNonNegative(fields[2], "version");
       change =
           switch (fields[1]) {
             case "tree" -> new Tree(version);
-            case "space" -> new Space(version);
+            case "workspace" -> new Workspace(version);
             case "schedules" -> new Schedules(
                 fields.length == 4 ? Uuids.parseCanonical(fields[3], "scheduleId") : null);
             default -> throw new IllegalArgumentException("invalid workspace notification");
@@ -115,7 +138,7 @@ public class WorkspaceNotifications {
 
   static void schedules(JdbcClient jdbc, UUID space, UUID scheduleId) {
     jdbc.sql("select pg_notify(:channel, :payload)")
-        .param("channel", CHANNEL)
+        .param("channel", WORKSPACE_CHANNEL)
         .param("payload", space + ":schedules:0:" + scheduleId)
         .query()
         .listOfRows();
@@ -125,7 +148,7 @@ public class WorkspaceNotifications {
     changes.broadcast(new Resync());
   }
 
-  public void resyncChatSpaces() {
-    chatSpacesChanges.broadcast(new Resync());
+  public void resyncWorkspaces() {
+    workspacesChanges.broadcast(new Resync());
   }
 }
