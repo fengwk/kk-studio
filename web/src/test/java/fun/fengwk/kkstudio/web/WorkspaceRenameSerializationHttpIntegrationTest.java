@@ -11,6 +11,8 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -33,6 +35,7 @@ class WorkspaceRenameSerializationHttpIntegrationTest extends WebPostgresTestSup
 
   @LocalServerPort private int port;
   @Autowired private ObjectMapper mapper;
+  @Autowired private StudioAccountService accounts;
 
   /** A structure commit invalidates the rename's RR snapshot, but a fresh CAS retry can succeed. */
   @Test
@@ -74,7 +77,7 @@ class WorkspaceRenameSerializationHttpIntegrationTest extends WebPostgresTestSup
       }
       try (PreparedStatement treeUpdate =
           structure.prepareStatement(
-              "update chat_space set tree_version = tree_version + 1 where id = ?")) {
+              "update workspace set tree_version = tree_version + 1 where id = ?")) {
         treeUpdate.setObject(1, UUID.fromString(spaceId(spacePath)));
         assertEquals(1, treeUpdate.executeUpdate());
       }
@@ -152,7 +155,7 @@ class WorkspaceRenameSerializationHttpIntegrationTest extends WebPostgresTestSup
                 where activity.datname = current_database()
                   and activity.state = 'active'
                   and activity.wait_event_type = 'Lock'
-                  and activity.query ilike '%from chat_space where id =%'
+                  and activity.query ilike '%from workspace w%where w.id =%'
                   and activity.query ilike '%for update%'
                   and lock.granted = false
                   and ? = any(pg_blocking_pids(activity.pid))
@@ -177,11 +180,25 @@ class WorkspaceRenameSerializationHttpIntegrationTest extends WebPostgresTestSup
         sendJson(
             client,
             "POST",
-            "/api/chat-spaces",
+            "/api/admin/workspaces",
             "{\"title\":\"C03 workspace\",\"rootFolderName\":\"Root\",\"defaultAgentName\":\"default-assistant\"}",
             UUID.randomUUID().toString(),
             200);
-    return "/api/chat-spaces/" + created.path("id").asText();
+    String workspaceId = created.path("id").asText();
+    UUID adminId =
+        accounts
+            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+            .user()
+            .id();
+    HttpResponse<String> membership =
+        send(
+            client,
+            "PUT",
+            "/api/admin/workspaces/" + workspaceId + "/members/" + adminId,
+            null,
+            null);
+    assertEquals(204, membership.statusCode(), membership.body());
+    return "/api/workspaces/" + workspaceId;
   }
 
   private JsonNode getJson(HttpClient client, String path) throws Exception {

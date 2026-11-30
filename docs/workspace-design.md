@@ -149,7 +149,7 @@ VS Code 复用现有的 Daemon 连接、视图绑定、退出确认和释放流�
 
 ## 服务端模型和一致性
 
-[`apps/workspace`](../apps/workspace) 负责 Chat Space、目录资源与定时任务；[`ChatSpaceService`](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ChatSpaceService.java) 管理空间读取、创建、更新，并提供空间行锁作为工作区结构变更的锁边界。工作区通过 Harness 编排接口创建、分支和删除 Session，通过 Canvas 运行时创建和删除画布，并在同一事务中写领域对象和目录边。内部 Session（插件后台任务）不登记为用户资源。Harness、Canvas 和 IDE 的授权按资源所属空间和用户校验；文件访问还须由请求所到的领域核对持有边。`durable_work` 用于后台工作调度，不作为资源所有权依据。
+[`apps/workspace`](../apps/workspace) 负责 Chat Space、目录资源与定时任务；[`WorkspaceService`](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceService.java) 管理空间配置、成员分配与成员读取，并提供工作区结构变更的锁边界。工作区通过 Harness 编排接口创建、分支和删除 Session，通过 Canvas 运行时创建和删除画布，并在同一事务中写领域对象和目录边。内部 Session（插件后台任务）不登记为用户资源。Harness、Canvas 和 IDE 的授权按资源所属空间和用户校验；文件访问还须由请求所到的领域核对持有边。`durable_work` 用于后台工作调度，不作为资源所有权依据。
 
 | 表 | 字段与约束 |
 | --- | --- |

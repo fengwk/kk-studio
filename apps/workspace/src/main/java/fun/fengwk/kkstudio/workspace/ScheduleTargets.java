@@ -105,8 +105,8 @@ class ScheduleTargets {
       roots.add(source);
     }
     switch (t.type()) {
-      case NEW_SESSION -> roots.add(ChatSpaceService.derivedId("main", space, key));
-      case BRANCH -> roots.add(ChatSpaceService.derivedId("branch", t.sessionId(), key));
+      case NEW_SESSION -> roots.add(WorkspaceSessions.mainId(actor, space, key));
+      case BRANCH -> roots.add(WorkspaceService.derivedId("branch", t.sessionId(), key));
       case CONTINUE -> previous = source;
     }
     if (previous != null) {
@@ -125,8 +125,8 @@ class ScheduleTargets {
               actor,
               space,
               key,
-              new SessionCreateDTO(t.folderId(), List.copyOf(message), null, null, null),
-              t.agentName())
+              new SessionCreateDTO(
+                  t.folderId(), t.agentName(), List.copyOf(message), null, null, null))
           .threadId();
     }
     UUID thread = source;

@@ -8,7 +8,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.account.AccountScheduleSuspension;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -33,10 +32,10 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Service
-public class WorkspaceSchedules implements AccountScheduleSuspension {
+public class WorkspaceSchedules {
   private final ScheduleRepository repository;
   private final StudioUserLock users;
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final ScheduleTargets targets;
   private final JdbcClient jdbc;
   private final DurableWorkStore work;
@@ -67,7 +66,7 @@ public class WorkspaceSchedules implements AccountScheduleSuspension {
   WorkspaceSchedules(
       ScheduleRepository repository,
       StudioUserLock users,
-      ChatSpaceService spaces,
+      WorkspaceService spaces,
       ScheduleTargets targets,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
@@ -97,7 +96,7 @@ public class WorkspaceSchedules implements AccountScheduleSuspension {
   @Transactional
   public ScheduleDTO create(StudioPrincipal actor, UUID space, UUID key, ScheduleDraftDTO draft) {
     lock(actor, space);
-    UUID id = ChatSpaceService.derivedId("schedule", space, key);
+    UUID id = WorkspaceService.derivedId("schedule", space, key);
     String hash = WorkspacePlacements.fingerprint(draft);
     var existing = repository.creationHash(space, id);
     if (existing.isPresent()) {
@@ -297,18 +296,6 @@ public class WorkspaceSchedules implements AccountScheduleSuspension {
     repository.insertRun(schedule.id(), rejected.occurrence, record, null);
     WorkspaceNotifications.schedules(jdbc, space, schedule.id());
     return record;
-  }
-
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public void suspend(UUID userId) {
-    for (UUID space : repository.lockSpaces(userId)) {
-      for (UUID id : repository.lockEnabled(space)) {
-        repository.pause(id);
-        work.delete(id);
-        WorkspaceNotifications.schedules(jdbc, space, id);
-      }
-    }
   }
 
   private void lock(StudioPrincipal actor, UUID space) {

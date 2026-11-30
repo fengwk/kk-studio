@@ -22,10 +22,10 @@ import java.util.UUID;
  */
 @Service
 public class FolderService {
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final JdbcClient jdbc;
 
-  public FolderService(ChatSpaceService spaces, JdbcClient jdbc) {
+  public FolderService(WorkspaceService spaces, JdbcClient jdbc) {
     this.spaces = spaces;
     this.jdbc = jdbc;
   }
@@ -45,7 +45,7 @@ public class FolderService {
       throw DomainException.validationReason(
           "INVALID_ARGUMENT", "Idempotency key and request are required");
     }
-    UUID id = ChatSpaceService.derivedId("folder", spaceId, idempotencyKey);
+    UUID id = WorkspaceService.derivedId("folder", spaceId, idempotencyKey);
     String hash = Sha256.hex(StrictJson.standard().write(request, "workspace folder creation"));
     var replay =
         jdbc.sql(
@@ -65,8 +65,8 @@ public class FolderService {
       }
       return new Created(id, result.createdTreeVersion());
     }
-    ChatSpaceService.requireTreeVersion(space, request.expectedTreeVersion());
-    String name = ChatSpaceService.name(request.name(), "name");
+    WorkspaceService.requireTreeVersion(space, request.expectedTreeVersion());
+    String name = WorkspaceService.name(request.name(), "name");
     var folders = folders(spaceId);
     requireParent(folders, request.parentId());
     long nextVersion = space.treeVersion() + 1;
@@ -81,7 +81,7 @@ public class FolderService {
           .param("space", spaceId)
           .param("parent", request.parentId())
           .param("name", name)
-          .param("key", ChatSpaceService.nameKey(name))
+          .param("key", WorkspaceService.nameKey(name))
           .param("position", siblings(folders, request.parentId()).size())
           .param("hash", hash)
           .param("version", nextVersion)
@@ -95,14 +95,14 @@ public class FolderService {
   @Transactional
   public long rename(StudioPrincipal actor, UUID spaceId, UUID folderId, String requestedName) {
     var space = spaces.lock(actor, spaceId);
-    String name = ChatSpaceService.name(requestedName, "name");
+    String name = WorkspaceService.name(requestedName, "name");
     String currentName =
         jdbc.sql("select name from workspace_folder where workspace_id = :space and id = :id")
             .param("space", spaceId)
             .param("id", folderId)
             .query(String.class)
             .optional()
-            .orElseThrow(ChatSpaceService::resourceNotFound);
+            .orElseThrow(WorkspaceService::resourceNotFound);
     if (currentName.equals(name)) {
       return space.treeVersion();
     }
@@ -116,10 +116,10 @@ public class FolderService {
               .param("space", spaceId)
               .param("id", folderId)
               .param("name", name)
-              .param("key", ChatSpaceService.nameKey(name))
+              .param("key", WorkspaceService.nameKey(name))
               .update();
       if (updated == 0) {
-        throw ChatSpaceService.resourceNotFound();
+        throw WorkspaceService.resourceNotFound();
       }
     } catch (DuplicateKeyException ex) {
       throw nameExists();
@@ -138,7 +138,7 @@ public class FolderService {
     var space = spaces.lock(actor, spaceId);
     var folders = folders(spaceId);
     var source = requireFolder(folders, folderId);
-    ChatSpaceService.requireTreeVersion(space, expectedTreeVersion);
+    WorkspaceService.requireTreeVersion(space, expectedTreeVersion);
     requireParent(folders, parentId);
     var byId = new HashMap<UUID, Folder>();
     for (var folder : folders) {
@@ -176,7 +176,7 @@ public class FolderService {
     var space = spaces.lock(actor, spaceId);
     var folders = folders(spaceId);
     var source = requireFolder(folders, folderId);
-    ChatSpaceService.requireTreeVersion(space, expectedTreeVersion);
+    WorkspaceService.requireTreeVersion(space, expectedTreeVersion);
     boolean hasResources =
         jdbc.sql(
                 """
@@ -217,7 +217,7 @@ public class FolderService {
     return folders.stream()
         .filter(folder -> folder.id().equals(id))
         .findFirst()
-        .orElseThrow(() -> ChatSpaceService.resourceNotFound());
+        .orElseThrow(() -> WorkspaceService.resourceNotFound());
   }
 
   private static void requireParent(List<Folder> folders, UUID parentId) {

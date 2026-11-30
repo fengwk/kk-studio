@@ -32,7 +32,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.workspace.ChatSpaceService;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.io.IOException;
 import java.util.List;
@@ -53,7 +53,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       new DaemonConnectionIdentity(ENV, "test-daemon");
 
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private WorkspaceService chatSpaces;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ResourceAccess resourceAccess;
 
@@ -93,17 +93,25 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
+    StudioPrincipal admin =
+        accounts
+            .authenticate(
+                accounts
+                    .login(
+                        WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+                    .token())
+            .orElseThrow();
     var space =
         chatSpaces.create(
-            first,
+            admin,
             UUID.randomUUID(),
-            new ChatSpaceService.Create(title, "root", "default-assistant", null, false));
+            new WorkspaceService.Create(title, "root", "default-assistant", null, false));
+    chatSpaces.addMember(admin, space.id(), first.userId());
     jdbc.update(
         """
-        insert into workspace_resource (id, workspace_id, folder_id, session_id, position, agent_name)
-        select ?, workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
+        insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)
+        select workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
         """,
-        sessionId,
         sessionId,
         "default-assistant",
         space.id());

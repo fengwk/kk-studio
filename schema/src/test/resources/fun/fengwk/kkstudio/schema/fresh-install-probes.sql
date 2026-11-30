@@ -237,14 +237,40 @@ select pg_temp.assert_true('deleting a thread cascades its realtime subscription
 -- ---------------------------------------------------------------------------
 -- Structure: the V1 Canvas, workspace and schedule tables exist exactly as defined.
 -- ---------------------------------------------------------------------------
-select pg_temp.assert_true('Canvas, workspace and schedule tables match V1',
+select pg_temp.assert_true('Canvas, workspace and schedule structure matches V1',
     (select array_agg(tablename order by tablename) = array[
         'canvas_command_dedup', 'canvas_document', 'canvas_function_resource_pin',
         'canvas_function_run', 'canvas_group', 'canvas_node', 'canvas_resource',
-        'chat_space', 'workspace_folder', 'workspace_resource', 'workspace_schedule',
-        'workspace_schedule_run'
+        'workspace', 'workspace_folder', 'workspace_member', 'workspace_resource',
+        'workspace_schedule', 'workspace_schedule_run'
     ]::name[] from pg_tables where schemaname = 'public'
-        and (tablename like 'canvas_%' or tablename = 'chat_space' or tablename like 'workspace_%')));
+        and (tablename like 'canvas_%' or tablename = 'workspace' or tablename like 'workspace_%'))
+    and not exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'workspace' and column_name = 'owner_user_id')
+    and exists(select 1 from pg_constraint
+        where conrelid = 'workspace'::regclass and conname = 'uk_workspace_title' and contype = 'u')
+    and exists(select 1 from pg_constraint
+        where conrelid = 'workspace_member'::regclass and contype = 'p'
+            and pg_get_constraintdef(oid) = 'PRIMARY KEY (workspace_id, user_id)')
+    and to_regclass('public.idx_workspace_member_user') is not null
+    and exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'workspace_schedule'
+            and column_name = 'run_as_user_id' and is_nullable = 'NO')
+    and exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'workspace_schedule_run'
+            and column_name = 'actor_user_id' and is_nullable = 'NO')
+    and exists(select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'workspace_schedule'
+            and column_name = 'next_due_at')
+    and not exists(select 1 from pg_constraint
+        where conrelid = 'workspace_schedule'::regclass and contype = 'c'
+            and pg_get_constraintdef(oid) ilike '%next_due_at%')
+    and exists(select 1 from pg_attribute
+        where attrelid = 'workspace_resource'::regclass and attname = 'id' and attgenerated = 's')
+    and exists(select 1 from pg_attrdef d
+        join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+        where d.adrelid = 'workspace_resource'::regclass and a.attname = 'id'
+            and pg_get_expr(d.adbin, d.adrelid) ilike '%coalesce%'));
 select pg_temp.assert_true('removed product and runtime tables are gone',
     to_regclass('public.chat') is null
     and to_regclass('public.chat_session') is null

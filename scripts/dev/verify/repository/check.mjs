@@ -933,7 +933,7 @@ const tableOwners = [
   ['agent', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['builtin_model_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin'],
   ['canvas_', 'apps/canvas'],
-  ['chat_space', 'apps/workspace'],
+  [/^workspace$/, 'apps/workspace'],
   ['workspace_', 'apps/workspace'],
   ['cluster_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster'],
   ['durable_work', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness'],
@@ -953,7 +953,9 @@ const sqlTableReference =
   /\b(from|join|update|insert\s+into|delete\s+from)\s+([a-z_][a-z0-9_]*)\b/gi
 
 function tableOwner(table) {
-  return tableOwners.find(([prefix]) => table === prefix || table.startsWith(prefix))?.[1]
+  return tableOwners.find(([rule]) =>
+    typeof rule === 'string' ? table.startsWith(rule) : rule.test(table),
+  )?.[1]
 }
 
 function javaStringLiterals(source) {

@@ -1,8 +1,12 @@
 package fun.fengwk.kkstudio.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.eq;
+import static org.mockito.Mockito.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,7 +25,13 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget.NewRootSession;
+import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -32,6 +42,7 @@ import fun.fengwk.kkstudio.platform.orchestration.IdleThreadOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
+import fun.fengwk.kkstudio.workspace.dto.CanvasCreateDTO;
 import fun.fengwk.kkstudio.workspace.dto.SessionCreateDTO;
 import fun.fengwk.kkstudio.workspace.dto.WorkspaceResourceKind;
 
@@ -39,9 +50,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * PostgreSQL-backed workspace service coverage; only Harness and Canvas reads are external fakes.
- */
+/** PostgreSQL-backed workspace service coverage with Harness and Canvas boundary fakes. */
 @Testcontainers
 class WorkspaceCorePostgresIntegrationTest {
   @Container
@@ -59,12 +68,13 @@ class WorkspaceCorePostgresIntegrationTest {
   void treeBuildsFolderHierarchyAndLoadsPlacedCanvasFromPostgres() {
     var jdbc = jdbc();
     var owner = testUser(jdbc, "tree-owner");
-    var spaces = new ChatSpaceService(jdbc, new StudioUserLock(jdbc));
+    var spaces = workspaceService(jdbc);
     var space =
-        spaces.create(
+        createWorkspace(
+            spaces,
             owner,
             UUID.randomUUID(),
-            new ChatSpaceService.Create("Tree", "Root", null, null, false));
+            new WorkspaceService.Create("Tree", "Root", null, null, false));
     var folders = new FolderService(spaces, jdbc);
     var root =
         jdbc.sql("select id from workspace_folder where workspace_id = :space")
@@ -112,15 +122,17 @@ class WorkspaceCorePostgresIntegrationTest {
   void createReplaysPersistedSessionAndReturnsOriginalCreationResult() {
     var jdbc = jdbc();
     var owner = testUser(jdbc, "session-replay-owner");
-    var spaces = new ChatSpaceService(jdbc, new StudioUserLock(jdbc));
+    var spaces = workspaceService(jdbc);
     var space =
-        spaces.create(
+        createWorkspace(
+            spaces,
             owner,
             UUID.randomUUID(),
-            new ChatSpaceService.Create("Replay", "Root", null, null, false));
+            new WorkspaceService.Create("Replay", "Root", null, null, false));
     UUID key = UUID.randomUUID();
-    UUID sessionId = ChatSpaceService.derivedId("session", space.id(), key);
-    UUID threadId = ChatSpaceService.derivedId("main", space.id(), key);
+    UUID actorScope = WorkspaceService.derivedId("actor-workspace", owner.userId(), space.id());
+    UUID sessionId = WorkspaceService.derivedId("session", actorScope, key);
+    UUID threadId = WorkspaceSessions.mainId(owner, space.id(), key);
     UUID commandId = UUID.randomUUID();
     String agent = "test-agent-" + UUID.randomUUID();
     jdbc.sql("insert into agent (name, config) values (:name, '{}'::jsonb)")
@@ -132,7 +144,7 @@ class WorkspaceCorePostgresIntegrationTest {
         .param("id", sessionId)
         .update();
     var request =
-        new SessionCreateDTO(null, List.of(new TextDTO("Initial prompt")), null, null, null);
+        new SessionCreateDTO(null, null, List.of(new TextDTO("Initial prompt")), null, null, null);
     var placements = new WorkspacePlacements(jdbc);
     placements.insert(
         space.id(),
@@ -169,7 +181,7 @@ class WorkspaceCorePostgresIntegrationTest {
                     space.id(),
                     key,
                     new SessionCreateDTO(
-                        null, List.of(new TextDTO("Different prompt")), null, null, null)));
+                        null, null, List.of(new TextDTO("Different prompt")), null, null, null)));
 
     assertEquals(sessionId, first.sessionId());
     assertEquals(threadId, first.threadId());
@@ -190,12 +202,13 @@ class WorkspaceCorePostgresIntegrationTest {
   void createRejectsEmptyMessageAfterResolvingRealSpaceAndFolder() {
     var jdbc = jdbc();
     var owner = testUser(jdbc, "session-owner");
-    var spaces = new ChatSpaceService(jdbc, new StudioUserLock(jdbc));
+    var spaces = workspaceService(jdbc);
     var space =
-        spaces.create(
+        createWorkspace(
+            spaces,
             owner,
             UUID.randomUUID(),
-            new ChatSpaceService.Create("Sessions", "Root", null, null, false));
+            new WorkspaceService.Create("Sessions", "Root", null, null, false));
     var acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     var service =
         new WorkspaceSessions(
@@ -218,7 +231,7 @@ class WorkspaceCorePostgresIntegrationTest {
                     owner,
                     space.id(),
                     UUID.randomUUID(),
-                    new SessionCreateDTO(null, List.of(), null, null, null)));
+                    new SessionCreateDTO(null, null, List.of(), null, null, null)));
 
     assertEquals("INVALID_ARGUMENT", error.reason());
     verifyNoInteractions(acceptance);
@@ -230,6 +243,106 @@ class WorkspaceCorePostgresIntegrationTest {
             .single());
   }
 
+  /** Members can independently create with the same key, keeping their Agent selections. */
+  @Test
+  void sameKeyIsActorScopedForSessionAndCanvasAndAgentOverrideIsHonored() {
+    var jdbc = jdbc();
+    var owner = testUser(jdbc, "cross-actor-owner");
+    var member = testMember(jdbc, "cross-actor-member");
+    var spaces = workspaceService(jdbc);
+    String defaultAgent = "default-agent-" + UUID.randomUUID();
+    String explicitAgent = "explicit-agent-" + UUID.randomUUID();
+    jdbc.sql("insert into agent (name, config) values (:name, '{}'::jsonb)")
+        .param("name", defaultAgent)
+        .update();
+    jdbc.sql("insert into agent (name, config) values (:name, '{}'::jsonb)")
+        .param("name", explicitAgent)
+        .update();
+    var space =
+        createWorkspace(
+            spaces,
+            owner,
+            UUID.randomUUID(),
+            new WorkspaceService.Create("Actors", "Root", defaultAgent, null, false));
+    spaces.addMember(owner, space.id(), member.userId());
+    UUID folder = new WorkspacePlacements(jdbc).firstRootFolder(space.id());
+    var canvases = mock(CanvasDocuments.class);
+    when(canvases.create(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              jdbc.sql("insert into canvas_document (id, title) values (:id, :title)")
+                  .param("id", invocation.getArgument(0, UUID.class))
+                  .param("title", invocation.getArgument(1, String.class))
+                  .update();
+              return null;
+            });
+    var resources =
+        new WorkspaceResources(
+            spaces,
+            new WorkspacePlacements(jdbc),
+            canvases,
+            runtimeProvider(),
+            mock(HarnessPlacementQuery.class));
+    UUID key = UUID.randomUUID();
+    var ownerCanvasRequest = new CanvasCreateDTO(folder, "Owner", "0");
+    var ownerCanvas = resources.createCanvas(owner, space.id(), key, ownerCanvasRequest);
+    var memberCanvas =
+        resources.createCanvas(member, space.id(), key, new CanvasCreateDTO(folder, "Member", "1"));
+
+    var settings = mock(SessionInitialSettings.class);
+    var defaultBranch = mock(BranchSettings.class);
+    var explicitBranch = mock(BranchSettings.class);
+    when(defaultBranch.agentName()).thenReturn(defaultAgent);
+    when(explicitBranch.agentName()).thenReturn(explicitAgent);
+    when(settings.resolve(eq(defaultAgent), isNull(), isNull())).thenReturn(defaultBranch);
+    when(settings.resolve(eq(explicitAgent), isNull(), isNull())).thenReturn(explicitBranch);
+    var acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
+    when(acceptance.createSession(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              var command = invocation.getArgument(1, AcceptCommandsCommand.class);
+              var target = (NewRootSession) command.target();
+              jdbc.sql(
+                      "insert into harness_session (id, name, created_at) values (:id, 'Created', current_timestamp)")
+                  .param("id", target.sessionId())
+                  .update();
+              return accepted(command.commands().getFirst().idempotencyKey());
+            });
+    var sessions = sessionService(spaces, jdbc, acceptance, settings);
+    var ownerSession =
+        sessions.create(
+            owner,
+            space.id(),
+            key,
+            new SessionCreateDTO(null, null, List.of(new TextDTO("Owner")), null, null, null));
+    var memberSession =
+        sessions.create(
+            member,
+            space.id(),
+            key,
+            new SessionCreateDTO(
+                null, explicitAgent, List.of(new TextDTO("Member")), null, null, null));
+
+    assertNotEquals(ownerCanvas.id(), memberCanvas.id());
+    assertEquals(ownerCanvas, resources.createCanvas(owner, space.id(), key, ownerCanvasRequest));
+    assertNotEquals(ownerSession.sessionId(), memberSession.sessionId());
+    assertNotEquals(ownerSession.threadId(), memberSession.threadId());
+    assertEquals(
+        defaultAgent,
+        jdbc.sql("select agent_name from workspace_resource where id=:id")
+            .param("id", ownerSession.sessionId())
+            .query(String.class)
+            .single());
+    assertEquals(
+        explicitAgent,
+        jdbc.sql("select agent_name from workspace_resource where id=:id")
+            .param("id", memberSession.sessionId())
+            .query(String.class)
+            .single());
+    verify(settings).resolve(defaultAgent, null, null);
+    verify(settings).resolve(explicitAgent, null, null);
+  }
+
   private static JdbcClient jdbc() {
     var dataSource =
         new DriverManagerDataSource(
@@ -238,6 +351,60 @@ class WorkspaceCorePostgresIntegrationTest {
   }
 
   private static StudioPrincipal testUser(JdbcClient jdbc, String username) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into studio_user (id, username, role, password_hash)
+            values (:id, :username, 'ADMIN', '{noop}workspace-test-password')
+            """)
+        .param("id", id)
+        .param("username", username)
+        .update();
+    return new StudioPrincipal(id, username, StudioRole.ADMIN);
+  }
+
+  private static WorkspaceService workspaceService(JdbcClient jdbc) {
+    return new WorkspaceService(
+        jdbc,
+        new StudioUserLock(jdbc),
+        mock(StudioAccountService.class),
+        mock(WorkspaceScheduleSuspension.class));
+  }
+
+  private static WorkspaceService.Space createWorkspace(
+      WorkspaceService spaces, StudioPrincipal actor, UUID key, WorkspaceService.Create request) {
+    var space = spaces.create(actor, key, request);
+    spaces.addMember(actor, space.id(), actor.userId());
+    return space;
+  }
+
+  private static WorkspaceSessions sessionService(
+      WorkspaceService spaces,
+      JdbcClient jdbc,
+      HarnessCommandAcceptanceOrchestrator acceptance,
+      SessionInitialSettings settings) {
+    return new WorkspaceSessions(
+        spaces,
+        jdbc,
+        new WorkspacePlacements(jdbc),
+        mock(HarnessPlacementQuery.class),
+        mock(WorkspaceTreeService.class),
+        runtimeProvider(),
+        acceptance,
+        mock(IdleThreadOrchestrator.class),
+        mock(SessionDeletionOrchestrator.class),
+        settings);
+  }
+
+  private static AcceptedCommands accepted(UUID idempotencyKey) {
+    var accepted = mock(AcceptedCommands.class);
+    var command = mock(ThreadCommand.class);
+    when(accepted.acceptedCommands()).thenReturn(List.of(command));
+    when(command.idempotencyKey()).thenReturn(idempotencyKey);
+    return accepted;
+  }
+
+  private static StudioPrincipal testMember(JdbcClient jdbc, String username) {
     UUID id = UUID.randomUUID();
     jdbc.sql(
             """

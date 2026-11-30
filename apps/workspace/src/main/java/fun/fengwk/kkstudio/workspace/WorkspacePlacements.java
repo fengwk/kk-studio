@@ -52,7 +52,7 @@ class WorkspacePlacements {
   Edge require(UUID space, UUID id, Kind kind) {
     return find(space, id)
         .filter(edge -> edge.kind() == kind)
-        .orElseThrow(ChatSpaceService::resourceNotFound);
+        .orElseThrow(WorkspaceService::resourceNotFound);
   }
 
   List<Edge> list(UUID space) {
@@ -120,11 +120,10 @@ class WorkspacePlacements {
         .update();
     jdbc.sql(
             """
-        insert into workspace_resource (id, workspace_id, folder_id, position, session_id, canvas_id,
+        insert into workspace_resource (workspace_id, folder_id, position, session_id, canvas_id,
             agent_name, create_request_hash, created_tree_version, initial_command_id)
-        values (:id, :space, :folder, 0, :session, :canvas, :agent, :hash, :version, :command)
+        values (:space, :folder, 0, :session, :canvas, :agent, :hash, :version, :command)
         """)
-        .param("id", id)
         .param("space", space)
         .param("folder", folder)
         .param("session", kind == Kind.SESSION ? id : null)

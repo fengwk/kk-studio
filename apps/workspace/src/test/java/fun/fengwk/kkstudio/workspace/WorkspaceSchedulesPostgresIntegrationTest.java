@@ -22,6 +22,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
@@ -54,14 +55,15 @@ class WorkspaceSchedulesPostgresIntegrationTest {
   void scheduleCreateChangeDueDisableAndDelete() {
     try (var context = serviceContext()) {
       var jdbc = context.getBean(JdbcClient.class);
-      var spaces = context.getBean(ChatSpaceService.class);
+      var spaces = context.getBean(WorkspaceService.class);
       var schedules = context.getBean(WorkspaceSchedules.class);
       var owner = testUser(context, "schedule-lifecycle");
       var space =
           spaces.create(
               owner,
               UUID.randomUUID(),
-              new ChatSpaceService.Create("Schedules", "Root", null, null, false));
+              new WorkspaceService.Create("Schedules", "Root", null, null, false));
+      spaces.addMember(owner, space.id(), owner.userId());
       UUID folder =
           jdbc.sql("select id from workspace_folder where workspace_id=:space")
               .param("space", space.id())
@@ -185,7 +187,7 @@ class WorkspaceSchedulesPostgresIntegrationTest {
   void scheduledFolderCannotBeDeleted() {
     try (var context = serviceContext()) {
       var jdbc = context.getBean(JdbcClient.class);
-      var spaces = context.getBean(ChatSpaceService.class);
+      var spaces = context.getBean(WorkspaceService.class);
       var schedules = context.getBean(WorkspaceSchedules.class);
       var folders = context.getBean(FolderService.class);
       var owner = testUser(context, "schedule-folder-reference");
@@ -193,7 +195,8 @@ class WorkspaceSchedulesPostgresIntegrationTest {
           spaces.create(
               owner,
               UUID.randomUUID(),
-              new ChatSpaceService.Create("Schedules", "Root", null, null, false));
+              new WorkspaceService.Create("Schedule folder references", "Root", null, null, false));
+      spaces.addMember(owner, space.id(), owner.userId());
       UUID folder =
           jdbc.sql("select id from workspace_folder where workspace_id=:space")
               .param("space", space.id())
@@ -229,12 +232,12 @@ class WorkspaceSchedulesPostgresIntegrationTest {
         .sql(
             """
         insert into studio_user (id, username, role, password_hash)
-        values (:id, :username, 'USER', '{noop}workspace-test-password')
+        values (:id, :username, 'ADMIN', '{noop}workspace-test-password')
         """)
         .param("id", id)
         .param("username", username)
         .update();
-    return new StudioPrincipal(id, username, StudioRole.USER);
+    return new StudioPrincipal(id, username, StudioRole.ADMIN);
   }
 
   private static AnnotationConfigApplicationContext serviceContext() {
@@ -244,7 +247,7 @@ class WorkspaceSchedulesPostgresIntegrationTest {
     var context = new AnnotationConfigApplicationContext();
     context.register(
         TransactionConfig.class,
-        ChatSpaceService.class,
+        WorkspaceService.class,
         FolderService.class,
         WorkspacePlacements.class,
         WorkspaceResourceOwnership.class,
@@ -255,6 +258,9 @@ class WorkspaceSchedulesPostgresIntegrationTest {
     context.registerBean(
         JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
     context.registerBean(HarnessPlacementQuery.class, () -> mock(HarnessPlacementQuery.class));
+    context.registerBean(StudioAccountService.class, () -> mock(StudioAccountService.class));
+    context.registerBean(
+        WorkspaceScheduleSuspension.class, () -> mock(WorkspaceScheduleSuspension.class));
     context.registerBean(ScheduleTargets.class, () -> mock(ScheduleTargets.class));
     context.refresh();
     return context;

@@ -85,6 +85,7 @@ public class StudioAccountFilter extends OncePerRequestFilter {
       }
       boolean admin =
           under(path, "/api/users")
+              || under(path, "/api/admin")
               || (under(path, "/api/platform")
                   && !under(path, "/api/platform/storage/uploads")
                   && !(read && DIRECTORIES.contains(path)));

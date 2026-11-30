@@ -56,7 +56,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
-import fun.fengwk.kkstudio.workspace.ChatSpaceService;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -207,7 +207,7 @@ class ApplicationEventWebSocketHandlerTest {
             nowNanos::get,
             accounts,
             access,
-            mock(ChatSpaceService.class));
+            mock(WorkspaceService.class));
     recorder = new SentRecorder();
     Session jettySession = mock(Session.class);
     doAnswer(
@@ -295,7 +295,7 @@ class ApplicationEventWebSocketHandlerTest {
               nowNanos::get,
               accounts,
               access,
-              mock(ChatSpaceService.class));
+              mock(WorkspaceService.class));
       try {
         SentRecorder brokenRecorder = new SentRecorder();
         WebSocketSession brokenSession =

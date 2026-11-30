@@ -43,7 +43,7 @@ import java.util.UUID;
 
 @Service
 public class WorkspaceSessions {
-  private final ChatSpaceService spaces;
+  private final WorkspaceService spaces;
   private final JdbcClient jdbc;
   private final WorkspacePlacements placements;
   private final HarnessPlacementQuery query;
@@ -55,7 +55,7 @@ public class WorkspaceSessions {
   private final SessionInitialSettings settings;
 
   WorkspaceSessions(
-      ChatSpaceService spaces,
+      WorkspaceService spaces,
       JdbcClient jdbc,
       WorkspacePlacements placements,
       HarnessPlacementQuery query,
@@ -80,21 +80,11 @@ public class WorkspaceSessions {
   @Transactional
   public SessionCreatedDTO create(
       StudioPrincipal actor, UUID spaceId, UUID key, SessionCreateDTO request) {
-    return create(actor, spaceId, key, request, null);
-  }
-
-  SessionCreatedDTO create(
-      StudioPrincipal actor,
-      UUID spaceId,
-      UUID key,
-      SessionCreateDTO request,
-      String explicitAgent) {
     var space = spaces.lock(actor, spaceId);
-    UUID session = ChatSpaceService.derivedId("session", spaceId, key);
-    UUID thread = ChatSpaceService.derivedId("main", spaceId, key);
-    String hash =
-        WorkspacePlacements.fingerprint(
-            explicitAgent == null ? request : List.of(request, explicitAgent));
+    UUID scope = WorkspaceService.derivedId("actor-workspace", actor.userId(), spaceId);
+    UUID session = WorkspaceService.derivedId("session", scope, key);
+    UUID thread = mainId(actor, spaceId, key);
+    String hash = WorkspacePlacements.fingerprint(request);
     var replay = placements.replay(spaceId, session, hash);
     if (replay.isPresent()) {
       return new SessionCreatedDTO(
@@ -112,7 +102,7 @@ public class WorkspaceSessions {
     var model = request.modelSelection();
     var branch =
         settings.resolve(
-            explicitAgent == null ? space.defaultAgentName() : explicitAgent,
+            request.agentName() == null ? space.defaultAgentName() : request.agentName(),
             request.environmentId() == null
                 ? space.defaultEnvironmentId()
                 : request.environmentId(),
@@ -162,7 +152,7 @@ public class WorkspaceSessions {
       StudioPrincipal actor, UUID space, UUID session, UUID key, TurnCutDTO request) {
     spaces.lock(actor, space);
     placements.require(space, session, Kind.SESSION);
-    UUID thread = ChatSpaceService.derivedId("branch", session, key);
+    UUID thread = WorkspaceService.derivedId("branch", session, key);
     if (query.thread(thread).isEmpty()) {
       requireSource(session, request.sourceThreadId());
     }
@@ -184,8 +174,8 @@ public class WorkspaceSessions {
   public ForkCreatedDTO fork(
       StudioPrincipal actor, UUID spaceId, UUID session, UUID key, TurnCutDTO request) {
     var space = spaces.lock(actor, spaceId);
-    UUID fork = ChatSpaceService.derivedId("fork-session", session, key);
-    UUID thread = ChatSpaceService.derivedId("fork-main", session, key);
+    UUID fork = WorkspaceService.derivedId("fork-session", session, key);
+    UUID thread = WorkspaceService.derivedId("fork-main", session, key);
     String hash = WorkspacePlacements.fingerprint(request);
     var replay = placements.replay(spaceId, fork, hash);
     if (replay.isPresent()) {
@@ -254,7 +244,7 @@ public class WorkspaceSessions {
       StudioPrincipal actor, UUID spaceId, UUID id, long treeVersion, long version) {
     var space = spaces.lock(actor, spaceId);
     requireThread(spaceId, id);
-    ChatSpaceService.requireTreeVersion(space, treeVersion);
+    WorkspaceService.requireTreeVersion(space, treeVersion);
     ScheduleReferences.requireThreadUnused(jdbc, id);
     deletion.deleteThread(id, version);
     return spaces.advance(spaceId);
@@ -264,7 +254,7 @@ public class WorkspaceSessions {
   public long deleteSession(StudioPrincipal actor, UUID spaceId, UUID id, long treeVersion) {
     var space = spaces.lock(actor, spaceId);
     var edge = placements.require(spaceId, id, Kind.SESSION);
-    ChatSpaceService.requireTreeVersion(space, treeVersion);
+    WorkspaceService.requireTreeVersion(space, treeVersion);
     ScheduleReferences.requireSessionUnused(jdbc, id);
     deletion.deleteSession(id, ids -> placements.delete(spaceId, edge));
     return spaces.advance(spaceId);
@@ -274,13 +264,18 @@ public class WorkspaceSessions {
     query
         .thread(WorkspaceInput.required(id, "sourceThreadId"))
         .filter(thread -> thread.sessionId().equals(session))
-        .orElseThrow(ChatSpaceService::resourceNotFound);
+        .orElseThrow(WorkspaceService::resourceNotFound);
   }
 
   private PublicThread requireThread(UUID space, UUID id) {
-    var thread = query.thread(id).orElseThrow(ChatSpaceService::resourceNotFound);
+    var thread = query.thread(id).orElseThrow(WorkspaceService::resourceNotFound);
     placements.require(space, thread.sessionId(), Kind.SESSION);
     return thread;
+  }
+
+  static UUID mainId(StudioPrincipal actor, UUID spaceId, UUID key) {
+    UUID scope = WorkspaceService.derivedId("actor-workspace", actor.userId(), spaceId);
+    return WorkspaceService.derivedId("main", scope, key);
   }
 
   private static ModelSelection modelSelection(HarnessModelSelectionDTO request) {

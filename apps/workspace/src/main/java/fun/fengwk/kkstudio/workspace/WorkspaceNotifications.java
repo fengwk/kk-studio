@@ -58,10 +58,19 @@ public class WorkspaceNotifications {
     return chatSpacesChanges.subscribe(Objects.requireNonNull(userId, "userId"), consumer);
   }
 
-  static void notifyChatSpaces(JdbcClient jdbc, UUID userId) {
+  static void notifyMembership(JdbcClient jdbc, UUID workspaceId, UUID userId, boolean removed) {
     jdbc.sql("select pg_notify(:channel, :payload)")
         .param("channel", CHAT_SPACES_CHANNEL)
-        .param("payload", userId.toString())
+        .param("payload", userId + ":" + workspaceId + ":" + (removed ? "removed" : "added"))
+        .query()
+        .listOfRows();
+  }
+
+  static void notifyMembers(JdbcClient jdbc, UUID workspaceId) {
+    jdbc.sql(
+            "select pg_notify(:channel, user_id::text) from workspace_member where workspace_id=:workspace")
+        .param("channel", CHAT_SPACES_CHANNEL)
+        .param("workspace", workspaceId)
         .query()
         .listOfRows();
   }
