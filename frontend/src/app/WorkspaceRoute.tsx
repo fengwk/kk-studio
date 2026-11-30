@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { AccountMenu } from '@/features/account/AccountMenu'
@@ -18,7 +18,6 @@ import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
-
 
 function CanvasPane({ target }: PaneRendererProps<Extract<PaneTarget, { kind: 'canvas' }>>) {
   const { user } = useAccount()
@@ -62,55 +61,67 @@ function WorkspaceAccess({ userId, admin }: { userId: string; admin: boolean }) 
   const { t } = useI18n()
   const { workspaceId } = useParams()
   const query = useQueryClient()
-  const filters = useMemo(() => ({ queryKey: workspaceKeys.spaces(userId), exact: true }), [userId])
-  const spaces = useQuery({ queryKey: filters.queryKey, queryFn: ({ signal }) => listWorkspaces(signal), staleTime: 0 })
-  const [checking, setChecking] = useState(() => document.visibilityState !== 'visible')
+  const { refetch } = useQuery({
+    queryKey: workspaceKeys.spaces(userId), queryFn: ({ signal }) => listWorkspaces(signal), enabled: false,
+  })
+  const [membership, setMembership] = useState<{ spaces?: WorkspaceDTO[]; status: 'checking' | 'ready' | 'failed' }>({ status: 'checking' })
   const [showArchived, setShowArchived] = useState(false)
-  const { refetch, isFetching } = spaces
+  const sequence = useRef(0)
   const refreshMembership = useCallback(async () => {
-    // Do not let a reply started before the notification restore membership.
-    await query.cancelQueries(filters)
-    await query.invalidateQueries(filters)
-  }, [filters, query])
+    const check = sequence.current + 1
+    sequence.current = check
+    setMembership(previous => previous.status === 'failed' ? { ...previous, status: 'checking' } : previous)
+    // Only the latest successful read can authorize a workspace, not the shared query cache.
+    await query.cancelQueries({ queryKey: workspaceKeys.spaces(userId), exact: true })
+    if (check !== sequence.current) return
+    try {
+      const { data } = await refetch({ throwOnError: true })
+      if (check === sequence.current && data) {
+        setMembership({ spaces: data, status: document.visibilityState === 'visible' ? 'ready' : 'checking' })
+      }
+    } catch {
+      // Keep an open editor mounted but hidden until access can be verified again.
+      if (check === sequence.current) setMembership(previous => ({ ...previous, status: 'failed' }))
+    }
+  }, [query, refetch, userId])
   useResourceSync({ kind: 'workspaces' }, { sync: refreshMembership, syncOn: name => name === 'changed' })
   useEffect(() => {
+    void refreshMembership()
     function onVisibilityChange() {
-      setChecking(true)
+      setMembership(previous => ({ ...previous, status: 'checking' }))
       if (document.visibilityState === 'visible') void refreshMembership()
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange)
+    return () => { sequence.current += 1; document.removeEventListener('visibilitychange', onVisibilityChange) }
   }, [refreshMembership])
-  // Hide the body until the foreground access check succeeds, without treating a network failure as revocation.
-  const updates = query.getQueryState(filters.queryKey)?.dataUpdateCount
-  const [seenUpdates, setSeenUpdates] = useState(updates)
-  if (seenUpdates !== updates) {
-    setSeenUpdates(updates)
-    if (document.visibilityState === 'visible' && !isFetching) setChecking(false)
-  }
+  const { spaces, status } = membership
+  const checking = status !== 'ready'
   const storageKey = `workspace-last-active:${userId}`
   const settingsPath = admin ? '/settings/workspaces' : '/settings/preferences'
   const settings = <Link className="btn-primary" to={settingsPath}>{t('workspace.settings')}</Link>
-  if (!spaces.data || !spaces.isFetchedAfterMount) return <StateBlock title={t(spaces.isError ? 'workspace.unavailable' : 'workspace.loading')} tone={spaces.isError ? 'danger' : undefined} action={spaces.isError ? settings : undefined} />
-  const verification = checking && (spaces.isError && !isFetching
-    ? <StateBlock tone="danger" title={t('workspace.unavailable')} action={<Button onClick={() => void refetch()}>{t('shared.retry')}</Button>} />
-    : <StateBlock title={t('workspace.loading')} />)
+  const verification = status === 'failed'
+    ? <StateBlock tone="danger" title={t('workspace.unavailable')} action={<>
+      <Button onClick={() => void refreshMembership()}>{t('shared.retry')}</Button>
+      {!spaces && settings}
+    </>} />
+    : <StateBlock title={t('workspace.loading')} />
+  if (!spaces) return verification
   if (workspaceId) {
-    return <>{verification}<WorkspaceSelection key={workspaceId} id={workspaceId} userId={userId} storageKey={storageKey}
-      spaces={spaces.data} onAccessLost={refreshMembership} verifyingAccess={checking}
+    return <>{checking && verification}<WorkspaceSelection key={workspaceId} id={workspaceId} userId={userId} storageKey={storageKey}
+      spaces={spaces} onAccessLost={refreshMembership} verifyingAccess={checking}
       unavailable={<StateBlock tone="danger" title={t('workspace.unavailable')} action={<Link to="/">{t('workspace.spaces')}</Link>} />} /></>
   }
   if (checking) return verification
-  const active = spaces.data.filter(space => !space.archivedAt)
+  const active = spaces.filter(space => !space.archivedAt)
   let recent: string | null = null
   try { recent = localStorage.getItem(storageKey) } catch { /* Storage may be unavailable. */ }
   const next = active.find(space => space.id === recent) ?? active[0]
   if (next) return <Navigate to={pathToWorkspace(next.id)} replace />
-  return <StateBlock title={t(spaces.data.length ? 'workspace.noActive' : 'workspace.noSpace')} action={<>
+  return <StateBlock title={t(spaces.length ? 'workspace.noActive' : 'workspace.noSpace')} action={<>
     <AccountMenu hasUnsentContent={false} />
     {settings}
-    {spaces.data.length > 0 && <Button aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>{t('workspace.archived')}</Button>}
-    {showArchived && spaces.data.map(space => <Link key={space.id} to={pathToWorkspace(space.id)}>{space.title}</Link>)}
+    {spaces.length > 0 && <Button aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>{t('workspace.archived')}</Button>}
+    {showArchived && spaces.map(space => <Link key={space.id} to={pathToWorkspace(space.id)}>{space.title}</Link>)}
   </>} />
 }
 
@@ -122,7 +133,7 @@ function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verif
   const navigate = useNavigate()
   const current = spaces.find(space => space.id === id)
   const [listed, setListed] = useState(false)
-  if (current && !listed) setListed(true)
+  if (current && !listed && !verifyingAccess) setListed(true)
   const [rejected, setRejected] = useState(false)
   const lost = useCallback(() => { setRejected(true); void onAccessLost() }, [onAccessLost])
   useEffect(() => {
@@ -130,8 +141,9 @@ function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verif
       try { localStorage.setItem(storageKey, current.id) } catch { /* Storage may be unavailable. */ }
     }
   }, [current, storageKey, verifyingAccess])
-  if (!current) return listed ? <Navigate to="/" replace /> : unavailable
-  if (rejected) return unavailable
+  if (!current && listed) return <Navigate to="/" replace />
+  if (verifyingAccess && (!listed || rejected)) return null
+  if (!current || rejected) return unavailable
   return <WorkspacePage userId={userId} space={current} spaces={spaces} verifyingAccess={verifyingAccess} onAccessLost={lost}
     selectSpace={id => { void navigate(pathToWorkspace(id)) }}
     openInteraction={(id, threadId) => { if (spaces.some(space => space.id === id)) void navigate({ pathname: pathToWorkspace(id), search: new URLSearchParams({ thread: threadId }).toString() }) }}

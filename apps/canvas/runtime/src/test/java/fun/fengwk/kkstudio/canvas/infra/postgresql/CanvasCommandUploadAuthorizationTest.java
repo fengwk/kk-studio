@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -23,6 +24,10 @@ import fun.fengwk.kkstudio.canvas.CanvasResourceInput;
 import fun.fengwk.kkstudio.canvas.CanvasTransform;
 import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -40,6 +45,8 @@ class CanvasCommandUploadAuthorizationTest {
     UUID nodeId = UUID.randomUUID();
     PostgresqlCanvasStore canvasStore = mock(PostgresqlCanvasStore.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
+    ResourceAccess resourceAccess = mock(ResourceAccess.class);
+    StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
     when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
@@ -54,7 +61,8 @@ class CanvasCommandUploadAuthorizationTest {
             mock(PostgresqlCanvasFunctionRunRepository.class),
             mock(CanvasResourceLifecycle.class),
             mock(CanvasCommandPlanner.class),
-            ownershipProvider);
+            ownershipProvider,
+            resourceAccess);
 
     assertThrows(
         DomainException.class,
@@ -68,9 +76,12 @@ class CanvasCommandUploadAuthorizationTest {
                         "node",
                         new CanvasTransform(0, 0, 10, 10),
                         List.of(new CanvasResourceInput.Blob("image.png", uploadId)))),
-                userId));
+                principal));
 
-    verify(uploadOwnership).lockReady(eq(uploadId), eq(userId));
+    var inOrder = inOrder(resourceAccess, canvasStore, uploadOwnership);
+    inOrder.verify(resourceAccess).lock(principal, Kind.CANVAS, canvasId);
+    inOrder.verify(canvasStore).requireLockedDocument(canvasId);
+    inOrder.verify(uploadOwnership).lockReady(eq(uploadId), eq(userId));
   }
 
   @Test
@@ -88,6 +99,8 @@ class CanvasCommandUploadAuthorizationTest {
     PostgresqlCanvasFunctionRunRepository runRepository =
         mock(PostgresqlCanvasFunctionRunRepository.class);
     CanvasUploadOwnership uploadOwnership = mock(CanvasUploadOwnership.class);
+    ResourceAccess resourceAccess = mock(ResourceAccess.class);
+    StudioPrincipal principal = new StudioPrincipal(userId, "user", StudioRole.USER);
     @SuppressWarnings("unchecked")
     ObjectProvider<CanvasUploadOwnership> ownershipProvider = mock(ObjectProvider.class);
     when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
@@ -110,7 +123,8 @@ class CanvasCommandUploadAuthorizationTest {
             runRepository,
             mock(CanvasResourceLifecycle.class),
             new CanvasCommandPlanner(Clock.systemUTC(), UUID::randomUUID),
-            ownershipProvider);
+            ownershipProvider,
+            resourceAccess);
 
     var result =
         service.applyCommandsFromUploads(
@@ -124,7 +138,7 @@ class CanvasCommandUploadAuthorizationTest {
                     List.of(
                         new CanvasResourceInput.Blob("untrusted-name.png", uploadId),
                         new CanvasResourceInput.Blob("also-untrusted.png", uploadId)))),
-            userId);
+            principal);
 
     assertEquals(1L, assertInstanceOf(Accepted.class, result).patch().revision());
     var resources = ArgumentCaptor.forClass(CanvasResource.class);

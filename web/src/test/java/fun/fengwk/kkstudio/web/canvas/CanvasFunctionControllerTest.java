@@ -39,7 +39,13 @@ import fun.fengwk.kkstudio.canvas.infra.dto.CanvasDtoMapper;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionService;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -64,6 +70,8 @@ class CanvasFunctionControllerTest {
   private static final UUID NODE = new UUID(0L, 2L);
   private static final UUID REQUEST = new UUID(0L, 3L);
   private static final String VERIFICATION = "checked the provider console";
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(new UUID(0L, 9L), "function-test", StudioRole.USER);
 
   private static final String RUN_PATH =
       "/api/canvas/canvases/" + CANVAS + "/nodes/" + NODE + "/function-run";
@@ -71,10 +79,12 @@ class CanvasFunctionControllerTest {
   private MockMvc mockMvc;
   private CanvasFunctionService runtimeService;
   private TestCatalogSource catalogSource;
+  private ResourceAccess resourceAccess;
 
   @BeforeEach
   void setUp() {
     runtimeService = mock(CanvasFunctionService.class);
+    resourceAccess = mock(ResourceAccess.class);
     install(adapter("fake-image", true, null));
   }
 
@@ -86,7 +96,9 @@ class CanvasFunctionControllerTest {
                 new CanvasFunctionController(
                     catalogSource.source(),
                     runtimeService,
-                    new CanvasDtoMapper(mock(StorageBlobManager.class))))
+                    new CanvasDtoMapper(mock(StorageBlobManager.class)),
+                    resourceAccess))
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
             .build();
@@ -136,10 +148,11 @@ class CanvasFunctionControllerTest {
               + "\"}}",
         }) {
       mockMvc
-          .perform(post(RUN_PATH).contentType(MediaType.APPLICATION_JSON).content(body))
+          .perform(
+              withPrincipal(post(RUN_PATH)).contentType(MediaType.APPLICATION_JSON).content(body))
           .andExpect(status().isBadRequest());
     }
-    verify(runtimeService, never()).start(any(), any(), any(), any());
+    verify(runtimeService, never()).start(any(), any(), any(), any(), any());
   }
 
   /** 测试意图：expectedVersion 的 fingerprint 只能是 JSON 字符串；number/bool/array/null 一律在边界拒绝。 */
@@ -148,7 +161,7 @@ class CanvasFunctionControllerTest {
     for (String value : new String[] {"123", "true", "[\"x\"]", "null"}) {
       mockMvc
           .perform(
-              post(RUN_PATH)
+              withPrincipal(post(RUN_PATH))
                   .contentType(MediaType.APPLICATION_JSON)
                   .content(
                       "{\"requestId\":\"request-1\",\"expectedVersion\":{\"definitionFingerprint\":"
@@ -156,13 +169,13 @@ class CanvasFunctionControllerTest {
                           + "}}"))
           .andExpect(status().isBadRequest());
     }
-    verify(runtimeService, never()).start(any(), any(), any(), any());
+    verify(runtimeService, never()).start(any(), any(), any(), any(), any());
   }
 
   /** 测试意图：目录已变化时应用服务返回的 409 原样映射，客户端据此刷新目录而不是静默重试。 */
   @Test
   void mapsCatalogChangedConflictTo409() throws Exception {
-    when(runtimeService.start(any(), any(), anyString(), any()))
+    when(runtimeService.start(any(), any(), anyString(), any(), any()))
         .thenThrow(
             DomainException.conflict(
                 "FUNCTION_RUN_CONFLICT",
@@ -175,21 +188,21 @@ class CanvasFunctionControllerTest {
   /** 测试意图：cancel 只携带 requestId；start 的 expectedVersion 不能混进 cancel wire。 */
   @Test
   void cancelBodyStaysRequestIdOnly() throws Exception {
-    when(runtimeService.cancel(CANVAS, NODE, "request-1"))
+    when(runtimeService.cancel(CANVAS, NODE, "request-1", PRINCIPAL))
         .thenReturn(run(CanvasFunctionRunStatus.CANCELLED, "CANCELLED"));
 
     mockMvc
         .perform(
-            post(RUN_PATH + "/cancel")
+            withPrincipal(post(RUN_PATH + "/cancel"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"request-1\"}"))
         .andExpect(status().isOk());
-    verify(runtimeService).cancel(CANVAS, NODE, "request-1");
-    verify(runtimeService, never()).start(any(), any(), any(), any());
+    verify(runtimeService).cancel(CANVAS, NODE, "request-1", PRINCIPAL);
+    verify(runtimeService, never()).start(any(), any(), any(), any(), any());
 
     mockMvc
         .perform(
-            post(RUN_PATH + "/cancel")
+            withPrincipal(post(RUN_PATH + "/cancel"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"requestId\":\"request-1\",\"expectedVersion\":{"
@@ -220,9 +233,9 @@ class CanvasFunctionControllerTest {
   void startGetCancelExposeOnlyPublicRunFields() throws Exception {
     CanvasFunctionRun run = run(CanvasFunctionRunStatus.READY, "QUEUED");
     CanvasFunctionVersion version = expectedVersion();
-    when(runtimeService.start(CANVAS, NODE, "request-1", version)).thenReturn(run);
+    when(runtimeService.start(CANVAS, NODE, "request-1", version, PRINCIPAL)).thenReturn(run);
     when(runtimeService.get(CANVAS, NODE)).thenReturn(run);
-    when(runtimeService.cancel(CANVAS, NODE, "request-1"))
+    when(runtimeService.cancel(CANVAS, NODE, "request-1", PRINCIPAL))
         .thenReturn(run(CanvasFunctionRunStatus.CANCELLED, "CANCELLED"));
 
     mockMvc
@@ -232,25 +245,32 @@ class CanvasFunctionControllerTest {
         .andExpect(jsonPath("$.stage").value("QUEUED"))
         .andExpect(jsonPath("$.stateJson").doesNotExist());
     mockMvc
-        .perform(get(RUN_PATH))
+        .perform(withPrincipal(get(RUN_PATH)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.requestId").value(REQUEST.toString()));
+    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(runtimeService).get(CANVAS, NODE);
     mockMvc
         .perform(
-            post(RUN_PATH + "/cancel")
+            withPrincipal(post(RUN_PATH + "/cancel"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"request-1\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.status").value("CANCELLED"));
-    verify(runtimeService).start(CANVAS, NODE, "request-1", version);
-    verify(runtimeService).cancel(CANVAS, NODE, "request-1");
+    verify(runtimeService).start(CANVAS, NODE, "request-1", version, PRINCIPAL);
+    verify(runtimeService).cancel(CANVAS, NODE, "request-1", PRINCIPAL);
   }
 
   /** 测试意图：UNKNOWN 只能由人工核查解除，resume 让 Run 回到 READY 且核查事实原样传给应用服务。 */
   @Test
   void resolveUnknownWithResumeReturnsSchedulableRun() throws Exception {
     when(runtimeService.resolve(
-            CANVAS, NODE, "request-1", CanvasFunctionUnknownResolution.RESUME, VERIFICATION))
+            CANVAS,
+            NODE,
+            "request-1",
+            CanvasFunctionUnknownResolution.RESUME,
+            VERIFICATION,
+            PRINCIPAL))
         .thenReturn(run(CanvasFunctionRunStatus.READY, "SUBMITTED"));
 
     mockMvc
@@ -259,17 +279,33 @@ class CanvasFunctionControllerTest {
         .andExpect(jsonPath("$.status").value("READY"))
         .andExpect(jsonPath("$.stage").value("SUBMITTED"));
     verify(runtimeService)
-        .resolve(CANVAS, NODE, "request-1", CanvasFunctionUnknownResolution.RESUME, VERIFICATION);
+        .resolve(
+            CANVAS,
+            NODE,
+            "request-1",
+            CanvasFunctionUnknownResolution.RESUME,
+            VERIFICATION,
+            PRINCIPAL);
   }
 
   /** 测试意图：人工核查也可以确认失败或取消，两种终态都原样回传应用服务结果。 */
   @Test
   void resolveUnknownWithTerminalResolutionsReturnsTerminalRun() throws Exception {
     when(runtimeService.resolve(
-            CANVAS, NODE, "request-1", CanvasFunctionUnknownResolution.FAILED, VERIFICATION))
+            CANVAS,
+            NODE,
+            "request-1",
+            CanvasFunctionUnknownResolution.FAILED,
+            VERIFICATION,
+            PRINCIPAL))
         .thenReturn(run(CanvasFunctionRunStatus.FAILED, "FAILED"));
     when(runtimeService.resolve(
-            CANVAS, NODE, "request-1", CanvasFunctionUnknownResolution.CANCELLED, VERIFICATION))
+            CANVAS,
+            NODE,
+            "request-1",
+            CanvasFunctionUnknownResolution.CANCELLED,
+            VERIFICATION,
+            PRINCIPAL))
         .thenReturn(run(CanvasFunctionRunStatus.CANCELLED, "CANCELLED"));
 
     mockMvc
@@ -286,20 +322,20 @@ class CanvasFunctionControllerTest {
   @Test
   void rejectsInvalidResolutionAndBlankVerification() throws Exception {
     mockMvc.perform(resolve("resume")).andExpect(status().isBadRequest());
-    verify(runtimeService, never()).resolve(any(), any(), any(), any(), any());
+    verify(runtimeService, never()).resolve(any(), any(), any(), any(), any(), any());
 
     // 缺失与纯空白核查事实由应用服务拒绝，统一映射为 400 BadRequest。
-    when(runtimeService.resolve(any(), any(), anyString(), any(), any()))
+    when(runtimeService.resolve(any(), any(), anyString(), any(), any(), any()))
         .thenThrow(DomainException.validation("verification", "verification must not be blank"));
     mockMvc
         .perform(
-            post(RUN_PATH + "/resolve")
+            withPrincipal(post(RUN_PATH + "/resolve"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"request-1\",\"resolution\":\"RESUME\"}"))
         .andExpect(status().isBadRequest());
     mockMvc
         .perform(
-            post(RUN_PATH + "/resolve")
+            withPrincipal(post(RUN_PATH + "/resolve"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"requestId\":\"request-1\",\"resolution\":\"RESUME\",\"verification\":\" \"}"))
@@ -311,13 +347,13 @@ class CanvasFunctionControllerTest {
   void rejectsUnknownResolveFields() throws Exception {
     mockMvc
         .perform(
-            post(RUN_PATH + "/resolve")
+            withPrincipal(post(RUN_PATH + "/resolve"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"requestId\":\"request-1\",\"resolution\":\"RESUME\",\"verification\":\"v\","
                         + "\"extra\":true}"))
         .andExpect(status().isBadRequest());
-    verify(runtimeService, never()).resolve(any(), any(), any(), any(), any());
+    verify(runtimeService, never()).resolve(any(), any(), any(), any(), any(), any());
   }
 
   /** 测试意图：function-run 严格校验 UUID 格式与非重复请求体，未知字段不会被静默忽略。 */
@@ -325,13 +361,13 @@ class CanvasFunctionControllerTest {
   void rejectsUnknownDuplicateAndNonCanonicalIds() throws Exception {
     mockMvc
         .perform(
-            post(RUN_PATH)
+            withPrincipal(post(RUN_PATH))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"r\",\"extra\":true}"))
         .andExpect(status().isBadRequest());
     mockMvc
         .perform(
-            post(RUN_PATH)
+            withPrincipal(post(RUN_PATH))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"r\",\"requestId\":\"r\"}"))
         .andExpect(status().isBadRequest());
@@ -348,7 +384,7 @@ class CanvasFunctionControllerTest {
     // expectedVersion 内部的未知字段同样被拒绝，不能静默忽略。
     mockMvc
         .perform(
-            post(RUN_PATH)
+            withPrincipal(post(RUN_PATH))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     "{\"requestId\":\"r\",\"expectedVersion\":{"
@@ -363,17 +399,17 @@ class CanvasFunctionControllerTest {
   void mapsNotFoundAndConflictPrecisely() throws Exception {
     when(runtimeService.get(any(), any()))
         .thenThrow(DomainException.notFound("canvas_function_run", "missing"));
-    when(runtimeService.start(any(), any(), anyString(), any()))
+    when(runtimeService.start(any(), any(), anyString(), any(), any()))
         .thenThrow(DomainException.conflict("FUNCTION_RUN_CONFLICT", "running"));
-    when(runtimeService.cancel(any(), any(), anyString()))
+    when(runtimeService.cancel(any(), any(), anyString(), any()))
         .thenThrow(
             DomainException.conflict(
                 "FUNCTION_RUN_CONFLICT", "UNKNOWN FunctionRun must be resolved, not cancelled"));
-    when(runtimeService.resolve(any(), any(), anyString(), any(), any()))
+    when(runtimeService.resolve(any(), any(), anyString(), any(), any(), any()))
         .thenThrow(
             DomainException.conflict("FUNCTION_RUN_CONFLICT", "only an UNKNOWN FunctionRun"));
 
-    mockMvc.perform(get(RUN_PATH)).andExpect(status().isNotFound());
+    mockMvc.perform(withPrincipal(get(RUN_PATH))).andExpect(status().isNotFound());
     mockMvc
         .perform(start("r"))
         .andExpect(status().isConflict())
@@ -381,15 +417,20 @@ class CanvasFunctionControllerTest {
         .andExpect(jsonPath("$.reason").value("FUNCTION_RUN_CONFLICT"));
     mockMvc
         .perform(
-            post(RUN_PATH + "/cancel")
+            withPrincipal(post(RUN_PATH + "/cancel"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"requestId\":\"r\"}"))
         .andExpect(status().isConflict());
     mockMvc.perform(resolve("RESUME")).andExpect(status().isConflict());
   }
 
+  private static MockHttpServletRequestBuilder withPrincipal(
+      MockHttpServletRequestBuilder request) {
+    return request.requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL);
+  }
+
   private MockHttpServletRequestBuilder start(String requestId) {
-    return post(RUN_PATH)
+    return withPrincipal(post(RUN_PATH))
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             "{\"requestId\":\""
@@ -400,7 +441,7 @@ class CanvasFunctionControllerTest {
   }
 
   private static MockHttpServletRequestBuilder resolve(String resolution) {
-    return post(RUN_PATH + "/resolve")
+    return withPrincipal(post(RUN_PATH + "/resolve"))
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             "{\"requestId\":\"request-1\",\"resolution\":\""

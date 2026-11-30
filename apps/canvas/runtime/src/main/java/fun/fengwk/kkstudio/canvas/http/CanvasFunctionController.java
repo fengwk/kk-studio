@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.canvas.http;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +19,9 @@ import fun.fengwk.kkstudio.canvas.dto.CanvasFunctionUnknownResolutionDTO;
 import fun.fengwk.kkstudio.canvas.infra.dto.CanvasDtoMapper;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionService;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
 import java.util.List;
 import java.util.Objects;
@@ -34,14 +39,17 @@ public class CanvasFunctionController {
   private final PluginCanvasFunctionCatalogSource catalogSource;
   private final CanvasFunctionService runtimeService;
   private final CanvasDtoMapper mapper;
+  private final ResourceAccess resourceAccess;
 
   public CanvasFunctionController(
       PluginCanvasFunctionCatalogSource catalogSource,
       CanvasFunctionService runtimeService,
-      CanvasDtoMapper mapper) {
+      CanvasDtoMapper mapper,
+      ResourceAccess resourceAccess) {
     this.catalogSource = Objects.requireNonNull(catalogSource, "catalogSource");
     this.runtimeService = Objects.requireNonNull(runtimeService, "runtimeService");
     this.mapper = Objects.requireNonNull(mapper, "mapper");
+    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
   }
 
   @GetMapping("/functions")
@@ -60,19 +68,24 @@ public class CanvasFunctionController {
   public ResponseEntity<CanvasFunctionRunDTO> start(
       @PathVariable UUID canvasId,
       @PathVariable UUID nodeId,
-      @RequestBody CanvasFunctionRunRequestDTO request) {
+      @RequestBody CanvasFunctionRunRequestDTO request,
+      StudioPrincipal principal) {
     CanvasFunctionRunDTO accepted =
         mapper.toDto(
             runtimeService.start(
                 canvasId,
                 nodeId,
                 request.getRequestId(),
-                CanvasDtoMapper.parseVersion(request.getExpectedVersion(), "expectedVersion")));
+                CanvasDtoMapper.parseVersion(request.getExpectedVersion(), "expectedVersion"),
+                principal));
     return ResponseEntity.status(HttpStatus.ACCEPTED).body(accepted);
   }
 
   @GetMapping("/canvases/{canvasId}/nodes/{nodeId}/function-run")
-  public CanvasFunctionRunDTO get(@PathVariable UUID canvasId, @PathVariable UUID nodeId) {
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public CanvasFunctionRunDTO get(
+      @PathVariable UUID canvasId, @PathVariable UUID nodeId, StudioPrincipal principal) {
+    resourceAccess.require(principal, Kind.CANVAS, canvasId);
     return mapper.toDto(runtimeService.get(canvasId, nodeId));
   }
 
@@ -80,21 +93,24 @@ public class CanvasFunctionController {
   public CanvasFunctionRunDTO cancel(
       @PathVariable UUID canvasId,
       @PathVariable UUID nodeId,
-      @RequestBody CanvasFunctionCancelRequestDTO request) {
-    return mapper.toDto(runtimeService.cancel(canvasId, nodeId, request.getRequestId()));
+      @RequestBody CanvasFunctionCancelRequestDTO request,
+      StudioPrincipal principal) {
+    return mapper.toDto(runtimeService.cancel(canvasId, nodeId, request.getRequestId(), principal));
   }
 
   @PostMapping("/canvases/{canvasId}/nodes/{nodeId}/function-run/resolve")
   public CanvasFunctionRunDTO resolve(
       @PathVariable UUID canvasId,
       @PathVariable UUID nodeId,
-      @RequestBody CanvasFunctionUnknownResolutionDTO request) {
+      @RequestBody CanvasFunctionUnknownResolutionDTO request,
+      StudioPrincipal principal) {
     return mapper.toDto(
         runtimeService.resolve(
             canvasId,
             nodeId,
             request.getRequestId(),
             request.getResolution(),
-            request.getVerification()));
+            request.getVerification(),
+            principal));
   }
 }

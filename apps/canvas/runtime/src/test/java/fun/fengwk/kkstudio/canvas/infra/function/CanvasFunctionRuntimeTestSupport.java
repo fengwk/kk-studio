@@ -37,6 +37,9 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresCanvasInfraTestSuppor
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -54,6 +57,8 @@ import java.util.UUID;
  */
 abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestSupport {
 
+  static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(UUID.randomUUID(), "function-test", StudioRole.USER);
   static final String REQUEST_1 = "00000000-0000-0000-0000-000000000101";
   static final String REQUEST_2 = "00000000-0000-0000-0000-000000000102";
   static final CanvasTransform TRANSFORM = new CanvasTransform(0, 0, 100, 80);
@@ -148,7 +153,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
         new CanvasResourceLifecycle(
             resourceRepository, pinRepository, mock(CanvasBlobReleaser.class)),
         blobAccess.access(),
-        clock);
+        clock,
+        mock(ResourceAccess.class));
   }
 
   /** 客户端从目录读到的 fingerprint 与 start 接受的完全对齐。 */
@@ -185,7 +191,8 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
   CanvasFunctionStartResult startRun(
       UUID canvasId, UUID nodeId, String requestId, CanvasFunctionVersion expectedVersion) {
     return transactions.execute(
-        status -> runtimeTransactions.start(canvasId, nodeId, requestId, expectedVersion));
+        status ->
+            runtimeTransactions.start(canvasId, nodeId, requestId, expectedVersion, PRINCIPAL));
   }
 
   /**

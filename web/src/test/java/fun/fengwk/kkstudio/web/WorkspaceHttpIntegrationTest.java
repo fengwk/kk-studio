@@ -603,7 +603,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
               {"thread", session.get("threadId").asText()},
               {"thread-tree", session.get("threadId").asText()},
               {"canvas", canvas.get("id").asText()},
-              {"chat-space", space.substring(space.lastIndexOf('/') + 1)}
+              {"workspace", space.substring(space.lastIndexOf('/') + 1)}
             }) {
           String subscribe =
               "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"%s\",\"id\":\"%s\"}}"

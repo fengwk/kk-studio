@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -33,15 +34,18 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
@@ -78,6 +82,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
   private final IdeBrowserUseRegistry browserUseRegistry;
   private final Supplier<ApplicationEventSettings> settingsProvider;
   private final ScheduledExecutorService heartbeatScheduler;
+  private final Executor admissionExecutor;
   private final LongSupplier nanoClock;
   private final Map<String, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
@@ -94,6 +99,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       @Qualifier("nodeInstanceId") UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
+      @Qualifier("applicationEventAdmissionExecutor") Executor admissionExecutor,
       StudioAccountService accounts,
       ResourceAccess access,
       WorkspaceService spaces) {
@@ -104,6 +110,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         eventNodeId,
         browserUseRegistry,
         heartbeatScheduler,
+        admissionExecutor,
         System::nanoTime,
         accounts,
         access,
@@ -117,6 +124,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       ScheduledExecutorService heartbeatScheduler,
+      Executor admissionExecutor,
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
@@ -126,6 +134,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
     this.browserUseRegistry = Objects.requireNonNull(browserUseRegistry, "browserUseRegistry");
     this.settingsProvider = Objects.requireNonNull(settingsProvider, "settingsProvider");
+    this.admissionExecutor = Objects.requireNonNull(admissionExecutor, "admissionExecutor");
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.access = Objects.requireNonNull(access, "access");
@@ -149,6 +158,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       ScheduledExecutorService heartbeatScheduler,
+      Executor admissionExecutor,
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
@@ -160,6 +170,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         eventNodeId,
         browserUseRegistry,
         heartbeatScheduler,
+        admissionExecutor,
         nanoClock,
         accounts,
         access,
@@ -177,7 +188,8 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
             settings.queueCapacity(),
             settings.maxBytes(),
             settings.sendTimeoutMillis(),
-            heartbeatScheduler);
+            heartbeatScheduler,
+            admissionExecutor);
     String token =
         (String) session.getAttributes().get(StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE);
     StudioPrincipal principal =
@@ -198,7 +210,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
             settings.heartbeatIntervalMillis(),
             sender,
             token,
-            principal,
+            principal.userId(),
             accounts,
             access,
             spaces,
@@ -340,12 +352,16 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     private final long heartbeatIntervalMillis;
     private final AsyncTextSender sender;
     private final String token;
-    private StudioPrincipal principal;
+    private final UUID userId;
     private final StudioAccountService accounts;
     private final ResourceAccess access;
     private final WorkspaceService spaces;
     private long lastPeriodicAuthenticationCheckNanos;
-    private final Map<ResourceKey, Subscription> subscriptions = new ConcurrentHashMap<>();
+    private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
+    private long workspaceRemovalVersion;
+    private Runnable unsubscribeWorkspaceRemovals = () -> {};
+
+    private record ActiveSubscription(Subscription handle, UUID workspaceId) {}
 
     /**
      * 单帧超限的 Thread 溢出簿记：记录本连接本订阅已按 {@code snapshot-ref} 逻辑交付的版本，同版本不再重复提示，正常快照 或 unsubscribe 清除。只在
@@ -367,7 +383,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         long heartbeatIntervalMillis,
         AsyncTextSender sender,
         String token,
-        StudioPrincipal principal,
+        UUID userId,
         StudioAccountService accounts,
         ResourceAccess access,
         WorkspaceService spaces,
@@ -380,7 +396,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       this.heartbeatIntervalMillis = heartbeatIntervalMillis;
       this.sender = sender;
       this.token = token;
-      this.principal = principal;
+      this.userId = userId;
       this.accounts = accounts;
       this.access = access;
       this.spaces = spaces;
@@ -394,6 +410,8 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         if (closed) {
           return;
         }
+        unsubscribeWorkspaceRemovals =
+            hub.subscribeWorkspaceRemovals(userId, this::workspaceRemoved);
         if (!sender.enqueue(
             codec.connected(
                 identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis))) {
@@ -435,118 +453,227 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     }
 
     private ResourceKey bindResource(ResourceKey resource) {
-      if (resource.kind() == ResourceKind.CHAT_SPACES) {
-        return new ResourceKey(ResourceKind.CHAT_SPACES, principal.userId());
+      if (resource.kind() == ResourceKind.WORKSPACES) {
+        return new ResourceKey(ResourceKind.WORKSPACES, userId);
       }
       return resource;
     }
 
     private void subscribe(ResourceKey resource, UUID afterEntryId) {
-      synchronized (closeLock) {
-        if (closed || !recheckAuthentication() || !requireReadable(resource)) {
+      while (!closed) {
+        final long removalVersion;
+        synchronized (closeLock) {
+          removalVersion = workspaceRemovalVersion;
+        }
+        StudioPrincipal actor = recheckAuthentication();
+        if (actor == null) {
           return;
         }
-        if (subscriptions.containsKey(resource)) {
-          return; // 重复 subscribe 幂等
-        }
-        Subscription[] current = new Subscription[1];
-        Subscription subscription;
+        final boolean readable;
+        final UUID workspaceId;
         try {
-          subscription =
-              hub.subscribe(
-                  resource,
-                  signal -> {
-                    synchronized (closeLock) {
-                      if (closed || subscriptions.get(resource) != current[0]) {
-                        return;
-                      }
-                      if (resource.kind() == ResourceKind.INTERACTIONS
-                          && signal instanceof Signal.InteractionsChanged changed
-                          && !canDeliverInteraction(changed.rootThreadId())) {
-                        return;
-                      }
-                      // 快照未被接受时抛给发布器：它只在实际投递成功后推进订阅游标，重试时仍从旧游标投影。
-                      if (signal instanceof Signal.ThreadSnapshot) {
-                        if (!enqueueSignal(resource, signal)) {
-                          throw new IllegalStateException("thread snapshot was not queued");
-                        }
-                      } else {
-                        enqueueSignal(resource, signal);
-                      }
-                    }
-                  },
-                  afterEntryId);
-          current[0] = subscription;
-        } catch (IllegalArgumentException error) {
-          // 资源不存在：只回资源级 error，保持连接。
-          if (!sender.enqueue(
-              codec.error(EventFrameCodec.RESOURCE_NOT_FOUND, "Resource not found", resource))) {
-            fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
+          workspaceId = workspaceOf(resource);
+          readable = canRead(resource, actor);
+        } catch (RuntimeException error) {
+          authorizationFailed(error);
+          return;
+        }
+        synchronized (closeLock) {
+          if (closed) {
+            return;
           }
+          if (removalVersion != workspaceRemovalVersion) {
+            // 复核期间提交了撤权，不使用可能早于通知的结果安装订阅。
+            continue;
+          }
+          if (!readable) {
+            unsubscribe(resource);
+            resourceNotFound(resource);
+            return;
+          }
+          if (subscriptions.containsKey(resource)) {
+            return;
+          }
+        }
+        if (installSubscription(resource, afterEntryId, workspaceId, removalVersion)) {
           return;
         }
-        if (!sender.enqueue(codec.subscribed(resource, subscription.cursor()))) {
-          subscription.close();
-          fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
-          return;
-        }
-        subscriptions.put(resource, subscription);
-        subscription.activate();
       }
+    }
+
+    /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
+    private boolean installSubscription(
+        ResourceKey resource, UUID afterEntryId, UUID workspaceId, long removalVersion) {
+      final Subscription handle;
+      ActiveSubscription[] current = new ActiveSubscription[1];
+      try {
+        handle =
+            hub.subscribe(
+                resource,
+                signal -> {
+                  synchronized (closeLock) {
+                    if (closed || current[0] == null || subscriptions.get(resource) != current[0]) {
+                      return;
+                    }
+                    if (!enqueueSignal(resource, current[0], signal)
+                        && signal instanceof Signal.ThreadSnapshot) {
+                      // 发布器只在成功入队后推进游标。出站拒绝会撤销该订阅，而不会沿用其游标。
+                      throw new IllegalStateException("thread snapshot was not queued");
+                    }
+                  }
+                },
+                afterEntryId);
+      } catch (IllegalArgumentException error) {
+        synchronized (closeLock) {
+          if (!closed) {
+            resourceNotFound(resource);
+          }
+        }
+        return true;
+      }
+      synchronized (closeLock) {
+        if (!closed
+            && removalVersion == workspaceRemovalVersion
+            && !subscriptions.containsKey(resource)) {
+          ActiveSubscription subscription = new ActiveSubscription(handle, workspaceId);
+          current[0] = subscription;
+          subscriptions.put(resource, subscription);
+          if (!sender.enqueue(
+              codec.subscribed(resource, handle.cursor()),
+              admission(resource, subscription, null))) {
+            fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
+          } else {
+            handle.activate();
+          }
+          return true;
+        }
+      }
+      handle.close();
+      return false;
     }
 
     private void unsubscribe(ResourceKey resource) {
       synchronized (closeLock) {
-        Subscription subscription = subscriptions.remove(resource);
+        ActiveSubscription subscription = subscriptions.get(resource);
         if (subscription != null) {
-          overflowedSnapshotVersions.remove(resource);
-          subscription.close();
+          sender.discardMatching(guard -> ((FrameAdmission) guard).subscription == subscription);
+          releaseSubscriptions(List.of(detach(resource)));
+        }
+      }
+    }
+
+    private ActiveSubscription detach(ResourceKey resource) {
+      overflowedSnapshotVersions.remove(resource);
+      return subscriptions.remove(resource);
+    }
+
+    private void releaseSubscriptions(List<ActiveSubscription> released) {
+      released.forEach(subscription -> subscription.handle().close());
+    }
+
+    /**
+     * LISTEN callback: invalidate only local identities, never resolve or authorize resources here.
+     */
+    private void workspaceRemoved(UUID workspaceId) {
+      synchronized (closeLock) {
+        if (closed) {
+          return;
+        }
+        workspaceRemovalVersion++;
+        sender.discardMatching(
+            guard -> {
+              FrameAdmission frame = (FrameAdmission) guard;
+              return frame.interactionRoot != null
+                  || workspaceId.equals(frame.subscription.workspaceId());
+            });
+        List<ResourceKey> revoked =
+            subscriptions.entrySet().stream()
+                .filter(entry -> workspaceId.equals(entry.getValue().workspaceId()))
+                .map(Map.Entry::getKey)
+                .toList();
+        List<ActiveSubscription> released = new ArrayList<>(revoked.size());
+        for (ResourceKey resource : revoked) {
+          released.add(detach(resource));
+        }
+        releaseSubscriptions(released);
+        for (ResourceKey resource : revoked) {
+          resourceNotFound(resource);
+        }
+        var inbox = new ResourceKey(ResourceKind.INTERACTIONS, null);
+        var subscription = subscriptions.get(inbox);
+        if (subscription != null && !closed) {
+          // The Inbox spans all roots. Replace old root hints with a safe authoritative reread.
+          enqueueSignal(inbox, subscription, new Signal.Resync());
         }
       }
     }
 
     /** Explicit refresh does not create a subscription. */
     private void refresh(ResourceKey resource) {
+      StudioPrincipal actor = closed ? null : recheckAuthentication();
+      if (actor == null) {
+        return;
+      }
+      boolean thread = resource.kind() == ResourceKind.THREAD;
+      final ActiveSubscription subscription;
       synchronized (closeLock) {
-        if (closed || !recheckAuthentication()) {
+        if (closed) {
           return;
         }
-        if (resource.kind() == ApplicationEventHub.ResourceKind.THREAD) {
-          Subscription subscription = subscriptions.get(resource);
-          if (subscription == null) {
-            enqueueResourceError(
-                EventFrameCodec.RESOURCE_NOT_SUBSCRIBED,
-                "thread resource is not subscribed on this connection",
-                resource);
-            return;
-          }
-          if (requireReadable(resource) && !hub.requestThreadSnapshot(subscription)) {
-            enqueueResourceError(
-                EventFrameCodec.THREAD_SNAPSHOT_FAILED,
-                "thread snapshot could not be requested",
-                resource);
-          }
-          return;
-        }
-        if (resource.kind() != ApplicationEventHub.ResourceKind.THREAD_TREE) {
+        if (!thread && resource.kind() != ResourceKind.THREAD_TREE) {
           enqueueResourceError(
               EventFrameCodec.INVALID_REFRESH_RESOURCE,
               "refresh is only supported for thread and thread-tree resources",
               resource);
           return;
         }
-        if (!subscriptions.containsKey(resource)) {
+        subscription = subscriptions.get(resource);
+        if (subscription == null) {
           enqueueResourceError(
               EventFrameCodec.RESOURCE_NOT_SUBSCRIBED,
-              "thread-tree resource is not subscribed on this connection",
+              (thread ? "thread" : "thread-tree")
+                  + " resource is not subscribed on this connection",
               resource);
           return;
         }
-        if (requireReadable(resource) && !hub.requestThreadTreeSnapshot(resource)) {
+      }
+      final boolean readable;
+      try {
+        readable = canRead(resource, actor);
+      } catch (RuntimeException error) {
+        authorizationFailed(error);
+        return;
+      }
+      synchronized (closeLock) {
+        if (closed || subscriptions.get(resource) != subscription) {
+          return;
+        }
+        if (!readable) {
+          deny(resource, subscription);
+        } else if (!(thread
+            ? hub.requestThreadSnapshot(subscription.handle())
+            : hub.requestThreadTreeSnapshot(resource))) {
           enqueueResourceError(
-              EventFrameCodec.TREE_SNAPSHOT_FAILED,
-              "thread-tree snapshot could not be requested",
+              thread
+                  ? EventFrameCodec.THREAD_SNAPSHOT_FAILED
+                  : EventFrameCodec.TREE_SNAPSHOT_FAILED,
+              thread
+                  ? "thread snapshot could not be requested"
+                  : "thread-tree snapshot could not be requested",
               resource);
+        }
+      }
+    }
+
+    private void resourceNotFound(ResourceKey resource) {
+      enqueueResourceError(EventFrameCodec.RESOURCE_NOT_FOUND, "Resource not found", resource);
+    }
+
+    private void deny(ResourceKey resource, ActiveSubscription subscription) {
+      synchronized (closeLock) {
+        if (!closed && subscriptions.get(resource) == subscription) {
+          unsubscribe(resource);
+          resourceNotFound(resource);
         }
       }
     }
@@ -557,10 +684,13 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       }
     }
 
-    /** 登录复核、ide-use 裁决与 ack 在同一 closeLock 内完成。 */
+    /** 登录复核后，在同一 closeLock 内完成 ide-use 裁决与 ack。 */
     private void acceptIdeUse(IdeBrowserUse usage) {
+      if (closed || recheckAuthentication() == null) {
+        return;
+      }
       synchronized (closeLock) {
-        if (closed || !recheckAuthentication()) {
+        if (closed) {
           return;
         }
         Acceptance acceptance = browserUseRegistry.accept(identity, generation, usage);
@@ -597,16 +727,16 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
      * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同版本去重）；真实失败或已关闭时为 {@code false}，Thread
      *     发布器据此决定是否推进订阅游标
      */
-    private boolean enqueueSignal(ResourceKey resource, Signal signal) {
-      if (signal instanceof Signal.ThreadSnapshotFailed) {
-        enqueueResourceError(
-            EventFrameCodec.THREAD_SNAPSHOT_FAILED,
-            "authoritative thread snapshot failed",
-            resource);
-        return false;
-      }
+    private boolean enqueueSignal(
+        ResourceKey resource, ActiveSubscription subscription, Signal signal) {
       String frame;
-      if (signal instanceof Signal.Resync) {
+      if (signal instanceof Signal.ThreadSnapshotFailed) {
+        frame =
+            codec.error(
+                EventFrameCodec.THREAD_SNAPSHOT_FAILED,
+                "authoritative thread snapshot failed",
+                resource);
+      } else if (signal instanceof Signal.Resync) {
         frame = codec.resync(resource);
       } else if (signal instanceof Signal.ThreadTreeSnapshotFailed) {
         frame =
@@ -617,9 +747,10 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       } else {
         frame = codec.event(resource, signal);
       }
-      if (!sender.enqueue(frame)) {
+      BooleanSupplier guard = admission(resource, subscription, signal);
+      if (!sender.enqueue(frame, guard)) {
         if (sender.exceedsFrameBudget(frame) && isOversizedSnapshotFrame(signal)) {
-          return enqueueSnapshotRef(resource, signal);
+          return enqueueSnapshotRef(resource, signal, guard);
         }
         fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
         return false;
@@ -644,7 +775,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
      *
      * @return ref 已入队或同版本已逻辑交付时为 {@code true}；入队失败（已以 BACKPRESSURE 收尾）时为 {@code false}
      */
-    private boolean enqueueSnapshotRef(ResourceKey resource, Signal signal) {
+    private boolean enqueueSnapshotRef(ResourceKey resource, Signal signal, BooleanSupplier guard) {
       Long version = null;
       if (signal instanceof Signal.ThreadSnapshot snapshot) {
         version = snapshot.snapshot().getVersion();
@@ -653,7 +784,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         }
       }
       // 严格 codec 要求 Thread 必须携带真实 version；缺失即编码错误，不在此合成或回退任何替代值。
-      if (!sender.enqueue(codec.snapshotRef(resource, version))) {
+      if (!sender.enqueue(codec.snapshotRef(resource, version), guard)) {
         fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
         return false;
       }
@@ -709,85 +840,120 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     }
 
     private void authenticationTick(long nowNanos) {
+      final Map<ResourceKey, ActiveSubscription> current;
       synchronized (closeLock) {
         // 主动动作只检查自身目标，不推迟空闲订阅的周期复核。
-        if (!closed
-            && nowNanos - lastPeriodicAuthenticationCheckNanos >= AUTHENTICATION_INTERVAL_NANOS
-            && recheckAuthentication()) {
-          for (ResourceKey resource : List.copyOf(subscriptions.keySet())) {
-            final boolean readable;
-            try {
-              readable = canRead(resource, principal);
-            } catch (RuntimeException error) {
-              log.warn(
-                  "closing event channel connection {} after periodic access recheck failure for"
-                      + " {}",
-                  identity.connectionId(),
-                  resource,
-                  error);
-              unsubscribe(resource);
-              fail(
-                  EventFrameCodec.SEND_FAILED,
-                  "Authorization check failed",
-                  StatusCode.SERVER_ERROR);
-              return;
-            }
-            if (!readable) {
-              unsubscribe(resource);
-            }
-          }
-          lastPeriodicAuthenticationCheckNanos = nowNanos;
+        if (closed
+            || nowNanos - lastPeriodicAuthenticationCheckNanos < AUTHENTICATION_INTERVAL_NANOS) {
+          return;
         }
+        lastPeriodicAuthenticationCheckNanos = nowNanos;
+        current = Map.copyOf(subscriptions);
+      }
+      StudioPrincipal actor = recheckAuthentication();
+      if (actor == null) {
+        return;
+      }
+      try {
+        for (var entry : current.entrySet()) {
+          if (!canRead(entry.getKey(), actor)) {
+            deny(entry.getKey(), entry.getValue());
+          }
+        }
+      } catch (RuntimeException error) {
+        authorizationFailed(error);
       }
     }
 
-    private boolean canDeliverInteraction(UUID rootThreadId) {
-      try {
-        return access.allowInteractionRoot(principal, rootThreadId);
-      } catch (RuntimeException error) {
-        log.warn(
-            "closing event channel connection {} after interaction authorization failure for {}",
-            identity.connectionId(),
-            rootThreadId,
-            error);
-        fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
+    private BooleanSupplier admission(
+        ResourceKey resource, ActiveSubscription subscription, Signal signal) {
+      return switch (resource.kind()) {
+        case THREAD, THREAD_TREE, CANVAS, WORKSPACE -> new FrameAdmission(
+            resource, subscription, null);
+        case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
+            ? new FrameAdmission(resource, subscription, changed.rootThreadId())
+            : null;
+        case WORKSPACES, ENVIRONMENTS -> null;
+      };
+    }
+
+    private final class FrameAdmission implements BooleanSupplier {
+      private final ResourceKey resource;
+      private final ActiveSubscription subscription;
+      private final UUID interactionRoot;
+
+      private FrameAdmission(
+          ResourceKey resource, ActiveSubscription subscription, UUID interactionRoot) {
+        this.resource = resource;
+        this.subscription = subscription;
+        this.interactionRoot = interactionRoot;
+      }
+
+      @Override
+      public boolean getAsBoolean() {
+        synchronized (closeLock) {
+          if (closed || subscriptions.get(resource) != subscription) {
+            return false;
+          }
+        }
+        StudioPrincipal actor = recheckAuthentication();
+        if (actor == null) {
+          return false;
+        }
+        try {
+          if (interactionRoot != null) {
+            return access.allowInteractionRoot(actor, interactionRoot);
+          }
+          if (canRead(resource, actor)) {
+            return true;
+          }
+          deny(resource, subscription);
+        } catch (RuntimeException error) {
+          authorizationFailed(error);
+        }
         return false;
       }
+    }
+
+    private UUID workspaceOf(ResourceKey resource) {
+      return switch (resource.kind()) {
+        case WORKSPACE -> resource.id();
+        case THREAD, THREAD_TREE -> workspaceOfThread(resource.id());
+        case CANVAS -> access
+            .placement(Kind.CANVAS, resource.id())
+            .map(Placement::workspaceId)
+            .orElse(null);
+        case WORKSPACES, INTERACTIONS, ENVIRONMENTS -> null;
+      };
+    }
+
+    private UUID workspaceOfThread(UUID threadId) {
+      return access
+          .rootSession(threadId)
+          .flatMap(sessionId -> access.placement(Kind.SESSION, sessionId))
+          .map(Placement::workspaceId)
+          .orElse(null);
     }
 
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {
       return switch (resource.kind()) {
         case THREAD, THREAD_TREE -> access.allowsThread(actor, resource.id());
         case CANVAS -> access.allows(actor, Kind.CANVAS, resource.id());
-        case CHAT_SPACE -> spaces.allows(actor, resource.id());
-        case CHAT_SPACES -> actor.userId().equals(resource.id());
+        case WORKSPACE -> spaces.allows(actor, resource.id());
+        case WORKSPACES -> actor.userId().equals(resource.id());
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
     }
 
-    private boolean requireReadable(ResourceKey resource) {
-      final boolean readable;
-      try {
-        readable = canRead(resource, principal);
-      } catch (RuntimeException error) {
-        log.warn(
-            "closing event channel connection {} after access check failure for {}",
-            identity.connectionId(),
-            resource,
-            error);
-        unsubscribe(resource);
-        fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
-        return false;
-      }
-      if (readable) {
-        return true;
-      }
-      unsubscribe(resource);
-      enqueueResourceError(EventFrameCodec.RESOURCE_NOT_FOUND, "Resource not found", resource);
-      return false;
+    private void authorizationFailed(RuntimeException error) {
+      log.warn(
+          "closing event channel connection {} after authorization failure",
+          identity.connectionId(),
+          error);
+      fail(EventFrameCodec.SEND_FAILED, "Authorization check failed", StatusCode.SERVER_ERROR);
     }
 
-    private boolean recheckAuthentication() {
+    private StudioPrincipal recheckAuthentication() {
       final StudioPrincipal current;
       try {
         current = accounts.authenticate(token).orElse(null);
@@ -797,14 +963,13 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
             identity.connectionId(),
             error);
         fail(EventFrameCodec.SEND_FAILED, "Authentication check failed", StatusCode.SERVER_ERROR);
-        return false;
+        return null;
       }
-      if (current == null || !current.userId().equals(principal.userId())) {
+      if (current == null || !current.userId().equals(userId)) {
         fail("NOT_AUTHENTICATED", "Login required", LOGIN_REQUIRED_CLOSE_CODE);
-        return false;
+        return null;
       }
-      principal = current;
-      return true;
+      return current;
     }
 
     private void pong(long nowNanos) {
@@ -830,13 +995,14 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
           return;
         }
         closed = true;
-        for (Subscription subscription : subscriptions.values()) {
-          subscription.close();
-        }
-        subscriptions.clear();
-        browserUseRegistry.unregister(identity, generation);
-        // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧，不重复关闭物理 session。
+        // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
         sender.discard();
+        unsubscribeWorkspaceRemovals.run();
+        var released = List.copyOf(subscriptions.values());
+        subscriptions.clear();
+        overflowedSnapshotVersions.clear();
+        browserUseRegistry.unregister(identity, generation);
+        releaseSubscriptions(released);
       }
     }
 

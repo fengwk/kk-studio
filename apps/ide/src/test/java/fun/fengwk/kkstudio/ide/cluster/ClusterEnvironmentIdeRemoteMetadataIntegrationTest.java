@@ -45,9 +45,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
 import java.io.IOException;
@@ -126,9 +124,7 @@ class ClusterEnvironmentIdeRemoteMetadataIntegrationTest {
             new AllowGateway(),
             new IdeViewSnapshotStore(transportB),
             Duration.ofSeconds(1),
-            mock(ResourceAccess.class),
-            mock(SessionBlobRefManager.class),
-            mock(StorageBlobRepository.class),
+            mock(SessionBlobAccess.class),
             mock(StorageBlobContentService.class));
 
     server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -473,9 +469,7 @@ class ClusterEnvironmentIdeRemoteMetadataIntegrationTest {
         new AllowGateway(),
         new IdeViewSnapshotStore(localTransportA),
         Duration.ofSeconds(1),
-        mock(ResourceAccess.class),
-        mock(SessionBlobRefManager.class),
-        mock(StorageBlobRepository.class),
+        mock(SessionBlobAccess.class),
         mock(StorageBlobContentService.class));
   }
 

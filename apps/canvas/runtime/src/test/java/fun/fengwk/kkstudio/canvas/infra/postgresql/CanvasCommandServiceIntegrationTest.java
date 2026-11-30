@@ -36,6 +36,8 @@ import fun.fengwk.kkstudio.canvas.CanvasUploadOwnership;
 import fun.fengwk.kkstudio.canvas.function.CanvasJson;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 
 import java.util.List;
 import java.util.UUID;
@@ -49,6 +51,8 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
 
   private static final CanvasTransform TRANSFORM = new CanvasTransform(0, 0, 10, 10);
   private static final UUID USER_ID = UUID.randomUUID();
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(USER_ID, "user", StudioRole.USER);
 
   @Autowired private CanvasCommandService commandService;
   @Autowired private CanvasDocuments canvasDocuments;
@@ -177,11 +181,11 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
     Accepted first =
         assertInstanceOf(
             Accepted.class,
-            commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, USER_ID));
+            commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, PRINCIPAL));
     Accepted replay =
         assertInstanceOf(
             Accepted.class,
-            commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, USER_ID));
+            commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, PRINCIPAL));
     assertEquals(first.patch(), replay.patch());
     assertEquals(0L, replay.patch().revision());
     assertTrue(replay.patch().isEmpty());
@@ -426,12 +430,13 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
   }
 
   private CanvasCommandResult apply(UUID canvasId, List<CanvasCommand> commands) {
-    return commandService.applyCommandsFromUploads(canvasId, UUID.randomUUID(), commands, USER_ID);
+    return commandService.applyCommandsFromUploads(
+        canvasId, UUID.randomUUID(), commands, PRINCIPAL);
   }
 
   private CanvasCommandResult apply(
       UUID canvasId, UUID idempotencyKey, List<CanvasCommand> commands) {
-    return commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, USER_ID);
+    return commandService.applyCommandsFromUploads(canvasId, idempotencyKey, commands, PRINCIPAL);
   }
 
   private CanvasSnapshot findSnapshot(UUID canvasId) {

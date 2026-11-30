@@ -14,18 +14,13 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
-import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -41,23 +36,17 @@ public class HarnessResourceController {
 
   private static final Duration READ_TIMEOUT = Duration.ofMinutes(5);
 
-  private final SessionBlobRefManager refManager;
-  private final StorageBlobRepository blobRepository;
+  private final SessionBlobAccess sessionBlobAccess;
   private final StorageBlobContentService contentService;
   private final StorageBlobManager blobManager;
-  private final ResourceAccess resourceAccess;
 
   public HarnessResourceController(
-      SessionBlobRefManager refManager,
-      StorageBlobRepository blobRepository,
+      SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService contentService,
-      StorageBlobManager blobManager,
-      ResourceAccess resourceAccess) {
-    this.refManager = Objects.requireNonNull(refManager, "refManager");
-    this.blobRepository = Objects.requireNonNull(blobRepository, "blobRepository");
+      StorageBlobManager blobManager) {
+    this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
     this.contentService = Objects.requireNonNull(contentService, "contentService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
   }
 
   @PostMapping("/{sessionId}/blobs/{blobId}/download-url")
@@ -74,10 +63,7 @@ public class HarnessResourceController {
 
   private StoragePresignedUrlDTO presign(
       StudioPrincipal principal, UUID sessionId, UUID blobId, boolean original) {
-    resourceAccess.require(principal, Kind.SESSION, sessionId);
-    if (!refManager.contains(sessionId, blobId)) {
-      throw ResourceAccess.notFound();
-    }
+    sessionBlobAccess.requireActiveBlob(principal, sessionId, blobId);
     return original
         ? blobManager.presignOriginalUrl(blobId)
         : blobManager.presignPreviewUrl(blobId);
@@ -90,14 +76,7 @@ public class HarnessResourceController {
       @PathVariable UUID resourceId,
       @RequestParam(defaultValue = "false") boolean download,
       StudioPrincipal principal) {
-    resourceAccess.require(principal, Kind.SESSION, sessionId);
-    if (!refManager.contains(sessionId, resourceId)) {
-      throw DomainException.notFound("resource");
-    }
-    StorageBlob blob = blobRepository.getById(resourceId);
-    if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-      throw DomainException.notFound("resource");
-    }
+    StorageBlob blob = sessionBlobAccess.requireActiveBlob(principal, sessionId, resourceId);
 
     HttpHeaders headers = new HttpHeaders();
     headers.setContentType(contentType(blob.getMediaType()));
@@ -110,18 +89,20 @@ public class HarnessResourceController {
     headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
 
     StreamingResponseBody body =
-        output ->
-            contentService.withBlobStream(
-                resourceId,
-                ReadDeadline.after(READ_TIMEOUT),
-                input -> {
-                  try {
-                    input.transferTo(output);
-                    return null;
-                  } catch (IOException error) {
-                    throw new UncheckedIOException(error);
-                  }
-                });
+        output -> {
+          sessionBlobAccess.requireActiveBlob(principal, sessionId, resourceId);
+          contentService.withBlobStream(
+              resourceId,
+              ReadDeadline.after(READ_TIMEOUT),
+              input -> {
+                try {
+                  input.transferTo(output);
+                  return null;
+                } catch (IOException error) {
+                  throw new UncheckedIOException(error);
+                }
+              });
+        };
     return new ResponseEntity<>(body, headers, HttpStatus.OK);
   }
 

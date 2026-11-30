@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.LongSupplier;
 
 /**
@@ -151,23 +153,58 @@ public class RealtimeSubscriptionService {
   /** 释放一份本节点订阅；引用计数归零时删除租约行。 */
   public void unregister(UUID threadId) {
     Objects.requireNonNull(threadId, "threadId");
-    if (!enabled) {
-      return;
-    }
     synchronized (lock) {
-      if (released) {
+      if (releaseReference(threadId)) {
+        delete(threadId);
+      }
+    }
+  }
+
+  /**
+   * Stop renewal immediately; remote cleanup can run off the notification and heartbeat threads.
+   */
+  public void unregister(UUID threadId, Executor leaseCleanup) {
+    Objects.requireNonNull(threadId, "threadId");
+    Objects.requireNonNull(leaseCleanup, "leaseCleanup");
+    synchronized (lock) {
+      if (!releaseReference(threadId)) {
         return;
       }
-      LocalThread local = localThreads.get(threadId);
-      if (local == null) {
+    }
+    try {
+      leaseCleanup.execute(() -> deleteReleasedLease(threadId));
+    } catch (RejectedExecutionException error) {
+      // A lease no longer renewed can safely expire if the bounded cleanup pool is full.
+      log.warn("realtime lease cleanup rejected; relying on lease expiry threadId={}", threadId);
+    }
+  }
+
+  private boolean releaseReference(UUID threadId) {
+    if (!enabled || released) {
+      return false;
+    }
+    LocalThread local = localThreads.get(threadId);
+    if (local == null || --local.subscribers > 0) {
+      return false;
+    }
+    localThreads.remove(threadId);
+    return true;
+  }
+
+  private void deleteReleasedLease(UUID threadId) {
+    synchronized (lock) {
+      // An asynchronously scheduled deletion must not remove a new registration's lease.
+      if (released || localThreads.containsKey(threadId)) {
         return;
       }
-      local.subscribers--;
-      if (local.subscribers > 0) {
-        return;
+      try {
+        delete(threadId);
+      } catch (RuntimeException error) {
+        log.warn(
+            "cannot delete realtime lease; relying on lease expiry threadId={} errorType={}",
+            threadId,
+            error.getClass().getSimpleName());
       }
-      localThreads.remove(threadId);
-      delete(threadId);
     }
   }
 

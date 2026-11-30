@@ -123,13 +123,13 @@ public class ApplicationEventConfiguration {
                 },
                 threadSnapshots.onResync()),
             new PostgresqlNotificationHandler(
-                WorkspaceNotifications.CHANNEL,
+                WorkspaceNotifications.WORKSPACE_CHANNEL,
                 workspace::onNotification,
                 workspaceThreadEvents::resync),
             new PostgresqlNotificationHandler(
-                WorkspaceNotifications.CHAT_SPACES_CHANNEL,
-                workspace::onChatSpacesNotification,
-                workspace::resyncChatSpaces),
+                WorkspaceNotifications.WORKSPACES_CHANNEL,
+                workspace::onWorkspacesNotification,
+                workspace::resyncWorkspaces),
             // 画布版本失效：Canvas 拥有 canvas_revision 通道、payload 协议与 revision fan-out；Web 只建立 LISTEN
             // 并把信号转发给浏览器事件通道以触发图谱更新
             new PostgresqlNotificationHandler(
@@ -238,7 +238,8 @@ public class ApplicationEventConfiguration {
       ThreadSnapshotPublisher threadSnapshotPublisher,
       HarnessThreadService threadService,
       HarnessRuntime runtime,
-      WorkspaceNotifications workspace) {
+      WorkspaceNotifications workspace,
+      @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
         harnessChanges,
         realtimeSource,
@@ -259,7 +260,8 @@ public class ApplicationEventConfiguration {
             throw new IllegalArgumentException(e.getMessage(), e);
           }
         },
-        workspace);
+        workspace,
+        threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
 
   @Bean(destroyMethod = "close")
@@ -301,7 +303,20 @@ public class ApplicationEventConfiguration {
                 PublicExecutionTreeQuery.get(runtime, rootThreadId)));
   }
 
-  /** 全应用事件连接共享一个 heartbeat scheduler；每次 tick 只做异步发送队列入队。 */
+  /** 节点共享的出站查权与租约清理资源，不把 JDBC 转移到传输、保活或 LISTEN 线程。 */
+  @Bean(name = "applicationEventAdmissionExecutor", destroyMethod = "shutdown")
+  public Executor applicationEventAdmissionExecutor() {
+    return new ThreadPoolExecutor(
+        4,
+        4,
+        0,
+        TimeUnit.MILLISECONDS,
+        new ArrayBlockingQueue<>(128),
+        Thread.ofPlatform().name("application-event-admission-", 0).daemon(true).factory(),
+        new ThreadPoolExecutor.AbortPolicy());
+  }
+
+  /** 全应用事件连接共享的保活和发送超时调度器。 */
   @Bean(name = "applicationEventHeartbeatScheduler", destroyMethod = "shutdown")
   public ScheduledExecutorService applicationEventHeartbeatScheduler() {
     return Executors.newSingleThreadScheduledExecutor(

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError, request } from '@/shared/api/client'
+import type { WorkspaceDTO, WorkspaceMemberDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { FieldError } from '@/shared/ui/controls/FieldError'
@@ -9,7 +10,7 @@ import { Badge } from '@/shared/ui/data/Badge'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
-import { adminWorkspaceKeys, workspaceAdminApi, type WorkspaceDTO, type WorkspaceMemberDTO } from './workspace-admin-api'
+import { adminWorkspaceKeys, workspaceAdminApi } from './workspace-admin-api'
 
 export function WorkspaceMembersDialog({ adminId, workspace, onClose }: {
   adminId: string

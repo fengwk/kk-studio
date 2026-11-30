@@ -62,8 +62,9 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
     CanvasFunctionFrozenRun firstFrozen = decode(first);
     CanvasResource cancelledTarget =
         materializeTarget(canvasId, nodeId, first.requestId(), firstFrozen.output(0));
-    runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1);
-    CanvasFunctionRun cancelledReplay = runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1);
+    runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL);
+    CanvasFunctionRun cancelledReplay =
+        runtimeTransactions.cancel(canvasId, nodeId, REQUEST_1, PRINCIPAL);
     assertEquals(CanvasFunctionRunStatus.CANCELLED, cancelledReplay.status());
     assertTrue(pinRepository.findByRun(canvasId, nodeId, first.requestId()).isEmpty());
     assertTrue(resourceRepository.findById(canvasId, cancelledTarget.id()).isEmpty());
@@ -81,7 +82,12 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
             DomainException.class,
             () ->
                 runtimeTransactions.resolve(
-                    UUID.randomUUID(), UUID.randomUUID(), REQUEST_1, null, "verification"));
+                    UUID.randomUUID(),
+                    UUID.randomUUID(),
+                    REQUEST_1,
+                    null,
+                    "verification",
+                    PRINCIPAL));
     assertEquals(DomainErrorCode.VALIDATION, error.code());
     assertEquals("resolution is required", error.getMessage());
   }
@@ -102,7 +108,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
       assertValidation(
           () ->
               transactions.execute(
-                  status -> runtimeTransactions.cancel(canvasId, nodeId, invalid)));
+                  status -> runtimeTransactions.cancel(canvasId, nodeId, invalid, PRINCIPAL)));
       assertValidation(
           () ->
               transactions.execute(
@@ -112,7 +118,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
                           nodeId,
                           invalid,
                           CanvasFunctionUnknownResolution.RESUME,
-                          "verification")));
+                          "verification",
+                          PRINCIPAL)));
     }
 
     assertEquals(
@@ -137,7 +144,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
             status -> {
               CanvasFunctionStartResult result =
                   runtimeTransactions.start(
-                      canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()));
+                      canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()), PRINCIPAL);
               // 事务内租用仍然打开：释放必须等到 afterCompletion，而不是方法返回前。
               assertEquals(1, catalogSource.openLeases());
               return result;
@@ -156,7 +163,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
 
     transactions.execute(
         status -> {
-          runtimeTransactions.start(canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()));
+          runtimeTransactions.start(
+              canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()), PRINCIPAL);
           assertEquals(1, catalogSource.openLeases());
           status.setRollbackOnly();
           return null;
@@ -177,7 +185,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
         IllegalStateException.class,
         () ->
             runtimeTransactions.start(
-                canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name())));
+                canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()), PRINCIPAL));
 
     assertEquals(0, catalogSource.openLeases());
     assertTrue(runRepository.findByNodeId(nodeId).isEmpty());
@@ -196,7 +204,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
         transactions
             .execute(
                 status ->
-                    driftTransactions.start(canvasId, nodeId, REQUEST_1, versionOf(DEFINITION)))
+                    driftTransactions.start(
+                        canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL))
             .run();
     CanvasFunctionBinding frozen = decode(run).binding();
     assertEquals(DEFINITION, frozen.definition());
@@ -227,7 +236,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
                 transactions.execute(
                     status ->
                         driftTransactions.start(
-                            canvasId, otherNode, REQUEST_2, versionOf(DEFINITION))));
+                            canvasId, otherNode, REQUEST_2, versionOf(DEFINITION), PRINCIPAL)));
     assertEquals("FUNCTION_RUN_CONFLICT", rejected.reason());
     assertTrue(runRepository.findByNodeId(otherNode).isEmpty());
     assertEquals(versionBeforeReject, version(canvasId));
@@ -256,7 +265,11 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
                 transactions.execute(
                     status ->
                         candidate.start(
-                            canvasId, nodeId, REQUEST_1, versionOf(MULTI_MEDIA_DEFINITION))));
+                            canvasId,
+                            nodeId,
+                            REQUEST_1,
+                            versionOf(MULTI_MEDIA_DEFINITION),
+                            PRINCIPAL)));
 
     assertEquals("FUNCTION_RUN_CONFLICT", conflict.reason());
     assertEquals(0, adapter.preflightCalls, "stale fingerprint must not reach the adapter");
@@ -287,7 +300,8 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
               () ->
                   transactions.execute(
                       status ->
-                          candidate.start(canvasId, nodeId, REQUEST_1, versionOf(DEFINITION))));
+                          candidate.start(
+                              canvasId, nodeId, REQUEST_1, versionOf(DEFINITION), PRINCIPAL)));
 
       assertEquals("FUNCTION_RUN_CONFLICT", conflict.reason());
       assertEquals(
@@ -321,7 +335,9 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
 
       CanvasFunctionRun first =
           transactions
-              .execute(status -> candidate.start(canvasId, nodeId, REQUEST_1, acceptedVersion))
+              .execute(
+                  status ->
+                      candidate.start(canvasId, nodeId, REQUEST_1, acceptedVersion, PRINCIPAL))
               .run();
       long versionAfterStart = version(canvasId);
       int acquiresAfterStart = source.acquireCalls();
@@ -331,7 +347,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
 
       CanvasFunctionStartResult replay =
           transactions.execute(
-              status -> candidate.start(canvasId, nodeId, REQUEST_1, acceptedVersion));
+              status -> candidate.start(canvasId, nodeId, REQUEST_1, acceptedVersion, PRINCIPAL));
 
       assertFalse(replay.created());
       assertEquals(first.requestId(), replay.run().requestId());
@@ -376,7 +392,11 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
                 transactions.execute(
                     status ->
                         runtimeTransactions.start(
-                            canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()))));
+                            canvasId,
+                            nodeId,
+                            REQUEST_1,
+                            currentVersion(DEFINITION.name()),
+                            PRINCIPAL)));
     assertEquals(DomainErrorCode.VALIDATION, rejected.code());
 
     assertEquals(0, catalogSource.openLeases());

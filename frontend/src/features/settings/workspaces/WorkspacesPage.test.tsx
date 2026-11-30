@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { SettingsRoute } from '@/app/SettingsRoute'
 import { AccountContext } from '@/features/account/account-context'
+import type { WorkspaceDTO, WorkspaceMemberDTO, WorkspacePatchDTO } from '@/shared/api/generated/contracts'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 
 vi.mock('@/features/settings/system-settings-service', () => ({
@@ -12,7 +13,7 @@ vi.mock('@/features/settings/system-settings-service', () => ({
 }))
 
 const adminPath = '/api/admin/workspaces'
-const workspace = {
+const workspace: WorkspaceDTO = {
   id: '00000000-0000-4000-8000-000000000001', title: '研发', version: '0', defaultYoloEnabled: false,
 }
 const workspacePath = `${adminPath}/${workspace.id}`
@@ -20,7 +21,7 @@ const membersPath = `${workspacePath}/members`
 const admin = { id: '00000000-0000-4000-8000-000000000002', username: 'admin', enabled: true, role: 'ADMIN', profile: {} } as const
 const alice = { id: '00000000-0000-4000-8000-000000000003', username: 'alice', enabled: true, role: 'USER' } as const
 const disabled = { id: '00000000-0000-4000-8000-000000000004', username: 'disabled', enabled: false, role: 'USER' } as const
-const member = { userId: alice.id, username: alice.username, enabled: true }
+const member: WorkspaceMemberDTO = { userId: alice.id, username: alice.username, enabled: true }
 const environmentId = '00000000-0000-4000-8000-000000000005'
 const json = (body: unknown) => Response.json(body)
 const problem = (status: number, code: string, reason?: string) => new Response(JSON.stringify({ status, code, reason }), {
@@ -101,17 +102,17 @@ it('creates and manages a zero-member workspace, replaying the same creation key
 
 // A concurrent rename must not silently rebase the draft onto a newer expectedVersion.
 it('reloads the metadata on a version conflict and saves only reviewed changes, including explicit null', async () => {
-  let saved = { ...workspace, defaultAgentName: 'helper' as string | null, archivedAt: null as string | null, defaultEnvironmentId: null as string | null }
+  let saved: WorkspaceDTO = { ...workspace, defaultAgentName: 'helper' }
   const { fetch, user } = mount({
     [`GET ${adminPath}`]: () => json([saved]),
     [`PATCH ${workspacePath}`]: init => {
-      const patch = JSON.parse(String(init.body))
+      const patch: WorkspacePatchDTO = JSON.parse(String(init.body))
       if (patch.expectedVersion !== saved.version) return problem(409, 'version_conflict')
       saved = {
         ...saved,
         version: String(Number(saved.version) + 1),
         title: patch.title ?? saved.title,
-        archivedAt: patch.archived === undefined ? saved.archivedAt : patch.archived ? '2026-01-01T00:00:00Z' : null,
+        archivedAt: patch.archived == null ? saved.archivedAt : patch.archived ? Date.UTC(2026, 0, 1) : null,
         defaultAgentName: patch.defaultAgentName === undefined ? saved.defaultAgentName : patch.defaultAgentName,
         defaultEnvironmentId: patch.defaultEnvironmentId === undefined ? saved.defaultEnvironmentId : patch.defaultEnvironmentId,
         defaultYoloEnabled: patch.defaultYoloEnabled ?? saved.defaultYoloEnabled,
@@ -165,7 +166,7 @@ it('reloads the metadata on a version conflict and saves only reviewed changes, 
 
 // A membership update changes only one user's assignment and is followed by an authoritative read.
 it('adds an eligible user and removes that member after confirmation', async () => {
-  let members: (typeof member)[] = []
+  let members: WorkspaceMemberDTO[] = []
   const { fetch, user } = mount({
     [`GET ${adminPath}`]: () => json([workspace]),
     [`GET ${membersPath}`]: () => json(members),

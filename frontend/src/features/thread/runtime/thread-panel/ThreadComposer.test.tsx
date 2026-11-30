@@ -2265,7 +2265,6 @@ describe('ThreadComposer attachment pills', () => {
         type: 'READY',
         blobId: 'blob-existing',
         expiresAt: 0,
-        format: null,
         originalWidth: null,
         originalHeight: null,
         storedWidth: null,

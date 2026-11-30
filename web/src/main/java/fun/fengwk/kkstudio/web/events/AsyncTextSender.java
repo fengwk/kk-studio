@@ -8,28 +8,16 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Objects;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
-/**
- * 每 Session 的有界串行异步文本与 ping 发送队列。
- *
- * <p>发送基于 Jetty 原生 {@link org.eclipse.jetty.websocket.api.Session} 的 {@link
- * Session#sendText(String, Callback)} 与 {@link Session#sendPing(ByteBuffer, Callback)}， 文本与原生 ping
- * 全部走异步 {@link Callback}，同一时刻只有一个 in-flight 发送（在 Callback 回调里发起下一帧）， 严格保证帧串行按序且绝不并发写入底层的网络通道。
- *
- * <p>单帧发送超时通过显式截止时间（基于调度器）实现：当一帧发起在途发送时调度超时任务， 若在超时时间内未收到完成回调，则触发发送超时并关闭连接；完成回调（succeed /
- * fail）到达时立即取消超时任务。
- *
- * <p>待发缓冲按「帧数（capacity）+ 总 UTF-8 字节（maxBytes，含 in-flight 帧）」双限；任一越界或已失败时 {@link #enqueue} 返回 {@code
- * false}。
- *
- * <p>发送调用一律在 sender lock 之外发起：锁内只决定是否启动 drain 并转移帧/计数，锁外完成异步发送； Callback 完成回调驱动下一帧。队列满（过载）或发送失败时
- * {@link #fail} 清空队列、尽力发出 error 帧后在队尾关闭连接； 关闭后拒绝新入队。发送同步抛异常（如连接已断）也立即关闭连接。
- */
+/** 每 Session 的有界串行异步文本与 ping 发送队列。 */
 final class AsyncTextSender {
 
   private final Session session;
@@ -37,19 +25,20 @@ final class AsyncTextSender {
   private final long maxBytes;
   private final long sendTimeoutMillis;
   private final ScheduledExecutorService scheduler;
+  private final Executor admissionExecutor;
   private final Object lock = new Object();
   private final ArrayDeque<Outbound> queue;
   private long queuedBytes;
-  private long inFlightBytes;
   private boolean draining;
+  private Outbound current;
+  private boolean currentCommitted;
   private boolean failed;
   private int closeCode = StatusCode.SERVER_ERROR;
   private String closeReason = "event channel send failed";
 
-  /** 同一物理写入链上的文本帧或原生 ping；ping 不占 UTF-8 字节但占队列槽位。 */
-  private record Outbound(String text) {
+  private record Outbound(String text, int bytes, BooleanSupplier admission) {
     private static Outbound ping() {
-      return new Outbound(null);
+      return new Outbound(null, 0, null);
     }
 
     private boolean isPing() {
@@ -63,8 +52,19 @@ final class AsyncTextSender {
       long maxBytes,
       long sendTimeoutMillis,
       ScheduledExecutorService scheduler) {
+    this(session, capacity, maxBytes, sendTimeoutMillis, scheduler, Runnable::run);
+  }
+
+  AsyncTextSender(
+      Session session,
+      int capacity,
+      long maxBytes,
+      long sendTimeoutMillis,
+      ScheduledExecutorService scheduler,
+      Executor admissionExecutor) {
     this.session = Objects.requireNonNull(session, "session");
     this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+    this.admissionExecutor = Objects.requireNonNull(admissionExecutor, "admissionExecutor");
     if (capacity <= 0) {
       throw new IllegalArgumentException("capacity must be positive");
     }
@@ -80,27 +80,30 @@ final class AsyncTextSender {
     this.queue = new ArrayDeque<>(capacity);
   }
 
-  /** 入队一帧；待发帧数（含在途）达到容量、待发 UTF-8 字节（含在途）达到上限或已失败时返回 {@code false}。 单帧本身超过字节上限也拒绝。 */
   boolean enqueue(String text) {
+    return enqueue(text, null);
+  }
+
+  /** A null guard denotes a control frame without sensitive resource data. */
+  boolean enqueue(String text, BooleanSupplier admission) {
     Objects.requireNonNull(text, "text");
-    return enqueue(new Outbound(text), utf8Bytes(text));
+    return enqueue(new Outbound(text, utf8Bytes(text), admission));
   }
 
-  /** 入队一个原生 ping；与文本帧共用同一串行物理写入链与有界队列。 */
   boolean enqueuePing() {
-    return enqueue(Outbound.ping(), 0);
+    return enqueue(Outbound.ping());
   }
 
-  private boolean enqueue(Outbound frame, int bytes) {
+  private boolean enqueue(Outbound frame) {
     boolean startDrain;
     synchronized (lock) {
       if (failed
-          || queue.size() + (draining ? 1 : 0) >= capacity
-          || queuedBytes + (draining ? inFlightBytes : 0) + bytes > maxBytes) {
+          || queue.size() + (current != null ? 1 : 0) >= capacity
+          || queuedBytes + (current != null ? current.bytes() : 0L) + frame.bytes() > maxBytes) {
         return false;
       }
       queue.add(frame);
-      queuedBytes += bytes;
+      queuedBytes += frame.bytes();
       startDrain = !draining;
       if (startDrain) {
         draining = true;
@@ -112,10 +115,26 @@ final class AsyncTextSender {
     return true;
   }
 
-  /**
-   * 终止发送：清空队列，把 {@code errorFrame} 作为最后一帧发出，随后以 {@code code} 关闭连接。 已在途的发送完成后才关闭，保证 error 帧先于 close
-   * 帧到达。
-   */
+  void discardMatching(Predicate<BooleanSupplier> filter) {
+    Objects.requireNonNull(filter, "filter");
+    synchronized (lock) {
+      queue.removeIf(
+          frame -> {
+            if (frame.admission() == null || !filter.test(frame.admission())) {
+              return false;
+            }
+            queuedBytes -= frame.bytes();
+            return true;
+          });
+      if (current != null
+          && !currentCommitted
+          && current.admission() != null
+          && filter.test(current.admission())) {
+        releaseCurrentLocked();
+      }
+    }
+  }
+
   void fail(String errorFrame, int code, String reason) {
     Objects.requireNonNull(errorFrame, "errorFrame");
     boolean startDrain;
@@ -124,12 +143,16 @@ final class AsyncTextSender {
         return;
       }
       failed = true;
-      this.closeCode = code;
-      this.closeReason = reason;
+      if (current != null && !currentCommitted) {
+        releaseCurrentLocked();
+      }
+      closeCode = code;
+      closeReason = reason;
       queue.clear();
       queuedBytes = 0;
-      queue.add(new Outbound(errorFrame));
-      queuedBytes += utf8Bytes(errorFrame);
+      Outbound terminal = new Outbound(errorFrame, utf8Bytes(errorFrame), null);
+      queue.add(terminal);
+      queuedBytes = terminal.bytes();
       startDrain = !draining;
       if (startDrain) {
         draining = true;
@@ -140,27 +163,27 @@ final class AsyncTextSender {
     }
   }
 
-  /**
-   * 丢弃尚未发送的帧并停止发送链，但不主动关闭物理连接。
-   *
-   * <p>用于连接已经结束（或正由其它路径关闭）时释放排队帧；失败状态或待发送的 error 帧不会被清掉。
-   */
   void discard() {
     synchronized (lock) {
       if (failed) {
         return;
       }
       failed = true;
+      if (current != null && !currentCommitted) {
+        releaseCurrentLocked();
+      }
       queue.clear();
       queuedBytes = 0;
     }
   }
 
-  /** 立即停止发送并以给定原因关闭物理连接（用于原生 pong 超时等无需再投递 error 帧的收敛路径）。 */
   void close(int code, String reasonText) {
     Objects.requireNonNull(reasonText, "reasonText");
     synchronized (lock) {
       failed = true;
+      if (current != null && !currentCommitted) {
+        releaseCurrentLocked();
+      }
       closeCode = code;
       closeReason = reasonText;
       queue.clear();
@@ -179,24 +202,65 @@ final class AsyncTextSender {
     }
   }
 
-  /** 取下一帧并发送；Callback 完成回调驱动下一帧，全程不持有 sender lock 调用外部发送。 */
   private void drain() {
     Outbound frame;
     synchronized (lock) {
       frame = queue.poll();
       if (frame == null) {
         draining = false;
-        inFlightBytes = 0;
+        releaseCurrentLocked();
       } else {
-        inFlightBytes = frame.isPing() ? 0 : utf8Bytes(frame.text());
-        queuedBytes -= inFlightBytes;
+        current = frame;
+        currentCommitted = false;
+        queuedBytes -= frame.bytes();
       }
     }
     if (frame == null) {
       closeIfFailed();
       return;
     }
+    BooleanSupplier admission = frame.admission();
+    if (admission != null) {
+      try {
+        // Do not capture the payload in the worker: discardMatching can release it during JDBC.
+        admissionExecutor.execute(() -> checkAdmission(admission));
+      } catch (RuntimeException error) {
+        sendFailed(error);
+      }
+      return;
+    }
+    sendFrame(frame);
+  }
 
+  private void checkAdmission(BooleanSupplier admission) {
+    final boolean active;
+    synchronized (lock) {
+      active = current != null;
+    }
+    boolean allowed;
+    try {
+      allowed = active && admission.getAsBoolean();
+    } catch (Throwable error) {
+      sendFailed(error);
+      return;
+    }
+    Outbound frame;
+    synchronized (lock) {
+      // This worker owns the drain; no new head can be picked while it checks the old one.
+      frame = allowed ? current : null;
+      if (!allowed) {
+        releaseCurrentLocked();
+      }
+    }
+    if (frame == null) {
+      drain();
+    } else {
+      sendFrame(frame);
+    }
+  }
+
+  /** Schedule timeout before a final locked commit immediately preceding Jetty's send call. */
+  private void sendFrame(Outbound frame) {
     AtomicBoolean completed = new AtomicBoolean(false);
     ScheduledFuture<?> timeoutTask;
     try {
@@ -213,19 +277,39 @@ final class AsyncTextSender {
           public void succeed() {
             if (completed.compareAndSet(false, true)) {
               cancelTimeout(timeoutTask);
+              synchronized (lock) {
+                if (current == frame) {
+                  releaseCurrentLocked();
+                }
+              }
               drain();
             }
           }
 
           @Override
-          public void fail(Throwable x) {
+          public void fail(Throwable error) {
             if (completed.compareAndSet(false, true)) {
               cancelTimeout(timeoutTask);
-              sendFailed(x);
+              sendFailed(error);
             }
           }
         };
 
+    boolean committed;
+    synchronized (lock) {
+      committed = current == frame && !completed.get();
+      if (committed) {
+        currentCommitted = true;
+      } else if (current == frame) {
+        releaseCurrentLocked();
+      }
+    }
+    if (!committed) {
+      cancelTimeout(timeoutTask);
+      completed.set(true);
+      drain();
+      return;
+    }
     try {
       if (frame.isPing()) {
         session.sendPing(ByteBuffer.allocate(0), callback);
@@ -238,6 +322,11 @@ final class AsyncTextSender {
         sendFailed(error);
       }
     }
+  }
+
+  private void releaseCurrentLocked() {
+    current = null;
+    currentCommitted = false;
   }
 
   private ScheduledFuture<?> scheduleTimeout(AtomicBoolean completed) {
@@ -262,9 +351,9 @@ final class AsyncTextSender {
   private void sendFailed(Throwable error) {
     synchronized (lock) {
       failed = true;
+      releaseCurrentLocked();
       queue.clear();
       queuedBytes = 0;
-      inFlightBytes = 0;
     }
     closeSession();
   }

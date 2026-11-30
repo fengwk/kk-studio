@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSour
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -30,12 +31,16 @@ public class CanvasFunctionService {
   private final CanvasFunctionRunStateCodec stateCodec;
 
   public CanvasFunctionRun start(
-      UUID canvasId, UUID nodeId, String requestId, CanvasFunctionVersion expectedVersion) {
+      UUID canvasId,
+      UUID nodeId,
+      String requestId,
+      CanvasFunctionVersion expectedVersion,
+      StudioPrincipal principal) {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     CanvasFunctionStartResult result =
-        transactions.start(canvasId, nodeId, requestId, expectedVersion);
+        transactions.start(canvasId, nodeId, requestId, expectedVersion, principal);
     return result.run();
   }
 
@@ -46,8 +51,9 @@ public class CanvasFunctionService {
         .orElseThrow(() -> notFound("Canvas Function run not found"));
   }
 
-  public CanvasFunctionRun cancel(UUID canvasId, UUID nodeId, String requestId) {
-    CanvasFunctionRun result = transactions.cancel(canvasId, nodeId, requestId);
+  public CanvasFunctionRun cancel(
+      UUID canvasId, UUID nodeId, String requestId, StudioPrincipal principal) {
+    CanvasFunctionRun result = transactions.cancel(canvasId, nodeId, requestId, principal);
     if (result.status() == CanvasFunctionRunStatus.CANCELLED) {
       bestEffortAdapterCancel(result);
     }
@@ -59,11 +65,12 @@ public class CanvasFunctionService {
       UUID nodeId,
       String requestId,
       CanvasFunctionUnknownResolution resolution,
-      String verification) {
+      String verification,
+      StudioPrincipal principal) {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     CanvasFunctionRun result =
-        transactions.resolve(canvasId, nodeId, requestId, resolution, verification);
+        transactions.resolve(canvasId, nodeId, requestId, resolution, verification, principal);
     if (result.status() == CanvasFunctionRunStatus.CANCELLED) {
       bestEffortAdapterCancel(result);
     }

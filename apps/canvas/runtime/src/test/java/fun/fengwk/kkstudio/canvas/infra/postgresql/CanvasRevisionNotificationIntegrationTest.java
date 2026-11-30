@@ -17,6 +17,8 @@ import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.CanvasResourceInput;
 import fun.fengwk.kkstudio.canvas.CanvasTransform;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 
 import java.sql.Connection;
 import java.util.List;
@@ -37,6 +39,8 @@ class CanvasRevisionNotificationIntegrationTest extends PostgresCanvasInfraTestS
 
   private static final CanvasTransform TRANSFORM = new CanvasTransform(0, 0, 10, 10);
   private static final UUID USER_ID = UUID.randomUUID();
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(USER_ID, "user", StudioRole.USER);
 
   @Autowired private CanvasCommandService commandService;
   @Autowired private CanvasDocuments canvasDocuments;
@@ -144,7 +148,7 @@ class CanvasRevisionNotificationIntegrationTest extends PostgresCanvasInfraTestS
                       "node",
                       TRANSFORM,
                       List.of(new CanvasResourceInput.Text("text", "body")))),
-              USER_ID));
+              PRINCIPAL));
       assertRevisionNotification(listener, canvasId + ":1");
 
       assertInstanceOf(
@@ -153,7 +157,7 @@ class CanvasRevisionNotificationIntegrationTest extends PostgresCanvasInfraTestS
               canvasId,
               UUID.randomUUID(),
               List.of(new CanvasCommand.RenameNode(nodeId, "node", "node")),
-              USER_ID));
+              PRINCIPAL));
       assertNoNotification(listener);
     }
   }

@@ -35,6 +35,9 @@ import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
@@ -59,6 +62,8 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
 
   private static final CanvasTransform TRANSFORM = new CanvasTransform(10, 20, 100, 80);
   private static final UUID USER_ID = UUID.randomUUID();
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(USER_ID, "user", StudioRole.USER);
 
   @Autowired private CanvasCommandService commandService;
   @Autowired private CanvasDocuments documents;
@@ -67,6 +72,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private TransactionalCanvasCaller transactionalCaller;
   @MockitoBean private StorageMaintenance storageBlobSweeper;
   @MockitoBean private CanvasUploadOwnership uploadOwnership;
+  @MockitoBean private ResourceAccess resourceAccess;
 
   @BeforeEach
   void configureReadyUploadFixture() {
@@ -304,7 +310,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
   private long apply(CanvasDocument canvas, CanvasCommand... commands) {
     CanvasCommandResult result =
         commandService.applyCommandsFromUploads(
-            canvas.id(), UUID.randomUUID(), List.of(commands), USER_ID);
+            canvas.id(), UUID.randomUUID(), List.of(commands), PRINCIPAL);
     return assertInstanceOf(CanvasCommandResult.Accepted.class, result).patch().revision();
   }
 

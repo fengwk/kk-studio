@@ -212,7 +212,7 @@ public class WorkspaceService {
     } catch (DataIntegrityViolationException ex) {
       throw invalidDefaults();
     }
-    WorkspaceNotifications.notify(jdbc, id, "space", updated.version());
+    WorkspaceNotifications.notify(jdbc, id, "workspace", updated.version());
     WorkspaceNotifications.notifyMembers(jdbc, id);
     return updated;
   }

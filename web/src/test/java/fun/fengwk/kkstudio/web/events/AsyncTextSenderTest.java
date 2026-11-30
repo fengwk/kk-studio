@@ -22,13 +22,16 @@ import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 
 /** AsyncTextSender：Jetty 原生异步串行发送链、有界队列、显式截止时间超时、ping/文本按序互斥不并发、溢出/失败关闭与 error 帧兜底。 */
 class AsyncTextSenderTest {
@@ -388,6 +391,125 @@ class AsyncTextSenderTest {
 
     assertEquals(1, fake.calls.size(), "queued frames must be released on discard");
     assertFalse(sender.enqueue("c"), "discard must stop further enqueues");
+  }
+
+  @Test
+  void guardedHeadPreservesFifoAndSkipsDeniedFrame() {
+    FakeJettySession fake = new FakeJettySession();
+    ManualExecutor admission = new ManualExecutor();
+    AsyncTextSender sender =
+        new AsyncTextSender(
+            fake.session, 4, DEFAULT_MAX_BYTES, SEND_TIMEOUT_MILLIS, scheduler, admission);
+    AtomicInteger checks = new AtomicInteger();
+
+    assertTrue(
+        sender.enqueue(
+            "guarded",
+            () -> {
+              checks.incrementAndGet();
+              return false;
+            }));
+    assertTrue(sender.enqueue("next"));
+    assertEquals(0, fake.calls.size(), "protected head waits for admission");
+    admission.runNext();
+    assertEquals(1, checks.get());
+    assertEquals(1, fake.calls.size(), "denied head is skipped without breaking FIFO");
+    assertEquals("next", fake.calls.get(0).text);
+    fake.complete(0);
+  }
+
+  @Test
+  void purgeBeforePrecheckCancelsOnlyMatchingFramesAndFreesCapacity() {
+    FakeJettySession fake = new FakeJettySession();
+    ManualExecutor admission = new ManualExecutor();
+    AsyncTextSender sender =
+        new AsyncTextSender(fake.session, 3, 9L, SEND_TIMEOUT_MILLIS, scheduler, admission);
+    BooleanSupplierToken targeted = new BooleanSupplierToken(true);
+    BooleanSupplierToken unrelated = new BooleanSupplierToken(true);
+
+    assertTrue(sender.enqueue("中", targeted));
+    assertTrue(sender.enqueue("文", targeted));
+    assertTrue(sender.enqueue("字", unrelated));
+    assertFalse(sender.enqueue("dd"), "current precheck and queue both consume frame/byte budget");
+
+    sender.discardMatching(candidate -> candidate == targeted);
+    assertTrue(sender.enqueue("语"), "purging a queued frame immediately frees capacity");
+    assertTrue(sender.enqueue("言"), "purging the head releases its budget before the worker runs");
+    assertFalse(sender.enqueue("x"));
+
+    admission.runNext();
+    assertEquals(0, fake.calls.size(), "purged current frame must not reach transport");
+    assertEquals(
+        1, admission.size(), "next protected head is admitted only after current task returns");
+    admission.runNext();
+    assertEquals(1, fake.calls.size());
+    assertEquals("字", fake.calls.get(0).text);
+    fake.complete(0);
+    assertEquals("语", fake.calls.get(1).text);
+    fake.complete(1);
+    assertEquals("言", fake.calls.get(2).text);
+    fake.complete(2);
+  }
+
+  @Test
+  void admissionHeadAndQueuedFramesCountUtf8BytesWhileCheckIsPending() {
+    FakeJettySession fake = new FakeJettySession();
+    ManualExecutor admission = new ManualExecutor();
+    AsyncTextSender sender =
+        new AsyncTextSender(fake.session, 4, 6L, SEND_TIMEOUT_MILLIS, scheduler, admission);
+
+    assertTrue(sender.enqueue("中", () -> true));
+    assertTrue(sender.enqueue("文", () -> true));
+    assertFalse(
+        sender.enqueue("x"), "UTF-8 bytes of current admission and queue are both reserved");
+    assertEquals(1, admission.size(), "queued admission is not checked before its turn");
+  }
+
+  @Test
+  void rejectedAdmissionExecutorFailsClosedWithoutSendingFrame() {
+    FakeJettySession fake = new FakeJettySession();
+    Executor rejecting =
+        task -> {
+          throw new RejectedExecutionException("executor stopped");
+        };
+    AsyncTextSender sender =
+        new AsyncTextSender(
+            fake.session, 2, DEFAULT_MAX_BYTES, SEND_TIMEOUT_MILLIS, scheduler, rejecting);
+
+    assertTrue(sender.enqueue("guarded", () -> true));
+    assertTrue(sender.isFailed());
+    assertEquals(0, fake.calls.size());
+    verify(fake.session).close(eq(StatusCode.SERVER_ERROR), any(String.class), any(Callback.class));
+  }
+
+  private static final class BooleanSupplierToken implements BooleanSupplier {
+    private final boolean result;
+
+    private BooleanSupplierToken(boolean result) {
+      this.result = result;
+    }
+
+    @Override
+    public boolean getAsBoolean() {
+      return result;
+    }
+  }
+
+  private static final class ManualExecutor implements Executor {
+    private final ArrayDeque<Runnable> tasks = new ArrayDeque<>();
+
+    @Override
+    public void execute(Runnable command) {
+      tasks.add(command);
+    }
+
+    private int size() {
+      return tasks.size();
+    }
+
+    private void runNext() {
+      tasks.remove().run();
+    }
   }
 
   private static final class OutboundCall {

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { PanelsTopLeft } from 'lucide-react'
 import { useState } from 'react'
+import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { ResourceCard } from '@/shared/ui/cards/ResourceCard'
 import { ResourceGrid } from '@/shared/ui/cards/ResourceGrid'
@@ -8,7 +9,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { Badge } from '@/shared/ui/data/Badge'
 import { CreateCard } from '@/shared/ui/feedback/CreateCard'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
-import { adminWorkspaceKeys, workspaceAdminApi, type WorkspaceDTO } from './workspace-admin-api'
+import { adminWorkspaceKeys, workspaceAdminApi } from './workspace-admin-api'
 import { CreateWorkspaceDialog, EditWorkspaceDialog } from './WorkspaceMetadataDialogs'
 import { WorkspaceMembersDialog } from './WorkspaceMembersDialog'
 import './workspaces.css'
@@ -40,7 +41,7 @@ export function WorkspacesPage({ adminId }: { adminId: string }) {
     <ResourceGrid columns="two">
       <CreateCard compact title={t('settings.workspaces.create')} onClick={() => setDialog({ kind: 'create' })} />
       {workspaces.data?.map(workspace => <ResourceCard key={workspace.id} icon={<PanelsTopLeft />} title={workspace.title}
-        badge={workspace.archivedAt ? <Badge>{t('settings.workspaces.archived')}</Badge> : undefined}
+        badge={workspace.archivedAt != null ? <Badge>{t('settings.workspaces.archived')}</Badge> : undefined}
         actions={<>
           <Button variant="secondary" size="compact" aria-label={t('settings.workspaces.editTitle', { name: workspace.title })} disabled={workspaces.isError}
             onClick={() => setDialog({ kind: 'edit', workspace })}>{t('settings.workspaces.edit')}</Button>

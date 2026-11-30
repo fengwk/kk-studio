@@ -21,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -139,6 +140,24 @@ class RealtimeSubscriptionServiceTest {
     service.unregister(THREAD);
     verify(delete).param("threadId", THREAD);
     verify(delete).param("nodeInstanceId", LOCAL);
+    verify(delete).update();
+  }
+
+  @Test
+  void deferredCleanupStopsRenewalAndPreservesANewerRegistration() {
+    var pending = new ArrayDeque<Runnable>();
+    var service = service(Duration.ofSeconds(1), System::nanoTime);
+    service.register(THREAD, () -> {});
+    service.unregister(THREAD, pending::add);
+    service.renewLocalSubscriptions();
+    verify(upsert).update();
+    verify(delete, never()).update();
+
+    service.register(THREAD, () -> {});
+    pending.remove().run();
+    verify(delete, never()).update();
+    service.unregister(THREAD, pending::add);
+    pending.remove().run();
     verify(delete).update();
   }
 

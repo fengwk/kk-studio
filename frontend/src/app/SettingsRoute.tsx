@@ -26,6 +26,7 @@ import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { useUnsavedChangesConfirmation } from '@/shared/ui/overlays/useUnsavedChangesConfirmation'
 import '@/shared/ui/layout/list-row.css'
 import '@/features/settings/settings.css'
+import { SettingsPluginInbox } from './SettingsPluginInbox'
 import './SettingsRoute.css'
 
 const harness = [
@@ -79,7 +80,10 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
   else if (section === 'users') content = <UsersPage />
   else if (section === 'workspaces' && user?.role === 'ADMIN') content = <WorkspacesPage key={user.id} adminId={user.id} />
-  else if (section === 'plugins') content = <PluginsTab />
+  else if (section === 'plugins' && user?.role === 'ADMIN') content = <div className="settings-section-stack">
+    <SettingsPluginInbox key={user.id} />
+    <PluginsTab />
+  </div>
   else if (section === 'sync') content = <SyncTab reloadSettings={editor.reload} settingsDirty={editor.dirty} />
   else if (error) content = <div className="settings-error-state"><StateBlock title={error} tone="danger" /><Button onClick={editor.retryLoad}>{t('settings.retry')}</Button></div>
   else if (section === 'general') content = <section className="settings-card settings-deployment">

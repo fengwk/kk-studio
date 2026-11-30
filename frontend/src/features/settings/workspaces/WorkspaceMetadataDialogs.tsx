@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useRef, useState, type FormEvent } from 'react'
 import { ApiError, request } from '@/shared/api/client'
+import type { WorkspaceDTO, WorkspacePatchDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
@@ -11,7 +12,7 @@ import { TextInput } from '@/shared/ui/controls/TextInput'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { NameDialog } from '@/shared/ui/overlays/NameDialog'
-import { workspaceAdminApi, type WorkspaceDTO, type WorkspacePatchDTO } from './workspace-admin-api'
+import { workspaceAdminApi } from './workspace-admin-api'
 
 type DialogActions = { refresh: () => Promise<void>; onClose: () => void }
 const invalidTitle = (title: string) => title.length > 256 || /\p{Cc}/u.test(title)
@@ -46,7 +47,8 @@ export function EditWorkspaceDialog({ workspace, refresh, onClose }: DialogActio
   const agents = useQuery({ queryKey: ['workspace-agent-summaries'], queryFn: ({ signal }) => request('GET /api/platform/agent-summaries', {}, { signal }) })
   const environments = useQuery({ queryKey: ['workspace-environment-summaries'], queryFn: ({ signal }) => request('GET /api/platform/environment-summaries', {}, { signal }) })
   const [title, setTitle] = useState(workspace.title)
-  const [archived, setArchived] = useState(Boolean(workspace.archivedAt))
+  const wasArchived = workspace.archivedAt != null
+  const [archived, setArchived] = useState(wasArchived)
   const [agent, setAgent] = useState(workspace.defaultAgentName ?? '')
   const [environment, setEnvironment] = useState(workspace.defaultEnvironmentId ?? '')
   const [yolo, setYolo] = useState(workspace.defaultYoloEnabled)
@@ -57,7 +59,7 @@ export function EditWorkspaceDialog({ workspace, refresh, onClose }: DialogActio
   // The dialog edits a snapshot; background list refreshes must never advance its expectedVersion.
   const patch: WorkspacePatchDTO = { expectedVersion: workspace.version }
   if (title.trim() !== workspace.title) patch.title = title.trim()
-  if (archived !== Boolean(workspace.archivedAt)) patch.archived = archived
+  if (archived !== wasArchived) patch.archived = archived
   if (agent !== (workspace.defaultAgentName ?? '')) patch.defaultAgentName = agent || null
   if (environment !== (workspace.defaultEnvironmentId ?? '')) patch.defaultEnvironmentId = environment || null
   if (yolo !== workspace.defaultYoloEnabled) patch.defaultYoloEnabled = yolo

@@ -28,8 +28,8 @@ import java.util.function.IntSupplier;
 /**
  * 传输无关的事件通道 Hub：按资源维护本地订阅与上游生命周期，供 WebSocket 等传输层使用。
  *
- * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，chat-space
- * 使用按空间失效源，chat-spaces 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
+ * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，workspace
+ * 使用按空间失效源，workspaces 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
  * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。订阅原子返回建立瞬间的 durable cursor 作为 {@code subscribed} ack
  * 游标（全局提示型资源固定为 0，无持久游标的 Tree 资源同样为 0）。
  *
@@ -49,8 +49,8 @@ final class ApplicationEventHub implements AutoCloseable {
     THREAD,
     CANVAS,
     THREAD_TREE,
-    CHAT_SPACE,
-    CHAT_SPACES,
+    WORKSPACE,
+    WORKSPACES,
     INTERACTIONS,
     ENVIRONMENTS
   }
@@ -61,7 +61,7 @@ final class ApplicationEventHub implements AutoCloseable {
       if (requiresId(kind) && id == null) {
         throw new NullPointerException("id");
       }
-      if (!requiresId(kind) && kind != ResourceKind.CHAT_SPACES && id != null) {
+      if (!requiresId(kind) && kind != ResourceKind.WORKSPACES && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
     }
@@ -70,7 +70,7 @@ final class ApplicationEventHub implements AutoCloseable {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.CANVAS
           || kind == ResourceKind.THREAD_TREE
-          || kind == ResourceKind.CHAT_SPACE;
+          || kind == ResourceKind.WORKSPACE;
     }
   }
 
@@ -85,7 +85,7 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.WorkspaceChanged,
-          Signal.ChatSpacesChanged,
+          Signal.WorkspacesChanged,
           Signal.Resync {
     record Version(String version) implements Signal {}
 
@@ -117,7 +117,7 @@ final class ApplicationEventHub implements AutoCloseable {
 
     record WorkspaceChanged(WorkspaceNotifications.Change change) implements Signal {}
 
-    record ChatSpacesChanged() implements Signal {}
+    record WorkspacesChanged() implements Signal {}
 
     record Resync() implements Signal {}
   }
@@ -144,6 +144,7 @@ final class ApplicationEventHub implements AutoCloseable {
   private final HarnessChangeSubscriptions harnessChanges;
   private final RealtimeEventSource realtimeSource;
   private final RealtimeSubscriptionService realtimeSubscriptions;
+  private final Consumer<UUID> releaseRealtimeLease;
   private final CanvasVersionEventSource canvasVersionSource;
   private final NotificationInvalidationSource environmentChangeSource;
   private final IntSupplier maxBufferedSignals;
@@ -243,6 +244,35 @@ final class ApplicationEventHub implements AutoCloseable {
       Consumer<UUID> threadValidator,
       Consumer<UUID> threadTreeValidator,
       WorkspaceNotifications workspaceNotifications) {
+    this(
+        harnessChanges,
+        realtimeSource,
+        realtimeSubscriptions,
+        canvasVersionSource,
+        environmentChangeSource,
+        maxBufferedSignals,
+        threadTreeSnapshotPublisher,
+        threadSnapshotPublisher,
+        threadValidator,
+        threadTreeValidator,
+        workspaceNotifications,
+        realtimeSubscriptions::unregister);
+  }
+
+  ApplicationEventHub(
+      HarnessChangeSubscriptions harnessChanges,
+      RealtimeEventSource realtimeSource,
+      RealtimeSubscriptionService realtimeSubscriptions,
+      CanvasVersionEventSource canvasVersionSource,
+      NotificationInvalidationSource environmentChangeSource,
+      IntSupplier maxBufferedSignals,
+      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
+      ThreadSnapshotPublisher threadSnapshotPublisher,
+      Consumer<UUID> threadValidator,
+      Consumer<UUID> threadTreeValidator,
+      WorkspaceNotifications workspaceNotifications,
+      Consumer<UUID> releaseRealtimeLease) {
+    this.releaseRealtimeLease = Objects.requireNonNull(releaseRealtimeLease);
     this.workspaceNotifications = Objects.requireNonNull(workspaceNotifications);
     this.harnessChanges = Objects.requireNonNull(harnessChanges, "harnessChanges");
     this.realtimeSource = Objects.requireNonNull(realtimeSource, "realtimeSource");
@@ -268,6 +298,10 @@ final class ApplicationEventHub implements AutoCloseable {
    * @throws IllegalArgumentException 资源不存在
    * @throws IllegalStateException hub 已关闭
    */
+  Runnable subscribeWorkspaceRemovals(UUID userId, Consumer<UUID> consumer) {
+    return workspaceNotifications.subscribeWorkspaceRemovals(userId, consumer);
+  }
+
   Subscription subscribe(ResourceKey resource, Sink sink) {
     return subscribe(resource, sink, null);
   }
@@ -463,16 +497,16 @@ final class ApplicationEventHub implements AutoCloseable {
                 .subscribe(state.key.id(), event -> onExecutionTreeChange(state, event));
         state.invalidationRelease = subscription::close;
       }
-      case CHAT_SPACES -> state.invalidationRelease =
-          workspaceNotifications.subscribeChatSpaces(
+      case WORKSPACES -> state.invalidationRelease =
+          workspaceNotifications.subscribeWorkspaces(
               state.key.id(),
               change ->
                   fanout(
                       state,
                       change instanceof WorkspaceNotifications.Resync
                           ? new Signal.Resync()
-                          : new Signal.ChatSpacesChanged()));
-      case CHAT_SPACE -> state.invalidationRelease =
+                          : new Signal.WorkspacesChanged()));
+      case WORKSPACE -> state.invalidationRelease =
           workspaceNotifications.subscribe(
               state.key.id(),
               change ->
@@ -631,7 +665,7 @@ final class ApplicationEventHub implements AutoCloseable {
       return;
     }
     try {
-      realtimeSubscriptions.unregister(state.key.id());
+      releaseRealtimeLease.accept(state.key.id());
     } catch (RuntimeException error) {
       log.warn(
           "cannot release realtime subscription; relying on lease expiry threadId={}"
