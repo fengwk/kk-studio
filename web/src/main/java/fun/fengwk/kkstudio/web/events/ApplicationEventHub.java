@@ -28,8 +28,8 @@ import java.util.function.IntSupplier;
 /**
  * 传输无关的事件通道 Hub：按资源维护本地订阅与上游生命周期，供 WebSocket 等传输层使用。
  *
- * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，Chat
- * Spaces、Interactions、Environments 使用全局失效 source，Tree 使用按执行根的失效
+ * <p>每个资源只有一组共享上游：Thread 使用快照失效订阅 + realtime source，Canvas 使用 version source，chat-space
+ * 使用按空间失效源，chat-spaces 使用按用户隔离的失效源，Interactions 和 Environments 使用全局失效源，Tree 使用按执行根的失效
  * source。首个本地订阅建立上游，最后一个释放时关闭；重复订阅幂等由传输层保证。订阅原子返回建立瞬间的 durable cursor 作为 {@code subscribed} ack
  * 游标（全局提示型资源固定为 0，无持久游标的 Tree 资源同样为 0）。
  *
@@ -50,6 +50,7 @@ final class ApplicationEventHub implements AutoCloseable {
     CANVAS,
     THREAD_TREE,
     CHAT_SPACE,
+    CHAT_SPACES,
     INTERACTIONS,
     ENVIRONMENTS
   }
@@ -60,7 +61,7 @@ final class ApplicationEventHub implements AutoCloseable {
       if (requiresId(kind) && id == null) {
         throw new NullPointerException("id");
       }
-      if (!requiresId(kind) && id != null) {
+      if (!requiresId(kind) && kind != ResourceKind.CHAT_SPACES && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
     }
@@ -84,6 +85,7 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.InteractionsChanged,
           Signal.EnvironmentChanged,
           Signal.WorkspaceChanged,
+          Signal.ChatSpacesChanged,
           Signal.Resync {
     record Version(String version) implements Signal {}
 
@@ -114,6 +116,8 @@ final class ApplicationEventHub implements AutoCloseable {
     record EnvironmentChanged() implements Signal {}
 
     record WorkspaceChanged(WorkspaceNotifications.Change change) implements Signal {}
+
+    record ChatSpacesChanged() implements Signal {}
 
     record Resync() implements Signal {}
   }
@@ -459,6 +463,15 @@ final class ApplicationEventHub implements AutoCloseable {
                 .subscribe(state.key.id(), event -> onExecutionTreeChange(state, event));
         state.invalidationRelease = subscription::close;
       }
+      case CHAT_SPACES -> state.invalidationRelease =
+          workspaceNotifications.subscribeChatSpaces(
+              state.key.id(),
+              change ->
+                  fanout(
+                      state,
+                      change instanceof WorkspaceNotifications.Resync
+                          ? new Signal.Resync()
+                          : new Signal.ChatSpacesChanged()));
       case CHAT_SPACE -> state.invalidationRelease =
           workspaceNotifications.subscribe(
               state.key.id(),

@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoop;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
+import fun.fengwk.kkstudio.workspace.WorkspaceTreeService;
 
 import javax.sql.DataSource;
 
@@ -93,7 +94,9 @@ public class ApplicationEventConfiguration {
       SystemSettingsSnapshot systemSettingsSnapshot,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
       WorkspaceNotifications workspace,
-      ResourceAccess access) {
+      ResourceAccess access,
+      HarnessRuntime runtime,
+      WorkspaceTreeService workspaceTree) {
     HarnessNotificationBinding threadVersions = harnessNotifications.threadVersionsNotification();
     HarnessNotificationBinding threadSnapshots = harnessNotifications.threadSnapshotsNotification();
     HarnessNotificationBinding executionTree = harnessNotifications.executionTreeNotification();
@@ -121,14 +124,15 @@ public class ApplicationEventConfiguration {
                 threadSnapshots.channel(),
                 payload -> {
                   threadSnapshots.onNotification().accept(payload);
-                  workspaceThreadChanged(workspace, access, payload);
+                  workspaceThreadChanged(workspace, access, runtime, workspaceTree, payload);
                 },
-                () -> {
-                  threadSnapshots.onResync().run();
-                  workspace.resync();
-                }),
+                threadSnapshots.onResync()),
             new PostgresqlNotificationHandler(
                 WorkspaceNotifications.CHANNEL, workspace::onNotification, workspace::resync),
+            new PostgresqlNotificationHandler(
+                WorkspaceNotifications.CHAT_SPACES_CHANNEL,
+                workspace::onChatSpacesNotification,
+                workspace::resyncChatSpaces),
             // 画布版本失效：Canvas 拥有 canvas_revision 通道、payload 协议与 revision fan-out；Web 只建立 LISTEN
             // 并把信号转发给浏览器事件通道以触发图谱更新
             new PostgresqlNotificationHandler(
@@ -262,7 +266,11 @@ public class ApplicationEventConfiguration {
   }
 
   private static void workspaceThreadChanged(
-      WorkspaceNotifications workspace, ResourceAccess access, String payload) {
+      WorkspaceNotifications workspace,
+      ResourceAccess access,
+      HarnessRuntime runtime,
+      WorkspaceTreeService workspaceTree,
+      String payload) {
     UUID thread;
     try {
       thread = Uuids.parseCanonical(payload, "threadId");
@@ -270,10 +278,24 @@ public class ApplicationEventConfiguration {
       workspace.resync();
       return;
     }
+    var root = runtime.findRootThreadId(thread);
+    if (root.isEmpty()) {
+      return;
+    }
+    var session = access.rootSession(root.get());
+    if (session.isEmpty()) {
+      return;
+    }
     access
-        .rootSession(thread)
-        .flatMap(session -> access.owner(Kind.SESSION, session))
-        .ifPresent(owner -> workspace.threads(owner.spaceId()));
+        .owner(Kind.SESSION, session.get())
+        .ifPresent(
+            owner ->
+                workspaceTree
+                    .threadSnapshot(owner.spaceId(), root.get())
+                    .ifPresent(
+                        projection ->
+                            workspace.threads(
+                                owner.spaceId(), projection.treeVersion(), projection.thread())));
   }
 
   @Bean(name = "applicationEventTreeExecutor", destroyMethod = "shutdownNow")

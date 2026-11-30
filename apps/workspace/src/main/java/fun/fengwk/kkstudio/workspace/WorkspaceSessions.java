@@ -234,18 +234,18 @@ public class WorkspaceSessions {
 
   private WorkspaceThreadPlacementDTO renameInSnapshot(
       StudioPrincipal actor, UUID space, UUID id, ThreadRenameDTO request) {
-    var current = spaces.lock(actor, space);
+    spaces.lock(actor, space);
     requireThread(space, id);
+    String title = harnessTitle(request.title());
     try {
       runtime
           .getObject()
           .renameThread(
-              new RenameThreadCommand(id, harnessTitle(request.title())),
+              new RenameThreadCommand(id, title),
               WorkspaceInput.version(request.expectedVersion()));
     } catch (DomainException ex) {
       throw creationConflict(ex);
     }
-    spaces.treeChanged(space, current.treeVersion());
     return tree.threadPlacement(space, id);
   }
 

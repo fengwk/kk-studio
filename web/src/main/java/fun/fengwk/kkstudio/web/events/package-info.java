@@ -13,8 +13,8 @@
  * <p>客户端帧（严格 JSON，字段集精确）：
  *
  * <pre>{@code
- * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree","id":"<canonical UUID>"}}
- * {"type":"subscribe","resource":{"kind":"interactions"|"environments"}}
+ * {"type":"subscribe","resource":{"kind":"thread"|"canvas"|"thread-tree"|"chat-space","id":"<canonical UUID>"}}
+ * {"type":"subscribe","resource":{"kind":"interactions"|"environments"|"chat-spaces"}}
  * {"type":"unsubscribe","resource":{...}}
  * {"type":"refresh","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
  * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
@@ -41,7 +41,12 @@
  * 事件，{@code data} 固定为 {@code {nodes:[HarnessThreadTreeNodeDTO]}} 完整小快照；变化由服务端按执行根串行投影并合并尾随更新。每个本地
  * thread-tree 订阅登记后都强制请求当前完整快照，事件帧在 {@code subscribed} ack 帧之后才发送。{@code refresh} 只允许对当前连接已订阅的
  * thread-tree 资源使用，不改变引用计数；不支持的资源回 {@code INVALID_REFRESH_RESOURCE}，未订阅资源回 {@code
- * RESOURCE_NOT_SUBSCRIBED}。 快照投影或投递失败回资源级 {@code TREE_SNAPSHOT_FAILED}，不自动 resync 重试。
+ * RESOURCE_NOT_SUBSCRIBED}。 快照投影或投递失败回资源级 {@code TREE_SNAPSHOT_FAILED}，不自动 resync 重试。chat-space 的
+ * {@code threads} 事件携带 {@code {change:"threads",treeVersion,thread}}，只投递指定公开 Thread 的当前投影；Thread
+ * 状态刷新本身不递增结构版本。文件夹、Session/Canvas 资源标题及 placement 等树结构变更，在 workspace 写事务中递增 {@code
+ * treeVersion}，提交后发送带新版本的 {@code tree} 提示；Thread 改名和状态变化使用其行版本及 {@code threads} 摘要，不递增结构版本。无 ID 的
+ * {@code chat-spaces} 资源按连接用户隔离；空间创建以及成功提交的标题、归档状态、默认值等更新后发送 {@code changed} 事件 {@code
+ * {change:"chat-spaces"}}，不包含空间标识或名称。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出本连接单帧 UTF-8 预算，正文不在 wire 上：它与 {@code event}
  * 一样是该资源的逻辑交付（订阅仍有效），客户端必须回读权威 HTTP 事实。Thread 的 {@code version} 是顶层字段，取 快照的真实 DTO version（canonical

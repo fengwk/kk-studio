@@ -101,6 +101,11 @@ Thread Snapshot 只有一份 query 缓存，通过
 `resync` 和手动刷新发送 `refresh` 控制帧，不新增订阅。仅收到不带 version 的 `snapshot-ref` 时才合并
 并发提示、按原 query 回读权威树；较新的合法 WS 快照取消并取代迟到的 HTTP 结果。投影失败或坏载荷
 保留旧树并显示刷新失败，继续接收后续推送。没有定时回读。
+
+Workspace 目录按 `{kind:'chat-space',id}` 订阅。`tree` 事件携带递增后的 `treeVersion`，只在它严格高于缓存版本时触发完整目录 GET；重复或旧提示不导致重复读取。`threads` 事件携带 `{change:'threads',treeVersion,thread}`，其中 `thread` 是单个公开执行根的 `WorkspaceThreadDTO`。目录版本一致且目标已存在时，直接更新共享缓存中的单条摘要，保留其他分支。较旧 Thread 版本和重复摘要丢弃；子执行变化可能在同一根版本下更新状态或最近活动时间。迟到的 HTTP 响应不覆盖请求期间收到的较新补丁。没有目录基线、目录版本超前、Thread 版本跳号、目标不存在、载荷无效或 WebSocket 重连时，全量读取目录恢复。
+
+空间列表按无 ID 的 `{kind:'chat-spaces'}` 资源订阅。`changed` 事件的 `data` 固定为 `{change:'chat-spaces'}`，只表示当前登录用户的空间列表已变化；收到后读取权威空间列表，不从事件内容推断名称或 ID。
+
 待处理交互列表订阅全局 `interactions`：[`WorkspaceInbox`](../../frontend/src/features/workspace/WorkspaceInbox.tsx) 在 `changed`、首次订阅与 `resync` 时失效重读 `GET /api/harness/interactions`（分页排空并排除 `ENVIRONMENT_WAIT`，按 `rootThreadId` 去重、优先归属 `CHAT_SPACE` 的条目）。
 环境注册表与连接租约订阅 environments：changed、subscribed 与 resync 都回读权威列表；
 连接失效是时间事实而非写入事实，客户端只按最早的 `statusExpiresAt` 排一次回读（越过截止点一个短容差），

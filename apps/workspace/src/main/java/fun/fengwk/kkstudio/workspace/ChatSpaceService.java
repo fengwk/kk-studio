@@ -127,6 +127,7 @@ public class ChatSpaceService {
           .param("name", root)
           .param("key", nameKey(root))
           .update();
+      WorkspaceNotifications.notifyChatSpaces(jdbc, owner);
     }
     // Reconstruct the original response, not the subsequently edited space.
     return new Space(
@@ -201,6 +202,7 @@ public class ChatSpaceService {
               .query(Space.class)
               .single();
       WorkspaceNotifications.notify(jdbc, id, "space", updated.version());
+      WorkspaceNotifications.notifyChatSpaces(jdbc, actor.userId());
       return updated;
     } catch (DuplicateKeyException ex) {
       throw titleExists();
@@ -249,10 +251,6 @@ public class ChatSpaceService {
             .param("id", spaceId)
             .query(Long.class)
             .single();
-    return treeChanged(spaceId, version);
-  }
-
-  long treeChanged(UUID spaceId, long version) {
     WorkspaceNotifications.notify(jdbc, spaceId, "tree", version);
     return version;
   }

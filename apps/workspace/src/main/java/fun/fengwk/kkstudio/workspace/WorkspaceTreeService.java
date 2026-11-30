@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.workspace.dto.WorkspaceTreeDTO;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -95,18 +96,9 @@ public class WorkspaceTreeService {
             .collect(Collectors.toMap(ExecutionRootFacts::rootThreadId, Function.identity()));
     var bySession = new HashMap<UUID, List<WorkspaceThreadDTO>>();
     for (var thread : threads) {
-      var root = byRoot.get(thread.rootId());
-      var status = ThreadStatus.project(root);
       bySession
           .computeIfAbsent(thread.sessionId(), ignored -> new ArrayList<>())
-          .add(
-              new WorkspaceThreadDTO(
-                  thread.id(),
-                  thread.title(),
-                  wireState(status.state()),
-                  wireReason(status.reason()),
-                  Long.toString(thread.version()),
-                  root.lastActivityAt()));
+          .add(threadSummary(thread, byRoot.get(thread.rootId())));
     }
     var nodes = new HashMap<UUID, WorkspaceFolderDTO>();
     for (var folder : folders) {
@@ -132,6 +124,47 @@ public class WorkspaceTreeService {
                   session ? bySession.getOrDefault(edge.id(), List.of()) : null));
     }
     return new WorkspaceTreeDTO(Long.toString(space.treeVersion()), roots);
+  }
+
+  /** A single placed public root and its tree version from one committed read snapshot. */
+  public record ThreadProjection(String treeVersion, WorkspaceThreadDTO thread) {}
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Optional<ThreadProjection> threadSnapshot(UUID space, UUID rootId) {
+    var thread = harness.thread(rootId).orElse(null);
+    if (thread == null || !thread.rootId().equals(rootId)) {
+      return Optional.empty();
+    }
+    var edge = placements.find(space, thread.sessionId()).orElse(null);
+    if (edge == null || edge.kind() != Kind.SESSION) {
+      return Optional.empty();
+    }
+    Long treeVersion =
+        jdbc.sql("select tree_version from chat_space where id = :space")
+            .param("space", space)
+            .query(Long.class)
+            .optional()
+            .orElse(null);
+    if (treeVersion == null) {
+      return Optional.empty();
+    }
+    var facts = runtime.getObject().getExecutionRootFacts(List.of(rootId));
+    if (facts.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new ThreadProjection(Long.toString(treeVersion), threadSummary(thread, facts.getFirst())));
+  }
+
+  private static WorkspaceThreadDTO threadSummary(PublicThread thread, ExecutionRootFacts facts) {
+    var status = ThreadStatus.project(facts);
+    return new WorkspaceThreadDTO(
+        thread.id(),
+        thread.title(),
+        wireState(status.state()),
+        wireReason(status.reason()),
+        Long.toString(thread.version()),
+        facts.lastActivityAt());
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)

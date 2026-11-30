@@ -422,15 +422,23 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       }
       switch (frame) {
         case SubscriptionFrame subscription -> {
+          ResourceKey resource = bindResource(subscription.resource());
           if (subscription.type() == EventFrameCodec.SubscriptionType.SUBSCRIBE) {
-            subscribe(subscription.resource(), subscription.afterEntryId());
+            subscribe(resource, subscription.afterEntryId());
           } else {
-            unsubscribe(subscription.resource());
+            unsubscribe(resource);
           }
         }
-        case RefreshFrame refresh -> refresh(refresh.resource());
+        case RefreshFrame refresh -> refresh(bindResource(refresh.resource()));
         case IdeUseFrame ideUse -> acceptIdeUse(ideUse.use());
       }
+    }
+
+    private ResourceKey bindResource(ResourceKey resource) {
+      if (resource.kind() == ResourceKind.CHAT_SPACES) {
+        return new ResourceKey(ResourceKind.CHAT_SPACES, principal.userId());
+      }
+      return resource;
     }
 
     private void subscribe(ResourceKey resource, UUID afterEntryId) {
@@ -752,6 +760,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         case THREAD, THREAD_TREE -> access.allowsThread(actor, resource.id());
         case CANVAS -> access.allows(actor, Kind.CANVAS, resource.id());
         case CHAT_SPACE -> spaces.allows(actor, resource.id());
+        case CHAT_SPACES -> actor.userId().equals(resource.id());
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
     }

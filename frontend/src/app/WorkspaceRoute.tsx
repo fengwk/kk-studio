@@ -13,6 +13,7 @@ import { WorkspaceShell, type WorkspaceShellProps } from '@/features/workspace/W
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { createSpace, listSpaces } from '@/features/workspace/workspace-api'
+import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
@@ -52,7 +53,18 @@ export function WorkspaceRoute() {
   const location = useLocation()
   const navigate = useNavigate()
   const query = useQueryClient()
-  const spaces = useQuery({ queryKey: workspaceKeys.spaces(), queryFn: ({ signal }) => listSpaces(signal), enabled: Boolean(user) })
+  const spacesKey = workspaceKeys.spaces()
+  const spaces = useQuery({ queryKey: spacesKey, queryFn: ({ signal }) => listSpaces(signal), enabled: Boolean(user) })
+  useResourceSync(user ? { kind: 'chat-spaces' } : null, {
+    sync: async () => {
+      const filters = { queryKey: spacesKey, exact: true }
+      // A list read started before the notification may not include the committed change.
+      const wasFetching = query.getQueryState(spacesKey)?.fetchStatus === 'fetching'
+      await query.invalidateQueries(filters, { cancelRefetch: false })
+      if (wasFetching) await query.invalidateQueries(filters, { cancelRefetch: false })
+    },
+    syncOn: name => name === 'changed',
+  })
   const current = spaces.data?.find(space => space.id === spaceId)
   const storageKey = `workspace-last-active:${user?.id}`
   const idempotencyKey = useRef<string>(undefined)
