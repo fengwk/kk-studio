@@ -20,7 +20,7 @@ const sentinel = '普通回显 <sample> "quoted" | unmarked\nsecond line'
 async function fixture(t, { failLogin = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-results-only-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const [spaceId, sessionId, threadId, commandId] = Array.from({ length: 4 }, () => randomUUID())
+  const [spaceId, sessionId, threadId, commandId, userId] = Array.from({ length: 5 }, () => randomUUID())
   const threadPath = `/api/harness/threads/${threadId}`
   const requests = []
   const errors = []
@@ -48,6 +48,7 @@ async function fixture(t, { failLogin = false } = {}) {
         response.setHeader('Set-Cookie', 'studio_session=fixture; HttpOnly')
         return json({})
       }
+      if (url === '/api/auth/me') return json({ id: userId })
       if (url === '/api/platform/providers') return json([{
         name: model.providerName, providerType: model.providerType, baseUrl, credential: { configured: true },
       }])
@@ -60,8 +61,14 @@ async function fixture(t, { failLogin = false } = {}) {
         assert.deepEqual(execution.settings, { modelName: model.modelName, variant: model.variant })
         return json({ name, execution, version: '0' })
       }
-      if (url === '/api/chat-spaces' && method === 'POST') return json({ id: spaceId })
-      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+      if (url === '/api/admin/workspaces' && method === 'POST') {
+        return json({ id: spaceId, title: 'fixture', version: '0', defaultAgentName: 'fixture-agent' })
+      }
+      if (url === `/api/admin/workspaces/${spaceId}/members/${userId}` && method === 'PUT') {
+        response.writeHead(204).end()
+        return
+      }
+      if (url === `/api/workspaces/${spaceId}/sessions` && method === 'POST') {
         const { message, modelSelection } = await body()
         assert.equal(modelSelection.modelName, model.modelName)
         const text = message[0].text
@@ -89,8 +96,17 @@ async function fixture(t, { failLogin = false } = {}) {
         response.writeHead(upstream.status, { 'Content-Type': 'text/plain' })
         return response.end(await upstream.text())
       }
-      if (url === `/api/chat-spaces/${spaceId}/tree`) return json({ treeVersion: '1' })
-      if (method === 'DELETE') return json({})
+      if (url === `/api/workspaces/${spaceId}/tree`) return json({ treeVersion: '1' })
+      if (url === '/api/admin/workspaces' && method === 'GET') {
+        return json([{ id: spaceId, version: '1', defaultAgentName: 'fixture-agent', defaultEnvironmentId: null }])
+      }
+      if (url === `/api/admin/workspaces/${spaceId}` && method === 'PATCH') {
+        return json({ id: spaceId, version: '2', defaultAgentName: null, defaultEnvironmentId: null, archived: true })
+      }
+      if (method === 'DELETE') {
+        response.writeHead(204).end()
+        return
+      }
       throw new Error(`Unexpected fixture request: ${method} ${url}`)
     } catch (error) {
       errors.push(error)

@@ -11,8 +11,8 @@ import {
 import {
   acceptCommandBatch,
   approveToolInvocation,
+  archiveWorkspaceSpace,
   canonicalUuid,
-  createWorkspaceSpace,
   createWorkspaceSession,
   createWorkspaceBranch,
   getThread,
@@ -506,21 +506,24 @@ export function sanitizeArtifact(data) {
   return data
 }
 
-async function cleanupWorkspaceSession(ctx, spaceId, sessionId) {
-  if (!spaceId || !sessionId) return
+async function cleanupWorkspaceSession(ctx, workspaceId, sessionId) {
+  if (!workspaceId) return
   try {
-    const tree = (await ctx.call('GET', `/api/chat-spaces/${spaceId}/tree`)).json
-    await ctx.call(
-      'DELETE',
-      `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
-    )
+    if (sessionId) {
+      const tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
+      await ctx.call(
+        'DELETE',
+        `/api/workspaces/${workspaceId}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+      )
+    }
   } catch {
     // Best-effort cleanup must not replace the case result.
   }
+  await archiveWorkspaceSpace(ctx, workspaceId).catch(() => undefined)
 }
 
 async function createRealWorkspaceSession(ctx, title, agent, message, { modelSelection = agent.execution.settings, environmentId = null } = {}) {
-  const space = await createWorkspaceSpace(ctx, { title, defaultAgentName: agent.name })
+  const space = { id: await ctx.createSpace(title, { defaultAgentName: agent.name }) }
   const session = await createWorkspaceSession(ctx, space.id, {
     idempotencyKey: cid(),
     message: [{ type: 'TEXT', text: message }],
@@ -902,7 +905,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           execution: { driver: 'builtin', settings: { modelName, variant } },
           config: { tools: [], skills: [], subagents: [] },
         })).json
-        space = await createWorkspaceSpace(ctx, { title: name, defaultAgentName: agent.name })
+        space = { id: await ctx.createSpace(name, { defaultAgentName: agent.name }) }
         const message = [{ type: 'TEXT', text: 'What color is the image? Reply with exactly one English word.' }]
         const upload = await uploadPng(ctx, RED_PNG, 'red.png')
         message.push({ type: 'ATTACHMENT', uploadId: upload.id })
@@ -1126,10 +1129,7 @@ registerCase({
       })
       tempAgent = agentJson
 
-      space = await createWorkspaceSpace(ctx, {
-        title: `e2e-stop-partial-${suffix}`,
-        defaultAgentName: tempAgent.name,
-      })
+      space = { id: await ctx.createSpace(`e2e-stop-partial-${suffix}`, { defaultAgentName: tempAgent.name }) }
       const bootstrapped = await createWorkspaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         message: [{ type: 'TEXT', text: `stop partial materialize ${suffix}` }],
@@ -1355,10 +1355,7 @@ registerCase({
         config: { tools: [], skills: [], subagents: [] },
       })
       agent = agentJson
-      space = await createWorkspaceSpace(ctx, {
-        title: `e2e-branch-space-${suffix}`,
-        defaultAgentName: agent.name,
-      })
+      space = { id: await ctx.createSpace(`e2e-branch-space-${suffix}`, { defaultAgentName: agent.name }) }
 
       const mainMarker = `MAIN-BRANCH-SEED-${cid().slice(0, 8)}`
       const accepted = await createWorkspaceSession(ctx, space.id, {
@@ -1459,9 +1456,10 @@ registerCase({
       )
     } finally {
       if (space?.id && sessionId) {
-        const tree = (await ctx.call('GET', `/api/chat-spaces/${space.id}/tree`)).json
-        await ctx.call('DELETE', `/api/chat-spaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
+        const tree = (await ctx.call('GET', `/api/workspaces/${space.id}/tree`)).json
+        await ctx.call('DELETE', `/api/workspaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
       }
+      if (space?.id) await archiveWorkspaceSpace(ctx, space.id)
       await cleanupAgent(ctx, agent)
     }
   },
@@ -1623,10 +1621,7 @@ registerCase({
       writeFileSync(fixturePath, fixtureContent)
       const environment = (await listEnvironments(ctx)).find((candidate) => candidate.name === ctx.daemonEnv)
       assert(environment, `daemon Environment ${ctx.daemonEnv} is missing`)
-      space = await createWorkspaceSpace(ctx, {
-        title: `e2e-tool-space-${suffix}`,
-        defaultAgentName: toolAgent.name,
-      })
+      space = { id: await ctx.createSpace(`e2e-tool-space-${suffix}`, { defaultAgentName: toolAgent.name }) }
       const created = await createWorkspaceSession(ctx, space.id, {
         idempotencyKey: cid(),
         message: [{

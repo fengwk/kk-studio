@@ -58,6 +58,13 @@ export function composerDraftStorageKey(scope) {
   return `${COMPOSER_DRAFT_STORAGE_PREFIX}${scope}`
 }
 
+export async function authenticatedApiUserId(apiCtx) {
+  const response = await apiCtx.call('GET', '/api/auth/me')
+  assert(response.status === 200 && typeof response.json?.id === 'string' && response.json.id.trim(),
+    'authenticated account id is required from GET /api/auth/me')
+  return response.json.id
+}
+
 async function authenticatedUserId(page) {
   const userId = await page.evaluate(async () => {
     const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
@@ -279,7 +286,7 @@ export async function bindThreadComposer(page, goto, fixture) {
   if (page.url() !== 'about:blank') {
     await clearWorkspaceBrowserState(page, fixture)
   }
-  await goto(`/chat-spaces/${encodeURIComponent(fixture.space.id)}?thread=${encodeURIComponent(fixture.threadId)}`)
+  await goto(`/workspaces/${encodeURIComponent(fixture.space.id)}?thread=${encodeURIComponent(fixture.threadId)}`)
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
   await page.waitForFunction(
     () => !new URLSearchParams(window.location.search).has('thread'),
@@ -296,7 +303,7 @@ export async function bindBlankComposer(page, goto, fixture) {
   if (page.url() !== 'about:blank') {
     await clearWorkspaceBrowserState(page, fixture)
   }
-  await goto(`/chat-spaces/${encodeURIComponent(fixture.space.id)}`)
+  await goto(`/workspaces/${encodeURIComponent(fixture.space.id)}`)
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
   const activePane = page.locator('[data-pane-active]').first()
   const composer = await waitForComposer(page, activePane)
@@ -319,7 +326,7 @@ export async function bindBlankComposer(page, goto, fixture) {
 }
 
 export async function bindSplitThreads(page, goto, spaceId, firstThreadId, secondSessionId, secondThreadId) {
-  await goto(`/chat-spaces/${encodeURIComponent(spaceId)}?thread=${encodeURIComponent(firstThreadId)}`)
+  await goto(`/workspaces/${encodeURIComponent(spaceId)}?thread=${encodeURIComponent(firstThreadId)}`)
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
   await page.waitForFunction(
     () => !new URLSearchParams(window.location.search).has('thread'),

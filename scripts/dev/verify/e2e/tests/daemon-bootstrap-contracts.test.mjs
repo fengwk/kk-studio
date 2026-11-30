@@ -372,7 +372,7 @@ test('test intent: distributed compose selects each seeded card by name and keep
 })
 
 test('test intent: UI smoke creates an agent without an implicit Environment', () => {
-  // UI smoke must verify choosing a Workspace default agent does not auto-assign a default Environment.
+  // UI smoke provisions the Workspace with an Agent and verifies no Environment is implied.
   const ui = readText(UI_SMOKE)
   const present = [
     'ui.workspace.smoke',
@@ -381,9 +381,8 @@ test('test intent: UI smoke creates an agent without an implicit Environment', (
     'agentCreateRes.status === 201',
     "!Object.hasOwn(agentCreateRes.json, 'environmentId')",
     "!Object.hasOwn(agentCreateRes.json, 'branchSettings')",
-    'selectAgentInSpaceDefaults',
-    'Default environment|默认环境',
-    'updatedSpace?.defaultAgentName === agentName && updatedSpace.defaultEnvironmentId == null',
+    'defaultAgentName: tempAgentName',
+    'workspace.defaultAgentName === tempAgentName && workspace.defaultEnvironmentId == null',
     'No environment|未选择环境',
     'deleteWorkspaceSession(apiCtx, spaceId, createdSessionId)',
     "apiDeleteByName(args.backendUrl, 'agents', tempAgentName)",

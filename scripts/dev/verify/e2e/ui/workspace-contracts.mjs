@@ -22,6 +22,7 @@ import {
   sleep,
 } from '../lib/http.mjs'
 import {
+  authenticatedApiUserId,
   bindSplitThreads as bindWorkspaceSplitThreads,
   bindThreadComposer as bindWorkspaceThreadComposer,
   cleanupWorkspaceFixtureState,
@@ -553,7 +554,7 @@ export async function runWorkspaceContractMatrix(ui) {
           const childSnapshot = await getThreadSnapshot(apiCtx, childThreadId)
           assert(childSnapshot.thread?.rootThreadId === fixture.threadId, 'opened Thread does not belong to the expected execution root')
           assert(
-            new URL(page.url()).pathname === `/chat-spaces/${fixture.space.id}`
+            new URL(page.url()).pathname === `/workspaces/${fixture.space.id}`
               && await childView.locator('.composer-editor').count() === 0,
             'child thread must open as a read-only pane without changing the Workspace route',
           )
@@ -578,11 +579,11 @@ export async function runWorkspaceContractMatrix(ui) {
                   threadId: childThreadId,
                   rootThreadId: fixture.threadId,
                   sessionId: fixture.sessionId,
-                  owner: {
-                    kind: 'CHAT_SPACE',
+                  source: {
+                    kind: 'WORKSPACE',
                     id: fixture.space.id,
                     title: fixture.space.title,
-                    link: `/chat-spaces/${fixture.space.id}`,
+                    link: `/workspaces/${fixture.space.id}`,
                   },
                   toolCallId: 'call-bash-1',
                   toolName: 'bash',
@@ -793,6 +794,7 @@ async function createTwoWorkspaceSessionsFixture(
     state.space = await createWorkspaceSpace(apiCtx, {
       title,
       defaultAgentName: target.agent.name,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     const first = await createWorkspaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
@@ -919,6 +921,7 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
     state.space = await createWorkspaceSpace(apiCtx, {
       title: `e2e-ui-footer-${stamp}-${suffix}`,
       defaultAgentName: state.agent.name,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     const created = await createWorkspaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
@@ -1051,6 +1054,7 @@ async function createActiveTaskFixture(apiCtx, stamp) {
       title: `e2e-ui-task-${stamp}-${suffix}`,
       defaultAgentName: state.parentAgent.name,
       defaultYoloEnabled: true,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     // 先用不可用的模型创建空闲 Thread，避免 bootstrap 消费 mock；浏览器绑定后再启动任务。
     const created = await createWorkspaceSession(apiCtx, state.space.id, {
@@ -1191,6 +1195,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
     state.space = await createWorkspaceSpace(apiCtx, {
       title: `e2e-ui-tool-card-${stamp}-${suffix}`,
       defaultAgentName: state.agent.name,
+      userId: await authenticatedApiUserId(apiCtx),
     })
     const created = await createWorkspaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),

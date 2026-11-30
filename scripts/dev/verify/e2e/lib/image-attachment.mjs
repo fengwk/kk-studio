@@ -16,7 +16,6 @@ export async function uploadPng(ctx, content = TINY_PNG, filename = 'tiny.png') 
   const { json: pending } = await ctx.call('POST', '/api/platform/storage/uploads', {
     filename,
     mediaType: 'image/png',
-    format: 'png',
     originalWidth: width,
     originalHeight: height,
     storedWidth: width,

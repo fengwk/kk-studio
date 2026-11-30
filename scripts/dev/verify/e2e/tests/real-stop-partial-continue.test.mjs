@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 
 // 直接运行 case，只替换 HTTP/事件边界。
+import { createWorkspaceSpace } from '../lib/harness.mjs'
 import { getCase } from '../run-matrix.mjs'
 
 const CASE_ID = 'real.stop_partial_continue'
@@ -91,6 +92,7 @@ function installFakeApplicationEvents(t) {
  */
 function createStopCaseContext({ exitConverges = true } = {}) {
   const spaceId = randomUUID()
+  const userId = randomUUID()
   let sessionId = randomUUID()
   let threadId = randomUUID()
   const rootEntryId = randomUUID()
@@ -231,9 +233,13 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       assert.equal(path, '/ws/events')
       return new FakeApplicationEventSocket(`ws://mock.invalid${path}`)
     },
+    userId,
+    async createSpace(title, { defaultAgentName }) {
+      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (url === '/api/chat-spaces' && method === 'POST') {
+      if (url === '/api/admin/workspaces' && method === 'POST') {
         return {
           status: 201,
           json: {
@@ -244,7 +250,10 @@ function createStopCaseContext({ exitConverges = true } = {}) {
           },
         }
       }
-      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+      if (method === 'PUT' && url === `/api/admin/workspaces/${spaceId}/members/${userId}`) {
+        return { status: 204, json: null }
+      }
+      if (url === `/api/workspaces/${spaceId}/sessions` && method === 'POST') {
         sessionId = randomUUID()
         threadId = randomUUID()
         thread = { ...thread, threadId, sessionId, rootThreadId: threadId }
@@ -261,14 +270,15 @@ function createStopCaseContext({ exitConverges = true } = {}) {
         deleted.push(url)
         return { status: 204, json: null }
       }
-      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) {
+      if (method === 'GET' && url === `/api/workspaces/${spaceId}/tree`) {
         return { status: 200, json: { treeVersion: '2' } }
       }
-      if (method === 'GET' && url === '/api/chat-spaces') {
+      if (method === 'GET' && url === '/api/admin/workspaces') {
         return { status: 200, json: [{ id: spaceId, version: '3', defaultAgentName: 'e2e-stop-agent' }] }
       }
-      if (method === 'PATCH' && url === `/api/chat-spaces/${spaceId}`) {
-        assert.deepEqual(body, { expectedVersion: '3', defaultAgentName: null })
+      if (method === 'PATCH' && url === `/api/admin/workspaces/${spaceId}`) {
+        assert.equal(body.expectedVersion, '3')
+        assert.equal(body.defaultAgentName, null)
         return { status: 200, json: { id: spaceId, version: '4', defaultAgentName: null } }
       }
       if (method === 'GET' && url === '/api/platform/providers') {

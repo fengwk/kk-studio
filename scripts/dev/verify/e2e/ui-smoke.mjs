@@ -23,12 +23,12 @@ import { MINIMAX_ANTHROPIC_M3, resolveRealModelSelection } from './lib/real-mode
 import { createDurationTimer } from './lib/time.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
 import { baseModelConfig, encodePathTail } from './lib/fixtures.mjs'
-import { deleteWorkspaceSession } from './lib/harness.mjs'
+import { archiveWorkspaceSpace, createWorkspaceSpace } from './lib/harness.mjs'
 import { cid, httpJson, HttpError, loginStudio } from './lib/http.mjs'
+import { authenticatedApiUserId, UI_LABELS } from './ui/workspace-helpers.mjs'
 import { ENVIRONMENT_CARD_ACTIONS } from './ui/environment-actions.mjs'
 import { waitForSettledAssistantText } from './ui/assertions.mjs'
 import { runComposerMatrix } from './ui/composer-matrix.mjs'
-import { UI_LABELS } from './ui/workspace-helpers.mjs'
 import { REPO_ROOT } from '../../lib/repo-root.mjs'
 
 // Playwright 安装在 frontend/node_modules，直接 import 会找不到包。
@@ -171,19 +171,6 @@ function listArtifacts(caseDir, reportDir) {
     .sort()
 }
 
-/** 沿 aria-controls 定位展开的列表，再按可见标题选择。 */
-async function selectCustomOption(page, trigger, optionName) {
-  await trigger.click()
-  const controlledId = await trigger.getAttribute('aria-controls')
-  assert(controlledId, `Select trigger ${await trigger.getAttribute('aria-label')} lacks aria-controls`)
-  const target = `[id=${JSON.stringify(controlledId)}]`
-  const listbox = page.locator(`${target}[role="listbox"], ${target} [role="listbox"]`)
-  await listbox.waitFor({ state: 'visible', timeout: 10_000 })
-  const option = listbox.getByRole('option').filter({ has: page.getByText(optionName, { exact: true }) })
-  await option.waitFor({ state: 'visible', timeout: 10_000 })
-  await option.click()
-}
-
 function isIgnorableNoise(text) {
   return /Permissions policy violation|unload is not allowed|favicon|Download the React DevTools|third-party|extension|chrome-extension/i.test(
     text,
@@ -324,16 +311,19 @@ class MockCompletionsServer {
   }
 }
 
-async function listSpaces(apiCtx) {
-  const { status, json } = await apiCtx.call('GET', '/api/chat-spaces')
-  assert(status === 200 && Array.isArray(json), `failed to list chat spaces: HTTP ${status}`)
+async function getSpaceTree(apiCtx, spaceId) {
+  const { status, json } = await apiCtx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)
+  assert(status === 200 && json && Array.isArray(json.folders), `failed to load workspace tree: HTTP ${status}`)
   return json
 }
 
-async function getSpaceTree(apiCtx, spaceId) {
-  const { status, json } = await apiCtx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
-  assert(status === 200 && json && Array.isArray(json.folders), `failed to load workspace tree: HTTP ${status}`)
-  return json
+async function deleteWorkspaceSession(apiCtx, spaceId, sessionId) {
+  const tree = await getSpaceTree(apiCtx, spaceId)
+  const { status } = await apiCtx.call(
+    'DELETE',
+    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+  )
+  assert(status === 200 || status === 204, `delete workspace session failed: HTTP ${status}`)
 }
 
 function findSessionInTree(folders, titleQuery) {
@@ -462,63 +452,12 @@ async function main(argv) {
     await signInViaForm()
   }
 
-  async function landInWorkspaceSpace(spaceTitle) {
-    const newSpaceButton = page.getByRole('button', { name: /^(?:New Chat Space|新建 Chat Space)$/ })
-    const shell = page.locator('.workspace-shell')
-    await Promise.race([
-      shell.waitFor({ state: 'visible', timeout: 20_000 }),
-      newSpaceButton.waitFor({ state: 'visible', timeout: 20_000 }),
-    ])
-    let createdSpaceByUi = false
-    if (await shell.count() === 0) {
-      createdSpaceByUi = true
-      await newSpaceButton.click()
-      const dialog = page.getByRole('dialog', { name: /^(?:New Chat Space|新建 Chat Space)$/ })
-      await dialog.waitFor({ state: 'visible', timeout: 10_000 })
-      await dialog.getByRole('textbox', { name: /^(?:Name|名称)$/ }).fill(spaceTitle)
-      await dialog.getByRole('button', { name: /^(?:Confirm|确认)$/ }).click()
-      await dialog.waitFor({ state: 'detached', timeout: 15_000 })
-      await shell.waitFor({ state: 'visible', timeout: 20_000 })
-    }
-    await page.waitForURL(/\/chat-spaces\/[0-9a-f-]{36}/i, { timeout: 20_000 })
-    const spaceId = new URL(page.url()).pathname.split('/').pop()
-    assert(spaceId && /^[0-9a-f-]{36}$/i.test(spaceId), `unexpected workspace URL: ${page.url()}`)
-    return { spaceId, createdSpaceByUi }
-  }
-
-  async function selectAgentInSpaceDefaults(spaceId, agentName) {
-    const spaceSettingsButton = page.getByRole('button', { name: /^(?:Space settings|空间设置)$/ })
-    if (await spaceSettingsButton.count() > 0 && await spaceSettingsButton.first().isVisible()) {
-      await spaceSettingsButton.first().click()
-    } else {
-      const spaceTrigger = page.locator('.workspace-space-trigger')
-      await spaceTrigger.waitFor({ state: 'visible', timeout: 10_000 })
-      await spaceTrigger.click()
-      const spaceMenu = page.getByRole('menu', { name: /^(?:Chat Spaces|Chat Space)$/ })
-      await spaceMenu.waitFor({ state: 'visible', timeout: 10_000 })
-      await spaceMenu.getByRole('menuitem', { name: /^(?:Space defaults|空间默认配置)$/ }).click()
-    }
-    const defaultsDialog = page.getByRole('dialog', { name: /^(?:Space defaults|空间默认配置)$/ })
-    await defaultsDialog.waitFor({ state: 'visible', timeout: 10_000 })
-    await selectCustomOption(
-      page,
-      defaultsDialog.getByLabel(/^(?:Default agent|默认 Agent)$/),
-      agentName,
-    )
-    const envTrigger = defaultsDialog.getByLabel(/^(?:Default environment|默认环境)$/)
-    const envLabel = (await envTrigger.innerText()).trim()
-    assert(
-      /^(?:None|无)$/.test(envLabel),
-      `selecting default Agent must not implicitly assign a default Environment, got: ${envLabel}`,
-    )
-    await defaultsDialog.getByRole('button', { name: /^(?:Confirm|确认)$/ }).click()
-    await defaultsDialog.waitFor({ state: 'detached', timeout: 15_000 })
-
-    const updatedSpace = (await listSpaces(apiCtx)).find((item) => item.id === spaceId)
-    assert(
-      updatedSpace?.defaultAgentName === agentName && updatedSpace.defaultEnvironmentId == null,
-      `Space defaults did not keep null environmentId: ${JSON.stringify(updatedSpace)}`,
-    )
+  async function landInWorkspaceSpace(spaceId) {
+    assert(spaceId && /^[0-9a-f-]{36}$/i.test(spaceId), `invalid workspace id: ${spaceId}`)
+    await goto(`/workspaces/${encodeURIComponent(spaceId)}`)
+    await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 20_000 })
+    await page.waitForURL(new RegExp(`/workspaces/${spaceId}$`), { timeout: 20_000 })
+    return { spaceId }
   }
 
   async function run(id, title, fn, options = {}) {
@@ -614,7 +553,6 @@ async function main(argv) {
       const mockReply = `E2E_WORKSPACE_UI_OK_${stamp}`
       const mock = new MockCompletionsServer(mockReply)
       let spaceId = null
-      let createdSpaceByUi = false
       let createdSessionId = null
 
       await mock.start()
@@ -672,8 +610,17 @@ async function main(argv) {
         const signedIn = await signInViaForm(caseArt)
         assert(signedIn, 'expected SignInForm on initial unauthenticated visit')
 
-        // 2. 进入工作区并确保打开默认新会话窗格
-        ;({ spaceId, createdSpaceByUi } = await landInWorkspaceSpace(`E2E Smoke ${stamp}`))
+        // 2. 管理员创建 Workspace 并显式分配登录用户，再从新路由进入
+        const userId = await authenticatedApiUserId(apiCtx)
+        const workspace = await createWorkspaceSpace(apiCtx, {
+          title: `E2E Smoke ${stamp}`,
+          defaultAgentName: tempAgentName,
+          userId,
+        })
+        spaceId = workspace.id
+        assert(workspace.defaultAgentName === tempAgentName && workspace.defaultEnvironmentId == null,
+          `Workspace defaults must use the mock Agent without an Environment: ${JSON.stringify(workspace)}`)
+        await landInWorkspaceSpace(spaceId)
         const paneTitle = page.locator('[data-pane-header] .ws-pane-title').first()
         await paneTitle.waitFor({ state: 'visible', timeout: 15_000 })
         const initialPaneTitle = (await paneTitle.innerText()).trim()
@@ -683,9 +630,7 @@ async function main(argv) {
         )
         await shot(caseArt, 'workspace-landed')
 
-        // 3. 在默认新会话窗格配置 Agent（不隐式分配环境）并发送首条消息
-        await selectAgentInSpaceDefaults(spaceId, tempAgentName)
-
+        // 3. 使用 Workspace 默认 Agent（不隐式分配环境）发送首条消息
         const statusFooter = page.getByLabel(/^(?:Thread status|Thread 状态)$/)
         await statusFooter.waitFor({ state: 'visible', timeout: 15_000 })
         const footerEnvText = (await statusFooter.locator('.thread-status-line span').first().innerText()).trim()
@@ -743,7 +688,7 @@ async function main(argv) {
         await shot(caseArt, 'settings-preferences')
 
         await page.getByRole('button', { name: /^(?:Back|返回)$/ }).click()
-        await page.waitForURL(new RegExp(`/chat-spaces/${spaceId}$`), { timeout: 15_000 })
+        await page.waitForURL(new RegExp(`/workspaces/${spaceId}$`), { timeout: 15_000 })
         await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
         await sessionItem.waitFor({ state: 'visible', timeout: 15_000 })
         await shot(caseArt, 'workspace-returned')
@@ -752,27 +697,8 @@ async function main(argv) {
       } finally {
         if (spaceId && createdSessionId) {
           await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
-        } else if (spaceId) {
-          const spaces = await listSpaces(apiCtx).catch(() => [])
-          const space = spaces.find((item) => item.id === spaceId)
-          if (space && space.defaultAgentName === tempAgentName) {
-            await apiJson(args.backendUrl, 'PATCH', `/api/chat-spaces/${encodeURIComponent(spaceId)}`, {
-              expectedVersion: space.version,
-              defaultAgentName: null,
-            }).catch(() => undefined)
-          }
         }
-        if (createdSpaceByUi && spaceId) {
-          const spaces = await listSpaces(apiCtx).catch(() => [])
-          const activeSpaces = spaces.filter((item) => !item.archivedAt)
-          const space = activeSpaces.find((item) => item.id === spaceId)
-          if (space && activeSpaces.length > 1) {
-            await apiJson(args.backendUrl, 'PATCH', `/api/chat-spaces/${encodeURIComponent(spaceId)}`, {
-              expectedVersion: space.version,
-              archived: true,
-            }).catch(() => undefined)
-          }
-        }
+        if (spaceId) await archiveWorkspaceSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', tempAgentName).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'models', tempModelName).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'providers', tempProviderName).catch(() => undefined)
@@ -834,11 +760,17 @@ async function main(argv) {
       assert(defaultImage?.name === fakeImage.name, `refusing to run non-fake image Function: ${defaultImage?.name}`)
       await goto('/')
       await signInViaForm()
-      const { spaceId } = await landInWorkspaceSpace(`E2E Canvas ${stamp}`)
+      const userId = await authenticatedApiUserId(apiCtx)
+      const workspace = await createWorkspaceSpace(apiCtx, {
+        title: `E2E Canvas ${stamp}`,
+        defaultAgentName: null,
+        userId,
+      })
+      const { spaceId } = await landInWorkspaceSpace(workspace.id)
       const tree = await getSpaceTree(apiCtx, spaceId)
       const rootFolderId = tree.folders[0]?.id
       assert(rootFolderId, `workspace tree missing root folder: ${JSON.stringify(tree)}`)
-      const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/chat-spaces/${encodeURIComponent(spaceId)}/canvases`, {
+      const createdCanvas = await apiJson(args.backendUrl, 'POST', `/api/workspaces/${encodeURIComponent(spaceId)}/canvases`, {
         folderId: rootFolderId,
         title: `E2E Canvas ${stamp}`,
         expectedTreeVersion: tree.treeVersion,
@@ -846,7 +778,7 @@ async function main(argv) {
       assert(createdCanvas.status === 200 || createdCanvas.status === 201, JSON.stringify(createdCanvas))
       const canvasId = createdCanvas.json.id
       assert(canvasId && createdCanvas.json.kind === 'CANVAS', JSON.stringify(createdCanvas))
-      await goto(`/chat-spaces/${spaceId}`)
+      await goto(`/workspaces/${spaceId}`)
       await page.getByRole('treeitem', { name: `E2E Canvas ${stamp}`, exact: true }).click({ timeout: 15_000 })
       const stage = page.locator('#canvasStage')
       await stage.waitFor({ state: 'visible', timeout: 15_000 })
@@ -882,6 +814,7 @@ async function main(argv) {
         `fake-image run did not persist the edited prompt and publish one image: ${JSON.stringify(snapshot.json.nodes)}`,
       )
       await shot(caseArt, 'workspace-canvas')
+      await archiveWorkspaceSpace(apiCtx, spaceId)
       expectNoFatal(pageErrors, consoleErrors)
     },
     { requiresCanvasFunction: true },
@@ -907,8 +840,14 @@ async function main(argv) {
       try {
         await goto('/')
         await signInViaForm()
-        ;({ spaceId } = await landInWorkspaceSpace(`E2E Real ${stamp}`))
-        await selectAgentInSpaceDefaults(spaceId, realAgentName)
+        const userId = await authenticatedApiUserId(apiCtx)
+        const workspace = await createWorkspaceSpace(apiCtx, {
+          title: `E2E Real ${stamp}`,
+          defaultAgentName: realAgentName,
+          userId,
+        })
+        spaceId = workspace.id
+        await landInWorkspaceSpace(spaceId)
 
         const composer = page.getByRole('textbox', { name: /^(?:Send a message to AI|给 AI 发送消息)$/ })
         await composer.waitFor({ state: 'visible', timeout: 15_000 })
@@ -929,6 +868,7 @@ async function main(argv) {
         if (spaceId && createdSessionId) {
           await deleteWorkspaceSession(apiCtx, spaceId, createdSessionId).catch(() => undefined)
         }
+        if (spaceId) await archiveWorkspaceSpace(apiCtx, spaceId).catch(() => undefined)
         await apiDeleteByName(args.backendUrl, 'agents', realAgentName).catch(() => undefined)
       }
     })
