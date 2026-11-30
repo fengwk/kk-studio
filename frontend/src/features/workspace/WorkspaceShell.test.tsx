@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ChatSpaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
@@ -273,6 +274,7 @@ describe('WorkspaceShell', () => {
     let failTree = true
     let failRename = true
     let failDefaults = true
+    const createdSpaces: Array<{ title: string; rootFolderName: string }> = []
     const tree = makeTree()
 
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -301,6 +303,7 @@ describe('WorkspaceShell', () => {
         return jsonResponse({ ...baseSpaces[2]!, archivedAt: null, version: '2' })
       }
       if (url.pathname === '/api/chat-spaces' && method === 'POST') {
+        createdSpaces.push(JSON.parse(String(init?.body)) as { title: string; rootFolderName: string })
         return jsonResponse({
           id: id(99),
           title: 'Created Space',
@@ -395,6 +398,9 @@ describe('WorkspaceShell', () => {
     fireEvent.change(within(createDialog).getByRole('textbox'), { target: { value: 'Created Space' } })
     fireEvent.click(within(createDialog).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(id(99)))
+    expect(createdSpaces).toEqual([
+      expect.objectContaining({ title: 'Created Space', rootFolderName: 'Default' }),
+    ])
 
     // SpaceDefaults dialog: error then success
     fireEvent.click(spaceBtn)
@@ -667,5 +673,302 @@ describe('WorkspaceShell', () => {
     act(() => { getRemoveView()?.(view1Id) })
     await waitFor(() => expect(screen.queryByTestId(`vscode-${view1Id}`)).toBeNull())
     expect(getEnvHelpers()?.findOpenView(env1Id)).toBeUndefined()
+  })
+
+  // 测试意图：真实 WorkspaceShell 上下文中验证新目录始终显示「保存」「取消」，取消/Esc/外部点击不发 POST 且外部点击不抢回焦点，Save/Enter 只发一次请求。
+  it('shows always-visible Save and Cancel for new folders, cancels without POST or focus stealing, and submits once on Save or Enter', async () => {
+    const user = userEvent.setup()
+    const tree = makeTree()
+    const folderPosts: Array<{ key: string | null; body: { parentId?: string; name: string; expectedTreeVersion: string } }> = []
+    let nextSeq = 70
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname === `/api/chat-spaces/${spaceId}/folders` && method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as { parentId?: string; name: string; expectedTreeVersion: string }
+        const headers = new Headers(init?.headers)
+        folderPosts.push({ key: headers.get('Idempotency-Key'), body })
+        const createdId = id(nextSeq++)
+        const node = { id: createdId, name: body.name, children: [], resources: [] }
+        if (body.parentId === folder1Id) tree.folders[0]!.children.push(node)
+        else tree.folders.push(node)
+        tree.treeVersion = String(Number(tree.treeVersion) + 1)
+        return jsonResponse({ id: createdId, treeVersion: tree.treeVersion }, 201)
+      }
+      return jsonResponse({}, 404)
+    })
+
+    renderShell()
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    const newFolderBtn = screen.getByRole('button', { name: 'New folder' })
+    const filterInput = screen.getByPlaceholderText('Filter by name')
+
+    // 1. 打开新建目录即刻显示可点击的「保存」「取消」，未提交前不发 POST；点取消恢复焦点且不发 POST
+    await user.click(newFolderBtn)
+    const input1 = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    const cancelBtn1 = within(treeEl).getByRole('button', { name: 'Cancel' })
+    const saveBtn1 = within(treeEl).getByRole('button', { name: 'Save' })
+    expect(input1).toHaveFocus()
+    expect(cancelBtn1).toBeEnabled()
+    expect(saveBtn1).toBeEnabled()
+    expect(folderPosts).toHaveLength(0)
+
+    await user.type(input1, 'DraftCancel')
+    await user.click(cancelBtn1)
+    expect(within(treeEl).queryByRole('textbox', { name: 'New folder' })).toBeNull()
+    expect(folderPosts).toHaveLength(0)
+    await waitFor(() => expect(newFolderBtn).toHaveFocus())
+
+    // 2. 子目录新建：焦点在「保存」按钮上按 Escape 也可取消，不发 POST，焦点回到父目录行
+    await user.click(within(treeEl).getByRole('button', { name: 'Actions for General' }))
+    await user.click(screen.getByRole('menuitem', { name: 'New folder' }))
+    const childSaveBtn = within(treeEl).getByRole('button', { name: 'Save' })
+    childSaveBtn.focus()
+    expect(childSaveBtn).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(within(treeEl).queryByRole('textbox', { name: 'New folder' })).toBeNull()
+    expect(folderPosts).toHaveLength(0)
+    await waitFor(() => expect(within(treeEl).getByRole('treeitem', { name: 'General' })).toHaveFocus())
+
+    // 3. 点击表单之外取消尚未提交的新建，且不会把焦点抢回 + 按钮或父目录
+    await user.click(newFolderBtn)
+    const input3 = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    await user.type(input3, 'DraftOutside')
+    await user.click(filterInput)
+    expect(within(treeEl).queryByRole('textbox', { name: 'New folder' })).toBeNull()
+    expect(folderPosts).toHaveLength(0)
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    expect(filterInput).toHaveFocus()
+
+    // 4. 点击「保存」只发送一次 POST
+    await user.click(newFolderBtn)
+    const input4 = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    await user.type(input4, 'SavedByButton')
+    await user.click(within(treeEl).getByRole('button', { name: 'Save' }))
+    expect(await within(treeEl).findByRole('treeitem', { name: 'SavedByButton' })).toBeInTheDocument()
+    expect(folderPosts).toHaveLength(1)
+    expect(folderPosts[0]!.body).toEqual({ name: 'SavedByButton', expectedTreeVersion: '5' })
+
+    // 5. 按 Enter 只发送一次 POST
+    await user.click(newFolderBtn)
+    const input5 = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    await user.type(input5, 'SavedByEnter{Enter}')
+    expect(await within(treeEl).findByRole('treeitem', { name: 'SavedByEnter' })).toBeInTheDocument()
+    expect(folderPosts).toHaveLength(2)
+    expect(folderPosts[1]!.body).toEqual({ name: 'SavedByEnter', expectedTreeVersion: '6' })
+  })
+
+  // 测试意图：真实 WorkspaceShell 上下文中验证明确拒绝后外部点击取消、pending 不可被外部取消、结果未知冻结 payload/key 不因误点外部丢失且可原样重试或显式取消。
+  it('dismisses rejected creation on outside click, protects pending and frozen requests across outside clicks, and retries with identical payload/key', async () => {
+    const user = userEvent.setup()
+    const tree = makeTree()
+    let mode: 'reject' | 'defer' | 'uncertain' | 'succeed' = 'reject'
+    let deferredResolve: ((response: Response) => void) | undefined
+    const folderPosts: Array<{ key: string | null; body: { parentId?: string; name: string; expectedTreeVersion: string } }> = []
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname === `/api/chat-spaces/${spaceId}/folders` && method === 'POST') {
+        const body = JSON.parse(String(init?.body)) as { parentId?: string; name: string; expectedTreeVersion: string }
+        const headers = new Headers(init?.headers)
+        folderPosts.push({ key: headers.get('Idempotency-Key'), body })
+        if (mode === 'reject') {
+          return jsonResponse({ reason: 'FOLDER_NAME_EXISTS', detail: 'dup' }, 409)
+        }
+        if (mode === 'defer') {
+          return new Promise<Response>(resolve => { deferredResolve = resolve })
+        }
+        if (mode === 'uncertain') {
+          throw new TypeError('network down')
+        }
+        const createdId = id(88)
+        tree.folders.push({ id: createdId, name: body.name, children: [], resources: [] })
+        tree.treeVersion = '9'
+        return jsonResponse({ id: createdId, treeVersion: '9' }, 201)
+      }
+      return jsonResponse({}, 404)
+    })
+
+    const { sockets } = renderShell()
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    const newFolderBtn = screen.getByRole('button', { name: 'New folder' })
+    const filterInput = screen.getByPlaceholderText('Filter by name')
+
+    // 1. 明确拒绝（409 FOLDER_NAME_EXISTS）后，外部点击可取消，不发额外 POST 且不抢回焦点
+    await user.click(newFolderBtn)
+    await user.type(within(treeEl).getByRole('textbox', { name: 'New folder' }), 'General')
+    await user.click(within(treeEl).getByRole('button', { name: 'Save' }))
+    expect(await within(treeEl).findByRole('alert')).toHaveTextContent('This name already exists.')
+    expect(folderPosts).toHaveLength(1)
+
+    await user.click(filterInput)
+    expect(within(treeEl).queryByRole('textbox', { name: 'New folder' })).toBeNull()
+    expect(folderPosts).toHaveLength(1)
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    expect(filterInput).toHaveFocus()
+
+    // 2. pending 进行中：外部点击与 Esc 都不能取消，直到请求完成
+    mode = 'defer'
+    await user.click(newFolderBtn)
+    const pendingInput = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    await user.type(pendingInput, 'PendingFolder')
+    await user.click(within(treeEl).getByRole('button', { name: 'Save' }))
+
+    expect(within(treeEl).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(within(treeEl).getByRole('button', { name: 'Save' })).toHaveAttribute('aria-busy', 'true')
+    fireEvent.keyDown(pendingInput, { key: 'Escape' })
+    fireEvent.pointerDown(filterInput)
+    fireEvent.click(filterInput)
+    expect(within(treeEl).getByRole('textbox', { name: 'New folder' })).toBeInTheDocument()
+
+    tree.folders.push({ id: id(87), name: 'PendingFolder', children: [], resources: [] })
+    tree.treeVersion = '6'
+    await act(async () => {
+      deferredResolve?.(jsonResponse({ id: id(87), treeVersion: '6' }, 201))
+    })
+    expect(await within(treeEl).findByRole('treeitem', { name: 'PendingFolder' })).toBeInTheDocument()
+
+    // 3. 结果未知进入冻结：误点外部不取消、不抢焦点、不丢失冻结 payload/key，外部 treeVersion 变化后仍原样重试
+    mode = 'uncertain'
+    await user.click(newFolderBtn)
+    await user.type(within(treeEl).getByRole('textbox', { name: 'New folder' }), 'FrozenFolder')
+    await user.click(within(treeEl).getByRole('button', { name: 'Save' }))
+
+    expect(await within(treeEl).findByRole('alert')).toHaveTextContent('No confirmation received.')
+    const frozenInput = within(treeEl).getByRole('textbox', { name: 'New folder' })
+    expect(frozenInput).toHaveAttribute('readonly')
+    expect(within(treeEl).getByRole('button', { name: 'Retry creation' })).toBeEnabled()
+    expect(within(treeEl).getByRole('button', { name: 'Cancel' })).toBeEnabled()
+
+    // 误点外部（pointerDown + mouseDown + click）：保留冻结状态与焦点在点击处
+    fireEvent.pointerDown(filterInput)
+    fireEvent.mouseDown(filterInput)
+    filterInput.focus()
+    fireEvent.click(filterInput)
+    expect(within(treeEl).getByRole('button', { name: 'Retry creation' })).toBeInTheDocument()
+    expect(within(treeEl).getByRole('textbox', { name: 'New folder' })).toHaveValue('FrozenFolder')
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
+    expect(filterInput).toHaveFocus()
+
+    // 即便后台 treeVersion 推进到 '7'，点击「Retry creation」仍原样携带原 expectedTreeVersion 与原 Idempotency-Key
+    tree.treeVersion = '7'
+    await waitFor(() => expect(sockets.sockets.length).toBe(1))
+    const sock = sockets.sockets[0]!
+    act(() => {
+      sock.open()
+      sock.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
+      sock.emitServer({ type: 'subscribed', resource: { kind: 'chat-space', id: spaceId }, cursor: '0' })
+      sock.emitServer({ type: 'event', resource: { kind: 'chat-space', id: spaceId }, name: 'tree', data: { treeVersion: '7' } })
+    })
+    mode = 'succeed'
+    await user.click(within(treeEl).getByRole('button', { name: 'Retry creation' }))
+    expect(await within(treeEl).findByRole('treeitem', { name: 'FrozenFolder' })).toBeInTheDocument()
+
+    const frozenAttempt = folderPosts[2]!
+    const replayAttempt = folderPosts[3]!
+    expect(replayAttempt.key).toBeTruthy()
+    expect(replayAttempt.key).toBe(frozenAttempt.key)
+    expect(replayAttempt.body).toEqual(frozenAttempt.body)
+    expect(replayAttempt.body.expectedTreeVersion).toBe('6')
+
+    // 4. 冻结状态下仍可显式点击「取消」放弃重试并恢复焦点
+    mode = 'uncertain'
+    await user.click(newFolderBtn)
+    await user.type(within(treeEl).getByRole('textbox', { name: 'New folder' }), 'CancelFrozen')
+    await user.click(within(treeEl).getByRole('button', { name: 'Save' }))
+    expect(await within(treeEl).findByRole('button', { name: 'Retry creation' })).toBeInTheDocument()
+    await user.click(within(treeEl).getByRole('button', { name: 'Cancel' }))
+    expect(within(treeEl).queryByRole('textbox', { name: 'New folder' })).toBeNull()
+    await waitFor(() => expect(newFolderBtn).toHaveFocus())
+  })
+
+  // 测试意图：行内改名保持既有行为（不显示保存/取消按钮，外部点击不取消，Enter 提交、Esc 取消）。
+  it('keeps inline rename unchanged when clicking outside', async () => {
+    const user = userEvent.setup()
+    const tree = makeTree()
+    const renamePatches: string[] = []
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname.includes('/folders/') && method === 'PATCH') {
+        renamePatches.push(String(init?.body))
+        tree.folders[0]!.name = 'Renamed General'
+        return jsonResponse({ treeVersion: '6' })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    renderShell()
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    const generalRow = within(treeEl).getByRole('treeitem', { name: 'General' })
+    fireEvent.keyDown(generalRow, { key: 'F2' })
+    const renameInput = within(treeEl).getByRole('textbox', { name: 'Rename General' })
+    expect(within(treeEl).queryByRole('button', { name: 'Save' })).toBeNull()
+    expect(within(treeEl).queryByRole('button', { name: 'Cancel' })).toBeNull()
+
+    await user.click(screen.getByPlaceholderText('Filter by name'))
+    expect(within(treeEl).getByRole('textbox', { name: 'Rename General' })).toBeInTheDocument()
+
+    renameInput.focus()
+    await user.clear(renameInput)
+    await user.type(renameInput, 'Renamed General{Enter}')
+    expect(await within(treeEl).findByRole('treeitem', { name: 'Renamed General' })).toBeInTheDocument()
+    expect(renamePatches).toHaveLength(1)
+  })
+
+  // 测试意图：验证 zh-CN 下新建空间传入默认目录名「默认」，且不修改树中已有目录名。
+  it('passes 默认 as rootFolderName in zh-CN when creating a space without modifying existing folders', async () => {
+    setLocale('zh-CN')
+    const tree = makeTree()
+    const createdSpaces: Array<{ title: string; rootFolderName: string }> = []
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.pathname === `/api/chat-spaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname === '/api/chat-spaces' && method === 'POST') {
+        createdSpaces.push(JSON.parse(String(init?.body)) as { title: string; rootFolderName: string })
+        return jsonResponse({
+          id: id(95),
+          title: '新空间',
+          defaultAgentName: null,
+          defaultEnvironmentId: null,
+          defaultYoloEnabled: false,
+          archivedAt: null,
+          version: '1',
+        }, 201)
+      }
+      return jsonResponse({}, 404)
+    })
+
+    const { selectSpace } = renderShell()
+    const treeEl = await screen.findByRole('tree', { name: '目录' })
+    expect(within(treeEl).getByRole('treeitem', { name: 'General' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Studio' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: '新建 Chat Space' }))
+    const createDialog = await screen.findByRole('dialog', { name: '新建 Chat Space' })
+    fireEvent.change(within(createDialog).getByRole('textbox'), { target: { value: '新空间' } })
+    fireEvent.click(within(createDialog).getByRole('button', { name: '确认' }))
+    await waitFor(() => expect(selectSpace).toHaveBeenCalledWith(id(95)))
+    expect(createdSpaces).toEqual([
+      expect.objectContaining({ title: '新空间', rootFolderName: '默认' }),
+    ])
   })
 })

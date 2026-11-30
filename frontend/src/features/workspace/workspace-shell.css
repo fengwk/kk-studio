@@ -48,8 +48,12 @@
 .workspace-row::before { content: ''; width: calc(var(--space-4) * var(--workspace-level)); flex: none; }
 .workspace-row-chevron { display: inline-flex; width: 1em; flex: none; color: var(--fg-muted); }
 .workspace-row[aria-expanded='true'] > .workspace-row-chevron { transform: rotate(90deg); }
-.workspace-inline-name { flex: 1; min-width: 0; }
-.workspace-field-error { display: block; color: var(--danger); font-size: var(--font-size-xs); }
+.workspace-row[data-tree-editing] { align-items: flex-start; padding-block: var(--space-1); cursor: default; }
+.workspace-row[data-tree-editing]:hover { background: transparent; }
+.workspace-row[data-tree-editing] > :is(.workspace-row-chevron, svg) { margin-block-start: var(--space-2); }
+.workspace-inline-name { display: flex; flex-direction: column; gap: var(--space-1); flex: 1; min-width: 0; }
+.workspace-inline-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-1); }
+.workspace-field-error { display: block; color: var(--danger); font-size: var(--font-size-xs); overflow-wrap: anywhere; }
 .workspace-row-menu { position: relative; flex: none; }
 .workspace-row-menu > .workspace-more { opacity: 0; }
 .workspace-row:is(:hover, :focus-within, [aria-selected='true']) .workspace-more { opacity: 1; }
@@ -67,6 +71,9 @@
 .workspace-tree [data-thread-state='FAILED'] { color: var(--danger); }
 .workspace-default-form { display: grid; gap: var(--space-2); }
 .workspace-environments { flex: none; max-height: 28%; overflow: auto; }
+@media (pointer: coarse) {
+  .workspace-shell .workspace-inline-actions .workspace-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
+}
 @media (max-width: 640px) {
   .workspace-shell { position: relative; }
   .workspace-mobile-bar { display: flex; flex: none; }
@@ -76,6 +83,7 @@
   .workspace-shell .workspace-mobile-close { display: inline-flex; }
   .workspace-shell :is(.workspace-rail, .workspace-desktop-collapse, .workspace-side-resize) { display: none; }
   .workspace-shell .workspace-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
+  .workspace-row[data-tree-editing] > :is(.workspace-row-chevron, svg) { margin-block-start: var(--space-3); }
   .workspace-row, .workspace-status-row { min-height: var(--touch-target); }
   .workspace-row-menu > .workspace-more { opacity: 1; }
 }

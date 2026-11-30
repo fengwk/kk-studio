@@ -308,20 +308,32 @@ test('creates root and child folders inline, handles errors, renames with F2 and
   await setup(page)
   await page.goto(path)
 
-  // Root inline folder validation & Escape cancel
+  // Root inline folder: Save/Cancel visible immediately, Cancel/outside click do not POST or steal focus, Enter/Save submits
   await page.getByRole('button', { name: 'New folder' }).click()
   const emptyInput = page.getByRole('textbox', { name: 'New folder' })
   await expect(emptyInput).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible()
   await emptyInput.press('Enter')
   await expect(page.getByRole('alert')).toHaveText('Enter a name.')
   await emptyInput.press('Escape')
   await expect(page.getByRole('textbox', { name: 'New folder' })).toHaveCount(0)
 
-  // Root inline create with 409 duplicate recovery
+  // Clicking outside cancels unsubmitted creation without stealing focus
+  await page.getByRole('button', { name: 'New folder' }).click()
+  const dismissInput = page.getByRole('textbox', { name: 'New folder' })
+  await dismissInput.fill('Unsaved')
+  const filterInput = page.getByPlaceholder('Filter by name')
+  await filterInput.click()
+  await expect(page.getByRole('textbox', { name: 'New folder' })).toHaveCount(0)
+  await page.waitForTimeout(50)
+  await expect(filterInput).toBeFocused()
+
+  // Root inline create with 409 duplicate recovery and Save button
   await page.getByRole('button', { name: 'New folder' }).click()
   const input = page.getByRole('textbox', { name: 'New folder' })
   await input.fill('Projects')
-  await input.press('Enter')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
   await expect(page.getByRole('alert')).toHaveText('This name already exists.')
   await expect(input).toHaveValue('Projects')
   await input.fill('Notes')
@@ -434,10 +446,19 @@ for (const kind of ['folder', 'canvas'] as const) {
     await expect(page.getByRole('treeitem', { name: 'Renamed by another writer' })).toBeVisible()
     expect(attempts).toHaveLength(1)
     await expect(input).toBeEditable()
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await page.getByRole('button', { name: kind === 'folder' ? 'Save' : 'Confirm', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('No confirmation received.')
     await expect(input).not.toBeEditable()
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeVisible()
+    if (kind === 'folder') {
+      // Misclicking outside must not cancel or drop the frozen creation payload/key.
+      const filterInput = page.getByPlaceholder('Filter by name')
+      await filterInput.click()
+      await expect(page.getByRole('button', { name: 'Retry creation' })).toBeVisible()
+      await expect(input).toHaveValue(title)
+      await page.waitForTimeout(50)
+      await expect(filterInput).toBeFocused()
+    }
 
     harness.pushTreeChange()
     await expect(page.getByRole('treeitem', { name: title })).toBeVisible()
@@ -589,4 +610,36 @@ test('verifies deep link, status grouping, open flow deduplication, unsent confi
   await page.getByLabel('Checklist').getByRole('button', { name: 'Close pane' }).click()
   await page.getByRole('button', { name: 'Open beside' }).click()
   await expect(page.getByTestId('canvas')).toBeVisible()
+})
+
+test('inline new folder actions remain touch-sized and contained on narrow touch viewports', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
+  await setup(page)
+  await page.goto(path)
+
+  await page.getByRole('button', { name: 'Open sidebar' }).tap()
+  await page.getByRole('button', { name: 'New folder' }).tap()
+
+  const input = page.getByRole('textbox', { name: 'New folder' })
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+  const save = page.getByRole('button', { name: 'Save', exact: true })
+  await expect(input).toBeVisible()
+  await expect(cancel).toBeVisible()
+  await expect(save).toBeVisible()
+
+  const sidebarBox = (await page.locator('.workspace-sidebar').boundingBox())!
+  for (const control of [input, cancel, save]) {
+    const box = (await control.boundingBox())!
+    expect(box.height).toBeGreaterThanOrEqual(44)
+    expect(box.x).toBeGreaterThanOrEqual(sidebarBox.x - 1)
+    expect(box.x + box.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width + 1)
+  }
+  expect((await cancel.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+  expect((await save.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+
+  await input.fill('MobileDir')
+  await save.tap()
+  await expect(page.getByRole('treeitem', { name: 'MobileDir', exact: true })).toBeVisible()
+  await context.close()
 })

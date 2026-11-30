@@ -67,6 +67,8 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>()
   const [editing, setEditing] = useState<{ id: string; value: string; error?: string; pending?: boolean; newFolder?: { parentId?: string; frozen?: TreeCreation<string | undefined> } }>()
   const list = useRef<HTMLDivElement>(null)
+  const inlineForm = useRef<HTMLFormElement>(null)
+  const createButton = useRef<HTMLButtonElement>(null)
   const rows = visibleRows(roots, expanded, filter)
   if (editing?.newFolder) {
     const parentId = editing.newFolder.parentId ?? null
@@ -92,6 +94,51 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
     document.addEventListener('pointerdown', dismiss)
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [menu])
+  const canDismissNewFolder = Boolean(editing?.newFolder && !editing.pending && !editing.newFolder.frozen)
+  useEffect(() => {
+    if (!canDismissNewFolder) return
+    let startedInside = false
+    let clearTimer: ReturnType<typeof setTimeout> | undefined
+    const insideForm = (target: EventTarget | null) =>
+      target instanceof Node && Boolean(inlineForm.current?.contains(target))
+    const onPointerDown = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return
+      if (clearTimer !== undefined) { clearTimeout(clearTimer); clearTimer = undefined }
+      if (insideForm(event.target)) { startedInside = true; return }
+      startedInside = false
+      setEditing(undefined)
+    }
+    const onMouseDown = (event: MouseEvent) => {
+      if (startedInside || !(event.target instanceof Node) || insideForm(event.target)) return
+      setEditing(undefined)
+    }
+    const onPointerEnd = () => {
+      if (!startedInside) return
+      if (clearTimer !== undefined) clearTimeout(clearTimer)
+      clearTimer = setTimeout(() => { startedInside = false; clearTimer = undefined }, 0)
+    }
+    const onClick = (event: MouseEvent) => {
+      if (startedInside) {
+        startedInside = false
+        if (clearTimer !== undefined) { clearTimeout(clearTimer); clearTimer = undefined }
+        return
+      }
+      if (event.target instanceof Node && !insideForm(event.target)) setEditing(undefined)
+    }
+    document.addEventListener('pointerdown', onPointerDown, true)
+    document.addEventListener('mousedown', onMouseDown, true)
+    document.addEventListener('pointerup', onPointerEnd, true)
+    document.addEventListener('pointercancel', onPointerEnd, true)
+    document.addEventListener('click', onClick, true)
+    return () => {
+      if (clearTimer !== undefined) clearTimeout(clearTimer)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('mousedown', onMouseDown, true)
+      document.removeEventListener('pointerup', onPointerEnd, true)
+      document.removeEventListener('pointercancel', onPointerEnd, true)
+      document.removeEventListener('click', onClick, true)
+    }
+  }, [canDismissNewFolder])
 
   function focus(id: string) {
     select(id)
@@ -110,6 +157,7 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
   }
   function startRename(row: TreeRow) { if (!editorLocked) setEditing({ id: row.id, value: row.name }) }
   function keys(event: KeyboardEvent<HTMLDivElement>, row: TreeRow) {
+    if (editing?.newFolder && row.id === editing.id) return
     if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return
     const i = rows.indexOf(row)
     const parent = row.parentId && rows.find(candidate => candidate.id === row.parentId)
@@ -153,7 +201,7 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
   return <>
     <div className="workspace-tree-tools">
       <TextInput type="search" aria-label={t('workspace.filter')} placeholder={t('workspace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
-      <IconButton className="workspace-touch" label={t('workspace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
+      <IconButton ref={createButton} className="workspace-touch" label={t('workspace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
     </div>
     <div className="workspace-tree" role="tree" aria-label={t('workspace.directory')} ref={list}>
       {rows.map((row, i) => {
@@ -164,7 +212,7 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
           requestAnimationFrame(() => {
             if (!editor?.newFolder) focus(row.id)
             else if (row.parentId) focus(row.parentId)
-            else list.current?.previousElementSibling?.querySelector('button')?.focus()
+            else createButton.current?.focus()
           })
         }
         const movable = !filter.trim() && !editor && row.kind !== 'thread'
@@ -172,12 +220,19 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
         return <div key={row.id} className="workspace-row ui-list-row" role="treeitem" aria-level={row.level} data-ui-focus="row"
           tabIndex={selected === row ? 0 : -1} aria-selected={selected === row} aria-expanded={rowExpanded}
           aria-label={row.name} data-tree-row={row.id} data-tree-movable={movable || undefined} draggable={movable}
+          data-tree-editing={editor ? '' : undefined}
           style={{ '--workspace-level': Math.min(6, row.level - 1) } as CSSProperties}
           onKeyDown={event => keys(event, row)} onFocus={event => { if (event.target === event.currentTarget) select(row.id) }}
-          onClick={event => { if (!(event.target as Element).closest('button, input, form')) { focus(row.id); activate(row, event.currentTarget) } }}>
+          onClick={event => { if (!editor?.newFolder && !(event.target as Element).closest('button, input, form')) { focus(row.id); activate(row, event.currentTarget) } }}>
           <span className="workspace-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
           <RowIcon row={row} />
-          {editor ? <form className="workspace-inline-name" onSubmit={event => {
+          {editor ? <form ref={inlineForm} className="workspace-inline-name" onKeyDown={event => {
+            if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+              event.preventDefault()
+              event.stopPropagation()
+              if (!editor.pending) cancelEdit()
+            }
+          }} onSubmit={event => {
             event.preventDefault()
             if (editor.pending) return
             const name = editor.value.trim()
@@ -185,23 +240,29 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
             setEditing({ ...editor, pending: true })
             const request = editor.newFolder && (frozen ?? freezeTreeCreation(name, editor.newFolder.parentId, treeVersion))
             const saved = request ? createDirectory(request) : rename(row, name).then(() => row.id)
-            void saved.then(id => { setEditing(undefined); requestAnimationFrame(() => focus(id)) })
-              .catch((error: Error) => {
-                const uncertain = request && !isCreateRejected(error)
-                setEditing({ ...editor, newFolder: editor.newFolder && { ...editor.newFolder, frozen: uncertain ? request : undefined },
-                  error: uncertain ? t('workspace.createOutcomeUnknown') : error.message })
-              })
+            void saved.then(id => {
+              setEditing(current => current?.id === editor.id ? undefined : current)
+              requestAnimationFrame(() => focus(id))
+            }).catch((error: Error) => {
+              const uncertain = Boolean(request && !isCreateRejected(error))
+              setEditing(current => current?.id === editor.id
+                ? { ...current, pending: false, newFolder: current.newFolder && { ...current.newFolder, frozen: uncertain ? request : undefined },
+                    error: uncertain ? t('workspace.createOutcomeUnknown') : error.message }
+                : current)
+            })
           }}>
-            <TextInput autoFocus value={editor.value} aria-label={editor.newFolder ? t('workspace.newFolder') : t('workspace.renameItem', { name: row.name })}
+            <TextInput autoFocus className="workspace-touch" value={editor.value}
+              aria-label={editor.newFolder ? t('workspace.newFolder') : t('workspace.renameItem', { name: row.name })}
               invalid={Boolean(editor.error)} aria-describedby={editor.error ? `workspace-error-${row.id}` : undefined}
               readOnly={editor.pending || Boolean(frozen)} onFocus={event => event.currentTarget.select()}
-              onKeyDown={event => {
-                if (event.key === 'Escape' && !editor.pending) { event.preventDefault(); event.stopPropagation(); cancelEdit() }
-              }} onChange={event => setEditing({ ...editor, value: event.target.value, error: undefined })} />
+              onChange={event => {
+                if (editor.pending || frozen) return
+                setEditing({ ...editor, value: event.target.value, error: undefined })
+              }} />
             {editor.error && <span role="alert" className="workspace-field-error" id={`workspace-error-${row.id}`}>{editor.error}</span>}
-            {editor.newFolder && editor.error && <div>
-              <Button type="button" variant="secondary" size="compact" onClick={cancelEdit} disabled={editor.pending}>{t('shared.cancel')}</Button>
-              <Button type="submit" size="compact" loading={editor.pending}>{t(frozen ? 'workspace.retryCreation' : 'shared.confirm')}</Button>
+            {editor.newFolder && <div className="workspace-inline-actions">
+              <Button type="button" variant="secondary" size="compact" className="workspace-touch" onClick={cancelEdit} disabled={editor.pending}>{t('shared.cancel')}</Button>
+              <Button type="submit" size="compact" className="workspace-touch" loading={editor.pending}>{t(frozen ? 'workspace.retryCreation' : 'workspace.save')}</Button>
             </div>}
           </form> : <span className="ui-list-row-label" title={row.name}>{row.name}</span>}
           {!editor && <div className="workspace-row-menu">
