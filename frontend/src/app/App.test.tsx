@@ -1,18 +1,48 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { WorkspaceRoute } from '@/app/WorkspaceRoute'
 import { AccountContext } from '@/features/account/account-context'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import { restoreComposerDraft, storeComposerDraft } from '@/features/thread/composer/composer-draft'
+import { createTextPart } from '@/features/thread/composer/composer-parts'
+import { serializePaneState } from '@/features/workspace/panes/usePaneState'
+import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { FakeWebSocket, FakeWebSocketHarness } from '@/test-support/fake-websocket'
 
-const first = '780cbbd3-a765-45df-aec6-8048b6d8ce2a'
-const recent = 'ace3d346-d464-4fa5-b02c-ffb019ecf824'
+const id = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
+const first = id(1), recent = id(2), thread = id(3), canvas = id(4), blob = id(5)
+const listResource = { kind: 'workspaces' } as const
+const listChanged = { type: 'event', resource: listResource, name: 'changed', data: { change: 'workspaces' } } as const
+const workspaceResource = { kind: 'workspace', id: first } as const
+const debug = queryKeys.threads.modelRequestDebug(thread)
+let scopedClient: QueryClient | undefined
+let debugSignal: AbortSignal | undefined
+let completeDebug: ((value: string) => void) | undefined
+
+// Probe the pane boundary with domain keys, including a response that ignores cancellation.
+vi.mock('@/features/thread/workspace', async importOriginal => ({ ...await importOriginal<object>(), ThreadPaneRenderer: function Probe() {
+  scopedClient = useQueryClient()
+  const snapshot = useQuery({ queryKey: queryKeys.threads.snapshot(thread), queryFn: async () => 'Old thread content', staleTime: Infinity })
+  const late = useQuery({ queryKey: debug, queryFn: ({ signal }) => {
+    debugSignal = signal
+    return new Promise<string>(resolve => { completeDebug = resolve })
+  } })
+  return <div>{snapshot.data}{late.data}</div>
+} }))
+vi.mock('@/features/canvas/CanvasWorkbench', () => ({ CanvasWorkbench: function Probe() {
+  const snapshot = useQuery({ queryKey: queryKeys.studio.canvas(canvas), queryFn: async () => 'Old canvas content' })
+  const attachment = useQuery({ queryKey: queryKeys.studio.canvasResourcePreview(canvas, blob), queryFn: async () => 'Old signed URL' })
+  return <div>{snapshot.data}{attachment.data}</div>
+} }))
+
+const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+const summary = (id: string, title: string): WorkspaceDTO => ({ id, title, version: '0', defaultYoloEnabled: false })
 
 function renderApp(path: string) {
   const router = createMemoryRouter([{ path: '*', element: <AppProviders><App /></AppProviders> }], { initialEntries: [path] })
@@ -20,145 +50,192 @@ function renderApp(path: string) {
   return router
 }
 
+function fakeSockets() {
+  const sockets: FakeWebSocket[] = []
+  vi.stubGlobal('WebSocket', class extends FakeWebSocket {
+    constructor(url: string) { super(url); sockets.push(this) }
+  })
+  return sockets
+}
+
+function connect(socket: FakeWebSocket) {
+  act(() => {
+    socket.open()
+    socket.emitServer({ type: 'connected', eventNodeId: first, connectionId: recent, heartbeatIntervalMillis: '60000' })
+    expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
+    socket.emitServer({ type: 'subscribed', resource: listResource, cursor: '0' })
+  })
+}
+
 describe('workspace routes', () => {
-  let spaces: ChatSpaceDTO[]
+  let spaces: WorkspaceDTO[]
+  let role: 'ADMIN' | 'USER'
+  let tree: unknown
   beforeEach(() => {
     localStorage.clear()
-    spaces = [{ id: first, title: 'First', version: '0', defaultYoloEnabled: false },
-      { id: recent, title: 'Recent', version: '0', defaultYoloEnabled: false }]
+    setLocale('en-US')
+    scopedClient = undefined
+    debugSignal = undefined
+    completeDebug = undefined
+    role = 'USER'
+    tree = { treeVersion: '0', folders: [] }
+    spaces = [summary(first, 'First'), summary(recent, 'Recent')]
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      const body = path === '/api/auth/me' ? { id: 'admin', username: 'admin', role: 'ADMIN', profile: {} }
-        : path === '/api/chat-spaces' ? spaces : path.endsWith('/tree') ? { treeVersion: '0', folders: [] } : []
-      return new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
+      if (path === '/api/auth/me') return json({ id: 'member', username: 'member', role, profile: {} })
+      if (path === '/api/workspaces') return json(spaces)
+      if (path === `/api/workspaces/${first}/tree`) return json(tree)
+      if (path === `/api/workspaces/${recent}/tree`) return json({ treeVersion: '0', folders: [] })
+      if (path === `/api/workspaces/${first}/threads/${thread}`) return json({ id: thread, workspaceId: first, title: 'Thread' })
+      if (path.startsWith('/api/harness/interactions')) return json({ items: [] })
+      return json([])
     }))
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   })
-  afterEach(() => { setLocale('en-US'); vi.unstubAllGlobals(); localStorage.clear() })
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear() })
 
-  it('restores the last active workspace without creating a resource', async () => {
-    localStorage.setItem('workspace-last-active:admin', recent)
+  it('restores the last assigned active workspace without creating a resource', async () => {
+    localStorage.setItem('workspace-last-active:member', recent)
     const router = renderApp('/')
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/chat-spaces/${recent}`), { timeout: 5000 })
-    expect(await screen.findByRole('button', { name: 'Recent' }, { timeout: 5000 })).toBeInTheDocument()
+    await screen.findByRole('button', { name: 'Recent' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
     expect(vi.mocked(fetch).mock.calls.every(([, init]) => !init?.method || init.method === 'GET')).toBe(true)
   })
 
-  it('syncs space creation, rename and archive on the existing socket without reloading the active tree', async () => {
+  it('syncs assignments, rename and archive without reloading the active tree', async () => {
     spaces = []
-    const sockets: FakeWebSocket[] = []
-    vi.stubGlobal('WebSocket', class extends FakeWebSocket {
-      constructor(url: string) { super(url); sockets.push(this) }
-    })
-    const router = renderApp(`/chat-spaces/${first}`)
+    const sockets = fakeSockets()
+    const router = renderApp(`/workspaces/${first}`)
     await waitFor(() => expect(sockets).toHaveLength(1))
     const socket = sockets[0]
-    const listResource = { kind: 'chat-spaces' } as const
-    const changes = () => socket.emitServer({ type: 'event', resource: listResource, name: 'changed', data: { change: 'chat-spaces' } })
+    connect(socket)
+    const changes = () => socket.emitServer(listChanged)
     const countTreeGets = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree')).length
-    act(() => {
-      socket.open()
-      socket.emitServer({ type: 'connected', eventNodeId: first, connectionId: recent, heartbeatIntervalMillis: '60000' })
-      expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
-      socket.emitServer({ type: 'subscribed', resource: listResource, cursor: '0' })
-    })
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
+    expect(countTreeGets()).toBe(0)
 
-    spaces = [{ id: first, title: 'Created elsewhere', version: '0', defaultYoloEnabled: false }]
+    spaces = [summary(first, 'Assigned elsewhere')]
     act(changes)
-    const spaceMenu = await screen.findByRole('button', { name: 'Created elsewhere' })
-    expect(router.state.location.pathname).toBe(`/chat-spaces/${first}`)
+    await screen.findByRole('button', { name: 'Assigned elsewhere' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
     const baseline = countTreeGets()
-    expect(baseline).toBeGreaterThan(0)
 
-    spaces = [{ ...spaces[0], title: 'Renamed elsewhere', version: '1' },
-      { id: recent, title: 'Another space', version: '0', defaultYoloEnabled: false }]
+    spaces = [{ ...spaces[0], title: 'Renamed elsewhere', version: '1' }, summary(recent, 'Another workspace')]
     act(changes)
-    await screen.findByRole('button', { name: 'Renamed elsewhere' })
-    fireEvent.click(spaceMenu)
-    expect(screen.getByRole('menuitem', { name: 'Another space' })).toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: 'Renamed elsewhere' }))
+    expect(screen.getByRole('menuitem', { name: 'Another workspace' })).toBeInTheDocument()
 
     spaces = [spaces[0], { ...spaces[1], archivedAt: 123, version: '1' }]
     act(changes)
-    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Another space' })).not.toBeInTheDocument())
+    await screen.findByRole('menuitem', { name: 'Archived' })
+    expect(screen.queryByRole('menuitem', { name: 'Another workspace' })).not.toBeInTheDocument()
     expect(countTreeGets()).toBe(baseline)
     expect(sockets).toHaveLength(1)
-    expect(socket.sentMessages().filter(frame => frame.type === 'subscribe' && frame.resource.kind === 'chat-spaces')).toHaveLength(1)
   })
 
-  it('does not mount the old interactions route', async () => {
-    renderApp('/interactions')
+  it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
+    renderApp(path)
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
-    expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
+    expect(fetch).not.toHaveBeenCalledWith('/api/workspaces', expect.anything())
   })
 
-  // 测试意图：初次登录无空间时创建首个空间，分别在 en-US 与 zh-CN 下使用 Default / 默认 作为默认根目录名。
-  it.each([
-    { locale: 'en-US' as const, newSpaceLabel: 'New Chat Space', confirmLabel: 'Confirm', expectedRootFolder: 'Default' },
-    { locale: 'zh-CN' as const, newSpaceLabel: '新建 Chat Space', confirmLabel: '确认', expectedRootFolder: '默认' },
-  ])('uses $expectedRootFolder as rootFolderName when creating the initial space on first login in $locale', async ({
-    locale,
-    newSpaceLabel,
-    confirmLabel,
-    expectedRootFolder,
-  }) => {
-    setLocale(locale)
-    const spaces: Array<Record<string, unknown>> = []
-    const createBodies: Array<{ title: string; rootFolderName: string }> = []
-    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
-      const method = (init?.method ?? 'GET').toUpperCase()
-      if (input === '/api/auth/me') {
-        return new Response(JSON.stringify({ id: 'admin', username: 'admin', role: 'ADMIN', profile: {} }), {
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      if (input === '/api/chat-spaces' && method === 'GET') {
-        return new Response(JSON.stringify(spaces), { headers: { 'Content-Type': 'application/json' } })
-      }
-      if (input === '/api/chat-spaces' && method === 'POST') {
-        const body = JSON.parse(String(init?.body)) as { title: string; rootFolderName: string }
-        createBodies.push(body)
-        const created = { id: first, title: body.title, version: '0', defaultYoloEnabled: false }
-        spaces.push(created)
-        return new Response(JSON.stringify(created), { status: 201, headers: { 'Content-Type': 'application/json' } })
-      }
-      if (input.endsWith('/tree')) {
-        return new Response(JSON.stringify({ treeVersion: '0', folders: [{ id: 'f1', name: expectedRootFolder, children: [], resources: [] }] }), {
-          headers: { 'Content-Type': 'application/json' },
-        })
-      }
-      return new Response(JSON.stringify([]), { headers: { 'Content-Type': 'application/json' } })
+  it.each([['USER', '/settings/preferences'], ['ADMIN', '/settings/workspaces']] as const)('lets a %s without assignments reach settings', async (accountRole, path) => {
+    spaces = []
+    role = accountRole
+    renderApp('/')
+    expect(await screen.findByText('No workspaces assigned')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', path)
+    expect(screen.queryByRole('button', { name: /New workspace/i })).not.toBeInTheDocument()
+  })
+
+  it('opens an archived assignment explicitly without making it the default', async () => {
+    spaces = [{ ...spaces[0], archivedAt: 123 }]
+    const router = renderApp('/')
+    expect(await screen.findByText('No active workspaces')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Archived' }))
+    fireEvent.click(screen.getByRole('link', { name: 'First' }))
+    await screen.findByRole('button', { name: 'First' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
+    expect(localStorage.getItem('workspace-last-active:member')).toBeNull()
+  })
+
+  it.each(['resource error', 'membership list'])('purges protected panes and rejects late results after revocation by %s, preserving personal drafts', async source => {
+    const sockets = fakeSockets()
+    tree = { treeVersion: '0', folders: [{ id: id(6), name: 'Root', children: [], resources: [
+      { kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] },
+      { kind: 'CANVAS', id: canvas, title: 'Canvas' },
+    ] }] }
+    const paneA = id(8), paneB = id(9), draft = id(10)
+    localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+      layout: { splitId: id(11), axis: 'X', ratio: 0.5, first: { paneId: paneA }, second: { paneId: paneB } },
+      focusedPaneId: paneA,
+      bindings: { [paneA]: { kind: 'thread', threadId: thread }, [paneB]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
     }))
+    const draftScope = (workspace: string) => `workspace-draft:${JSON.stringify(['member', workspace, draft])}`
+    const draftText = 'Unsent content'
+    const personalDraft = createTextPart(draftText)
+    storeComposerDraft(draftScope(first), [personalDraft])
+    storeComposerDraft(draftScope(recent), [personalDraft])
+    const router = renderApp(`/workspaces/${first}`)
+    await screen.findByText('Old thread content')
+    expect(await screen.findByText('Old canvas contentOld signed URL')).toBeInTheDocument()
+    const old = scopedClient!
+    const signal = debugSignal!
+    const resolve = completeDebug!
+    expect(signal.aborted).toBe(false)
+    connect(sockets[0])
+    const socket = sockets[0]
+    await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: workspaceResource }))
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const sockets = new FakeWebSocketHarness()
-    const router = createMemoryRouter(
-      [
-        { path: '/', element: <WorkspaceRoute /> },
-        { path: '/chat-spaces/:spaceId', element: <WorkspaceRoute /> },
-      ],
-      { initialEntries: ['/'] },
-    )
-    render(
-      <QueryClientProvider client={queryClient}>
-        <AccountContext.Provider
-          value={{
-            user: { id: 'admin', username: 'admin', role: 'ADMIN', profile: {} },
-            refresh: async () => undefined,
-            signOut: async () => undefined,
-          }}
-        >
-          <ApplicationEventProvider socketFactory={sockets.factory}>
-            <RouterProvider router={router} />
-          </ApplicationEventProvider>
-        </AccountContext.Provider>
-      </QueryClientProvider>,
-    )
-    fireEvent.click(await screen.findByRole('button', { name: newSpaceLabel }))
-    const dialog = await screen.findByRole('dialog', { name: newSpaceLabel })
-    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'My Space' } })
-    fireEvent.click(within(dialog).getByRole('button', { name: confirmLabel }))
+    spaces = [summary(recent, 'Recent')]
+    act(() => socket.emitServer(source === 'resource error'
+      ? { type: 'error', resource: workspaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }
+      : listChanged))
+    await screen.findByRole('button', { name: 'Recent' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
+    expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: workspaceResource })
+    expect(signal.aborted).toBe(true)
+    await act(async () => resolve('Late debug result'))
+    expect(old.getQueryCache().getAll()).toEqual([])
+    expect(screen.queryByText(/Old thread content|Old signed URL|Late debug result/)).not.toBeInTheDocument()
+    expect(restoreComposerDraft(draftScope(first), [])).toMatchObject([{ type: 'text', text: draftText }])
+    expect(restoreComposerDraft(draftScope(recent), [])).toMatchObject([{ type: 'text', text: draftText }])
+  })
 
-    await waitFor(() => expect(router.state.location.pathname).toBe(`/chat-spaces/${first}`))
-    expect(createBodies).toEqual([{ title: 'My Space', rootFolderName: expectedRootFolder }])
+  it('rechecks the membership list on tab return before revealing the open workbench', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    renderApp(`/workspaces/${first}`)
+    await screen.findByRole('button', { name: 'First' })
+    let finish!: (value: Response) => void
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    act(() => {
+      visibility.mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      visibility.mockReturnValue('visible')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+    await waitFor(() => expect(finish).toBeDefined())
+    await act(async () => finish(json(spaces)))
+    expect(await screen.findByRole('button', { name: 'First' })).toBeInTheDocument()
+  })
+
+  it('does not reuse another account’s workspace or issue placement reads for an unassigned deep link', async () => {
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const socket = new FakeWebSocketHarness()
+    const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
+    const wrap = (user: string) => <QueryClientProvider client={query}>
+      <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
+        <ApplicationEventProvider socketFactory={socket.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+      </AccountContext.Provider>
+    </QueryClientProvider>
+    const view = render(wrap('member'))
+    await screen.findByRole('button', { name: 'First' })
+    spaces = [summary(recent, 'Recent')]
+    vi.mocked(fetch).mockClear()
+    view.rerender(wrap('unassigned'))
+    expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
+    expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/workspaces'])
   })
 })

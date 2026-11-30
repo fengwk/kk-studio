@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
+import type { InteractionDTO, InteractionInput, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
@@ -29,13 +29,13 @@ describe('useInteractionsController', () => {
     vi.restoreAllMocks()
   })
 
-  const mockItem1: InteractionDTO = {
+  const mockItem1: InteractionInput = {
     type: 'INPUT',
     toolInvocationId: 'int-1',
     threadId: 'th-1',
     rootThreadId: 'th-1',
     sessionId: 'sess-1',
-    owner: { kind: 'CHAT_SPACE', id: 'space-1', title: 'Workspace', link: '/chat-spaces/space-1' },
+    source: { kind: 'WORKSPACE', id: 'space-1', title: 'Workspace', link: '/workspaces/space-1' },
     toolCallId: 'call-1',
     toolName: 'ask_user',
     argumentsJson: '{"questions":[]}',
@@ -48,7 +48,7 @@ describe('useInteractionsController', () => {
     threadId: 'th-2',
     rootThreadId: 'th-2',
     sessionId: 'sess-2',
-    owner: { kind: 'CHAT_SPACE', id: 'space-1', title: 'Workspace', link: '/chat-spaces/space-1' },
+    source: { kind: 'WORKSPACE', id: 'space-1', title: 'Workspace', link: '/workspaces/space-1' },
     toolCallId: 'call-2',
     toolName: 'bash',
     argumentsJson: '{"command":"ls"}',
@@ -637,7 +637,7 @@ describe('useInteractionsController', () => {
   const environmentWait = (environmentId: string, waitingCount = 1): InteractionDTO => ({
     type: 'ENVIRONMENT_WAIT',
     rootThreadId: 'th-1',
-    owner: { kind: 'CHAT_SPACE', id: 'space-1', title: 'Workspace', link: '/chat-spaces/space-1' },
+    source: { kind: 'WORKSPACE', id: 'space-1', title: 'Workspace', link: '/workspaces/space-1' },
     createdAt: 1790467200000,
     environmentId,
     environmentName: `env-${environmentId}`,

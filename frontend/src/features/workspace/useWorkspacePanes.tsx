@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
+import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
@@ -19,13 +19,12 @@ function targetKey(target: PaneTarget) {
   }
 }
 
-export function useWorkspacePanes({ userId, space, rows, renderers, closeView, openSpaceSettings, report }: {
+export function useWorkspacePanes({ userId, space, rows, renderers, closeView, report }: {
   userId: string
-  space: ChatSpaceDTO
+  space: WorkspaceDTO
   rows: ReadonlyMap<string, TreeRow>
   renderers: Partial<PaneRenderers>
   closeView: (viewId: string) => Promise<boolean>
-  openSpaceSettings: () => void
   report: (message: string) => void
 }) {
   const { t } = useI18n()
@@ -133,7 +132,6 @@ export function useWorkspacePanes({ userId, space, rows, renderers, closeView, o
         if (placed) setState(placed)
         else report(t('pane.closeBeforeOpening'))
       },
-      openSpaceSettings,
       focusIntent: focusIntent?.paneId === id ? { token: focusIntent.token, source: focusIntent.source } : undefined,
       onConsumeFocusIntent: consumeFocusIntent,
       onRequestComposerFocus: () => armFocusIntent(id, 'send'),

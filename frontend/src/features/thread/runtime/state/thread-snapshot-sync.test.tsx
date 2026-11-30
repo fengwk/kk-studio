@@ -266,7 +266,7 @@ describe('useThreadSnapshotSync', () => {
       return show ? <MemoryRouter><ThreadPaneRenderer
         space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
         target={{ kind: 'thread', threadId: THREAD }} active
-        replace={noop} open={noop} openBeside={noop} onUnsentChange={noop} openSpaceSettings={noop}
+        replace={noop} open={noop} openBeside={noop} onUnsentChange={noop}
       /></MemoryRouter> : null
     }
     const { container, rerender } = render(<Fixture show />, { wrapper })

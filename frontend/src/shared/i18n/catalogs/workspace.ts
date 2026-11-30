@@ -1,11 +1,10 @@
 import type { LocaleCatalog } from '../types'
 
 export const workspaceCatalog = {
-  'workspace.spaces': { 'en-US': 'Chat Spaces', 'zh-CN': 'Chat Space' },
-  'workspace.newSpace': { 'en-US': 'New Chat Space', 'zh-CN': '新建 Chat Space' },
-  'workspace.noSpace': { 'en-US': 'No active Chat Space', 'zh-CN': '没有活跃的 Chat Space' },
+  'workspace.spaces': { 'en-US': 'Workspaces', 'zh-CN': '工作空间' },
+  'workspace.noSpace': { 'en-US': 'No workspaces assigned', 'zh-CN': '尚未分配工作空间' },
+  'workspace.noActive': { 'en-US': 'No active workspaces', 'zh-CN': '没有活跃的工作空间' },
   'workspace.spaceDefaults': { 'en-US': 'Space defaults', 'zh-CN': '空间默认配置' },
-  'workspace.archive': { 'en-US': 'Archive current space', 'zh-CN': '归档当前空间' },
   'workspace.archived': { 'en-US': 'Archived', 'zh-CN': '已归档' },
   'workspace.defaultFolder': { 'en-US': 'Default', 'zh-CN': '默认' },
   'workspace.inbox': { 'en-US': 'Pending interactions', 'zh-CN': '待处理' },
@@ -44,7 +43,6 @@ export const workspaceCatalog = {
   'workspace.createOutcomeUnknown': { 'en-US': 'No confirmation received. Retry the original request, or cancel.', 'zh-CN': '未收到创建回执。可重试原请求，或取消。' },
   'workspace.retryCreation': { 'en-US': 'Retry creation', 'zh-CN': '重试创建' },
   'workspace.nameExists': { 'en-US': 'This name already exists.', 'zh-CN': '名称已存在。' },
-  'workspace.lastSpace': { 'en-US': 'Keep at least one active Chat Space.', 'zh-CN': '至少保留一个活跃的 Chat Space。' },
   'workspace.folderNotEmpty': { 'en-US': 'The folder is not empty.', 'zh-CN': '目录不为空。' },
   'workspace.lastRoot': { 'en-US': 'Keep at least one top-level folder.', 'zh-CN': '至少保留一个顶层目录。' },
   'workspace.inUse': { 'en-US': 'This resource is still in use.', 'zh-CN': '该资源仍被使用。' },

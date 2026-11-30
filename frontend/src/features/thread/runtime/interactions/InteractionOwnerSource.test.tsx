@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { setLocale } from '@/shared/i18n'
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { InteractionOwnerSource } from './InteractionOwnerSource'
-import type { InteractionDTO } from '@/shared/api/generated/contracts'
+import type { InteractionApproval, InteractionDTO } from '@/shared/api/generated/contracts'
 
-const childInvocation: InteractionDTO = {
+const childInvocation: InteractionApproval = {
   type: 'APPROVAL',
   toolInvocationId: 'inv-1',
   threadId: '0f3c9a2e-1111-4000-8000-000000000001',
   rootThreadId: '9a2e0f3c-2222-4000-8000-000000000002',
   sessionId: 'session-1',
-  owner: { kind: 'CHAT_SPACE', id: 'space-1', title: '产品工作区', link: '/chat-spaces/space-1' },
+  source: { kind: 'WORKSPACE', id: 'space-1', title: '产品工作区', link: '/workspaces/space-1' },
   toolCallId: 'call-1',
   toolName: 'bash',
   argumentsJson: '{"command":"ls"}',
@@ -72,7 +72,7 @@ describe('interaction owner source', () => {
     renderSource({
       type: 'ENVIRONMENT_WAIT',
       rootThreadId: childInvocation.rootThreadId,
-      owner: childInvocation.owner,
+      source: childInvocation.source,
       environmentId: 'env-1',
       environmentName: 'archlinux',
       waitingCount: 2,
@@ -81,11 +81,11 @@ describe('interaction owner source', () => {
     expect(screen.queryByRole('button', { name: '打开子 Agent' })).toBeNull()
   })
 
-  it('still offers the subagent entry when owner is AGENT_TASK', () => {
+  it('still offers the subagent entry when source is AGENT_TASK', () => {
     setLocale('zh-CN')
     renderSource({
       ...childInvocation,
-      owner: { kind: 'AGENT_TASK', id: 'task-1', title: 'reporter', link: null },
+      source: { kind: 'AGENT_TASK', id: 'task-1', title: 'reporter', link: null },
     })
     expect(screen.getByRole('button', { name: '打开子 Agent' })).toHaveAttribute('type', 'button')
   })

@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { WorkspaceShell } from '@/features/workspace/WorkspaceShell'
 import type { PaneRendererProps, PaneRenderers } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { listSpaces } from '@/features/workspace/workspace-api'
+import { listWorkspaces } from '@/features/workspace/workspace-api'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -25,7 +25,7 @@ const renderers = {
 export function Harness() {
   const [search, setSearch] = useState(location.search)
   const [selected, select] = useState<string>()
-  const { data: spaces = [] } = useQuery({ queryKey: workspaceKeys.spaces(), queryFn: ({ signal }) => listSpaces(signal) })
+  const { data: spaces = [] } = useQuery({ queryKey: workspaceKeys.spaces('browser-test'), queryFn: ({ signal }) => listWorkspaces(signal) })
   const space = spaces.find(item => item.id === selected) ?? spaces[0]
   if (!space) return null
   return <WorkspaceShell key={space.id} userId="browser-test" space={space} spaces={spaces} selectSpace={select}
