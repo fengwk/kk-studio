@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/app/App'
@@ -9,6 +10,7 @@ import { AccountContext } from '@/features/account/account-context'
 import { restoreComposerDraft, storeComposerDraft } from '@/features/thread/composer/composer-draft'
 import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { serializePaneState } from '@/features/workspace/panes/usePaneState'
+import { workspaceKeys } from '@/features/workspace/queries'
 import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
@@ -145,6 +147,8 @@ describe('workspace routes', () => {
     expect(await screen.findByText('No workspaces assigned')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', path)
     expect(screen.queryByRole('button', { name: /New workspace/i })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'member' }))
+    expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
   })
 
   it('opens an archived assignment explicitly without making it the default', async () => {
@@ -156,6 +160,8 @@ describe('workspace routes', () => {
     await screen.findByRole('button', { name: 'First' })
     expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
     expect(localStorage.getItem('workspace-last-active:member')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'member' }))
+    expect(screen.getByRole('menuitem', { name: 'Change password' })).toBeVisible()
   })
 
   it.each(['resource error', 'membership list'])('purges protected panes and rejects late results after revocation by %s, preserving personal drafts', async source => {
@@ -201,6 +207,33 @@ describe('workspace routes', () => {
     expect(restoreComposerDraft(draftScope(recent), [])).toMatchObject([{ type: 'text', text: draftText }])
   })
 
+  // A list owned by this same actor may still be cached after leaving the workbench.
+  it('does not open a cached workspace when the initial membership read fails', async () => {
+    const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    query.setQueryData(workspaceKeys.spaces('member'), [summary(first, 'Previous workspace title')])
+    const sockets = new FakeWebSocketHarness()
+    const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
+    const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
+    let failing = true
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces' && failing
+      ? Promise.resolve(new Response(null, { status: 503 }))
+      : fetchCurrent(path, init))
+    render(<QueryClientProvider client={query}>
+      <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
+        <ApplicationEventProvider socketFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+      </AccountContext.Provider>
+    </QueryClientProvider>)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
+    expect(screen.queryByText('Previous workspace title')).not.toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/workspaces'])
+    expect(router.state.location.search).toBe(`?thread=${thread}`)
+
+    failing = false
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
+  })
+
   it('rechecks the membership list on tab return before revealing the open workbench', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get')
     renderApp(`/workspaces/${first}`)
@@ -217,6 +250,32 @@ describe('workspace routes', () => {
     await waitFor(() => expect(finish).toBeDefined())
     await act(async () => finish(json(spaces)))
     expect(await screen.findByRole('button', { name: 'First' })).toBeInTheDocument()
+  })
+
+  // A failed background check hides the old title and editor without discarding in-memory edits.
+  it('preserves the mounted editor until a failed membership check can be retried', async () => {
+    const sockets = fakeSockets()
+    renderApp(`/workspaces/${first}`)
+    const editor = await screen.findByRole('textbox')
+    await userEvent.setup().type(editor, 'Unsent draft')
+    connect(sockets[0])
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/workspaces')).toHaveLength(2))
+    const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
+      ? Promise.resolve(new Response(null, { status: 503 }))
+      : fetchCurrent(path, init))
+    act(() => sockets[0].emitServer(listChanged))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
+    expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+    expect(editor).toBeInTheDocument()
+    expect(editor).not.toBeVisible()
+
+    spaces = [{ ...spaces[0], title: 'Verified again' }, spaces[1]]
+    vi.mocked(fetch).mockImplementation(fetchCurrent)
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByRole('button', { name: 'Verified again' })).toBeVisible()
+    expect(screen.getByRole('textbox')).toBe(editor)
+    expect(editor).toHaveTextContent('Unsent draft')
   })
 
   it('does not reuse another account’s workspace or issue placement reads for an unassigned deep link', async () => {
