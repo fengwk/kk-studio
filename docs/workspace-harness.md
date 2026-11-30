@@ -585,7 +585,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 | 方法与路径 | 输入 → 输出 |
 | --- | --- |
-| `POST /threads/{threadId}/command-batches` | 对既有 Thread 接受续写命令，返回 `202` 接受回执。每条命令有 `type`、`idempotencyKey` 和类型专属字段；消息使用有序 `contents`。新 Session 与首条命令经 `/api/chat-spaces/{spaceId}/sessions` 由 Workspace 原子创建。 |
+| `POST /threads/{threadId}/command-batches` | 对既有 Thread 接受续写命令，返回 `202` 接受回执。每条命令有 `type`、`idempotencyKey` 和类型专属字段；消息使用有序 `contents`。新 Session 与首条命令经 `/api/workspaces/{workspaceId}/sessions` 由 Workspace 原子创建。 |
 | `GET /threads/{threadId}` | 可选 `afterEntryId` → Thread 快照。 |
 | `GET /threads/{threadId}/tree` | 按目标定位执行根 → 轻量执行树节点数组。 |
 | `PUT /threads/{threadId}/yolo` | `{yoloEnabled}` → 当前 Thread；按锁内当前行应用，同值直接返回。 |
@@ -596,7 +596,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 | `PUT …/tool-invocations/{toolInvocationId}/approval` | 路径前缀 `/threads/{threadId}`；`{decisionId, decision, reason?}` → 工具调用投影。 |
 | `POST …/tool-invocations/{toolInvocationId}/input` | 同上路径前缀；`{type, submissionId, answers?}`，`ANSWER` 或 `DECLINE` → 接受回执。 |
 | `GET /interactions` | 可选 `rootThreadId`、`cursor`、`limit` → 分页 `APPROVAL / INPUT / ENVIRONMENT_WAIT`；原始调用和执行根坐标同时返回。 |
-| `GET /sessions/{sessionId}/resources/{resourceId}` | `download` 默认为 false；Markdown 资源链接的同源预览与下载流，Web 边界校验当前 principal 对 Session 的访问权、Session 持有边和 ACTIVE Blob 后返回字节流。 |
+| `GET /sessions/{sessionId}/resources/{resourceId}` | `download` 默认为 false；Markdown 资源链接的同源预览与下载流，服务端校验当前成员、Session 的 Blob 持有边和 Blob 的正引用数后返回字节流。 |
 
 
 

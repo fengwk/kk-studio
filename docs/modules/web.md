@@ -65,7 +65,7 @@ PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话�
 
 JSON Controller 的成功响应直接返回资源，status 与业务结果对齐；
 health、资源下载和 WebSocket 使用各自传输形式。业务路由按所属命名空间组织，完整方法、参数与响应以
-生成的 [`ApiRoutes`](../../frontend/src/shared/api/generated/contracts.ts) 为准：
+生成的 [`ApiRoutes`](../../frontend/src/shared/api/generated/contracts.ts) 为准；空间管理和成员访问的分工见 [Workspace 产品设计](../workspace-design.md#接口与实时更新)。
 
 | family | 路径 | 用途 |
 | --- | --- | --- |
@@ -74,12 +74,12 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Skill | `/api/platform/skill-packages`、`/api/platform/skill-package-stagings` | CRUD、branch check、exact commit 发布、上传暂存与发布、归档读取；Git 令牌用 SecretUpdate，响应只回 `configured` |
 | MCP | `/api/platform/mcp-servers` | name-keyed CRUD、摘要数组、headers 用 SecretUpdate 且只回 `configured`、同步 discover |
 | Plugin | `/api/platform/plugins` | 安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
-| Workspace | `/api/chat-spaces` | 空间、目录树、Session/Canvas 创建与空间内资源归属、重命名和删除；新 Session 的首条命令与目录登记原子接受 |
+| Workspace | `GET/POST /api/admin/workspaces`、`PATCH /api/admin/workspaces/{workspaceId}`、`GET /api/admin/workspaces/{workspaceId}/members`、`PUT/DELETE /api/admin/workspaces/{workspaceId}/members/{userId}`、`GET /api/workspaces`、`/api/workspaces/{workspaceId}/…` | 管理空间与成员、读取我的空间及访问空间资源；成员关系 PUT/DELETE 成功返回 204。Session/Canvas 与其空间放置由 Workspace 入口负责 |
 | Harness command | `/api/harness/threads/{threadId}/command-batches` | 既有 Thread 续写，返回 202；Session 与 Thread 的创建由 Workspace 入口负责 |
 | Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；不提供 Session CRUD 或 Thread 改名 |
 | Session resource | `/api/harness/sessions/{sessionId}/blobs/{blobId}/{download-url,preview-url}`、`/api/harness/sessions/{sessionId}/resources/{resourceId}` | 按 Session 归属和持有边提供预签名取址，以及 Markdown 资源链接的同源流式预览／下载 |
 | Builtin | `/api/harness/builtin/...` | Model Request Debug、历史 Provider 请求重建与活动模型请求追帧 |
-| Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）与问卷回答/拒答提交 |
+| Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`；问卷回答/拒答提交 |
 
 | Canvas | `/api/canvas/canvases/{canvasId}`、`/api/canvas/canvases/{canvasId}/blobs/{blobId}/{download-url,preview-url}` | 按已归属 ID 读取 Snapshot、commands、节点 Function Run；Canvas Blob 取址按归属与持有边授权；Canvas 创建和删除由 Workspace 空间入口控制 |
 | Function catalog | `/api/canvas/functions` | 函数 schema、输出计划、可用性 |
@@ -96,7 +96,7 @@ Driver、模型与 Variant 的校验和引用事务见 [Platform Catalog](platfo
 
 
 
-`POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `preview-url` 分别签发短期预签名 GET URL，必须通过当前用户的 Session 归属授权和 `session_blob_ref` 持有检查，任一不满足返回 404。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}?download=false` 为 Markdown 资源链接提供同源预览与下载流（`download=true` 强制作为附件下载）；它同样检查 Session 授权、持有边与 ACTIVE Blob，其他情况返回 404，响应使用 Blob 的媒体类型，不返回对象存储地址，并设置禁止缓存与内容嗅探的安全头。Canvas 的 POST 取址在 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url|preview-url`，按 Canvas 归属和持有边授权。
+`POST /api/harness/sessions/{sessionId}/blobs/{blobId}/download-url` 与 `preview-url` 分别签发短期预签名 GET URL，空间内的附件要求当前成员资格、`session_blob_ref` 持有关系和 Blob 引用数为正；任一不满足返回 404。`GET /api/harness/sessions/{sessionId}/resources/{resourceId}?download=false` 为 Markdown 资源链接提供同源预览与下载流（`download=true` 强制作为附件下载）；它同样检查 Session 授权、持有边与 Blob 正引用，其他情况返回 404，响应使用 Blob 的媒体类型，不返回对象存储地址，并设置禁止缓存与内容嗅探的安全头。Canvas 的 POST 取址在 `/api/canvas/canvases/{canvasId}/blobs/{blobId}/download-url|preview-url`，按同样的成员、持有边和 Blob 可用性规则授权。已签发的 URL 不因成员撤销而提前失效。
 
 Session 的 `GET /api/harness/sessions/{sessionId}/threads` 返回全部 Thread 摘要，包含执行根和子 Thread，不按名称去重。每项 `parentThreadId` 必须存在：根为 null，子为执行父 Thread 的 canonical UUID string；根与子同名时仍是独立摘要。
 
@@ -249,11 +249,13 @@ attempt fence，不回广播、不回查 head；连接重连不重放追帧提�
 浏览器据此把 IDE 视图绑定到当前连接，而不是沿用旧代际。
 服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证。登录失效时发送 `NOT_AUTHENTICATED`，
 立即释放连接的订阅与 IDE 使用证明，并以 4001 关闭。连接的登录与现有订阅权限仍按周期复核，不依赖客户端发帧；心跳与周期复核按连接隔离运行时异常，鉴权或权限复核异常按安全失败立即撤销该连接的订阅与 IDE 使用证明并以 1011 关闭，不影响同节点定时任务与其他连接。
-资源为 `{kind:thread|canvas|thread-tree|chat-space,id}` 或全局 `{kind:interactions|chat-spaces|environments}`；全局资源订阅帧严格不带 `id`，`chat-spaces` 在服务端绑定到连接当前登录用户，不携带用户或空间标识。Thread `version` 与 Canvas `revision` 携 durable cursor，Thread `realtime` 是唯一的正文事件，`interactions` / `environments` 发失效提示。`chat-spaces` 在空间创建或元数据（如标题、归档状态、默认配置）更新事务提交后发 `{name:'changed',data:{change:'chat-spaces'}}`；该提示没有 cursor，且不携带空间名称或 ID。资源授权仍按当前登录用户隔离。
+按 ID 订阅 `thread`、`canvas`、`thread-tree` 或 `workspace`；`interactions`、`environments` 和 `workspaces` 订阅帧不带 `id`。Thread `version` 与 Canvas `revision` 提供耐久游标。`workspaces` 绑定当前登录用户，不接受客户端 `userId`，仅发 `{name:'changed',data:{change:'workspaces'}}`，不携带游标、空间 ID、标题或成员名单。
 
 执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
 
-按空间订阅 `{kind:'chat-space',id}` 后，目录结构或可见树投影发生变化时递增 `treeVersion` 并发送 `{name:'tree',data:{treeVersion}}`；版本为规范非负十进制字符串，客户端仅在其严格高于本地目录版本时失效并读取完整工作区树。普通 Thread 状态变化发 `{name:'threads',data:{change:'threads',treeVersion,thread}}`，不携 cursor；`treeVersion` 是该投影读取时的规范非负十进制目录版本字符串。`thread` 是一个公开执行根的 `WorkspaceThreadDTO`：`id` 为 UUID 字符串、`title` 为字符串、`state` 为 `NEEDS_YOU|RUNNING|WAITING|FAILED|IDLE`、`reason` 可空且当前为 `STOPPED`、`version` 为规范非负十进制字符串、`lastActivityAt` 为毫秒时间数值；对象不包含内部子执行列表。有界单线程队列在 PostgreSQL LISTEN 回调之外串行读取并投递摘要，无目标空间订阅时跳过投影；队列饱和时丢弃待执行投影，并在当前投影完成后发送 `resync`。投影失败或 LISTEN 重连也发送 `resync`。摘要在同一提交后读快照中取自目标执行根的归属与执行事实；未放置的根和私有根不发事件，私有后代变化投影到其公开根。目录版本与缓存一致且目标存在时，完整行摘要可以跨 Thread 版本替换旧行，不要求版本连续；相同根版本下，状态或活动时间仍可能变化。缺少基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或 WebSocket 重连时，回读完整目录快照。
+Workspace 空间订阅 `{kind:'workspace',id:workspaceId}`。`tree` 携带 `{treeVersion}`；普通 Thread 状态变化发 `threads`，数据为 `{change:'threads',treeVersion,thread}`，`thread` 是公开执行根的单行摘要。行级摘要只在目录版本匹配且目标行存在时应用，缺少有效基线或收到 `resync` 时回读目录。
+
+受保护帧交给传输前，以主库当前登录和成员资格（或已证明的插件任务授权）最终准入。撤权通知加速清除对应订阅、快照和排队内容，不是授权凭据。查询失败即停止受保护投递；撤权提交后发起的新准入不能成功，先前已获准进入本次发送的数据仍可能稍后到达。
 订阅先注册上游再读 cursor，sender 先排 subscribed ack 后 activate，首帧通过既有激活缓冲保证 ack 在前；缓冲溢出折叠为 resync。
 
 Thread 的首个本地订阅同时向平台订阅服务登记 `(threadId, nodeInstanceId)` 租约，末个订阅释放或 Hub close
