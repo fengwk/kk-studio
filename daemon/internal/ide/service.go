@@ -381,6 +381,7 @@ func (s *Service) processExited(_ uint64) {
 	}
 	for _, view := range views {
 		view.state, view.cleanupFailed = viewClosing, true
+		view.releaseDeferred = false
 		s.clearExpiryLocked(view)
 	}
 	if s.crashRecovery != nil {

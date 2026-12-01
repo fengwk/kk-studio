@@ -87,7 +87,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 1L,
                 null,
                 "/workspace",
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport);
 
@@ -124,7 +125,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 2L,
                 "/dir",
                 "/workspace",
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
 
     assertFalse(
         fixture.authorizer.authorize(ENV, VIEW, "kk_ide_session=" + fixture.token).isPresent(),
@@ -271,7 +273,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 1L,
                 "/dir",
                 workspace,
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
     when(tickets.consume("ticket"))
         .thenReturn(
             Optional.of(
@@ -353,7 +356,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 1L,
                 "/dir",
                 "/workspace",
-                IdeViewState.CLOSING)));
+                IdeViewState.CLOSING,
+                false)));
     HttpServletRequest staleSnapshot = mock(HttpServletRequest.class);
     when(staleSnapshot.getMethod()).thenReturn("GET");
     when(staleSnapshot.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE))
@@ -378,7 +382,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 1L,
                 "/dir",
                 "/workspace",
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
     when(fixture.transport.connectionIdentity(ENV))
         .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
     HttpServletRequest replaced = mock(HttpServletRequest.class);
@@ -412,7 +417,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 1L,
                 "/dir",
                 "/workspace",
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
     String token = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID);
     when(tickets.consume("valid-ticket"))
         .thenReturn(

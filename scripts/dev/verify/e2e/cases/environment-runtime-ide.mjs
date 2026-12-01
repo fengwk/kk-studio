@@ -78,24 +78,28 @@ registerCase({
   id: 'environment.ide_view_no_ready_owner_rejected',
   level: 'L1',
   title: 'IDE 视图在没有 READY owner 时明确拒绝，不伪造绑定',
-  docs: '在新建且没有 READY owner 的 Environment 上，IDE 打开无目录视图、纯读视图、切换目录、终端、移动布局和关闭返回 409 unavailable + DAEMON_NOT_READY，且不伪造绑定；非 canonical environmentId 返回 400 validation；结束时按权威 version 清理。本用例只证明无 owner 路由拒绝，不证明 exact-intent 强制校验；READY owner 下的精确意图校验由生产链路集成测试验收',
+  docs: '在新建且没有 READY owner 的 Environment 上，IDE 视图集合读取（无 query）、打开无目录视图、纯读视图、切换目录、终端、移动布局和关闭均返回 409 unavailable + DAEMON_NOT_READY，且不伪造视图或绑定；非 canonical environmentId 返回 400 validation；结束时按权威 version 清理。本用例只证明无 owner 路由拒绝，不证明 exact-intent 强制校验；READY owner 下的精确意图校验由生产链路集成测试验收',
   async run(ctx) {
     const environment = await createEnvironmentFixture(ctx, `e2e-ide-no-owner-${cid().slice(0, 8)}`)
     const viewsPath = `/api/ide/environments/${encodeURIComponent(environment.id)}/views`
     const openBody = {
-      viewId: IDE_VIEW_ID,
+      action: 'create',
       browserSessionId: IDE_BROWSER_SESSION_ID,
       eventNodeId: IDE_EVENT_NODE_ID,
       connectionId: IDE_CONNECTION_ID,
       claimId: IDE_CLAIM_ID,
-      mode: 'create',
-      expectedBindingEpoch: '0',
-      expectedDaemonInstanceId: IDE_DAEMON_INSTANCE_ID,
+      intentRevision: '1',
     }
 
     try {
+      const listError = await expectHttpError(
+        () => ctx.call('GET', viewsPath),
+        { status: 409, code: 'unavailable', reason: 'DAEMON_NOT_READY' },
+      )
+      assertProblemEnvelope(listError)
+
       const openError = await expectHttpError(
-        () => ctx.call('POST', viewsPath, openBody),
+        () => ctx.call('PUT', `${viewsPath}/${IDE_VIEW_ID}`, openBody),
         { status: 409, code: 'unavailable', reason: 'DAEMON_NOT_READY' },
       )
       assertProblemEnvelope(openError)
@@ -164,7 +168,7 @@ registerCase({
 
       // 非 canonical environmentId 在进入路由判定之前即被拒绝。
       const invalid = await expectHttpError(
-        () => ctx.call('POST', '/api/ide/environments/not-a-uuid/views', openBody),
+        () => ctx.call('GET', '/api/ide/environments/not-a-uuid/views'),
         { status: 400, code: 'validation' },
       )
       assertProblemEnvelope(invalid)

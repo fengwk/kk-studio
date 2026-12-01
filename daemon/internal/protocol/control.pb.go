@@ -3815,8 +3815,10 @@ type IdeViewSummary struct {
 	Directory        *string                `protobuf:"bytes,7,opt,name=directory,proto3,oneof" json:"directory,omitempty"`
 	WorkspacePath    *string                `protobuf:"bytes,8,opt,name=workspace_path,json=workspacePath,proto3,oneof" json:"workspace_path,omitempty"`
 	State            IdeViewState           `protobuf:"varint,9,opt,name=state,proto3,enum=kkstudio.environment.control.IdeViewState" json:"state,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
+	ReleaseDeferred *bool `protobuf:"varint,10,opt,name=release_deferred,json=releaseDeferred,proto3,oneof" json:"release_deferred,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *IdeViewSummary) Reset() {
@@ -3910,6 +3912,13 @@ func (x *IdeViewSummary) GetState() IdeViewState {
 		return x.State
 	}
 	return IdeViewState_IDE_VIEW_STATE_UNSPECIFIED
+}
+
+func (x *IdeViewSummary) GetReleaseDeferred() bool {
+	if x != nil && x.ReleaseDeferred != nil {
+		return *x.ReleaseDeferred
+	}
+	return false
 }
 
 type IdeLease struct {
@@ -4422,7 +4431,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"_directoryB\x11\n" +
 	"\x0f_workspace_pathB\v\n" +
-	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\x96\x04\n" +
+	"\t_revisionJ\x04\b\r\x10\x0eR\x11directory_listing\"\xdb\x04\n" +
 	"\x0eIdeViewSummary\x12\x1c\n" +
 	"\aview_id\x18\x01 \x01(\tH\x00R\x06viewId\x88\x01\x01\x121\n" +
 	"\x12browser_session_id\x18\x02 \x01(\tH\x01R\x10browserSessionId\x88\x01\x01\x12'\n" +
@@ -4432,7 +4441,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\rbinding_epoch\x18\x06 \x01(\x03H\x05R\fbindingEpoch\x88\x01\x01\x12!\n" +
 	"\tdirectory\x18\a \x01(\tH\x06R\tdirectory\x88\x01\x01\x12*\n" +
 	"\x0eworkspace_path\x18\b \x01(\tH\aR\rworkspacePath\x88\x01\x01\x12@\n" +
-	"\x05state\x18\t \x01(\x0e2*.kkstudio.environment.control.IdeViewStateR\x05stateB\n" +
+	"\x05state\x18\t \x01(\x0e2*.kkstudio.environment.control.IdeViewStateR\x05state\x12.\n" +
+	"\x10release_deferred\x18\n" +
+	" \x01(\bH\bR\x0freleaseDeferred\x88\x01\x01B\n" +
 	"\n" +
 	"\b_view_idB\x15\n" +
 	"\x13_browser_session_idB\x10\n" +
@@ -4442,7 +4453,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x0e_binding_epochB\f\n" +
 	"\n" +
 	"_directoryB\x11\n" +
-	"\x0f_workspace_path\"z\n" +
+	"\x0f_workspace_pathB\x13\n" +
+	"\x11_release_deferred\"z\n" +
 	"\bIdeLease\x12\x19\n" +
 	"\x05round\x18\x01 \x01(\x03H\x00R\x05round\x88\x01\x01\x12I\n" +
 	"\bbindings\x18\x02 \x03(\v2-.kkstudio.environment.control.IdeLeaseBindingR\bbindingsB\b\n" +

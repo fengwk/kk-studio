@@ -236,6 +236,7 @@ class IdeLeaseCoordinatorTest {
         List.of(new DaemonIdeLease.Binding(VIEW_1, DOCUMENT, 7L)),
         transport.leases.getFirst().bindings());
     assertEquals(USER_ID, views.recoveredUsers.get(VIEW_1));
+    assertEquals(7L, views.recoveredEpochs.get(VIEW_1));
   }
 
   private static EnvironmentIdeViewsDTO views(EnvironmentIdeViewDTO... entries) {
@@ -274,6 +275,7 @@ class IdeLeaseCoordinatorTest {
     private boolean useOverride;
     private UUID boundUserOverride = USER_ID;
     private final Map<UUID, UUID> recoveredUsers = new HashMap<>();
+    private final Map<UUID, Long> recoveredEpochs = new HashMap<>();
 
     private FakeViews() {
       super(
@@ -293,14 +295,16 @@ class IdeLeaseCoordinatorTest {
     }
 
     @Override
-    UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
+    UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
       assertEquals(IDENTITY, identity);
       return useOverride ? boundUserOverride : USER_ID;
     }
 
     @Override
-    void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, UUID userId) {
+    void recoverUserBinding(
+        DaemonConnectionIdentity identity, UUID viewId, long epoch, UUID userId) {
       recoveredUsers.put(viewId, userId);
+      recoveredEpochs.put(viewId, epoch);
     }
   }
 

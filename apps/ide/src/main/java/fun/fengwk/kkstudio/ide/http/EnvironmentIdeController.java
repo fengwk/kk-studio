@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -49,6 +51,13 @@ public class EnvironmentIdeController {
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeOpenViewDTO request) {
     return ideOwnerRouter.openView(EnvironmentId.of(environmentId), viewId, request, principal);
+  }
+
+  @GetMapping("/views")
+  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
+      @PathVariable UUID environmentId,
+      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
+    return ideOwnerRouter.listManagedWindows(EnvironmentId.of(environmentId), principal);
   }
 
   @GetMapping("/views/{viewId}")

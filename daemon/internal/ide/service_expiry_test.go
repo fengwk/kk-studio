@@ -130,7 +130,7 @@ func (f *expiryFixture) requirePreviousBackup(viewID string) {
 // exactly one expiry-deferred event.
 func (f *expiryFixture) requireDeferred(viewID string) {
 	f.t.Helper()
-	if state := f.service.GetViewState(viewID); state == nil || state.GetState() != protocol.IdeViewState_OPEN {
+	if state := f.service.GetViewState(viewID); state == nil || state.GetState() != protocol.IdeViewState_OPEN || !state.GetReleaseDeferred() {
 		f.t.Fatalf("expiry was not deferred: state=%v", state)
 	}
 	f.service.mu.Lock()
@@ -391,8 +391,16 @@ func TestLeaseExpiryDefersOnBackupWriteFailure(t *testing.T) {
 func TestLeaseExpiryDeferralKeepsViewUsable(t *testing.T) {
 	f := newExpiryFixture(t)
 	opened, _ := f.openRoot()
+	list := &protocol.IdeCommand{Action: protocol.IdeAction_LIST_VIEWS}
+	if opened.GetViews()[0].ReleaseDeferred != nil {
+		t.Fatal("new views must omit release deferral")
+	}
 	f.clock.Advance(viewLeaseDuration)
 	f.requireDeferred(opened.GetViewId())
+	deferred := f.service.HandleCommand(context.Background(), list)
+	if deferred.GetRevision() <= opened.GetRevision() || !deferred.GetViews()[0].GetReleaseDeferred() {
+		t.Fatalf("LIST_VIEWS did not publish the deferral in a newer revision: %v", deferred)
+	}
 	f.clock.Advance(viewLeaseDuration - time.Second)
 	if state := f.service.GetViewState(opened.GetViewId()); state == nil || state.GetState() != protocol.IdeViewState_OPEN {
 		t.Fatalf("deferred view was not retained for the next lease: %v", state)
@@ -406,9 +414,32 @@ func TestLeaseExpiryDeferralKeepsViewUsable(t *testing.T) {
 		ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
 		BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
 	}}}, f.clock.Now())
+	renewed := f.service.HandleCommand(context.Background(), list)
+	if renewed.GetRevision() <= deferred.GetRevision() || renewed.GetViews()[0].ReleaseDeferred != nil {
+		t.Fatalf("LIST_VIEWS did not clear the deferral in a newer revision: %v", renewed)
+	}
 	closed := f.service.HandleCommand(context.Background(), viewCommandForTest(protocol.IdeAction_CLOSE_VIEW, opened, true))
 	if !closed.GetOk() || f.service.GetViewState(opened.GetViewId()) != nil {
 		t.Fatalf("explicit close after a deferred expiry=%v state=%v", closed, f.service.GetViewState(opened.GetViewId()))
+	}
+}
+
+// A stalled stream can defer expiry, but does not imply draft recovery was attempted.
+func TestLeaseExpiryDrainFailureIsNotDraftDeferral(t *testing.T) {
+	f := newExpiryFixture(t)
+	opened, _ := f.openRoot()
+	upstream, err := f.service.ResolveView(context.Background(), transport.ViewRequest{
+		ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer upstream.Release()
+	// Cancel the drain context without waiting for the real timeout or releasing the stream.
+	f.service.cancelLifetime()
+	f.clock.Advance(viewLeaseDuration)
+	if state := f.service.GetViewState(opened.GetViewId()); state == nil || state.GetState() != protocol.IdeViewState_OPEN || state.ReleaseDeferred != nil {
+		t.Fatalf("stream drain failure was reported as draft deferral: %v", state)
 	}
 }
 

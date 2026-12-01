@@ -110,7 +110,9 @@ public final class IdeLeaseCoordinator {
     for (EnvironmentIdeViewDTO view : views) {
       try {
         UUID viewId = Uuids.parseCanonical(view.getViewId(), "viewId");
-        UUID userId = ideViewService.boundUser(identity, viewId);
+        UUID userId =
+            ideViewService.boundUser(
+                identity, viewId, requirePositiveEpoch(view.getBindingEpoch()));
         Group group =
             new Group(
                 Uuids.parseCanonical(view.getEventNodeId(), "eventNodeId"),
@@ -155,7 +157,7 @@ public final class IdeLeaseCoordinator {
           long epoch = requirePositiveEpoch(view.getBindingEpoch());
           if (hasExactProof(proofs.get(), environmentId, viewId, browserSessionId, epoch)) {
             if (group.userId == null && proofs.get().userId() != null) {
-              ideViewService.recoverUserBinding(identity, viewId, proofs.get().userId());
+              ideViewService.recoverUserBinding(identity, viewId, epoch, proofs.get().userId());
             }
             bindings.add(new DaemonIdeLease.Binding(viewId, browserSessionId, epoch));
           }

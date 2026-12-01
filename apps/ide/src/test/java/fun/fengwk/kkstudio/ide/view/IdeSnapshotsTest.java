@@ -254,7 +254,8 @@ class IdeSnapshotsTest {
         epoch,
         directory,
         workspacePath,
-        IdeViewState.OPEN);
+        IdeViewState.OPEN,
+        false);
   }
 
   private static final class StubTransport extends IdeCommandTransport {

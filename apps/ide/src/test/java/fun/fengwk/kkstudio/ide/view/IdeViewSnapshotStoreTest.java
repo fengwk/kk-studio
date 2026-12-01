@@ -123,6 +123,7 @@ class IdeViewSnapshotStoreTest {
         bindingEpoch,
         directory,
         workspacePath,
-        IdeViewState.OPEN);
+        IdeViewState.OPEN,
+        false);
   }
 }
