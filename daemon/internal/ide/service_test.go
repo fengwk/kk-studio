@@ -1327,7 +1327,7 @@ func TestUpdateAdmission(t *testing.T) {
 	}
 }
 
-// Verifies process exit cancels old data streams and converges managed view state.
+// Verifies process exit releases live state without removing the descriptor used by draft recovery.
 func TestProcessExitConvergence(t *testing.T) {
 	root := t.TempDir()
 	bridge, err := NewBridge()
@@ -1364,6 +1364,11 @@ func TestProcessExitConvergence(t *testing.T) {
 	if service.GetViewState(opened.GetViewId()) != nil || service.ActiveStreamCount() != 0 {
 		t.Fatalf("view=%v streams=%d", service.GetViewState(opened.GetViewId()), service.ActiveStreamCount())
 	}
+	canonical, err := CanonicalDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertWorkspaceFolder(t, filepath.Join(service.paths.ViewsDir, opened.GetViewId()+".code-workspace"), canonical)
 }
 
 // Verifies an unproven crash retains capacity until a later convergent stop succeeds.

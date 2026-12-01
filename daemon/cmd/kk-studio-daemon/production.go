@@ -37,7 +37,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return productionFailure("daemon platform is unsupported", err)
 	}
 	// The directory lock is held for the whole daemon lifetime: it is acquired before process
-	// supervision starts and released after the supervisor converged its managed children.
+	// supervision starts and released after the supervisor's shutdown attempt.
 	temporaryResources, cleanupDataDirectory, err := prepareDataDirectory(ctx, initial, &runErr)
 	if err != nil {
 		return err
@@ -121,6 +121,10 @@ func prepareDataDirectory(ctx context.Context, initial config.DaemonConfig, runE
 	releaseLock := func() {
 		recordCleanupFailure(runErr, "daemon directory lock release failed", directoryLock.Close())
 	}
+	// The lock can be released by a crash or after a failed supervisor shutdown. No platform
+	// exposes the previous daemon's complete set of managed scopes and their exit proofs here.
+	// Do not even open ide/views: a surviving process or draft recovery may still need it.
+	slog.Info("IDE orphan cleanup skipped", "resource", "ide/views", "reason", "previous process exit is not proven")
 	if err := (&skill.Installer{DataDir: initial.DataDir}).CleanupStaging(ctx); err != nil {
 		releaseLock()
 		return nil, nil, productionFailure("abandoned skill staging cleanup failed", err)
