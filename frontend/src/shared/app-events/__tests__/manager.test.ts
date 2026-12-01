@@ -19,6 +19,7 @@ const ENVIRONMENT_A = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 const VIEW_A = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 const CLAIM_A = '99999999-9999-4999-8999-999999999999'
 const CLAIM_B = '99999999-9999-4999-8999-999999999998'
+const DAEMON_A = 'd1000000-0000-4000-8000-000000000001'
 const SNAPSHOT_HEAD = 'eeeeeeee-0000-4000-8000-000000000001'
 const SNAPSHOT_SESSION = 'eeeeeeee-0000-4000-8000-000000000002'
 const SNAPSHOT_NEXT_HEAD = 'eeeeeeee-0000-4000-8000-000000000003'
@@ -50,13 +51,15 @@ function connectLatest(socket: ReturnType<FakeWebSocketHarness['openLatest']>, n
   })
 }
 
-function usage(revision = '1', browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_A) {
+function usage(revision = '1', browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_ID_DEFAULT) {
   return {
     browserSessionId,
     revision,
-    views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId }],
+    views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId, action: 'create' as const }],
   }
 }
+
+const CLAIM_ID_DEFAULT = CLAIM_A
 
 function setup() {
   const harness = new FakeWebSocketHarness()
@@ -388,7 +391,7 @@ describe('ApplicationEventManager', () => {
     unsubscribe()
   })
 
-  it('registerUsage waits for the ack, resends an identical pending revision and rejects conflicts', async () => {
+  it('registerUsage waits for the ack with intents, resends an identical pending revision and rejects conflicts', async () => {
     const { manager, harness } = setup()
     const socket = harness.openLatest()
     connectLatest(socket)
@@ -398,31 +401,89 @@ describe('ApplicationEventManager', () => {
     expect(duplicate).toBe(first)
     expect(socket.sentMessages()).toEqual([
       {
-        
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
         revision: '1',
-        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A }],
+        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
       },
       {
-        
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
         revision: '1',
-        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A }],
+        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
       },
     ])
     await expect(manager.registerUsage(usage('1', BROWSER_SESSION_A, CLAIM_B))).rejects.toThrow(
       'already pending with different content',
     )
 
-    socket.emitServer({ type: 'ide-use-accepted', revision: '1' })
-    await expect(first).resolves.toEqual({ revision: '1' })
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: '1',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_A, intentRevision: '1' }],
+    })
+    await expect(first).resolves.toMatchObject({
+      revision: '1',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_A, intentRevision: '1' }],
+      acceptedAt: expect.any(Number),
+    })
 
     // 服务端已接受后，同一物理连接仍只能绑定一个浏览器会话。
     await expect(manager.registerUsage(usage('2', BROWSER_SESSION_B))).rejects.toThrow(
       'browserSessionId is fixed for this connection',
     )
+  })
+
+  it('validates pending action shapes and rejects mismatched ide-use-accepted intents', async () => {
+    const { manager, harness } = setup()
+    const socket = harness.openLatest()
+    connectLatest(socket)
+
+    await expect(manager.registerUsage({
+      browserSessionId: BROWSER_SESSION_A,
+      revision: '1',
+      views: [{
+        environmentId: ENVIRONMENT_A,
+        viewId: VIEW_A,
+        claimId: CLAIM_A,
+        action: 'recover',
+        originalClaimId: CLAIM_B,
+        originalEventNodeId: EVENT_NODE_A,
+        originalConnectionId: CONNECTION_A,
+        expectedDaemonInstanceId: DAEMON_A,
+      }],
+    })).rejects.toThrow('paired')
+
+    await expect(manager.registerUsage({
+      browserSessionId: BROWSER_SESSION_A,
+      revision: '1',
+      views: [{
+        environmentId: ENVIRONMENT_A,
+        viewId: VIEW_A,
+        claimId: CLAIM_A,
+        action: 'create',
+        directory: '   ',
+      }],
+    })).rejects.toThrow('directory')
+
+    const pending = manager.registerUsage({
+      browserSessionId: BROWSER_SESSION_A,
+      revision: '2',
+      views: [{
+        environmentId: ENVIRONMENT_A,
+        viewId: VIEW_A,
+        claimId: CLAIM_A,
+        action: 'resume',
+        expectedDaemonInstanceId: DAEMON_A,
+        expectedBindingEpoch: '4',
+      }],
+    })
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: '2',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_B, intentRevision: '2' }],
+    })
+    await expect(pending).rejects.toThrow('do not match pending views')
   })
 
   it('rejects a pending usage on connection loss and never replays it after reconnect', async () => {

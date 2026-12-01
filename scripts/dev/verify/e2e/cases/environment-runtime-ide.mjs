@@ -82,20 +82,19 @@ registerCase({
   async run(ctx) {
     const environment = await createEnvironmentFixture(ctx, `e2e-ide-no-owner-${cid().slice(0, 8)}`)
     const viewsPath = `/api/ide/environments/${encodeURIComponent(environment.id)}/views`
+    const openViewPath = `${viewsPath}/${IDE_VIEW_ID}`
     const openBody = {
-      viewId: IDE_VIEW_ID,
+      action: 'create',
       browserSessionId: IDE_BROWSER_SESSION_ID,
       eventNodeId: IDE_EVENT_NODE_ID,
       connectionId: IDE_CONNECTION_ID,
       claimId: IDE_CLAIM_ID,
-      mode: 'create',
-      expectedBindingEpoch: '0',
-      expectedDaemonInstanceId: IDE_DAEMON_INSTANCE_ID,
+      intentRevision: '1',
     }
 
     try {
       const openError = await expectHttpError(
-        () => ctx.call('POST', viewsPath, openBody),
+        () => ctx.call('PUT', openViewPath, openBody),
         { status: 409, code: 'unavailable', reason: 'DAEMON_NOT_READY' },
       )
       assertProblemEnvelope(openError)
@@ -164,7 +163,7 @@ registerCase({
 
       // 非 canonical environmentId 在进入路由判定之前即被拒绝。
       const invalid = await expectHttpError(
-        () => ctx.call('POST', '/api/ide/environments/not-a-uuid/views', openBody),
+        () => ctx.call('PUT', `/api/ide/environments/not-a-uuid/views/${IDE_VIEW_ID}`, openBody),
         { status: 400, code: 'validation' },
       )
       assertProblemEnvelope(invalid)

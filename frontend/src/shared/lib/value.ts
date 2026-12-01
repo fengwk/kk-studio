@@ -20,3 +20,24 @@ const encoder = new TextEncoder()
 export function utf8ByteLength(value: string): number {
   return encoder.encode(value).length
 }
+
+const MAX_IDE_DIRECTORY_CODE_POINTS = 4096
+
+/** 与服务端 IdeInputs.requireDirectory 对齐：非空白、合法 Unicode、最多 4096 码点、无 C0/DEL/C1 控制字符。 */
+export function isValidIdeDirectory(value: unknown): value is string {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return false
+  }
+  let codePoints = 0
+  for (const char of value) {
+    codePoints += 1
+    if (codePoints > MAX_IDE_DIRECTORY_CODE_POINTS) {
+      return false
+    }
+    const cp = char.codePointAt(0) ?? 0
+    if (cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || (cp >= 0xd800 && cp <= 0xdfff)) {
+      return false
+    }
+  }
+  return true
+}

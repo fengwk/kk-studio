@@ -7,7 +7,7 @@
  * - {"type":"unsubscribe","resource":{...}}
  * - {"type":"refresh","resource":{"kind":"thread"|"thread-tree","id":"<UUID>"}}（已订阅资源的强制快照）
  * - {"type":"ide-use","browserSessionId":"<UUID>","revision":"<positive decimal>",
- *    "views":[{"environmentId":"<UUID>","viewId":"<UUID>","claimId":"<UUID>","bindingEpoch":"<positive decimal>"}]}
+ *    "views":[已绑定项{environmentId,viewId,claimId,bindingEpoch} | 未确认意图项{environmentId,viewId,claimId,action,...}]}
  *
  * server -> client（JSON 文本）：
  * - {"type":"connected","eventNodeId":"<UUID>","connectionId":"<UUID>","heartbeatIntervalMillis":"<positive decimal>"}
@@ -32,7 +32,7 @@
  *   不改变物理连接与其他资源的订阅。
  * - {"type":"resync","resource":{...}}：需要整体替换为全量快照。
  * - {"type":"heartbeat"}：连接级文本保活；客户端严格解码后静默消费。
- * - {"type":"ide-use-accepted","revision":"<positive decimal>"}：ide-use 列表已确认。
+ * - {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<UUID>","claimId":"<UUID>","intentRevision":"<positive decimal>"}]}：ide-use 列表与各意图初始 revision 已确认。
  * - {"type":"error","resource"?:{...},"code":"<string>","message":"<string>"}
  *
  * 解码是真正严格的：每种 type/name 只接受精确字段集、多余/未知字段一律拒绝；
@@ -137,12 +137,45 @@ export interface ApplicationEventConnectionIdentity {
   heartbeatIntervalMillis: string
 }
 
-/** 一项 IDE 使用意图；没有 bindingEpoch 的项不能用于续租。 */
-export interface ApplicationEventIdeUseView {
-  environmentId: string
+/** 待绑定或待恢复的 IDE 打开意图；同一形状用于 WS 登记与 PUT 许可校验。 */
+export type ApplicationEventIdeOpenIntent =
+  | {
+      action: 'create'
+      directory?: string | null
+    }
+  | {
+      action: 'resume'
+      expectedDaemonInstanceId: string
+      expectedBindingEpoch: string
+    }
+  | {
+      action: 'recover'
+      originalClaimId: string
+      originalEventNodeId: string
+      originalConnectionId: string
+      expectedDaemonInstanceId?: string
+      expectedBindingEpoch?: string
+    }
+
+/** 一项 IDE 使用证明：已绑定视图携带 bindingEpoch，待确认视图携带具体 action 意图。 */
+export type ApplicationEventIdeUseView =
+  | {
+      environmentId: string
+      viewId: string
+      claimId: string
+      bindingEpoch: string
+    }
+  | ({
+      environmentId: string
+      viewId: string
+      claimId: string
+    } & ApplicationEventIdeOpenIntent)
+
+/** ide-use-accepted 为每条待确认意图返回的权威 intentRevision。 */
+export interface ApplicationEventIdeUseIntentRevision {
   viewId: string
   claimId: string
-  bindingEpoch?: string
+  intentRevision: ApplicationEventRevision
 }
 
 /** 一个浏览器会话的完整 IDE 持有列表；revision 在同一连接内单调递增。 */
@@ -260,7 +293,11 @@ export type ApplicationEventServerMessage =
   | ApplicationEventWorkspacesEvent
   | { type: 'resync'; resource: ApplicationEventResource }
   | SnapshotRefMessage
-  | { type: 'ide-use-accepted'; revision: ApplicationEventRevision }
+  | {
+      type: 'ide-use-accepted'
+      revision: ApplicationEventRevision
+      intents: ApplicationEventIdeUseIntentRevision[]
+    }
   | { type: 'error'; resource?: ApplicationEventResource; code: string; message: string }
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
@@ -345,14 +382,29 @@ function decodeHeartbeat(parsed: Record<string, unknown>): ApplicationEventServe
 function decodeIdeUseAccepted(
   parsed: Record<string, unknown>,
 ): ApplicationEventServerMessage | null {
-  if (!hasOnlyFields(parsed, ['type', 'revision'])) {
+  if (!hasExactFields(parsed, ['type', 'revision', 'intents'])) {
     return null
   }
   const revision = parseRevision(parsed.revision)
-  if (revision == null) {
+  if (revision == null || !Array.isArray(parsed.intents)) {
     return null
   }
-  return { type: 'ide-use-accepted', revision }
+  const intents: ApplicationEventIdeUseIntentRevision[] = []
+  const seenViewIds = new Set<string>()
+  for (const rawIntent of parsed.intents) {
+    if (!isRecord(rawIntent) || !hasExactFields(rawIntent, ['viewId', 'claimId', 'intentRevision'])) {
+      return null
+    }
+    const viewId = parseUuid(rawIntent.viewId)
+    const claimId = parseUuid(rawIntent.claimId)
+    const intentRevision = parseRevision(rawIntent.intentRevision)
+    if (viewId == null || claimId == null || intentRevision == null || seenViewIds.has(viewId)) {
+      return null
+    }
+    seenViewIds.add(viewId)
+    intents.push({ viewId, claimId, intentRevision })
+  }
+  return { type: 'ide-use-accepted', revision, intents }
 }
 
 function decodeSubscribed(parsed: Record<string, unknown>): ApplicationEventServerMessage | null {

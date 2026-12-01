@@ -1,15 +1,20 @@
 import type {
-  EnvironmentIdeOpenViewDTO,
   EnvironmentIdeViewDTO,
   EnvironmentIdeViewSnapshotDTO,
 } from '@/shared/api/generated/contracts'
-import type { ApplicationEventConnectionIdentity } from '@/shared/app-events/protocol'
+import type {
+  EnvironmentIdeOpenedViewDTO,
+  EnvironmentIdeOpenViewRequest,
+  IdeSessionTimeDTO,
+} from '@/features/environment/ide/environment-ide-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
 import {
   CANONICAL_NON_NEGATIVE_DECIMAL,
   CANONICAL_POSITIVE_DECIMAL,
   compareDecimal,
+  isCanonicalPositiveSigned64,
 } from '@/features/environment/ide/ide-decimal'
 import { isIdeDirectory, type IdePendingClaim } from '@/features/environment/ide/ide-session-state'
 
@@ -142,27 +147,30 @@ export interface IdeBindingResult {
   viewId: string
   daemonInstanceId: string
   bindingEpoch: string
+  claimId: string
+  eventNodeId: string
+  connectionId: string
   /** 无目录 workspace 缺省，调用方不得用 workspacePath 或宿主主目录补位。 */
   directory?: string
   workspacePath: string
-  entryUrl: string
+  state: 'OPEN' | 'CLOSING'
+  requiresResume: boolean
+  entryUrl?: string
+  entryExpiresAt?: number | null
 }
 
 export function validateOpenResponse(
   environmentId: string,
-  request: EnvironmentIdeOpenViewDTO,
-  response: EnvironmentIdeViewDTO,
+  viewId: string,
+  request: EnvironmentIdeOpenViewRequest,
+  response: EnvironmentIdeOpenedViewDTO,
 ): IdeBindingResult {
   if (
     response == null
     || typeof response !== 'object'
-    || response.viewId !== request.viewId
+    || response.viewId !== viewId
     || response.environmentId !== environmentId
     || response.browserSessionId !== request.browserSessionId
-    || response.eventNodeId !== request.eventNodeId
-    || response.connectionId !== request.connectionId
-    || response.claimId !== request.claimId
-    || response.daemonInstanceId !== request.expectedDaemonInstanceId
     || !isCanonicalUuid(response.viewId)
     || !isCanonicalUuid(response.environmentId)
     || !isCanonicalUuid(response.browserSessionId)
@@ -172,23 +180,95 @@ export function validateOpenResponse(
     || !isCanonicalUuid(response.daemonInstanceId)
     || typeof response.bindingEpoch !== 'string'
     || !CANONICAL_POSITIVE_DECIMAL.test(response.bindingEpoch)
-    || (request.mode === 'resume'
-      && compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) < 0)
     || !hasValidDirectory(response.directory)
     || typeof response.workspacePath !== 'string'
     || response.workspacePath.length === 0
-    || response.state !== 'OPEN'
+    || (response.state !== 'OPEN' && response.state !== 'CLOSING')
+    || typeof response.requiresResume !== 'boolean'
+    || (response.entryExpiresAt !== null
+      && response.entryExpiresAt !== undefined
+      && (typeof response.entryExpiresAt !== 'number'
+        || !Number.isFinite(response.entryExpiresAt)
+        || response.entryExpiresAt <= 0))
   ) {
     throw new IdeProtocolError('Invalid IDE binding response')
   }
+
+  if (request.action === 'create' || request.action === 'resume') {
+    if (
+      response.requiresResume
+      || response.state !== 'OPEN'
+      || response.eventNodeId !== request.eventNodeId
+      || response.connectionId !== request.connectionId
+      || response.claimId !== request.claimId
+    ) {
+      throw new IdeProtocolError('Invalid IDE binding response')
+    }
+    if (
+      request.action === 'resume'
+      && (response.daemonInstanceId !== request.expectedDaemonInstanceId
+        || compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) < 0)
+    ) {
+      throw new IdeProtocolError('Invalid IDE binding response')
+    }
+  } else {
+    if (
+      request.expectedDaemonInstanceId != null
+      && (response.daemonInstanceId !== request.expectedDaemonInstanceId
+        || request.expectedBindingEpoch == null
+        || compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) < 0)
+    ) {
+      throw new IdeProtocolError('Invalid IDE binding response')
+    }
+    if (response.requiresResume) {
+      if (response.entryUrl != null || response.entryExpiresAt != null) {
+        throw new IdeProtocolError('Invalid IDE binding response')
+      }
+    } else if (
+      response.state !== 'OPEN'
+      || response.eventNodeId !== request.eventNodeId
+      || response.connectionId !== request.connectionId
+    ) {
+      throw new IdeProtocolError('Invalid IDE binding response')
+    }
+  }
+
   const view = normalizeIdeView(response)
+  const entryUrl = response.requiresResume
+    ? undefined
+    : validateIdeEntryUrl(response.entryUrl, environmentId, viewId)
   return {
     viewId: view.viewId,
     daemonInstanceId: view.daemonInstanceId,
     bindingEpoch: view.bindingEpoch,
+    claimId: view.claimId,
+    eventNodeId: view.eventNodeId,
+    connectionId: view.connectionId,
     directory: view.directory,
     workspacePath: view.workspacePath,
-    entryUrl: validateIdeEntryUrl(response.entryUrl, environmentId, request.viewId),
+    state: response.state,
+    requiresResume: response.requiresResume,
+    ...(entryUrl === undefined ? {} : { entryUrl }),
+    entryExpiresAt: response.entryExpiresAt ?? null,
+  }
+}
+
+export function validateIdeSessionTime(response: unknown): IdeSessionTimeDTO {
+  if (
+    !isRecord(response)
+    || !hasExactKeys(response, ['serverTime', 'expiresAt'])
+    || typeof response.serverTime !== 'number'
+    || !Number.isFinite(response.serverTime)
+    || response.serverTime <= 0
+    || typeof response.expiresAt !== 'number'
+    || !Number.isFinite(response.expiresAt)
+    || response.expiresAt <= 0
+  ) {
+    throw new IdeProtocolError('Invalid IDE session time response')
+  }
+  return {
+    serverTime: response.serverTime,
+    expiresAt: response.expiresAt,
   }
 }
 
@@ -245,23 +325,48 @@ export function validateCommandView(
   }
 }
 
-/** 冻结 pending 与当前连接构成唯一 OPEN wire 请求；重放不重新冻结。 */
+/** 冻结 pending（必须已写入权威 intentRevision）构成唯一 PUT 请求。 */
 export function buildOpenRequest(
   pending: IdePendingClaim,
   browserSessionId: string,
-  identity: ApplicationEventConnectionIdentity,
-): EnvironmentIdeOpenViewDTO {
-  return {
-    viewId: pending.viewId,
+): EnvironmentIdeOpenViewRequest {
+  if (!isCanonicalPositiveSigned64(pending.intentRevision)) {
+    throw new IdeProtocolError('Cannot build IDE PUT request without persisted intentRevision')
+  }
+  const base = {
     browserSessionId,
-    eventNodeId: identity.eventNodeId,
-    connectionId: identity.connectionId,
+    eventNodeId: pending.eventNodeId,
+    connectionId: pending.connectionId,
     claimId: pending.claimId,
-    mode: pending.mode,
-    expectedBindingEpoch: pending.expectedBindingEpoch,
-    expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
-    ...(pending.mode === 'create' && pending.directory != null
-      ? { directory: pending.directory }
-      : {}),
+    intentRevision: pending.intentRevision,
+  }
+  switch (pending.action) {
+    case 'create':
+      return {
+        action: 'create',
+        ...base,
+        ...(pending.directory == null ? {} : { directory: pending.directory }),
+      }
+    case 'resume':
+      return {
+        action: 'resume',
+        ...base,
+        expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+        expectedBindingEpoch: pending.expectedBindingEpoch,
+      }
+    case 'recover':
+      return {
+        action: 'recover',
+        ...base,
+        originalClaimId: pending.originalClaimId,
+        originalEventNodeId: pending.originalEventNodeId,
+        originalConnectionId: pending.originalConnectionId,
+        ...(pending.expectedDaemonInstanceId != null && pending.expectedBindingEpoch != null
+          ? {
+              expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+              expectedBindingEpoch: pending.expectedBindingEpoch,
+            }
+          : {}),
+      }
   }
 }

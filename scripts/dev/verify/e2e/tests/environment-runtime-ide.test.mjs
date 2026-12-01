@@ -110,22 +110,29 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   const ideCalls = calls.filter((call) => call.path.includes('/api/ide/environments/'))
   assert.equal(ideCalls.length, 7, `IDE case must exercise seven IDE requests: ${JSON.stringify(ideCalls)}`)
   const viewsPath = `/api/ide/environments/${ENVIRONMENT_ID}/views`
-  const open = ideCalls.find((call) => call.method === 'POST' && call.path === viewsPath)
-  for (const field of ['viewId', 'browserSessionId', 'eventNodeId', 'connectionId', 'claimId', 'expectedDaemonInstanceId']) {
+  const open = ideCalls.find((call) => call.method === 'PUT' && call.path.startsWith(`${viewsPath}/`) && !call.path.endsWith('/directory'))
+  const openViewId = open.path.slice(viewsPath.length + 1)
+  assert.match(openViewId, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  for (const field of ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId']) {
     assert.match(open.body[field], /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
   }
-  assert.equal(open.body.mode, 'create')
-  assert.equal(open.body.expectedBindingEpoch, '0')
+  assert.equal(open.body.action, 'create')
+  assert.equal(open.body.intentRevision, '1')
+  assert.equal(Object.hasOwn(open.body, 'viewId'), false)
+  assert.equal(Object.hasOwn(open.body, 'mode'), false)
+  assert.equal(Object.hasOwn(open.body, 'expectedDaemonInstanceId'), false)
+  assert.equal(Object.hasOwn(open.body, 'expectedBindingEpoch'), false)
   assert.equal(Object.hasOwn(open.body, 'documentId'), false)
   assert.equal(Object.hasOwn(open.body, 'directory'), false)
-  const read = ideCalls.find((call) => call.method === 'GET' && call.path.includes(`/views/${open.body.viewId}?`))
+  const read = ideCalls.find((call) => call.method === 'GET' && call.path.includes(`/views/${openViewId}?`))
   assert.ok(read, 'IDE case must exercise pure-read recovery')
   const query = new URL(read.path, 'http://fixture').searchParams
-  for (const field of ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId', 'expectedDaemonInstanceId']) {
+  for (const field of ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId']) {
     assert.equal(query.get(field), open.body[field])
   }
+  assert.match(query.get('expectedDaemonInstanceId'), /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
   assert.equal(
-    ideCalls.filter((call) => call.method === 'POST' && call.path === viewsPath).length,
+    ideCalls.filter((call) => call.method === 'PUT' && call.path === `${viewsPath}/${openViewId}`).length,
     1,
     'IDE case must open exactly one view on its own environment',
   )
