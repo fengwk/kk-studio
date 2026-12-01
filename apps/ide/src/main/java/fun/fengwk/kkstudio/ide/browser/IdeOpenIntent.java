@@ -5,7 +5,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
-import fun.fengwk.kkstudio.ide.IdeInputs;
+import fun.fengwk.kkstudio.ide.view.IdeInputs;
 
 import java.util.HashSet;
 import java.util.Objects;
