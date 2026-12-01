@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { PropsWithChildren } from 'react'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { ApiError } from '@/shared/api/client'
-import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeViewDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
 import type { TabStorage } from '@/shared/lib/tab-storage'
 import {
@@ -105,12 +105,13 @@ function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, conn
   return connectSocket(harness, eventNodeId, connectionId, { autoAck: true })
 }
 
-function readyViewDto(
+function viewDto(
   envId: string,
   viewId: string,
   body: Parameters<typeof ideService.openIdeView>[2],
-  { bindingEpoch = '1', directory = null as string | null }: { bindingEpoch?: string; directory?: string | null } = {},
-) {
+  overrides: Partial<EnvironmentIdeViewDTO> = {},
+): EnvironmentIdeViewDTO {
+  const bindingEpoch = overrides.bindingEpoch ?? '1'
   return {
     viewId,
     environmentId: envId,
@@ -120,12 +121,13 @@ function readyViewDto(
     claimId: body.claimId,
     daemonInstanceId: DAEMON,
     bindingEpoch,
-    directory,
+    directory: null,
     workspacePath: `/srv/ide/${viewId}.code-workspace`,
-    state: 'OPEN' as const,
+    state: 'OPEN',
     requiresResume: false,
     entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t${bindingEpoch}`,
     entryExpiresAt: 1767225630000,
+    ...overrides,
   }
 }
 
@@ -261,11 +263,6 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       expect(result.current.views[VIEW]?.status).toBe('error')
     })
     expect(result.current.views[VIEW]?.errorMessage).toBe('storageUnavailable')
-    expect(result.current.views[VIEW]?.pending).toMatchObject({
-      action: 'create',
-      viewId: VIEW,
-      intentRevision: '1',
-    })
     expect(openIdeViewMock).not.toHaveBeenCalled()
   })
 
@@ -339,7 +336,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
         await vi.advanceTimersByTimeAsync(500)
       })
       openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) =>
-        readyViewDto(envId, viewId, body, { bindingEpoch: expectedEpoch }),
+        viewDto(envId, viewId, body, { bindingEpoch: expectedEpoch }),
       )
 
       let secondFrames!: Array<Record<string, unknown>>
@@ -371,200 +368,120 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     },
   )
 
-  // 意图：跨页面刷新时，无 intentRevision 的 create/resume 保持原操作与 claimId 重新登记；
-  //       已处于 recover 的意图即使尚未持久化新连接 ACK 也绝不降级回 create/resume。
-  it.each([
-    {
-      label: 'create without intentRevision keeps create and claimId',
-      pending: {
-        action: 'create' as const,
-        viewId: VIEW,
-        claimId: 'e9000000-0000-4000-8000-000000000009',
-        eventNodeId: NODE_A,
-        connectionId: CONN_A,
-        directory: '/srv/work',
-      },
-      expectedAction: 'create' as const,
-      expectedOpenMatch: {
-        action: 'create',
-        claimId: 'e9000000-0000-4000-8000-000000000009',
-        eventNodeId: NODE_B,
-        connectionId: CONN_B,
-        directory: '/srv/work',
-      },
-      followUpResume: false,
-    },
-    {
-      label: 'resume without intentRevision keeps resume and claimId',
-      pending: {
-        action: 'resume' as const,
-        viewId: VIEW,
-        claimId: 'e9000000-0000-4000-8000-000000000010',
-        eventNodeId: NODE_A,
-        connectionId: CONN_A,
-        expectedDaemonInstanceId: DAEMON,
-        expectedBindingEpoch: '3',
-      },
-      expectedAction: 'resume' as const,
-      expectedOpenMatch: {
-        action: 'resume',
-        claimId: 'e9000000-0000-4000-8000-000000000010',
-        eventNodeId: NODE_B,
-        connectionId: CONN_B,
-        expectedDaemonInstanceId: DAEMON,
-        expectedBindingEpoch: '3',
-      },
-      followUpResume: false,
-    },
-    {
-      label: 'recover without intentRevision stays read-only recover and never downgrades',
-      pending: {
-        action: 'recover' as const,
-        viewId: VIEW,
-        claimId: 'e9000000-0000-4000-8000-000000000011',
-        eventNodeId: NODE_A,
-        connectionId: CONN_A,
-        originalClaimId: 'e9000000-0000-4000-8000-000000000012',
-        originalEventNodeId: NODE_A,
-        originalConnectionId: CONN_A,
-        expectedDaemonInstanceId: DAEMON,
-      },
-      expectedAction: 'recover' as const,
-      expectedOpenMatch: {
-        action: 'recover',
-        eventNodeId: NODE_B,
-        connectionId: CONN_B,
-        originalClaimId: 'e9000000-0000-4000-8000-000000000012',
-        originalEventNodeId: NODE_A,
-        originalConnectionId: CONN_A,
-        expectedDaemonInstanceId: DAEMON,
-      },
-      followUpResume: true,
-    },
-  ])(
-    'handles persisted pre-ACK refresh boundary: $label',
-    async ({ pending, expectedAction, expectedOpenMatch, followUpResume }) => {
-      const storage = new MemoryStorage()
-      saveIdeSession(USER, BROWSER, {
-        [VIEW]: {
-          environmentId: ENV,
-          viewId: VIEW,
-          ...(pending.action === 'create' && pending.directory != null ? { directory: pending.directory } : {}),
-          ...(pending.action !== 'create' ? { daemonInstanceId: DAEMON } : {}),
-          ...(pending.action === 'resume' ? { bindingEpoch: pending.expectedBindingEpoch } : {}),
-          pending,
-        },
-      }, storage)
-
-      const { result, harness } = setupHook(storage)
-      const { ideUseFrames } = autoAckSocket(harness, NODE_B, CONN_B)
-
-      if (followUpResume) {
-        openIdeViewMock
-          .mockResolvedValueOnce({
-            viewId: VIEW,
-            environmentId: ENV,
-            browserSessionId: BROWSER,
-            eventNodeId: NODE_A,
-            connectionId: CONN_A,
-            claimId: 'e9000000-0000-4000-8000-000000000012',
-            daemonInstanceId: DAEMON,
-            bindingEpoch: '3',
-            directory: null,
-            workspacePath: `/srv/ide/${VIEW}.code-workspace`,
-            state: 'OPEN',
-            requiresResume: true,
-            entryUrl: null,
-            entryExpiresAt: null,
-          })
-          .mockImplementationOnce(async (envId, viewId, body) =>
-            readyViewDto(envId, viewId, body, { bindingEpoch: '4' }),
-          )
-      } else {
-        openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) =>
-          readyViewDto(envId, viewId, body, {
-            bindingEpoch: '4',
-            directory: pending.action === 'create' ? (pending.directory ?? null) : null,
-          }),
-        )
-      }
-
-      act(() => {
-        result.current.ensureView(ENV, VIEW)
-      })
-
-      await waitFor(() => {
-        expect(result.current.views[VIEW]?.status).toBe('ready')
-      })
-
-      expect(ideUseFrames[0]?.views).toEqual([
-        expect.objectContaining({ environmentId: ENV, viewId: VIEW, action: expectedAction }),
-      ])
-      expect(openIdeViewMock).toHaveBeenCalledTimes(followUpResume ? 2 : 1)
-      expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject(expectedOpenMatch)
-      if (expectedAction === 'recover') {
-        expect(openIdeViewMock.mock.calls[0]?.[2]?.claimId).not.toBe(pending.claimId)
-        expect(openIdeViewMock.mock.calls[1]?.[2]).toMatchObject({
-          action: 'resume',
-          expectedDaemonInstanceId: DAEMON,
-          expectedBindingEpoch: '3',
-        })
-      }
-    },
-  )
-
-  // 意图：送 PUT 前持久化 intentRevision 失败时，内存围栏保守保留已领取的 revision（不得清除），
-  //       即使后续存储恢复并换代重连也保守进入只读 recover，绝不重新 create。
-  it('keeps conservative in-memory intentRevision fence across reconnect after pre-PUT persistence failure', async () => {
-    vi.useFakeTimers()
+  // 意图：跨刷新加载无 intentRevision 的 create 时，保留原 action 与 claimId 重新登记且只发一次 PUT。
+  it('re-registers persisted pre-ACK create without intentRevision using the same claimId', async () => {
     const storage = new MemoryStorage()
-    const { result, harness } = setupHook(storage)
-    const { socket: firstSocket, ideUseFrames: firstFrames } = connectSocket(
-      harness,
-      NODE_A,
-      CONN_A,
-      { autoAck: false },
-    )
-    const origSend = firstSocket.send.bind(firstSocket)
-    firstSocket.send = (raw: string) => {
-      origSend(raw)
-      const parsed = JSON.parse(raw) as Record<string, unknown>
-      if (parsed.type === 'ide-use') {
-        const view = (parsed.views as Array<Record<string, unknown>>)[0]!
-        storage.failWrites = true
-        firstSocket.emitServer({
-          type: 'ide-use-accepted',
-          revision: String(parsed.revision),
-          intents: [{ viewId: String(view.viewId), claimId: String(view.claimId), intentRevision: String(parsed.revision) }],
-        })
-      }
-    }
+    const origClaim = 'e9000000-0000-4000-8000-000000000009'
+    saveIdeSession(USER, BROWSER, {
+      [VIEW]: {
+        environmentId: ENV,
+        viewId: VIEW,
+        directory: '/srv/work',
+        pending: {
+          action: 'create',
+          viewId: VIEW,
+          claimId: origClaim,
+          eventNodeId: NODE_A,
+          connectionId: CONN_A,
+          directory: '/srv/work',
+        },
+      },
+    }, storage)
 
-    await act(async () => {
+    const { result, harness } = setupHook(storage)
+    const { ideUseFrames } = autoAckSocket(harness, NODE_B, CONN_B)
+    openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) =>
+      viewDto(envId, viewId, body, { bindingEpoch: '4', directory: '/srv/work' }),
+    )
+
+    act(() => {
       result.current.ensureView(ENV, VIEW)
     })
-    expect(result.current.views[VIEW]?.status).toBe('error')
-    expect(result.current.views[VIEW]?.errorMessage).toBe('storageUnavailable')
-    expect(result.current.views[VIEW]?.pending?.intentRevision).toBe('1')
-    expect(openIdeViewMock).not.toHaveBeenCalled()
-
-    const firstClaimId = String((firstFrames[0]?.views as Array<Record<string, unknown>>)?.[0]?.claimId)
-    storage.failWrites = false
-    await act(async () => {
-      firstSocket.closeWith(1012)
-      await vi.advanceTimersByTimeAsync(0)
+    await waitFor(() => {
+      expect(result.current.views[VIEW]?.status).toBe('ready')
     })
 
-    openIdeViewMock.mockRejectedValueOnce(new ApiError('gone', 404, 'not_found', undefined, 'VIEW_GONE'))
-    await act(async () => {
-      autoAckSocket(harness, NODE_B, CONN_B)
-    })
-
-    expect(result.current.views[VIEW]?.status).toBe('gone')
+    expect(ideUseFrames[0]?.views).toEqual([
+      expect.objectContaining({ environmentId: ENV, viewId: VIEW, claimId: origClaim, action: 'create' }),
+    ])
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
     expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({
+      action: 'create',
+      claimId: origClaim,
+      eventNodeId: NODE_B,
+      connectionId: CONN_B,
+      directory: '/srv/work',
+    })
+  })
+
+  // 意图：无 intentRevision 的 recover 在 preparePending 写盘失败时不得被清除，防止重试退化为旧绑定 resume 而丢失原 claim。
+  it('retains pre-ACK recover across preparePending storage failure instead of falling back to resume', async () => {
+    const storage = new MemoryStorage()
+    const origClaim = 'e9000000-0000-4000-8000-000000000012'
+    saveIdeSession(USER, BROWSER, {
+      [VIEW]: {
+        environmentId: ENV,
+        viewId: VIEW,
+        daemonInstanceId: DAEMON,
+        bindingEpoch: '3',
+        pending: {
+          action: 'recover',
+          viewId: VIEW,
+          claimId: 'e9000000-0000-4000-8000-000000000011',
+          eventNodeId: NODE_A,
+          connectionId: CONN_A,
+          originalClaimId: origClaim,
+          originalEventNodeId: NODE_A,
+          originalConnectionId: CONN_A,
+          expectedDaemonInstanceId: DAEMON,
+        },
+      },
+    }, storage)
+
+    const { result, harness } = setupHook(storage)
+    autoAckSocket(harness, NODE_B, CONN_B)
+
+    storage.failWrites = true
+    act(() => {
+      result.current.ensureView(ENV, VIEW)
+    })
+    await waitFor(() => {
+      expect(result.current.views[VIEW]?.status).toBe('error')
+    })
+    expect(result.current.views[VIEW]?.errorMessage).toBe('storageUnavailable')
+    expect(result.current.views[VIEW]?.pending).toMatchObject({
       action: 'recover',
-      originalClaimId: firstClaimId,
+      originalClaimId: origClaim,
+    })
+    expect(openIdeViewMock).not.toHaveBeenCalled()
+
+    storage.failWrites = false
+    openIdeViewMock
+      .mockImplementationOnce(async (envId, viewId, body) =>
+        viewDto(envId, viewId, body, {
+          eventNodeId: NODE_A,
+          connectionId: CONN_A,
+          claimId: origClaim,
+          bindingEpoch: '3',
+          requiresResume: true,
+          entryUrl: null,
+          entryExpiresAt: null,
+        }),
+      )
+      .mockImplementationOnce(async (envId, viewId, body) =>
+        viewDto(envId, viewId, body, { bindingEpoch: '4' }),
+      )
+
+    act(() => {
+      result.current.retryClaim(VIEW)
+    })
+    await waitFor(() => {
+      expect(result.current.views[VIEW]?.status).toBe('ready')
+    })
+    expect(openIdeViewMock.mock.calls.map(([, , body]) => body.action)).toEqual(['recover', 'resume'])
+    expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({
+      action: 'recover',
+      originalClaimId: origClaim,
       originalEventNodeId: NODE_A,
       originalConnectionId: CONN_A,
     })

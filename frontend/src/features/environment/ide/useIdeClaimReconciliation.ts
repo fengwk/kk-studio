@@ -390,7 +390,6 @@ export function useIdeClaimReconciliation({
     if (!saved) {
       updateView(pending.viewId, attempt, {
         status: 'error',
-        ...(pending.intentRevision == null ? { pending: undefined } : {}),
         errorMessage: 'storageUnavailable',
       })
       return false
@@ -474,7 +473,7 @@ export function useIdeClaimReconciliation({
       return
     }
     if (isIdeProtocolError(error)) {
-      const keepPending = pending.intentRevision != null
+      const keepPending = pending.intentRevision != null || pending.action === 'recover'
       updateView(viewId, attempt, {
         status: 'error',
         pending: keepPending ? pending : undefined,
