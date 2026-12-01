@@ -12,15 +12,33 @@ import { TextArea } from '@/shared/ui/controls/TextArea'
 import '@/styles.css'
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-export function Draft({ onUnsentChange, openBeside }: PaneRendererProps<{ kind: 'draft'; draftId: string; folderId?: string }>) {
-  return <div style={{ display: 'grid', alignContent: 'end', height: '100%', padding: 'var(--space-4)', gap: 'var(--space-2)' }}>
+const showTreeAction = () => new URLSearchParams(location.search).has('tree-action')
+
+export function Draft({ target, onUnsentChange, openBeside, focusTree }: PaneRendererProps<{ kind: 'draft'; draftId: string; folderId?: string }>) {
+  return <div data-draft-folder={target.folderId ?? ''} style={{ display: 'grid', alignContent: 'end', height: '100%', padding: 'var(--space-4)', gap: 'var(--space-2)' }}>
     <TextArea aria-label="Draft text" placeholder="Send a message" onChange={event => onUnsentChange(Boolean(event.target.value))} />
-    <div><Button variant="secondary" onClick={() => openBeside({ kind: 'canvas', canvasId: '10000000-0000-4000-8000-000000000007' })}>Open beside</Button></div>
+    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+      <Button variant="secondary" onClick={() => openBeside({ kind: 'canvas', canvasId: '10000000-0000-4000-8000-000000000007' })}>Open beside</Button>
+      {showTreeAction() && <Button variant="secondary" onClick={() => focusTree?.()}>Focus tree</Button>}
+    </div>
   </div>
 }
 const renderers = {
-  draft: Draft, thread: ({ target }) => <div data-testid="thread">{target.threadId}</div>,
-  canvas: () => <div data-testid="canvas">Canvas editor</div>, vscode: () => null,
+  draft: Draft,
+  thread: ({ target, focusTree }) => showTreeAction()
+    ? <div style={{ display: 'grid', alignContent: 'end', height: '100%', padding: 'var(--space-4)', gap: 'var(--space-2)' }}>
+        <div data-testid="thread">{target.threadId}</div>
+        <TextArea aria-label="Thread composer" placeholder="Reply in thread" autoFocus />
+        <div><Button variant="secondary" onClick={() => focusTree?.()}>Focus tree</Button></div>
+      </div>
+    : <div data-testid="thread">{target.threadId}</div>,
+  canvas: ({ focusTree }) => showTreeAction()
+    ? <div style={{ display: 'grid', alignContent: 'end', height: '100%', padding: 'var(--space-4)', gap: 'var(--space-2)' }}>
+        <div data-testid="canvas">Canvas editor</div>
+        <div><Button variant="secondary" onClick={() => focusTree?.()}>Focus tree</Button></div>
+      </div>
+    : <div data-testid="canvas">Canvas editor</div>,
+  vscode: () => null,
 } satisfies PaneRenderers
 export function Harness() {
   const [search, setSearch] = useState(location.search)

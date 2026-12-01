@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { AlertCircle, ChevronRight, Clock, Folder, MessageCircle, MoreHorizontal, Plus, Square } from 'lucide-react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { AlertCircle, ChevronRight, Clock, Folder, MessageCircle, MoreHorizontal, Palette, Plus } from 'lucide-react'
 import { createUuid } from '@/shared/lib/uuid'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
@@ -8,19 +8,21 @@ import { LoadingSpinner } from '@/shared/ui/feedback/LoadingSpinner'
 import '@/shared/ui/layout/list-row.css'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Menu, type MenuItem } from '@/shared/ui/overlays/Menu'
+import { canMovePointerFocus, usePointerFocusTracking } from './pointer-focus-guard'
 import { groupThreads, resolveTreeDrop, threadStates, visibleRows, type TreeDrop, type TreeRow } from './resource-tree'
+import type { WorkspaceThreadState } from '@/shared/api/generated/contracts'
 
 import { freezeTreeCreation, isCreateRejected, type TreeCreation } from './workspace-action-retry'
 import { bindTreeDrag } from './tree-drag'
 
 function RowIcon({ row }: { row: TreeRow }) {
-  if (row.kind === 'folder') return <Folder />
-  if (row.kind === 'canvas') return <Square />
-  if (row.kind === 'session') return <MessageCircle />
+  if (row.kind === 'folder') return <Folder aria-hidden="true" />
+  if (row.kind === 'canvas') return <Palette aria-hidden="true" />
+  if (row.kind === 'session') return <MessageCircle aria-hidden="true" />
   if (row.kind !== 'thread') return null
   if (row.thread.state === 'RUNNING') return <LoadingSpinner size={14} decorative className="ui-list-row-running" data-thread-state="RUNNING" />
   const Icon = row.thread.state === 'WAITING' ? Clock : AlertCircle
-  return row.thread.state !== 'IDLE' && <Icon data-thread-state={row.thread.state} />
+  return row.thread.state !== 'IDLE' && <Icon aria-hidden="true" data-thread-state={row.thread.state} />
 }
 
 const stateLabels = {
@@ -30,25 +32,66 @@ const stateLabels = {
 
 export function WorkspaceStatus({ index, open }: { index: ReadonlyMap<string, TreeRow>; open: (row: TreeRow, anchor: HTMLElement) => void }) {
   const { t } = useI18n()
+  const baseId = useId().replace(/[^a-zA-Z0-9_-]/gu, '')
+  const [collapsed, setCollapsed] = useState<ReadonlySet<WorkspaceThreadState>>(() => new Set())
   const groups = groupThreads(index.values())
+
+  function toggleGroup(state: WorkspaceThreadState) {
+    setCollapsed(previous => {
+      const next = new Set(previous)
+      if (next.has(state)) next.delete(state)
+      else next.add(state)
+      return next
+    })
+  }
+
   return <div className="workspace-tree">{threadStates.map(state => {
     const rows = groups.get(state) ?? []
-    return rows.length > 0 && <section key={state} className="workspace-status-group">
-      <h3>{t(stateLabels[state])}</h3>
-      {rows.map(row => {
-        const session = row.parentId == null ? undefined : index.get(row.parentId)
-        return <button key={row.id} type="button" className="workspace-status-row ui-list-row" data-ui-focus="row"
-          onClick={event => open(row, event.currentTarget)}>
-          <RowIcon row={row} />
-          <span className="ui-list-row-label" title={row.name}>{row.name}</span>
-          {session && <> <span className="workspace-status-session ui-list-row-label" title={session.name}>{session.name}</span></>}
+    if (!rows.length) return null
+    const expanded = !collapsed.has(state)
+    const groupId = `${baseId}-${state}`
+    return <section key={state} className="workspace-status-group">
+      <h3>
+        <button type="button" className="workspace-status-group-toggle" data-ui-focus="row"
+          aria-expanded={expanded} aria-controls={groupId} onClick={() => toggleGroup(state)}>
+          <span className="workspace-row-chevron" aria-hidden="true"><ChevronRight /></span>
+          <span>{t(stateLabels[state])}</span>
         </button>
-      })}
+      </h3>
+      {expanded && <div id={groupId}>
+        {rows.map(row => {
+          const session = row.parentId == null ? undefined : index.get(row.parentId)
+          return <button key={row.id} type="button" className="workspace-status-row ui-list-row" data-ui-focus="row"
+            onClick={event => open(row, event.currentTarget)}>
+            <RowIcon row={row} />
+            <span className="ui-list-row-label" title={row.name}>{row.name}</span>
+            {session && <> <span className="workspace-status-session ui-list-row-label" title={session.name}>{session.name}</span></>}
+          </button>
+        })}
+      </div>}
     </section>
   })}</div>
 }
 
-export function WorkspaceTree({ roots, index, expanded, toggle, open, create, treeVersion, createDirectory, rename, remove, move }: {
+export function WorkspaceTree({
+  roots,
+  index,
+  expanded,
+  toggle,
+  open,
+  create,
+  treeVersion,
+  createDirectory,
+  rename,
+  remove,
+  move,
+  selectedId,
+  onSelect,
+  reveal,
+  onRevealHandled,
+  focusRequest,
+  onFocusRequestHandled,
+}: {
   roots: TreeRow[]
   index: ReadonlyMap<string, TreeRow>
   expanded: ReadonlySet<string>
@@ -60,15 +103,31 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
   rename: (row: TreeRow, name: string) => Promise<void>
   remove: (row: TreeRow) => void
   move: (row: TreeRow, drop: TreeDrop) => void
+  selectedId?: string
+  onSelect?: (id: string, userInitiated: boolean) => void
+  reveal?: { id: string; token: number } | null
+  onRevealHandled?: (token: number) => void
+  focusRequest?: number | null
+  onFocusRequestHandled?: (token: number) => void
 }) {
   const { t } = useI18n()
+  usePointerFocusTracking()
   const [filter, setFilter] = useState('')
-  const [selection, select] = useState('')
+  const [localSelection, setLocalSelection] = useState('')
+  const selection = selectedId ?? localSelection
+  const select = useCallback((id: string, userInitiated: boolean) => {
+    if (selectedId === undefined) setLocalSelection(id)
+    onSelect?.(id, userInitiated)
+  }, [onSelect, selectedId])
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLElement }>()
   const [editing, setEditing] = useState<{ id: string; value: string; error?: string; pending?: boolean; newFolder?: { parentId?: string; frozen?: TreeCreation<string | undefined> } }>()
   const list = useRef<HTMLDivElement>(null)
   const inlineForm = useRef<HTMLFormElement>(null)
   const createButton = useRef<HTMLButtonElement>(null)
+  const suppressUserFocusRef = useRef(false)
+  const keyboardNavFocusRef = useRef(false)
+  const handledRevealRef = useRef(0)
+  const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
   if (editing?.newFolder) {
     const parentId = editing.newFolder.parentId ?? null
@@ -83,9 +142,9 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
     if (!element || filter.trim() || editing) return
     return bindTreeDrag(element, {
       resolve: (source, target, y) => resolveTreeDrop(roots, index, source, target, y),
-      move: (id, drop) => { const row = index.get(id); if (row) { select(id); move(row, drop) } },
+      move: (id, drop) => { const row = index.get(id); if (row) { select(id, true); move(row, drop) } },
     })
-  }, [editing, filter, index, move, roots])
+  }, [editing, filter, index, move, roots, select])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent) => {
@@ -140,9 +199,57 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
     }
   }, [canDismissNewFolder])
 
-  function focus(id: string) {
-    select(id)
-    list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(id)}"]`)?.focus()
+  useLayoutEffect(() => {
+    if (!reveal || handledRevealRef.current === reveal.token) return
+    if (!index.has(reveal.id)) {
+      handledRevealRef.current = reveal.token
+      onRevealHandled?.(reveal.token)
+      return
+    }
+    const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(reveal.id)}"]`)
+    if (!rowEl) return
+    handledRevealRef.current = reveal.token
+    rowEl.scrollIntoView?.({ block: 'nearest' })
+    onRevealHandled?.(reveal.token)
+  }, [index, onRevealHandled, reveal, rows])
+
+  useLayoutEffect(() => {
+    if (!focusRequest || handledFocusRequestRef.current === focusRequest) return
+    if (rows.length === 0 && filter.trim()) {
+      setFilter('')
+      return
+    }
+    handledFocusRequestRef.current = focusRequest
+    const target = rows.find(row => row.id === selection) ?? rows[0]
+    if (target) {
+      const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(target.id)}"]`)
+      if (rowEl) {
+        if (selection !== target.id) select(target.id, false)
+        rowEl.scrollIntoView?.({ block: 'nearest' })
+        suppressUserFocusRef.current = true
+        try {
+          rowEl.focus({ preventScroll: true })
+        } finally {
+          suppressUserFocusRef.current = false
+        }
+      }
+    }
+    onFocusRequestHandled?.(focusRequest)
+  }, [filter, focusRequest, onFocusRequestHandled, rows, select, selection])
+
+  function focus(id: string, userInitiated = true, preventScroll = false) {
+    select(id, userInitiated)
+    const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(id)}"]`)
+    if (!rowEl) return
+    if (!preventScroll) rowEl.scrollIntoView?.({ block: 'nearest' })
+    if (userInitiated) keyboardNavFocusRef.current = true
+    else suppressUserFocusRef.current = true
+    try {
+      rowEl.focus(preventScroll ? { preventScroll: true } : undefined)
+    } finally {
+      keyboardNavFocusRef.current = false
+      suppressUserFocusRef.current = false
+    }
   }
   function activate(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'folder' || row.kind === 'session') toggle(row.id)
@@ -203,7 +310,12 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
       <TextInput type="search" aria-label={t('workspace.filter')} placeholder={t('workspace.filter')} value={filter} onChange={event => setFilter(event.target.value)} />
       <IconButton ref={createButton} className="workspace-touch" label={t('workspace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
     </div>
-    <div className="workspace-tree" role="tree" aria-label={t('workspace.directory')} ref={list}>
+    <div className="workspace-tree" role="tree" aria-label={t('workspace.directory')} ref={list}
+      onPointerEnter={event => {
+        if (!canMovePointerFocus(event) || !selected || menu || editing) return
+        if (list.current?.contains(document.activeElement)) return
+        focus(selected.id, false, true)
+      }}>
       {rows.map((row, i) => {
         const editor = editing?.id === row.id ? editing : undefined
         const frozen = editor?.newFolder?.frozen
@@ -222,8 +334,19 @@ export function WorkspaceTree({ roots, index, expanded, toggle, open, create, tr
           aria-label={row.name} data-tree-row={row.id} data-tree-movable={movable || undefined} draggable={movable}
           data-tree-editing={editor ? '' : undefined}
           style={{ '--workspace-level': Math.min(6, row.level - 1) } as CSSProperties}
-          onKeyDown={event => keys(event, row)} onFocus={event => { if (event.target === event.currentTarget) select(row.id) }}
-          onClick={event => { if (!editor?.newFolder && !(event.target as Element).closest('button, input, form')) { focus(row.id); activate(row, event.currentTarget) } }}>
+          onKeyDown={event => keys(event, row)} onFocus={event => {
+            if (event.target !== event.currentTarget) return
+            if (suppressUserFocusRef.current) {
+              if (!selection) select(row.id, false)
+              return
+            }
+            if (keyboardNavFocusRef.current) {
+              keyboardNavFocusRef.current = false
+              return
+            }
+            select(row.id, selection !== row.id)
+          }}
+          onClick={event => { if (!editor?.newFolder && !(event.target as Element).closest('button, input, form')) { focus(row.id, true); activate(row, event.currentTarget) } }}>
           <span className="workspace-row-chevron" aria-hidden="true">{row.children.length > 0 && <ChevronRight />}</span>
           <RowIcon row={row} />
           {editor ? <form ref={inlineForm} className="workspace-inline-name" onKeyDown={event => {

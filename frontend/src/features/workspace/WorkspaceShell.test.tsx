@@ -269,7 +269,7 @@ describe('WorkspaceShell', () => {
 
     renderShell()
     expect(await screen.findByTestId(`canvas-${canvas1Id}`)).toBeInTheDocument()
-    expect(screen.getByText('Draft root')).toBeInTheDocument()
+    expect(screen.getByText(`Draft ${folder1Id}`)).toBeInTheDocument()
   })
 
   it('loads the workspace, exposes no workspace-management writes, and lets an archived workspace be selected', async () => {
@@ -553,7 +553,7 @@ describe('WorkspaceShell', () => {
     expect(screen.getByTestId(`vscode-${view2Id}`).closest('[data-pane-id]')!.querySelector('[data-pane-header]')!).toHaveTextContent('VS Code')
 
     // Attempt to open thread1Id into vscode pane A when closeView returns false -> stays vscode
-    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Debug Session' }))
+    expect(within(treeEl).getByRole('treeitem', { name: 'Debug Session' })).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Main Thread' }))
     const picker4 = await screen.findByRole('dialog', { name: 'Open in pane' })
     fireEvent.click(within(picker4).getByRole('button', { name: new RegExp(`A: VS Code · Dev · ${view1Id.slice(-4)}`) }))
@@ -918,5 +918,287 @@ describe('WorkspaceShell', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Worker Thread Debug Session' }))
     fireEvent.click(screen.getByRole('button', { name: 'Main Thread Debug Session' }))
     expect(await screen.findByRole('dialog', { name: 'Open in pane' })).toBeInTheDocument()
+  })
+
+  it('uses Palette icon for Canvas, collapses Status groups independently via aria-expanded, and follows focused pane selection without stealing composer focus', async () => {
+    const nestedSessionId = id(50)
+    const nestedThreadId = id(51)
+    const nestedCanvasId = id(52)
+    const tree = makeTree()
+    tree.folders[0]!.children[0]!.resources = [
+      {
+        id: nestedSessionId,
+        title: 'Nested Session',
+        kind: 'SESSION',
+        threads: [
+          { id: nestedThreadId, title: 'Nested Thread', state: 'IDLE', lastActivityAt: 40, version: '1' },
+        ],
+      },
+      {
+        id: nestedCanvasId,
+        title: 'Nested Canvas',
+        kind: 'CANVAS',
+        threads: [],
+      },
+    ]
+
+    vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname === `/api/workspaces/${spaceId}/threads/${nestedThreadId}`) {
+        return jsonResponse({ sessionId: nestedSessionId, sessionTitle: 'Nested Session', folderId: folder2Id, title: 'Nested Thread', state: 'IDLE', version: '1' })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    const scrollMock = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollMock })
+    try {
+      const baseRenderers = createStubRenderers()
+      const { sockets } = renderShell({
+        search: `?thread=${nestedThreadId}`,
+        renderers: {
+          ...baseRenderers,
+          thread: ({ target, focusTree }) => (
+            <div data-testid={`thread-${target.threadId}`}>
+              <textarea aria-label={`composer-${target.threadId}`} autoFocus />
+              <button type="button" onClick={() => focusTree?.()}>focus-tree</button>
+            </div>
+          ),
+        },
+      })
+
+      const composer = await screen.findByLabelText(`composer-${nestedThreadId}`)
+      composer.focus()
+      expect(composer).toHaveFocus()
+
+      // Tree selection automatically expands Nested -> Nested Session, selects Nested Thread, scrolls into view, and leaves composer focused
+      const treeEl = screen.getByRole('tree', { name: 'Directory' })
+      const nestedFolderRow = within(treeEl).getByRole('treeitem', { name: 'Nested' })
+      const nestedSessionRow = within(treeEl).getByRole('treeitem', { name: 'Nested Session' })
+      const nestedThreadRow = within(treeEl).getByRole('treeitem', { name: 'Nested Thread' })
+      expect(nestedFolderRow).toHaveAttribute('aria-expanded', 'true')
+      expect(nestedSessionRow).toHaveAttribute('aria-expanded', 'true')
+      expect(nestedThreadRow).toHaveAttribute('aria-selected', 'true')
+      expect(scrollMock).toHaveBeenCalledWith({ block: 'nearest' })
+      expect(composer).toHaveFocus()
+
+      // Canvas tree rows use Palette icon rather than Square
+      const nestedCanvasRow = within(treeEl).getByRole('treeitem', { name: 'Nested Canvas' })
+      expect(nestedCanvasRow.querySelector('svg.lucide-palette')).not.toBeNull()
+      expect(nestedCanvasRow.querySelector('svg.lucide-square')).toBeNull()
+
+      // Split and open Architecture Canvas in second pane -> active pane switches to Canvas and selection follows
+      fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
+      fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Debug Session' }))
+      fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Architecture Canvas' }))
+      await screen.findByTestId(`canvas-${canvas1Id}`)
+      expect(within(treeEl).getByRole('treeitem', { name: 'Architecture Canvas' })).toHaveAttribute('aria-selected', 'true')
+
+      // Switching pane focus back to first pane re-selects Nested Thread and leaves its composer intact
+      const nestedPaneContent = screen.getByTestId(`thread-${nestedThreadId}`).closest('[data-pane-id]')!.querySelector('[data-pane-content]')!
+      fireEvent.pointerDown(nestedPaneContent)
+      expect(within(treeEl).getByRole('treeitem', { name: 'Nested Thread' })).toHaveAttribute('aria-selected', 'true')
+
+      // User manually collapses Nested Session; WebSocket status patch does not fight user collapse
+      fireEvent.click(nestedSessionRow)
+      expect(nestedSessionRow).toHaveAttribute('aria-expanded', 'false')
+      await waitFor(() => expect(sockets.sockets.length).toBe(1))
+      act(() => {
+        sockets.sockets[0]!.open()
+        sockets.sockets[0]!.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
+        sockets.sockets[0]!.emitServer({ type: 'subscribed', resource: { kind: 'workspace', id: spaceId }, cursor: '0' })
+        sockets.sockets[0]!.emitServer({
+          type: 'event',
+          resource: { kind: 'workspace', id: spaceId },
+          name: 'threads',
+          data: {
+            change: 'threads',
+            treeVersion: tree.treeVersion,
+            thread: { id: nestedThreadId, title: 'Nested Thread', state: 'RUNNING', reason: null, lastActivityAt: 50, version: '2' },
+          },
+        })
+      })
+      expect(within(treeEl).getByRole('treeitem', { name: 'Nested Session' })).toHaveAttribute('aria-expanded', 'false')
+
+      // Status groups default expanded and collapse/expand independently via accessible buttons
+      fireEvent.click(screen.getByRole('tab', { name: 'Status' }))
+      const needsYouBtn = screen.getByRole('button', { name: 'Needs you' })
+      const runningBtn = screen.getByRole('button', { name: 'Running' })
+      const waitingBtn = screen.getByRole('button', { name: 'Waiting' })
+      expect(needsYouBtn).toHaveAttribute('aria-expanded', 'true')
+      expect(runningBtn).toHaveAttribute('aria-expanded', 'true')
+      expect(waitingBtn).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('button', { name: 'Main Thread Debug Session' })).toBeVisible()
+
+      fireEvent.click(needsYouBtn)
+      expect(needsYouBtn).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('button', { name: 'Main Thread Debug Session' })).toBeNull()
+      expect(runningBtn).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('button', { name: 'Worker Thread Debug Session' })).toBeVisible()
+
+      fireEvent.click(needsYouBtn)
+      expect(needsYouBtn).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.getByRole('button', { name: 'Main Thread Debug Session' })).toBeVisible()
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
+    }
+  })
+
+  it('captures nearest folder ancestor for new empty drafts, protects populated drafts, lets explicit folder win, and supports pointer-enter + focusTree without extra requests', async () => {
+    const nestedSessionId = id(53)
+    const nestedThreadId = id(54)
+    const tree = makeTree()
+    tree.folders[0]!.children[0]!.resources = [
+      {
+        id: nestedSessionId,
+        title: 'Nested Session',
+        kind: 'SESSION',
+        threads: [
+          { id: nestedThreadId, title: 'Nested Thread', state: 'IDLE', lastActivityAt: 40, version: '1' },
+        ],
+      },
+    ]
+
+    const fetchMock = vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      return jsonResponse({}, 404)
+    })
+
+    const baseRenderers = createStubRenderers()
+    renderShell({
+      renderers: {
+        ...baseRenderers,
+        draft: ({ target, active, openBeside, onUnsentChange, focusTree }) => (
+          <div data-testid={`draft-${target.draftId}`} data-active={String(active)} data-folder={target.folderId ?? 'root'}>
+            <span>Draft {target.folderId ?? 'root'}</span>
+            <textarea aria-label={`draft-input-${target.draftId}`} onChange={e => onUnsentChange(Boolean(e.target.value))} />
+            <button type="button" onClick={() => openBeside({ kind: 'canvas', canvasId: canvas1Id })}>open-beside-canvas</button>
+            <button type="button" onClick={() => focusTree?.()}>focus-tree</button>
+          </div>
+        ),
+      },
+    })
+
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    const initialDraft = (await screen.findByText(/Draft/)).closest('[data-testid^="draft-"]')!
+    // Falls back to first root folder
+    expect(initialDraft).toHaveAttribute('data-folder', folder1Id)
+
+    // Selecting nested folder updates empty draft's folder to folder2Id
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Nested' }))
+    expect(initialDraft).toHaveAttribute('data-folder', folder2Id)
+
+    // Populated draft locks its folder and does not reparent when clicking General or hovering tree/pane
+    const draftInput = within(initialDraft as HTMLElement).getByRole('textbox')
+    draftInput.focus()
+    fireEvent.input(draftInput, { target: { value: 'Hello world' } })
+    expect(initialDraft).toHaveAttribute('data-folder', folder2Id)
+
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'General' }))
+    expect(initialDraft).toHaveAttribute('data-folder', folder2Id)
+
+    // Splitting a new empty pane captures the last focused directory item's folder (General = folder1Id)
+    const fetchCallsBeforeHover = fetchMock.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
+    const drafts = document.querySelectorAll<HTMLElement>('[data-testid^="draft-"]')
+    expect(drafts).toHaveLength(2)
+    const splitDraft = [...drafts].find(el => el !== initialDraft)!
+    expect(initialDraft).toHaveAttribute('data-folder', folder2Id)
+    expect(splitDraft).toHaveAttribute('data-folder', folder1Id)
+
+    // Desktop mouse pointer entering tree focuses the selected row (General) without opening it or fetching, and preserves keyboard nav
+    fireEvent.pointerEnter(treeEl, { pointerType: 'mouse' })
+    const generalRow = within(treeEl).getByRole('treeitem', { name: 'General' })
+    expect(generalRow).toHaveFocus()
+    expect(fetchMock.mock.calls.length).toBe(fetchCallsBeforeHover)
+    // Clicking General above collapsed it; pressing 'l' expands it again and 'j' navigates to the first child row
+    fireEvent.keyDown(generalRow, { key: 'l' })
+    fireEvent.keyDown(generalRow, { key: 'j' })
+    expect(within(treeEl).getByRole('treeitem', { name: 'Debug Session' })).toHaveFocus()
+
+    // Explicit "New session" folder option wins over prior/subsequent nested directory focus
+    expect(splitDraft).toHaveAttribute('data-folder', folder1Id)
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Nested' }))
+    expect(splitDraft).toHaveAttribute('data-folder', folder2Id)
+    fireEvent.click(within(treeEl).getByRole('button', { name: 'Actions for General' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New session' }))
+    const targetDraft = document.querySelector<HTMLElement>('[data-pane-active="true"] [data-testid^="draft-"]')!
+    expect(targetDraft).toHaveAttribute('data-folder', folder1Id)
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Nested' }))
+    fireEvent.click(within(treeEl).getByRole('treeitem', { name: 'Nested Session' }))
+    expect(targetDraft).toHaveAttribute('data-folder', folder1Id)
+
+    // focusTree opens collapsed sidebar, exits fullscreen, switches from Status to Directory, and focuses current row with 0 extra fetch
+    fireEvent.click(screen.getByRole('tab', { name: 'Status' }))
+    fireEvent.click(document.querySelector('.workspace-desktop-collapse')!)
+    expect(screen.queryByRole('tree', { name: 'Directory' })).toBeNull()
+    const fsBtn = screen.getAllByRole('button', { name: 'Fullscreen' })[0]!
+    fireEvent.click(fsBtn)
+    expect(screen.getAllByRole('button', { name: 'Exit fullscreen' }).length).toBeGreaterThan(0)
+
+    const callsBeforeFocusTree = fetchMock.mock.calls.length
+    fireEvent.click(within(targetDraft).getByText('focus-tree'))
+    const restoredTree = await screen.findByRole('tree', { name: 'Directory' })
+    expect(screen.queryByRole('button', { name: 'Exit fullscreen' })).toBeNull()
+    expect(screen.getByRole('tab', { name: 'Directory' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(restoredTree).getByRole('treeitem', { name: 'Nested Session' })).toHaveFocus()
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeFocusTree)
+  })
+
+  it('opens narrow drawer, clears non-matching filter, and focuses root directory row on focusTree without extra requests', async () => {
+    const tree = makeTree()
+    const fetchMock = vi.mocked(fetch).mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost')
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      return jsonResponse({}, 404)
+    })
+
+    const matchMediaSpy = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    try {
+      const baseRenderers = createStubRenderers()
+      renderShell({
+        renderers: {
+          ...baseRenderers,
+          draft: ({ target, focusTree }) => (
+            <div data-testid={`draft-${target.draftId}`}>
+              <button type="button" onClick={() => focusTree?.()}>focus-tree</button>
+            </div>
+          ),
+        },
+      })
+
+      // Open narrow drawer, apply a filter hiding all rows, switch to Status, and close drawer
+      fireEvent.click(await screen.findByRole('button', { name: 'Open sidebar' }))
+      const filterInput = screen.getByPlaceholderText('Filter by name')
+      fireEvent.change(filterInput, { target: { value: 'nonexistent-filter-text' } })
+      fireEvent.click(screen.getByRole('tab', { name: 'Status' }))
+      fireEvent.click(document.querySelector('.workspace-mobile-close')!)
+
+      const callsBefore = fetchMock.mock.calls.length
+      fireEvent.click(screen.getByText('focus-tree'))
+
+      const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+      expect(screen.getByRole('tab', { name: 'Directory' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByPlaceholderText('Filter by name')).toHaveValue('')
+      await waitFor(() => expect(within(treeEl).getByRole('treeitem', { name: 'General' })).toHaveFocus())
+      expect(fetchMock.mock.calls.length).toBe(callsBefore)
+    } finally {
+      matchMediaSpy.mockRestore()
+    }
   })
 })

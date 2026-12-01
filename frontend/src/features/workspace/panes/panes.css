@@ -16,6 +16,14 @@
 
 .ws-pane-host[hidden] { display: none; }
 
+.ws-pane-focus-anchor {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
 .ws-pane-content {
   display: flex;
   flex: 1;
