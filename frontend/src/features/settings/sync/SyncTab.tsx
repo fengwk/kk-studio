@@ -112,8 +112,6 @@ export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
 
   return (
     <div className="settings-sync">
-      <p className="settings-hint">{t('settings.sync.description')}</p>
-
       {fileError ? (
         <div className="settings-error-banner" role="alert">
           {fileError}

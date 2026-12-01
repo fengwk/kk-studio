@@ -126,9 +126,8 @@ afterEach(() => {
 })
 
 describe('SyncTab', () => {
-  it('shows only the two operations with a brief description', async () => {
+  it('offers import and export directly', async () => {
     renderSyncTab()
-    expect(screen.getByText('导入或导出服务端已保存的配置。')).toBeInTheDocument()
     const importButton = screen.getByRole('button', { name: '导入' })
     const exportButton = await screen.findByRole('button', { name: '导出' })
     // 库存加载完成后才能导出；导入不依赖库存。

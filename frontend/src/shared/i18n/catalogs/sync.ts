@@ -6,10 +6,6 @@ export const syncCatalog = {
     'en-US': 'Sync',
     'zh-CN': '同步',
   },
-  'settings.sync.description': {
-    'en-US': 'Import or export configuration saved on the server.',
-    'zh-CN': '导入或导出服务端已保存的配置。',
-  },
   'settings.sync.import': {
     'en-US': 'Import',
     'zh-CN': '导入',
