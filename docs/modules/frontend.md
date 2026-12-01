@@ -14,7 +14,7 @@ Pane 布局、未发送输入、上传进度与编辑草稿由浏览器保存。
 QueryClient → ApplicationContributions → Account。账号进入已登录状态后挂载 ApplicationEvent，由共享 manager 管理订阅。
 查询默认关闭自动 retry 与窗口聚焦刷新。
 
-[`AppRouter`](../../frontend/src/app/router.tsx) 声明 `/`、`/workspaces/:workspaceId` 和 `/settings/:section`。登录不改变地址；`/` 在本次成员列表中选择仍可访问的活跃空间。无分配显示空态，只有归档项时显示归档入口，不隐式创建空间。
+[`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/workspaces/:workspaceId` 交给 `WorkspaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；`/` 在本次成员列表中选择仍可访问的活跃空间。无分配显示空态，只有归档项时显示归档入口，不隐式创建空间。
 
 [`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单、Thread、Canvas、IDE 与 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx) 组合。外壳通过窗格契约提供目录、空间内内容、定时任务、跨空间待办及环境操作；布局、目录展开和侧栏宽度按 `(userId, workspaceId)` 保存。空间资源使用 `/api/workspaces/{workspaceId}/…`；空间管理使用 `/api/admin/workspaces`。工作区路由与成员访问按 Workspace ID 定位。更多现行交互见[工作区设计](../workspace-design.md)与[工作区交互契约](../workspace-interactions.md)。
 [`WorkspaceSidebar`](../../frontend/src/features/workspace/WorkspaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`WorkspaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
@@ -172,8 +172,8 @@ Session 的完整 Entry 历史是一棵树，Thread 只是树上一条已命名�
 view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状态。
 
 已关闭 `TURN_END` 回合 footer 提供“从此处分支”与“从此处新建会话”入口，
-分别经 `EntryBranchContext` / `EntryForkContext` 打开 [`TurnCutDialog`](../../frontend/src/features/thread/workspace/TurnCutDialog.tsx)：
-规范化名称后提交 `POST /api/workspaces/{workspaceId}/sessions/{id}/branches` 或 `POST /api/workspaces/{workspaceId}/sessions/{id}/forks`，创建成功后在当前窗格打开返回的 Thread；
+分别经 `EntryBranchContext` / `EntryForkContext` 打开 [`TurnCutDialog`](../../frontend/src/features/thread/workspace/TurnCutDialog.tsx)。名称须通过规范化校验；当前窗格有未发送内容时，还须确认不把这些内容带入新 Thread。
+提交 `POST /api/workspaces/{workspaceId}/sessions/{id}/branches` 或 `POST /api/workspaces/{workspaceId}/sessions/{id}/forks`，创建成功后在当前窗格打开返回的 Thread；
 409 `THREAD_NAME_EXISTS` 与校验错误留在弹窗中原地反馈。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
@@ -327,7 +327,7 @@ Thread 的待处理卡片读取 Invocation 事实：`WAITING_INPUT` 呈现冻结
 
 ## Canvas 编辑与上传
 
-从目录菜单新建画布，确认名称后写入当前空间和目录，再选择打开窗格。取消选择窗格不会删除已创建的画布；打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
+从目录菜单打开 [`CanvasCreationDialog`](../../frontend/src/features/workspace/CanvasCreationDialog.tsx)，确认名称后在当前空间的目标目录创建画布。创建成功后直接打开或显示窗格选择层；取消选择不会删除已创建的画布。打开已有画布不做写入。同一 Canvas 可在多个窗格打开，共用文档快照；各视图有自己的选区、视口、草稿和待确认命令。打开请求只指定画布；绑定新视图时分配该画布最小的空闲槽位（0–7），不改变其它已打开的视图。刷新恢复布局中已绑定的槽位；关闭后再次使用同一槽位会恢复该槽位保留的本地数据。
 空画布提供与左侧“+”相同的添加入口，说明如何添加资源和运行 Function，添加首个节点后引导消失。
 
 [`CanvasCommandQueue`](../../frontend/src/features/canvas/command-queue.ts) 串行提交冻结命令批，
@@ -492,7 +492,7 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 
 应用根通过 `GET /api/auth/me` 判断登录状态，并在标签页生命周期内记录最近已登录的 `userId`。未登录时，登录页显示品牌及可编辑的默认用户名 `kkstudio`，不会读取部署时定制的管理员用户名。HTTP `NOT_AUTHENTICATED` 或事件连接关闭码 `4001` 触发原地重新登录；锁屏弹窗不显示品牌，预填当前账号的实际用户名。同一账号重新登录保留草稿，无论是会话过期后切换账号还是主动退出后登录其它账号，均触发整页重新加载以清空内存态。工作区通过 `useAccount` 读取账号，使用 `AccountMenu` 展示头像、修改密码和退出入口；有未发送内容时，退出前需要确认。
 
-设置通过 `/settings/:section` 打开。所有用户都可在「偏好」查看快捷键；管理员另可管理 Harness 资源、用户、插件及系统配置。系统配置分组由 settings schema 驱动。
+[`SettingsRoute`](../../frontend/src/app/SettingsRoute.tsx) 在 `/settings/preferences` 为所有用户提供偏好与快捷键。管理员还可打开 Harness 资源和系统管理分类，例如 `/settings/environments` 与 `/settings/workspaces`；系统配置字段由 settings schema 驱动。确认分类不可用时，设置页返回 `/settings/preferences`。
 未编辑或改回编辑基线时，表单跟随最近读取的服务端设置。编辑后，完整聚合与首次编辑时所见版本一起提交（`expectedVersion`）。保存期间锁定字段和草稿；保存失败保留输入，字段错误显示在对应控件下方。后台回读不覆盖草稿，也不推进它的提交版本；重置丢弃草稿并显示最近读取的值。权限与 apply timing 按封闭类型渲染。
 
 ### 配置同步
