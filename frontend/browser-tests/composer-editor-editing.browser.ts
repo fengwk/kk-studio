@@ -36,11 +36,11 @@ const TINY_PNG = Buffer.from(
 )
 
 async function openHarness(page: Page) {
-  // 图片档位来自系统默认设置；基座不连后端，先给出可读的默认档位。
-  await page.route('**/api/platform/settings', (route) => route.fulfill({
+  // 图片档位与单次图片预算来自系统窄端点；基座不连后端，先给出可读的默认配置。
+  await page.route('**/api/platform/settings/image-input*', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ storageMedia: { imageTier: '1080P' } }),
+    body: JSON.stringify({ imageTier: '1080P', maxImagesPerRequest: 20 }),
   }))
   await page.goto('/browser-tests/composer-editor-harness.html')
   await expect(page.locator('[data-testid="root-pane"] .composer-editor')).toBeVisible()
@@ -53,10 +53,10 @@ test.describe('ComposerEditor real contenteditable regression', () => {
   })
 
   test('uploads a browser-scaled JPEG and reports dimensions matching the stored bytes', async ({ page }) => {
-    await page.route('**/api/platform/settings', (route) => route.fulfill({
+    await page.route('**/api/platform/settings/image-input*', (route) => route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ storageMedia: { imageTier: '720P' } }),
+      body: JSON.stringify({ imageTier: '720P', maxImagesPerRequest: 20 }),
     }))
     const jpegDataUrl = await page.evaluate(async () => {
       const canvas = document.createElement('canvas')
