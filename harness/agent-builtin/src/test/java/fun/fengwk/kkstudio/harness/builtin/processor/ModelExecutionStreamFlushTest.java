@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
@@ -708,10 +709,7 @@ class ModelExecutionStreamFlushTest {
     assertTrue(fixture.sink.checkpoints().isEmpty(), "no checkpoint event after a failed commit");
   }
 
-  /**
-   * 意图：验证 Provider stream event 自身非法（如 tool call 标识冲突）时， 仍然正确收敛为 INVALID_RESPONSE
-   * 终态（或重试），不与基础设施失败混淆。
-   */
+  /** Gateway 确认失败时，非法 Provider stream event 仍收敛为 INVALID_RESPONSE。 */
   @Test
   void invalidProviderEventConvergesToInvalidResponseTerminal() {
     ModelStreamConfig flushConfig =
@@ -722,8 +720,12 @@ class ModelExecutionStreamFlushTest {
     Driver listener = fixture.listener();
     listener.onEvent(new ProviderStreamEvent.ToolCallDelta(0, "call_1", "bash", null));
 
-    // 发送冲突的 tool call delta（同一 index 不同 call id），导致 accumulator 抛出 IllegalArgumentException
-    listener.onEvent(new ProviderStreamEvent.ToolCallDelta(0, "call_2", null, null));
+    assertThrows(
+        ModelStreamPublisher.StreamAborted.class,
+        () ->
+            fixture.execution.onEvent(
+                new ProviderStreamEvent.ToolCallDelta(0, "call_2", null, null)));
+    listener.onFailed(new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failed"));
 
     // execution 必须已 abandon
     assertTrue(fixture.execution.abandoned());
