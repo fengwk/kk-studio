@@ -12,12 +12,24 @@ import java.util.UUID;
  * <p>{@code bindingEpoch} 缺失表示尚未完成 claim 的打开/恢复意图，不能用于续租；只有带正 epoch 的项才构成使用证明。
  */
 public record IdeBrowserUseView(
-    EnvironmentId environmentId, UUID viewId, UUID claimId, Long bindingEpoch) {
+    EnvironmentId environmentId,
+    UUID viewId,
+    UUID claimId,
+    Long bindingEpoch,
+    IdeOpenIntent openIntent) {
+
+  public IdeBrowserUseView(
+      EnvironmentId environmentId, UUID viewId, UUID claimId, Long bindingEpoch) {
+    this(environmentId, viewId, claimId, bindingEpoch, null);
+  }
 
   public IdeBrowserUseView {
     environmentId = Objects.requireNonNull(environmentId, "environmentId");
     viewId = Objects.requireNonNull(viewId, "viewId");
     claimId = Objects.requireNonNull(claimId, "claimId");
+    if ((bindingEpoch == null) == (openIntent == null)) {
+      throw new IllegalArgumentException("a view must have either bindingEpoch or an open intent");
+    }
     if (bindingEpoch != null && bindingEpoch <= 0) {
       throw new IllegalArgumentException("bindingEpoch must be positive");
     }

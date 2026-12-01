@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUsePaths;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
 
@@ -35,11 +37,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * 事件节点本地浏览器 IDE 使用登记的内部 REST 查询入口。
+ * 事件节点本地浏览器 IDE 使用登记的内部 REST 入口。
  *
- * <p>认证严格先于查询参数/请求体读取；端点只读本节点内存，不查全局数据库连接表。POST 精确查询连接/browser session 是否仍存活且登记了相同的
- * environment/view/claim 意图；GET 返回同一连接/browser session 当前带 binding epoch 的续租证明。缺失或过期返回
- * 404，不以空壳成功掩盖。
+ * <p>先认证，再读取查询参数或请求体。开窗许可只裁决本节点登记，不发送 Daemon 命令；旧精确意图查询与绑定证明查询仍为只读。
  */
 @RestController
 @RequestMapping(IdeBrowserUsePaths.INTERNAL_PATH)
@@ -88,6 +88,23 @@ public class IdeBrowserUseInternalController {
     }
   }
 
+  @PostMapping(IdeBrowserUsePaths.OPEN_ADMISSION_SEGMENT)
+  public IdeOpenAdmission.Result claimOpenIntent(HttpServletRequest request) {
+    authenticate(request);
+    if (request.getQueryString() != null) {
+      throw DomainException.validation("browserUse", "browser-use query is invalid");
+    }
+    byte[] payload = readBoundedBody(request, IdeBrowserUsePaths.MAX_OPEN_ADMISSION_BODY_BYTES);
+    IdeOpenAdmission.Request admission;
+    try {
+      admission =
+          IdeOpenAdmission.Request.fromJson(strictMapper.readValue(payload, JsonNode.class));
+    } catch (JacksonException | IllegalArgumentException | DomainException error) {
+      throw DomainException.validation("browserUse", "browser-use request body is invalid");
+    }
+    return registry.claimOpenIntent(admission);
+  }
+
   @GetMapping
   public ResponseEntity<IdeBrowserUseSnapshot> activeBoundProofs(HttpServletRequest request) {
     authenticate(request);
@@ -133,7 +150,7 @@ public class IdeBrowserUseInternalController {
   }
 
   private <T> T readBody(HttpServletRequest request, Class<T> type) {
-    byte[] payload = readBoundedBody(request);
+    byte[] payload = readBoundedBody(request, IdeBrowserUsePaths.MAX_BODY_BYTES);
     try {
       return strictMapper.readValue(payload, type);
     } catch (JacksonException error) {
@@ -141,10 +158,10 @@ public class IdeBrowserUseInternalController {
     }
   }
 
-  private static byte[] readBoundedBody(HttpServletRequest request) {
+  private static byte[] readBoundedBody(HttpServletRequest request, int maxBytes) {
     try (InputStream stream = request.getInputStream()) {
-      byte[] data = stream.readNBytes(IdeBrowserUsePaths.MAX_BODY_BYTES + 1);
-      if (data.length > IdeBrowserUsePaths.MAX_BODY_BYTES) {
+      byte[] data = stream.readNBytes(maxBytes + 1);
+      if (data.length > maxBytes) {
         throw new ResponseStatusException(
             HttpStatus.PAYLOAD_TOO_LARGE, "browser-use request body is too large");
       }

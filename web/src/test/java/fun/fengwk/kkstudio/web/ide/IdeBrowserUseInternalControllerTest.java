@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -18,6 +19,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUsePaths;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.http.IdeBrowserUseInternalController;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
@@ -221,6 +223,84 @@ class IdeBrowserUseInternalControllerTest {
         .andExpect(jsonPath("$.detail").value("browser-use request body is too large"));
   }
 
+  /** 签名和严格解码通过后才允许裁决；无凭据必须是明确冲突，不是 200 空响应。 */
+  @Test
+  void openAdmissionRequiresAuthenticatedExactPendingAndReturnsFirstThenReplay() throws Exception {
+    long generation = registerUsage(7, intent());
+    String path = IdeBrowserUsePaths.OPEN_ADMISSION_PATH;
+    String body = openBody();
+    mockMvc.perform(post(path).content(body)).andExpect(status().isUnauthorized());
+    mockMvc
+        .perform(
+            post(path)
+                .headers(headers(authentication.sign("POST", path, OTHER_NODE)))
+                .content(body))
+        .andExpect(status().isUnauthorized());
+    openPost(path, body.replace(USER.toString(), OTHER_NODE.toString()))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("STALE_BINDING"));
+    openPost(path, body)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.decision").value("FIRST"))
+        .andExpect(jsonPath("$.daemonInstanceId").value(OTHER_NODE.toString()));
+    openPost(path, body)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.decision").value("REPLAY"))
+        .andExpect(jsonPath("$.daemonInstanceId").value(OTHER_NODE.toString()));
+    registry.unregister(identity(), generation);
+    openPost(path, body)
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.code").value("conflict"))
+        .andExpect(jsonPath("$.reason").value("STALE_BINDING"));
+  }
+
+  /** 错误 JSON 和超限请求不进入 registry，也不能消费待办许可。 */
+  @Test
+  void openAdmissionRejectsInvalidFieldSetsTypesAndBodyLimitsBeforeItConsumesFirst()
+      throws Exception {
+    registerUsage(7, intent());
+    String path = IdeBrowserUsePaths.OPEN_ADMISSION_PATH;
+    String body = openBody();
+    for (String invalid :
+        List.of(
+            "null",
+            body + " {}",
+            body.replace("\"create\"", "true"),
+            body.replace("\"7\"", "7"),
+            body.replace("\"7\"", "\"07\""),
+            body.replace("}", ",\"action\":\"create\"}"),
+            body.replace("}", ",\"expectedBindingEpoch\":\"7\"}"),
+            body.replace("}", ",\"directory\":true}"),
+            body.replace("}", ",\"directory\":\"" + "a".repeat(4097) + "\"}"))) {
+      openPost(path, invalid).andExpect(status().isBadRequest());
+    }
+    openPost(path + "?extra=true", body).andExpect(status().isBadRequest());
+    String oversized = " ".repeat(IdeBrowserUsePaths.MAX_OPEN_ADMISSION_BODY_BYTES + 1);
+    mockMvc.perform(post(path).content(oversized)).andExpect(status().isUnauthorized());
+    openPost(path, oversized).andExpect(status().isPayloadTooLarge());
+    openPost(path, body)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.decision").value("FIRST"));
+  }
+
+  private ResultActions openPost(String path, String body) throws Exception {
+    return mockMvc.perform(
+        post(path)
+            .headers(headers(authentication.sign("POST", path, NODE)))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(body));
+  }
+
+  private String openBody() {
+    return intentBody()
+        .strip()
+        .replace(
+            "}",
+            ",\"action\":\"create\",\"intentRevision\":\"7\",\"candidateDaemonInstanceId\":\""
+                + OTHER_NODE
+                + "\"}");
+  }
+
   private long registerUsage(long revision, IdeBrowserUseView... views) {
     long generation = registry.register(identity(), USER);
     registry.accept(
@@ -237,7 +317,7 @@ class IdeBrowserUseInternalControllerTest {
   }
 
   private static IdeBrowserUseView intent() {
-    return new IdeBrowserUseView(ENVIRONMENT, VIEW, CLAIM, null);
+    return new IdeBrowserUseView(ENVIRONMENT, VIEW, CLAIM, null, new IdeOpenIntent.Create(null));
   }
 
   private static ConnectionIdentity identity() {

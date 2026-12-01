@@ -15,8 +15,10 @@ import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadSnapshotDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.web.StrictJacksonConfiguration;
@@ -493,17 +495,17 @@ class EventFrameCodecTest {
     // heartbeat 间隔声明的是服务端实际配置，非正数直接拒绝，防止客户端推导出无效失联预算。
     assertThrows(IllegalArgumentException.class, () -> CODEC.connected(THREAD, CANVAS, 0));
     assertEquals(
-        "{\"type\":\"ide-use-accepted\",\"revision\":\"9223372036854775807\"}",
-        CODEC.ideUseAccepted(Long.MAX_VALUE));
-    assertThrows(IllegalArgumentException.class, () -> CODEC.ideUseAccepted(0));
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"9223372036854775807\",\"intents\":[]}",
+        CODEC.ideUseAccepted(Long.MAX_VALUE, List.of()));
+    assertThrows(IllegalArgumentException.class, () -> CODEC.ideUseAccepted(0, List.of()));
   }
 
   @Test
-  void decodesIdeUseWithOptionalBindingEpochAndCanonicalValues() {
+  void decodesPendingAndBoundViewsWithCanonicalValues() {
     String json =
         """
         {"type":"ide-use","browserSessionId":"%s","revision":"3","views":[
-          {"environmentId":"%s","viewId":"%s","claimId":"%s"},
+          {"environmentId":"%s","viewId":"%s","claimId":"%s","action":"create","directory":" /exact path "},
           {"environmentId":"%s","viewId":"%s","claimId":"%s","bindingEpoch":"9223372036854775807"}
         ]}
         """
@@ -516,8 +518,82 @@ class EventFrameCodecTest {
             List.of(
                 new IdeBrowserUseView(
                     EnvironmentId.of(ENVIRONMENT), THREAD, CANVAS, Long.MAX_VALUE),
-                new IdeBrowserUseView(EnvironmentId.of(ENVIRONMENT), VIEW, CLAIM, null))),
+                new IdeBrowserUseView(
+                    EnvironmentId.of(ENVIRONMENT),
+                    VIEW,
+                    CLAIM,
+                    null,
+                    new IdeOpenIntent.Create(" /exact path ")))),
         frame.use());
+  }
+
+  /** 每个 action 只接受自己的字段，epoch 不能经 JSON 数字或 null 强制转换。 */
+  @Test
+  void decodesOnlyExactCreateResumeAndRecoverShape() {
+    String expected =
+        "\"expectedDaemonInstanceId\":\""
+            + THREAD
+            + "\",\"expectedBindingEpoch\":\""
+            + Long.MAX_VALUE
+            + "\"";
+    String original =
+        "\"originalClaimId\":\""
+            + CLAIM
+            + "\",\"originalEventNodeId\":\""
+            + THREAD
+            + "\",\"originalConnectionId\":\""
+            + CANVAS
+            + "\"";
+    String resume = ",\"action\":\"resume\",";
+    String recover = ",\"action\":\"recover\"," + original;
+    assertEquals(
+        new IdeOpenIntent.Resume(THREAD, Long.MAX_VALUE), decodeOpenIntent(resume + expected));
+    var originalConnection = new ConnectionIdentity(THREAD, CANVAS);
+    assertEquals(
+        new IdeOpenIntent.Recover(CLAIM, originalConnection, null, null),
+        decodeOpenIntent(recover));
+    assertEquals(
+        new IdeOpenIntent.Recover(CLAIM, originalConnection, THREAD, Long.MAX_VALUE),
+        decodeOpenIntent(recover + "," + expected));
+    assertEquals(
+        new IdeOpenIntent.Create(null),
+        decodeOpenIntent(",\"action\":\"create\",\"directory\":null"));
+    for (String invalid :
+        List.of(
+            "",
+            ",\"action\":\"CREATE\"",
+            ",\"action\":\"create\"," + expected,
+            ",\"action\":\"create\",\"bindingEpoch\":\"1\"",
+            ",\"action\":\"create\",\"directory\":42",
+            ",\"action\":\"create\",\"directory\":\"" + "a".repeat(4097) + "\"",
+            ",\"action\":\"create\",\"directory\":\"invalid\\u0000\"",
+            ",\"bindingEpoch\":null",
+            ",\"action\":\"resume\"",
+            resume + expected.replace("\"" + Long.MAX_VALUE + "\"", "9"),
+            resume + expected.replace("\"" + Long.MAX_VALUE + "\"", "\"01\""),
+            resume + expected + ",\"directory\":null",
+            recover + ",\"expectedBindingEpoch\":\"1\"",
+            recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":null",
+            ",\"action\":\"recover\",\"originalClaimId\":\"" + CLAIM + "\"")) {
+      assertThrows(
+          IllegalArgumentException.class, () -> CODEC.decode(ideUseWithView(invalid)), invalid);
+    }
+  }
+
+  private static IdeOpenIntent decodeOpenIntent(String extraFields) {
+    return ((EventFrameCodec.IdeUseFrame) CODEC.decode(ideUseWithView(extraFields)))
+        .use()
+        .views()
+        .getFirst()
+        .openIntent();
+  }
+
+  private static String ideUseWithView(String extraFields) {
+    return """
+        {"type":"ide-use","browserSessionId":"%s","revision":"1","views":[
+          {"environmentId":"%s","viewId":"%s","claimId":"%s"%s}]}
+        """
+        .formatted(DOCUMENT, ENVIRONMENT, VIEW, CLAIM, extraFields);
   }
 
   @Test
@@ -529,7 +605,7 @@ class EventFrameCodecTest {
             + VIEW
             + "\",\"claimId\":\""
             + CLAIM
-            + "\"}]";
+            + "\",\"action\":\"create\"}]";
     String prefix =
         "{\"type\":\"ide-use\",\"browserSessionId\":\"" + DOCUMENT + "\",\"revision\":\"";
     String suffix = "\",\"views\":" + validViews + "}";
@@ -593,13 +669,13 @@ class EventFrameCodecTest {
                     + VIEW
                     + "\",\"claimId\":\""
                     + CLAIM
-                    + "\"},{\"environmentId\":\""
+                    + "\",\"action\":\"create\"},{\"environmentId\":\""
                     + ENVIRONMENT
                     + "\",\"viewId\":\""
                     + VIEW
                     + "\",\"claimId\":\""
                     + CLAIM
-                    + "\"}]}"));
+                    + "\",\"action\":\"create\"}]}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -627,7 +703,7 @@ class EventFrameCodecTest {
                         + VIEW
                         + "\",\"claimId\":\""
                         + CLAIM
-                        + "\"}]}"));
+                        + "\",\"action\":\"create\"}]}"));
     assertEquals("frame.views[] is invalid", viewError.getMessage());
 
     String invalidDocument = "not-a-uuid-" + "y".repeat(1024);

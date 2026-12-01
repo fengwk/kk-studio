@@ -1,7 +1,13 @@
 package fun.fengwk.kkstudio.ide.browser;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Decision;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Request;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result;
 
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,11 +37,35 @@ public final class IdeBrowserUseRegistry {
     DISCONNECTED
   }
 
+  public record IntentRevision(UUID viewId, UUID claimId, long intentRevision) {}
+
+  public record Registration(Acceptance acceptance, List<IntentRevision> intents) {
+    public Registration {
+      intents = List.copyOf(intents);
+    }
+  }
+
+  private static final class Pending {
+    private final IdeBrowserUseView view;
+    private final long revision;
+    private UUID daemonInstanceId;
+
+    private Pending(IdeBrowserUseView view, long revision) {
+      this.view = view;
+      this.revision = revision;
+    }
+
+    private IntentRevision ack() {
+      return new IntentRevision(view.viewId(), view.claimId(), revision);
+    }
+  }
+
   private static final class Entry {
     private final long generation;
     private final UUID userId;
     private boolean active = true;
     private IdeBrowserUse usage;
+    private Map<UUID, Pending> pending = Map.of();
 
     private Entry(long generation, UUID userId) {
       this.generation = generation;
@@ -76,6 +106,7 @@ public final class IdeBrowserUseRegistry {
       }
       entry.active = false;
       entry.usage = null;
+      entry.pending = Map.of();
       connections.remove(identity, entry);
     }
   }
@@ -85,33 +116,85 @@ public final class IdeBrowserUseRegistry {
    *
    * @return 裁决结果；仅 {@link Acceptance#ACCEPTED} 与 {@link Acceptance#UNCHANGED} 应 ack
    */
-  public Acceptance accept(ConnectionIdentity identity, long generation, IdeBrowserUse usage) {
+  public Registration accept(ConnectionIdentity identity, long generation, IdeBrowserUse usage) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(usage, "usage");
     Entry entry = connections.get(identity);
     if (entry == null) {
-      return Acceptance.DISCONNECTED;
+      return new Registration(Acceptance.DISCONNECTED, List.of());
     }
     synchronized (entry) {
       if (!entry.active || entry.generation != generation) {
-        return Acceptance.DISCONNECTED;
+        return new Registration(Acceptance.DISCONNECTED, List.of());
       }
       IdeBrowserUse current = entry.usage;
-      if (current == null) {
-        entry.usage = usage;
-        return Acceptance.ACCEPTED;
+      if (current != null) {
+        if (!current.browserSessionId().equals(usage.browserSessionId())) {
+          return new Registration(Acceptance.BROWSER_SESSION_MISMATCH, List.of());
+        }
+        if (usage.revision() < current.revision()
+            || (usage.revision() == current.revision() && !current.equals(usage))) {
+          return new Registration(Acceptance.REVISION_CONFLICT, List.of());
+        }
+        if (usage.revision() == current.revision()) {
+          return registration(entry, Acceptance.UNCHANGED);
+        }
       }
-      if (!current.browserSessionId().equals(usage.browserSessionId())) {
-        return Acceptance.BROWSER_SESSION_MISMATCH;
+      Map<UUID, Pending> next = new LinkedHashMap<>();
+      for (IdeBrowserUseView view : usage.views()) {
+        if (!view.bound()) {
+          Pending previous = entry.pending.get(view.viewId());
+          next.put(
+              view.viewId(),
+              previous != null && previous.view.equals(view)
+                  ? previous
+                  : new Pending(view, usage.revision()));
+        }
       }
-      if (usage.revision() < current.revision()) {
-        return Acceptance.REVISION_CONFLICT;
-      }
-      if (usage.revision() == current.revision()) {
-        return current.equals(usage) ? Acceptance.UNCHANGED : Acceptance.REVISION_CONFLICT;
-      }
+      entry.pending = next;
       entry.usage = usage;
-      return Acceptance.ACCEPTED;
+      return registration(entry, Acceptance.ACCEPTED);
+    }
+  }
+
+  private static Registration registration(Entry entry, Acceptance acceptance) {
+    return new Registration(acceptance, entry.pending.values().stream().map(Pending::ack).toList());
+  }
+
+  /** 在完整名单与断线共用的锁内裁决；只返回许可，不执行开窗。 */
+  public Result claimOpenIntent(Request request) {
+    Entry entry = connections.get(request.identity());
+    if (entry == null) {
+      throw IdeOpenAdmission.staleBinding();
+    }
+    synchronized (entry) {
+      if (!entry.active
+          || entry.usage == null
+          || !entry.userId.equals(request.userId())
+          || !entry.usage.browserSessionId().equals(request.browserSessionId())) {
+        throw IdeOpenAdmission.staleBinding();
+      }
+      Pending pending = entry.pending.get(request.viewId());
+      if (pending == null
+          || pending.revision != request.intentRevision()
+          || !pending.view.environmentId().equals(request.environmentId())
+          || !pending.view.claimId().equals(request.claimId())
+          || !pending.view.openIntent().equals(request.intent())) {
+        throw IdeOpenAdmission.staleBinding();
+      }
+      UUID candidate = request.candidateDaemonInstanceId();
+      UUID expected = pending.view.openIntent().expectedDaemonInstanceId();
+      if (expected != null && !expected.equals(candidate)) {
+        throw IdeOpenAdmission.staleBinding();
+      }
+      if (pending.daemonInstanceId == null) {
+        pending.daemonInstanceId = candidate;
+        return new Result(Decision.FIRST, candidate);
+      }
+      if (!pending.daemonInstanceId.equals(candidate)) {
+        throw IdeOpenAdmission.staleBinding();
+      }
+      return new Result(Decision.REPLAY, pending.daemonInstanceId);
     }
   }
 

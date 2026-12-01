@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -20,11 +21,15 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -61,6 +66,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
   @Autowired private ApplicationEventWebSocketHandler handler;
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
+  @Autowired private IdeBrowserUseClient browserUseClient;
   @Autowired private StudioAccountService accounts;
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
@@ -141,7 +147,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     socket
         .sendText(ideUseFrame(browserSessionId, environmentId, viewId, claimId), true)
         .get(10, TimeUnit.SECONDS);
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"1\"}", collector.nextText());
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", collector.nextText());
     assertTrue(
         browserUseRegistry
             .findExactIntent(
@@ -164,10 +171,47 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"ide-use revision must increase and keep identical content for the same revision\"}",
         collector.nextText());
 
-    // 以合成时间越过 45 秒：真实连接以 1013 关闭，事件节点立即撤销证明。
+    // 通过真实 WS 接受 pending 后，本节点 client 使用同一登记一次消费许可。
+    String pending =
+        ideUseFrame(browserSessionId, environmentId, viewId, claimId)
+            .replace("\"revision\":\"1\"", "\"revision\":\"2\"")
+            .replace("\"bindingEpoch\":\"9\"", "\"action\":\"create\"");
+    socket.sendText(pending, true).get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"2\",\"intents\":["
+            + "{\"viewId\":\""
+            + viewId
+            + "\",\"claimId\":\""
+            + claimId
+            + "\",\"intentRevision\":\"2\"}]}",
+        collector.nextText());
+    UUID daemon = UUID.randomUUID();
+    var request =
+        new IdeOpenAdmission.Request(
+            identity,
+            adminId,
+            browserSessionId,
+            EnvironmentId.of(environmentId),
+            viewId,
+            claimId,
+            2,
+            new IdeOpenIntent.Create(null),
+            daemon);
+    assertEquals(
+        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.FIRST, daemon),
+        browserUseClient.claimOpenIntent(request));
+    assertEquals(
+        new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.REPLAY, daemon),
+        browserUseClient.claimOpenIntent(request));
+
+    // 以合成时间越过 45 秒：真实连接以 1013 关闭，事件节点立即撤销证明和开窗许可。
     handler.ping(System.nanoTime() + TimeUnit.SECONDS.toNanos(46));
     assertEquals(1013, collector.nextCloseCode());
     assertFalse(browserUseRegistry.usage(identity).isPresent());
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(DomainException.class, () -> browserUseClient.claimOpenIntent(request))
+            .reason());
   }
 
   @Test
@@ -184,7 +228,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     socket
         .sendText(ideUseFrame(browserSessionId, environmentId, viewId, claimId), true)
         .get(10, TimeUnit.SECONDS);
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"1\"}", collector.nextText());
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", collector.nextText());
     assertTrue(browserUseRegistry.activeBoundProofs(identity, browserSessionId).isPresent());
 
     HttpResponse<String> logout =
@@ -242,7 +287,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
 
     socket.sendText(frame, true).get(10, TimeUnit.SECONDS);
 
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"1\"}", collector.nextText());
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", collector.nextText());
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
 

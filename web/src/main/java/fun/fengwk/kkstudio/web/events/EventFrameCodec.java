@@ -13,8 +13,11 @@ import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.IntentRevision;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
@@ -35,9 +38,10 @@ import java.util.UUID;
  * {type:'ide-use',browserSessionId,revision,views}} 字段集精确。refresh 只允许已订阅的 thread 或 thread-tree
  * 资源。服务端帧 {@code connected{eventNodeId,connectionId,heartbeatIntervalMillis}} / {@code
  * subscribed{resource,cursor}} / {@code event{resource,name,data}} / {@code resync{resource}} /
- * {@code snapshot-ref{resource[,version]}} / {@code heartbeat} / {@code ide-use-accepted{revision}}
- * / {@code error{code,message[,resource]}}。游标是 canonical 非负十进制字符串（{@code 0|[1-9][0-9]*}，不超
- * bigint）；revision 与 bindingEpoch 是 canonical 正整数且不超过 {@link Long#MAX_VALUE}。
+ * {@code snapshot-ref{resource[,version]}} / {@code heartbeat} / {@code
+ * ide-use-accepted{revision,intents}} / {@code error{code,message[,resource]}}。游标是 canonical
+ * 非负十进制字符串（{@code 0|[1-9][0-9]*}，不超 bigint）；revision 与 bindingEpoch 是 canonical 正整数且不超过 {@link
+ * Long#MAX_VALUE}。
  *
  * <p>{@code snapshot-ref} 表示该资源的权威快照本身超出单帧预算，正文不在 wire 上，客户端必须回读 HTTP 事实。Thread 必带顶层 {@code
  * version}（真实 DTO version 的 canonical 十进制，不是合成游标），执行树不带 {@code version}；两者都不带 {@code name}/{@code
@@ -68,7 +72,8 @@ final class EventFrameCodec {
       orderedSet("type", "browserSessionId", "revision", "views");
   private static final Set<String> IDE_USE_VIEW_REQUIRED_FIELDS =
       orderedSet("environmentId", "viewId", "claimId");
-  private static final Set<String> IDE_USE_VIEW_OPTIONAL_FIELDS = orderedSet("bindingEpoch");
+  private static final Set<String> IDE_USE_BOUND_VIEW_FIELDS =
+      orderedSet("environmentId", "viewId", "claimId", "bindingEpoch");
   private static final Set<String> RESOURCE_FIELDS = orderedSet("kind", "id");
   private static final Set<String> GLOBAL_RESOURCE_FIELDS = orderedSet("kind");
 
@@ -172,14 +177,21 @@ final class EventFrameCodec {
     return write(node);
   }
 
-  /** 编码 {@code ide-use-accepted} ack；只回显已接受的 revision。 */
-  String ideUseAccepted(long revision) {
+  /** 编码已接受的完整名单 revision 及每项 pending 的初次登记 revision。 */
+  String ideUseAccepted(long revision, List<IntentRevision> intents) {
     if (revision <= 0) {
       throw new IllegalArgumentException("revision must be positive");
     }
     ObjectNode node = NODES.objectNode();
     node.put("type", "ide-use-accepted");
     node.put("revision", Long.toString(revision));
+    var items = node.putArray("intents");
+    for (IntentRevision intent : intents) {
+      ObjectNode item = items.addObject();
+      item.put("viewId", intent.viewId().toString());
+      item.put("claimId", intent.claimId().toString());
+      item.put("intentRevision", Long.toString(intent.intentRevision()));
+    }
     return write(node);
   }
 
@@ -407,18 +419,25 @@ final class EventFrameCodec {
     List<IdeBrowserUseView> views = new ArrayList<>(viewsNode.size());
     for (JsonNode item : viewsNode) {
       ObjectNode view = JsonCodecSupport.object(item, "frame.views[]");
-      JsonCodecSupport.requireFields(
-          view, IDE_USE_VIEW_REQUIRED_FIELDS, IDE_USE_VIEW_OPTIONAL_FIELDS, "frame.views[]");
-      String environmentId = requiredText(view, "environmentId", "frame.views[]");
-      String viewId = requiredText(view, "viewId", "frame.views[]");
-      String claimId = requiredText(view, "claimId", "frame.views[]");
       try {
-        Long bindingEpoch =
-            view.has("bindingEpoch")
-                ? DecimalLongs.parsePositive(
-                    requiredText(view, "bindingEpoch", "frame.views[]"), "bindingEpoch")
-                : null;
-        views.add(IdeBrowserUseView.parse(environmentId, viewId, claimId, bindingEpoch));
+        String environmentId = requiredText(view, "environmentId", "frame.views[]");
+        String viewId = requiredText(view, "viewId", "frame.views[]");
+        String claimId = requiredText(view, "claimId", "frame.views[]");
+        if (view.has("bindingEpoch")) {
+          JsonCodecSupport.requireFields(view, IDE_USE_BOUND_VIEW_FIELDS, "frame.views[]");
+          long epoch =
+              DecimalLongs.parsePositive(
+                  requiredText(view, "bindingEpoch", "frame.views[]"), "bindingEpoch");
+          views.add(IdeBrowserUseView.parse(environmentId, viewId, claimId, epoch));
+        } else {
+          views.add(
+              new IdeBrowserUseView(
+                  EnvironmentId.parse(environmentId),
+                  parseUuid(viewId, "viewId"),
+                  parseUuid(claimId, "claimId"),
+                  null,
+                  IdeOpenIntent.decode(view, IDE_USE_VIEW_REQUIRED_FIELDS)));
+        }
       } catch (RuntimeException error) {
         // 不回显非法输入：EnvironmentId 等解析异常可能携带原始字符串。
         throw new IllegalArgumentException("frame.views[] is invalid", error);

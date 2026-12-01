@@ -17,7 +17,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.Acceptance;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.Registration;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -693,10 +693,10 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         if (closed) {
           return;
         }
-        Acceptance acceptance = browserUseRegistry.accept(identity, generation, usage);
-        switch (acceptance) {
+        Registration registration = browserUseRegistry.accept(identity, generation, usage);
+        switch (registration.acceptance()) {
           case ACCEPTED, UNCHANGED -> {
-            if (!sender.enqueue(codec.ideUseAccepted(usage.revision()))) {
+            if (!sender.enqueue(codec.ideUseAccepted(usage.revision(), registration.intents()))) {
               fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
             }
           }
