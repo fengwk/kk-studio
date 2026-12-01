@@ -109,16 +109,8 @@ public final class UserMessageContentPreparer {
         continue;
       }
       AgentMessage message = user.message();
-      int imageLimit = maxImagesPerRequest.getAsInt();
-      if (imageLimit <= 0) {
-        throw new IllegalStateException("maxImagesPerRequest must be positive");
-      }
-      if (protocolMaxImages != null) {
-        if (protocolMaxImages <= 0) {
-          throw new IllegalArgumentException("protocolMaxImages must be positive");
-        }
-        imageLimit = Math.min(imageLimit, protocolMaxImages);
-      }
+      int imageLimit =
+          ImageCountLimit.effectiveLimit(maxImagesPerRequest.getAsInt(), protocolMaxImages);
       ImageLimitBudget imageBudget = new ImageLimitBudget(imageLimit);
       List<AgentMessageContent> contents = new ArrayList<>(message.contents().size());
       for (AgentMessageContent content : message.contents()) {

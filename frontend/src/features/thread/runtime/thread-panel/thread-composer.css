@@ -76,6 +76,12 @@
   display: none !important;
 }
 
+.composer-image-budget {
+  margin: 0 8px 6px;
+  color: var(--fg-muted);
+  font-size: var(--font-size-sm);
+}
+
 .composer-toast {
   position: absolute;
   top: -6px;

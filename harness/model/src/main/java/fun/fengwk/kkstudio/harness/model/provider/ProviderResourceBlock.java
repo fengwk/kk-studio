@@ -13,7 +13,7 @@ import java.util.UUID;
  * attempt 物化（platform 的 ProviderResourceMaterializer）在每次 attempt 时按 {@code storage_blob}
  * 事实把普通媒体转换为内联 image/audio/video 块或确定性文本回退，而外部化文本转换为规范模型声明与 raw preview。
  *
- * <p>{@code imageTier} 是冻结的图片输入档位，只对图片媒体有意义：外部化文本必须为 null；图片为 null 时按平台默认（720P） 物化，非图片媒体的档位在消费
+ * <p>{@code imageTier} 是冻结的图片输入档位，只对图片媒体有意义：外部化文本必须为 null；图片为 null 时按系统设置的默认档位物化， 非图片媒体的档位在消费
  * upload/复用 resource 时已收敛为 null。
  */
 public record ProviderResourceBlock(

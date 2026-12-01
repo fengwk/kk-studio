@@ -44,7 +44,12 @@ public class ModelImageCountLimitResolver {
     if (selection == null) {
       return null;
     }
-    Model model = modelRepository.getByName(selection.modelName());
+    return resolveForModel(selection.modelName());
+  }
+
+  /** Returns the known protocol limit for a named model or model group, if any. */
+  public Integer resolveForModel(String modelName) {
+    Model model = modelRepository.getByName(modelName);
     if (model == null) {
       return null;
     }

@@ -102,7 +102,7 @@ class ResourceMessageContentTest {
         ImageInputTier.ORIGINAL,
         ResourceMessageContent.media(BLOB_ID, "photo.png", null, ImageInputTier.ORIGINAL)
             .imageTier());
-    // 未显式选择档位：durable 事实为 null，平台默认（720P）由物化边界决定。
+    // 未显式选择档位：durable 事实为 null，系统默认档位由物化边界决定。
     assertNull(ResourceMessageContent.media(BLOB_ID, "photo.png").imageTier());
     assertNull(ResourceMessageContent.media(BLOB_ID, "photo.png", "preview").imageTier());
 

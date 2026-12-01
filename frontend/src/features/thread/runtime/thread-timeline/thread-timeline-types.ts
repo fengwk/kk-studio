@@ -1,4 +1,5 @@
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
+import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
 import type { SkillRefDTO } from '@/shared/api/generated/contracts'
 
 type DialogueRole =
@@ -100,7 +101,7 @@ interface BaseDialogueMessage {
 
 export type DialogueContent =
   | { type: 'text'; text: string }
-  | { type: 'resource'; attachment: ToolAttachment }
+  | { type: 'resource'; attachment: ToolAttachment; imageTier?: ImageInputTier }
 
 export interface TextDialogueMessage extends BaseDialogueMessage {
   role: 'user' | 'assistant'

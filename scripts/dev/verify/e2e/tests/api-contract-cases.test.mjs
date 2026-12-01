@@ -94,6 +94,11 @@ test('settings contract accepts an empty existing HTTP retry list without mutati
   let puts = 0
   const ctx = {
     async call(method, path) {
+      if (path === '/api/platform/settings/image-input') {
+        assert.equal(method, 'GET')
+        const { imageTier, maxImagesPerRequest } = before.storageMedia
+        return { json: { imageTier, maxImagesPerRequest } }
+      }
       assert.equal(path, '/api/platform/settings')
       if (method === 'GET') return { json: structuredClone(before) }
       assert.equal(method, 'PUT')

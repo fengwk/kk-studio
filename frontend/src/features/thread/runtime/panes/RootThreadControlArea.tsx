@@ -131,6 +131,7 @@ function composerParts(contents: DialogueContent[]) {
         content.attachment.blobId,
         content.attachment.name,
         content.attachment.preview,
+        content.imageTier,
       )]
       : []
   })

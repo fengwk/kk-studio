@@ -5,6 +5,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  useState,
   type ChangeEvent,
 } from 'react'
 import { X } from 'lucide-react'
@@ -24,6 +25,7 @@ import {
   type AttachmentUploadError,
 } from '@/features/thread/composer'
 import {
+  countKnownImages,
   localDraftSnapshot,
   resolveSubmissionPayload,
 } from '@/features/thread/runtime/thread-panel/composer-submission'
@@ -109,6 +111,7 @@ export function ThreadComposer({
     editorApiRef.current?.removeAttachmentPills([err.localId])
   }, [showToast, t])
 
+  const modelName = settings?.modelSelection?.modelName
   const {
     uploads,
     addFiles,
@@ -116,7 +119,29 @@ export function ThreadComposer({
     retryComplete,
     markDetached,
     updateImageTier,
-  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts })
+    loadImageInputSettings,
+  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, modelName })
+  const imageCount = countKnownImages(parts, uploads)
+  const [imageBudget, setImageBudget] = useState<{ modelName?: string; limit: number }>()
+  const imageLimit = imageBudget?.modelName === modelName ? imageBudget?.limit : undefined
+
+  useEffect(() => {
+    if (!active || imageCount === 0) {
+      return
+    }
+    let current = true
+    void loadImageInputSettings().then(({ maxImagesPerRequest }) => {
+      if (current) {
+        setImageBudget({ modelName, limit: maxImagesPerRequest })
+      }
+    }, () => {
+      // 无法读取预算时不报估计值；发送后的结果仍由服务端决定。
+      if (current) {
+        setImageBudget(undefined)
+      }
+    })
+    return () => { current = false }
+  }, [active, imageCount, loadImageInputSettings, modelName])
 
   const { handleTierChange } = useAttachmentImageTiers({
     parts,
@@ -317,6 +342,11 @@ export function ThreadComposer({
         onActiveIndexChange={setActiveIndex}
         onSelect={selectCommand}
       />
+      {imageLimit !== undefined && imageCount > imageLimit ? (
+        <p className="composer-image-budget" role="status">
+          {t('ai.runtime.composer.imageBudgetExceeded', { limit: imageLimit })}
+        </p>
+      ) : null}
       <ThreadComposerDock
         editorRef={editorRef}
         editorApiRef={editorApiRef}

@@ -12,8 +12,9 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
   return {
     ...actual,
     request: vi.fn((route: string) => {
-      if (route === 'GET /api/platform/settings') {
-        return Promise.resolve({ storageMedia: { imageTier: '720P' } })
+      if (route === 'GET /api/platform/settings/image-input') {
+        // 模拟管理员仍选用 720P 的已有部署，而不是写死跟随空库种子。
+        return Promise.resolve({ imageTier: '720P', maxImagesPerRequest: 20 })
       }
       return actual.request(route as never, {} as never)
     }),
@@ -134,6 +135,7 @@ describe('Attachment uploads lifecycle & safety', () => {
       storedWidth: null,
       storedHeight: null,
     })
+    expect(scaleImageFile).toHaveBeenNthCalledWith(1, source, '720P')
     expect(service.uploadFile).toHaveBeenCalledWith(expect.anything(), storedFiles[0], expect.anything())
 
     act(() => result.current.updateImageTier(localId, '1080P'))

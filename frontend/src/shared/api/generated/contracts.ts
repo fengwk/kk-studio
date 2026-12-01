@@ -1475,6 +1475,12 @@ export interface IdeBrowserUseSnapshotView {
   bindingEpoch: string
 }
 
+/** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
+export interface ImageInputSettingsDTO {
+  imageTier: string
+  maxImagesPerRequest: number
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Input */
 export interface InteractionInput {
   type: 'INPUT'
@@ -3189,6 +3195,10 @@ export interface ApiRoutes {
   }
   'GET /api/platform/settings': {
     response: SystemSettingsDTO
+  }
+  'GET /api/platform/settings/image-input': {
+    query: { modelName?: string }
+    response: ImageInputSettingsDTO
   }
   'GET /api/platform/settings/schema': {
     response: SystemSettingsSchemaDTO

@@ -1,4 +1,5 @@
 import { getString } from '@/shared/lib/value'
+import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
   DialogueContent,
   ToolAttachment,
@@ -14,7 +15,12 @@ export function toDialogueContents(
     if (text.trim()) {
       return [{ type: 'text', text }]
     }
-    return toResourceAttachment(content).map((attachment) => ({ type: 'resource', attachment }))
+    const { imageTier } = content
+    return toResourceAttachment(content).map((attachment) => ({
+      type: 'resource',
+      attachment,
+      ...(isImageTier(imageTier) ? { imageTier } : {}),
+    }))
   })
 }
 

@@ -27,8 +27,10 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
+import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSchemaProvider;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsService;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.http.SystemSettingsController;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
@@ -58,7 +60,10 @@ class HttpRetryStatusCodesContractTest {
         MockMvcBuilders.standaloneSetup(
                 new ProviderController(providerService),
                 new SystemSettingsController(
-                    settingsService, mock(SystemSettingsSchemaProvider.class)))
+                    settingsService,
+                    mock(SystemSettingsSchemaProvider.class),
+                    mock(SystemSettingsSnapshot.class),
+                    mock(ModelImageCountLimitResolver.class)))
             .setMessageConverters(new JacksonJsonHttpMessageConverter(strictHttpMapper()))
             .build();
   }
