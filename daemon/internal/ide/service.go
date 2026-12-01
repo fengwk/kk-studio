@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"time"
 
@@ -434,26 +433,15 @@ func (s *Service) releaseInvalidatedViews(views []*viewRecord) {
 			}
 		}
 	}
-	s.mu.Unlock()
+	// Process convergence frees capacity, but does not prove the editor saved its drafts.
+	// Preserve the workspace descriptors that the editor's recovery may still refer to.
 	for _, view := range views {
-		s.mu.Lock()
-		present := s.views[view.viewID] == view
-		s.mu.Unlock()
-		if !present {
-			continue
-		}
-		if view.workspacePath != "" {
-			if err := os.Remove(view.workspacePath); err != nil && !errors.Is(err, os.ErrNotExist) {
-				s.emit(IdeServiceEvent{Kind: "cleanup-failed", ViewID: view.viewID, Message: "managed workspace could not be removed"})
-			}
-		}
-		s.mu.Lock()
 		if s.views[view.viewID] == view {
 			_, _ = s.commitRevisionLocked()
 			delete(s.views, view.viewID)
 		}
-		s.mu.Unlock()
 	}
+	s.mu.Unlock()
 	s.scheduleIdleStop()
 }
 
