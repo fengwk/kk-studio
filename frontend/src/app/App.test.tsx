@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -12,6 +12,7 @@ import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { serializePaneState } from '@/features/workspace/panes/usePaneState'
 import { workspaceKeys } from '@/features/workspace/queries'
 import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import { sessionExpiry } from '@/shared/api/session-expiry'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -297,4 +298,110 @@ describe('workspace routes', () => {
     expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
     expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/workspaces'])
   })
+
+  // Test intent: real AccountProvider expiry must synchronously mask protected workspace UI via Activity,
+  // ignore late pre-expiry membership replies, verify fresh /api/workspaces on same-account relogin
+  // without relying on WebSocket or focus, and either unmount/clear cache on [] or resume in place.
+  it.each(['revoked', 'retained'] as const)(
+    'gates workspace during expiry and re-verifies fresh membership on same-account relogin (%s)',
+    async (outcome) => {
+      const user = userEvent.setup()
+      const sockets = fakeSockets()
+      tree = {
+        treeVersion: '0',
+        folders: [{
+          id: id(6),
+          name: 'Root',
+          children: [],
+          resources: [
+            { kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] },
+          ],
+        }],
+      }
+      const paneA = id(8), paneB = id(9), draft = id(10)
+      localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+        layout: { splitId: id(11), axis: 'X', ratio: 0.5, first: { paneId: paneA }, second: { paneId: paneB } },
+        focusedPaneId: paneA,
+        bindings: { [paneA]: { kind: 'draft', draftId: draft }, [paneB]: { kind: 'thread', threadId: thread } },
+      }))
+      const draftScope = `workspace-draft:${JSON.stringify(['member', first, draft])}`
+      storeComposerDraft(draftScope, [createTextPart('Personal draft')])
+
+      const router = renderApp(`/workspaces/${first}`)
+      await screen.findByRole('button', { name: 'First' })
+      expect(await screen.findByText('Old thread content')).toBeVisible()
+      const editor = await screen.findByRole('textbox')
+      await user.type(editor, 'Unsent:')
+      const draftText = editor.textContent ?? ''
+      expect(draftText).toContain('Personal draft')
+      expect(draftText).toContain('Unsent:')
+      const oldClient = scopedClient!
+
+      // Trigger an in-flight membership check right before expiry to prove late replies stay gated.
+      const baseFetch = vi.mocked(fetch).getMockImplementation()!
+      let resolvePreExpirySpaces!: (value: Response) => void
+      vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
+        ? new Promise(resolve => { resolvePreExpirySpaces = resolve })
+        : baseFetch(path, init))
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+      await waitFor(() => expect(resolvePreExpirySpaces).toBeDefined())
+
+      // Expiry must immediately hide protected content in Activity while preserving editor DOM/state.
+      vi.mocked(fetch).mockClear()
+      act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
+      const relogin = within(await screen.findByRole('dialog', { name: 'Session expired' }))
+      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+      expect(editor).toBeInTheDocument()
+      expect(editor).not.toBeVisible()
+      expect(screen.getByText('Old thread content')).not.toBeVisible()
+
+      // Late pre-expiry membership reply must be ignored; expired state must not issue new membership reads.
+      await act(async () => resolvePreExpirySpaces(json(spaces)))
+      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+      expect(editor).not.toBeVisible()
+      expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/api/workspaces', expect.anything())
+
+      // Same-account relogin with pending /api/workspaces and no WS must keep old content hidden until verified.
+      let resolveReauthSpaces!: (value: Response) => void
+      let workspaceReads = 0
+      vi.mocked(fetch).mockImplementation((path, init) => {
+        if (path === '/api/auth/login') return Promise.resolve(new Response(null, { status: 204 }))
+        if (path === '/api/workspaces') {
+          workspaceReads += 1
+          return new Promise(resolve => { resolveReauthSpaces = resolve })
+        }
+        return baseFetch(path, init)
+      })
+      await user.type(relogin.getByLabelText('Password'), 'password123')
+      await user.click(relogin.getByRole('button', { name: 'Sign in' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session expired' })).toBeNull())
+      await waitFor(() => expect(workspaceReads).toBe(1))
+      expect(sockets.every(socket => socket.sent.length === 0)).toBe(true)
+      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+      expect(editor).toBeInTheDocument()
+      expect(editor).not.toBeVisible()
+      expect(screen.getByText('Old thread content')).not.toBeVisible()
+
+      const nextSpaces = outcome === 'revoked' ? [] : spaces
+      await act(async () => resolveReauthSpaces(json(nextSpaces)))
+
+      if (outcome === 'revoked') {
+        expect(await screen.findByText('No workspaces assigned')).toBeVisible()
+        expect(router.state.location.pathname).toBe('/')
+        expect(editor).not.toBeInTheDocument()
+        expect(screen.queryByText('Old thread content')).not.toBeInTheDocument()
+        expect(oldClient.getQueryCache().getAll()).toEqual([])
+        expect(restoreComposerDraft(draftScope, [])).toMatchObject([{ type: 'text', text: draftText }])
+      } else {
+        expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
+        expect(screen.getByRole('textbox')).toBe(editor)
+        expect(editor).toBeVisible()
+        expect(editor).toHaveTextContent(draftText)
+        expect(screen.getByText('Old thread content')).toBeVisible()
+        expect(scopedClient).toBe(oldClient)
+        expect(vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree'))).toHaveLength(0)
+      }
+    },
+  )
 })

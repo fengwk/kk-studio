@@ -26,7 +26,6 @@ export function Harness() {
   const [state, setState] = useState<PaneState<PaneTarget>>({ layout: { paneId }, focusedPaneId: paneId, bindings: { [paneId]: draft } })
   const [fullscreen, setFullscreen] = useState(false)
   const [unsent, setUnsent] = useState(false)
-  const [settings, setSettings] = useState(false)
   const focusSeq = useRef(0)
   const [focusIntent, setFocusIntent] = useState<PaneFocusIntent | undefined>(undefined)
   const bind = (target: PaneOpenTarget) => setState(current => bindPane(current, paneId, target))
@@ -37,7 +36,7 @@ export function Harness() {
     focusSeq.current += 1
     setFocusIntent({ token: focusSeq.current, source: 'send' })
   }, [])
-  return <div style={{ height: '100%' }} data-unsent={unsent} data-settings={settings}>
+  return <div style={{ height: '100%' }} data-unsent={unsent}>
     <PaneLayout state={state} setState={setState} fullscreen={fullscreen} onFullscreenChange={setFullscreen}
       describePane={(id, target = draft) => {
         const props = {
@@ -47,7 +46,6 @@ export function Harness() {
           open: bind,
           openBeside: bind,
           onUnsentChange: setUnsent,
-          openSpaceSettings: () => setSettings(true),
           focusIntent,
           onConsumeFocusIntent: consumeFocusIntent,
           onRequestComposerFocus: requestComposerFocus,
