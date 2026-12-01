@@ -40,11 +40,14 @@ test('test intent: the mutable tag is selected fail-closed from the pushed branc
 })
 
 test('test intent: push validation stays main-only and credentials stay in secrets', () => {
-  // Push gates stay on main; manual validation is opt-in and never a build credential. Preflight
-  // is intentionally unconditional so dev also checks version/docs/sensitive data.
-  const gate =
-    "    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)\n"
-  assert.equal(WORKFLOW.split(gate).length - 1, 3)
+  // Only Java also runs for pull requests. Dev pushes keep the unconditional preflight.
+  const pushOrManual =
+    "github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)"
+  const jobCondition = (id) =>
+    WORKFLOW.match(new RegExp(`^  ${id}:\\n    name: [^\\n]+\\n    needs: preflight\\n    if: ([^\\n]+)$`, 'm'))?.[1]
+  assert.equal(jobCondition('daemon_ci'), pushOrManual)
+  assert.equal(jobCondition('validate_frontend'), pushOrManual)
+  assert.equal(jobCondition('validate'), `github.event_name == 'pull_request' || ${pushOrManual}`)
   assert.ok(WORKFLOW.includes("needs.preflight.result == 'success'"))
   assert.ok(WORKFLOW.includes("needs.validate.result == 'skipped'"))
   assert.ok(WORKFLOW.includes("needs.validate_frontend.result == 'skipped'"))
