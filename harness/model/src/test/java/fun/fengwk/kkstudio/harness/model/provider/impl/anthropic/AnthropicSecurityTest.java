@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
@@ -21,6 +22,7 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -103,16 +105,29 @@ class AnthropicSecurityTest {
             TransportErrorKind.HTTP_STATUS,
             "http://api.anthropic.com/v1/messages failed with key " + secret,
             401,
-            ("{\"error\":{\"message\":\"invalid key " + secret + "\"}}")
+            ("{\"error\":{\"type\":\"authentication_error\",\"code\":\"fake-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"invalid key "
+                    + secret
+                    + "\"}}")
                 .getBytes(StandardCharsets.UTF_8),
-            null,
+            Map.of(
+                "x-request-id", List.of("fake-header-request-id"),
+                "cf-ray", List.of("fake-header-cf-ray")),
             new RuntimeException("cause containing " + secret));
 
     ProviderException mapped = AnthropicErrorMapper.mapTransportException(ex);
     assertNull(mapped.getCause());
+    assertEquals("HTTP 401: " + AnthropicErrorMapper.MSG_AUTH, mapped.getMessage());
+    assertFalse(mapped.getMessage().contains(secret));
+    assertFalse(mapped.getMessage().contains("fake-code"));
+    assertFalse(mapped.getMessage().contains("fake-request-id"));
+    assertFalse(mapped.getMessage().contains("fake-cf-ray"));
+    assertFalse(mapped.getMessage().contains("fake-header-request-id"));
+    assertFalse(mapped.getMessage().contains("fake-header-cf-ray"));
+    assertNull(mapped.providerErrorCode());
+    assertNull(mapped.metadata().requestId());
+    assertNull(mapped.metadata().cfRay());
     assertEquals(
-        "HTTP 401\n{\"error\":{\"message\":\"invalid key " + secret + "\"}}", mapped.getMessage());
-    assertTrue(mapped.getMessage().contains(secret));
+        ModelFailureMetadata.TransportStage.BEFORE_HEADERS, mapped.metadata().transportStage());
     assertFalse(mapped.getMessage().contains("api.anthropic.com"));
     assertFalse(mapped.getMessage().contains("failed with key"));
   }

@@ -326,6 +326,37 @@ class OpenAiChatStreamAccumulatorTest {
     accumulator.handleData("{\"choices\":[{\"finish_reason\":\"\"}]}");
   }
 
+  /** 错误信封不绕过规范化失败通道，也不会通过非对象数据泄漏内容。 */
+  @Test
+  void streamErrorDoesNotExposeUpstreamText() {
+    String credential = "fake-chat-sse-credential";
+    OpenAiChatStreamAccumulator accumulator = createAccumulator();
+    accumulator.handleData("{\"choices\":[{\"finish_reason\":\"stop\"}]}");
+    ProviderException error =
+        assertThrows(
+            ProviderException.class,
+            () ->
+                accumulator.handleData(
+                    """
+        {"error":{"type":"server_error","message":"%s","retryable":true,"terminal":true}}
+        """
+                        .formatted(credential)));
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals("OpenAI transient failure", error.getMessage());
+    assertFalse(error.getMessage().contains(credential));
+    assertNull(error.httpStatus());
+    assertFalse(error.metadata().retryable());
+
+    ProviderException nonObject =
+        assertThrows(
+            ProviderException.class,
+            () -> createAccumulator().handleData("[\"" + credential + "\"]"));
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, nonObject.kind());
+    assertEquals("SSE data must be a JSON object", nonObject.getMessage());
+    assertFalse(nonObject.getMessage().contains(credential));
+    assertNull(nonObject.httpStatus());
+  }
+
   private static void assertSemanticDeltaRejected(
       OpenAiChatStreamAccumulator accumulator, String payload) {
     assertInvalidAfterFinalize(accumulator, payload, MSG_SEMANTIC_DELTA_AFTER_FINALIZE);

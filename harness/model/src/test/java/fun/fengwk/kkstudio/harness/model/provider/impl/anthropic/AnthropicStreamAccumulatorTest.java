@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.anthropic;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -20,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -496,11 +498,19 @@ class AnthropicStreamAccumulatorTest {
             () ->
                 accumulator.handleEvent(
                     "error",
-                    "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"message\":\"fake_key_err\"}}"));
+                    "{\"type\":\"error\",\"error\":{\"type\":\"authentication_error\",\"code\":\"fake-provider-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"fake_key_err\"}}"));
 
     assertEquals(ProviderErrorKind.AUTHENTICATION, ex.kind());
-    assertTrue(ex.getMessage().contains("authentication_error"));
-    assertTrue(ex.getMessage().contains("fake_key_err"));
+    assertEquals(AnthropicErrorMapper.MSG_AUTH, ex.getMessage());
+    assertFalse(ex.getMessage().contains("authentication_error"));
+    assertFalse(ex.getMessage().contains("fake_key_err"));
+    assertFalse(ex.getMessage().contains("fake-provider-code"));
+    assertFalse(ex.getMessage().contains("fake-request-id"));
+    assertFalse(ex.getMessage().contains("fake-cf-ray"));
+    assertNull(ex.providerErrorCode());
+    assertNull(ex.metadata().requestId());
+    assertNull(ex.metadata().cfRay());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());
   }
 
   @Test

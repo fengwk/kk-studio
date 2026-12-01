@@ -4,16 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderErrorHelper;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
@@ -21,7 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** 测试意图：验证 OpenAI Chat 异常映射与客户端所见即所得机制，确保错误分类正确且完整保留响应正文。 */
+/** 测试意图：验证 OpenAI Chat 异常分类、固定错误文案与安全结构化元数据。 */
 class OpenAiChatErrorMapperTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
@@ -53,8 +52,9 @@ class OpenAiChatErrorMapperTest {
         401, OpenAiChatErrorMapper.mapTransportException(httpStatus(401, "{}")).httpStatus());
     assertEquals(
         503, OpenAiChatErrorMapper.mapTransportException(httpStatus(503, "{}")).httpStatus());
-    assertEquals(
-        301, OpenAiChatErrorMapper.mapTransportException(httpStatus(301, "")).httpStatus());
+    ProviderException redirect = OpenAiChatErrorMapper.mapTransportException(httpStatus(301, ""));
+    assertEquals(301, redirect.httpStatus());
+    assertEquals("HTTP 301: " + OpenAiChatErrorMapper.MSG_INVALID_RESPONSE, redirect.getMessage());
     assertNull(
         OpenAiChatErrorMapper.mapTransportException(
                 new TransportException(TransportErrorKind.IO, "io", 0, null, null, null))
@@ -69,8 +69,9 @@ class OpenAiChatErrorMapperTest {
                 503,
                 "{\"error\":{\"type\":\"server_error\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertEquals("server_error", failure.providerErrorCode());
+    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
+    assertEquals("HTTP 503: " + OpenAiChatErrorMapper.MSG_TRANSIENT, failure.getMessage());
   }
 
   private static TransportException httpStatus(int status, String body) {
@@ -110,7 +111,7 @@ class OpenAiChatErrorMapperTest {
   }
 
   @Test
-  @DisplayName("HTTP 状态码与 error payload 映射分类及完整正文保留")
+  @DisplayName("HTTP 状态码与 error payload 映射分类及固定文案")
   void mapHttpStatusAndTypes() {
     // 401 认证失败
     String body401 = "{\"error\":{\"code\":\"invalid_api_key\",\"message\":\"Incorrect key\"}}";
@@ -124,7 +125,7 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException pe401 = OpenAiChatErrorMapper.mapTransportException(ex401);
     assertEquals(ProviderErrorKind.AUTHENTICATION, pe401.kind());
-    assertEquals("HTTP 401\n" + body401, pe401.getMessage());
+    assertEquals("HTTP 401: " + OpenAiChatErrorMapper.MSG_AUTH, pe401.getMessage());
 
     // 402 / insufficient_quota 配额不足
     String body402 = "{\"error\":{\"type\":\"insufficient_quota\"}}";
@@ -138,7 +139,7 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException pe402 = OpenAiChatErrorMapper.mapTransportException(ex402);
     assertEquals(ProviderErrorKind.BILLING, pe402.kind());
-    assertEquals("HTTP 429\n" + body402, pe402.getMessage());
+    assertEquals("HTTP 429: " + OpenAiChatErrorMapper.MSG_BILLING, pe402.getMessage());
 
     // context_length_exceeded
     String bodyOverflow = "{\"error\":{\"code\":\"context_length_exceeded\"}}";
@@ -152,7 +153,7 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException peOverflow = OpenAiChatErrorMapper.mapTransportException(exOverflow);
     assertEquals(ProviderErrorKind.CONTEXT_LIMIT, peOverflow.kind());
-    assertEquals("HTTP 400\n" + bodyOverflow, peOverflow.getMessage());
+    assertEquals("HTTP 400: " + OpenAiChatErrorMapper.MSG_CONTEXT_LIMIT, peOverflow.getMessage());
 
     // 413
     TransportException ex413 =
@@ -190,36 +191,47 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException peTooLarge = OpenAiChatErrorMapper.mapTransportException(ex500TooLarge);
     assertEquals(ProviderErrorKind.REQUEST_BODY_LIMIT, peTooLarge.kind());
-    assertEquals("HTTP 500\n" + bodyTooLarge, peTooLarge.getMessage());
+    assertEquals(
+        "HTTP 500: " + OpenAiChatErrorMapper.MSG_REQUEST_BODY_LIMIT, peTooLarge.getMessage());
   }
 
   @Test
-  @DisplayName("SSE error envelope 节点完整保留与全字段包含")
+  @DisplayName("SSE object envelope 只映射固定文案并保留安全 stage")
   void mapSseErrorEnvelope() throws Exception {
     String json =
-        "{\"error\":{\"message\":\"Rate limit reached\",\"type\":\"rate_limit_error\"},\"custom_id\":123}";
+        "{\"error\":{\"message\":\"Rate limit reached fake-sse-token\",\"type\":\"rate_limit_error\",\"request_id\":\"sse-request-private\",\"cf_ray\":\"sse-ray-private\"},\"custom_id\":123}";
     ProviderException pe = OpenAiChatErrorMapper.mapSseErrorEnvelope(MAPPER.readTree(json));
     assertEquals(ProviderErrorKind.TRANSIENT, pe.kind());
-    assertEquals(MAPPER.readTree(json).toString(), pe.getMessage());
-    assertTrue(pe.getMessage().contains("Rate limit reached"));
-    assertTrue(pe.getMessage().contains("custom_id"));
+    assertEquals(OpenAiChatErrorMapper.MSG_TRANSIENT, pe.getMessage());
+    assertFalse(pe.getMessage().contains("Rate limit reached"));
+    assertFalse(pe.getMessage().contains("custom_id"));
+    assertFalse(pe.getMessage().contains("fake-sse-token"));
+    assertFalse(pe.getMessage().contains("sse-request-private"));
+    assertFalse(pe.getMessage().contains("sse-ray-private"));
+    assertNull(pe.metadata().requestId());
+    assertNull(pe.metadata().cfRay());
+    assertNull(pe.providerErrorCode());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, pe.metadata().transportStage());
 
     // 顶级 type
     String json2 = "{\"type\":\"insufficient_quota\",\"details\":\"balance zero\"}";
     ProviderException pe2 = OpenAiChatErrorMapper.mapSseErrorEnvelope(MAPPER.readTree(json2));
     assertEquals(ProviderErrorKind.BILLING, pe2.kind());
-    assertEquals(MAPPER.readTree(json2).toString(), pe2.getMessage());
+    assertEquals(OpenAiChatErrorMapper.MSG_BILLING, pe2.getMessage());
+    assertNull(pe2.providerErrorCode());
 
     // 错误节点为空回退
     ProviderException peNull = OpenAiChatErrorMapper.mapSseErrorEnvelope(null);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, peNull.kind());
     assertEquals(OpenAiChatErrorMapper.MSG_INVALID_RESPONSE, peNull.getMessage());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, peNull.metadata().transportStage());
 
     // 非对象 JSON 数组保留其 node string 并归类为 INVALID_RESPONSE
     ProviderException peArray =
         OpenAiChatErrorMapper.mapSseErrorEnvelope(MAPPER.readTree("[\"item1\",\"item2\"]"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, peArray.kind());
-    assertEquals("[\"item1\",\"item2\"]", peArray.getMessage());
+    assertEquals(OpenAiChatErrorMapper.MSG_INVALID_RESPONSE, peArray.getMessage());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, peArray.metadata().transportStage());
   }
 
   @Test
@@ -248,7 +260,8 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException peCorrupted = OpenAiChatErrorMapper.mapTransportException(exCorrupted);
     assertEquals(ProviderErrorKind.INVALID_REQUEST, peCorrupted.kind());
-    assertEquals("HTTP 400\n{not-json", peCorrupted.getMessage());
+    assertEquals(
+        "HTTP 400: " + OpenAiChatErrorMapper.MSG_INVALID_REQUEST, peCorrupted.getMessage());
 
     // 非对象的 JSON 数组降级状态码处理并原样输出正文
     TransportException exArrayJson =
@@ -261,7 +274,8 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException peArrayJson = OpenAiChatErrorMapper.mapTransportException(exArrayJson);
     assertEquals(ProviderErrorKind.INVALID_REQUEST, peArrayJson.kind());
-    assertEquals("HTTP 400\n[\"item\"]", peArrayJson.getMessage());
+    assertEquals(
+        "HTTP 400: " + OpenAiChatErrorMapper.MSG_INVALID_REQUEST, peArrayJson.getMessage());
 
     // 403 Forbidden (无 body)
     TransportException ex403 =
@@ -337,8 +351,10 @@ class OpenAiChatErrorMapperTest {
     // 状态码 600（>=500 但非 500-599）返回 TRANSIENT
     TransportException ex600 =
         new TransportException(TransportErrorKind.HTTP_STATUS, "status", 600, null, null, null);
-    assertEquals(
-        ProviderErrorKind.TRANSIENT, OpenAiChatErrorMapper.mapTransportException(ex600).kind());
+    ProviderException pe600 = OpenAiChatErrorMapper.mapTransportException(ex600);
+    assertEquals(ProviderErrorKind.TRANSIENT, pe600.kind());
+    assertNull(pe600.httpStatus());
+    assertEquals(OpenAiChatErrorMapper.MSG_TRANSIENT, pe600.getMessage());
 
     // 私有构造器反射
     var ctor = OpenAiChatErrorMapper.class.getDeclaredConstructor();
@@ -347,7 +363,7 @@ class OpenAiChatErrorMapperTest {
   }
 
   @Test
-  @DisplayName("完整保留空白、非 JSON 与多行 Unicode 正文")
+  @DisplayName("HTTP 错误正文只影响分类而不进入固定文案")
   void testExactBodyWithWhitespaceAndNonJson() {
     // 包含前后空白的正文必须原样保留
     String whitespaceBody = "   \n  {\"error\": \"spaces\"}  \t\n";
@@ -360,7 +376,8 @@ class OpenAiChatErrorMapperTest {
             null,
             null);
     ProviderException peWhitespace = OpenAiChatErrorMapper.mapTransportException(exWhitespace);
-    assertEquals("HTTP 400\n" + whitespaceBody, peWhitespace.getMessage());
+    assertEquals(
+        "HTTP 400: " + OpenAiChatErrorMapper.MSG_INVALID_REQUEST, peWhitespace.getMessage());
 
     // 多行 Unicode 与 emoji
     String unicodeBody = "错误信息：请求参数错误\nDetail: 详细原因 \uD83D\uDEAB 超限\nLine 3: 提示";
@@ -373,7 +390,7 @@ class OpenAiChatErrorMapperTest {
             null,
             null);
     ProviderException peUnicode = OpenAiChatErrorMapper.mapTransportException(exUnicode);
-    assertEquals("HTTP 400\n" + unicodeBody, peUnicode.getMessage());
+    assertEquals("HTTP 400: " + OpenAiChatErrorMapper.MSG_INVALID_REQUEST, peUnicode.getMessage());
 
     // HTML / 非 JSON 错误正文
     String html = "<html><body><h1>502 Bad Gateway</h1></body></html>";
@@ -387,11 +404,11 @@ class OpenAiChatErrorMapperTest {
             null);
     ProviderException peHtml = OpenAiChatErrorMapper.mapTransportException(exHtml);
     assertEquals(ProviderErrorKind.TRANSIENT, peHtml.kind());
-    assertEquals("HTTP 502\n" + html, peHtml.getMessage());
+    assertEquals("HTTP 502: " + OpenAiChatErrorMapper.MSG_TRANSIENT, peHtml.getMessage());
   }
 
   @Test
-  @DisplayName("截断错误正文追加截断标记")
+  @DisplayName("截断错误正文不进入固定文案")
   void testTruncatedBodyHasMarker() {
     byte[] body = "partial error json body...".getBytes(StandardCharsets.UTF_8);
     TransportException ex =
@@ -404,9 +421,7 @@ class OpenAiChatErrorMapperTest {
             null,
             null);
     ProviderException pe = OpenAiChatErrorMapper.mapTransportException(ex);
-    assertEquals(
-        "HTTP 400\npartial error json body..." + ProviderErrorHelper.TRUNCATION_MARKER,
-        pe.getMessage());
+    assertEquals("HTTP 400: " + OpenAiChatErrorMapper.MSG_INVALID_REQUEST, pe.getMessage());
   }
 
   @Test
@@ -419,7 +434,9 @@ class OpenAiChatErrorMapperTest {
             TransportErrorKind.HTTP_STATUS,
             sensitiveTransportMsg,
             401,
-            "{\"error\":{\"code\":\"invalid_api_key\"}}".getBytes(StandardCharsets.UTF_8),
+            ("{\"error\":{\"code\":\"invalid_api_key\",\"message\":\"fake-http-token\","
+                    + "\"request_id\":\"http-request-private\",\"cf_ray\":\"http-ray-private\"}}")
+                .getBytes(StandardCharsets.UTF_8),
             false,
             Map.of("Authorization", List.of("Bearer fake-secret-token")),
             new RuntimeException("cause with fake-secret-token"));
@@ -427,10 +444,16 @@ class OpenAiChatErrorMapperTest {
     ProviderException pe = OpenAiChatErrorMapper.mapTransportException(ex);
     assertNotNull(pe);
     assertEquals(ProviderErrorKind.AUTHENTICATION, pe.kind());
-    assertEquals("HTTP 401\n{\"error\":{\"code\":\"invalid_api_key\"}}", pe.getMessage());
+    assertEquals("HTTP 401: " + OpenAiChatErrorMapper.MSG_AUTH, pe.getMessage());
+    assertNull(pe.providerErrorCode());
     assertFalse(pe.getMessage().contains("https://"));
     assertFalse(pe.getMessage().contains("sensitiveTransportMsg"));
     assertFalse(pe.getMessage().contains("fake-secret-token"));
+    assertFalse(pe.getMessage().contains("fake-http-token"));
+    assertFalse(pe.getMessage().contains("http-request-private"));
+    assertFalse(pe.getMessage().contains("http-ray-private"));
+    assertNull(pe.metadata().requestId());
+    assertNull(pe.metadata().cfRay());
     assertNull(pe.getCause());
   }
 }

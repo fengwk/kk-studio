@@ -16,6 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -387,7 +388,7 @@ class OpenAiResponsesModelProviderTest {
   @Test
   void test_failedFrameRawCallbackPrecedesError() {
     String failed =
-        "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"boom\"}}}";
+        "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\",\"cf_ray\":\"sse-ray-private\"}}}";
     JdkHttpSseTransport transport =
         stubTransport((req, cb) -> cb.onEvent(new ServerSentEvent("response.failed", failed)));
 
@@ -400,6 +401,13 @@ class OpenAiResponsesModelProviderTest {
     assertEquals(List.of("protocol:response.failed", "error"), handler.callbackOrder);
     assertEquals(failed, handler.protocolEvents.get(0).data());
     assertNotNull(handler.error);
+    assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, handler.error.getMessage());
+    assertFalse(handler.error.getMessage().contains("fake-sse-token"));
+    assertNull(handler.error.providerErrorCode());
+    assertNull(handler.error.metadata().requestId());
+    assertNull(handler.error.metadata().cfRay());
+    assertEquals(
+        ModelFailureMetadata.TransportStage.STREAM, handler.error.metadata().transportStage());
   }
 
   /** 测试意图：官方顶层 error 经实际 transport/accumulator 派发；raw 只上报一次且先于错误，后续终态不得完成。 */
@@ -409,7 +417,8 @@ class OpenAiResponsesModelProviderTest {
       String error =
           "{\"type\":\"error\",\"code\":\""
               + code
-              + "\",\"message\":\"upstream failed\",\"param\":null,\"sequence_number\":7}";
+              + "\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\","
+              + "\"cf_ray\":\"sse-ray-private\",\"param\":null,\"sequence_number\":7}";
       JdkHttpSseTransport transport =
           stubTransport(
               (req, cb) -> {
@@ -436,7 +445,19 @@ class OpenAiResponsesModelProviderTest {
               ? ProviderErrorKind.TRANSIENT
               : ProviderErrorKind.CONTEXT_LIMIT,
           handler.error.kind());
-      assertEquals(error, handler.error.getMessage());
+      assertEquals(
+          "rate_limit_exceeded".equals(code)
+              ? OpenAiResponsesErrorMapper.MSG_TRANSIENT
+              : OpenAiResponsesErrorMapper.MSG_CONTEXT_LIMIT,
+          handler.error.getMessage());
+      assertFalse(handler.error.getMessage().contains("fake-sse-token"));
+      assertFalse(handler.error.getMessage().contains("sse-request-private"));
+      assertFalse(handler.error.getMessage().contains("sse-ray-private"));
+      assertNull(handler.error.providerErrorCode());
+      assertNull(handler.error.metadata().requestId());
+      assertNull(handler.error.metadata().cfRay());
+      assertEquals(
+          ModelFailureMetadata.TransportStage.STREAM, handler.error.metadata().transportStage());
       assertNull(handler.completion);
       assertTrue(handler.events.isEmpty());
     }

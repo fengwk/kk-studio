@@ -13,8 +13,7 @@ import java.util.Locale;
 /**
  * Gemini 异常映射器。
  *
- * <p>读取 HTTP 状态码与 error payload 进行确定性分类，直接向外保留上游原始 HTTP 响应正文与完整 SSE error envelope， 绝不附加 request
- * URI、请求标头、请求凭证或原始底层异常原因。
+ * <p>读取 HTTP 状态码与原生错误信号进行分类；共享映射器用本地文案构造错误，不交付上游正文。
  */
 final class GeminiErrorMapper {
 
@@ -55,7 +54,7 @@ final class GeminiErrorMapper {
         errorEventNode,
         node -> classify(extractStatusCode(node), extractErrorStatus(node)),
         GeminiErrorMapper::extractStatusCode,
-        MSG_INVALID_RESPONSE);
+        FALLBACK_MESSAGES);
   }
 
   private static ProviderErrorKind classifyHttp(TransportException exception) {

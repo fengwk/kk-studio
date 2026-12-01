@@ -13,6 +13,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
@@ -387,16 +388,21 @@ class OpenAiResponsesStreamAccumulatorTest {
   void test_streamErrorPayloadThrowsImmediately() throws Exception {
     for (String payload :
         List.of(
-            "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"fail\"}}}",
-            "{\"type\":\"response.error\",\"error\":{\"code\":\"server_error\",\"message\":\"fail\"}}",
-            "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"fail\",\"param\":null,\"sequence_number\":1}")) {
+            "{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\",\"request_id\":\"sse-request-private\",\"cf_ray\":\"sse-ray-private\"}}}",
+            "{\"type\":\"response.error\",\"error\":{\"code\":\"server_error\",\"message\":\"fake-sse-token\"}}",
+            "{\"type\":\"error\",\"code\":\"rate_limit_exceeded\",\"message\":\"fake-sse-token\",\"param\":null,\"sequence_number\":1}")) {
       OpenAiResponsesStreamAccumulator accumulator =
           new OpenAiResponsesStreamAccumulator(createRequest(), createDescriptor(), e -> {});
       ProviderException ex =
           assertThrows(
               ProviderException.class, () -> accumulator.processEvent(MAPPER.readTree(payload)));
       assertEquals(ProviderErrorKind.TRANSIENT, ex.kind());
-      assertEquals(MAPPER.readTree(payload).toString(), ex.getMessage());
+      assertEquals(OpenAiResponsesErrorMapper.MSG_TRANSIENT, ex.getMessage());
+      assertFalse(ex.getMessage().contains("fake-sse-token"));
+      assertNull(ex.providerErrorCode());
+      assertNull(ex.metadata().requestId());
+      assertNull(ex.metadata().cfRay());
+      assertEquals(ModelFailureMetadata.TransportStage.STREAM, ex.metadata().transportStage());
     }
   }
 

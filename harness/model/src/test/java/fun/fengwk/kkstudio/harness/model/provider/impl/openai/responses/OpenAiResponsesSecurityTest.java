@@ -4,7 +4,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -17,7 +16,7 @@ import java.nio.charset.StandardCharsets;
 /** 验证 OpenAI Responses 提供方的安全防护规则。 */
 class OpenAiResponsesSecurityTest {
 
-  /** 验证异常映射完整保留上游响应体，且绝不泄漏内部 transport message、请求凭证或底层 cause。 */
+  /** 验证 HTTP 异常固定文案不泄漏响应体、内部 transport message、请求凭证或底层 cause。 */
   @Test
   void test_sensitiveDataLeakGuards() {
     String fakeToken = "fake-token-123456";
@@ -27,7 +26,8 @@ class OpenAiResponsesSecurityTest {
                 + fakeToken
                 + " at "
                 + internalUrl
-                + "\", \"code\": \"invalid_api_key\"}}")
+                + "\", \"code\": \"invalid_api_key\", \"request_id\": \"http-request-private\","
+                + " \"cf_ray\": \"http-ray-private\"}}")
             .getBytes(StandardCharsets.UTF_8);
 
     TransportException transportEx =
@@ -42,8 +42,14 @@ class OpenAiResponsesSecurityTest {
 
     ProviderException pe = OpenAiResponsesErrorMapper.mapTransportException(transportEx);
     assertNotNull(pe);
-    assertEquals("HTTP 401\n" + new String(errorBody, StandardCharsets.UTF_8), pe.getMessage());
-    assertTrue(pe.getMessage().contains(fakeToken));
+    assertEquals("HTTP 401: " + OpenAiResponsesErrorMapper.MSG_AUTH, pe.getMessage());
+    assertFalse(pe.getMessage().contains(fakeToken));
+    assertFalse(pe.getMessage().contains(internalUrl));
+    assertFalse(pe.getMessage().contains("http-request-private"));
+    assertFalse(pe.getMessage().contains("http-ray-private"));
+    assertNull(pe.providerErrorCode());
+    assertNull(pe.metadata().requestId());
+    assertNull(pe.metadata().cfRay());
     assertFalse(pe.getMessage().contains("internal auth failure details"));
     assertNull(pe.getCause());
   }

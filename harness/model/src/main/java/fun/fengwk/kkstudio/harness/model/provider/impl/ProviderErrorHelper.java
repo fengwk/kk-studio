@@ -5,7 +5,6 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
-import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -21,22 +20,8 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
-/**
- * Provider 错误消息格式化通用工具（供各协议子包复用）。
- *
- * <p>按客户端所见即所得契约构建 HTTP 状态错误消息：
- *
- * <ul>
- *   <li>直接保留原始响应正文，格式为 {@code HTTP <status>\n<bodyUtf8>}。
- *   <li>响应体缺失时，回退为 {@code HTTP <status>: <fallback>}（状态码大于 0 时）或纯 {@code <fallback>}。
- *   <li>若底层发生错误正文截断，明确追加截断标记 {@value #TRUNCATION_MARKER}。
- * </ul>
- *
- * <p>SSE error envelope 沿用同一分类结果，message 是完整 envelope 的 JSON 文本；带状态码的协议另行提取并保留结构化状态。
- */
+/** HTTP 与 SSE 失败的共享边界：上游正文仅用于分类与重试判定，错误消息只使用本地文案和合法 HTTP 状态。 */
 public final class ProviderErrorHelper {
-
-  public static final String TRUNCATION_MARKER = " [TRUNCATED]";
 
   private ProviderErrorHelper() {}
 
@@ -57,45 +42,6 @@ public final class ProviderErrorHelper {
    */
   public static Integer httpErrorStatus(int statusCode) {
     return statusCode >= 100 && statusCode <= 599 ? statusCode : null;
-  }
-
-  /**
-   * 格式化 HTTP 状态码与响应体为错误消息。
-   *
-   * @param statusCode HTTP 状态码
-   * @param bodyUtf8 UTF-8 响应正文
-   * @param isTruncated 是否被传输层截断
-   * @param fallback 正文缺失时的后备消息
-   * @return 格式化后的错误消息
-   */
-  public static String formatHttpErrorMessage(
-      int statusCode, String bodyUtf8, boolean isTruncated, String fallback) {
-    if (bodyUtf8 == null || bodyUtf8.isEmpty()) {
-      return statusCode > 0 ? "HTTP " + statusCode + ": " + fallback : fallback;
-    }
-    String message = "HTTP " + statusCode + "\n" + bodyUtf8;
-    if (isTruncated) {
-      return message + TRUNCATION_MARKER;
-    }
-    return message;
-  }
-
-  /**
-   * 基于 TransportException 格式化 HTTP 状态错误消息。
-   *
-   * @param exception 传输异常
-   * @param fallback 正文缺失时的后备消息
-   * @return 格式化后的错误消息
-   */
-  public static String formatHttpErrorMessage(TransportException exception, String fallback) {
-    if (exception == null) {
-      return fallback;
-    }
-    return formatHttpErrorMessage(
-        exception.statusCode(),
-        exception.errorBodyUtf8(),
-        exception.isErrorBodyTruncated(),
-        fallback);
   }
 
   /**
@@ -164,7 +110,7 @@ public final class ProviderErrorHelper {
     return classifyHttpStatus(status);
   }
 
-  /** 各协议 ErrorMapper 的回退错误文案载体。 */
+  /** 各协议 ErrorMapper 的本地分类文案。 */
   public record FallbackMessages(
       String authMessage,
       String billingMessage,
@@ -209,40 +155,31 @@ public final class ProviderErrorHelper {
       return null;
     }
     if (exception.kind() == TransportErrorKind.TIMEOUT) {
-      FailureDetails details = transportFailure(exception);
       return new ProviderException(
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " request timed out",
           null,
-          details.providerErrorCode(),
-          details.metadata());
+          null,
+          transportMetadata(exception));
     }
     if (exception.kind() == TransportErrorKind.IO) {
-      FailureDetails details = transportFailure(exception);
       return new ProviderException(
           ProviderErrorKind.TRANSIENT,
           providerPrefix + " I/O error",
           null,
-          details.providerErrorCode(),
-          details.metadata());
+          null,
+          transportMetadata(exception));
     }
     if (exception.kind() == TransportErrorKind.INVALID_RESPONSE) {
-      FailureDetails details = transportFailure(exception);
-      return new ProviderException(
-          ProviderErrorKind.INVALID_RESPONSE,
-          fallbacks.invalidResponseMessage(),
-          null,
-          details.providerErrorCode(),
-          details.metadata());
+      return classifiedFailure(
+          ProviderErrorKind.INVALID_RESPONSE, null, fallbacks, transportMetadata(exception));
     }
     if (exception.kind() == TransportErrorKind.HTTP_STATUS) {
-      int status = exception.statusCode();
-      ProviderErrorKind kind = httpClassifier.apply(exception);
-      String fallback = fallbacks.fallbackForKind(kind);
-      String message = formatHttpErrorMessage(exception, fallback);
-      FailureDetails details = transportFailure(exception);
-      return new ProviderException(
-          kind, message, httpErrorStatus(status), details.providerErrorCode(), details.metadata());
+      return classifiedFailure(
+          httpClassifier.apply(exception),
+          httpErrorStatus(exception.statusCode()),
+          fallbacks,
+          transportMetadata(exception));
     }
     return new ProviderException(ProviderErrorKind.TRANSIENT, fallbacks.transientMessage());
   }
@@ -252,14 +189,14 @@ public final class ProviderErrorHelper {
    *
    * @param errorEventNode SSE error 事件 JSON 节点
    * @param classifier 厂商特有的节点分类逻辑
-   * @param invalidResponseMessage 节点为空时的回退文案
+   * @param fallbacks 本地分类文案
    * @return 映射后的 ProviderException
    */
   public static ProviderException mapSseErrorEnvelope(
       JsonNode errorEventNode,
       Function<JsonNode, ProviderErrorKind> classifier,
-      String invalidResponseMessage) {
-    return mapSseErrorEnvelope(errorEventNode, classifier, node -> 0, invalidResponseMessage);
+      FallbackMessages fallbacks) {
+    return mapSseErrorEnvelope(errorEventNode, classifier, node -> 0, fallbacks);
   }
 
   /**
@@ -268,33 +205,35 @@ public final class ProviderErrorHelper {
    * @param errorEventNode SSE error 事件 JSON 节点
    * @param classifier 厂商特有的节点分类逻辑
    * @param statusCodeExtractor 从 envelope 提取 HTTP 状态码；无状态协议返回 0
-   * @param invalidResponseMessage 节点为空时的回退文案
+   * @param fallbacks 本地分类文案
    * @return 映射后的 ProviderException
    */
   public static ProviderException mapSseErrorEnvelope(
       JsonNode errorEventNode,
       Function<JsonNode, ProviderErrorKind> classifier,
       ToIntFunction<JsonNode> statusCodeExtractor,
-      String invalidResponseMessage) {
-    if (errorEventNode == null) {
-      return new ProviderException(ProviderErrorKind.INVALID_RESPONSE, invalidResponseMessage);
-    }
-    if (!errorEventNode.isObject()) {
-      return new ProviderException(ProviderErrorKind.INVALID_RESPONSE, errorEventNode.toString());
-    }
-    int statusCode = statusCodeExtractor.applyAsInt(errorEventNode);
-    ProviderErrorKind kind = classifier.apply(errorEventNode);
-    FailureDetails details =
-        failureDetails(errorEventNode, null, ModelFailureMetadata.TransportStage.STREAM);
-    return new ProviderException(
-        kind,
-        errorEventNode.toString(),
-        httpErrorStatus(statusCode),
-        details.providerErrorCode(),
-        details.metadata());
+      FallbackMessages fallbacks) {
+    boolean object = errorEventNode != null && errorEventNode.isObject();
+    return classifiedFailure(
+        object ? classifier.apply(errorEventNode) : ProviderErrorKind.INVALID_RESPONSE,
+        object ? httpErrorStatus(statusCodeExtractor.applyAsInt(errorEventNode)) : null,
+        fallbacks,
+        failureMetadata(errorEventNode, null, ModelFailureMetadata.TransportStage.STREAM));
   }
 
-  private static FailureDetails transportFailure(TransportException exception) {
+  private static ProviderException classifiedFailure(
+      ProviderErrorKind kind,
+      Integer status,
+      FallbackMessages fallbacks,
+      ModelFailureMetadata metadata) {
+    String message = fallbacks.fallbackForKind(kind);
+    if (status != null) {
+      message = "HTTP " + status + ": " + message;
+    }
+    return new ProviderException(kind, message, status, null, metadata);
+  }
+
+  private static ModelFailureMetadata transportMetadata(TransportException exception) {
     ModelFailureMetadata.TransportStage stage = exception.transportStage();
     if (stage == null) {
       stage =
@@ -302,11 +241,7 @@ public final class ProviderErrorHelper {
               ? ModelFailureMetadata.TransportStage.BEFORE_HEADERS
               : ModelFailureMetadata.TransportStage.STREAM;
     }
-    return failureDetails(exception.errorBodyBytes(), exception.safeHeaders(), stage);
-  }
-
-  private static FailureDetails failureDetails(
-      byte[] body, Map<String, List<String>> headers, ModelFailureMetadata.TransportStage stage) {
+    byte[] body = exception.errorBodyBytes();
     JsonNode node = null;
     if (body != null && body.length > 0) {
       try {
@@ -315,10 +250,10 @@ public final class ProviderErrorHelper {
         node = null;
       }
     }
-    return failureDetails(node, headers, stage);
+    return failureMetadata(node, exception.safeHeaders(), stage);
   }
 
-  private static FailureDetails failureDetails(
+  private static ModelFailureMetadata failureMetadata(
       JsonNode root, Map<String, List<String>> headers, ModelFailureMetadata.TransportStage stage) {
     JsonNode error = root != null && root.isObject() ? root.get("error") : null;
     if ((error == null || !error.isObject()) && root != null && root.isObject()) {
@@ -333,71 +268,8 @@ public final class ProviderErrorHelper {
     if (Boolean.TRUE.equals(booleanField(source, "terminal"))) {
       retryable = false;
     }
-    String retryAfter = firstHeader(headers, "retry-after");
-    Long retryAfterMillis = parseRetryAfter(retryAfter);
-    ModelFailureMetadata metadata =
-        new ModelFailureMetadata(
-            null,
-            null,
-            retryable,
-            retryAfterMillis,
-            boundedExternalText(
-                firstHeader(headers, "x-request-id", "request-id") != null
-                    ? firstHeader(headers, "x-request-id", "request-id")
-                    : firstText(source, "request_id", "requestId"),
-                256),
-            boundedExternalText(
-                firstHeader(headers, "cf-ray") != null
-                    ? firstHeader(headers, "cf-ray")
-                    : firstText(source, "cf_ray", "cfRay"),
-                256),
-            stage);
-    return new FailureDetails(safeProviderCode(source), metadata);
-  }
-
-  private static String safeProviderCode(JsonNode node) {
-    String code = safeProviderCode(firstText(node, "code"));
-    if (code == null) {
-      code = safeProviderCode(firstText(node, "type"));
-    }
-    return code != null ? code : safeProviderCode(firstText(node, "status"));
-  }
-
-  private static String boundedExternalText(String value, int maxLength) {
-    if (value == null) {
-      return null;
-    }
-    String clean = value.replace("\r", "").replace("\n", "").trim();
-    if (clean.isEmpty()) {
-      return null;
-    }
-    return clean.length() > maxLength ? clean.substring(0, maxLength) : clean;
-  }
-
-  private static String safeProviderCode(String value) {
-    if (value == null || value.isBlank()) {
-      return null;
-    }
-    String code = value.trim();
-    if (!code.matches("[A-Za-z0-9_.:-]+")) {
-      return null;
-    }
-    return code.length() > ModelInvocationError.MAX_PROVIDER_CODE_LENGTH
-        ? code.substring(0, ModelInvocationError.MAX_PROVIDER_CODE_LENGTH)
-        : code;
-  }
-
-  private static String firstText(JsonNode node, String... fields) {
-    if (node == null || !node.isObject()) {
-      return null;
-    }
-    for (String field : fields) {
-      JsonNode value = node.get(field);
-      if (value != null && value.isString()) {
-        return value.asString("");
-      }
-    }
-    return null;
+    Long retryAfterMillis = parseRetryAfter(firstHeader(headers, "retry-after"));
+    return new ModelFailureMetadata(null, null, retryable, retryAfterMillis, null, null, stage);
   }
 
   private static Boolean booleanField(JsonNode node, String field) {
@@ -408,21 +280,17 @@ public final class ProviderErrorHelper {
     return value != null && value.isBoolean() ? value.asBoolean() : null;
   }
 
-  private static String firstHeader(Map<String, List<String>> headers, String... names) {
+  private static String firstHeader(Map<String, List<String>> headers, String name) {
     if (headers == null) {
       return null;
     }
-    for (String name : names) {
-      for (var entry : headers.entrySet()) {
-        if (entry.getKey().equalsIgnoreCase(name) && !entry.getValue().isEmpty()) {
-          return entry.getValue().getFirst();
-        }
+    for (var entry : headers.entrySet()) {
+      if (entry.getKey().equalsIgnoreCase(name) && !entry.getValue().isEmpty()) {
+        return entry.getValue().getFirst();
       }
     }
     return null;
   }
-
-  private record FailureDetails(String providerErrorCode, ModelFailureMetadata metadata) {}
 
   private static Long parseRetryAfter(String value) {
     if (value == null) {
