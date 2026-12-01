@@ -124,25 +124,63 @@ describe('connection identity and ide-use', () => {
     }
   })
 
-  it('decodes ide-use-accepted only for a canonical positive signed-64 revision', () => {
+  it('decodes ide-use-accepted only with canonical positive signed-64 revision and strict intents', () => {
     expect(
       decodeServerMessage(
-        JSON.stringify({ type: 'ide-use-accepted', revision: '9223372036854775807' }),
+        JSON.stringify({
+          type: 'ide-use-accepted',
+          revision: '9223372036854775807',
+          intents: [{ viewId: VIEW_ID, claimId: CLAIM_ID, intentRevision: '42' }],
+        }),
       ),
-    ).toEqual({ type: 'ide-use-accepted', revision: '9223372036854775807' })
+    ).toEqual({
+      type: 'ide-use-accepted',
+      revision: '9223372036854775807',
+      intents: [{ viewId: VIEW_ID, claimId: CLAIM_ID, intentRevision: '42' }],
+    })
+    expect(
+      decodeServerMessage(
+        JSON.stringify({ type: 'ide-use-accepted', revision: '1', intents: [] }),
+      ),
+    ).toEqual({ type: 'ide-use-accepted', revision: '1', intents: [] })
     for (const revision of [0, '0', '01', '-1', '1.0', '9223372036854775808', undefined]) {
       expect(
-        decodeServerMessage(JSON.stringify({ type: 'ide-use-accepted', revision })),
+        decodeServerMessage(JSON.stringify({ type: 'ide-use-accepted', revision, intents: [] })),
       ).toBeNull()
     }
+    expect(decodeServerMessage(JSON.stringify({ type: 'ide-use-accepted', revision: '1' }))).toBeNull()
+    expect(
+      decodeServerMessage(
+        JSON.stringify({
+          type: 'ide-use-accepted',
+          revision: '1',
+          intents: [
+            { viewId: VIEW_ID, claimId: CLAIM_ID, intentRevision: '1' },
+            { viewId: VIEW_ID, claimId: CLAIM_ID, intentRevision: '1' },
+          ],
+        }),
+      ),
+    ).toBeNull()
+    expect(
+      decodeServerMessage(
+        JSON.stringify({
+          type: 'ide-use-accepted',
+          revision: '1',
+          intents: [{ viewId: VIEW_ID, claimId: CLAIM_ID, intentRevision: '1', extra: 1 }],
+        }),
+      ),
+    ).toBeNull()
   })
 
-  it('encodes an ide-use frame for the wire', () => {
+  it('encodes an ide-use frame with bound and pending action items for the wire', () => {
     const frame = {
       type: 'ide-use' as const,
       browserSessionId: BROWSER_SESSION_ID,
       revision: '1',
-      views: [{ environmentId: ENVIRONMENT_ID, viewId: VIEW_ID, claimId: CLAIM_ID }],
+      views: [
+        { environmentId: ENVIRONMENT_ID, viewId: VIEW_ID, claimId: CLAIM_ID, bindingEpoch: '3' },
+        { environmentId: ENVIRONMENT_ID, viewId: THREAD_ID, claimId: CLAIM_ID, action: 'create' as const, directory: '/srv/app' },
+      ],
     }
     expect(JSON.parse(encodeClientMessage(frame))).toEqual(frame)
   })

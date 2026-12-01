@@ -41,3 +41,22 @@ export function validateIdeEntryUrl(
   }
   return `${parsed.pathname}${parsed.search}`
 }
+
+/** 根据已校验的 bootstrap 入口 URL（或 view 坐标）构造同源 `__ide/session` 地址。 */
+export function ideSessionUrl(
+  environmentId: string,
+  viewId: string,
+  entryUrl?: string,
+): string {
+  if (entryUrl != null) {
+    try {
+      const parsed = new URL(entryUrl, window.location.origin)
+      if (parsed.origin === window.location.origin && ENVIRONMENT_BOOTSTRAP_PATH.test(parsed.pathname)) {
+        return parsed.pathname.replace(/\/__ide\/bootstrap$/, '/__ide/session')
+      }
+    } catch {
+      // Fall back to direct path below.
+    }
+  }
+  return `/ide/${encodeURIComponent(environmentId)}/${encodeURIComponent(viewId)}/__ide/session`
+}

@@ -1,5 +1,8 @@
-import type { EnvironmentIdeOpenMode } from '@/shared/api/generated/contracts'
-import type { ApplicationEventIdeUseView } from '@/shared/app-events/protocol'
+import type {
+  ApplicationEventConnectionIdentity,
+  ApplicationEventIdeUseView,
+} from '@/shared/app-events/protocol'
+import type { EnvironmentIdeOpenAction } from '@/features/environment/ide/environment-ide-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { CANONICAL_POSITIVE_DECIMAL } from '@/features/environment/ide/ide-decimal'
 import type {
@@ -16,10 +19,42 @@ export type IdeViewStatus =
   | 'gone'
   | 'error'
 
+export type IdeCookieSessionStatus =
+  | 'idle'
+  | 'active'
+  | 'expired'
+  | 'unavailable'
+  | 'probe-error'
+
+export type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
+
+export type IdeWorkbenchStage =
+  | 'opening'
+  | 'document-loading'
+  | 'workbench-loading'
+  | 'ready'
+  | 'failed'
+
+export interface IdeViewTiming {
+  action: EnvironmentIdeOpenAction
+  claimId: string
+  bindingEpoch?: string
+  t0: number
+  t1?: number
+  t2?: number
+  t3?: number
+  t4?: number
+  t1MinusT0Ms?: number
+  t2MinusT1Ms?: number
+  t3MinusT2Ms?: number
+  t4MinusT3Ms?: number
+  totalMs?: number
+}
+
 export interface IdeViewState {
   environmentId: string
   viewId: string
-  mode: EnvironmentIdeOpenMode
+  mode: EnvironmentIdeOpenAction
   status: IdeViewStatus
   claimId: string
   attempt: number
@@ -33,12 +68,41 @@ export interface IdeViewState {
   directory?: string
   workspacePath?: string
   entryUrl?: string
+  entryExpiresAt?: number | null
   iframeLoaded: boolean
+  workbenchReady: boolean
+  workbenchError?: IdeWorkbenchError
+  cookieStatus?: IdeCookieSessionStatus
+  sessionExpiresAt?: number | null
+  timing?: IdeViewTiming
   pendingShell: boolean
   closeInFlight?: boolean
   closeError?: string
   terminalError?: string
   errorMessage?: string
+}
+
+export function computeIdeWorkbenchStage(view: IdeViewState | undefined): IdeWorkbenchStage {
+  if (view == null || view.entryUrl == null) {
+    return view?.status === 'error' || view?.status === 'gone' || view?.status === 'detached'
+      ? 'failed'
+      : 'opening'
+  }
+  if (view.workbenchReady) {
+    return 'ready'
+  }
+  if (
+    view.workbenchError != null
+    || view.cookieStatus === 'expired'
+    || view.cookieStatus === 'unavailable'
+    || view.cookieStatus === 'probe-error'
+  ) {
+    return 'failed'
+  }
+  if (view.iframeLoaded) {
+    return 'workbench-loading'
+  }
+  return 'document-loading'
 }
 
 /** 从 session 恢复的运行身份进入统一对账；不预置任何“已绑定”结论。 */
@@ -51,15 +115,17 @@ export function initialViews(
     views[viewId] = {
       environmentId,
       viewId: recovery.viewId,
-      mode: recovery.pending?.mode ?? 'resume',
+      mode: recovery.pending?.action ?? 'resume',
       status: 'reconciling',
       claimId: recovery.pending?.claimId ?? '',
       attempt: 0,
       ...(recovery.pending == null ? {} : { pending: recovery.pending }),
-      daemonInstanceId: recovery.daemonInstanceId,
+      ...(recovery.daemonInstanceId == null ? {} : { daemonInstanceId: recovery.daemonInstanceId }),
       ...(recovery.bindingEpoch == null ? {} : { bindingEpoch: recovery.bindingEpoch }),
       ...(recovery.directory == null ? {} : { directory: recovery.directory }),
       iframeLoaded: false,
+      workbenchReady: false,
+      cookieStatus: 'idle',
       pendingShell: false,
     }
   }
@@ -72,20 +138,19 @@ export function recoveryFromViews(
 ): Record<string, IdeRecovery> {
   const recovery: Record<string, IdeRecovery> = {}
   for (const view of Object.values(views)) {
-    if (
-      view == null
-      || !isCanonicalUuid(view.viewId)
-      || view.daemonInstanceId == null
-      || !isCanonicalUuid(view.daemonInstanceId)
-    ) {
+    if (view == null || !isCanonicalUuid(view.viewId)) {
       continue
     }
+    const hasDaemon = view.daemonInstanceId != null && isCanonicalUuid(view.daemonInstanceId)
     const pending = view.pending
+    if (!hasDaemon && pending == null) {
+      continue
+    }
     recovery[view.viewId] = {
       environmentId: view.environmentId,
       viewId: view.viewId,
-      daemonInstanceId: view.daemonInstanceId,
-      ...(view.bindingEpoch == null ? {} : { bindingEpoch: view.bindingEpoch }),
+      ...(hasDaemon ? { daemonInstanceId: view.daemonInstanceId } : {}),
+      ...(hasDaemon && view.bindingEpoch != null ? { bindingEpoch: view.bindingEpoch } : {}),
       ...(view.directory == null ? {} : { directory: view.directory }),
       ...(pending == null ? {} : { pending }),
     }
@@ -93,7 +158,48 @@ export function recoveryFromViews(
   return recovery
 }
 
-/** 使用证明只声明当前 tab 仍持有的 view 意图；不据此推断 Daemon 绑定事实。 */
+function usageViewFromPending(
+  environmentId: string,
+  pending: IdePendingClaim,
+): ApplicationEventIdeUseView {
+  switch (pending.action) {
+    case 'create':
+      return {
+        environmentId,
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        action: 'create',
+        ...(pending.directory == null ? {} : { directory: pending.directory }),
+      }
+    case 'resume':
+      return {
+        environmentId,
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        action: 'resume',
+        expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+        expectedBindingEpoch: pending.expectedBindingEpoch,
+      }
+    case 'recover':
+      return {
+        environmentId,
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        action: 'recover',
+        originalClaimId: pending.originalClaimId,
+        originalEventNodeId: pending.originalEventNodeId,
+        originalConnectionId: pending.originalConnectionId,
+        ...(pending.expectedDaemonInstanceId != null && pending.expectedBindingEpoch != null
+          ? {
+              expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+              expectedBindingEpoch: pending.expectedBindingEpoch,
+            }
+          : {}),
+      }
+  }
+}
+
+/** 使用证明只声明当前 tab 仍持有的 view 意图；已绑定项带 bindingEpoch，待确认项带 action。 */
 export function buildUsageViews(
   views: Record<string, IdeViewState>,
   override?: {
@@ -102,38 +208,59 @@ export function buildUsageViews(
     claimId: string
     bindingEpoch?: string
   },
+  currentIdentity?: Pick<ApplicationEventConnectionIdentity, 'eventNodeId' | 'connectionId'> | null,
 ): ApplicationEventIdeUseView[] {
   const result: ApplicationEventIdeUseView[] = []
   for (const [viewId, view] of Object.entries(views)) {
     const environmentId = view.environmentId
+    if (!isCanonicalUuid(environmentId) || !isCanonicalUuid(view.viewId)) {
+      continue
+    }
     const isOverride = override?.environmentId === environmentId && override.viewId === viewId
-    const claimId = isOverride ? override.claimId : view.pending?.claimId ?? view.claimId
+    if (!isOverride && (view.status === 'gone' || view.status === 'detached')) {
+      continue
+    }
+    if (!isOverride && view.status === 'error' && view.pending == null) {
+      continue
+    }
+    const overrideBindingEpoch = isOverride ? override.bindingEpoch : undefined
+    if (isOverride && overrideBindingEpoch != null) {
+      if (isCanonicalUuid(override.claimId) && CANONICAL_POSITIVE_DECIMAL.test(overrideBindingEpoch)) {
+        result.push({
+          environmentId,
+          viewId: view.viewId,
+          claimId: override.claimId,
+          bindingEpoch: overrideBindingEpoch,
+        })
+      }
+      continue
+    }
     if (
       !isOverride
-      && view.status !== 'reconciling'
-      && view.status !== 'waiting-ready'
-      && view.status !== 'binding'
-      && view.status !== 'ready'
+      && view.status === 'ready'
+      && view.pending == null
+      && view.bindingEpoch != null
+      && CANONICAL_POSITIVE_DECIMAL.test(view.bindingEpoch)
+      && isCanonicalUuid(view.claimId)
     ) {
+      result.push({
+        environmentId,
+        viewId: view.viewId,
+        claimId: view.claimId,
+        bindingEpoch: view.bindingEpoch,
+      })
       continue
     }
-    if (!isCanonicalUuid(claimId) || !isCanonicalUuid(view.viewId)) {
-      continue
+    if (view.pending != null) {
+      if (
+        currentIdentity != null
+        && (view.pending.eventNodeId !== currentIdentity.eventNodeId
+          || view.pending.connectionId !== currentIdentity.connectionId)
+      ) {
+        continue
+      }
+      result.push(usageViewFromPending(environmentId, view.pending))
     }
-    const entry: ApplicationEventIdeUseView = {
-      environmentId,
-      viewId: view.viewId,
-      claimId,
-    }
-    const bindingEpoch = isOverride ? override.bindingEpoch : view.bindingEpoch
-    if (
-      bindingEpoch != null
-      && CANONICAL_POSITIVE_DECIMAL.test(bindingEpoch)
-      && (isOverride || view.status === 'ready')
-    ) {
-      entry.bindingEpoch = bindingEpoch
-    }
-    result.push(entry)
   }
   return result
 }

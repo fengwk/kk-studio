@@ -3,12 +3,14 @@ import type {
   EnvironmentIdeViewDTO,
   EnvironmentIdeViewSnapshotDTO,
 } from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeOpenedViewDTO } from '@/features/environment/ide/environment-ide-service'
 import {
   buildOpenRequest,
   canonicalJson,
   IdeProtocolError,
   normalizeIdeView,
   validateCommandView,
+  validateIdeSessionTime,
   validateOpenResponse,
   validateViewSnapshot,
   viewFingerprint,
@@ -23,6 +25,10 @@ const EVENT_NODE = 'f1000000-0000-4000-8000-000000000001'
 const CONNECTION = 'f2000000-0000-4000-8000-000000000002'
 const BROWSER = 'b1000000-0000-4000-8000-000000000001'
 
+const ORIG_CLAIM = 'e2000000-0000-4000-8000-000000000002'
+const ORIG_NODE = 'f3000000-0000-4000-8000-000000000003'
+const ORIG_CONN = 'f4000000-0000-4000-8000-000000000004'
+
 function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
   return {
     viewId: VIEW,
@@ -36,6 +42,16 @@ function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeVie
     directory: '/workspace/a|b',
     workspacePath: '/workspace/a|b',
     state: 'OPEN',
+    ...overrides,
+  }
+}
+
+function openedView(overrides: Partial<EnvironmentIdeOpenedViewDTO> = {}): EnvironmentIdeOpenedViewDTO {
+  return {
+    ...view(),
+    requiresResume: false,
+    entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
+    entryExpiresAt: 1767225630000,
     ...overrides,
   }
 }
@@ -61,14 +77,18 @@ function snapshot(overrides: Partial<EnvironmentIdeViewSnapshotDTO> = {}): Envir
   }
 }
 
-function pending(overrides: Partial<IdePendingClaim> = {}): IdePendingClaim {
+function pending(
+  overrides: Partial<Extract<IdePendingClaim, { action: 'resume' }>> = {},
+): Extract<IdePendingClaim, { action: 'resume' }> {
   return {
-    mode: 'resume',
+    action: 'resume',
     viewId: VIEW,
     claimId: CLAIM,
+    eventNodeId: EVENT_NODE,
+    connectionId: CONNECTION,
+    intentRevision: '12',
     expectedBindingEpoch: '10',
     expectedDaemonInstanceId: DAEMON,
-    directory: '/workspace/a|b',
     ...overrides,
   }
 }
@@ -162,56 +182,99 @@ describe('IDE contract validation', () => {
     })
   })
 
-  it('validates the frozen claim identity, instance and epoch on OPEN receipts', () => {
-    const request = buildOpenRequest(pending(), BROWSER, {
-      eventNodeId: EVENT_NODE,
-      connectionId: CONNECTION,
-      heartbeatIntervalMillis: '20000',
-    })
-    const response = view({
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
-    })
-    expect(validateOpenResponse(ENV, request, response)).toMatchObject({
+  it('validates the frozen claim identity, instance and epoch on PUT receipts', () => {
+    const resumeRequest = buildOpenRequest(pending(), BROWSER) as Extract<
+      ReturnType<typeof buildOpenRequest>,
+      { action: 'resume' }
+    >
+    const response = openedView()
+    expect(validateOpenResponse(ENV, VIEW, resumeRequest, response)).toMatchObject({
       viewId: VIEW,
       daemonInstanceId: DAEMON,
       bindingEpoch: '10',
+      requiresResume: false,
+      entryExpiresAt: 1767225630000,
     })
-    expect(() => validateOpenResponse(ENV, request, view({
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView({
       claimId: 'e2000000-0000-4000-8000-000000000002',
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
     }))).toThrow(IdeProtocolError)
-    expect(() => validateOpenResponse(ENV, request, view({
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView({
       daemonInstanceId: 'd2000000-0000-4000-8000-000000000002',
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
     }))).toThrow(IdeProtocolError)
-    expect(() => validateOpenResponse(ENV, {
-      ...request,
+    expect(() => validateOpenResponse(ENV, VIEW, {
+      ...resumeRequest,
       expectedBindingEpoch: '20',
     }, response)).toThrow(IdeProtocolError)
     // 规范 UUID 仍可能属于旧连接，不能把它发布为当前连接的授权。
-    expect(() => validateOpenResponse(ENV, request, {
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
       ...response, connectionId: 'f2000000-0000-4000-8000-000000000003',
     })).toThrow(IdeProtocolError)
-    expect(() => validateOpenResponse(ENV, request, {
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
       ...response, eventNodeId: 'f1000000-0000-4000-8000-000000000003',
+    })).toThrow(IdeProtocolError)
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
+      ...response, requiresResume: true, entryUrl: null, entryExpiresAt: null,
     })).toThrow(IdeProtocolError)
   })
 
-  it('accepts a zero-root OPEN receipt and command receipt without directory', () => {
-    const request = buildOpenRequest(pending(), BROWSER, {
+  it('validates recover responses with requiresResume true or same-connection entryUrl', () => {
+    const recoverRequest = buildOpenRequest({
+      action: 'recover',
+      viewId: VIEW,
+      claimId: CLAIM,
       eventNodeId: EVENT_NODE,
       connectionId: CONNECTION,
-      heartbeatIntervalMillis: '20000',
+      intentRevision: '15',
+      originalClaimId: ORIG_CLAIM,
+      originalEventNodeId: ORIG_NODE,
+      originalConnectionId: ORIG_CONN,
+    }, BROWSER)
+
+    const needsResume = validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
+      eventNodeId: ORIG_NODE,
+      connectionId: ORIG_CONN,
+      claimId: ORIG_CLAIM,
+      requiresResume: true,
+      entryUrl: null,
+      entryExpiresAt: null,
+    }))
+    expect(needsResume).toMatchObject({
+      daemonInstanceId: DAEMON,
+      bindingEpoch: '10',
+      requiresResume: true,
     })
+    expect(needsResume.entryUrl).toBeUndefined()
+
+    const directEntry = validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
+      claimId: ORIG_CLAIM,
+      requiresResume: false,
+    }))
+    expect(directEntry.requiresResume).toBe(false)
+    expect(directEntry.claimId).toBe(ORIG_CLAIM)
+
+    expect(() => validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
+      requiresResume: true,
+      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
+      entryExpiresAt: 1767225630000,
+    }))).toThrow(IdeProtocolError)
+  })
+
+  it('accepts a zero-root OPEN receipt and command receipt without directory', () => {
+    const request = buildOpenRequest(pending(), BROWSER)
     const entryUrl = `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`
-    const nullDirectory: EnvironmentIdeViewDTO = {
-      ...view({ entryUrl }),
+    const nullDirectory: EnvironmentIdeOpenedViewDTO = {
+      ...openedView({ entryUrl }),
       directory: null,
     }
-    const omittedDirectory: EnvironmentIdeViewDTO = { ...viewWithoutDirectory(), entryUrl }
+    const omittedDirectory: EnvironmentIdeOpenedViewDTO = {
+      ...viewWithoutDirectory(),
+      entryUrl,
+      requiresResume: false,
+      entryExpiresAt: 1767225630000,
+    }
 
     for (const response of [nullDirectory, omittedDirectory]) {
-      const opened = validateOpenResponse(ENV, request, response)
+      const opened = validateOpenResponse(ENV, VIEW, request, response)
       expect(opened.workspacePath).toBe('/workspace/a|b')
       expect(opened.directory).toBeUndefined()
 
@@ -221,48 +284,64 @@ describe('IDE contract validation', () => {
     }
   })
 
-  it('freezes the OPEN request from pending and only includes create directory', () => {
-    const resume = buildOpenRequest(pending(), BROWSER, {
+  it('requires persisted intentRevision before building PUT request and encodes discriminated actions', () => {
+    expect(() => buildOpenRequest({
+      action: 'create',
+      viewId: VIEW,
+      claimId: CLAIM,
       eventNodeId: EVENT_NODE,
       connectionId: CONNECTION,
-      heartbeatIntervalMillis: '20000',
-    })
-    expect(resume).toMatchObject({
-      viewId: VIEW,
+    }, BROWSER)).toThrow(IdeProtocolError)
+
+    const resume = buildOpenRequest(pending(), BROWSER)
+    expect(resume).toEqual({
+      action: 'resume',
       browserSessionId: BROWSER,
       eventNodeId: EVENT_NODE,
       connectionId: CONNECTION,
       claimId: CLAIM,
-      mode: 'resume',
+      intentRevision: '12',
       expectedBindingEpoch: '10',
       expectedDaemonInstanceId: DAEMON,
     })
-    expect(resume).not.toHaveProperty('directory')
 
-    const create = buildOpenRequest(pending({
-      mode: 'create',
-      expectedBindingEpoch: '0',
-      directory: '/workspace/new',
-    }), BROWSER, {
+    const create = buildOpenRequest({
+      action: 'create',
+      viewId: VIEW,
+      claimId: CLAIM,
       eventNodeId: EVENT_NODE,
       connectionId: CONNECTION,
-      heartbeatIntervalMillis: '20000',
-    })
-    expect(create).toMatchObject({
-      mode: 'create',
-      expectedBindingEpoch: '0',
+      intentRevision: '13',
+      directory: '/workspace/new',
+    }, BROWSER)
+    expect(create).toEqual({
+      action: 'create',
+      browserSessionId: BROWSER,
+      eventNodeId: EVENT_NODE,
+      connectionId: CONNECTION,
+      claimId: CLAIM,
+      intentRevision: '13',
       directory: '/workspace/new',
     })
 
-    const zeroRoot = buildOpenRequest(pending({
-      mode: 'create',
-      expectedBindingEpoch: '0',
+    const zeroRoot = buildOpenRequest({
+      action: 'create',
+      viewId: VIEW,
+      claimId: CLAIM,
+      eventNodeId: EVENT_NODE,
+      connectionId: CONNECTION,
+      intentRevision: '14',
       directory: null,
-    }), BROWSER, {
-      eventNodeId: EVENT_NODE,
-      connectionId: CONNECTION,
-      heartbeatIntervalMillis: '20000',
-    })
+    }, BROWSER)
     expect(zeroRoot).not.toHaveProperty('directory')
+  })
+
+  it('validates __ide/session time payload strictly', () => {
+    expect(validateIdeSessionTime({ serverTime: 1000, expiresAt: 5000 })).toEqual({
+      serverTime: 1000,
+      expiresAt: 5000,
+    })
+    expect(() => validateIdeSessionTime({ serverTime: 1000, expiresAt: 5000, extra: 1 })).toThrow(IdeProtocolError)
+    expect(() => validateIdeSessionTime({ serverTime: 0, expiresAt: 5000 })).toThrow(IdeProtocolError)
   })
 })

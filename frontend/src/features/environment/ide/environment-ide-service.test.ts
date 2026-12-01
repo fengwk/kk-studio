@@ -2,14 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   closeIdeView,
   openIdeAttachment,
+  openIdeView,
+  probeIdeViewSession,
+  renewIdeViewSession,
 } from '@/features/environment/ide/environment-ide-service'
-import { request } from '@/shared/api/client'
+import { executeFetch, request } from '@/shared/api/client'
 
-vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
+vi.mock('@/shared/api/client', () => ({ executeFetch: vi.fn(), request: vi.fn() }))
 
+const executeFetchMock = vi.mocked(executeFetch)
 const requestMock = vi.mocked(request)
 
 beforeEach(() => {
+  executeFetchMock.mockReset()
+  executeFetchMock.mockResolvedValue(undefined)
   requestMock.mockReset()
   requestMock.mockResolvedValue(undefined)
 })
@@ -63,5 +69,35 @@ describe('environmentIdeService', () => {
         body: binding,
       },
     )
+  })
+
+  it('uses PUT /views/{viewId} and __ide/session GET/POST via executeFetch', async () => {
+    const body = {
+      action: 'create' as const,
+      browserSessionId: 'b1000000-0000-4000-8000-000000000001',
+      eventNodeId: 'f1000000-0000-4000-8000-000000000001',
+      connectionId: 'f2000000-0000-4000-8000-000000000002',
+      claimId: 'e1000000-0000-4000-8000-000000000001',
+      intentRevision: '1',
+    }
+    await openIdeView('env/1', 'view/1', body)
+    expect(executeFetchMock).toHaveBeenCalledWith(
+      '/api/ide/environments/env%2F1/views/view%2F1',
+      { method: 'PUT', body },
+    )
+
+    await probeIdeViewSession('/ide/env/view/__ide/session')
+    expect(executeFetchMock).toHaveBeenLastCalledWith('/ide/env/view/__ide/session', {
+      method: 'GET',
+      signal: undefined,
+      timeoutMs: undefined,
+    })
+
+    await renewIdeViewSession('/ide/env/view/__ide/session')
+    expect(executeFetchMock).toHaveBeenLastCalledWith('/ide/env/view/__ide/session', {
+      method: 'POST',
+      signal: undefined,
+      timeoutMs: undefined,
+    })
   })
 })

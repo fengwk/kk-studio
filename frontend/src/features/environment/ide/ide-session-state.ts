@@ -1,21 +1,48 @@
 import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
-import { hasExactKeys, isRecord, utf8ByteLength } from '@/shared/lib/value'
+import { hasExactKeys, isRecord, isValidIdeDirectory, utf8ByteLength } from '@/shared/lib/value'
 import { serializeTabSnapshot, writeTabSnapshot, TAB_SESSION_PREFIX, TAB_STATE_MAX_BYTES, type TabStorageArea } from '@/shared/lib/tab-storage'
-import type { EnvironmentIdeOpenMode } from '@/shared/api/generated/contracts'
-import { CANONICAL_NON_NEGATIVE_DECIMAL, CANONICAL_POSITIVE_DECIMAL } from '@/features/environment/ide/ide-decimal'
+import { CANONICAL_POSITIVE_DECIMAL, isCanonicalPositiveSigned64 } from '@/features/environment/ide/ide-decimal'
 
-export interface IdePendingClaim {
-  mode: EnvironmentIdeOpenMode
-  viewId: string
-  claimId: string
-  expectedBindingEpoch: string
-  expectedDaemonInstanceId: string
-  directory?: string | null
-}
+export { isValidIdeDirectory as isIdeDirectory }
+
+export type IdePendingClaim =
+  | {
+      action: 'create'
+      viewId: string
+      claimId: string
+      eventNodeId: string
+      connectionId: string
+      intentRevision?: string
+      directory?: string | null
+    }
+  | {
+      action: 'resume'
+      viewId: string
+      claimId: string
+      eventNodeId: string
+      connectionId: string
+      intentRevision?: string
+      expectedDaemonInstanceId: string
+      expectedBindingEpoch: string
+    }
+  | {
+      action: 'recover'
+      viewId: string
+      claimId: string
+      eventNodeId: string
+      connectionId: string
+      intentRevision?: string
+      originalClaimId: string
+      originalEventNodeId: string
+      originalConnectionId: string
+      expectedDaemonInstanceId?: string
+      expectedBindingEpoch?: string
+    }
+
 export interface IdeRecovery {
   environmentId: string
   viewId: string
-  daemonInstanceId: string
+  daemonInstanceId?: string
   bindingEpoch?: string
   directory?: string
   pending?: IdePendingClaim
@@ -34,32 +61,119 @@ export const IDE_SESSION_STORAGE_KEY = `${TAB_SESSION_PREFIX}vscode`
 export function ideSessionStorageKey(userId: string): string {
   return `${IDE_SESSION_STORAGE_KEY}:${userId}`
 }
-const MAX_DIRECTORY_CHARS = 4096
+function parseNullableIntentRevision(value: unknown): string | undefined | null {
+  if (value === null) return undefined
+  return isCanonicalPositiveSigned64(value) ? value : null
+}
 
-export function isIdeDirectory(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0 && value.length <= MAX_DIRECTORY_CHARS
-    && ![...value].some((c) => { const n = c.codePointAt(0) ?? 0; return n <= 0x1f || n === 0x7f })
-}
 function parsePending(value: unknown, viewId: string): IdePendingClaim | null {
-  if (!isRecord(value) || !hasExactKeys(value, ['mode', 'viewId', 'claimId', 'expectedBindingEpoch', 'expectedDaemonInstanceId', 'directory'])
-    || (value.mode !== 'create' && value.mode !== 'resume') || value.viewId !== viewId
-    || !isCanonicalUuid(value.claimId) || typeof value.expectedBindingEpoch !== 'string'
-    || !CANONICAL_NON_NEGATIVE_DECIMAL.test(value.expectedBindingEpoch) || !isCanonicalUuid(value.expectedDaemonInstanceId)
-    || (value.mode === 'create' && value.expectedBindingEpoch !== '0')
-    || (value.mode === 'resume' && !CANONICAL_POSITIVE_DECIMAL.test(value.expectedBindingEpoch))
-    || (value.directory !== null && !isIdeDirectory(value.directory))) return null
-  return { mode: value.mode, viewId, claimId: value.claimId, expectedBindingEpoch: value.expectedBindingEpoch,
-    expectedDaemonInstanceId: value.expectedDaemonInstanceId, ...(value.directory === null ? {} : { directory: value.directory }) }
+  if (!isRecord(value) || typeof value.action !== 'string' || value.viewId !== viewId
+    || !isCanonicalUuid(value.claimId) || !isCanonicalUuid(value.eventNodeId)
+    || !isCanonicalUuid(value.connectionId)) {
+    return null
+  }
+  const intentRevision = parseNullableIntentRevision(value.intentRevision)
+  if (intentRevision === null) return null
+
+  switch (value.action) {
+    case 'create': {
+      if (!hasExactKeys(value, ['action', 'viewId', 'claimId', 'eventNodeId', 'connectionId', 'intentRevision', 'directory'])
+        || (value.directory !== null && !isValidIdeDirectory(value.directory))) {
+        return null
+      }
+      return {
+        action: 'create',
+        viewId,
+        claimId: value.claimId,
+        eventNodeId: value.eventNodeId,
+        connectionId: value.connectionId,
+        ...(intentRevision === undefined ? {} : { intentRevision }),
+        ...(value.directory === null ? {} : { directory: value.directory }),
+      }
+    }
+    case 'resume': {
+      if (!hasExactKeys(value, [
+        'action', 'viewId', 'claimId', 'eventNodeId', 'connectionId', 'intentRevision',
+        'expectedDaemonInstanceId', 'expectedBindingEpoch',
+      ])
+      || !isCanonicalUuid(value.expectedDaemonInstanceId)
+      || typeof value.expectedBindingEpoch !== 'string'
+      || !CANONICAL_POSITIVE_DECIMAL.test(value.expectedBindingEpoch)) {
+        return null
+      }
+      return {
+        action: 'resume',
+        viewId,
+        claimId: value.claimId,
+        eventNodeId: value.eventNodeId,
+        connectionId: value.connectionId,
+        ...(intentRevision === undefined ? {} : { intentRevision }),
+        expectedDaemonInstanceId: value.expectedDaemonInstanceId,
+        expectedBindingEpoch: value.expectedBindingEpoch,
+      }
+    }
+    case 'recover': {
+      if (!hasExactKeys(value, [
+        'action', 'viewId', 'claimId', 'eventNodeId', 'connectionId', 'intentRevision',
+        'originalClaimId', 'originalEventNodeId', 'originalConnectionId',
+        'expectedDaemonInstanceId', 'expectedBindingEpoch',
+      ])
+      || !isCanonicalUuid(value.originalClaimId)
+      || !isCanonicalUuid(value.originalEventNodeId)
+      || !isCanonicalUuid(value.originalConnectionId)) {
+        return null
+      }
+      const hasDaemon = value.expectedDaemonInstanceId !== null
+      const hasEpoch = value.expectedBindingEpoch !== null
+      if (hasDaemon !== hasEpoch) return null
+      if (hasDaemon && (
+        !isCanonicalUuid(value.expectedDaemonInstanceId)
+        || typeof value.expectedBindingEpoch !== 'string'
+        || !CANONICAL_POSITIVE_DECIMAL.test(value.expectedBindingEpoch)
+      )) {
+        return null
+      }
+      return {
+        action: 'recover',
+        viewId,
+        claimId: value.claimId,
+        eventNodeId: value.eventNodeId,
+        connectionId: value.connectionId,
+        ...(intentRevision === undefined ? {} : { intentRevision }),
+        originalClaimId: value.originalClaimId,
+        originalEventNodeId: value.originalEventNodeId,
+        originalConnectionId: value.originalConnectionId,
+        ...(hasDaemon
+          ? {
+              expectedDaemonInstanceId: value.expectedDaemonInstanceId as string,
+              expectedBindingEpoch: value.expectedBindingEpoch as string,
+            }
+          : {}),
+      }
+    }
+    default:
+      return null
+  }
 }
+
 function parseRecovery(value: unknown): IdeRecovery | null {
   if (!isRecord(value) || !hasExactKeys(value, ['environmentId', 'viewId', 'daemonInstanceId', 'bindingEpoch', 'directory', 'pending'])
-    || !isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.viewId) || !isCanonicalUuid(value.daemonInstanceId)
-    || (value.bindingEpoch !== null && (typeof value.bindingEpoch !== 'string' || !CANONICAL_NON_NEGATIVE_DECIMAL.test(value.bindingEpoch)))
-    || (value.directory !== null && !isIdeDirectory(value.directory))) return null
+    || !isCanonicalUuid(value.environmentId) || !isCanonicalUuid(value.viewId)
+    || (value.daemonInstanceId !== null && !isCanonicalUuid(value.daemonInstanceId))
+    || (value.bindingEpoch !== null && (typeof value.bindingEpoch !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value.bindingEpoch)))
+    || (value.directory !== null && !isValidIdeDirectory(value.directory))) return null
+  if (value.daemonInstanceId === null && value.bindingEpoch !== null) return null
   const pending = value.pending === null ? null : parsePending(value.pending, value.viewId)
   if (value.pending !== null && pending == null) return null
-  return { environmentId: value.environmentId, viewId: value.viewId, daemonInstanceId: value.daemonInstanceId,
-    ...(value.bindingEpoch === null ? {} : { bindingEpoch: value.bindingEpoch }), ...(value.directory === null ? {} : { directory: value.directory }), ...(pending == null ? {} : { pending }) }
+  if (value.daemonInstanceId === null && pending == null) return null
+  return {
+    environmentId: value.environmentId,
+    viewId: value.viewId,
+    ...(value.daemonInstanceId === null ? {} : { daemonInstanceId: value.daemonInstanceId }),
+    ...(value.bindingEpoch === null ? {} : { bindingEpoch: value.bindingEpoch }),
+    ...(value.directory === null ? {} : { directory: value.directory }),
+    ...(pending == null ? {} : { pending }),
+  }
 }
 function parseRecoveryMap(value: unknown): Record<string, IdeRecovery> | null {
   if (!isRecord(value)) return null
@@ -73,9 +187,55 @@ function parseSession(value: unknown): Snapshot | null {
   const recoveryByView = parseRecoveryMap(value.recoveryByView)
   return recoveryByView == null ? null : { browserSessionId: value.browserSessionId, recoveryByView }
 }
+function encodePending(pending: IdePendingClaim): Record<string, unknown> {
+  switch (pending.action) {
+    case 'create':
+      return {
+        action: 'create',
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        eventNodeId: pending.eventNodeId,
+        connectionId: pending.connectionId,
+        intentRevision: pending.intentRevision ?? null,
+        directory: pending.directory ?? null,
+      }
+    case 'resume':
+      return {
+        action: 'resume',
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        eventNodeId: pending.eventNodeId,
+        connectionId: pending.connectionId,
+        intentRevision: pending.intentRevision ?? null,
+        expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+        expectedBindingEpoch: pending.expectedBindingEpoch,
+      }
+    case 'recover':
+      return {
+        action: 'recover',
+        viewId: pending.viewId,
+        claimId: pending.claimId,
+        eventNodeId: pending.eventNodeId,
+        connectionId: pending.connectionId,
+        intentRevision: pending.intentRevision ?? null,
+        originalClaimId: pending.originalClaimId,
+        originalEventNodeId: pending.originalEventNodeId,
+        originalConnectionId: pending.originalConnectionId,
+        expectedDaemonInstanceId: pending.expectedDaemonInstanceId ?? null,
+        expectedBindingEpoch: pending.expectedBindingEpoch ?? null,
+      }
+  }
+}
+
 function encodeRecovery(r: IdeRecovery): Record<string, unknown> {
-  return { environmentId: r.environmentId, viewId: r.viewId, daemonInstanceId: r.daemonInstanceId, bindingEpoch: r.bindingEpoch ?? null, directory: r.directory ?? null,
-    pending: r.pending == null ? null : { mode: r.pending.mode, viewId: r.pending.viewId, claimId: r.pending.claimId, expectedBindingEpoch: r.pending.expectedBindingEpoch, expectedDaemonInstanceId: r.pending.expectedDaemonInstanceId, directory: r.pending.directory ?? null } }
+  return {
+    environmentId: r.environmentId,
+    viewId: r.viewId,
+    daemonInstanceId: r.daemonInstanceId ?? null,
+    bindingEpoch: r.bindingEpoch ?? null,
+    directory: r.directory ?? null,
+    pending: r.pending == null ? null : encodePending(r.pending),
+  }
 }
 function serialize(browserSessionId: string, recoveryByView: Record<string, IdeRecovery>): string | null {
   return serializeTabSnapshot({ browserSessionId, recoveryByView: Object.fromEntries(Object.entries(recoveryByView).map(([id, r]) => [id, encodeRecovery(r)])) }, parseSession)

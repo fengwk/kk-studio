@@ -6,6 +6,7 @@ import {
 import type {
   ApplicationEventConnectionIdentity,
   ApplicationEventIdeUse,
+  ApplicationEventIdeUseIntentRevision,
   ApplicationEventIdeUseView,
   ApplicationEventName,
   ApplicationEventResource,
@@ -14,6 +15,7 @@ import type {
   SnapshotRefMessage,
 } from '@/shared/app-events/protocol'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 
 interface ApplicationEventListener {
   /** Thread subscribe/reconnect 用当前缓存的真实 Entry head 续接。 */
@@ -41,9 +43,11 @@ interface ApplicationEventManagerOptions {
   socketFactory?: ApplicationEventSocketFactory
 }
 
-/** ide-use 的异步确认；只回显服务端已接受的 revision。 */
-interface ApplicationEventIdeUseAck {
+/** ide-use 的异步确认；携带服务端已接受的 revision、各待确认意图 revision 与客户端 T1 时间戳。 */
+export interface ApplicationEventIdeUseAck {
   revision: ApplicationEventRevision
+  intents: ApplicationEventIdeUseIntentRevision[]
+  acceptedAt: number
 }
 
 interface SubscriptionEntry {
@@ -364,8 +368,16 @@ export class ApplicationEventManager {
       const pending = this.pendingUsages.get(message.revision)
       if (pending != null) {
         this.pendingUsages.delete(message.revision)
+        if (!intentsMatchPendingViews(pending.request.views, message.intents, message.revision)) {
+          pending.reject(new Error('ide-use-accepted intents do not match pending views'))
+          return
+        }
         this.acceptedBrowserSessionId = pending.request.browserSessionId
-        pending.resolve({ revision: message.revision })
+        pending.resolve({
+          revision: message.revision,
+          intents: message.intents,
+          acceptedAt: performance.now(),
+        })
       }
       return
     }
@@ -497,6 +509,9 @@ function normalizeView(
   view: ApplicationEventIdeUseView,
   viewIds: Set<string>,
 ): ApplicationEventIdeUseView {
+  if (!isRecord(view)) {
+    throw new Error('view must be an object')
+  }
   if (!isCanonicalUuid(view.environmentId)) {
     throw new Error('view.environmentId must be a canonical UUID')
   }
@@ -510,7 +525,10 @@ function normalizeView(
     throw new Error('views must not repeat a viewId')
   }
   viewIds.add(view.viewId)
-  if (view.bindingEpoch !== undefined) {
+  if ('bindingEpoch' in view && view.bindingEpoch !== undefined) {
+    if (!hasExactKeys(view, ['environmentId', 'viewId', 'claimId', 'bindingEpoch'])) {
+      throw new Error('bound view must not carry pending fields')
+    }
     if (parseRevision(view.bindingEpoch) == null) {
       throw new Error('bindingEpoch must be a canonical positive decimal within signed 64-bit range')
     }
@@ -521,11 +539,142 @@ function normalizeView(
       bindingEpoch: view.bindingEpoch,
     }
   }
-  return {
-    environmentId: view.environmentId,
-    viewId: view.viewId,
-    claimId: view.claimId,
+  if (!('action' in view)) {
+    throw new Error('pending view must specify action')
   }
+  switch (view.action) {
+    case 'create': {
+      const keys = Object.keys(view)
+      if (!keys.every((key) =>
+        key === 'environmentId'
+        || key === 'viewId'
+        || key === 'claimId'
+        || key === 'action'
+        || key === 'directory')) {
+        throw new Error('create intent contains unexpected fields')
+      }
+      if (view.directory !== undefined && view.directory !== null && !isValidIdeDirectory(view.directory)) {
+        throw new Error('create intent directory is invalid')
+      }
+      return {
+        environmentId: view.environmentId,
+        viewId: view.viewId,
+        claimId: view.claimId,
+        action: 'create',
+        ...(view.directory == null ? {} : { directory: view.directory }),
+      }
+    }
+    case 'resume': {
+      if (!hasExactKeys(view, [
+        'environmentId',
+        'viewId',
+        'claimId',
+        'action',
+        'expectedDaemonInstanceId',
+        'expectedBindingEpoch',
+      ])) {
+        throw new Error('resume intent fields are invalid')
+      }
+      if (!isCanonicalUuid(view.expectedDaemonInstanceId)) {
+        throw new Error('resume expectedDaemonInstanceId must be a canonical UUID')
+      }
+      if (parseRevision(view.expectedBindingEpoch) == null) {
+        throw new Error('resume expectedBindingEpoch must be a canonical positive decimal')
+      }
+      return {
+        environmentId: view.environmentId,
+        viewId: view.viewId,
+        claimId: view.claimId,
+        action: 'resume',
+        expectedDaemonInstanceId: view.expectedDaemonInstanceId,
+        expectedBindingEpoch: view.expectedBindingEpoch,
+      }
+    }
+    case 'recover': {
+      const keys = Object.keys(view)
+      if (!keys.every((key) =>
+        key === 'environmentId'
+        || key === 'viewId'
+        || key === 'claimId'
+        || key === 'action'
+        || key === 'originalClaimId'
+        || key === 'originalEventNodeId'
+        || key === 'originalConnectionId'
+        || key === 'expectedDaemonInstanceId'
+        || key === 'expectedBindingEpoch')) {
+        throw new Error('recover intent contains unexpected fields')
+      }
+      if (
+        !isCanonicalUuid(view.originalClaimId)
+        || !isCanonicalUuid(view.originalEventNodeId)
+        || !isCanonicalUuid(view.originalConnectionId)
+      ) {
+        throw new Error('recover intent original identity must be canonical UUIDs')
+      }
+      const hasDaemon = view.expectedDaemonInstanceId !== undefined
+      const hasEpoch = view.expectedBindingEpoch !== undefined
+      if (hasDaemon !== hasEpoch) {
+        throw new Error('recover expectedDaemonInstanceId and expectedBindingEpoch must be paired')
+      }
+      if (hasDaemon) {
+        if (!isCanonicalUuid(view.expectedDaemonInstanceId)) {
+          throw new Error('recover expectedDaemonInstanceId must be a canonical UUID')
+        }
+        if (parseRevision(view.expectedBindingEpoch) == null) {
+          throw new Error('recover expectedBindingEpoch must be a canonical positive decimal')
+        }
+      }
+      return {
+        environmentId: view.environmentId,
+        viewId: view.viewId,
+        claimId: view.claimId,
+        action: 'recover',
+        originalClaimId: view.originalClaimId,
+        originalEventNodeId: view.originalEventNodeId,
+        originalConnectionId: view.originalConnectionId,
+        ...(hasDaemon
+          ? {
+              expectedDaemonInstanceId: view.expectedDaemonInstanceId,
+              expectedBindingEpoch: view.expectedBindingEpoch,
+            }
+          : {}),
+      }
+    }
+    default:
+      throw new Error('pending view action is unsupported')
+  }
+}
+
+function comparePositiveDecimals(left: string, right: string): number {
+  if (left.length !== right.length) {
+    return left.length < right.length ? -1 : 1
+  }
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function intentsMatchPendingViews(
+  views: readonly ApplicationEventIdeUseView[],
+  intents: readonly ApplicationEventIdeUseIntentRevision[],
+  ackRevision: ApplicationEventRevision,
+): boolean {
+  const pendingViews = views.filter(
+    (view): view is Extract<ApplicationEventIdeUseView, { action: string }> => 'action' in view,
+  )
+  if (intents.length !== pendingViews.length) {
+    return false
+  }
+  const byView = new Map(intents.map((intent) => [intent.viewId, intent]))
+  for (const view of pendingViews) {
+    const matched = byView.get(view.viewId)
+    if (
+      matched == null
+      || matched.claimId !== view.claimId
+      || comparePositiveDecimals(matched.intentRevision, ackRevision) > 0
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 function parseRevision(value: unknown): ApplicationEventRevision | null {

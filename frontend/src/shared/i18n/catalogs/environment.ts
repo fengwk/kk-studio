@@ -126,6 +126,38 @@ export const environmentCatalog = {
     'en-US': 'Connecting to workspace IDE...',
     'zh-CN': '正在连接工作区 IDE...',
   },
+  'ai.ide.loadingDocument': {
+    'en-US': 'Loading IDE document...',
+    'zh-CN': '正在加载 IDE 页面...',
+  },
+  'ai.ide.initializingWorkbench': {
+    'en-US': 'Initializing IDE workbench...',
+    'zh-CN': '正在初始化工作台...',
+  },
+  'ai.ide.workbenchTimeout': {
+    'en-US': 'The IDE workbench did not become ready in time.',
+    'zh-CN': 'IDE 工作台未在预期时间内就绪。',
+  },
+  'ai.ide.workbenchLoadFailed': {
+    'en-US': 'Failed to load the IDE workbench.',
+    'zh-CN': '加载 IDE 工作台失败。',
+  },
+  'ai.ide.cookieExpired': {
+    'en-US': 'The IDE window session expired. Re-enter to continue.',
+    'zh-CN': 'IDE 窗口会话已过期，请重新进入以继续。',
+  },
+  'ai.ide.cookieUnavailable': {
+    'en-US': 'Environment connection is temporarily unavailable; waiting to recover.',
+    'zh-CN': '环境连接暂不可用，正在等待恢复。',
+  },
+  'ai.ide.cookieProbeError': {
+    'en-US': 'Could not verify the IDE window session.',
+    'zh-CN': '未能确认 IDE 窗口会话状态。',
+  },
+  'ai.ide.reenter': {
+    'en-US': 'Re-enter IDE',
+    'zh-CN': '重新进入',
+  },
   'ai.ide.error': {
     'en-US': 'Failed to open workspace IDE',
     'zh-CN': '打开工作区 IDE 失败',

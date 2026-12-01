@@ -48,8 +48,13 @@ export function useIdeCloseCommands({
     if (view == null) {
       return { ok: true, requiresForceConfirmation: false }
     }
-    if (view.status === 'detached' || view.status === 'gone' || (view.status === 'waiting-ready'
-      && view.daemonInstanceId == null && view.pending == null)) {
+    if (
+      view.status === 'detached'
+      || view.status === 'gone'
+      || ((view.status === 'waiting-ready' || view.status === 'error')
+        && view.daemonInstanceId == null
+        && view.pending == null)
+    ) {
       const next = { ...viewsRef.current }
       delete next[viewId]
       commitViews(next)

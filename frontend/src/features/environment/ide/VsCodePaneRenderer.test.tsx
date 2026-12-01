@@ -25,6 +25,8 @@ function makeView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     bindingEpoch: '7',
     entryUrl: `/ide/${ENV_ID}/${VIEW_A}/__ide/bootstrap?token=t-1`,
     iframeLoaded: false,
+    workbenchReady: false,
+    cookieStatus: 'idle',
     pendingShell: false,
     ...overrides,
   }
@@ -43,6 +45,9 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
     closeEnvironment: vi.fn(async () => ({ ok: true, requiresForceConfirmation: false })),
     changeDirectory: vi.fn(async () => ({ ok: true })),
     handleIframeLoaded: vi.fn(),
+    handleIframeError: vi.fn(),
+    handleWorkbenchReady: vi.fn(),
+    reprobeSession: vi.fn(),
     retryClaim: vi.fn(),
     dismissCloseError: vi.fn(),
     setPendingShell: vi.fn(),
@@ -57,9 +62,9 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
 }
 
 describe('VsCodePaneRenderer', () => {
-  // 意图：验证未加载完成的 iframe 隐藏在 loading overlay 之后，并在 onLoad 后标记为已加载。
-  it('hides unloaded iframe behind loading overlay and marks it loaded on load event', () => {
-    const ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: false }) })
+  // 意图：区分 T3（document load）与 T4（workbench-ready），在 T4 到达前保留加载遮罩并隐藏 iframe。
+  it('keeps iframe hidden after T3 load and reveals it only upon exact T4 workbench-ready message', async () => {
+    const ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: false, workbenchReady: false }) })
     const props = {
       space: {} as never,
       target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
@@ -72,20 +77,123 @@ describe('VsCodePaneRenderer', () => {
 
     const { container, rerender } = render(<VsCodePaneRenderer {...props} />)
     const workbench = container.querySelector('.vscode-workbench')!
-    const iframe = screen.getByTestId('ide-iframe')
+    const iframe = screen.getByTestId('ide-iframe') as HTMLIFrameElement
     const loading = container.querySelector('.vscode-loading')!
 
+    expect(workbench).toHaveAttribute('data-ide-stage', 'document-loading')
     expect(iframe).not.toHaveAttribute('data-loaded')
+    expect(iframe).not.toHaveAttribute('data-ready')
     expect(workbench.children[0]).toBe(iframe)
     expect(workbench.children[1]).toBe(loading)
 
     fireEvent.load(iframe)
     expect(ide.handleIframeLoaded).toHaveBeenCalledWith(VIEW_A, makeView().entryUrl)
+    expect(ide.handleWorkbenchReady).not.toHaveBeenCalled()
 
-    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true }) })
+    // T3 arrived -> still behind loading overlay, NOT ready
+    const t3Ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false }) })
     rerender(<VsCodePaneRenderer {...props} />)
+    expect(workbench).toHaveAttribute('data-ide-stage', 'workbench-loading')
     expect(screen.getByTestId('ide-iframe')).toHaveAttribute('data-loaded', 'true')
+    expect(screen.getByTestId('ide-iframe')).not.toHaveAttribute('data-ready')
+    expect(container.querySelector('.vscode-loading')).not.toBeNull()
+
+    const fakeSource = {} as Window
+    Object.defineProperty(iframe, 'contentWindow', { configurable: true, value: fakeSource })
+
+    await act(async () => {
+      // Wrong origin -> rejected
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: 'https://evil.example',
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
+      }))
+      // Wrong source -> rejected
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: window,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
+      }))
+      // Wrong viewId -> rejected
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_B, bindingEpoch: '7' },
+      }))
+      // Wrong epoch -> rejected
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '6' },
+      }))
+      // Extra property -> rejected
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7', extra: true },
+      }))
+    })
+    expect(t3Ide.handleWorkbenchReady).not.toHaveBeenCalled()
+
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: window.location.origin,
+        source: fakeSource,
+        data: { type: 'kk-studio.ide.workbench-ready', viewId: VIEW_A, bindingEpoch: '7' },
+      }))
+    })
+    expect(t3Ide.handleWorkbenchReady).toHaveBeenCalledWith(VIEW_A, makeView().entryUrl, '7')
+
+    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true }) })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(workbench).toHaveAttribute('data-ide-stage', 'ready')
+    expect(screen.getByTestId('ide-iframe')).toHaveAttribute('data-ready', 'true')
     expect(container.querySelector('.vscode-loading')).toBeNull()
+  })
+
+  it('stops spinner on T4 timeout or cookie expiry and allows explicit re-entry without remounting', () => {
+    const ide = mockWorkspace({
+      [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false, workbenchError: 'workbench-timeout' }),
+    })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    const { rerender } = render(<VsCodePaneRenderer {...props} />)
+    expect(screen.getByTestId('ide-workbench-error')).toBeVisible()
+    fireEvent.click(screen.getByTestId('ide-workbench-retry-btn'))
+    expect(ide.retryClaim).toHaveBeenCalledWith(VIEW_A)
+
+    const readyWithExpiredCookie = mockWorkspace({
+      [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true, cookieStatus: 'expired' }),
+    })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(screen.getByTestId('ide-cookie-expired')).toBeVisible()
+    fireEvent.click(screen.getByTestId('ide-reenter-btn'))
+    expect(readyWithExpiredCookie.retryClaim).toHaveBeenCalledWith(VIEW_A)
+
+    const readyWithProbeError = mockWorkspace({
+      [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true, cookieStatus: 'probe-error' }),
+    })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(screen.getByTestId('ide-cookie-probe-error')).toBeVisible()
+    fireEvent.click(screen.getByTestId('ide-reprobe-session-btn'))
+    expect(readyWithProbeError.reprobeSession).toHaveBeenCalledWith(VIEW_A)
+
+    const preReadyWithProbeError = mockWorkspace({
+      [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false, cookieStatus: 'probe-error' }),
+    })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(screen.getByTestId('ide-workbench-error')).toBeVisible()
+    fireEvent.click(screen.getByTestId('ide-workbench-retry-btn'))
+    expect(preReadyWithProbeError.reprobeSession).toHaveBeenCalledWith(VIEW_A)
+    expect(preReadyWithProbeError.retryClaim).not.toHaveBeenCalled()
   })
 
   // 意图：验证窗格标题按环境名与目录 basename 汇报，目录变更实时更新，切换 viewId 时清理旧标题数据。
@@ -141,7 +249,7 @@ describe('VsCodePaneRenderer', () => {
     const open = vi.fn()
     const openBeside = vi.fn()
     const resolveTarget = vi.fn(() => ({ kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_B }))
-    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true }) }, { resolveTarget })
+    mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true }) }, { resolveTarget })
 
     render(
       <IdePaneCloseContext.Provider value={{ register: () => () => {}, remove: vi.fn() }}>

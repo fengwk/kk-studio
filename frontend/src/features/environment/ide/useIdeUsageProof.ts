@@ -1,4 +1,5 @@
 import { useRef, type RefObject } from 'react'
+import type { ApplicationEventIdeUseAck } from '@/shared/app-events/manager'
 import type { ApplicationEventConnectionIdentity } from '@/shared/app-events/protocol'
 import type { IdeBrowserSessionState } from '@/features/environment/ide/ide-browser-session'
 import {
@@ -65,7 +66,7 @@ export interface IdeUsageProofOptions {
     browserSessionId: string
     revision: string
     views: ReturnType<typeof buildUsageViews>
-  }) => Promise<unknown>
+  }) => Promise<ApplicationEventIdeUseAck>
 }
 
 /**
@@ -99,7 +100,7 @@ export function useIdeUsageProof({
     return { environmentId, viewId, claimId, ...(bindingEpoch == null ? {} : { bindingEpoch }) }
   }
 
-  function registerUsageNow(override?: IdeUsageOverride): Promise<unknown> {
+  function registerUsageNow(override?: IdeUsageOverride): Promise<ApplicationEventIdeUseAck> {
     const currentIdentity = identityRef.current
     const browserSessionId = sessionRef.current.browserSessionId
     if (currentIdentity == null || !sessionReady() || isPageSuspended()) {
@@ -108,7 +109,7 @@ export function useIdeUsageProof({
     return registerUsage({
       browserSessionId,
       revision: nextRevision(),
-      views: buildUsageViews(viewsRef.current, override),
+      views: buildUsageViews(viewsRef.current, override, currentIdentity),
     })
   }
 

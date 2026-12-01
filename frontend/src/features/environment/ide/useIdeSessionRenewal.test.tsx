@@ -1,0 +1,295 @@
+import { useRef } from 'react'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/shared/api/client'
+import * as ideService from '@/features/environment/ide/environment-ide-service'
+import type { IdeViewState } from '@/features/environment/ide/ide-view-state'
+import {
+  computeSessionRenewalDelayMs,
+  MIN_SHORT_TTL_RENEWAL_DELAY_MS,
+  SESSION_RENEWAL_LEAD_MS,
+  useIdeSessionRenewal,
+} from '@/features/environment/ide/useIdeSessionRenewal'
+
+vi.mock('@/features/environment/ide/environment-ide-service', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/features/environment/ide/environment-ide-service')>()
+  return {
+    ...actual,
+    probeIdeViewSession: vi.fn(),
+    renewIdeViewSession: vi.fn(),
+  }
+})
+
+const probeMock = vi.mocked(ideService.probeIdeViewSession)
+const renewMock = vi.mocked(ideService.renewIdeViewSession)
+
+const ENV = 'a1000000-0000-4000-8000-000000000001'
+const VIEW = 'c1000000-0000-4000-8000-000000000001'
+const DAEMON = 'd1000000-0000-4000-8000-000000000001'
+const CLAIM = 'e1000000-0000-4000-8000-000000000001'
+
+function makeReadyView(overrides: Partial<IdeViewState> = {}): IdeViewState {
+  return {
+    environmentId: ENV,
+    viewId: VIEW,
+    mode: 'create',
+    status: 'ready',
+    claimId: CLAIM,
+    attempt: 1,
+    daemonInstanceId: DAEMON,
+    bindingEpoch: '7',
+    entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+    iframeLoaded: true,
+    workbenchReady: true,
+    cookieStatus: 'idle',
+    pendingShell: false,
+    ...overrides,
+  }
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve()
+  await Promise.resolve()
+}
+
+describe('useIdeSessionRenewal', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('computes renewal timing solely from expiresAt - serverTime without trusting local wall clock', () => {
+    expect(computeSessionRenewalDelayMs({ serverTime: 1000, expiresAt: 1000 }, 'probe')).toBeNull()
+    expect(computeSessionRenewalDelayMs({ serverTime: 2000, expiresAt: 1000 }, 'renew')).toBeNull()
+
+    const tenMinutes = 10 * 60 * 1000
+    expect(computeSessionRenewalDelayMs({
+      serverTime: 5_000_000,
+      expiresAt: 5_000_000 + tenMinutes,
+    }, 'probe')).toBe(tenMinutes - SESSION_RENEWAL_LEAD_MS)
+
+    // Probe near expiry schedules immediate renewal; subsequent short-TTL renew avoids a 0ms loop
+    expect(computeSessionRenewalDelayMs({ serverTime: 1000, expiresAt: 61_000 }, 'probe')).toBe(0)
+    expect(computeSessionRenewalDelayMs({ serverTime: 1000, expiresAt: 61_000 }, 'renew')).toBe(30_000)
+    expect(computeSessionRenewalDelayMs({ serverTime: 1000, expiresAt: 1500 }, 'renew')).toBe(
+      MIN_SHORT_TTL_RENEWAL_DELAY_MS,
+    )
+  })
+
+  it('schedules one silent POST renewal 5 minutes before expiry using serverTime delta and preserves binding', async () => {
+    // Set local wall clock wildly skewed from serverTime to prove local wall clock is ignored.
+    vi.setSystemTime(new Date('2099-01-01T00:00:00Z'))
+
+    const onBindingConflict = vi.fn()
+    const onProbeFailureOrStopped = vi.fn()
+    const { result } = renderHook(() => {
+      const viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW]: makeReadyView() })
+      const mountedRef = useRef(true)
+      const renewal = useIdeSessionRenewal({
+        viewsRef,
+        mountedRef,
+        sessionReady: () => true,
+        updateView: (viewId, attempt, patch) => {
+          const current = viewsRef.current[viewId]
+          if (current == null || current.attempt !== attempt) return null
+          const next = { ...current, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: next }
+          return next
+        },
+        onBindingConflict,
+        onProbeFailureOrStopped,
+      })
+      return { renewal, viewsRef }
+    })
+
+    const serverNow = 1_700_000_000_000
+    const tenMin = 10 * 60 * 1000
+    const twelveHours = 12 * 60 * 60 * 1000
+    probeMock.mockResolvedValueOnce({ serverTime: serverNow, expiresAt: serverNow + tenMin })
+    renewMock.mockResolvedValueOnce({
+      serverTime: serverNow + 5 * 60 * 1000,
+      expiresAt: serverNow + 5 * 60 * 1000 + twelveHours,
+    })
+
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+
+    expect(probeMock).toHaveBeenCalledWith(`/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(result.current.viewsRef.current[VIEW]).toMatchObject({
+      cookieStatus: 'active',
+      sessionExpiresAt: serverNow + tenMin,
+      bindingEpoch: '7',
+      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+    })
+    expect(renewMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      vi.advanceTimersByTime(tenMin - SESSION_RENEWAL_LEAD_MS - 1)
+      await flushMicrotasks()
+    })
+    expect(renewMock).not.toHaveBeenCalled()
+
+    await act(async () => {
+      vi.advanceTimersByTime(1)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(1)
+    expect(renewMock).toHaveBeenCalledWith(`/ide/${ENV}/${VIEW}/__ide/session`)
+    expect(result.current.viewsRef.current[VIEW]).toMatchObject({
+      cookieStatus: 'active',
+      sessionExpiresAt: serverNow + 5 * 60 * 1000 + twelveHours,
+      bindingEpoch: '7',
+      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`,
+    })
+    expect(onBindingConflict).not.toHaveBeenCalled()
+    expect(onProbeFailureOrStopped).not.toHaveBeenCalled()
+  })
+
+  it('handles 401 by stopping renewal, 409 by triggering binding recovery, and 503 by waiting for recovery event', async () => {
+    const onBindingConflict = vi.fn()
+    const onProbeFailureOrStopped = vi.fn()
+    const { result } = renderHook(() => {
+      const viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW]: makeReadyView() })
+      const mountedRef = useRef(true)
+      const renewal = useIdeSessionRenewal({
+        viewsRef,
+        mountedRef,
+        sessionReady: () => true,
+        updateView: (viewId, attempt, patch) => {
+          const current = viewsRef.current[viewId]
+          if (current == null || current.attempt !== attempt) return null
+          const next = { ...current, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: next }
+          return next
+        },
+        onBindingConflict,
+        onProbeFailureOrStopped,
+      })
+      return { renewal, viewsRef }
+    })
+
+    // 503 during renewal keeps view state and waits until retryUnavailableViewsForEnvironment runs
+    const serverNow = 1_700_000_000_000
+    probeMock.mockResolvedValueOnce({ serverTime: serverNow, expiresAt: serverNow + 6 * 60 * 1000 })
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+
+    renewMock.mockRejectedValueOnce(new ApiError('no ready owner', 503, 'unavailable'))
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 1000)
+      await flushMicrotasks()
+    })
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('unavailable')
+    expect(result.current.viewsRef.current[VIEW]?.entryUrl).toBe(`/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t1`)
+
+    // Waiting: advancing time further does NOT loop POST on 503
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(1)
+
+    // Environment recovers -> deferred POST runs once
+    renewMock.mockResolvedValueOnce({ serverTime: serverNow + 120_000, expiresAt: serverNow + 3600_000 })
+    await act(async () => {
+      result.current.renewal.retryUnavailableViewsForEnvironment(ENV)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(2)
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('active')
+
+    // 409 triggers binding recovery
+    probeMock.mockRejectedValueOnce(new ApiError('stale epoch', 409, 'conflict'))
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+    expect(onBindingConflict).toHaveBeenCalledWith(VIEW)
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('idle')
+
+    // 401 stops renewal and marks cookie expired without retrying
+    probeMock.mockRejectedValueOnce(new ApiError('expired', 401, 'unauthorized'))
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('expired')
+    expect(onProbeFailureOrStopped).toHaveBeenCalledWith(VIEW)
+    await act(async () => {
+      vi.advanceTimersByTime(24 * 60 * 60 * 1000)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('recomputes session expiry on visibility restore and does not loop on timeout', async () => {
+    const { result } = renderHook(() => {
+      const viewsRef = useRef<Record<string, IdeViewState>>({ [VIEW]: makeReadyView() })
+      const mountedRef = useRef(true)
+      const renewal = useIdeSessionRenewal({
+        viewsRef,
+        mountedRef,
+        sessionReady: () => true,
+        updateView: (viewId, attempt, patch) => {
+          const current = viewsRef.current[viewId]
+          if (current == null || current.attempt !== attempt) return null
+          const next = { ...current, ...patch }
+          viewsRef.current = { ...viewsRef.current, [viewId]: next }
+          return next
+        },
+        onBindingConflict: vi.fn(),
+      })
+      return { renewal, viewsRef }
+    })
+
+    const serverNow = 1_700_000_000_000
+    probeMock.mockResolvedValueOnce({ serverTime: serverNow, expiresAt: serverNow + 20 * 60 * 1000 })
+    await act(async () => {
+      result.current.renewal.probeViewSession(VIEW)
+      await flushMicrotasks()
+    })
+    expect(probeMock).toHaveBeenCalledTimes(1)
+
+    // Tab goes hidden and returns -> re-probes GET and recalculates timer
+    let hidden = true
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    })
+    probeMock.mockResolvedValueOnce({ serverTime: serverNow + 16 * 60 * 1000, expiresAt: serverNow + 20 * 60 * 1000 })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+      hidden = false
+      document.dispatchEvent(new Event('visibilitychange'))
+      await flushMicrotasks()
+    })
+    expect(probeMock).toHaveBeenCalledTimes(2)
+
+    // Remaining <= 5 min on restore probe -> triggers immediate POST renewal; timeout stops looping
+    renewMock.mockRejectedValueOnce(new ApiError('Request timeout', undefined, 'timeout'))
+    await act(async () => {
+      vi.advanceTimersByTime(0)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(1)
+    expect(result.current.viewsRef.current[VIEW]?.cookieStatus).toBe('probe-error')
+
+    await act(async () => {
+      vi.advanceTimersByTime(60 * 60 * 1000)
+      await flushMicrotasks()
+    })
+    expect(renewMock).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    })
+  })
+})

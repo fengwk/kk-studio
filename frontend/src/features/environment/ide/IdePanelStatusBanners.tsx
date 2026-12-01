@@ -53,6 +53,7 @@ interface IdePanelStatusBannersProps {
   terminalError: string | undefined
   onOpenNewView: (environmentId: string) => void
   onRetryClaim: (environmentId: string) => void
+  onReprobeSession?: (viewId: string) => void
   onDismissCloseError: (viewId: string) => void
   commandMessage: (code: string | undefined, fallback: TranslationKey) => string
 }
@@ -61,7 +62,7 @@ interface IdePanelStatusBannersProps {
  * 面板顶部的状态横幅栈。
  *
  * <p>浏览器事件连接状态与 IDE 会话状态是两个事实，分别呈现；terminal 停止不显示持续重连。
- * 横幅只描述状态，不发命令——除三处需要用户介入的恢复入口（新视图、重试、关闭错误）。
+ * 横幅只描述状态，不发命令——除需要用户介入的恢复入口（新视图、重试/重入、关闭错误）。
  */
 export function IdePanelStatusBanners({
   storageUnavailable,
@@ -75,6 +76,7 @@ export function IdePanelStatusBanners({
   terminalError,
   onOpenNewView,
   onRetryClaim,
+  onReprobeSession,
   onDismissCloseError,
   commandMessage,
 }: IdePanelStatusBannersProps) {
@@ -178,6 +180,37 @@ export function IdePanelStatusBanners({
               }
             }}
             data-testid="ide-retry-claim-btn"
+          >
+            {t('ai.ide.retryClaim')}
+          </Button>
+        </div>
+      ) : null}
+      {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'expired' ? (
+        <div className="ide-panel-error-banner" role="alert" data-testid="ide-cookie-expired">
+          <span>{t('ai.ide.cookieExpired')}</span>
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={() => onRetryClaim(selectedView.viewId)}
+            data-testid="ide-reenter-btn"
+          >
+            {t('ai.ide.reenter')}
+          </Button>
+        </div>
+      ) : null}
+      {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'unavailable' ? (
+        <div className="ide-panel-warning-banner" role="status" data-testid="ide-cookie-unavailable">
+          <span>{t('ai.ide.cookieUnavailable')}</span>
+        </div>
+      ) : null}
+      {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'probe-error' ? (
+        <div className="ide-panel-warning-banner" role="status" data-testid="ide-cookie-probe-error">
+          <span>{t('ai.ide.cookieProbeError')}</span>
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={() => (onReprobeSession ? onReprobeSession(selectedView.viewId) : onRetryClaim(selectedView.viewId))}
+            data-testid="ide-reprobe-session-btn"
           >
             {t('ai.ide.retryClaim')}
           </Button>
