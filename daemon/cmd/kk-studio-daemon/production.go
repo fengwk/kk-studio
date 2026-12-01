@@ -121,10 +121,11 @@ func prepareDataDirectory(ctx context.Context, initial config.DaemonConfig, runE
 	releaseLock := func() {
 		recordCleanupFailure(runErr, "daemon directory lock release failed", directoryLock.Close())
 	}
-	// The lock can be released by a crash or after a failed supervisor shutdown. No platform
-	// exposes the previous daemon's complete set of managed scopes and their exit proofs here.
-	// Do not even open ide/views: a surviving process or draft recovery may still need it.
-	slog.Info("IDE orphan cleanup skipped", "resource", "ide/views", "reason", "previous process exit is not proven")
+	// The lock can be released by a crash or after a failed supervisor shutdown. Even a clean
+	// process shutdown does not persist proof that the editor no longer needs its descriptors.
+	if hasPossibleIDEOrphan(initial.DataDir) {
+		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
+	}
 	if err := (&skill.Installer{DataDir: initial.DataDir}).CleanupStaging(ctx); err != nil {
 		releaseLock()
 		return nil, nil, productionFailure("abandoned skill staging cleanup failed", err)
