@@ -19,6 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
@@ -113,7 +114,8 @@ class AnthropicErrorHandlingTest {
    * 对应上游 AnthropicChatModelErrorsTest#should_handle_error_responses 的 8 状态码错误映射矩阵。
    *
    * <p>测试意图：验证 upstream HTTP 状态码 400/401/403/404/413/429/500/503 分别被精准映射为 kk-studio 的
-   * ProviderErrorKind，且异常消息完整暴露原始 HTTP 状态码与响应正文，绝不向外暴露内部 transport message 或底层异常栈（cause 严格为 null）。
+   * ProviderErrorKind，且异常消息仅包含 HTTP 状态码与固定分类文案，不向外暴露响应正文、内部 transport message 或底层异常栈（cause 严格为
+   * null）。
    */
   @ParameterizedTest
   @MethodSource("errorMatrix")
@@ -125,7 +127,10 @@ class AnthropicErrorHandlingTest {
           "type": "error",
           "error": {
             "type": "does_not_matter",
-            "message": "Upstream error detail with token %s for status %d"
+            "message": "Upstream error detail with token %s for status %d",
+            "code": "fake-provider-code",
+            "request_id": "fake-request-id",
+            "cf_ray": "fake-cf-ray"
           }
         }
         """
@@ -148,15 +153,21 @@ class AnthropicErrorHandlingTest {
         mapped.kind(),
         () -> "HTTP " + httpStatusCode + " must map to " + expectedKind);
     assertEquals(
-        "HTTP " + httpStatusCode + "\n" + rawResponseBody,
+        "HTTP " + httpStatusCode + ": " + fixedMessage(expectedKind),
         mapped.getMessage(),
-        () -> "HTTP " + httpStatusCode + " must retain raw HTTP status and body");
+        () -> "HTTP " + httpStatusCode + " must use its fixed classified message");
     assertNull(
         mapped.getCause(),
         "cause must be strictly null to avoid leaking transport stack or underlying details");
 
-    // 严格断言上游 body 保留但内部 transport message 与底层 cause 绝不泄露
-    assertTrue(mapped.getMessage().contains(fakeToken));
+    // 合成凭据及上游诊断字段不得进入错误输出。
+    assertFalse(mapped.getMessage().contains(fakeToken));
+    assertFalse(mapped.getMessage().contains("fake-provider-code"));
+    assertFalse(mapped.getMessage().contains("fake-request-id"));
+    assertFalse(mapped.getMessage().contains("fake-cf-ray"));
+    assertNull(mapped.providerErrorCode());
+    assertNull(mapped.metadata().requestId());
+    assertNull(mapped.metadata().cfRay());
     assertFalse(
         mapped.getMessage().contains("Internal transport"),
         "message must never leak internal transport exception message");
@@ -263,8 +274,7 @@ class AnthropicErrorHandlingTest {
    * 对应上游 DefaultAnthropicClientTest#shouldHandleStreamingError。
    *
    * <p>测试意图：验证接收到 SSE 协议级 "error" 事件帧时，系统正确解析 error envelope 并由 AnthropicErrorMapper 映射为
-   * ProviderErrorKind.TRANSIENT 且完整保留事件 envelope JSON；同时确保底层流被立即取消， 且后续到达的事件或完成信号被完全静默，只触发且严格触发一次
-   * onError。
+   * ProviderErrorKind.TRANSIENT 且仅输出固定分类文案；同时确保底层流被立即取消， 且后续到达的事件或完成信号被完全静默，只触发且严格触发一次 onError。
    */
   @Test
   void shouldHandleStreamingError() throws Exception {
@@ -278,7 +288,7 @@ class AnthropicErrorHandlingTest {
 
           try (OutputStream os = exchange.getResponseBody()) {
             String sseErrorEvent =
-                "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Rate limit exceeded: quota 100 req/min exceeded with token fake-token-leak-999 on cluster node-42\"}}\n\n";
+                "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"code\":\"fake-provider-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"Rate limit exceeded: quota 100 req/min exceeded with token fake-token-leak-999 on cluster node-42\"}}\n\n";
             os.write(sseErrorEvent.getBytes(StandardCharsets.UTF_8));
             os.flush();
 
@@ -344,18 +354,22 @@ class AnthropicErrorHandlingTest {
     assertNotNull(error);
     assertEquals(
         ProviderErrorKind.TRANSIENT, error.kind(), "rate_limit_error in SSE must map to TRANSIENT");
-    assertTrue(error.getMessage().contains("rate_limit_error"));
-    assertTrue(error.getMessage().contains("Rate limit exceeded"));
-    assertTrue(error.getMessage().contains("fake-token-leak-999"));
-    assertTrue(error.getMessage().contains("node-42"));
+    assertEquals(AnthropicErrorMapper.MSG_TRANSIENT, error.getMessage());
+    assertFalse(error.getMessage().contains("rate_limit_error"));
+    assertFalse(error.getMessage().contains("fake-token-leak-999"));
+    assertFalse(error.getMessage().contains("node-42"));
+    assertNull(error.providerErrorCode());
+    assertNull(error.metadata().requestId());
+    assertNull(error.metadata().cfRay());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, error.metadata().transportStage());
     assertNull(error.getCause(), "cause must be null");
   }
 
   /**
-   * 验证通过真实本地 HTTP 服务端返回非 200 HTTP 状态时，全链路通过 AnthropicModelProvider.stream 派发异常并完整暴露响应正文。
+   * 验证通过真实本地 HTTP 服务端返回非 200 HTTP 状态时，全链路通过 AnthropicModelProvider.stream 派发固定分类错误。
    *
    * <p>测试意图：验证端到端 HTTP 层面的 500 故障在真实网络调用下精准流转至 ProviderStreamHandler.onError， 且不产生任何
-   * ProviderCompletion。
+   * ProviderCompletion，且响应正文中的合成凭据不进入错误输出。
    */
   @Test
   void should_propagate_http_status_error_via_model_provider_stream() throws Exception {
@@ -412,16 +426,15 @@ class AnthropicErrorHandlingTest {
     ProviderException error = errorRef.get();
     assertNotNull(error);
     assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
-    assertEquals(
-        "HTTP 500\n{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal backend crash fake-secret-500\"}}",
-        error.getMessage());
+    assertEquals("HTTP 500: " + AnthropicErrorMapper.MSG_TRANSIENT, error.getMessage());
+    assertFalse(error.getMessage().contains("fake-secret-500"));
     assertNull(error.getCause());
   }
 
   /**
-   * 验证从测试资源文件 error-response.json 读取的错误数据同样能够被完整保留并正确映射。
+   * 验证从测试资源文件 error-response.json 读取的错误数据可用于分类，但不会出现在错误消息中。
    *
-   * <p>测试意图：验证按包结构存放的结构化测试 fixture 正确加载，且其原始正文在异常消息中原样保留。
+   * <p>测试意图：验证按包结构存放的结构化测试 fixture 正确加载并映射为固定安全文案。
    */
   @Test
   void should_handle_error_response_from_fixture_resource() throws IOException {
@@ -441,10 +454,23 @@ class AnthropicErrorHandlingTest {
     ProviderException mapped = AnthropicErrorMapper.mapTransportException(ex);
     assertNotNull(mapped);
     assertEquals(ProviderErrorKind.INVALID_REQUEST, mapped.kind());
-    assertEquals(
-        "HTTP 400\n" + new String(fixtureBytes, StandardCharsets.UTF_8), mapped.getMessage());
+    assertEquals("HTTP 400: " + AnthropicErrorMapper.MSG_INVALID_REQUEST, mapped.getMessage());
+    assertFalse(mapped.getMessage().contains("sk-ant-secret-test-key"));
     assertNull(mapped.getCause());
     assertFalse(mapped.getMessage().contains("transport message"));
+  }
+
+  private static String fixedMessage(ProviderErrorKind kind) {
+    return switch (kind) {
+      case AUTHENTICATION -> AnthropicErrorMapper.MSG_AUTH;
+      case BILLING -> AnthropicErrorMapper.MSG_BILLING;
+      case CONTEXT_LIMIT -> AnthropicErrorMapper.MSG_CONTEXT_LIMIT;
+      case REQUEST_BODY_LIMIT -> AnthropicErrorMapper.MSG_REQUEST_BODY_LIMIT;
+      case INVALID_REQUEST -> AnthropicErrorMapper.MSG_INVALID_REQUEST;
+      case TRANSIENT -> AnthropicErrorMapper.MSG_TRANSIENT;
+      case INVALID_RESPONSE -> AnthropicErrorMapper.MSG_INVALID_RESPONSE;
+      default -> throw new AssertionError("Unexpected Anthropic error kind: " + kind);
+    };
   }
 
   private static ProviderRequest createTestRequest(String providerName, String modelName) {

@@ -7,12 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.IntNode;
 
 import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata.TransportStage;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
@@ -22,92 +24,46 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** 测试意图：验证 ProviderErrorHelper 的 HTTP 错误消息格式化、截断标记与静默错误判断逻辑。 */
+/** 锁定 HTTP 和 SSE 共用的失败输出边界，以及有限元数据的重试语义。 */
 class ProviderErrorHelperTest {
+
+  private static final ProviderErrorHelper.FallbackMessages MESSAGES =
+      new ProviderErrorHelper.FallbackMessages(
+          "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
 
   @Test
   @DisplayName("isSilentTransportKind 正确识别静默传输类型")
   void testIsSilentTransportKind() {
     assertTrue(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.CANCELLED));
-
     assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.TIMEOUT));
     assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.IO));
     assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.HTTP_STATUS));
     assertFalse(ProviderErrorHelper.isSilentTransportKind(TransportErrorKind.INVALID_RESPONSE));
   }
 
-  @Test
-  @DisplayName("formatHttpErrorMessage: 正文缺失时回退为 HTTP 状态码与 fallback")
-  void testFormatHttpErrorMessageWithoutBody() {
-    String fallback = "Default fallback error";
-
-    // null body with positive status
-    assertEquals(
-        "HTTP 401: " + fallback,
-        ProviderErrorHelper.formatHttpErrorMessage(401, null, false, fallback));
-
-    // empty body with positive status
-    assertEquals(
-        "HTTP 500: " + fallback,
-        ProviderErrorHelper.formatHttpErrorMessage(500, "", false, fallback));
-
-    // null body with zero or negative status
-    assertEquals(fallback, ProviderErrorHelper.formatHttpErrorMessage(0, null, false, fallback));
-    assertEquals(fallback, ProviderErrorHelper.formatHttpErrorMessage(-1, "", false, fallback));
-  }
-
-  @Test
-  @DisplayName("formatHttpErrorMessage: 完整保留原始正文及空白、非 JSON 与截断标记")
-  void testFormatHttpErrorMessageWithBody() {
-    String fallback = "Fallback";
-
-    // normal body without truncation
-    String body = "{\"error\":\"test\"}";
-    assertEquals(
-        "HTTP 400\n" + body,
-        ProviderErrorHelper.formatHttpErrorMessage(400, body, false, fallback));
-
-    // normal body with truncation
-    assertEquals(
-        "HTTP 400\n" + body + ProviderErrorHelper.TRUNCATION_MARKER,
-        ProviderErrorHelper.formatHttpErrorMessage(400, body, true, fallback));
-
-    // whitespace body must be preserved verbatim
-    String whitespaceBody = "   \n\t  ";
-    assertEquals(
-        "HTTP 400\n" + whitespaceBody,
-        ProviderErrorHelper.formatHttpErrorMessage(400, whitespaceBody, false, fallback));
-
-    // non-JSON body
-    String htmlBody = "<html><body>502 Bad Gateway</body></html>";
-    assertEquals(
-        "HTTP 502\n" + htmlBody,
-        ProviderErrorHelper.formatHttpErrorMessage(502, htmlBody, false, fallback));
-  }
-
-  @Test
-  @DisplayName("formatHttpErrorMessage(TransportException): 委托与边界检查")
-  void testFormatHttpErrorMessageFromException() {
-    String fallback = "Fallback";
-
-    // null exception returns fallback
-    assertEquals(
-        fallback, ProviderErrorHelper.formatHttpErrorMessage((TransportException) null, fallback));
-
-    // exception without body
-    TransportException exNoBody =
-        new TransportException(TransportErrorKind.HTTP_STATUS, "msg", 401, null, null, null);
-    assertEquals(
-        "HTTP 401: " + fallback, ProviderErrorHelper.formatHttpErrorMessage(exNoBody, fallback));
-
-    // exception with body and truncation
-    byte[] bodyBytes = "truncated error response".getBytes(StandardCharsets.UTF_8);
-    TransportException exTruncated =
-        new TransportException(
-            TransportErrorKind.HTTP_STATUS, "msg", 500, bodyBytes, true, null, null);
-    assertEquals(
-        "HTTP 500\ntruncated error response" + ProviderErrorHelper.TRUNCATION_MARKER,
-        ProviderErrorHelper.formatHttpErrorMessage(exTruncated, fallback));
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(
+      strings = {
+        "   \n\t  ",
+        "<html>fake-upstream-credential</html>",
+        "{\"error\":\"fake-upstream-credential\"",
+        "{\"error\":\"fake-upstream-credential\"}"
+      })
+  @DisplayName("HTTP 文案与正文内容及截断标记无关")
+  void httpMessageDoesNotDependOnBody(String body) {
+    byte[] bytes = body == null ? null : body.getBytes(StandardCharsets.UTF_8);
+    for (boolean truncated : new boolean[] {false, true}) {
+      ProviderException error =
+          mapTransport(
+              new TransportException(
+                  TransportErrorKind.HTTP_STATUS, "safe", 503, bytes, truncated, null, null));
+      assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+      assertEquals(503, error.httpStatus());
+      assertEquals("HTTP 503: transient", error.getMessage());
+      assertFalse(error.getMessage().contains("fake-upstream-credential"));
+      assertEquals(TransportStage.BEFORE_HEADERS, error.metadata().transportStage());
+    }
   }
 
   @Test
@@ -133,134 +89,76 @@ class ProviderErrorHelperTest {
   }
 
   @Test
-  @DisplayName("FallbackMessages: 各类别 fallback 查找")
+  @DisplayName("FallbackMessages: 各类别使用本地固定文案")
   void testFallbackMessages() {
-    ProviderErrorHelper.FallbackMessages messages =
-        new ProviderErrorHelper.FallbackMessages(
-            "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
-    assertEquals("auth", messages.fallbackForKind(ProviderErrorKind.AUTHENTICATION));
-    assertEquals("billing", messages.fallbackForKind(ProviderErrorKind.BILLING));
-    assertEquals("context", messages.fallbackForKind(ProviderErrorKind.CONTEXT_LIMIT));
-    assertEquals("body_limit", messages.fallbackForKind(ProviderErrorKind.REQUEST_BODY_LIMIT));
-    assertEquals("body_limit", messages.fallbackForKind(ProviderErrorKind.MEDIA_LIMIT));
-    assertEquals("invalid_req", messages.fallbackForKind(ProviderErrorKind.INVALID_REQUEST));
-    assertEquals("transient", messages.fallbackForKind(ProviderErrorKind.TRANSIENT));
-    assertEquals("invalid_resp", messages.fallbackForKind(ProviderErrorKind.INVALID_RESPONSE));
-    assertEquals("invalid_resp", messages.fallbackForKind(ProviderErrorKind.CANCELLED));
-    assertEquals("invalid_resp", messages.fallbackForKind(ProviderErrorKind.NO_AVAILABLE_MODEL));
+    assertEquals("auth", MESSAGES.fallbackForKind(ProviderErrorKind.AUTHENTICATION));
+    assertEquals("billing", MESSAGES.fallbackForKind(ProviderErrorKind.BILLING));
+    assertEquals("context", MESSAGES.fallbackForKind(ProviderErrorKind.CONTEXT_LIMIT));
+    assertEquals("body_limit", MESSAGES.fallbackForKind(ProviderErrorKind.REQUEST_BODY_LIMIT));
+    assertEquals("body_limit", MESSAGES.fallbackForKind(ProviderErrorKind.MEDIA_LIMIT));
+    assertEquals("invalid_req", MESSAGES.fallbackForKind(ProviderErrorKind.INVALID_REQUEST));
+    assertEquals("transient", MESSAGES.fallbackForKind(ProviderErrorKind.TRANSIENT));
+    assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.INVALID_RESPONSE));
+    assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.CANCELLED));
+    assertEquals("invalid_resp", MESSAGES.fallbackForKind(ProviderErrorKind.NO_AVAILABLE_MODEL));
   }
 
   @Test
   @DisplayName("mapTransportException: 传输异常映射骨架覆盖所有分支")
   void testMapTransportException() {
-    ProviderErrorHelper.FallbackMessages fallbacks =
-        new ProviderErrorHelper.FallbackMessages(
-            "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
-
-    // null exception
-    ProviderException exNull =
-        ProviderErrorHelper.mapTransportException(
-            null, "TestProvider", ex -> ProviderErrorKind.TRANSIENT, fallbacks);
+    ProviderException exNull = mapTransport(null);
     assertEquals(ProviderErrorKind.TRANSIENT, exNull.kind());
     assertEquals("transient", exNull.getMessage());
 
-    // CANCELLED -> null
-    assertNull(
-        ProviderErrorHelper.mapTransportException(
-            new TransportException(TransportErrorKind.CANCELLED, "c"),
-            "TestProvider",
-            ex -> ProviderErrorKind.TRANSIENT,
-            fallbacks));
+    assertNull(mapTransport(new TransportException(TransportErrorKind.CANCELLED, "c")));
 
-    // TIMEOUT
     ProviderException exTimeout =
-        ProviderErrorHelper.mapTransportException(
-            new TransportException(TransportErrorKind.TIMEOUT, "t"),
-            "TestProvider",
-            ex -> ProviderErrorKind.TRANSIENT,
-            fallbacks);
+        mapTransport(new TransportException(TransportErrorKind.TIMEOUT, "t"));
     assertEquals(ProviderErrorKind.TRANSIENT, exTimeout.kind());
     assertEquals("TestProvider request timed out", exTimeout.getMessage());
+    assertEquals(TransportStage.STREAM, exTimeout.metadata().transportStage());
 
-    // IO
-    ProviderException exIo =
-        ProviderErrorHelper.mapTransportException(
-            new TransportException(TransportErrorKind.IO, "io"),
-            "TestProvider",
-            ex -> ProviderErrorKind.TRANSIENT,
-            fallbacks);
+    ProviderException exIo = mapTransport(new TransportException(TransportErrorKind.IO, "io"));
     assertEquals(ProviderErrorKind.TRANSIENT, exIo.kind());
     assertEquals("TestProvider I/O error", exIo.getMessage());
 
-    // INVALID_RESPONSE
     ProviderException exInv =
-        ProviderErrorHelper.mapTransportException(
-            new TransportException(TransportErrorKind.INVALID_RESPONSE, "inv"),
-            "TestProvider",
-            ex -> ProviderErrorKind.TRANSIENT,
-            fallbacks);
+        mapTransport(new TransportException(TransportErrorKind.INVALID_RESPONSE, "inv"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, exInv.kind());
     assertEquals("invalid_resp", exInv.getMessage());
 
-    // HTTP_STATUS
-    byte[] body = "{\"error\":\"unauthorized\"}".getBytes(StandardCharsets.UTF_8);
-    TransportException httpEx =
-        new TransportException(TransportErrorKind.HTTP_STATUS, "err", 401, body, null, null);
     ProviderException exHttp =
-        ProviderErrorHelper.mapTransportException(
-            httpEx, "TestProvider", ex -> ProviderErrorKind.AUTHENTICATION, fallbacks);
+        mapTransport(
+            new TransportException(TransportErrorKind.HTTP_STATUS, "err", 401, null, null, null));
     assertEquals(ProviderErrorKind.AUTHENTICATION, exHttp.kind());
-    assertEquals("HTTP 401\n{\"error\":\"unauthorized\"}", exHttp.getMessage());
+    assertEquals("HTTP 401: auth", exHttp.getMessage());
     assertEquals(401, exHttp.httpStatus());
   }
 
-  @Test
-  @DisplayName("mapSseErrorEnvelope: SSE envelope 映射骨架")
-  void testMapSseErrorEnvelope() {
-    ObjectMapper mapper = JsonMapper.builder().build();
-
-    // null node
-    ProviderException exNull =
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {"null", "123", "\"fake-sse-credential\"", "[\"fake-sse-credential\"]"})
+  @DisplayName("SSE 空节点和非对象使用同一 INVALID_RESPONSE，且不读取状态或分类信号")
+  void nonObjectSseUsesFixedMessage(String json) {
+    JsonNode node =
+        json == null || json.isEmpty() ? null : JsonMapper.builder().build().readTree(json);
+    ProviderException error =
         ProviderErrorHelper.mapSseErrorEnvelope(
-            null, node -> ProviderErrorKind.INVALID_RESPONSE, "fallback_inv");
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, exNull.kind());
-    assertEquals("fallback_inv", exNull.getMessage());
-    assertNull(exNull.httpStatus());
-
-    // non-object node
-    ProviderException exNonObj =
-        ProviderErrorHelper.mapSseErrorEnvelope(
-            new IntNode(123), node -> ProviderErrorKind.INVALID_RESPONSE, "fallback_inv");
-    assertEquals(ProviderErrorKind.INVALID_RESPONSE, exNonObj.kind());
-    assertEquals("123", exNonObj.getMessage());
-    assertNull(exNonObj.httpStatus());
-
-    // 无状态协议：完整保留 envelope 文本，状态保持 null
-    JsonNode obj = mapper.createObjectNode().put("message", "custom_err");
-    ProviderException exObj =
-        ProviderErrorHelper.mapSseErrorEnvelope(
-            obj, node -> ProviderErrorKind.TRANSIENT, "fallback_inv");
-    assertEquals(ProviderErrorKind.TRANSIENT, exObj.kind());
-    assertEquals("{\"message\":\"custom_err\"}", exObj.getMessage());
-    assertNull(exObj.httpStatus());
-
-    // 带状态协议：提取 envelope 中的状态码
-    ProviderException exStatus =
-        ProviderErrorHelper.mapSseErrorEnvelope(
-            obj, node -> ProviderErrorKind.TRANSIENT, node -> 429, "fallback_inv");
-    assertEquals(ProviderErrorKind.TRANSIENT, exStatus.kind());
-    assertEquals("{\"message\":\"custom_err\"}", exStatus.getMessage());
-    assertEquals(429, exStatus.httpStatus());
+            node, ignored -> ProviderErrorKind.TRANSIENT, ignored -> 429, MESSAGES);
+    assertEquals(ProviderErrorKind.INVALID_RESPONSE, error.kind());
+    assertEquals("invalid_resp", error.getMessage());
+    assertFalse(error.getMessage().contains("fake-sse-credential"));
+    assertNull(error.httpStatus());
+    assertEquals(TransportStage.STREAM, error.metadata().transportStage());
   }
 
   @Test
-  @DisplayName("HTTP/SSE failure metadata retains only bounded safe diagnostic fields")
-  void failureMetadataIsPropagatedAndSanitized() {
-    ProviderErrorHelper.FallbackMessages fallbacks =
-        new ProviderErrorHelper.FallbackMessages(
-            "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
+  @DisplayName("HTTP 仅交付数字 Retry-After、布尔重试指令与原传输阶段")
+  void httpOmitsHeadersAndBodyText() {
     byte[] body =
-        "{\"error\":{\"code\":\"server_error\",\"retryable\":false}}"
+        """
+        {"error":{"code":"server_error","retryable":false,"retry":true,"message":"fake-upstream-credential","request_id":"req-body","cf_ray":"ray-body"}}
+        """
             .getBytes(StandardCharsets.UTF_8);
     TransportException transport =
         new TransportException(
@@ -270,78 +168,66 @@ class ProviderErrorHelperTest {
             body,
             false,
             Map.of(
-                "Retry-After", List.of("120"),
-                "X-Request-Id", List.of("req-123"),
-                "CF-Ray", List.of("ray-456"),
-                "Authorization", List.of("secret")),
-            null);
-    ProviderException http =
-        ProviderErrorHelper.mapTransportException(
-            transport, "provider", ignored -> ProviderErrorKind.TRANSIENT, fallbacks);
-    assertEquals(false, http.metadata().retryable());
-    assertEquals(120_000L, http.metadata().retryAfterMillis());
-    assertEquals("req-123", http.metadata().requestId());
-    assertEquals("ray-456", http.metadata().cfRay());
-    assertEquals("server_error", http.providerErrorCode());
-    assertTrue(http.getMessage().contains(new String(body, StandardCharsets.UTF_8)));
-
-    ObjectMapper mapper = JsonMapper.builder().build();
-    JsonNode event = mapper.readTree("{\"error\":{\"type\":\"upstream_error\",\"retry\":false}}");
-    ProviderException sse =
-        ProviderErrorHelper.mapSseErrorEnvelope(
-            event, ignored -> ProviderErrorKind.TRANSIENT, "invalid");
-    assertEquals(false, sse.metadata().retryable());
-    assertEquals("upstream_error", sse.providerErrorCode());
-    assertEquals(ModelFailureMetadata.TransportStage.STREAM, sse.metadata().transportStage());
+                "Retry-After",
+                List.of("120"),
+                "X-Request-Id",
+                List.of("req-header"),
+                "CF-Ray",
+                List.of("ray-header"),
+                "Authorization",
+                List.of("fake-header-credential")),
+            null,
+            TransportStage.STREAM);
+    ProviderException error = mapTransport(transport);
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals(503, error.httpStatus());
+    assertEquals("HTTP 503: transient", error.getMessage());
+    assertFalse(error.getMessage().contains("fake-upstream-credential"));
+    assertNull(error.providerErrorCode());
+    assertEquals(
+        new ModelFailureMetadata(null, null, false, 120_000L, null, null, TransportStage.STREAM),
+        error.metadata());
   }
 
   @Test
-  @DisplayName("Unsafe external IDs are bounded without replacing HTTP or SSE failures")
-  void unsafeExternalIdsDoNotMaskFailures() throws Exception {
-    ProviderErrorHelper.FallbackMessages fallbacks =
-        new ProviderErrorHelper.FallbackMessages(
-            "auth", "billing", "context", "body_limit", "invalid_req", "transient", "invalid_resp");
-    String longId = "r".repeat(300);
-    byte[] body =
-        "{\"error\":{\"code\":\"server_error\",\"retryable\":false}}"
-            .getBytes(StandardCharsets.UTF_8);
-    TransportException transport =
-        new TransportException(
-            TransportErrorKind.HTTP_STATUS,
-            "safe",
-            503,
-            body,
-            false,
-            Map.of("X-Request-Id", List.of(longId + "\r\nInjected")),
-            null);
-
-    ProviderException http =
-        ProviderErrorHelper.mapTransportException(
-            transport, "provider", ignored -> ProviderErrorKind.TRANSIENT, fallbacks);
-    assertEquals(ProviderErrorKind.TRANSIENT, http.kind());
-    assertEquals(503, http.httpStatus());
-    assertEquals("server_error", http.providerErrorCode());
-    assertEquals(false, http.metadata().retryable());
-    assertEquals("r".repeat(256), http.metadata().requestId());
-
-    ObjectMapper mapper = JsonMapper.builder().build();
-    JsonNode event =
-        mapper
-            .createObjectNode()
-            .putObject("error")
-            .put("code", "server_error")
-            .put("retryable", false)
-            .put("request_id", "req\r\n" + longId);
-    ProviderException sse =
+  @DisplayName("SSE 保留 retry 别名和 terminal 重试否决，不输出 envelope 文本字段")
+  void sseTerminalOverridesRetryWithoutEchoingEnvelope() {
+    JsonNode envelope =
+        JsonMapper.builder()
+            .build()
+            .readTree(
+                """
+        {"response":{"error":{"type":"upstream_error","retry":true,"message":"fake-sse-credential","requestId":"req-sse","cfRay":"ray-sse"}}}
+        """);
+    ProviderException retry =
         ProviderErrorHelper.mapSseErrorEnvelope(
-            event, ignored -> ProviderErrorKind.TRANSIENT, ignored -> 503, "invalid");
-    assertEquals(ProviderErrorKind.TRANSIENT, sse.kind());
-    assertEquals(503, sse.httpStatus());
-    assertEquals("server_error", sse.providerErrorCode());
-    assertEquals(false, sse.metadata().retryable());
-    assertEquals(256, sse.metadata().requestId().length());
-    assertFalse(sse.metadata().requestId().contains("\r"));
-    assertFalse(sse.metadata().requestId().contains("\n"));
+            envelope, ignored -> ProviderErrorKind.TRANSIENT, MESSAGES);
+    assertEquals(ProviderErrorKind.TRANSIENT, retry.kind());
+    assertEquals("transient", retry.getMessage());
+    assertNull(retry.httpStatus());
+    assertNull(retry.providerErrorCode());
+    assertEquals(
+        new ModelFailureMetadata(null, null, true, null, null, null, TransportStage.STREAM),
+        retry.metadata());
+
+    JsonNode terminal =
+        JsonMapper.builder()
+            .build()
+            .readTree(
+                """
+        {"error":{"code":"server_error","retryable":true,"terminal":true,"message":"fake-sse-credential","request_id":"req-sse","cf_ray":"ray-sse"}}
+        """);
+    ProviderException error =
+        ProviderErrorHelper.mapSseErrorEnvelope(
+            terminal, ignored -> ProviderErrorKind.TRANSIENT, ignored -> 429, MESSAGES);
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals(429, error.httpStatus());
+    assertEquals("HTTP 429: transient", error.getMessage());
+    assertFalse(error.getMessage().contains("fake-sse-credential"));
+    assertNull(error.providerErrorCode());
+    assertEquals(
+        new ModelFailureMetadata(null, null, false, null, null, null, TransportStage.STREAM),
+        error.metadata());
   }
 
   @Test
@@ -352,5 +238,13 @@ class ProviderErrorHelperTest {
             .withIdentity("provider\r\nname", "m".repeat(300));
     assertEquals("providername", metadata.provider());
     assertEquals(256, metadata.model().length());
+  }
+
+  private static ProviderException mapTransport(TransportException transport) {
+    return ProviderErrorHelper.mapTransportException(
+        transport,
+        "TestProvider",
+        exception -> ProviderErrorHelper.classifyHttpStatus(exception.statusCode()),
+        MESSAGES);
   }
 }

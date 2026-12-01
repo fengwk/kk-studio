@@ -279,9 +279,11 @@ class AnthropicModelProviderIntegrationTest {
         "/v1/messages",
         exchange -> {
           byte[] errorBody =
-              "{\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid api key\"}}"
+              "{\"error\":{\"type\":\"authentication_error\",\"code\":\"fake-provider-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"invalid api key fake-key-in-response\"}}"
                   .getBytes(StandardCharsets.UTF_8);
           exchange.getResponseHeaders().set("Content-Type", "application/json");
+          exchange.getResponseHeaders().set("x-request-id", "fake-header-request-id");
+          exchange.getResponseHeaders().set("cf-ray", "fake-header-cf-ray");
           exchange.sendResponseHeaders(401, errorBody.length);
           try (OutputStream os = exchange.getResponseBody()) {
             os.write(errorBody);
@@ -339,9 +341,16 @@ class AnthropicModelProviderIntegrationTest {
     ProviderException error = errorRef.get();
     assertNotNull(error);
     assertEquals(ProviderErrorKind.AUTHENTICATION, error.kind());
-    assertEquals(
-        "HTTP 401\n{\"error\":{\"type\":\"authentication_error\",\"message\":\"invalid api key\"}}",
-        error.getMessage());
+    assertEquals("HTTP 401: " + AnthropicErrorMapper.MSG_AUTH, error.getMessage());
+    assertFalse(error.getMessage().contains("fake-key-in-response"));
+    assertFalse(error.getMessage().contains("fake-provider-code"));
+    assertFalse(error.getMessage().contains("fake-request-id"));
+    assertFalse(error.getMessage().contains("fake-cf-ray"));
+    assertFalse(error.getMessage().contains("fake-header-request-id"));
+    assertFalse(error.getMessage().contains("fake-header-cf-ray"));
+    assertNull(error.providerErrorCode());
+    assertNull(error.metadata().requestId());
+    assertNull(error.metadata().cfRay());
   }
 
   @Test

@@ -214,8 +214,7 @@ locale 支持 en-US/zh-CN，其他回退英文。错误类别与成员见[系统
 Daemon 准入请求同时携带卡片 UUID、进程 UUID 与协议版本，服务端先核对 UUID 与注册凭据所属卡片一致再取得租约；通用 Environment 响应只返回安全投影，不回显 token。
 Plugin auth 请求 no-store，凭据只在数据库中保存，任何响应都不回显。
 Storage/Canvas 签发有限期 URL，客户端使用受控存储入口。
-Provider 上游错误正文沿其协议契约进入持久记录与客户端，可能包含上游回显的敏感信息；
-处理边界见 [Harness Model](harness-model.md#上游错误原样透传)。
+Provider HTTP/SSE 错误只向持久记录与客户端交付本地固定分类文案及受限结构化字段；有界上游正文仍可用于分类，但原始正文、SSE 内容和上游 code/request-id/cf-ray 不交付。模型错误 schema 与 DTO 保持不变，历史记录不迁移；处理边界见 [Harness Model](harness-model.md#provider-错误分类与交付边界)。
 
 ## 通知与浏览器事件
 

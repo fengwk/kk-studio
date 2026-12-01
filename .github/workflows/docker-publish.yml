@@ -7,7 +7,9 @@
 #
 # 每次触发先跑低成本的版本/文档/敏感数据 preflight。`main` 随后并行执行 Java 仓库门禁、
 # 前端门禁与可复用 Daemon CI；Java 门禁只构建一次带内嵌前端的发行 Fat JAR，并把它
-# 作为同 run artifact 交给 publish。`dev` 不跑全量门禁，直接从源码构建镜像。真实模型 E2E 与真实端到端 UI E2E 不在本文工作流内。
+# 作为同 run artifact 交给 publish。`dev` push 不跑全量门禁，直接从源码构建镜像。
+# 发往 `main` 或 `dev` 的 PR 复用 Java 门禁，不暂存或上传发布 artifact，也不运行镜像发布。
+# 真实模型 E2E 与真实端到端 UI E2E 不在此工作流内。
 #
 # Registry credential 只来自 Actions secrets，不作为 build arg、不进入 image layer
 # 或 build log。
@@ -15,6 +17,10 @@ name: docker-publish
 
 on:
   push:
+    branches:
+      - main
+      - dev
+  pull_request:
     branches:
       - main
       - dev
@@ -71,7 +77,7 @@ jobs:
   validate:
     name: validate repository
     needs: preflight
-    if: github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
+    if: github.event_name == 'pull_request' || github.ref_name == 'main' || (github.event_name == 'workflow_dispatch' && inputs.validate_only)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -142,6 +148,7 @@ jobs:
             -Dsurefire.failIfNoSpecifiedTests=false \
             "-Dkkstudio.startup.test.jar=${APP_JAR}"
       - name: Stage the verified distribution artifact
+        if: github.event_name != 'pull_request'
         # 只把已验收的 Fat JAR 与版本/提交/摘要清单放进 artifact；
         # 上传目录由脚本重建为封闭文件集合，不包含工作树、环境或凭据。
         env:
@@ -155,6 +162,7 @@ jobs:
             --version "${APP_VERSION}" \
             --source-commit "$GITHUB_SHA"
       - name: Upload the verified distribution artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           # 绑定当前 run 的提交 SHA；publish 只按同 SHA 从本 run 下载，不查找“最近成功”。
@@ -226,6 +234,7 @@ jobs:
       ${{
         always()
         && !cancelled()
+        && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         && !(github.event_name == 'workflow_dispatch' && inputs.validate_only)
         && needs.preflight.result == 'success'
         && (

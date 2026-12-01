@@ -90,10 +90,11 @@ class OpenAiChatSecurityTest {
   }
 
   @Test
-  @DisplayName("错误透传与安全防护：完整保留上游响应 body，且绝不上抛请求凭证、内部 transport 消息与底层 cause")
+  @DisplayName("HTTP 错误固定文案不回显响应 body、请求凭证、内部 transport 消息与底层 cause")
   void testExceptionDoesNotLeakErrorBody() {
     String upstreamBody =
-        "{\"error\":{\"message\":\"Invalid authorization fake-token-123456\",\"type\":\"invalid_request_error\"}}";
+        "{\"error\":{\"message\":\"Invalid authorization fake-token-123456\",\"type\":\"invalid_request_error\","
+            + "\"request_id\":\"http-request-private\",\"cf_ray\":\"http-ray-private\"}}";
     TransportException tex =
         new TransportException(
             TransportErrorKind.HTTP_STATUS,
@@ -106,7 +107,13 @@ class OpenAiChatSecurityTest {
 
     ProviderException pe = OpenAiChatErrorMapper.mapTransportException(tex);
     assertNotNull(pe);
-    assertEquals("HTTP 401\n" + upstreamBody, pe.getMessage());
+    assertEquals("HTTP 401: " + OpenAiChatErrorMapper.MSG_AUTH, pe.getMessage());
+    assertFalse(pe.getMessage().contains("fake-token-123456"));
+    assertFalse(pe.getMessage().contains("http-request-private"));
+    assertFalse(pe.getMessage().contains("http-ray-private"));
+    assertNull(pe.providerErrorCode());
+    assertNull(pe.metadata().requestId());
+    assertNull(pe.metadata().cfRay());
     assertFalse(pe.getMessage().contains("internal transport failure"));
     assertNull(pe.getCause());
   }

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl.gemini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -375,7 +376,11 @@ class GeminiModelProviderUnitTest {
         "{\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" back\"}]},\"finishReason\":\"STOP\"}]}";
     String doneFrame = "[DONE]";
     String blankFrame = "   ";
-    String errorFrame = "{\"error\":{\"code\":500,\"message\":\"boom\",\"status\":\"INTERNAL\"}}";
+    String errorFrame =
+        """
+        {"error":{"code":500,"message":"fake-gemini-sse-credential","status":"INTERNAL","retry":true,"terminal":true}}
+        """;
+    List<ProviderException> failures = new ArrayList<>();
     List<String> protocolEventTypes = new ArrayList<>();
     List<String> protocolEventData = new ArrayList<>();
     List<String> deliveryOrder = new ArrayList<>();
@@ -406,6 +411,7 @@ class GeminiModelProviderUnitTest {
 
               @Override
               public void onError(ProviderException error) {
+                failures.add(error);
                 deliveryOrder.add("error");
               }
 
@@ -430,6 +436,14 @@ class GeminiModelProviderUnitTest {
     assertEquals(
         List.of("protocol", "error"),
         deliveryOrder.subList(deliveryOrder.size() - 2, deliveryOrder.size()));
+    // 原始错误只进入 attempt 回调，规范化错误保留状态与 terminal 重试否决。
+    assertEquals(1, failures.size());
+    ProviderException error = failures.getFirst();
+    assertEquals(ProviderErrorKind.TRANSIENT, error.kind());
+    assertEquals(500, error.httpStatus());
+    assertEquals("HTTP 500: Gemini transient failure", error.getMessage());
+    assertFalse(error.getMessage().contains("fake-gemini-sse-credential"));
+    assertFalse(error.metadata().retryable());
   }
 
   private static final String CHUNK_HI =

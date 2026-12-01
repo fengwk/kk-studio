@@ -4,22 +4,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.model.ModelFailureMetadata;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
-import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderErrorHelper;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportErrorKind;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.TransportException;
 
 import java.nio.charset.StandardCharsets;
 
-/** 测试意图：验证 AnthropicErrorMapper 错误分类及客户端所见即所得错误正文保留保证。 */
+/** 测试意图：验证 AnthropicErrorMapper 错误分类及固定安全错误文案。 */
 class AnthropicErrorMapperTest {
 
   private static final ObjectMapper MAPPER = JsonMapper.builder().build();
@@ -56,7 +55,7 @@ class AnthropicErrorMapperTest {
                 503,
                 "{\"error\":{\"type\":\"api_error\",\"code\":\"server_error\",\"retryable\":false}}"));
     assertFalse(failure.metadata().retryable());
-    assertEquals("server_error", failure.providerErrorCode());
+    assertNull(failure.providerErrorCode());
     assertEquals(503, failure.httpStatus());
   }
 
@@ -134,9 +133,9 @@ class AnthropicErrorMapperTest {
   }
 
   @Test
-  void retainsRawBodyAndNeverLeaksInternalTransportMessageOrCause() {
+  void usesFixedHttpMessageAndNeverLeaksCredentialsOrCause() {
     String rawBody =
-        "{\"error\":{\"type\":\"authentication_error\",\"message\":\"fake-key-123456789\"}}";
+        "{\"error\":{\"type\":\"authentication_error\",\"code\":\"fake-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"fake-key-123456789\"}}";
     TransportException ex =
         new TransportException(
             TransportErrorKind.HTTP_STATUS,
@@ -150,11 +149,17 @@ class AnthropicErrorMapperTest {
     ProviderException mapped = AnthropicErrorMapper.mapTransportException(ex);
     assertNotNull(mapped);
     assertEquals(ProviderErrorKind.AUTHENTICATION, mapped.kind());
-    assertEquals("HTTP 401\n" + rawBody, mapped.getMessage());
+    assertEquals("HTTP 401: " + AnthropicErrorMapper.MSG_AUTH, mapped.getMessage());
     assertNull(
         mapped.getCause(), "cause must be null to prevent sensitive stack or exception leaks");
-    assertTrue(mapped.getMessage().contains("fake-key-123456789"));
+    assertFalse(mapped.getMessage().contains("fake-key-123456789"));
+    assertFalse(mapped.getMessage().contains("fake-code"));
+    assertFalse(mapped.getMessage().contains("fake-request-id"));
+    assertFalse(mapped.getMessage().contains("fake-cf-ray"));
     assertFalse(mapped.getMessage().contains("internal raw message"));
+    assertNull(mapped.providerErrorCode());
+    assertNull(mapped.metadata().requestId());
+    assertNull(mapped.metadata().cfRay());
   }
 
   @Test
@@ -174,7 +179,8 @@ class AnthropicErrorMapperTest {
             null);
     ProviderException ex503 = AnthropicErrorMapper.mapTransportException(malformedBody);
     assertEquals(ProviderErrorKind.TRANSIENT, ex503.kind());
-    assertEquals("HTTP 503\nnot json", ex503.getMessage());
+    assertEquals("HTTP 503: " + AnthropicErrorMapper.MSG_TRANSIENT, ex503.getMessage());
+    assertFalse(ex503.getMessage().contains("not json"));
 
     // HTTP 状态带 null body 回退
     TransportException nullBody =
@@ -192,42 +198,58 @@ class AnthropicErrorMapperTest {
   }
 
   @Test
-  void mapsSseErrorEnvelopeBranches() throws Exception {
+  void mapsSseErrorEnvelopeToFixedMessagesAndStreamStage() throws Exception {
     assertNull(AnthropicErrorMapper.mapTransportException(null).getCause());
 
-    // null envelope
     ProviderException exNull = AnthropicErrorMapper.mapSseErrorEnvelope(null);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, exNull.kind());
     assertEquals(AnthropicErrorMapper.MSG_INVALID_RESPONSE, exNull.getMessage());
+    assertSafeSseMetadata(exNull);
 
-    // non-object envelope 保留其 node 字符串
-    ProviderException exArray = AnthropicErrorMapper.mapSseErrorEnvelope(MAPPER.readTree("[]"));
+    ProviderException exArray =
+        AnthropicErrorMapper.mapSseErrorEnvelope(MAPPER.readTree("[\"fake-sse-credential\"]"));
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, exArray.kind());
-    assertEquals("[]", exArray.getMessage());
+    assertEquals(AnthropicErrorMapper.MSG_INVALID_RESPONSE, exArray.getMessage());
+    assertSafeSseMetadata(exArray);
+    assertFalse(exArray.getMessage().contains("fake-sse-credential"));
 
-    // top-level type
-    var topTypeNode = MAPPER.readTree("{\"type\":\"rate_limit_error\",\"extra_meta\":true}");
+    var topTypeNode =
+        MAPPER.readTree(
+            "{\"type\":\"rate_limit_error\",\"code\":\"fake-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"fake-sse-credential\"}");
     ProviderException exTopType = AnthropicErrorMapper.mapSseErrorEnvelope(topTypeNode);
     assertEquals(ProviderErrorKind.TRANSIENT, exTopType.kind());
-    assertEquals(topTypeNode.toString(), exTopType.getMessage());
-    assertTrue(exTopType.getMessage().contains("extra_meta"));
+    assertEquals(AnthropicErrorMapper.MSG_TRANSIENT, exTopType.getMessage());
+    assertSafeSseMetadata(exTopType);
+    assertFalse(exTopType.getMessage().contains("fake-sse-credential"));
 
-    // error.type
     var nestedNode =
-        MAPPER.readTree("{\"error\":{\"type\":\"authentication_error\",\"detail\":\"bad key\"}}");
+        MAPPER.readTree(
+            "{\"error\":{\"type\":\"authentication_error\",\"code\":\"fake-code\",\"request_id\":\"fake-request-id\",\"cf_ray\":\"fake-cf-ray\",\"message\":\"fake-sse-credential\"}}");
     ProviderException exNested = AnthropicErrorMapper.mapSseErrorEnvelope(nestedNode);
     assertEquals(ProviderErrorKind.AUTHENTICATION, exNested.kind());
-    assertEquals(nestedNode.toString(), exNested.getMessage());
+    assertEquals(AnthropicErrorMapper.MSG_AUTH, exNested.getMessage());
+    assertSafeSseMetadata(exNested);
+    assertFalse(exNested.getMessage().contains("fake-sse-credential"));
 
-    // unknown type
-    var unknownNode = MAPPER.readTree("{\"error\":{\"type\":\"some_bizarre_error\"}}");
+    var unknownNode =
+        MAPPER.readTree(
+            "{\"error\":{\"type\":\"some_bizarre_error\",\"message\":\"fake-sse-credential\"}}");
     ProviderException exUnknown = AnthropicErrorMapper.mapSseErrorEnvelope(unknownNode);
     assertEquals(ProviderErrorKind.INVALID_RESPONSE, exUnknown.kind());
-    assertEquals(unknownNode.toString(), exUnknown.getMessage());
+    assertEquals(AnthropicErrorMapper.MSG_INVALID_RESPONSE, exUnknown.getMessage());
+    assertSafeSseMetadata(exUnknown);
+    assertFalse(exUnknown.getMessage().contains("fake-sse-credential"));
+  }
+
+  private static void assertSafeSseMetadata(ProviderException failure) {
+    assertNull(failure.providerErrorCode());
+    assertNull(failure.metadata().requestId());
+    assertNull(failure.metadata().cfRay());
+    assertEquals(ModelFailureMetadata.TransportStage.STREAM, failure.metadata().transportStage());
   }
 
   @Test
-  @DisplayName("完整保留空白、多行 Unicode 与截断标记")
+  @DisplayName("HTTP 错误消息固定且不包含空白、Unicode 或截断正文")
   void testWhitespaceUnicodeAndTruncation() {
     String whitespaceBody = "  \n\t  {\"error\":{\"type\":\"invalid_request_error\"}}  \n";
     TransportException exWhitespace =
@@ -239,7 +261,9 @@ class AnthropicErrorMapperTest {
             null,
             null);
     ProviderException peWhitespace = AnthropicErrorMapper.mapTransportException(exWhitespace);
-    assertEquals("HTTP 400\n" + whitespaceBody, peWhitespace.getMessage());
+    assertEquals(
+        "HTTP 400: " + AnthropicErrorMapper.MSG_INVALID_REQUEST, peWhitespace.getMessage());
+    assertFalse(peWhitespace.getMessage().contains(whitespaceBody));
 
     String unicodeBody = "Anthropic 错误：\n类型：服务过载 \uD83D\uDEA8\n提示：请稍后再试";
     TransportException exUnicode =
@@ -252,7 +276,8 @@ class AnthropicErrorMapperTest {
             null);
     ProviderException peUnicode = AnthropicErrorMapper.mapTransportException(exUnicode);
     assertEquals(ProviderErrorKind.TRANSIENT, peUnicode.kind());
-    assertEquals("HTTP 529\n" + unicodeBody, peUnicode.getMessage());
+    assertEquals("HTTP 529: " + AnthropicErrorMapper.MSG_TRANSIENT, peUnicode.getMessage());
+    assertFalse(peUnicode.getMessage().contains("服务过载"));
 
     byte[] partialBytes =
         "{\"type\":\"error\",\"error\":{\"type\":\"api_err...".getBytes(StandardCharsets.UTF_8);
@@ -260,11 +285,8 @@ class AnthropicErrorMapperTest {
         new TransportException(
             TransportErrorKind.HTTP_STATUS, "status", 500, partialBytes, true, null, null);
     ProviderException peTruncated = AnthropicErrorMapper.mapTransportException(exTruncated);
-    assertEquals(
-        "HTTP 500\n"
-            + new String(partialBytes, StandardCharsets.UTF_8)
-            + ProviderErrorHelper.TRUNCATION_MARKER,
-        peTruncated.getMessage());
+    assertEquals("HTTP 500: " + AnthropicErrorMapper.MSG_TRANSIENT, peTruncated.getMessage());
+    assertFalse(peTruncated.getMessage().contains("api_err"));
   }
 
   private static void assertMappedStatus(int status, String body, ProviderErrorKind expectedKind) {
@@ -279,6 +301,20 @@ class AnthropicErrorMapperTest {
     ProviderException mapped = AnthropicErrorMapper.mapTransportException(ex);
     assertNotNull(mapped);
     assertEquals(expectedKind, mapped.kind());
-    assertEquals("HTTP " + status + "\n" + body, mapped.getMessage());
+    assertEquals("HTTP " + status + ": " + fixedMessage(expectedKind), mapped.getMessage());
+    assertFalse(mapped.getMessage().contains(body));
+  }
+
+  private static String fixedMessage(ProviderErrorKind kind) {
+    return switch (kind) {
+      case AUTHENTICATION -> AnthropicErrorMapper.MSG_AUTH;
+      case BILLING -> AnthropicErrorMapper.MSG_BILLING;
+      case CONTEXT_LIMIT -> AnthropicErrorMapper.MSG_CONTEXT_LIMIT;
+      case REQUEST_BODY_LIMIT -> AnthropicErrorMapper.MSG_REQUEST_BODY_LIMIT;
+      case INVALID_REQUEST -> AnthropicErrorMapper.MSG_INVALID_REQUEST;
+      case TRANSIENT -> AnthropicErrorMapper.MSG_TRANSIENT;
+      case INVALID_RESPONSE -> AnthropicErrorMapper.MSG_INVALID_RESPONSE;
+      default -> throw new AssertionError("Unexpected Anthropic error kind: " + kind);
+    };
   }
 }

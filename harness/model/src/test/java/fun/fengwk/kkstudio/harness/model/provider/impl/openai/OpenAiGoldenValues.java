@@ -473,9 +473,7 @@ final class OpenAiGoldenValues {
     values.put(
         "responses-stream-duplicate-item-identity",
         "INVALID_RESPONSE|duplicate output item has a different identity");
-    values.put(
-        "responses-stream-failed-event",
-        "TRANSIENT|{\"type\":\"response.failed\",\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"boom\"}}}");
+    values.put("responses-stream-failed-event", "TRANSIENT|OpenAI Responses transient failure");
     values.put(
         "responses-stream-incomplete",
         "{\"protocolEvents\":[],\"events\":[{\"kind\":\"toolCall\",\"index\":0,\"id\":\"call_2\",\"name\":\"lookup\",\"argumentsJson\":null},{\"kind\":\"toolCall\",\"index\":0,\"id\":null,\"name\":null,\"argumentsJson\":\"{\\\"q\\\":\\\"P\"}],\"blocks\":[],\"stopReason\":\"LENGTH\",\"usage\":{\"inputTokens\":7,\"outputTokens\":3,\"cacheReadTokens\":0,\"cacheWriteTokens\":0,\"cacheWriteByTtl\":[],\"reasoningTokens\":null,\"providerTotalTokens\":null},\"requestId\":\"resp_2\",\"serviceTier\":null,\"rawUsageJson\":\"{\\\"input_tokens\\\":7,\\\"output_tokens\\\":3}\",\"toolCallDiagnostics\":[{\"callIndex\":0,\"id\":\"call_2\",\"name\":\"lookup\",\"partialArguments\":\"{\\\"q\\\":\\\"P\",\"message\":\"tool call arguments truncated or malformed\"}]}");
