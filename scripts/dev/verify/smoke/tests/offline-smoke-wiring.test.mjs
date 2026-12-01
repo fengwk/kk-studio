@@ -16,6 +16,7 @@ import { functionBatch } from '../offline-canvas-contract.mjs'
 import {
   canvasBlobUrlPath,
   createAndRun,
+  createAssignedWorkspace,
   createClient,
   createStubCatalog,
   initializeOpencliPlugin,
@@ -24,6 +25,7 @@ import {
 import { CANVAS_ID, documentDto, functionDefinitions, functionVersion, patchDto, runDto } from './support/canvas-dto.mjs'
 
 const REPOSITORY_ROOT = repositoryRoot()
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const clone = (value) => structuredClone(value)
 
 test('application client reads resource bodies and empty 204 responses', async () => {
@@ -118,6 +120,61 @@ class CreateAndRunHarness {
     return createAndRun(client, CANVAS_ID, functionName, name, parameters, checkpointCount)
   }
 }
+
+test('test intent: Workspace smoke creates administratively, assigns the current identity, then uses membership API', async () => {
+  // Workspace IDs are derived (v3); the idempotency key and user ID are random (v4).
+  const workspaceId = '54d18f6a-2bfd-3260-9e6d-307226e3d083'
+  const userId = randomUUID()
+  const requests = []
+  const workspace = { id: workspaceId, title: 'offline-smoke' }
+  const identity = { id: userId, username: 'kkstudio', role: 'ADMIN' }
+  const session = `studio_session=${randomUUID()}`
+  const memberPath = `/api/admin/workspaces/${workspaceId}/members/${userId}`
+  const server = createServer(async (request, response) => {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    const { method, url, headers } = request
+    if (method === 'POST' && url === '/api/auth/login') {
+      return response.writeHead(200, { 'Set-Cookie': `${session}; HttpOnly`, 'Content-Type': 'application/json' })
+        .end(JSON.stringify(identity))
+    }
+    if (headers.cookie !== session) return response.writeHead(401).end()
+    requests.push({ method, url, headers, body: Buffer.concat(chunks).toString() })
+    if (method === 'PUT' && url === memberPath) return response.writeHead(204).end()
+    const data = {
+      'POST /api/admin/workspaces': workspace,
+      'GET /api/auth/me': identity,
+      'GET /api/workspaces': [workspace],
+    }[`${method} ${url}`]
+    if (!data) return response.writeHead(404).end()
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const baseUrl = `http://127.0.0.1:${server.address().port}`
+  try {
+    const client = createClient(baseUrl)
+    await client.login('fixture', 'fixture')
+    assert.deepEqual(await createAssignedWorkspace(client), workspace)
+    assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
+      ['POST', '/api/admin/workspaces'],
+      ['GET', '/api/auth/me'],
+      ['PUT', memberPath],
+      ['GET', '/api/workspaces'],
+    ])
+    assert.deepEqual(JSON.parse(requests[0].body), {
+      title: 'offline-smoke',
+      rootFolderName: 'Root',
+      defaultAgentName: 'default-assistant',
+      defaultYoloEnabled: false,
+    })
+    assert.equal(requests[0].headers['content-type'], 'application/json')
+    assert.match(requests[0].headers['idempotency-key'], UUID_V4)
+    assert.equal(requests[2].body, '')
+    assert.equal(requests[2].headers.origin, baseUrl)
+  } finally {
+    await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
+  }
+})
 
 test('test intent: createAndRun sends flat args, settles the revision and replays without side effects', async () => {
   for (const [functionName, name, parameters, checkpoints] of [
@@ -233,7 +290,9 @@ test('test intent: Canvas Blob signing uses holder-scoped Blob routes, never res
 })
 
 test('test intent: blob upload reads the current PENDING/READY union and enforces create-only PUT', async () => {
-  const image = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+  const image = Buffer.alloc(24)
+  image.writeUInt32BE(2, 16)
+  image.writeUInt32BE(3, 20)
   const sha256 = createHash('sha256').update(image).digest('hex')
   const uploadId = randomUUID()
   const blobId = randomUUID()
@@ -273,7 +332,16 @@ test('test intent: blob upload reads the current PENDING/READY union and enforce
     [
       'POST',
       '/api/platform/storage/uploads',
-      { filename: 'tiny.png', mediaType: 'image/png', sizeBytes: String(image.length), sha256 },
+      {
+        filename: 'tiny.png',
+        mediaType: 'image/png',
+        originalWidth: 2,
+        originalHeight: 3,
+        storedWidth: 2,
+        storedHeight: 3,
+        sizeBytes: String(image.length),
+        sha256,
+      },
     ],
     ['POST', `/api/platform/storage/uploads/${uploadId}/complete`, null],
   ])

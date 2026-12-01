@@ -4,7 +4,12 @@ import test from 'node:test'
 import { cid } from '../../e2e/lib/http.mjs'
 import { branchSettingsOf } from '../../e2e/lib/harness.mjs'
 import { MODELS, TOOL_NAMES, VARIANT } from '../matrix.mjs'
-import { assertThreadSettings, buildNewSessionRequest } from '../run-agent-matrix.mjs'
+import {
+  assertThreadSettings,
+  assignCurrentAdminToWorkspace,
+  buildNewSessionRequest,
+  createReliabilityWorkspace,
+} from '../run-agent-matrix.mjs'
 
 test('reliability contract freezes model-visible tool names as the only selectable identity', () => {
   // Test intent: the model-visible name is the single Agent-facing tool identity used by
@@ -14,7 +19,7 @@ test('reliability contract freezes model-visible tool names as the only selectab
   assert.equal(TOOL_NAMES.includes('task'), false)
 })
 
-test('run-agent-matrix contract: Chat Space Session request freezes the initial prompt and selected model', () => {
+test('run-agent-matrix contract: Workspace Session request freezes the initial prompt and selected model', () => {
   const model = fakeModel()
   const prompt = 'repair this case'
   assert.deepEqual(buildNewSessionRequest({
@@ -26,6 +31,61 @@ test('run-agent-matrix contract: Chat Space Session request freezes the initial 
     modelSelection: { modelName: model.modelName, variant: VARIANT },
     yoloEnabled: true,
   })
+})
+
+test('run-agent-matrix creates, assigns, and verifies a member-visible Workspace through current APIs', async () => {
+  // Test intent: resource setup must use explicit current-user membership, not implicit creator access.
+  const workspaceId = cid()
+  const userId = cid()
+  const environmentId = cid()
+  const calls = []
+  const ctx = {
+    async call(method, requestPath, body, timeoutMs, headers) {
+      calls.push({ method, requestPath, body, timeoutMs, headers })
+      if (method === 'POST' && requestPath === '/api/admin/workspaces') {
+        return {
+          status: 200,
+          json: { id: workspaceId, defaultAgentName: 'reliability-probe', version: '0' },
+        }
+      }
+      if (method === 'GET' && requestPath === '/api/auth/me') {
+        return { status: 200, json: { id: userId, username: 'kkstudio', role: 'ADMIN' } }
+      }
+      if (method === 'PUT') {
+        return { status: 204, json: null }
+      }
+      if (method === 'GET' && requestPath === '/api/workspaces') {
+        return { status: 200, json: [{ id: workspaceId }] }
+      }
+      throw new Error(`unexpected request: ${method} ${requestPath}`)
+    },
+  }
+
+  const workspace = await createReliabilityWorkspace(
+    ctx,
+    { id: 'fixture-case' },
+    { name: 'reliability-probe' },
+    environmentId,
+  )
+  await assignCurrentAdminToWorkspace(ctx, workspace)
+
+  assert.equal(workspace.id, workspaceId)
+  assert.deepEqual(calls.map(({ method, requestPath }) => [method, requestPath]), [
+    ['POST', '/api/admin/workspaces'],
+    ['GET', '/api/auth/me'],
+    ['PUT', `/api/admin/workspaces/${workspaceId}/members/${userId}`],
+    ['GET', '/api/workspaces'],
+  ])
+  assert.match(calls[0].body.title, /^reliability-fixture-case-[0-9a-f]{8}$/)
+  assert.deepEqual(calls[0].body, {
+    title: calls[0].body.title,
+    rootFolderName: 'Root',
+    defaultAgentName: 'reliability-probe',
+    defaultEnvironmentId: environmentId,
+    defaultYoloEnabled: true,
+  })
+  assert.match(calls[0].headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
+  assert.equal(calls[2].body, undefined)
 })
 
 test('run-agent-matrix contract: accepted snapshot assertions enforce the canonical envelope', () => {
