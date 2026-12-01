@@ -93,7 +93,7 @@ public class EnvironmentDaemonAdmissionController {
     }
     EnvironmentId environmentId;
     try {
-      environmentId = EnvironmentId.parse(environmentIdText.trim());
+      environmentId = EnvironmentId.parse(environmentIdText);
     } catch (IllegalArgumentException error) {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Malformed environment identifier");
       return;
@@ -104,7 +104,6 @@ public class EnvironmentDaemonAdmissionController {
       response.sendError(HttpServletResponse.SC_BAD_REQUEST, "Missing daemon instance identifier");
       return;
     }
-    instanceId = instanceId.trim();
 
     String protocolStr = request.getHeader(HEADER_PROTOCOL);
     if (protocolStr == null || protocolStr.isBlank()) {

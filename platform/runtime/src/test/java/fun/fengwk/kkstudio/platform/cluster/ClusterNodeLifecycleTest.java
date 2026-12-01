@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.inOrder;
@@ -13,6 +15,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InOrder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -144,6 +148,19 @@ class ClusterNodeLifecycleTest {
     verifyNoInteractions(registry, subscriptions);
   }
 
+  @ParameterizedTest
+  @ValueSource(longs = {0, 45_000, 46_000})
+  void rejectsInvalidHeartbeatIntervalBeforeRegistration(long intervalMillis) {
+    ClusterProperties properties = properties();
+    properties.setHeartbeatInterval(Duration.ofMillis(intervalMillis));
+    lifecycle = new ClusterNodeLifecycle(registry, properties, subscriptions, clock::get);
+
+    assertThrows(IllegalStateException.class, lifecycle::start);
+
+    assertFalse(lifecycle.isRunning());
+    verifyNoInteractions(registry, subscriptions);
+  }
+
   @Test
   void phasePrecedesHarnessRuntimePhase() {
     assertEquals(
@@ -168,7 +185,7 @@ class ClusterNodeLifecycleTest {
     properties.setInternalUrl(ORIGIN.toString());
     properties.setSecret("test-cluster-secret-0123456789abcdef");
     properties.setNodeLease(LEASE);
-    properties.setHeartbeatInterval(Duration.ofHours(1));
+    properties.setHeartbeatInterval(LEASE.minusSeconds(1));
     return properties;
   }
 }

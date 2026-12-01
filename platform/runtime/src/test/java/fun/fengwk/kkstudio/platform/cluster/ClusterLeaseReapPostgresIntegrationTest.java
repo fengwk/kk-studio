@@ -388,7 +388,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
     properties.setInternalUrl("https://cluster-test.internal:8443");
     properties.setSecret("cluster-test-secret-0123456789abcdef");
     properties.setNodeLease(LEASE);
-    properties.setHeartbeatInterval(Duration.ofHours(1));
+    properties.setHeartbeatInterval(LEASE.minusSeconds(1));
     return properties;
   }
 

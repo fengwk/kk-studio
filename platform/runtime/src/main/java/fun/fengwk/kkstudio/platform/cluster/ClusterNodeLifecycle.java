@@ -70,29 +70,35 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
     if (running || stopped) {
       return;
     }
-    running = true;
     Optional<URI> origin = properties.internalOrigin();
-    if (origin.isEmpty()) {
+    if (origin.isEmpty() || !properties.secretConfigured()) {
+      if (origin.isPresent()) {
+        log.warn(
+            "kk-studio.cluster.secret is not configured; cross-node IDE routing stays unavailable"
+                + " and this node will not register");
+      }
+      running = true;
       return;
     }
-    if (!properties.secretConfigured()) {
-      log.warn(
-          "kk-studio.cluster.secret is not configured; cross-node IDE routing stays unavailable"
-              + " and this node will not register");
-      return;
+    Duration lease = properties.getNodeLease();
+    long intervalMillis = properties.getHeartbeatInterval().toMillis();
+    if (intervalMillis < 1 || intervalMillis >= lease.toMillis()) {
+      throw new IllegalStateException(
+          "Set kk-studio.cluster.heartbeat-interval to at least 1ms and below"
+              + " kk-studio.cluster.node-lease");
     }
     try {
-      registry.registerLocalNode(origin.get(), properties.getNodeLease());
+      registry.registerLocalNode(origin.get(), lease);
     } catch (RuntimeException error) {
       log.warn("cluster node registration failed; retrying on heartbeat", error);
     }
     lastReapNanos = nanoClock.getAsLong() - REAP_INTERVAL_NANOS;
-    Duration interval = properties.getHeartbeatInterval();
     executor =
         Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("cluster-node-heartbeat").factory());
     executor.scheduleAtFixedRate(
-        this::heartbeat, interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
+        this::heartbeat, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS);
+    running = true;
   }
 
   /** 单次心跳：依序续约节点和订阅，两者均成功后才允许执行回收。 */

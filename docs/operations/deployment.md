@@ -535,8 +535,9 @@ tag 不同：
 不应挂成跨容器重启保留的数据卷。
 
 当同一数据库运行多个 App 时，每个节点必须配置其它节点可达的 `kk-studio.cluster.internal-url`（强制 `https`，
-见[多节点内部 TLS](#多节点内部-tls)）和相同的 `kk-studio.cluster.secret`。节点用既有 15 秒心跳续租
-`cluster_node` 与 `realtime_subscription`，租约 45 秒过期；
+见[多节点内部 TLS](#多节点内部-tls)）和相同的 `kk-studio.cluster.secret`。节点默认每 15 秒续租
+`cluster_node` 与 `realtime_subscription`，租约 45 秒过期。调整时，将 `kk-studio.cluster.heartbeat-interval`
+设为至少 1 毫秒，且短于 `kk-studio.cluster.node-lease`。
 只有某个 Thread 在其它节点存在有效订阅时，该 Thread 的普通 realtime 才写 NOTIFY。正常退出删除本节点订阅，
 异常退出由租约到期收敛；未配置内部 origin/secret 的节点保持单节点模式，不登记订阅，也不发布 realtime NOTIFY。
 节点优雅退出时先停止新 claim 与本地执行准入，按物理句柄在 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT`（默认 60s）内排空本机执行，再用同一总 deadline 的剩余预算向远端 Daemon 发送 GOAWAY、释放环境路由租约、移交可 reattach 的远端工具并 release 对应 TOOL Work；接手节点不重发 INVOKE，只在 reattach 窗口内等待终态（详见 [Harness Runtime](../modules/harness-runtime.md#processor)），最后反注册节点并清理订阅。总预算默认 `60s + 30s`，仍有物理执行或本地资源时退出证明与 journal 锁保留到 JVM 退出。

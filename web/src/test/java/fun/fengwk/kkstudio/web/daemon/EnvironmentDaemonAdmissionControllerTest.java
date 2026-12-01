@@ -12,6 +12,8 @@ import org.eclipse.jetty.util.thread.ScheduledExecutorScheduler;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -124,6 +126,23 @@ class EnvironmentDaemonAdmissionControllerTest {
     controller.handle(request, response);
 
     assertEquals(400, response.getStatus());
+    assertNoSecretLeak(response);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"KK-Environment-Id", "KK-Daemon-Instance"})
+  void rejectsNonCanonicalIdentifiersBeforeAdmission(String header) throws Exception {
+    MockHttpServletRequest request = newRequest();
+    String canonical = request.getHeader(header);
+    request.removeHeader(header);
+    request.addHeader(header, " " + canonical + " ");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    controller.handle(request, response);
+
+    assertEquals(400, response.getStatus());
+    assertEquals(0, testSessions.admitCalls);
+    assertEquals(0, testSessions.authenticateCalls);
     assertNoSecretLeak(response);
   }
 
