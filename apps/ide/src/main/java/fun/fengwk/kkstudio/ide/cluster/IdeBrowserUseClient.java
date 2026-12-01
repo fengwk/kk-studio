@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.ide.browser;
+package fun.fengwk.kkstudio.ide.cluster;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
@@ -6,11 +6,18 @@ import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.BoundedBodySubscriber;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentQuery;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
+import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport.Response;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors.Problem;
@@ -18,17 +25,12 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -48,9 +50,8 @@ public final class IdeBrowserUseClient {
           .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
           .build();
 
-  private final HttpClient httpClient;
   private final ObjectMapper objectMapper;
-  private final ClusterInternalAuthentication authentication;
+  private final ClusterHttpTransport transport;
   private final ClusterNodeRegistry nodeRegistry;
   private final IdeBrowserUseRegistry localRegistry;
   private final UUID localNodeId;
@@ -84,9 +85,8 @@ public final class IdeBrowserUseClient {
       UUID localNodeId,
       Duration requestTimeout,
       int maxResponseBytes) {
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
     this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-    this.authentication = Objects.requireNonNull(authentication, "authentication");
+    this.transport = new ClusterHttpTransport(httpClient, authentication);
     this.nodeRegistry = Objects.requireNonNull(nodeRegistry, "nodeRegistry");
     this.localRegistry = Objects.requireNonNull(localRegistry, "localRegistry");
     this.localNodeId = Objects.requireNonNull(localNodeId, "localNodeId");
@@ -112,13 +112,13 @@ public final class IdeBrowserUseClient {
             IdeBrowserUsePaths.OPEN_ADMISSION_PATH,
             identity.eventNodeId(),
             writeJson(request.toJson()));
-    if (response.status() == 409) {
+    if (response.statusCode() == 409) {
       Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
       if ("conflict".equals(problem.code()) && "STALE_BINDING".equals(problem.reason())) {
         throw IdeOpenAdmission.staleBinding();
       }
     }
-    if (response.status() != 200) {
+    if (response.statusCode() != 200) {
       throw unavailableStatus(response);
     }
     try {
@@ -174,7 +174,7 @@ public final class IdeBrowserUseClient {
     String path = IdeBrowserUsePaths.intentPath();
     byte[] payload = writeJson(query);
     Response response = exchange("POST", path, identity.eventNodeId(), payload);
-    if (response.status() != 200) {
+    if (response.statusCode() != 200) {
       throw unavailableStatus(response);
     }
     return readJson(response.body(), IdeBrowserUseIntentReply.class).matched();
@@ -200,10 +200,10 @@ public final class IdeBrowserUseClient {
     String path = IdeBrowserUsePaths.activeProofsPath(identity, browserSessionId);
     Response response = exchange("GET", path, identity.eventNodeId(), null);
     Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.status() == 404 && "not_found".equals(problem.code())) {
+    if (response.statusCode() == 404 && "not_found".equals(problem.code())) {
       return Optional.empty();
     }
-    if (response.status() != 200) {
+    if (response.statusCode() != 200) {
       throw unavailableStatus(response);
     }
     IdeBrowserUseSnapshot snapshot = readJson(response.body(), IdeBrowserUseSnapshot.class);
@@ -239,10 +239,10 @@ public final class IdeBrowserUseClient {
     String path = IdeBrowserUsePaths.activeProofsPath(identity, browserSessionId);
     Response response = exchange("GET", path, identity.eventNodeId(), null);
     Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.status() == 404 && "not_found".equals(problem.code())) {
+    if (response.statusCode() == 404 && "not_found".equals(problem.code())) {
       return Optional.empty();
     }
-    if (response.status() != 200) {
+    if (response.statusCode() != 200) {
       throw unavailableStatus(response);
     }
     IdeBrowserUseSnapshot snapshot = readJson(response.body(), IdeBrowserUseSnapshot.class);
@@ -282,31 +282,9 @@ public final class IdeBrowserUseClient {
                     DomainException.unavailable(
                         "IDE_UNAVAILABLE", "browser event node has no live cluster lease"));
     URI uri = resolveStrictly(origin, path);
-    Map<String, String> authHeaders = authentication.sign(method, path, eventNodeId);
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri).timeout(requestTimeout).header("Accept", "application/json");
-    if (payload == null) {
-      builder.method(method, HttpRequest.BodyPublishers.noBody());
-    } else {
-      builder.header("Content-Type", "application/json");
-      builder.method(method, HttpRequest.BodyPublishers.ofByteArray(payload));
-    }
-    authHeaders.forEach(builder::header);
-    HttpRequest request = builder.build();
-
-    BoundedBodySubscriber subscriber =
-        new BoundedBodySubscriber(
-            maxResponseBytes,
-            () ->
-                DomainException.unavailable(
-                    "IDE_UNAVAILABLE", "browser event node response exceeds the metadata limit"));
-    CompletableFuture<HttpResponse<byte[]>> responseFuture =
-        httpClient.sendAsync(request, responseInfo -> subscriber);
-    long deadlineNanos = System.nanoTime() + requestTimeout.toNanos();
     try {
-      HttpResponse<byte[]> response = await(responseFuture, deadlineNanos);
-      byte[] body = await(subscriber.bodyFuture(), deadlineNanos);
-      return new Response(response.statusCode(), body);
+      return transport.exchange(
+          uri, method, path, eventNodeId, payload, maxResponseBytes, requestTimeout);
     } catch (TimeoutException error) {
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "browser event node request timed out", error);
@@ -316,16 +294,12 @@ public final class IdeBrowserUseClient {
           "IDE_UNAVAILABLE", "browser event node request was interrupted", error);
     } catch (ExecutionException error) {
       Throwable cause = error.getCause();
-      if (cause instanceof DomainException unavailable
-          && unavailable.code() == DomainErrorCode.UNAVAILABLE
-          && "IDE_UNAVAILABLE".equals(unavailable.reason())) {
-        throw unavailable;
+      if (cause instanceof ClusterHttpTransport.ResponseBodyTooLargeException) {
+        throw DomainException.unavailable(
+            "IDE_UNAVAILABLE", "browser event node response exceeds the metadata limit", cause);
       }
       throw DomainException.unavailable(
           "IDE_UNAVAILABLE", "browser event node is unreachable", cause);
-    } finally {
-      responseFuture.cancel(true);
-      subscriber.cancel();
     }
   }
 
@@ -377,18 +351,9 @@ public final class IdeBrowserUseClient {
     }
   }
 
-  private static <T> T await(CompletableFuture<T> future, long deadlineNanos)
-      throws TimeoutException, InterruptedException, ExecutionException {
-    long remaining = deadlineNanos - System.nanoTime();
-    if (remaining <= 0) {
-      throw new TimeoutException("browser event node deadline exceeded");
-    }
-    return future.get(remaining, TimeUnit.NANOSECONDS);
-  }
-
   private DomainException unavailableStatus(Response response) {
     Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
-    if (response.status() == 400 && "validation".equals(problem.code())) {
+    if (response.statusCode() == 400 && "validation".equals(problem.code())) {
       return DomainException.unavailable(
           "IDE_UNAVAILABLE",
           problem.detail() == null
@@ -396,8 +361,6 @@ public final class IdeBrowserUseClient {
               : problem.detail());
     }
     return DomainException.unavailable(
-        "IDE_UNAVAILABLE", "browser event node returned status " + response.status());
+        "IDE_UNAVAILABLE", "browser event node returned status " + response.statusCode());
   }
-
-  private record Response(int status, byte[] body) {}
 }

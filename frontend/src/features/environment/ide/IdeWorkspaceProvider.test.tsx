@@ -8,10 +8,10 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { IdeWorkspaceProvider } from './IdeWorkspaceProvider'
 import { useIdeWorkspace } from './ide-workspace-context'
 import { saveIdeSession } from './ide-session-state'
-import { openIdeView, readIdeView } from './environment-ide-service'
+import { openIdeView } from './environment-ide-service'
 
 vi.mock('@/features/environment/environment-service', () => ({ environmentService: { listEnvironmentSummaries: vi.fn() } }))
-vi.mock('./environment-ide-service', () => ({ openIdeView: vi.fn(), readIdeView: vi.fn() }))
+vi.mock('./environment-ide-service', () => ({ openIdeView: vi.fn() }))
 
 const ENV = 'a1000000-0000-4000-8000-000000000001'
 const VIEW = 'c1000000-0000-4000-8000-000000000001'
@@ -48,6 +48,5 @@ it('always derives an independent UUID without reusing recovered views or claimi
   expect(first.viewId).not.toBe(VIEW)
   expect(second.viewId).not.toBe(VIEW)
   expect(first.viewId).not.toBe(second.viewId)
-  expect(readIdeView).not.toHaveBeenCalled()
   expect(openIdeView).not.toHaveBeenCalled()
 })

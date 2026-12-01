@@ -6,7 +6,7 @@ import org.springframework.http.MediaType;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
@@ -17,10 +17,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
@@ -68,7 +66,7 @@ public class IdeViewService {
   private static final Duration ATTACHMENT_READ_TIMEOUT = Duration.ofSeconds(5);
 
   private final IdeCommandTransport transport;
-  private final IdeBrowserUseGateway browserUse;
+  private final IdeBrowserUseAccess browserUse;
   private final IdeBootstrapTicketService bootstrapTickets;
   private final IdeCommandCaller caller;
   private final IdeSnapshots snapshotBoundary;
@@ -79,7 +77,7 @@ public class IdeViewService {
   public IdeViewService(
       IdeCommandTransport transport,
       IdeBootstrapTicketService bootstrapTickets,
-      IdeBrowserUseGateway browserUse,
+      IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
       SessionBlobAccess sessionBlobAccess,
@@ -582,50 +580,6 @@ public class IdeViewService {
             .toList();
     snapshotBoundary.requireCurrentGeneration(identity);
     return windows;
-  }
-
-  public EnvironmentIdeViewSnapshotDTO readView(
-      EnvironmentId environmentId,
-      String viewId,
-      EnvironmentIdeReadViewDTO request,
-      StudioPrincipal principal) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(request, "request");
-    UUID parsedViewId = IdeInputs.requireViewId(viewId);
-    UUID browserSessionId =
-        IdeUuids.requireInput(request.getBrowserSessionId(), "browserSessionId");
-    UUID eventNodeId = IdeUuids.requireInput(request.getEventNodeId(), "eventNodeId");
-    UUID connectionId = IdeUuids.requireInput(request.getConnectionId(), "connectionId");
-    UUID claimId = IdeUuids.requireInput(request.getClaimId(), "claimId");
-    String expectedDaemonInstanceId =
-        IdeInputs.optionalInstance(request.getExpectedDaemonInstanceId());
-
-    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
-    if (expectedDaemonInstanceId != null
-        && !expectedDaemonInstanceId.equals(identity.daemonInstanceId())) {
-      throw IdeProtocol.viewGone("environment daemon instance has been replaced");
-    }
-    bindings.requireIntent(
-        eventNodeId,
-        connectionId,
-        browserSessionId,
-        environmentId,
-        parsedViewId,
-        claimId,
-        principal.userId());
-    IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
-    IdeViewSnapshotStore.View view = snapshot.find(parsedViewId).orElse(null);
-    if (view != null) {
-      bindings.verifyOrRecoverViewUser(principal.userId(), identity, view);
-      if (!view.browserSessionId().equals(browserSessionId)) {
-        throw IdeProtocol.viewOwnedByOther();
-      }
-    }
-    EnvironmentIdeViewSnapshotDTO dto = new EnvironmentIdeViewSnapshotDTO();
-    dto.setDaemonInstanceId(identity.daemonInstanceId());
-    dto.setRevision(snapshot.revision());
-    dto.setView(view == null ? null : IdeProtocol.toDto(identity, view));
-    return dto;
   }
 
   private Binding requireAuthorizedBinding(

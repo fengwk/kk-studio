@@ -1,7 +1,4 @@
-import type {
-  EnvironmentIdeViewDTO,
-  EnvironmentIdeViewSnapshotDTO,
-} from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
 import type {
   EnvironmentIdeOpenedViewDTO,
   EnvironmentIdeOpenViewRequest,
@@ -11,7 +8,6 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
 import {
-  CANONICAL_NON_NEGATIVE_DECIMAL,
   CANONICAL_POSITIVE_DECIMAL,
   compareDecimal,
   isCanonicalPositiveSigned64,
@@ -30,25 +26,6 @@ export function isIdeProtocolError(error: unknown): error is IdeProtocolError {
   return error instanceof IdeProtocolError
 }
 
-/**
- * 确定性 canonical JSON：对象键排序，数组保持顺序。仅用于同 revision 内容比较，
- * 不引入 hash 或摘要抽象；字符串内的分隔符不会造成指纹碰撞。
- */
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value) ?? 'undefined'
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(',')}]`
-  }
-  const record = value as Record<string, unknown>
-  const entries = Object.keys(record)
-    .filter((key) => record[key] !== undefined)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-  return `{${entries.join(',')}}`
-}
-
 /** 内部规范视图：无目录用缺省表达，不再保留 null。 */
 export type IdeNormalizedView = Omit<EnvironmentIdeViewDTO, 'directory'> & {
   directory?: string
@@ -63,84 +40,6 @@ export function normalizeIdeView(view: EnvironmentIdeViewDTO): IdeNormalizedView
 /** 目录只在存在时参与校验：无目录 workspace 是合法状态。 */
 function hasValidDirectory(directory: unknown): boolean {
   return directory == null || isIdeDirectory(directory)
-}
-
-/** 同一 view 在同一 daemonInstance 内的内容指纹；不存在用稳定字面量。 */
-export function viewFingerprint(view: EnvironmentIdeViewDTO | null): string {
-  return canonicalJson(view == null ? null : normalizeIdeView(view))
-}
-
-export interface IdeSnapshotView {
-  daemonInstanceId: string
-  revision: string
-  view: IdeNormalizedView | null
-}
-
-function requireSnapshotView(
-  environmentId: string,
-  viewId: string,
-  browserSessionId: string,
-  snapshot: EnvironmentIdeViewSnapshotDTO,
-): IdeSnapshotView {
-  if (
-    snapshot == null
-    || typeof snapshot !== 'object'
-    || !isCanonicalUuid(snapshot.daemonInstanceId)
-    || typeof snapshot.revision !== 'string'
-    || !CANONICAL_NON_NEGATIVE_DECIMAL.test(snapshot.revision)
-    || snapshot.view === undefined
-    || (snapshot.view !== null && typeof snapshot.view !== 'object')
-  ) {
-    throw new IdeProtocolError('Invalid IDE view snapshot')
-  }
-  if (snapshot.view == null) {
-    return {
-      daemonInstanceId: snapshot.daemonInstanceId,
-      revision: snapshot.revision,
-      view: null,
-    }
-  }
-  const view = snapshot.view
-  if (
-    view.viewId !== viewId
-    || view.environmentId !== environmentId
-    || view.browserSessionId !== browserSessionId
-    || view.daemonInstanceId !== snapshot.daemonInstanceId
-    || !isCanonicalUuid(view.viewId)
-    || !isCanonicalUuid(view.environmentId)
-    || !isCanonicalUuid(view.browserSessionId)
-    || !isCanonicalUuid(view.eventNodeId)
-    || !isCanonicalUuid(view.connectionId)
-    || !isCanonicalUuid(view.claimId)
-    || typeof view.bindingEpoch !== 'string'
-    || !CANONICAL_POSITIVE_DECIMAL.test(view.bindingEpoch)
-    || compareDecimal(view.bindingEpoch, snapshot.revision) > 0
-    || !hasValidDirectory(view.directory)
-    || typeof view.workspacePath !== 'string'
-    || view.workspacePath.length === 0
-    || (view.state !== 'OPEN' && view.state !== 'CLOSING')
-    // 纯读不生成票据；快照出现 entryUrl 即契约错误，不能拿来 bootstrap。
-    || view.entryUrl != null
-  ) {
-    throw new IdeProtocolError('Invalid IDE view snapshot')
-  }
-  return {
-    daemonInstanceId: snapshot.daemonInstanceId,
-    revision: snapshot.revision,
-    view: normalizeIdeView(view),
-  }
-}
-
-export function validateViewSnapshot(
-  environmentId: string,
-  viewId: string,
-  browserSessionId: string,
-  snapshot: EnvironmentIdeViewSnapshotDTO,
-): IdeSnapshotView {
-  if (!isCanonicalUuid(environmentId) || !isCanonicalUuid(viewId) || !isCanonicalUuid(browserSessionId)) {
-    throw new IdeProtocolError('Invalid IDE view identity')
-  }
-  return requireSnapshotView(environmentId, viewId, browserSessionId, snapshot)
 }
 
 export interface IdeBindingResult {

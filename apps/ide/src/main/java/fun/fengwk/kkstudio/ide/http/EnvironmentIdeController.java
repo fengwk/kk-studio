@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -19,10 +18,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -58,27 +55,6 @@ public class EnvironmentIdeController {
       @PathVariable UUID environmentId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal) {
     return ideOwnerRouter.listManagedWindows(EnvironmentId.of(environmentId), principal);
-  }
-
-  @GetMapping("/views/{viewId}")
-  public EnvironmentIdeViewSnapshotDTO readView(
-      @PathVariable UUID environmentId,
-      @PathVariable UUID viewId,
-      @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
-      @RequestParam("browserSessionId") UUID browserSessionId,
-      @RequestParam("eventNodeId") UUID eventNodeId,
-      @RequestParam("connectionId") UUID connectionId,
-      @RequestParam("claimId") UUID claimId,
-      @RequestParam(value = "expectedDaemonInstanceId", required = false)
-          String expectedDaemonInstanceId) {
-    EnvironmentIdeReadViewDTO request = new EnvironmentIdeReadViewDTO();
-    request.setBrowserSessionId(browserSessionId.toString());
-    request.setEventNodeId(eventNodeId.toString());
-    request.setConnectionId(connectionId.toString());
-    request.setClaimId(claimId.toString());
-    request.setExpectedDaemonInstanceId(expectedDaemonInstanceId);
-    return ideOwnerRouter.readView(
-        EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 
   @PutMapping("/views/{viewId}/directory")

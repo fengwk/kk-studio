@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -35,6 +34,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -1160,23 +1160,32 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       try (EventChannel newEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
         EventIdentity newIdentity = newEvents.awaitConnected();
         UUID newClaim = UUID.randomUUID();
-        newEvents.registerUsage(
-            browserSessionId,
-            1L,
-            List.of(
-                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
-
         long discoveryStart = System.nanoTime();
         JsonNode discovered =
-            readView(
-                environmentId, viewId, browserSessionId, newIdentity, newClaim, daemonInstance);
+            recoverView(
+                environmentId,
+                viewId,
+                browserSessionId,
+                newEvents,
+                1L,
+                oldIdentity,
+                oldClaim,
+                daemonInstance,
+                firstEpoch);
         long discoveryMillis = Duration.ofNanos(System.nanoTime() - discoveryStart).toMillis();
         assertTrue(
             discoveryMillis < 20_000,
-            "GET_VIEW must not wait for the old channel to close (" + discoveryMillis + "ms)");
+            "authorized view discovery must not wait for the old channel to close ("
+                + discoveryMillis
+                + "ms)");
         assertCurrentSnapshot(
             discovered, viewId, browserSessionId, firstEpoch, workspacePath, directory);
 
+        newEvents.registerUsage(
+            browserSessionId,
+            2L,
+            List.of(
+                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
         JsonNode resumed =
             openView(environmentId, viewId, browserSessionId, newIdentity, newClaim, "resume");
         long secondEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
@@ -1197,21 +1206,27 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         assertEquals(directory, resumed.path("directory").asText());
         assertEquals("OPEN", resumed.path("state").asText());
 
-        // The old connection is still alive and its usage still satisfies the read-intent check:
-        // GET through the old channel must observe the new binding, not VIEW_GONE.
-        oldEvents.registerUsage(
+        // The old channel is still live, but recovery must name the exact new binding.
+        newEvents.registerUsage(
             browserSessionId,
             3L,
-            List.of(new IntentView(environmentId, viewId, oldClaim, firstEpoch)));
+            List.of(new IntentView(environmentId, viewId, newClaim, secondEpoch)));
         JsonNode oldRead =
-            readView(
-                environmentId, viewId, browserSessionId, oldIdentity, oldClaim, daemonInstance);
+            recoverView(
+                environmentId,
+                viewId,
+                browserSessionId,
+                oldEvents,
+                3L,
+                newIdentity,
+                newClaim,
+                daemonInstance,
+                secondEpoch);
         assertCurrentSnapshot(
             oldRead, viewId, browserSessionId, secondEpoch, workspacePath, directory);
-        assertEquals(newIdentity.eventNodeId(), oldRead.path("view").path("eventNodeId").asText());
-        assertEquals(
-            newIdentity.connectionId(), oldRead.path("view").path("connectionId").asText());
-        assertEquals(newClaim.toString(), oldRead.path("view").path("claimId").asText());
+        assertEquals(newIdentity.eventNodeId(), oldRead.path("eventNodeId").asText());
+        assertEquals(newIdentity.connectionId(), oldRead.path("connectionId").asText());
+        assertEquals(newClaim.toString(), oldRead.path("claimId").asText());
 
         assertViewRejected(
             environmentId, viewId, oldCookie, "the old epoch cookie must stop authorizing");
@@ -1300,18 +1315,25 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       try (EventChannel newEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
         EventIdentity newIdentity = newEvents.awaitConnected();
         UUID newClaim = UUID.randomUUID();
-        newEvents.registerUsage(
-            browserSessionId,
-            1L,
-            List.of(
-                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
-
         JsonNode discovered =
-            readView(
-                environmentId, viewId, browserSessionId, newIdentity, newClaim, daemonInstance);
+            recoverView(
+                environmentId,
+                viewId,
+                browserSessionId,
+                newEvents,
+                1L,
+                oldIdentity,
+                firstClaim,
+                daemonInstance,
+                firstEpoch);
         assertCurrentSnapshot(
             discovered, viewId, browserSessionId, firstEpoch, workspacePath, directory);
 
+        newEvents.registerUsage(
+            browserSessionId,
+            2L,
+            List.of(
+                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
         JsonNode resumed =
             openView(environmentId, viewId, browserSessionId, newIdentity, newClaim, "resume");
         long secondEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
@@ -1696,48 +1718,78 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           .append("\",\"expectedBindingEpoch\":\"")
           .append(resume.expectedBindingEpoch())
           .append('"');
+    } else if (registered.openIntent() instanceof IdeOpenIntent.Recover recover) {
+      assertEquals("recover", mode, "action must match its frozen WebSocket intent");
+      appendRecoverFields(body, recover);
     } else {
       throw new AssertionError("unsupported frozen open intent: " + registered.openIntent());
     }
     return body.append('}').toString();
   }
 
-  /** 纯读 GET：所有 owner 定位字段都是显式 query 参数，不发送任何命令副作用。 */
-  private JsonNode readView(
+  private static void appendRecoverFields(StringBuilder body, IdeOpenIntent.Recover recover) {
+    body.append(",\"action\":\"recover\",\"originalClaimId\":\"")
+        .append(recover.originalClaimId())
+        .append("\",\"originalEventNodeId\":\"")
+        .append(recover.originalConnection().eventNodeId())
+        .append("\",\"originalConnectionId\":\"")
+        .append(recover.originalConnection().connectionId())
+        .append("\",\"expectedDaemonInstanceId\":\"")
+        .append(recover.expectedDaemonInstanceId())
+        .append("\",\"expectedBindingEpoch\":\"")
+        .append(recover.expectedBindingEpoch())
+        .append('"');
+  }
+
+  /** Uses the caller's ACK and the original binding fence; recovery must not issue an entry. */
+  private JsonNode recoverView(
       String environmentId,
       UUID viewId,
       UUID browserSessionId,
-      EventIdentity identity,
-      UUID claimId,
-      String expectedDaemonInstanceId)
-      throws IOException {
-    HttpUrl.Builder url =
-        HttpUrl.get(baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId)
-            .newBuilder()
-            .addQueryParameter("browserSessionId", browserSessionId.toString())
-            .addQueryParameter("eventNodeId", identity.eventNodeId())
-            .addQueryParameter("connectionId", identity.connectionId())
-            .addQueryParameter("claimId", claimId.toString());
-    if (expectedDaemonInstanceId != null) {
-      url.addQueryParameter("expectedDaemonInstanceId", expectedDaemonInstanceId);
-    }
-    Response response =
-        browser.newCall(new Request.Builder().url(url.build()).get().build()).execute();
-    try (response) {
+      EventChannel caller,
+      long revision,
+      EventIdentity original,
+      UUID originalClaim,
+      String daemonInstance,
+      long bindingEpoch)
+      throws IOException, InterruptedException {
+    UUID recoverClaim = UUID.randomUUID();
+    var intent =
+        new IdeOpenIntent.Recover(
+            originalClaim,
+            new ConnectionIdentity(
+                UUID.fromString(original.eventNodeId()), UUID.fromString(original.connectionId())),
+            UUID.fromString(daemonInstance),
+            bindingEpoch);
+    caller.registerUsage(
+        browserSessionId,
+        revision,
+        List.of(new IntentView(environmentId, viewId, recoverClaim, null, intent)));
+    try (Response response =
+        postOpenView(
+            environmentId,
+            viewId,
+            browserSessionId,
+            caller.identity,
+            recoverClaim,
+            "recover",
+            daemon.workspaceDirectory())) {
       String text = response.body().string();
-      assertEquals(200, response.code(), "IDE view discovery must succeed: " + text);
-      return JsonMapper.builder().build().readTree(text);
+      assertEquals(200, response.code(), "recover PUT must succeed: " + text);
+      JsonNode view = JsonMapper.builder().build().readTree(text);
+      assertTrue(view.path("requiresResume").asBoolean());
+      assertTrue(view.path("entryUrl").isNull(), "cross-channel recovery must not issue an entry");
+      return view;
     }
   }
 
   private static void assertCurrentSnapshot(
-      JsonNode snapshot,
+      JsonNode view,
       UUID viewId,
       UUID browserSessionId,
       long bindingEpoch,
       String workspacePath,
       String directory) {
-    JsonNode view = snapshot.path("view");
     assertEquals(viewId.toString(), view.path("viewId").asText(), "snapshot viewId");
     assertEquals(
         browserSessionId.toString(),
@@ -2352,6 +2404,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
               .append("\",\"expectedBindingEpoch\":\"")
               .append(resume.expectedBindingEpoch())
               .append('"');
+        } else if (view.openIntent() instanceof IdeOpenIntent.Recover recover) {
+          appendRecoverFields(builder, recover);
         } else {
           throw new AssertionError(
               "unsupported frozen WebSocket open intent: " + view.openIntent());

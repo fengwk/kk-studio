@@ -25,20 +25,18 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
@@ -79,7 +77,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
-/** 意图：C3 控制服务只以权威完整快照授权；显式实例/epoch 围栏、旧 revision 不回退、GET 纯读、结构化 reason 与 OPEN 结果未知时的对账都必须保持精确。 */
+/** 意图：C3 控制服务只以权威完整快照授权；显式实例/epoch 围栏、旧 revision 不回退、结构化 reason 与 OPEN 结果未知时的对账都必须保持精确。 */
 class IdeViewServiceTest {
 
   private static final EnvironmentId ENV =
@@ -482,63 +480,6 @@ class IdeViewServiceTest {
 
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
-  }
-
-  @Test
-  void readViewReturnsAuthoritativeSnapshotWithoutEntryUrl() {
-    transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
-
-    EnvironmentIdeViewSnapshotDTO snapshot =
-        service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL);
-
-    assertEquals(6L, snapshot.getRevision());
-    assertEquals(DAEMON_INSTANCE, snapshot.getDaemonInstanceId());
-    assertEquals(VIEW.toString(), snapshot.getView().getViewId());
-    assertNull(snapshot.getView().getEntryUrl(), "GET must never issue a bootstrap entry URL");
-    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
-  }
-
-  @Test
-  void readViewReturnsAbsentSnapshotAsAValidFact() {
-    transport.replies.add(snapshot(4L));
-
-    EnvironmentIdeViewSnapshotDTO snapshot =
-        service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL);
-
-    assertEquals(4L, snapshot.getRevision());
-    assertNull(snapshot.getView());
-  }
-
-  @Test
-  void readViewRequiresCurrentAcknowledgedIntentBeforeTouchingDaemon() {
-    browserUse.matched = false;
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () -> service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL));
-
-    assertEquals("STALE_BINDING", error.reason());
-    assertTrue(transport.commands.isEmpty());
-  }
-
-  @Test
-  void readViewReportsOtherOwner() {
-    UUID otherBrowserSession = UUID.fromString("cccccccc-dddd-eeee-ffff-000000000000");
-    transport.replies.add(openSnapshot(5L, 7L));
-    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
-
-    DomainException error =
-        assertThrows(
-            DomainException.class,
-            () ->
-                service.readView(
-                    ENV, VIEW.toString(), readRequest(otherBrowserSession), PRINCIPAL));
-
-    assertEquals("VIEW_OWNED_BY_OTHER_SESSION", error.reason());
   }
 
   @Test
@@ -1285,13 +1226,11 @@ class IdeViewServiceTest {
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
     browserUse.authenticatedOwner = USER_ID;
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    DomainException foreignRead =
+    DomainException foreignResume =
         assertThrows(
             DomainException.class,
-            () ->
-                service.readView(
-                    ENV, VIEW.toString(), readRequest(BROWSER_SESSION), otherPrincipal));
-    assertEquals("RESOURCE_NOT_FOUND", foreignRead.reason());
+            () -> openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), otherPrincipal));
+    assertEquals("RESOURCE_NOT_FOUND", foreignResume.reason());
     assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
@@ -1303,11 +1242,6 @@ class IdeViewServiceTest {
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
-
-    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    EnvironmentIdeViewSnapshotDTO ownerRead =
-        service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL);
-    assertEquals(VIEW.toString(), ownerRead.getView().getViewId());
 
     EnvironmentIdeOpenViewDTO ownerResume =
         resumeRequest(
@@ -1346,15 +1280,7 @@ class IdeViewServiceTest {
     }
     String reason = unavailable ? "IDE_UNAVAILABLE" : "RESOURCE_NOT_FOUND";
     transport.replies.add(openSnapshot(5L, 7L));
-    EnvironmentIdeReadViewDTO read = readRequest(BROWSER_SESSION);
     UUID newConnection = UUID.randomUUID();
-    read.setConnectionId(newConnection.toString());
-    assertEquals(
-        reason,
-        assertThrows(
-                DomainException.class,
-                () -> service.readView(ENV, VIEW.toString(), read, PRINCIPAL))
-            .reason());
 
     EnvironmentIdeOpenViewDTO resume =
         resumeRequest(BROWSER_SESSION, EVENT_NODE, newConnection, CLAIM, "4", DAEMON_INSTANCE, "7");
@@ -1451,16 +1377,6 @@ class IdeViewServiceTest {
         intentRevision,
         expectedDaemonInstanceId,
         expectedEpoch);
-  }
-
-  private static EnvironmentIdeReadViewDTO readRequest(UUID browserSessionId) {
-    EnvironmentIdeReadViewDTO request = new EnvironmentIdeReadViewDTO();
-    request.setBrowserSessionId(browserSessionId.toString());
-    request.setEventNodeId(EVENT_NODE.toString());
-    request.setConnectionId(CONNECTION.toString());
-    request.setClaimId(CLAIM.toString());
-    request.setExpectedDaemonInstanceId(DAEMON_INSTANCE);
-    return request;
   }
 
   private static EnvironmentIdeViewBindingDTO binding(long epoch) {
@@ -1616,7 +1532,7 @@ class IdeViewServiceTest {
     }
   }
 
-  private static final class FakeBrowserUse extends IdeBrowserUseGateway {
+  private static final class FakeBrowserUse extends IdeBrowserUseAccess {
 
     private FakeBrowserUse() {
       super(mock(IdeBrowserUseClient.class));

@@ -19,7 +19,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -54,8 +54,8 @@ class IdeBrowserSessionRenewalTest {
   private static final Instant BEFORE_EXPIRY = START.plusSeconds(120);
   private static final String VIEW_BASE = "/ide/" + ENV + "/" + VIEW + "/";
   private static final String SESSION_PATH = VIEW_BASE + "__ide/session";
-  private static final IdeBrowserUseGateway.Proof EXACT =
-      new IdeBrowserUseGateway.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
+  private static final IdeBrowserUseAccess.Proof EXACT =
+      new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
 
   private final Clock clock = mock(Clock.class);
   private final IdeBrowserSessionRegistry sessions =
@@ -63,7 +63,7 @@ class IdeBrowserSessionRenewalTest {
   private final IdeCommandTransport transport = mock(IdeCommandTransport.class);
   private final IdeViewSnapshotStore snapshots =
       new IdeViewSnapshotStore(env -> Optional.of(IDENTITY));
-  private final IdeBrowserUseGateway browserUse = mock(IdeBrowserUseGateway.class);
+  private final IdeBrowserUseAccess browserUse = mock(IdeBrowserUseAccess.class);
   private final IdeBrowserSessionHandler handler =
       new IdeBrowserSessionHandler(
           mock(IdeBootstrapTicketService.class), sessions, snapshots, transport, browserUse);
@@ -134,10 +134,10 @@ class IdeBrowserSessionRenewalTest {
                 switch (failure) {
                   case "missing" -> Optional.empty();
                   case "view" -> proofs(
-                      new IdeBrowserUseGateway.Proof(
+                      new IdeBrowserUseAccess.Proof(
                           ENV, UUID.randomUUID(), BROWSER_SESSION, USER, 1L));
                   case "epoch" -> proofs(
-                      new IdeBrowserUseGateway.Proof(ENV, VIEW, BROWSER_SESSION, USER, 2L));
+                      new IdeBrowserUseAccess.Proof(ENV, VIEW, BROWSER_SESSION, USER, 2L));
                   case "unavailable" -> throw DomainException.unavailable(
                       "IDE_UNAVAILABLE", "test");
                   default -> throw new AssertionError(failure);
@@ -242,8 +242,8 @@ class IdeBrowserSessionRenewalTest {
     return response;
   }
 
-  private static Optional<IdeBrowserUseGateway.Proofs> proofs(IdeBrowserUseGateway.Proof proof) {
-    return Optional.of(new IdeBrowserUseGateway.Proofs(BROWSER_SESSION, USER, 1L, List.of(proof)));
+  private static Optional<IdeBrowserUseAccess.Proofs> proofs(IdeBrowserUseAccess.Proof proof) {
+    return Optional.of(new IdeBrowserUseAccess.Proofs(BROWSER_SESSION, USER, 1L, List.of(proof)));
   }
 
   private static void assertTiming(MockHttpServletResponse response, Instant now, Instant expiresAt)

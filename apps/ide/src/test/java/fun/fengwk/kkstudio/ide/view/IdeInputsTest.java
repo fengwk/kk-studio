@@ -63,19 +63,6 @@ class IdeInputsTest {
   }
 
   @Test
-  void optionalInstanceAcceptsAbsenceAndRequiresCanonicalForm() {
-    assertNull(IdeInputs.optionalInstance(null));
-    assertEquals(
-        IDENTITY.daemonInstanceId(), IdeInputs.optionalInstance(IDENTITY.daemonInstanceId()));
-    assertEquals(
-        "expectedDaemonInstanceId must not be blank",
-        assertThrows(DomainException.class, () -> IdeInputs.optionalInstance(" ")).getMessage());
-    assertEquals(
-        "expectedDaemonInstanceId must be a canonical UUID",
-        assertThrows(DomainException.class, () -> IdeInputs.optionalInstance("nope")).getMessage());
-  }
-
-  @Test
   void requiredCurrentInstanceReportsMissingFormAndReplacement() {
     assertEquals(
         IDENTITY.daemonInstanceId(),

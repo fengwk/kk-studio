@@ -1,4 +1,4 @@
-package fun.fengwk.kkstudio.ide.http;
+package fun.fengwk.kkstudio.ide.cluster;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentQuery;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUsePaths;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseSnapshot;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;

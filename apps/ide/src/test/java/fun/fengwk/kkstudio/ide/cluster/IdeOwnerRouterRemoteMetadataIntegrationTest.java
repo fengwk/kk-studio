@@ -18,15 +18,13 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
@@ -518,20 +516,6 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
                 nodeBLocal.openView(environmentId, segments[6], request, principal)));
         return;
       }
-      if ("GET".equals(method) && segments.length == 7 && "views".equals(segments[5])) {
-        EnvironmentIdeReadViewDTO read = new EnvironmentIdeReadViewDTO();
-        read.setBrowserSessionId(parameters.get("browserSessionId"));
-        read.setEventNodeId(parameters.get("eventNodeId"));
-        read.setConnectionId(parameters.get("connectionId"));
-        read.setClaimId(parameters.get("claimId"));
-        read.setExpectedDaemonInstanceId(parameters.get("expectedDaemonInstanceId"));
-        respond(
-            exchange,
-            200,
-            objectMapper.writeValueAsString(
-                nodeBLocal.readView(environmentId, segments[6], read, principal)));
-        return;
-      }
       if ("PUT".equals(method) && segments.length == 8 && "directory".equals(segments[7])) {
         EnvironmentIdeChangeDirectoryDTO request =
             objectMapper.readValue(
@@ -731,7 +715,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     public void abandonIde(UUID invocationId) {}
   }
 
-  private static final class AllowGateway extends IdeBrowserUseGateway {
+  private static final class AllowGateway extends IdeBrowserUseAccess {
 
     private AllowGateway() {
       super(mock(IdeBrowserUseClient.class));

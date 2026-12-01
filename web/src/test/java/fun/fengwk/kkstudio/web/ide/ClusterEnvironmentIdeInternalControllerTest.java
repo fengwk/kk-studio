@@ -32,9 +32,7 @@ import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeInternalController;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.ide.cluster.IdeInternalPaths;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -121,30 +119,18 @@ class ClusterEnvironmentIdeInternalControllerTest {
     verifyNoInteractions(localEnvironmentIdeService);
   }
 
-  /** 纯读 GET 内部端点同样先认证 owner，再把显式 query 转发给本地服务。 */
+  /** 单视图路径只接受 PUT；GET 不进入 owner 查询或本地服务。 */
   @Test
-  void readViewAuthenticatesAndDelegatesExplicitQuery() throws Exception {
-    when(clusterNodeRegistry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(NODE_B)));
-    EnvironmentIdeReadViewDTO read = new EnvironmentIdeReadViewDTO();
-    read.setBrowserSessionId("11111111-1111-1111-1111-111111111111");
-    read.setEventNodeId("22222222-2222-2222-2222-222222222222");
-    read.setConnectionId("33333333-3333-3333-3333-333333333333");
-    read.setClaimId("44444444-4444-4444-4444-444444444444");
-    read.setExpectedDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    EnvironmentIdeViewSnapshotDTO snapshot = new EnvironmentIdeViewSnapshotDTO();
-    snapshot.setDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    snapshot.setRevision(3L);
-    when(localEnvironmentIdeService.readView(eq(ENV), eq(VIEW), any(), eq(PRINCIPAL)))
-        .thenReturn(snapshot);
-    String path = internalPath(IdeInternalPaths.viewPath(ENV, VIEW, read));
+  void singleViewGetIsNotAllowedWithoutDelegating() throws Exception {
+    String path = internalPath(IdeInternalPaths.openViewPath(ENV, VIEW));
 
     mockMvc
         .perform(
             get(URI.create(path)).headers(mockHeaders(authentication.sign("GET", path, NODE_B))))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.revision").value(3));
+        .andExpect(status().isMethodNotAllowed());
 
-    verify(localEnvironmentIdeService).readView(eq(ENV), eq(VIEW), any(), eq(PRINCIPAL));
+    verifyNoInteractions(localEnvironmentIdeService);
+    verifyNoInteractions(clusterNodeRegistry);
   }
 
   /** 远端关闭的签名路径必须与实际内部 controller 路由一致。 */

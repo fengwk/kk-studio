@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.ActiveSession;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Session;
@@ -37,14 +37,14 @@ public final class IdeBrowserSessionHandler {
   private final IdeBrowserSessionRegistry sessions;
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
-  private final IdeBrowserUseGateway browserUse;
+  private final IdeBrowserUseAccess browserUse;
 
   public IdeBrowserSessionHandler(
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
       IdeCommandTransport transport,
-      IdeBrowserUseGateway browserUse) {
+      IdeBrowserUseAccess browserUse) {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
@@ -173,8 +173,8 @@ public final class IdeBrowserSessionHandler {
     Timing timing = active.timing();
     if ("POST".equals(request.getMethod())) {
       try {
-        IdeBrowserUseGateway.Proof expected =
-            new IdeBrowserUseGateway.Proof(
+        IdeBrowserUseAccess.Proof expected =
+            new IdeBrowserUseAccess.Proof(
                 environmentId, viewId, view.browserSessionId(), userId, view.bindingEpoch());
         boolean proven =
             browserUse

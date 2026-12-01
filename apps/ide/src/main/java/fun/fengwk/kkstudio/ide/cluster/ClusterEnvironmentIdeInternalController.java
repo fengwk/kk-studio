@@ -26,10 +26,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.gateway.ClusterEnvironmentIdeInternalDataPlaneController;
 import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -126,34 +124,6 @@ public class ClusterEnvironmentIdeInternalController {
       HttpServletRequest request) {
     EnvironmentId environment = authenticateAndAuthorize(request, environmentId);
     return localEnvironmentIdeService.listManagedWindows(environment, principalUserId);
-  }
-
-  @GetMapping("/views/{viewId:" + VIEW_ID + "}")
-  public EnvironmentIdeViewSnapshotDTO readView(
-      @PathVariable UUID environmentId,
-      @PathVariable String viewId,
-      @RequestParam("browserSessionId") UUID browserSessionId,
-      @RequestParam("eventNodeId") UUID eventNodeId,
-      @RequestParam("connectionId") UUID connectionId,
-      @RequestParam("claimId") UUID claimId,
-      @RequestParam(value = "expectedDaemonInstanceId", required = false)
-          String expectedDaemonInstanceId,
-      @RequestParam UUID principalUserId,
-      @RequestParam String principalUsername,
-      @RequestParam StudioRole principalRole,
-      HttpServletRequest request) {
-    EnvironmentId environment = authenticateAndAuthorize(request, environmentId);
-    EnvironmentIdeReadViewDTO readView = new EnvironmentIdeReadViewDTO();
-    readView.setBrowserSessionId(browserSessionId.toString());
-    readView.setEventNodeId(eventNodeId.toString());
-    readView.setConnectionId(connectionId.toString());
-    readView.setClaimId(claimId.toString());
-    readView.setExpectedDaemonInstanceId(expectedDaemonInstanceId);
-    return localEnvironmentIdeService.readView(
-        environment,
-        viewId,
-        readView,
-        principal(principalUserId, principalUsername, principalRole));
   }
 
   @PostMapping("/views/{viewId:" + VIEW_ID + "}/apply-mobile-layout")

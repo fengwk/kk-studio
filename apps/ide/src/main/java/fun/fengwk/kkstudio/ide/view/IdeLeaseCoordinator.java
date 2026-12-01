@@ -5,7 +5,7 @@ import org.slf4j.LoggerFactory;
 
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
@@ -39,14 +39,14 @@ public final class IdeLeaseCoordinator {
 
   private final IdeViewService ideViewService;
   private final IdeCommandTransport transport;
-  private final IdeBrowserUseGateway browserUse;
+  private final IdeBrowserUseAccess browserUse;
   private final Executor executor;
   private final Map<EnvironmentId, AtomicBoolean> inFlight = new ConcurrentHashMap<>();
 
   public IdeLeaseCoordinator(
       IdeViewService ideViewService,
       IdeCommandTransport transport,
-      IdeBrowserUseGateway browserUse,
+      IdeBrowserUseAccess browserUse,
       Executor executor) {
     this.ideViewService = Objects.requireNonNull(ideViewService, "ideViewService");
     this.transport = Objects.requireNonNull(transport, "transport");
@@ -129,7 +129,7 @@ public final class IdeLeaseCoordinator {
     List<DaemonIdeLease.Binding> bindings = new ArrayList<>();
     for (Map.Entry<Group, List<EnvironmentIdeViewDTO>> entry : groups.entrySet()) {
       Group group = entry.getKey();
-      Optional<IdeBrowserUseGateway.Proofs> proofs;
+      Optional<IdeBrowserUseAccess.Proofs> proofs;
       try {
         proofs =
             group.userId != null
@@ -188,12 +188,12 @@ public final class IdeLeaseCoordinator {
   }
 
   private static boolean hasExactProof(
-      IdeBrowserUseGateway.Proofs proofs,
+      IdeBrowserUseAccess.Proofs proofs,
       EnvironmentId environmentId,
       UUID viewId,
       UUID browserSessionId,
       long bindingEpoch) {
-    for (IdeBrowserUseGateway.Proof proof : proofs.views()) {
+    for (IdeBrowserUseAccess.Proof proof : proofs.views()) {
       if (proof.environmentId().equals(environmentId)
           && proof.viewId().equals(viewId)
           && proof.browserSessionId().equals(browserSessionId)
