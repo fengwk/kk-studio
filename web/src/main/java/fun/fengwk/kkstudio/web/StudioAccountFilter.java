@@ -91,7 +91,9 @@ public class StudioAccountFilter extends OncePerRequestFilter {
               || under(path, "/api/admin")
               || (under(path, "/api/platform")
                   && !under(path, "/api/platform/storage/uploads")
-                  && !(read && DIRECTORIES.contains(path)));
+                  && !(read
+                      && (DIRECTORIES.contains(path)
+                          || path.equals("/api/platform/settings/image-input"))));
       if (admin && principal.role() != StudioRole.ADMIN) {
         reject(
             request,

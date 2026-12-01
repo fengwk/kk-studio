@@ -556,7 +556,9 @@ HEIF/HEIC 由 PATH 中的 `kk-studio-heif-probe` 子进程调用 libheif 验证 
 探针失败时退回只有 MIME 的 HEAD 元数据，不可用于通过图片尺寸校验，非媒体内容的上传契约不受影响。预览由 ffmpeg 生成；ffprobe/ffmpeg 可执行文件与临时目录（含服务端上传暂存）由
 `kk-studio.storage.media` 配置。用户上传的已缩放图片将原始尺寸与存储尺寸保存在 durable Resource 中，Provider 读取时直接发送存储字节。图片前的英文标签包含 `resource://files/<uuid>`、原始尺寸和显示尺寸；仅当图像实际缩放时提示将坐标映射回原图。插件原图保持不变；首次需要缩放时按原图与档位生成独立 Blob，并在 `storage_image_model_view` 持久化原图、档位、模型视图 Blob 与尺寸。模型视图由该关联持有引用，原图最后一个引用释放时同事务删除关联并释放模型视图。被移到用户消息的工具图片以 `Tool call <toolCallId> image:` 标出来源。
 
-`storageMedia.maxImagesPerRequest` 默认 20。接受新用户消息时，图片数量取用户设置与所选模型协议已知上限的较小值；超出的图片在写入历史前截去，并附加模型可见的英文说明。该限制只处理当前新消息，不删减历史中的图片；跨历史累计超限由压缩流程处理。Provider attempt 读取缓存权重总计 100 MiB、单项最多 8 MiB，只按容量淘汰，不按时间过期；持久模型视图不会因缓存淘汰而重算。
+普通图片的默认档位来自 `storageMedia.imageTier`，空库初始化为 `1080P`。新消息未指定档位时在接受阶段补齐；显式档位和已冻结的历史内容不被默认设置改写。单图仍可选择 `720P`、`1080P` 或 `ORIGINAL`，缩放不放大小图。
+
+`storageMedia.maxImagesPerRequest` 默认 20。接受新用户消息时，图片数量取系统设置与所选模型端点已知协议上限的较小值；没有已知协议上限时，只使用系统设置。Composer 通过只读的 `GET /api/platform/settings/image-input` 读取同源档位和有效预算，发送前提示已知的超额图片，不改写草稿。服务端在写入历史前保留预算内的图片、截去超出的图片，并附加用户和模型可见的说明。该限制只处理当前新消息，不删减历史中的图片；跨历史累计超限由压缩流程处理。Provider attempt 读取缓存权重总计 100 MiB、单项最多 8 MiB，只按容量淘汰，不按时间过期；持久模型视图不会因缓存淘汰而重算。
 
 Tool 结果先经过无副作用 plan 与硬限校验，再外部化 Binary/Resource。
 普通文本内联预算 50 KiB / 2000 行，可信内置 read 为 320 KiB / 2020 行。

@@ -1,5 +1,6 @@
 import { trimMessageParts, type ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { AttachmentUpload } from '@/features/thread/composer'
+import { mediaKindOf } from '@/shared/lib/upload-file'
 
 /** 附件 part 的上传记录与档位：草稿自带档位优先，否则取上传注册表的值。 */
 function attachmentSource(
@@ -10,6 +11,20 @@ function attachmentSource(
     (upload) => upload.localId === part.uploadId || upload.uploadId === part.uploadId,
   )
   return { record, imageTier: part.imageTier ?? record?.imageTier }
+}
+
+/** 不按文件名猜测图片；未知的媒体事实留给服务端接受阶段判定。 */
+export function countKnownImages(parts: ComposerPart[], uploads: AttachmentUpload[]): number {
+  return parts.filter((part) => {
+    if (part.type === 'resource') {
+      return part.imageTier != null
+    }
+    if (part.type !== 'attachment') {
+      return false
+    }
+    const { record, imageTier } = attachmentSource(part, uploads)
+    return record ? mediaKindOf(record.mediaType) === 'image' : imageTier != null
+  }).length
 }
 
 /**

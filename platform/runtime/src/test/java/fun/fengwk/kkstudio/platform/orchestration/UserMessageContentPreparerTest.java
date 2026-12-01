@@ -152,6 +152,48 @@ class UserMessageContentPreparerTest {
     verify(blobs, never()).getBlob(blobId);
   }
 
+  /** 缺省图片档位在命令接受准备阶段来自当前系统设置，并被冻结进 durable resource。 */
+  @Test
+  void unspecifiedAttachmentTierUsesConfiguredSystemDefault() {
+    UUID uploadId = UUID.randomUUID();
+    UUID blobId = UUID.randomUUID();
+    UUID sessionId = UUID.randomUUID();
+    UUID userId = UUID.randomUUID();
+    StorageBlob blob = mock(StorageBlob.class);
+    when(blob.getState()).thenReturn(StorageBlobState.ACTIVE);
+    when(blob.getMediaType()).thenReturn("image/png");
+    StorageBlobManager blobManager = mock(StorageBlobManager.class);
+    when(blobManager.getBlob(blobId)).thenReturn(blob);
+
+    UserMessageContentPreparer preparer =
+        new UserMessageContentPreparer(
+            mock(SessionBlobRefManager.class),
+            blobManager,
+            (requestedUserId, requestedSessionId, requestedUploadId) -> {
+              assertEquals(userId, requestedUserId);
+              assertEquals(sessionId, requestedSessionId);
+              assertEquals(uploadId, requestedUploadId);
+              return new UserMessageContentPreparer.ReadyAttachment(blobId, "photo.png");
+            },
+            () -> ImageInputTier.ORIGINAL,
+            () -> 20);
+    NewThreadCommand command =
+        new NewThreadCommand(
+            new UserMessageCommandPayload(
+                new AgentMessage(
+                    AgentMessageRole.USER, List.of(new AttachmentMessageContent(uploadId, null)))),
+            UUID.randomUUID());
+
+    NewThreadCommand prepared =
+        preparer.prepare(userId, sessionId, List.of(command), null).getFirst();
+
+    ResourceMessageContent resource =
+        assertInstanceOf(
+            ResourceMessageContent.class,
+            ((UserMessageCommandPayload) prepared.payload()).message().contents().getFirst());
+    assertEquals(ImageInputTier.ORIGINAL, resource.imageTier());
+  }
+
   @Test
   void copiesAuthoritativeUploadDimensionsIntoDurableResource() {
     UUID uploadId = UUID.randomUUID();

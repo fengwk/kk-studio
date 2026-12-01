@@ -164,6 +164,10 @@ export const chatCatalog = {
     'en-US': 'Remove attachment {{name}}',
     'zh-CN': '移除附件 {{name}}',
   },
+  'ai.runtime.composer.imageBudgetExceeded': {
+    'en-US': 'This message can include up to {{limit}} images. Images beyond the limit will be omitted on send.',
+    'zh-CN': '这条消息最多可包含 {{limit}} 张图片。发送时将省略超出的图片。',
+  },
   'ai.runtime.composer.imageTier': {
     'en-US': 'Image resolution for {{name}}',
     'zh-CN': '{{name}} 图片清晰度',

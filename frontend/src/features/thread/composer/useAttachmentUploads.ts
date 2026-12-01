@@ -41,6 +41,7 @@ export function useAttachmentUploads(options?: {
   onError?: (error: AttachmentUploadError) => void
   scope?: string
   parts?: ComposerPart[]
+  modelName?: string
 }) {
   const service = options?.storageService ?? storageService
   const hashFile = options?.hashFile ?? defaultHashFile
@@ -51,8 +52,8 @@ export function useAttachmentUploads(options?: {
     onError: options?.onError,
   })
   const reportDraft = useContext(AttachmentDraftContext)
-  const { runPipeline, retryComplete } = useUploadPipeline({
-    registry, service, hashFile, keepRetryableFailures: reportDraft != null,
+  const { runPipeline, retryComplete, loadImageInputSettings } = useUploadPipeline({
+    registry, service, hashFile, keepRetryableFailures: reportDraft != null, modelName: options?.modelName,
   })
   const {
     uploads,
@@ -211,5 +212,6 @@ export function useAttachmentUploads(options?: {
     retryComplete,
     markDetached,
     updateImageTier,
+    loadImageInputSettings,
   }
 }

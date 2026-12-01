@@ -12,7 +12,7 @@ import java.util.UUID;
  * ResourceMessageContent} 后才入队 durable command。durable codec 对 {@code attachment} discriminator 与
  * 本类型的 encode 一律拒绝。
  *
- * <p>{@code imageTier} 是客户端在 wire 上冻结的图片输入档位；缺省表示使用平台默认（720P），非图片 upload 在消费事务内收敛为
+ * <p>{@code imageTier} 是客户端在 wire 上冻结的图片输入档位；缺省时由命令接受阶段按系统设置补齐。 非图片 upload 在消费事务内收敛为
  * null。该值参与请求形态编码，因此同一幂等键下的不同档位是不同的请求。
  */
 public record AttachmentMessageContent(UUID uploadId, ImageInputTier imageTier)
@@ -22,7 +22,7 @@ public record AttachmentMessageContent(UUID uploadId, ImageInputTier imageTier)
     uploadId = Objects.requireNonNull(uploadId, "uploadId");
   }
 
-  /** 未显式选择档位的附件：图片按平台默认（720P）物化。 */
+  /** 未显式选择档位的附件：图片档位由命令接受阶段按系统设置补齐。 */
   public AttachmentMessageContent(UUID uploadId) {
     this(uploadId, null);
   }

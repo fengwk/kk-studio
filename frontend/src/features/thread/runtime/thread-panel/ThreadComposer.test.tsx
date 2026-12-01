@@ -7,9 +7,10 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
     ...actual,
-    request: vi.fn((route: string) => {
-      if (route === 'GET /api/platform/settings') {
-        return Promise.resolve({ storageMedia: { imageTier: '720P' } })
+    request: vi.fn((route: string, options?: { query?: { modelName?: string } }) => {
+      if (route === 'GET /api/platform/settings/image-input') {
+        const maxImagesPerRequest = options?.query?.modelName === 'limited-test' ? 1 : 20
+        return Promise.resolve({ imageTier: '1080P', maxImagesPerRequest })
       }
       return actual.request(route as never, {} as never)
     }),
@@ -2652,9 +2653,40 @@ describe('ThreadComposer attachment pills', () => {
     expect(document.querySelector('.composer-pill')?.getAttribute('data-upload-id')).toBe(localUploadId)
   })
 
-  it('manages imageTier selection (default 720P, options 1080P/ORIGINAL) and submits it in payload/draft', async () => {
-    // 测试意图：验证图片附件默认赋予 720P 档位，用户可修改为 1080P 或 ORIGINAL，修改后同步 DOM pill 与 parts，
-    // 提交时 payload 与 localDraft 均保留该档位，且非图片媒体不暴露档位选择并在内容载荷中省略 imageTier。
+  it('warns at the effective image limit without trimming the draft or the submitted parts', async () => {
+    // 已冻结图片和新上传计入同一预算；PDF 不占图片名额，省略由服务端裁决。
+    const { service } = fakeStorage()
+    const onSubmit = vi.fn()
+    const settings = { ...MODEL_SETTINGS, modelSelection: { modelName: 'limited-test' } }
+    const initialParts = [createResourcePart('00000000-0000-0000-0000-000000000001', 'existing', undefined, 'ORIGINAL')]
+    const props = { service, onSubmit, initialParts }
+    const { rerender } = render(<Harness {...props} settings={settings} />)
+    const editor = editorOf()
+    const warning = '这条消息最多可包含 1 张图片。发送时将省略超出的图片。'
+    const paste = (file: File) => fireEvent.paste(editor, {
+      clipboardData: { files: [file], getData: () => '' },
+    })
+    paste(fileOf('doc.pdf', 'application/pdf'))
+    await waitForIdleUploads()
+    expect(screen.queryByText(warning)).not.toBeInTheDocument()
+
+    paste(fileOf('new.png', 'image/png'))
+    expect(await screen.findByText(warning)).toHaveAttribute('role', 'status')
+    await waitForIdleUploads()
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    const [payload] = onSubmit.mock.calls[0]!
+    expect(payload).toEqual(expect.arrayContaining([
+      expect.objectContaining({ type: 'resource', name: 'existing', imageTier: 'ORIGINAL' }),
+      expect.objectContaining({ type: 'attachment', filename: 'new.png' }),
+      expect.objectContaining({ type: 'attachment', filename: 'doc.pdf' }),
+    ]))
+
+    rerender(<Harness {...props} settings={{ ...settings, modelSelection: { modelName: 'unknown-test' } }} />)
+    expect(screen.queryByText(warning)).not.toBeInTheDocument()
+  })
+
+  it('uses the system image tier, offers all three tiers, and keeps a manual choice in payload and draft', async () => {
+    // 空库系统档位为 1080P；手动选择写入 DOM pill、payload 与草稿，非图片不带档位。
     const user = userEvent.setup()
     const { service } = fakeStorage()
     let submittedPayload: ComposerPart[] = []
@@ -2691,17 +2723,17 @@ describe('ThreadComposer attachment pills', () => {
     // 只有图片有档位选择下拉框（doc.pdf 没有）
     const tierTriggers = screen.getAllByRole('button', { name: /图片清晰度/ })
     expect(tierTriggers).toHaveLength(1)
-    expect(tierTriggers[0]).toHaveAttribute('data-value', '720P')
+    expect(tierTriggers[0]).toHaveAttribute('data-value', '1080P')
 
-    // 默认 pill 与 parts 均为 720P
     const imgPill = document.querySelector('.composer-pill[data-filename="shot.png"]')
-    expect(imgPill?.getAttribute('data-image-tier')).toBe('720P')
-
-    // 用户切换档位至 1080P
-    await user.click(tierTriggers[0]!)
-    await user.click(screen.getByRole('option', { name: '1080P' }))
-    expect(screen.getByRole('button', { name: /图片清晰度/ })).toHaveAttribute('data-value', '1080P')
     expect(imgPill?.getAttribute('data-image-tier')).toBe('1080P')
+
+    await user.click(tierTriggers[0]!)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['720P', '1080P', '原图'])
+    await user.click(screen.getByRole('option', { name: '720P' }))
+    await waitForIdleUploads()
+    expect(screen.getByRole('button', { name: /图片清晰度/ })).toHaveAttribute('data-value', '720P')
+    expect(imgPill?.getAttribute('data-image-tier')).toBe('720P')
 
     // 提交消息（聚焦 editor 并按回车）
     fireEvent.keyDown(editor, { key: 'Enter' })
@@ -2709,12 +2741,12 @@ describe('ThreadComposer attachment pills', () => {
     expect(submittedPayload[1]).toMatchObject({
       type: 'attachment',
       filename: 'shot.png',
-      imageTier: '1080P',
+      imageTier: '720P',
     })
     expect(submittedDraft[1]).toMatchObject({
       type: 'attachment',
       filename: 'shot.png',
-      imageTier: '1080P',
+      imageTier: '720P',
     })
 
     // 非图片附件 doc.pdf 不携带 imageTier
@@ -2729,7 +2761,7 @@ describe('ThreadComposer attachment pills', () => {
     const contents = partsToMessageContents(submittedPayload)
     expect(contents).toEqual([
       { type: 'TEXT', text: 'check images' },
-      { type: 'ATTACHMENT', uploadId: expect.any(String), imageTier: '1080P' },
+      { type: 'ATTACHMENT', uploadId: expect.any(String), imageTier: '720P' },
       { type: 'ATTACHMENT', uploadId: expect.any(String) },
     ])
   })

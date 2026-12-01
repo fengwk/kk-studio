@@ -69,6 +69,22 @@ describe('UserMessageBlock ordered contents', () => {
     unmount()
   })
 
+  it('shows the accepted image and the server omission note from history', async () => {
+    const note = 'Image limit: kept the first 1 images and omitted 1 additional image(s) from this message before saving it to history.'
+    const projected = message([{ ...image('kept.png'), imageTier: '720P' }, text(note)])
+    // 召回到 Composer 时仍可用冻结的档位，不按文件名猜测图片。
+    expect(projected.contents?.[0]).toMatchObject({ type: 'resource', imageTier: '720P' })
+    render(
+      <ResourceBlobUrlContext.Provider value={async () => ({
+        original: 'https://media.test/kept.png', preview: null, mediaType: 'image/png', sizeBytes: '128',
+      })}>
+        <UserMessageBlock message={projected} />
+      </ResourceBlobUrlContext.Provider>,
+    )
+    expect(await screen.findByRole('img', { name: 'kept.png' })).toBeInTheDocument()
+    expect(screen.getByText(note)).toBeInTheDocument()
+  })
+
   // 资源无法解析时，错误占位也必须保留在原位置。
   it('keeps an unavailable resource between text blocks', async () => {
     const { container } = render(

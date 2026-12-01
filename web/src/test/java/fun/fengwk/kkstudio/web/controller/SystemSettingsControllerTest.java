@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.contains;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -50,6 +51,8 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.aiRuntime.compactionModel").doesNotExist())
         .andExpect(jsonPath("$.aiRuntime.compactionKeepRecentTokens").value(20000))
         .andExpect(jsonPath("$.tool.maxOutputMib").value(16))
+        .andExpect(jsonPath("$.storageMedia.imageTier").value("1080P"))
+        .andExpect(jsonPath("$.storageMedia.maxImagesPerRequest").value(20))
         // 仓库/Web 约定：Long 字段（时长/字节）在 wire 上输出十进制字符串；Integer 字段为数值。
         .andExpect(jsonPath("$.environment.heartbeatTimeoutMillis").value("60000"))
         .andExpect(jsonPath("$.backendNetwork.proxyUrl").doesNotExist())
@@ -57,6 +60,41 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.advanced.applicationEventQueueCapacity").value(512))
         .andExpect(jsonPath("$.createdAt").exists())
         .andExpect(jsonPath("$.updatedAt").exists());
+  }
+
+  /** The narrow Composer view must follow administrator changes, not the seed values. */
+  @Test
+  public void imageInputSettingsExposeOnlySnapshotTierAndEffectiveImageLimit() throws Exception {
+    String body =
+        bodyFromGet(
+            update -> {
+              update.put("expectedVersion", "0");
+              update
+                  .withObject("storageMedia")
+                  .put("imageTier", "720P")
+                  .put("maxImagesPerRequest", 8);
+            });
+    mockMvc
+        .perform(
+            put("/api/platform/settings").contentType(MediaType.APPLICATION_JSON).content(body))
+        .andExpect(status().isOk());
+
+    for (String uri :
+        List.of(
+            "/api/platform/settings/image-input",
+            "/api/platform/settings/image-input?modelName=unknown-model")) {
+      JsonNode imageInput =
+          objectMapper.readTree(
+              mockMvc
+                  .perform(get(uri))
+                  .andExpect(status().isOk())
+                  .andReturn()
+                  .getResponse()
+                  .getContentAsString());
+      assertEquals(2, imageInput.size());
+      assertEquals("720P", imageInput.path("imageTier").asText());
+      assertEquals(8, imageInput.path("maxImagesPerRequest").asInt());
+    }
   }
 
   @Test

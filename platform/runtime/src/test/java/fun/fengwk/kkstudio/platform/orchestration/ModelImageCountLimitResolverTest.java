@@ -54,6 +54,7 @@ class ModelImageCountLimitResolverTest {
                 .build());
 
     assertEquals(1500, resolver.resolve(branchSettings()));
+    assertEquals(1500, resolver.resolveForModel("vision-model"));
   }
 
   @Test

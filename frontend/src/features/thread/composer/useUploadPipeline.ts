@@ -24,28 +24,17 @@ export interface UploadPipelineOptions {
   service: StorageService
   hashFile: HashFile
   keepRetryableFailures: boolean
+  modelName?: string
 }
 
-
-/** 默认图片档位只读一次平台设置；读取失败时清空缓存，下一次上传重新读取。 */
-function loadDefaultImageTier(
-  cache: MutableRefObject<Promise<ImageInputTier> | null>,
-): Promise<ImageInputTier> {
-  if (!cache.current) {
-    const pending = request('GET /api/platform/settings', {}).then((settings) => {
-      if (!isImageTier(settings.storageMedia.imageTier)) {
-        throw new Error(`Unsupported default image tier: ${settings.storageMedia.imageTier}`)
-      }
-      return settings.storageMedia.imageTier
-    })
-    cache.current = pending
-    void pending.catch(() => {
-      if (cache.current === pending) {
-        cache.current = null
-      }
-    })
-  }
-  return cache.current
+function fetchImageInputSettings(modelName: string | undefined) {
+  return request('GET /api/platform/settings/image-input', { query: { modelName } }).then((settings) => {
+    const { imageTier, maxImagesPerRequest } = settings
+    if (!isImageTier(imageTier)) {
+      throw new Error(`Unsupported default image tier: ${imageTier}`)
+    }
+    return { imageTier, maxImagesPerRequest }
+  })
 }
 
 /** 缩放图片，并返回直传用的文件与补齐缩放信息后的上传条目。 */
@@ -172,7 +161,7 @@ async function completeReservation({
  * 每个异步步骤之后都重新核对“这条上传是否仍然有效”；失效就不再写回状态。
  * complete 的结果是否未知决定句柄能否丢弃：未知时保留同一 uploadId 供幂等重试。
  */
-export function useUploadPipeline({ registry, service, hashFile, keepRetryableFailures }: UploadPipelineOptions) {
+export function useUploadPipeline({ registry, service, hashFile, keepRetryableFailures, modelName }: UploadPipelineOptions) {
   const {
     uploadsRef,
     previewUrlsRef,
@@ -186,8 +175,18 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
     patchUpload,
     dropUpload,
   } = registry
-  /** 默认图片档位只读一次平台设置；读取失败时清空，下一次上传重新读取。 */
-  const defaultImageTierRef = useRef<Promise<ImageInputTier> | null>(null)
+  // 同批上传与预算提示共用请求；下一批新图片仍读取当前系统设置。
+  const pendingImageSettings = useRef(new Map<string | undefined, ReturnType<typeof fetchImageInputSettings>>())
+  const loadImageInputSettings = useCallback(() => {
+    const requests = pendingImageSettings.current
+    const pending = requests.get(modelName)
+    if (pending) {
+      return pending
+    }
+    const request = fetchImageInputSettings(modelName).finally(() => requests.delete(modelName))
+    requests.set(modelName, request)
+    return request
+  }, [modelName])
 
   const runPipeline = useCallback(
     async (record: AttachmentUpload, file: File) => {
@@ -208,7 +207,7 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
         let uploadFile = file
         let uploadRecord = record
         if (mediaKindOf(record.mediaType) === 'image') {
-          const imageTier = record.imageTier || (await loadDefaultImageTier(defaultImageTierRef))
+          const imageTier = record.imageTier ?? (await loadImageInputSettings()).imageTier
           const scaled = await scaleImageForUpload(file, record, imageTier)
           if (!active()) {
             return
@@ -300,6 +299,7 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
       hashFile,
       isMountedRef,
       keepRetryableFailures,
+      loadImageInputSettings,
       onErrorRef,
       patchUpload,
       previewUrlsRef,
@@ -386,5 +386,5 @@ export function useUploadPipeline({ registry, service, hashFile, keepRetryableFa
       onErrorRef, patchUpload, runPipeline, scopeRef, service, uploadsRef],
   )
 
-  return { runPipeline, retryComplete: retryUpload }
+  return { runPipeline, retryComplete: retryUpload, loadImageInputSettings }
 }

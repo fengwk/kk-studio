@@ -108,6 +108,39 @@ class StudioAccountFilterTest {
     }
   }
 
+  @ParameterizedTest
+  @CsvSource({"GET", "HEAD"})
+  void allowsAuthenticatedUserToReadOnlyImageInputSettings(String method) throws Exception {
+    when(accounts.authenticate(null))
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+    var request = new MockHttpServletRequest(method, "/api/platform/settings/image-input");
+    var response = new MockHttpServletResponse();
+
+    filter.doFilter(request, response, (req, res) -> response.setStatus(200));
+
+    assertEquals(200, response.getStatus());
+  }
+
+  @Test
+  void fullSystemSettingsRemainAdminOnly() throws Exception {
+    when(accounts.authenticate(null))
+        .thenReturn(Optional.of(new StudioPrincipal(UUID.randomUUID(), "user", StudioRole.USER)));
+    var request = new MockHttpServletRequest("GET", "/api/platform/settings");
+    var response = new MockHttpServletResponse();
+
+    filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
+
+    verify(problems)
+        .resolveException(
+            eq(request),
+            eq(response),
+            isNull(),
+            argThat(
+                error ->
+                    error instanceof DomainException domain
+                        && "ADMIN_REQUIRED".equals(domain.reason())));
+  }
+
   @Test
   void revokedStudioLoginRejectsIdeSessionWithoutCaching() throws Exception {
     String sessionPath =

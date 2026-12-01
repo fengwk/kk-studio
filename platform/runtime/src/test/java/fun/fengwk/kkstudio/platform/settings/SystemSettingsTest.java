@@ -65,7 +65,7 @@ class SystemSettingsTest {
     assertEquals(30_000L, storageMedia.canvasMediaProcessTimeoutMillis());
     assertEquals(512, storageMedia.thumbnailMaxDimension());
     assertEquals(80, storageMedia.thumbnailQuality());
-    assertEquals(ImageInputTier.P720, storageMedia.imageTier());
+    assertEquals(ImageInputTier.P1080, storageMedia.imageTier());
     assertEquals(259_200L, storageMedia.temporaryResourceTtlSeconds());
     assertEquals(1_800L, storageMedia.temporaryResourceCleanupIntervalSeconds());
 
