@@ -154,7 +154,7 @@ describe('SyncTab', () => {
   it('defaults to selecting every item across all seven kinds with no credentials switch', async () => {
     renderSyncTab()
     const dialog = await openExportModal()
-    expect(within(dialog).getByText('配置文件包含密钥，请妥善保管。')).toBeInTheDocument()
+    expect(within(dialog).getByText('文件含密钥，请妥善保管。')).toBeInTheDocument()
     // 7 个种类开关 + 7 个条目，恰好 14 个 checkbox：不存在额外凭据开关。
     expect(within(dialog).getAllByRole('checkbox')).toHaveLength(14)
     for (const label of ITEM_LABELS) {

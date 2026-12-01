@@ -9,7 +9,7 @@ test('sync tab exposes only the import and export actions', async ({ page }) => 
   const exportButton = page.getByRole('button', { name: '导出' })
   await expect(exportButton).toBeEnabled()
   // 凭据提醒只在导出弹窗内，页签正文保持简短。
-  await expect(page.getByText('配置文件包含密钥，请妥善保管。')).toHaveCount(0)
+  await expect(page.getByText('文件含密钥，请妥善保管。')).toHaveCount(0)
 })
 
 test('export modal groups agents/models/providers together and defaults to the full selection', async ({
@@ -20,7 +20,7 @@ test('export modal groups agents/models/providers together and defaults to the f
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
   await expect(dialog.getByText('Agent、模型与提供商')).toBeVisible()
-  await expect(dialog.getByText('配置文件包含密钥，请妥善保管。')).toBeVisible()
+  await expect(dialog.getByText('文件含密钥，请妥善保管。')).toBeVisible()
   // 7 个种类开关 + 10 个条目：不存在额外凭据开关。
   await expect(dialog.getByRole('checkbox')).toHaveCount(17)
   await expect(dialog.getByRole('checkbox', { name: /凭据|credential/i })).toHaveCount(0)
@@ -293,7 +293,7 @@ test('renders the English copy consistently when the locale switches', async ({ 
   await expect(page.getByRole('button', { name: 'Import' })).toBeVisible()
   await page.getByRole('button', { name: 'Export' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export configuration' })
-  await expect(dialog.getByText('The configuration file contains credentials; please keep it safe.')).toBeVisible()
+  await expect(dialog.getByText('Keep this file secure. It contains credentials.')).toBeVisible()
   await expect(dialog.getByText('Agents, Models & Providers')).toBeVisible()
 })
 

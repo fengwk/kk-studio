@@ -19,8 +19,8 @@ export const syncCatalog = {
     'zh-CN': '导出',
   },
   'settings.sync.credentialsNotice': {
-    'en-US': 'The configuration file contains credentials; please keep it safe.',
-    'zh-CN': '配置文件包含密钥，请妥善保管。',
+    'en-US': 'Keep this file secure. It contains credentials.',
+    'zh-CN': '文件含密钥，请妥善保管。',
   },
   'settings.sync.loading': {
     'en-US': 'Loading configuration…',
@@ -73,14 +73,6 @@ export const syncCatalog = {
   'settings.sync.export.title': {
     'en-US': 'Export configuration',
     'zh-CN': '导出配置',
-  },
-  'settings.sync.export.description': {
-    'en-US': 'Choose what to export; dependencies are added automatically.',
-    'zh-CN': '选择要导出的内容，依赖项会自动包含。',
-  },
-  'settings.sync.export.dependencyHint': {
-    'en-US': 'Items marked as dependencies cannot be removed on their own.',
-    'zh-CN': '作为依赖的条目不能单独移除。',
   },
   'settings.sync.export.dependency': {
     'en-US': 'Dependency',

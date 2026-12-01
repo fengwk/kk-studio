@@ -96,9 +96,7 @@ export function SyncExportModal({ items, onClose, onExported }: SyncExportModalP
       onClose={onClose}
     >
       <div className="modal-body settings-sync-modal-body">
-        <p className="settings-hint">{t('settings.sync.export.description')}</p>
         <p className="settings-hint">{t('settings.sync.credentialsNotice')}</p>
-        <p className="settings-hint">{t('settings.sync.export.dependencyHint')}</p>
 
         {error ? (
           <div className="settings-error-banner" role="alert">
