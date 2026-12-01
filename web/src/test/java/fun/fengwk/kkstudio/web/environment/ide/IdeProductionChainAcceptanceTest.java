@@ -1467,6 +1467,95 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         .writeValue(evidence.toFile(), timings);
   }
 
+  /**
+   * Measures the built Studio UI, not the protocol-only driver or the frontend pane harness. Before
+   * opting in, build {@code frontend/dist} and stage it in {@code web/target/test-classes/static}
+   * after test compilation so the normal Studio SPA resolver serves that build.
+   */
+  @Test
+  @Order(15)
+  @EnabledIfSystemProperty(named = "kk-studio.it.ide.studio-ui", matches = "true")
+  void observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume() throws Exception {
+    Path playwright = explicitPlaywrightModule();
+    Path node = nodeBinary();
+    String environmentId = startEnvironmentAndDaemon();
+    String firstSpace = createBrowserWorkspace("IDE benchmark");
+    String resumeSpace = createBrowserWorkspace("IDE resume");
+    assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
+
+    browserDriver = BrowserDriver.start(node, recordsDir(), "ide-studio-ui-browser.mjs");
+    browserDriver.send(
+        Map.of(
+            "playwrightModule",
+            playwright.toString(),
+            "baseUrl",
+            baseUrl(),
+            "accountCookie",
+            adminCookieHeader(),
+            "environmentId",
+            environmentId,
+            "workspaceId",
+            firstSpace,
+            "resumeWorkspaceId",
+            resumeSpace));
+    List<Map<String, Object>> timings = new ArrayList<>();
+    List<ProcessHandle> initialProcesses = null;
+    for (String scenario :
+        List.of("cold-open", "warm-second-window", "warm-original-window-resume")) {
+      JsonNode timing = browserDriver.await("studio-ui-timing").path("metrics");
+      List<ProcessHandle> processes = daemon.codeServerProcesses();
+      assertEquals(1, processes.size(), "each Studio view must use one managed code-server");
+      if (initialProcesses == null) {
+        initialProcesses = processes;
+      } else {
+        assertEquals(initialProcesses, processes, "warm views must reuse code-server");
+      }
+      timings.add(
+          Map.of(
+              "scenario",
+              scenario,
+              "codeServerPid",
+              processes.getFirst().pid(),
+              "metrics",
+              timing));
+      browserDriver.proceed();
+    }
+    browserDriver.await("done");
+    browserDriver.finish();
+    Path evidence = Files.createTempFile(recordsDir(), "studio-ui-timing-", ".json");
+    JsonMapper.builder()
+        .build()
+        .writerWithDefaultPrettyPrinter()
+        .writeValue(evidence.toFile(), timings);
+  }
+
+  private String createBrowserWorkspace(String title) throws IOException {
+    String workspaceId =
+        postJson(
+                "/api/admin/workspaces",
+                """
+                {"title":"%s","rootFolderName":"Root","defaultAgentName":"default-assistant"}
+                """
+                    .formatted(title),
+                200)
+            .path("id")
+            .asText();
+    UUID adminId =
+        jdbc.queryForObject(
+            "select id from studio_user where username = ?",
+            UUID.class,
+            WebAccountTestFixture.ADMIN_USERNAME);
+    Request request =
+        new Request.Builder()
+            .url(baseUrl() + "/api/admin/workspaces/" + workspaceId + "/members/" + adminId)
+            .put(RequestBody.create("", JSON))
+            .build();
+    try (Response response = browser.newCall(request).execute()) {
+      assertEquals(204, response.code(), "fixture must grant Studio workspace access");
+    }
+    return workspaceId;
+  }
+
   private static Map<String, String> nativeEntry(JsonNode opened, UUID viewId, long epoch) {
     return Map.of(
         "entryUrl",
@@ -2606,10 +2695,14 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
 
     static BrowserDriver start(Path node, Path records) throws IOException {
+      return start(node, records, "ide-production-browser.mjs");
+    }
+
+    static BrowserDriver start(Path node, Path records, String driver) throws IOException {
       Path script =
           repoRoot()
-              .resolve(
-                  "web/src/test/resources/fun/fengwk/kkstudio/web/environment/ide/ide-production-browser.mjs");
+              .resolve("web/src/test/resources/fun/fengwk/kkstudio/web/environment/ide")
+              .resolve(driver);
       Path log = Files.createTempFile(records, "ide-browser-", ".err.log");
       Files.setPosixFilePermissions(log, PosixFilePermissions.fromString("rw-------"));
       ProcessBuilder builder = new ProcessBuilder(node.toString(), script.toString());
