@@ -12,7 +12,6 @@
   "activationEvents": ["*"],
   "contributes": {
     "configurationDefaults": {
-      "workbench.colorTheme": "Dark Modern",
       "window.density.editorTabHeight": "compact",
       "chat.disableAIFeatures": true,
       "extensions.ignoreRecommendations": true,

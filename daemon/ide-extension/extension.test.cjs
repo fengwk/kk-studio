@@ -347,7 +347,7 @@ test('bundled manifest activates the bridge and contributes IDE defaults', () =>
   const manifest = JSON.parse(readFileSync(path.join(__dirname, 'package.json'), 'utf8'))
   assert.equal(manifest.main, './extension.cjs')
   assert.deepEqual(manifest.activationEvents, ['*'])
-  assert.equal(manifest.contributes.configurationDefaults['workbench.colorTheme'], 'Dark Modern')
+  assert.equal(Object.hasOwn(manifest.contributes.configurationDefaults, 'workbench.colorTheme'), false)
   assert.equal(manifest.contributes.configurationDefaults['files.watcherExclude']['**'], true)
 })
 

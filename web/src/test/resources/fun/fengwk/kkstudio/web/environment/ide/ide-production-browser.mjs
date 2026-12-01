@@ -8,6 +8,7 @@
 //    browserTempDirectory, entryUrl, viewId, bindingEpoch, scenario?, expectedTheme?}
 // later lines are {"continue":true} for synchronization; the refresh-preserves-dirty scenario
 // additionally accepts {"navigate":{"entryUrl":"..."}} after the IndexedDB backup is committed.
+// The native-ready scenario accepts the next {entryUrl, viewId, bindingEpoch} for each warm view.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
 //
 // Protocol (stdout): newline delimited JSON only:
@@ -20,13 +21,15 @@
 //   {"event":"terminal-success"}
 //   {"event":"websocket-duplex","sent":<n>,"received":<n>,"viewFrames":true}
 //   {"event":"file-saved"}
+//   {"event":"quick-open-found-file"}
+//   {"event":"native-workbench-ready","navigationToReadyMs":<n>}
 //   {"event":"configuration-ready"}
 //   {"event":"explorer-ready-for-disk-write"}
 //   {"event":"done"}
 //   {"event":"failure","stage":"<safe fixed name>","detail":"<error class or HTTP code>"}
 
 import { watch } from 'node:fs'
-import { readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -35,7 +38,7 @@ const WORKBENCH_TIMEOUT = 60_000
 const TERMINAL_TIMEOUT = 30_000
 const EDITOR_TIMEOUT = 30_000
 const FILE_TIMEOUT = 30_000
-const DARK_MODERN_BACKGROUND = 'rgb(31, 31, 31)'
+const KK_STUDIO_DARK_BACKGROUND = 'rgb(13, 15, 14)'
 const LIGHT_MODERN_BACKGROUND = 'rgb(255, 255, 255)'
 const SEARCH_INPUT = '.search-view .search-widget textarea[placeholder="Search"]'
 
@@ -455,6 +458,83 @@ async function acceptExplorerRefresh(page, config, lines) {
   await refreshExplorer(page, config.workspaceDirectory, 'hidden')
 }
 
+async function acceptQuickOpen(page, workspaceDirectory) {
+  stage('quick-open-file-search')
+  // A new, unopened nested file is not in editor history. The real remote file search must find it.
+  const directory = join(workspaceDirectory, 'quick-open-fixture')
+  const name = 'archive-search-target.txt'
+  const marker = 'content found through Quick Open'
+  await mkdir(directory)
+  await writeFile(join(directory, name), `${marker}\n`, { flag: 'wx' })
+  await page.keyboard.press('Control+p')
+  const picker = page.locator('.quick-input-widget')
+  await picker.locator('input.input').fill(name, { timeout: EDITOR_TIMEOUT })
+  await picker.getByRole('option', { name: /archive-search-target\.txt/ }).click({ timeout: EDITOR_TIMEOUT })
+  await waitForEditorText(page, marker)
+  emit({ event: 'quick-open-found-file' })
+}
+
+async function observeNativeReady(context, firstPage, config, lines) {
+  async function openParent(page) {
+    // Existing static test index gives an empty same-origin parent without request interception.
+    const response = await page.goto(new URL('/index.html', config.baseUrl).href)
+    if (!response?.ok()) throw namedError('MissingTimingParent')
+  }
+
+  async function observe(page, { entryUrl, viewId, bindingEpoch }) {
+    await page.bringToFront()
+    const elapsed = await page.evaluate(({ url, viewId, bindingEpoch, timeout }) => new Promise((resolve, reject) => {
+      const iframe = document.createElement('iframe')
+      iframe.sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals'
+      iframe.style.cssText = 'width:98vw;height:95vh;visibility:hidden'
+      const cleanup = () => {
+        clearTimeout(timer)
+        window.removeEventListener('message', onMessage)
+      }
+      const onMessage = (event) => {
+        const data = event.data
+        if (event.origin !== location.origin || event.source !== iframe.contentWindow
+            || data?.type !== 'kk-studio.ide.workbench-ready' || data.viewId !== viewId
+            || data.bindingEpoch !== bindingEpoch || Object.keys(data).length !== 3) return
+        const elapsed = performance.now() - started
+        const nativeMark = iframe.contentWindow.performance.getEntriesByName('code/restoreEditors/editorGroupsReady')[0]
+        cleanup()
+        if (!nativeMark) reject(new Error('native editor groups ready mark missing'))
+        else resolve(elapsed)
+      }
+      const timer = setTimeout(() => {
+        cleanup()
+        reject(new Error('native ready message missing'))
+      }, timeout)
+      window.addEventListener('message', onMessage)
+      const started = performance.now()
+      iframe.src = url
+      document.body.replaceChildren(iframe)
+    }), { url: new URL(entryUrl, config.baseUrl).href, viewId, bindingEpoch, timeout: WORKBENCH_TIMEOUT })
+    emit({ event: 'native-workbench-ready', navigationToReadyMs: Math.round(elapsed) })
+  }
+
+  async function nextEntry() {
+    const next = await lines.next()
+    if (next.done) throw namedError('ProtocolError')
+    const entry = JSON.parse(next.value)
+    if (typeof entry?.entryUrl !== 'string' || typeof entry?.viewId !== 'string'
+        || typeof entry?.bindingEpoch !== 'string') throw namedError('ProtocolError')
+    return entry
+  }
+
+  stage('native-ready-cold')
+  await openParent(firstPage)
+  await observe(firstPage, config)
+  stage('native-ready-second-window')
+  const second = await nextEntry()
+  const secondPage = await context.newPage()
+  await openParent(secondPage)
+  await observe(secondPage, second)
+  stage('native-ready-original-window-resume')
+  await observe(firstPage, await nextEntry())
+}
+
 async function run(config, lines) {
   stage('browser-launch')
   const requireModule = createRequire(config.playwrightModule)
@@ -486,6 +566,13 @@ async function run(config, lines) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
     await context.addCookies([config.accountCookie])
     const page = await context.newPage()
+    if (config.scenario === 'native-ready') {
+      await observeNativeReady(context, page, config, lines)
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
     if (config.scenario === 'configuration') {
       await page.emulateMedia({ colorScheme: 'light' })
       await page.addInitScript(observeFirstEditorSurface)
@@ -562,7 +649,7 @@ async function run(config, lines) {
         }
         await page.waitForFunction(
           (expected) =>
-            document.querySelector('.monaco-workbench')?.className.includes(
+            document.querySelector('.monaco-workbench')?.classList.contains(
               `vscode-theme-defaults-themes-${expected}-json`,
             ),
           theme,
@@ -590,9 +677,9 @@ async function run(config, lines) {
       const explicitLight = config.expectedTheme === 'light_modern'
       // On a fresh profile an explicit setting may only be applied after the initial fallback.
       if (explicitLight) {
-        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND, LIGHT_MODERN_BACKGROUND)
+        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND, LIGHT_MODERN_BACKGROUND)
       } else {
-        await assertFirstEditorSurface(page, DARK_MODERN_BACKGROUND)
+        await assertFirstEditorSurface(page, KK_STUDIO_DARK_BACKGROUND)
       }
       await awaitTheme(config.expectedTheme)
       if (explicitLight) {
@@ -797,6 +884,7 @@ async function run(config, lines) {
     }
 
     emit({ event: 'file-saved' })
+    await acceptQuickOpen(page, config.workspaceDirectory)
 
     // 4. Await parent acknowledgment before tearing down
     stage('await-ack')
