@@ -356,14 +356,9 @@ public final class HarnessRuntime {
             });
   }
 
-  /** 读取目标 Thread 所属执行树的窄摘要：按不可变 {@code rootThreadId} 取同根全部 Thread。 */
+  /** 用同一个不取领域锁的只读快照，读取目标 Thread 所属执行树的窄摘要。 */
   public List<ThreadTreeNode> getThreadTree(UUID threadId) {
     return treeProjector.project(threadId);
-  }
-
-  /** 在同一个只读快照中投影执行树，不获取树锁或 Thread 行锁。 */
-  public List<ThreadTreeNode> readThreadTree(UUID threadId) {
-    return treeProjector.readSnapshot(threadId);
   }
 
   /**

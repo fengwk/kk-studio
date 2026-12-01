@@ -15,10 +15,7 @@ public final class PublicExecutionTreeQuery {
 
   /** Resolves a target, rejects a private target as not found, and removes private descendants. */
   public static List<ThreadTreeNode> get(HarnessRuntime runtime, UUID targetThreadId) {
-    return filter(runtime.getThreadTree(targetThreadId), targetThreadId);
-  }
-
-  static List<ThreadTreeNode> filter(List<ThreadTreeNode> nodes, UUID targetThreadId) {
+    List<ThreadTreeNode> nodes = runtime.getThreadTree(targetThreadId);
     if (nodes.stream()
         .anyMatch(
             node ->
