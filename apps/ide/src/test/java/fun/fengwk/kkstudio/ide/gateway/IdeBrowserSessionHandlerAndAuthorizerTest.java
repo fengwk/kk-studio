@@ -14,8 +14,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -199,7 +201,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 new IdeBootstrapTicketService.Ticket(
                     IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
     IdeBrowserSessionHandler handler =
-        new IdeBrowserSessionHandler(tickets, sessions, snapshots, transport);
+        new IdeBrowserSessionHandler(
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getParameter("token")).thenReturn("ticket");
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
@@ -275,7 +278,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 new IdeBootstrapTicketService.Ticket(
                     IDENTITY, VIEW.toString(), 1L, workspace, USER_ID)));
     IdeBrowserSessionHandler handler =
-        new IdeBrowserSessionHandler(tickets, sessions, snapshots, transport);
+        new IdeBrowserSessionHandler(
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getParameter("token")).thenReturn("ticket");
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
@@ -292,19 +296,22 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   }
 
   @Test
-  void sessionProbeChecksCookieSnapshotAndGeneration() {
+  void sessionProbeChecksCookieSnapshotAndGeneration() throws IOException {
     Fixture fixture = fixture();
     HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getMethod()).thenReturn("GET");
     when(request.getCookies())
         .thenReturn(
             new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, fixture.token)});
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
-    HttpServletResponse response = mock(HttpServletResponse.class);
+    MockHttpServletResponse response = new MockHttpServletResponse();
 
     fixture.handler.handleSession(ENV, VIEW, request, response);
-    verify(response).setStatus(HttpServletResponse.SC_NO_CONTENT);
+    assertEquals(HttpServletResponse.SC_OK, response.getStatus());
 
     HttpServletRequest noCookie = mock(HttpServletRequest.class);
+    when(noCookie.getMethod()).thenReturn("GET");
+    when(noCookie.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
     HttpServletResponse noCookieResponse = mock(HttpServletResponse.class);
     fixture.handler.handleSession(ENV, VIEW, noCookie, noCookieResponse);
     verify(noCookieResponse).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -316,10 +323,13 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
   }
 
   @Test
-  void sessionProbeRejectsUnknownCookieAndStaleOrReplacedBinding() {
+  void sessionProbeRejectsUnknownCookieAndStaleOrReplacedBinding() throws IOException {
     Fixture fixture = fixture();
 
     HttpServletRequest unknownCookie = mock(HttpServletRequest.class);
+    when(unknownCookie.getMethod()).thenReturn("GET");
+    when(unknownCookie.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE))
+        .thenReturn(PRINCIPAL);
     when(unknownCookie.getCookies())
         .thenReturn(
             new Cookie[] {
@@ -345,6 +355,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 "/workspace",
                 IdeViewState.CLOSING)));
     HttpServletRequest staleSnapshot = mock(HttpServletRequest.class);
+    when(staleSnapshot.getMethod()).thenReturn("GET");
     when(staleSnapshot.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE))
         .thenReturn(PRINCIPAL);
     when(staleSnapshot.getCookies())
@@ -371,6 +382,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
     when(fixture.transport.connectionIdentity(ENV))
         .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
     HttpServletRequest replaced = mock(HttpServletRequest.class);
+    when(replaced.getMethod()).thenReturn("GET");
     when(replaced.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
     when(replaced.getCookies())
         .thenReturn(
@@ -408,7 +420,8 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                 new IdeBootstrapTicketService.Ticket(
                     IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
     IdeBrowserSessionHandler handler =
-        new IdeBrowserSessionHandler(tickets, sessions, snapshots, transport);
+        new IdeBrowserSessionHandler(
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport);
     return new Fixture(handler, authorizer, transport, snapshots, token);

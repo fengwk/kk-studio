@@ -1,0 +1,264 @@
+package fun.fengwk.kkstudio.ide.gateway;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
+
+import java.io.IOException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Probes and renewals share the owner clock; proof queries cannot revive invalid credentials. */
+class IdeBrowserSessionRenewalTest {
+  private static final EnvironmentId ENV = EnvironmentId.of(UUID.randomUUID());
+  private static final UUID VIEW = UUID.randomUUID();
+  private static final UUID EVENT_NODE = UUID.randomUUID();
+  private static final UUID CONNECTION = UUID.randomUUID();
+  private static final UUID BROWSER_SESSION = UUID.randomUUID();
+  private static final UUID USER = UUID.randomUUID();
+  private static final DaemonConnectionIdentity IDENTITY =
+      new DaemonConnectionIdentity(ENV, "daemon-1");
+  private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
+  private static final Duration TTL = Duration.ofHours(1);
+  private static final Instant BEFORE_EXPIRY = START.plusSeconds(120);
+  private static final String VIEW_BASE = "/ide/" + ENV + "/" + VIEW + "/";
+  private static final String SESSION_PATH = VIEW_BASE + "__ide/session";
+  private static final IdeBrowserUseGateway.Proof EXACT =
+      new IdeBrowserUseGateway.Proof(ENV, VIEW, BROWSER_SESSION, USER, 1L);
+
+  private final Clock clock = mock(Clock.class);
+  private final IdeBrowserSessionRegistry sessions =
+      new IdeBrowserSessionRegistry(new SecureRandom(), clock, TTL);
+  private final IdeCommandTransport transport = mock(IdeCommandTransport.class);
+  private final IdeViewSnapshotStore snapshots =
+      new IdeViewSnapshotStore(env -> Optional.of(IDENTITY));
+  private final IdeBrowserUseGateway browserUse = mock(IdeBrowserUseGateway.class);
+  private final IdeBrowserSessionHandler handler =
+      new IdeBrowserSessionHandler(
+          mock(IdeBootstrapTicketService.class), sessions, snapshots, transport, browserUse);
+  private String token;
+
+  @BeforeEach
+  void openSession() {
+    when(clock.instant()).thenReturn(START);
+    when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
+    snapshots.accept(
+        IDENTITY,
+        1L,
+        List.of(
+            new IdeViewSnapshotStore.View(
+                VIEW,
+                BROWSER_SESSION,
+                EVENT_NODE,
+                CONNECTION,
+                UUID.randomUUID(),
+                1L,
+                null,
+                "/workspace",
+                IdeViewState.OPEN)));
+    token = sessions.open(IDENTITY, VIEW.toString(), 1L, "/workspace", USER);
+    when(clock.instant()).thenReturn(BEFORE_EXPIRY);
+  }
+
+  @Test
+  void probeDoesNotQueryProofSetCookieOrMoveExpiry() throws IOException {
+    var response = handle(request("GET"));
+    assertTiming(response, BEFORE_EXPIRY, START.plus(TTL));
+    assertNull(response.getHeader("Set-Cookie"));
+    when(clock.instant()).thenReturn(START.plus(TTL));
+    assertRejected(handle(request("GET")), 401);
+    verifyNoInteractions(browserUse);
+  }
+
+  @Test
+  void renewalKeepsSameTokenUsableBeyondOldExpiry() throws IOException {
+    when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER))
+        .thenReturn(proofs(EXACT));
+    var request = request("POST");
+    request.setSecure(true);
+    request.setContextPath("/studio");
+
+    var response = handle(request);
+    assertTiming(response, BEFORE_EXPIRY, BEFORE_EXPIRY.plus(TTL));
+    Cookie cookie = response.getCookie(IdeGatewayConstants.SESSION_COOKIE_NAME);
+    assertNotNull(cookie);
+    assertEquals(token, cookie.getValue());
+    assertEquals("/studio" + VIEW_BASE, cookie.getPath());
+    assertEquals(TTL.toSeconds(), cookie.getMaxAge());
+    assertTrue(cookie.isHttpOnly());
+    assertTrue(cookie.getSecure());
+    assertTrue(response.getHeader("Set-Cookie").contains("; SameSite=Strict"));
+    assertNull(response.getHeader("Location"));
+    when(clock.instant()).thenReturn(START.plus(TTL));
+    assertTiming(handle(request("GET")), START.plus(TTL), BEFORE_EXPIRY.plus(TTL));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"missing", "view", "epoch", "unavailable"})
+  void renewalWithoutExactActiveProofLeavesExpiryUnchanged(String failure) throws IOException {
+    when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER))
+        .thenAnswer(
+            call ->
+                switch (failure) {
+                  case "missing" -> Optional.empty();
+                  case "view" -> proofs(
+                      new IdeBrowserUseGateway.Proof(
+                          ENV, UUID.randomUUID(), BROWSER_SESSION, USER, 1L));
+                  case "epoch" -> proofs(
+                      new IdeBrowserUseGateway.Proof(ENV, VIEW, BROWSER_SESSION, USER, 2L));
+                  case "unavailable" -> throw DomainException.unavailable(
+                      "IDE_UNAVAILABLE", "test");
+                  default -> throw new AssertionError(failure);
+                });
+
+    assertRejected(handle(request("POST")), failure.equals("unavailable") ? 503 : 409);
+    assertTiming(handle(request("GET")), BEFORE_EXPIRY, START.plus(TTL));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"expired", "cleared", "replaced", "offline", "binding"})
+  void renewalRechecksStateAfterProofQuery(String change) throws IOException {
+    when(browserUse.activeBoundProofs(EVENT_NODE, CONNECTION, BROWSER_SESSION, USER))
+        .thenAnswer(
+            call -> {
+              switch (change) {
+                case "expired" -> when(clock.instant()).thenReturn(START.plus(TTL));
+                case "cleared" -> sessions.open(IDENTITY, VIEW.toString(), 2L, "/workspace", USER);
+                case "replaced" -> when(transport.connectionIdentity(ENV))
+                    .thenReturn(Optional.of(new DaemonConnectionIdentity(ENV, "daemon-2")));
+                case "offline" -> when(transport.connectionIdentity(ENV))
+                    .thenReturn(Optional.empty());
+                case "binding" -> snapshots.accept(IDENTITY, 2L, List.of());
+                default -> throw new AssertionError(change);
+              }
+              return proofs(EXACT);
+            });
+    int status =
+        switch (change) {
+          case "expired", "cleared" -> 401;
+          case "offline" -> 503;
+          default -> 409;
+        };
+
+    assertRejected(handle(request("POST")), status);
+  }
+
+  @Test
+  void renewalRejectsOtherUserAndAlreadyExpiredCookieBeforeProof() throws IOException {
+    var request = request("POST");
+    request.setAttribute(
+        StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
+        new StudioPrincipal(UUID.randomUUID(), "other", StudioRole.USER));
+    assertRejected(handle(request), 401);
+    when(clock.instant()).thenReturn(START.plus(TTL));
+    assertRejected(handle(request("POST")), 401);
+    verifyNoInteractions(browserUse);
+  }
+
+  @Test
+  void publicEndpointRejectsMethodMissingOrDuplicateOriginAndMissingPrincipalBeforeRouting()
+      throws IOException {
+    var routes = mock(ClusterNodeRegistry.class);
+    var gateway =
+        new IdeGatewayDataPlane(
+            routes,
+            mock(EnvironmentTunnels.class),
+            mock(IdeDataViewAuthorizer.class),
+            handler,
+            mock(IdeRemoteDataPlaneForwarder.class),
+            mock(IdeStudioSessionMonitor.class));
+    var unsupported = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, request("PUT"), unsupported);
+    assertRejected(unsupported, 405);
+    assertEquals("GET, POST", unsupported.getHeader("Allow"));
+
+    var post = request("POST");
+    var missingOrigin = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, post, missingOrigin);
+    assertRejected(missingOrigin, 403);
+    post.addHeader("Origin", "http://localhost");
+    post.addHeader("Origin", "http://localhost");
+    var duplicateOrigin = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, post, duplicateOrigin);
+    assertRejected(duplicateOrigin, 403);
+
+    var loggedOut = request("POST");
+    loggedOut.addHeader("Origin", "http://localhost");
+    loggedOut.removeAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
+    var unauthorized = new MockHttpServletResponse();
+    gateway.handleBrowserTraffic(
+        ENV, VIEW, IdeGatewayConstants.SESSION_ENDPOINT, loggedOut, unauthorized);
+    assertRejected(unauthorized, 401);
+    verifyNoInteractions(routes, browserUse);
+  }
+
+  private MockHttpServletRequest request(String method) {
+    var request = new MockHttpServletRequest(method, SESSION_PATH);
+    request.setAttribute(
+        StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
+        new StudioPrincipal(USER, "test", StudioRole.USER));
+    request.setCookies(new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, token));
+    return request;
+  }
+
+  private MockHttpServletResponse handle(MockHttpServletRequest request) throws IOException {
+    var response = new MockHttpServletResponse();
+    handler.handleSession(ENV, VIEW, request, response);
+    return response;
+  }
+
+  private static Optional<IdeBrowserUseGateway.Proofs> proofs(IdeBrowserUseGateway.Proof proof) {
+    return Optional.of(new IdeBrowserUseGateway.Proofs(BROWSER_SESSION, USER, 1L, List.of(proof)));
+  }
+
+  private static void assertTiming(MockHttpServletResponse response, Instant now, Instant expiresAt)
+      throws IOException {
+    assertEquals(200, response.getStatus());
+    assertEquals("no-store", response.getHeader("Cache-Control"));
+    assertEquals("application/json", response.getContentType());
+    var json = new ObjectMapper().readTree(response.getContentAsString());
+    assertEquals(2, json.size());
+    assertEquals(now.toEpochMilli(), json.get("serverTime").longValue());
+    assertEquals(expiresAt.toEpochMilli(), json.get("expiresAt").longValue());
+  }
+
+  private static void assertRejected(MockHttpServletResponse response, int status) {
+    assertEquals(status, response.getStatus());
+    assertEquals("no-store", response.getHeader("Cache-Control"));
+    assertNull(response.getHeader("Set-Cookie"));
+  }
+}

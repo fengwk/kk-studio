@@ -12,6 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.ServletException;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -22,6 +23,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 
@@ -104,6 +106,30 @@ class StudioAccountFilterTest {
           });
       assertEquals("private, max-age=60", response.getHeader(HttpHeaders.CACHE_CONTROL));
     }
+  }
+
+  @Test
+  void revokedStudioLoginRejectsIdeSessionWithoutCaching() throws Exception {
+    String sessionPath =
+        "/ide/11111111-1111-1111-1111-111111111111/"
+            + "22222222-2222-4222-8222-222222222222/__ide/session";
+    var request = new MockHttpServletRequest("GET", sessionPath);
+    request.setCookies(new Cookie(StudioBrowserSession.COOKIE, "revoked-session"));
+    var response = new MockHttpServletResponse();
+    when(accounts.authenticate("revoked-session")).thenReturn(Optional.empty());
+
+    filter.doFilter(request, response, (req, res) -> fail("Expected rejection"));
+
+    assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+    verify(problems)
+        .resolveException(
+            eq(request),
+            eq(response),
+            isNull(),
+            argThat(
+                error ->
+                    error instanceof DomainException domain
+                        && "NOT_AUTHENTICATED".equals(domain.reason())));
   }
 
   @Test

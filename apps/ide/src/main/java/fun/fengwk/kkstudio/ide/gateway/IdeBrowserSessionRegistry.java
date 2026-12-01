@@ -48,6 +48,10 @@ public final class IdeBrowserSessionRegistry {
     }
   }
 
+  record Timing(Instant serverTime, Instant expiresAt) {}
+
+  record ActiveSession(Session binding, Timing timing) {}
+
   private static final int TOKEN_BYTES = 32;
 
   private final SecureRandom random;
@@ -89,8 +93,8 @@ public final class IdeBrowserSessionRegistry {
       String existingToken = tokenBySessionKey.get(key);
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
       if (existing != null
-          && existing.workspacePath.equals(workspacePath)
-          && existing.userId.equals(userId)) {
+          && existing.binding.workspacePath().equals(workspacePath)
+          && existing.binding.userId().equals(userId)) {
         existing.expiresAt = now.plus(sessionTtl);
         return existingToken;
       }
@@ -100,7 +104,8 @@ public final class IdeBrowserSessionRegistry {
       String token = newToken();
       SessionState session =
           new SessionState(
-              identity, viewId, bindingEpoch, workspacePath, userId, now.plus(sessionTtl));
+              new Session(identity, viewId, bindingEpoch, workspacePath, userId),
+              now.plus(sessionTtl));
       sessions.put(token, session);
       tokenBySessionKey.put(key, token);
       return token;
@@ -108,26 +113,47 @@ public final class IdeBrowserSessionRegistry {
   }
 
   public Optional<Session> lookup(String cookieValue, EnvironmentId environmentId, String viewId) {
-    if (cookieValue == null || cookieValue.isBlank()) {
-      return Optional.empty();
-    }
     synchronized (lock) {
       SessionState state = sessions.get(cookieValue);
       if (state == null) {
         return Optional.empty();
       }
-      Instant now = clock.instant();
-      if (!state.expiresAt.isAfter(now)) {
+      if (!state.expiresAt.isAfter(clock.instant())) {
         removeSession(cookieValue);
         return Optional.empty();
       }
-      if (!state.identity.environmentId().equals(environmentId) || !state.viewId.equals(viewId)) {
+      return state.belongsTo(environmentId, viewId) ? Optional.of(state.binding) : Optional.empty();
+    }
+  }
+
+  Optional<ActiveSession> inspect(String cookieValue, EnvironmentId environmentId, String viewId) {
+    synchronized (lock) {
+      SessionState state = sessions.get(cookieValue);
+      Instant now = clock.instant();
+      if (state == null
+          || !state.expiresAt.isAfter(now)
+          || !state.belongsTo(environmentId, viewId)) {
         return Optional.empty();
       }
-      return Optional.of(
-          new Session(
-              state.identity, state.viewId, state.bindingEpoch, state.workspacePath, state.userId));
+      return Optional.of(new ActiveSession(state.binding, new Timing(now, state.expiresAt)));
     }
+  }
+
+  /** 核验凭据期间可能到期或已清除；续期只修改仍登记且未到期的原会话。 */
+  Optional<Timing> renew(String cookieValue, Session expected) {
+    synchronized (lock) {
+      SessionState state = sessions.get(cookieValue);
+      Instant now = clock.instant();
+      if (state == null || !state.expiresAt.isAfter(now) || !state.binding.equals(expected)) {
+        return Optional.empty();
+      }
+      state.expiresAt = now.plus(sessionTtl);
+      return Optional.of(new Timing(now, state.expiresAt));
+    }
+  }
+
+  long maxAgeSeconds() {
+    return sessionTtl.toSeconds();
   }
 
   /**
@@ -142,9 +168,9 @@ public final class IdeBrowserSessionRegistry {
       SessionState state = iterator.next().getValue();
       boolean expired = !state.expiresAt.isAfter(now);
       boolean staleEpoch =
-          state.bindingEpoch < bindingEpoch
-              && state.identity.equals(identity)
-              && state.viewId.equals(viewId);
+          state.binding.bindingEpoch() < bindingEpoch
+              && state.binding.identity().equals(identity)
+              && state.binding.viewId().equals(viewId);
       if (expired || staleEpoch) {
         iterator.remove();
         tokenBySessionKey.remove(state.key());
@@ -168,30 +194,21 @@ public final class IdeBrowserSessionRegistry {
   private record SessionKey(DaemonConnectionIdentity identity, String viewId, long bindingEpoch) {}
 
   private static final class SessionState {
-    private final DaemonConnectionIdentity identity;
-    private final String viewId;
-    private final long bindingEpoch;
-    private final String workspacePath;
-    private final UUID userId;
+    private final Session binding;
     private Instant expiresAt;
 
-    private SessionState(
-        DaemonConnectionIdentity identity,
-        String viewId,
-        long bindingEpoch,
-        String workspacePath,
-        UUID userId,
-        Instant expiresAt) {
-      this.identity = identity;
-      this.viewId = viewId;
-      this.bindingEpoch = bindingEpoch;
-      this.workspacePath = workspacePath;
-      this.userId = userId;
+    private SessionState(Session binding, Instant expiresAt) {
+      this.binding = binding;
       this.expiresAt = expiresAt;
     }
 
+    private boolean belongsTo(EnvironmentId environmentId, String viewId) {
+      return binding.identity().environmentId().equals(environmentId)
+          && binding.viewId().equals(viewId);
+    }
+
     private SessionKey key() {
-      return new SessionKey(identity, viewId, bindingEpoch);
+      return new SessionKey(binding.identity(), binding.viewId(), binding.bindingEpoch());
     }
   }
 }
