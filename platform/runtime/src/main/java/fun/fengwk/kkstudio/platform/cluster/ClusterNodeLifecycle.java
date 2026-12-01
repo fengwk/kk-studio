@@ -1,7 +1,11 @@
 package fun.fengwk.kkstudio.platform.cluster;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.net.URI;
 import java.time.Duration;
@@ -10,41 +14,61 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongSupplier;
 
 /**
  * 本节点 {@code cluster_node} 注册行与 realtime 订阅租约的生命周期：启动时按配置注册内部 origin，之后按心跳间隔续约。
  *
  * <p>只有同时配置内部 origin 与共享秘密时才会注册并参与跨节点路由；任一缺失即明确不可用（记录一次警告并跳过注册），绝不从请求 Host 推断内部
- * 地址。续约发现注册行缺失时立即补偿注册，保证节点在数据库重置或注册行过期后自愈。节点心跳同时续租本机活跃的 Thread 订阅；正常退出时删除本节点全部 realtime
- * 订阅，进程异常退出由租约到期兜底。停止后不再调度。
+ * 地址。续约发现注册行缺失时立即补偿注册。成功续约节点和本地订阅后，心跳限频回收过期控制记录。正常停止时封住续约入口，再释放本地订阅和注册行。
  */
 @Slf4j
 public final class ClusterNodeLifecycle implements SmartLifecycle {
 
-  private static final long SHUTDOWN_TIMEOUT_SECONDS = 5L;
+  private static final long REAP_INTERVAL_NANOS = Duration.ofSeconds(60).toNanos();
 
   private final JdbcClusterNodeRegistry registry;
   private final ClusterProperties properties;
   private final RealtimeSubscriptionService realtimeSubscriptions;
-  private final AtomicBoolean running = new AtomicBoolean();
+  private final LongSupplier nanoClock;
+  private TransactionTemplate reapTransaction;
+  private volatile boolean running;
+  private boolean stopped;
   private ScheduledExecutorService executor;
+  private long lastReapNanos;
 
   public ClusterNodeLifecycle(
       JdbcClusterNodeRegistry registry,
       ClusterProperties properties,
       RealtimeSubscriptionService realtimeSubscriptions) {
+    this(registry, properties, realtimeSubscriptions, System::nanoTime);
+  }
+
+  ClusterNodeLifecycle(
+      JdbcClusterNodeRegistry registry,
+      ClusterProperties properties,
+      RealtimeSubscriptionService realtimeSubscriptions,
+      LongSupplier nanoClock) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.properties = Objects.requireNonNull(properties, "properties");
     this.realtimeSubscriptions =
         Objects.requireNonNull(realtimeSubscriptions, "realtimeSubscriptions");
+    this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
+  }
+
+  @Autowired
+  void configureReapTransaction(PlatformTransactionManager transactionManager) {
+    reapTransaction = new TransactionTemplate(transactionManager);
+    reapTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    reapTransaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
 
   @Override
-  public void start() {
-    if (!running.compareAndSet(false, true)) {
+  public synchronized void start() {
+    if (running || stopped) {
       return;
     }
+    running = true;
     Optional<URI> origin = properties.internalOrigin();
     if (origin.isEmpty()) {
       return;
@@ -60,6 +84,7 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
     } catch (RuntimeException error) {
       log.warn("cluster node registration failed; retrying on heartbeat", error);
     }
+    lastReapNanos = nanoClock.getAsLong() - REAP_INTERVAL_NANOS;
     Duration interval = properties.getHeartbeatInterval();
     executor =
         Executors.newSingleThreadScheduledExecutor(
@@ -68,49 +93,78 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
         this::heartbeat, interval.toMillis(), interval.toMillis(), TimeUnit.MILLISECONDS);
   }
 
-  /** 单次心跳：先续约节点注册行（缺失时补偿注册），再续租本机活跃的 realtime 订阅。测试直接驱动该入口。 */
+  /** 单次心跳：依序续约节点和订阅，两者均成功后才允许执行回收。 */
   void heartbeat() {
-    URI origin = properties.internalOrigin().orElse(null);
-    if (origin == null) {
-      return;
+    if (renewNode() && realtimeSubscriptions.renewLocalSubscriptions()) {
+      reapIfDue();
+    }
+  }
+
+  private synchronized boolean renewNode() {
+    if (executor == null) {
+      return false;
     }
     try {
-      if (!registry.heartbeatLocalNode(properties.getNodeLease())) {
-        registry.registerLocalNode(origin, properties.getNodeLease());
+      Duration lease = properties.getNodeLease();
+      if (!registry.heartbeatLocalNode(lease)) {
+        registry.registerLocalNode(properties.internalOrigin().orElseThrow(), lease);
       }
+      return true;
     } catch (RuntimeException error) {
       log.warn("cluster node heartbeat failed", error);
+      return false;
+    }
+  }
+
+  private synchronized void reapIfDue() {
+    long now = nanoClock.getAsLong();
+    if (executor == null || now - lastReapNanos < REAP_INTERVAL_NANOS) {
       return;
     }
-    realtimeSubscriptions.renewLocalSubscriptions();
+    lastReapNanos = now;
+    try {
+      ReapCounts counts =
+          reapTransaction.execute(
+              status -> {
+                registry.setReapStatementTimeout();
+                int subscriptions = realtimeSubscriptions.reapExpiredSubscriptions();
+                int nodes = registry.reapExpiredNodes(properties.getNodeLease());
+                return new ReapCounts(subscriptions, nodes);
+              });
+      log.debug(
+          "cluster lease reap subscriptions={} nodes={}", counts.subscriptions(), counts.nodes());
+    } catch (RuntimeException error) {
+      log.warn("cluster lease reap deferred errorType={}", error.getClass().getSimpleName());
+    }
   }
 
   @Override
-  public void stop() {
-    if (!running.compareAndSet(true, false)) {
+  public synchronized void stop() {
+    if (!running) {
       return;
     }
-    ScheduledExecutorService current = executor;
+    running = false;
+    stopped = true;
+    if (executor == null) {
+      return;
+    }
+    executor.shutdown();
     executor = null;
-    if (current == null) {
-      return;
-    }
-    current.shutdown();
+    // Node renewal shares this monitor; subscription renewal has its own terminal release gate.
+    // A late resync callback need not finish before the two leases can be safely removed.
+    realtimeSubscriptions.releaseLocalSubscriptions();
     try {
-      if (!current.awaitTermination(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-        current.shutdownNow();
-      }
-    } catch (InterruptedException error) {
-      current.shutdownNow();
-      Thread.currentThread().interrupt();
-    } finally {
-      realtimeSubscriptions.releaseLocalSubscriptions();
+      registry.unregisterLocalNode();
+    } catch (RuntimeException error) {
+      log.warn(
+          "cluster node unregister failed; relying on lease expiry errorType={}",
+          error.getClass().getSimpleName());
     }
   }
 
   @Override
   public boolean isRunning() {
-    return running.get();
+    return running;
   }
 
   /** 相位低于 HarnessRuntimeLifecycle：启动时先注册节点再开始分派，关闭时先完成排空再反注册节点。 */
@@ -118,4 +172,6 @@ public final class ClusterNodeLifecycle implements SmartLifecycle {
   public int getPhase() {
     return Integer.MAX_VALUE - 1;
   }
+
+  private record ReapCounts(int subscriptions, int nodes) {}
 }

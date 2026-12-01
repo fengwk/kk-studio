@@ -62,6 +62,22 @@ public class RealtimeSubscriptionService {
             and n.lease_until > statement_timestamp())
       """;
 
+  private static final String REAP_SQL =
+      """
+      with candidates as (
+          select thread_id, node_instance_id
+          from realtime_subscription
+          where lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
+          order by lease_until, thread_id, node_instance_id
+          limit 128
+          for update skip locked
+      )
+      delete from realtime_subscription s
+      using candidates c
+      where s.thread_id = c.thread_id and s.node_instance_id = c.node_instance_id
+        and s.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
+      """;
+
   static final int MAX_CACHE_ENTRIES = 4096;
 
   private static final Duration DEFAULT_CACHE_TTL = Duration.ofSeconds(1);
@@ -215,14 +231,15 @@ public class RealtimeSubscriptionService {
    * resync；任一相邻两次成功续租的单调时钟间隔达到租约时长，也视为可能发生通知空窗并在恢复续租后触发 resync，覆盖心跳提前返回或长停顿但不抛 SQL
    * 异常的路径。回调统一在服务锁外执行，失败不向心跳抛出且不做额外重试。
    */
-  public void renewLocalSubscriptions() {
+  boolean renewLocalSubscriptions() {
     if (!enabled) {
-      return;
+      return false;
     }
     List<Runnable> resyncs = new ArrayList<>();
+    boolean renewed = true;
     synchronized (lock) {
-      if (released || localThreads.isEmpty()) {
-        return;
+      if (released) {
+        return false;
       }
       long now = nanoClock.getAsLong();
       for (Map.Entry<UUID, LocalThread> entry : localThreads.entrySet()) {
@@ -237,6 +254,7 @@ public class RealtimeSubscriptionService {
             resyncs.add(local.onResync);
           }
         } catch (RuntimeException error) {
+          renewed = false;
           if (!local.interrupted) {
             local.interrupted = true;
             resyncs.add(local.onResync);
@@ -251,6 +269,12 @@ public class RealtimeSubscriptionService {
       }
     }
     runResyncs(resyncs);
+    return renewed;
+  }
+
+  /** 按订阅自身租约回收；节点注册缺失不影响保留未过 grace 的订阅。 */
+  int reapExpiredSubscriptions() {
+    return jdbcClient.sql(REAP_SQL).param("graceMillis", lease.toMillis()).update();
   }
 
   /** 节点正常退出时清理本节点全部订阅；失败只记录安全错误，残留行由租约到期兜底。 */
