@@ -553,6 +553,9 @@ class EventFrameCodecTest {
         new IdeOpenIntent.Recover(CLAIM, originalConnection, null, null),
         decodeOpenIntent(recover));
     assertEquals(
+        new IdeOpenIntent.Recover(CLAIM, originalConnection, THREAD, null),
+        decodeOpenIntent(recover + ",\"expectedDaemonInstanceId\":\"" + THREAD + "\""));
+    assertEquals(
         new IdeOpenIntent.Recover(CLAIM, originalConnection, THREAD, Long.MAX_VALUE),
         decodeOpenIntent(recover + "," + expected));
     assertEquals(
@@ -573,6 +576,13 @@ class EventFrameCodecTest {
             resume + expected.replace("\"" + Long.MAX_VALUE + "\"", "\"01\""),
             resume + expected + ",\"directory\":null",
             recover + ",\"expectedBindingEpoch\":\"1\"",
+            recover + ",\"expectedDaemonInstanceId\":null",
+            recover + ",\"expectedBindingEpoch\":null",
+            recover
+                + ",\"expectedDaemonInstanceId\":\""
+                + THREAD
+                + "\",\"expectedBindingEpoch\":null",
+            recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":\"1\"",
             recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":null",
             ",\"action\":\"recover\",\"originalClaimId\":\"" + CLAIM + "\"")) {
       assertThrows(

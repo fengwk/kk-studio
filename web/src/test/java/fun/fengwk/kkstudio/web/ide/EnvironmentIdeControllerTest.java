@@ -458,6 +458,33 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(remoteClient);
   }
 
+  /** Recovery may fence by daemon instance without an epoch; absence differs from explicit null. */
+  @Test
+  void acceptsInstanceOnlyRecoveryFenceOverHttp() throws Exception {
+    EnvironmentIdeViewDTO view = view("/workspace");
+    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
+        .thenReturn(view);
+
+    mockMvc
+        .perform(
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    openRecoverBody(
+                        ",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"")))
+        .andExpect(status().isOk());
+
+    ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
+        ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
+    verify(ideOwnerRouter)
+        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+    assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Recover);
+    EnvironmentIdeOpenViewDTO.Recover recover =
+        (EnvironmentIdeOpenViewDTO.Recover) request.getValue();
+    assertEquals("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", recover.expectedDaemonInstanceId());
+    assertNull(recover.expectedBindingEpoch());
+  }
+
   /**
    * Open action is a strict tagged union; numbers and mixed/partial action fields fail at HTTP
    * parsing.
@@ -503,7 +530,12 @@ class EnvironmentIdeControllerTest {
         "{\"action\":\"create\","
             + common
             + ",\"directory\":\"/workspace\",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"expectedBindingEpoch\":\"7\"}",
-        recover + ",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}",
+        recover + ",\"expectedBindingEpoch\":\"7\"}",
+        recover + ",\"expectedDaemonInstanceId\":null}",
+        recover + ",\"expectedBindingEpoch\":null}",
+        recover
+            + ",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"expectedBindingEpoch\":null}",
+        recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":\"7\"}",
         recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":null}");
   }
 
@@ -517,6 +549,20 @@ class EnvironmentIdeControllerTest {
     view.setEnvironmentId(ENV_ID.toString());
     view.setDirectory(directory);
     return view;
+  }
+
+  private static String openRecoverBody(String recoveryFence) {
+    return "{\"action\":\"recover\",\"browserSessionId\":\""
+        + DOCUMENT_ID
+        + "\",\"eventNodeId\":\""
+        + EVENT_NODE_ID
+        + "\",\"connectionId\":\""
+        + CONNECTION_ID
+        + "\",\"claimId\":\""
+        + CLAIM_ID
+        + "\",\"intentRevision\":\"1\",\"originalClaimId\":\"44444444-4444-4444-8444-444444444444\",\"originalEventNodeId\":\"55555555-5555-4555-8555-555555555555\",\"originalConnectionId\":\"66666666-6666-4666-8666-666666666666\""
+        + recoveryFence
+        + "}";
   }
 
   private static String openViewBody(String directory) throws Exception {

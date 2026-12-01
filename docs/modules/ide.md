@@ -86,7 +86,7 @@ PUT 使用路径中的 `viewId`，公共请求字段为 `browserSessionId`、`ev
 | --- | --- | --- |
 | `create` | 可选 `directory` | 新建独立窗口；owner 固定本次 Daemon 实例并使用 epoch `0`。 |
 | `resume` | `expectedDaemonInstanceId`、`expectedBindingEpoch` | 重绑已确认的窗口，不改目录或新建。 |
-| `recover` | `originalClaimId`、`originalEventNodeId`、`originalConnectionId`；可选 `expectedDaemonInstanceId` 和 `expectedBindingEpoch` 必须成对出现 | 查询原操作的已提交结果，不发送 `OPEN_VIEW`。 |
+| `recover` | `originalClaimId`、`originalEventNodeId`、`originalConnectionId`；可选 `expectedDaemonInstanceId`，可单独提供；可选 `expectedBindingEpoch`，若提供必须同时提供实例 | 只读确认原 claim 的 `OPEN` 绑定，不发送 `OPEN_VIEW`。如提供实例或结果 epoch，均须精确匹配。 |
 
 owner 向事件节点领取匹配本次连接、用户、意图和请求内容的打开许可。首次领取 `FIRST` 固定候选 Daemon 实例，只有 `create` 或 `resume` 的 `FIRST` 能发 `OPEN_VIEW`；同一许可的 `REPLAY` 仅对账。许可随物理连接和已接受意图存续，撤回、断线或核验不可达均不能取得新许可。
 
@@ -124,7 +124,7 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 
 继续使用 Problem+JSON 与统一 `DomainException` HTTP 映射，不借 IDE 改全仓错误体系。409 本身不决定重试策略，reason 与确定的执行阶段才决定；网络断线或 5xx 只表示结果可能未知。`DIRTY` 与 `IDE_CLOSE_CANCELLED` 是 `validation`（400），其余结构化失败统一映射为 409。`IDE_UNAUTHORIZED` 与 `IDE_CONFLICT` 只在本节点的请求被路由到远端 owner 时出现：前者是真实的认证失败，后者是内部 409 丢失 reason 时的兜底。
 
-开窗结果未知时，owner 只读当前 Daemon 快照。同一连接及待绑定意图仍有效时，浏览器可用原请求对账，已领取的许可只允许 `REPLAY`；连接换代时，登记新的 `recover` 意图核验原 claim 和原连接的结果。若已确认归属但绑定仍在原连接上，先取回原绑定，再以其权威实例和 epoch 显式 `resume`。快照未找到窗口不证明命令未执行，不能重发创建；已换代的 Daemon 也不能用旧绑定恢复。
+旧连接以 epoch N 发起的 `resume` 可能已提交到更高的 epoch M（不保证 M=N+1），但 HTTP 回执丢失。若物理连接未变，浏览器可按原 claim 与冻结意图重放相同 PUT；已领取的许可只允许通过 `REPLAY` 只读对账，不再次发送 `OPEN_VIEW`。若连接已换代，浏览器在新连接登记 `recover`，按原 claim、事件节点和连接只读核验结果。它只携带已知实例，不把旧输入 N 当成结果 epoch。确认绑定仍在旧连接时返回 `requiresResume=true`，浏览器再用结果的实例与 epoch M 显式 `resume` 新连接；若绑定已在当前连接，则直接签发入口票据。快照未找到窗口不证明命令未执行，不能重发创建；已换代的 Daemon 也不能用旧绑定恢复。
 
 连接内只允许一个在途绑定操作。旧响应必须经过 claim、连接、实例与 epoch 复核，不能触发目录切换、终端新建等副作用。任何替代视图都必须由用户显式打开。
 

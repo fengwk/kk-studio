@@ -132,7 +132,9 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
     originalClaimId: open.body.claimId,
     originalEventNodeId: open.body.eventNodeId,
     originalConnectionId: open.body.connectionId,
+    expectedDaemonInstanceId: recovery.body.expectedDaemonInstanceId,
   })
+  assert.match(recovery.body.expectedDaemonInstanceId, uuid)
   assert.match(recovery.body.claimId, uuid)
   assert.notEqual(recovery.body.claimId, open.body.claimId)
   assert.equal(ideCalls.filter(({ method }) => method === 'GET').length, 1)

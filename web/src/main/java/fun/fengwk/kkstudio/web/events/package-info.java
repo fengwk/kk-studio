@@ -22,8 +22,8 @@
  *
  * <p>{@code ide-use} 至多 64 项，viewId 唯一。已绑定项精确包含示例中的四个字段；pending 项把 bindingEpoch 换成 action 与该动作的输入：
  * create 可带 directory，resume 必须带 expectedDaemonInstanceId 和 expectedBindingEpoch，recover 必须带
- * originalClaimId、 originalEventNodeId、originalConnectionId，且预期实例与 epoch 可成对提供。每个连接固定一个
- * browserSessionId；同 revision 相同内容幂等， 更高 revision 原子替换。ACK 的 intents 每项对应一条
+ * originalClaimId、originalEventNodeId、originalConnectionId；预期实例可单独提供，也可与 epoch 一起提供，epoch 不可单独提供，
+ * 围栏字段显式 null 非法。每个连接固定一个 browserSessionId；同 revision 相同内容幂等， 更高 revision 原子替换。ACK 的 intents 每项对应一条
  * pending；持续登记的相同意图保留初次接受的 intentRevision。
  *
  * <p>服务端帧：

@@ -97,14 +97,14 @@ function toRecoverPending(
     : pending.action === 'recover'
       ? pending.expectedDaemonInstanceId
       : view.daemonInstanceId
+  // resume 的输入 epoch 是旧绑定，不能作为原 claim 的结果围栏。
   const expectedBindingEpoch = pending.action === 'resume'
-    ? pending.expectedBindingEpoch
+    ? undefined
     : pending.action === 'recover'
       ? pending.expectedBindingEpoch
       : view.bindingEpoch
-  const hasExpectedPair = expectedDaemonInstanceId != null && expectedBindingEpoch != null
-  return {
-    action: 'recover',
+  const recover = {
+    action: 'recover' as const,
     viewId: pending.viewId,
     claimId: createUuid(),
     eventNodeId: identity.eventNodeId,
@@ -112,7 +112,11 @@ function toRecoverPending(
     originalClaimId: pending.action === 'recover' ? pending.originalClaimId : pending.claimId,
     originalEventNodeId: pending.action === 'recover' ? pending.originalEventNodeId : pending.eventNodeId,
     originalConnectionId: pending.action === 'recover' ? pending.originalConnectionId : pending.connectionId,
-    ...(hasExpectedPair ? { expectedDaemonInstanceId, expectedBindingEpoch } : {}),
+  }
+  return expectedDaemonInstanceId == null ? recover : {
+    ...recover,
+    expectedDaemonInstanceId,
+    ...(expectedBindingEpoch == null ? {} : { expectedBindingEpoch }),
   }
 }
 
@@ -716,19 +720,6 @@ export function useIdeClaimReconciliation({
         || latestIdentity.eventNodeId !== request.eventNodeId
         || latestIdentity.connectionId !== request.connectionId
       ) {
-        if (validated.state === 'CLOSING') {
-          updateView(viewId, attempt, {
-            status: 'error',
-            errorMessage: 'IDE_CLOSING',
-            pending: undefined,
-            daemonInstanceId: validated.daemonInstanceId,
-            bindingEpoch: validated.bindingEpoch,
-            directory: validated.directory,
-            workspacePath: validated.workspacePath,
-          })
-          writeSession()
-          return
-        }
         updateView(viewId, attempt, {
           status: latestIdentity == null ? 'waiting-ready' : 'reconciling',
           pending: undefined,
@@ -745,19 +736,6 @@ export function useIdeClaimReconciliation({
         return
       }
       if (validated.requiresResume) {
-        if (validated.state === 'CLOSING') {
-          updateView(viewId, attempt, {
-            status: 'error',
-            errorMessage: 'IDE_CLOSING',
-            pending: undefined,
-            daemonInstanceId: validated.daemonInstanceId,
-            bindingEpoch: validated.bindingEpoch,
-            directory: validated.directory,
-            workspacePath: validated.workspacePath,
-          })
-          writeSession()
-          return
-        }
         updateView(viewId, attempt, {
           status: 'reconciling',
           pending: undefined,

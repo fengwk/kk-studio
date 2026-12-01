@@ -61,7 +61,7 @@ describe('IDE session recovery', () => {
     expect(JSON.parse(storage.getItem(keyA)!)).toEqual(raw)
   })
 
-  it('persists pending create without daemonInstanceId and recover with optional paired expected identity', () => {
+  it('persists create and recover with optional daemon identity and result epoch', () => {
     const storage = new MemoryStorage()
     const createPending: IdeRecovery = {
       environmentId: ENV,
@@ -84,30 +84,54 @@ describe('IDE session recovery', () => {
       recoveryError: false,
     })
 
+    const recoverIntent: Extract<NonNullable<IdeRecovery['pending']>, { action: 'recover' }> = {
+      action: 'recover',
+      viewId: VIEW,
+      claimId: CLAIM,
+      eventNodeId: NODE,
+      connectionId: CONN,
+      originalClaimId: ORIG_CLAIM,
+      originalEventNodeId: NODE,
+      originalConnectionId: CONN,
+    }
     const recoverPending: IdeRecovery = {
       environmentId: ENV,
       viewId: VIEW,
-      pending: {
-        action: 'recover',
-        viewId: VIEW,
-        claimId: CLAIM,
-        eventNodeId: NODE,
-        connectionId: CONN,
-        originalClaimId: ORIG_CLAIM,
-        originalEventNodeId: NODE,
-        originalConnectionId: CONN,
-      },
+      pending: recoverIntent,
     }
     expect(saveIdeSession(USER_A, BROWSER, { [VIEW]: recoverPending }, storage)).toBe(true)
     expect(initializeIdeSession(USER_A, storage)).toMatchObject({
       recoveryByView: { [VIEW]: recoverPending },
       recoveryError: false,
     })
-
     const keyA = ideSessionStorageKey(USER_A)
-    const unpaired = JSON.parse(storage.getItem(keyA)!)
-    unpaired.recoveryByView[VIEW].pending.expectedDaemonInstanceId = DAEMON
-    storage.setItem(keyA, JSON.stringify(unpaired))
+    const omitted = JSON.parse(storage.getItem(keyA)!)
+    expect(omitted.recoveryByView[VIEW].pending.expectedDaemonInstanceId).toBeNull()
+    expect(omitted.recoveryByView[VIEW].pending.expectedBindingEpoch).toBeNull()
+
+    const instanceOnly: IdeRecovery = {
+      ...recoverPending,
+      pending: { ...recoverIntent, expectedDaemonInstanceId: DAEMON },
+    }
+    expect(saveIdeSession(USER_A, BROWSER, { [VIEW]: instanceOnly }, storage)).toBe(true)
+    expect(initializeIdeSession(USER_A, storage)).toMatchObject({
+      recoveryByView: { [VIEW]: instanceOnly },
+      recoveryError: false,
+    })
+
+    const paired: IdeRecovery = {
+      ...recoverPending,
+      pending: { ...recoverIntent, expectedDaemonInstanceId: DAEMON, expectedBindingEpoch: '8' },
+    }
+    expect(saveIdeSession(USER_A, BROWSER, { [VIEW]: paired }, storage)).toBe(true)
+    expect(initializeIdeSession(USER_A, storage)).toMatchObject({
+      recoveryByView: { [VIEW]: paired },
+      recoveryError: false,
+    })
+
+    const epochOnly = JSON.parse(storage.getItem(keyA)!)
+    epochOnly.recoveryByView[VIEW].pending.expectedDaemonInstanceId = null
+    storage.setItem(keyA, JSON.stringify(epochOnly))
     expect(initializeIdeSession(USER_A, storage)).toMatchObject({
       recoveryByView: {},
       recoveryError: true,

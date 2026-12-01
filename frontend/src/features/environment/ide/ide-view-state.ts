@@ -180,22 +180,23 @@ function usageViewFromPending(
         expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
         expectedBindingEpoch: pending.expectedBindingEpoch,
       }
-    case 'recover':
-      return {
+    case 'recover': {
+      const recover = {
         environmentId,
         viewId: pending.viewId,
         claimId: pending.claimId,
-        action: 'recover',
+        action: 'recover' as const,
         originalClaimId: pending.originalClaimId,
         originalEventNodeId: pending.originalEventNodeId,
         originalConnectionId: pending.originalConnectionId,
-        ...(pending.expectedDaemonInstanceId != null && pending.expectedBindingEpoch != null
-          ? {
-              expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
-              expectedBindingEpoch: pending.expectedBindingEpoch,
-            }
-          : {}),
       }
+      const { expectedDaemonInstanceId, expectedBindingEpoch } = pending
+      return expectedDaemonInstanceId == null ? recover : {
+        ...recover,
+        expectedDaemonInstanceId,
+        ...(expectedBindingEpoch == null ? {} : { expectedBindingEpoch }),
+      }
+    }
   }
 }
 

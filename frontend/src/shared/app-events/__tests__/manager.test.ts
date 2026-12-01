@@ -442,6 +442,22 @@ describe('ApplicationEventManager', () => {
     await expect(manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,
       revision: '1',
+      // @ts-expect-error Exercise runtime rejection of an epoch without an instance.
+      views: [{
+        environmentId: ENVIRONMENT_A,
+        viewId: VIEW_A,
+        claimId: CLAIM_A,
+        action: 'recover',
+        originalClaimId: CLAIM_B,
+        originalEventNodeId: EVENT_NODE_A,
+        originalConnectionId: CONNECTION_A,
+        expectedBindingEpoch: '4',
+      }],
+    })).rejects.toThrow('requires expectedDaemonInstanceId')
+
+    const recover = manager.registerUsage({
+      browserSessionId: BROWSER_SESSION_A,
+      revision: '1',
       views: [{
         environmentId: ENVIRONMENT_A,
         viewId: VIEW_A,
@@ -452,7 +468,28 @@ describe('ApplicationEventManager', () => {
         originalConnectionId: CONNECTION_A,
         expectedDaemonInstanceId: DAEMON_A,
       }],
-    })).rejects.toThrow('paired')
+    })
+    expect(socket.sentMessages().at(-1)).toEqual({
+      type: 'ide-use',
+      browserSessionId: BROWSER_SESSION_A,
+      revision: '1',
+      views: [{
+        environmentId: ENVIRONMENT_A,
+        viewId: VIEW_A,
+        claimId: CLAIM_A,
+        action: 'recover',
+        originalClaimId: CLAIM_B,
+        originalEventNodeId: EVENT_NODE_A,
+        originalConnectionId: CONNECTION_A,
+        expectedDaemonInstanceId: DAEMON_A,
+      }],
+    })
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: '1',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_A, intentRevision: '1' }],
+    })
+    await expect(recover).resolves.toMatchObject({ revision: '1' })
 
     await expect(manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,

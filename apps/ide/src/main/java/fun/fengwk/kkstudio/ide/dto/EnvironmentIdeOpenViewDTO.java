@@ -107,8 +107,8 @@ public sealed interface EnvironmentIdeOpenViewDTO {
           @Nullable String expectedBindingEpoch)
       implements EnvironmentIdeOpenViewDTO {
     public Recover {
-      if ((expectedDaemonInstanceId == null) != (expectedBindingEpoch == null)) {
-        throw new IllegalArgumentException("expected instance and epoch must be supplied together");
+      if (expectedBindingEpoch != null && expectedDaemonInstanceId == null) {
+        throw new IllegalArgumentException("expected instance is required with an epoch");
       }
     }
 

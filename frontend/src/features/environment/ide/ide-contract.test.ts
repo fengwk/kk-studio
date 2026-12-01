@@ -112,20 +112,23 @@ describe('IDE contract validation', () => {
       ReturnType<typeof buildOpenRequest>,
       { action: 'resume' }
     >
-    const response = openedView()
+    const response = openedView({ bindingEpoch: '13' })
     expect(validateOpenResponse(ENV, VIEW, resumeRequest, response)).toMatchObject({
       viewId: VIEW,
       daemonInstanceId: DAEMON,
-      bindingEpoch: '10',
+      bindingEpoch: '13',
       requiresResume: false,
       entryExpiresAt: 1767225630000,
     })
-    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView({
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView())).toThrow(IdeProtocolError)
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
+      ...response,
       claimId: 'e2000000-0000-4000-8000-000000000002',
-    }))).toThrow(IdeProtocolError)
-    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, openedView({
+    })).toThrow(IdeProtocolError)
+    expect(() => validateOpenResponse(ENV, VIEW, resumeRequest, {
+      ...response,
       daemonInstanceId: 'd2000000-0000-4000-8000-000000000002',
-    }))).toThrow(IdeProtocolError)
+    })).toThrow(IdeProtocolError)
     expect(() => validateOpenResponse(ENV, VIEW, {
       ...resumeRequest,
       expectedBindingEpoch: '20',
@@ -143,7 +146,7 @@ describe('IDE contract validation', () => {
   })
 
   it('validates recover responses with requiresResume true or same-connection entryUrl', () => {
-    const recoverRequest = buildOpenRequest({
+    const pendingRecover = {
       action: 'recover',
       viewId: VIEW,
       claimId: CLAIM,
@@ -153,16 +156,21 @@ describe('IDE contract validation', () => {
       originalClaimId: ORIG_CLAIM,
       originalEventNodeId: ORIG_NODE,
       originalConnectionId: ORIG_CONN,
-    }, BROWSER)
+      expectedDaemonInstanceId: DAEMON,
+    } satisfies IdePendingClaim
+    const recoverRequest = buildOpenRequest(pendingRecover, BROWSER)
+    expect(recoverRequest).toHaveProperty('expectedDaemonInstanceId', DAEMON)
+    expect(recoverRequest).not.toHaveProperty('expectedBindingEpoch')
 
-    const needsResume = validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
+    const recovered = openedView({
       eventNodeId: ORIG_NODE,
       connectionId: ORIG_CONN,
       claimId: ORIG_CLAIM,
       requiresResume: true,
       entryUrl: null,
       entryExpiresAt: null,
-    }))
+    })
+    const needsResume = validateOpenResponse(ENV, VIEW, recoverRequest, recovered)
     expect(needsResume).toMatchObject({
       daemonInstanceId: DAEMON,
       bindingEpoch: '10',
@@ -170,29 +178,52 @@ describe('IDE contract validation', () => {
     })
     expect(needsResume.entryUrl).toBeUndefined()
 
-    const directEntry = validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
+    const sameConnectionRequest = buildOpenRequest({
+      ...pendingRecover,
+      originalEventNodeId: EVENT_NODE,
+      originalConnectionId: CONNECTION,
+    }, BROWSER)
+    const sameConnectionReceipt = openedView({ claimId: ORIG_CLAIM })
+    expect(validateOpenResponse(ENV, VIEW, sameConnectionRequest, sameConnectionReceipt)).toMatchObject({
       claimId: ORIG_CLAIM,
       requiresResume: false,
-    }))
-    expect(directEntry.requiresResume).toBe(false)
-    expect(directEntry.claimId).toBe(ORIG_CLAIM)
+      entryUrl: sameConnectionReceipt.entryUrl,
+    })
+    expect(() => validateOpenResponse(ENV, VIEW, sameConnectionRequest, {
+      ...sameConnectionReceipt, requiresResume: true, entryUrl: null, entryExpiresAt: null,
+    })).toThrow(IdeProtocolError)
 
-    expect(() => validateOpenResponse(ENV, VIEW, recoverRequest, openedView({
-      requiresResume: true,
-      entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`,
-      entryExpiresAt: 1767225630000,
-    }))).toThrow(IdeProtocolError)
+    const invalidReceipts: Array<Partial<EnvironmentIdeViewDTO>> = [
+      { claimId: CLAIM },
+      { eventNodeId: EVENT_NODE },
+      { connectionId: CONNECTION },
+      { daemonInstanceId: 'd2000000-0000-4000-8000-000000000002' },
+      { state: 'CLOSING' },
+      { requiresResume: false, entryUrl: sameConnectionReceipt.entryUrl },
+      { entryUrl: sameConnectionReceipt.entryUrl },
+    ]
+    for (const patch of invalidReceipts) {
+      expect(() => validateOpenResponse(ENV, VIEW, recoverRequest, { ...recovered, ...patch })).toThrow(IdeProtocolError)
+    }
+
+    // 已知的 recover epoch 是结果的精确围栏，而不是下限。
+    const exactRequest = buildOpenRequest({ ...pendingRecover, expectedBindingEpoch: '10' }, BROWSER)
+    expect(exactRequest).toHaveProperty('expectedBindingEpoch', '10')
+    expect(validateOpenResponse(ENV, VIEW, exactRequest, recovered).bindingEpoch).toBe('10')
+    for (const bindingEpoch of ['9', '11']) {
+      expect(() => validateOpenResponse(ENV, VIEW, exactRequest, { ...recovered, bindingEpoch })).toThrow(IdeProtocolError)
+    }
   })
 
   it('accepts a zero-root OPEN receipt and command receipt without directory', () => {
     const request = buildOpenRequest(pending(), BROWSER)
     const entryUrl = `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`
     const nullDirectory: EnvironmentIdeViewDTO = {
-      ...openedView({ entryUrl }),
+      ...openedView({ entryUrl, bindingEpoch: '11' }),
       directory: null,
     }
     const omittedDirectory: EnvironmentIdeViewDTO = {
-      ...viewWithoutDirectory(),
+      ...viewWithoutDirectory({ bindingEpoch: '11' }),
       entryUrl,
       requiresResume: false,
       entryExpiresAt: 1767225630000,

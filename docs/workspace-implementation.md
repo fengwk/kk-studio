@@ -104,7 +104,7 @@ PostgreSQL 使用一个数据库和唯一的 Flyway V1 初始化入口。`schema
 
 ### 浏览器协议与打开许可
 
-浏览器先持久化原操作，再发送完整 `ide-use` 名单。每个打开意图增加 `action`（create/resume/recover）及其不可变输入：目录、恢复所需实例/epoch，或待对账原操作身份。服务端限制名单大小，严格校验字段。ACK 返回 usage revision 及各打开意图的 `intentRevision`；浏览器把返回的 intent revision 写回原 pending 后才发 PUT，存储失败不发命令。ACK 不启动 Daemon，也不发入口票据。
+浏览器先持久化原操作，再发送完整 `ide-use` 名单。每个打开意图增加 `action`（create/resume/recover）及其不可变输入：目录、恢复所需实例/epoch，或待对账原操作身份。recover 的原操作身份由原 claim、事件节点和物理连接组成；可选 expected instance 可单独提供并与查询结果实例精确比较，expected epoch 若提供必须与 instance 成对，并与原 claim 的精确结果 epoch 比较。服务端限制名单大小，严格校验字段。ACK 返回 usage revision 及各打开意图的 `intentRevision`；浏览器把返回的 intent revision 写回原 pending 后才发 PUT，存储失败不发命令。ACK 不启动 Daemon，也不发入口票据。
 
 owner 执行 PUT 时，除认证与 owner 检查外，还通过 `claimOpenIntent` 向事件节点领取打开许可。事件节点在连接条目的同一把锁内：
 
@@ -119,7 +119,7 @@ owner 执行 PUT 时，除认证与 owner 检查外，还通过 `claimOpenIntent
 
 节点间 `POST /internal/ide/browser-use/open-admission` 接收已认证用户、上述冻结字段和候选 Daemon 实例，返回 `FIRST/REPLAY` 与固定实例。该接口用当前目标节点签名、严格 body 解码；无证据/连接已失效与节点不可达分别返回明确冲突/不可用，不返回空成功。已有证明查询与续租查询仍是只读入口。
 
-recover 仅在已有用户绑定或原认证连接证据足以证明归属时返回。当前物理连接仍匹配时可返回入口；需要换连接时只返回已确认绑定和 `requiresResume=true`，浏览器登记一条新的 resume 意图后显式恢复。归属不可证明则拒绝；查不到 view 且不能证明原命令未执行则返回 `IDE_OUTCOME_UNKNOWN`，不创建替代窗口。
+recover 仅在已有用户绑定或原认证连接证据足以证明归属时返回，并按原 claim、原 event node 与原 connection 只读核对绑定。它不发送 `OPEN_VIEW`。若原 resume 已提交但 HTTP 回执丢失，浏览器发送 recover 时只带已知实例，不把输入旧 epoch 当作结果围栏。当前物理连接仍匹配时可返回入口；需要换连接时只返回已确认绑定和 `requiresResume=true`，浏览器登记一条新的 resume 意图，使用结果中的权威实例与 epoch 显式恢复。归属不可证明则拒绝；查不到 view 且不能证明原命令未执行则返回 `IDE_OUTCOME_UNKNOWN`，不创建替代窗口。
 
 在待绑定意图仍有效时，重复 PUT 命中既有许可的 `REPLAY`，只读 Daemon 快照中的原 claim 和绑定，不重发 `OPEN_VIEW`。Daemon 的命令重放缓存不是持久账本；窗口已关闭、实例已变或状态未知均不重新 create。
 
@@ -141,8 +141,8 @@ recover 仅在已有用户绑定或原认证连接证据足以证明归属时返
 | 场景 | 处理 |
 | --- | --- |
 | owner 与事件节点相同 | 同进程查验许可，不发内部 HTTP |
-| PUT 回执丢失、同一 WS 仍有效 | 原身份重发 PUT；REPLAY 仅对账、重新发入口，不重复 OPEN |
-| 事件节点／WS 换代 | 旧请求不可执行；恢复 pending 后先 recover，不把旧操作重新登记为新 create |
+| PUT 回执丢失、同一 WS 仍有效 | 复用原 claim、冻结意图和该连接上已登记的打开许可重发完全相同 PUT；REPLAY 只读对账、按需重新发入口，不重复 OPEN。旧 resume 输入 epoch N 对应已提交结果 M>N 时仍按 M 对账 |
+| 事件节点／WS 换代 | 登记新的 recover 意图，按原 claim、事件节点和连接只读核验；确认结果后以其权威实例与 epoch 显式 resume，不把旧操作重新登记为新 create |
 | 获得许可后、命令发出前 owner 崩溃 | 对账可能仍是 unknown；不为可用性牺牲不重复副作用 |
 | Daemon 实例改变 | 已确认窗口返回 gone；待确认操作保持未知或明确旧实例失效，不自动替换 |
 | 所有权证据丢失 | fail closed；说明无法认领，可由用户明确打开新窗口 |

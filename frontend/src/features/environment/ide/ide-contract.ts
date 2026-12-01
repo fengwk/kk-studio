@@ -48,7 +48,7 @@ export interface IdeBindingResult {
   /** 无目录 workspace 缺省，调用方不得用 workspacePath 或宿主主目录补位。 */
   directory?: string
   workspacePath: string
-  state: 'OPEN' | 'CLOSING'
+  state: 'OPEN'
   requiresResume: boolean
   entryUrl?: string
   entryExpiresAt?: number | null
@@ -78,7 +78,7 @@ export function validateOpenResponse(
     || !hasValidDirectory(response.directory)
     || typeof response.workspacePath !== 'string'
     || response.workspacePath.length === 0
-    || (response.state !== 'OPEN' && response.state !== 'CLOSING')
+    || response.state !== 'OPEN'
     || typeof response.requiresResume !== 'boolean'
     || (response.entryExpiresAt !== null
       && response.entryExpiresAt !== undefined
@@ -92,7 +92,6 @@ export function validateOpenResponse(
   if (request.action === 'create' || request.action === 'resume') {
     if (
       response.requiresResume
-      || response.state !== 'OPEN'
       || response.eventNodeId !== request.eventNodeId
       || response.connectionId !== request.connectionId
       || response.claimId !== request.claimId
@@ -102,27 +101,22 @@ export function validateOpenResponse(
     if (
       request.action === 'resume'
       && (response.daemonInstanceId !== request.expectedDaemonInstanceId
-        || compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) < 0)
+        || compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) <= 0)
     ) {
       throw new IdeProtocolError('Invalid IDE binding response')
     }
   } else {
-    if (
-      request.expectedDaemonInstanceId != null
-      && (response.daemonInstanceId !== request.expectedDaemonInstanceId
-        || request.expectedBindingEpoch == null
-        || compareDecimal(response.bindingEpoch, request.expectedBindingEpoch) < 0)
-    ) {
-      throw new IdeProtocolError('Invalid IDE binding response')
-    }
-    if (response.requiresResume) {
-      if (response.entryUrl != null || response.entryExpiresAt != null) {
-        throw new IdeProtocolError('Invalid IDE binding response')
-      }
-    } else if (
-      response.state !== 'OPEN'
-      || response.eventNodeId !== request.eventNodeId
+    const requiresResume = response.eventNodeId !== request.eventNodeId
       || response.connectionId !== request.connectionId
+    if (
+      response.claimId !== request.originalClaimId
+      || response.eventNodeId !== request.originalEventNodeId
+      || response.connectionId !== request.originalConnectionId
+      || response.requiresResume !== requiresResume
+      || (requiresResume && (response.entryUrl != null || response.entryExpiresAt != null))
+      || (request.expectedDaemonInstanceId != null
+        && response.daemonInstanceId !== request.expectedDaemonInstanceId)
+      || (request.expectedBindingEpoch != null && response.bindingEpoch !== request.expectedBindingEpoch)
     ) {
       throw new IdeProtocolError('Invalid IDE binding response')
     }
@@ -256,12 +250,10 @@ export function buildOpenRequest(
         originalClaimId: pending.originalClaimId,
         originalEventNodeId: pending.originalEventNodeId,
         originalConnectionId: pending.originalConnectionId,
-        ...(pending.expectedDaemonInstanceId != null && pending.expectedBindingEpoch != null
-          ? {
-              expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
-              expectedBindingEpoch: pending.expectedBindingEpoch,
-            }
-          : {}),
+        ...(pending.expectedDaemonInstanceId == null ? {} : {
+          expectedDaemonInstanceId: pending.expectedDaemonInstanceId,
+          ...(pending.expectedBindingEpoch == null ? {} : { expectedBindingEpoch: pending.expectedBindingEpoch }),
+        }),
       }
   }
 }

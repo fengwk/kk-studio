@@ -283,6 +283,61 @@ class IdeViewServiceTest {
   }
 
   @Test
+  void recoverRejectsWrongInstanceOriginalClaimExactEpochAndNonOpenState() {
+    UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
+    UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
+    EnvironmentIdeOpenViewDTO wrongInstance =
+        recoverRequest(newConnection, newClaim, REPLACEMENT_INSTANCE, null);
+    assertEquals(
+        "VIEW_GONE",
+        assertThrows(
+                DomainException.class, () -> openView(VIEW.toString(), wrongInstance, PRINCIPAL))
+            .reason());
+    assertTrue(browserUse.admissions.isEmpty());
+    assertTrue(transport.commands.isEmpty());
+
+    UUID differentClaim = UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee");
+    transport.replies.add(snapshot(5L, summary(8L, differentClaim)));
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    openView(
+                        VIEW.toString(),
+                        recoverRequest(newConnection, newClaim, DAEMON_INSTANCE, null),
+                        PRINCIPAL))
+            .reason());
+
+    transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    openView(
+                        VIEW.toString(),
+                        recoverRequest(newConnection, newClaim, DAEMON_INSTANCE, "7"),
+                        PRINCIPAL))
+            .reason());
+
+    transport.replies.add(
+        snapshot(7L, summary(8L, CLAIM).toBuilder().setState(IdeViewState.CLOSING).build()));
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    openView(
+                        VIEW.toString(),
+                        recoverRequest(newConnection, newClaim, DAEMON_INSTANCE, "8"),
+                        PRINCIPAL))
+            .reason());
+    assertEquals(
+        List.of(IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS), actions());
+  }
+
+  @Test
   void recoverReadsOriginalBindingAndRequiresResumeWithoutIssuingEntry() {
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
@@ -1357,6 +1412,21 @@ class IdeViewServiceTest {
         CONNECTION,
         CLAIM,
         "4",
+        expectedDaemonInstanceId,
+        expectedEpoch);
+  }
+
+  private static EnvironmentIdeOpenViewDTO recoverRequest(
+      UUID connectionId, UUID claimId, String expectedDaemonInstanceId, String expectedEpoch) {
+    return new EnvironmentIdeOpenViewDTO.Recover(
+        BROWSER_SESSION.toString(),
+        EVENT_NODE.toString(),
+        connectionId.toString(),
+        claimId.toString(),
+        "6",
+        CLAIM.toString(),
+        EVENT_NODE.toString(),
+        CONNECTION.toString(),
         expectedDaemonInstanceId,
         expectedEpoch);
   }

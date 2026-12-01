@@ -38,8 +38,8 @@ public sealed interface IdeOpenIntent
     public Recover {
       Objects.requireNonNull(originalClaimId, "originalClaimId");
       Objects.requireNonNull(originalConnection, "originalConnection");
-      if ((expectedDaemonInstanceId == null) != (expectedBindingEpoch == null)) {
-        throw new IllegalArgumentException("expected instance and epoch must be supplied together");
+      if (expectedBindingEpoch != null && expectedDaemonInstanceId == null) {
+        throw new IllegalArgumentException("expected instance is required with an epoch");
       }
       if (expectedBindingEpoch != null) {
         requirePositive(expectedBindingEpoch);
@@ -104,6 +104,8 @@ public sealed interface IdeOpenIntent
         node.put("originalConnectionId", recover.originalConnection().connectionId().toString());
         if (recover.expectedDaemonInstanceId() != null) {
           node.put("expectedDaemonInstanceId", recover.expectedDaemonInstanceId().toString());
+        }
+        if (recover.expectedBindingEpoch() != null) {
           node.put("expectedBindingEpoch", Long.toString(recover.expectedBindingEpoch()));
         }
       }

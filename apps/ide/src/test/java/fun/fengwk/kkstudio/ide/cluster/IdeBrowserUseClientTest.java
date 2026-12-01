@@ -222,6 +222,26 @@ class IdeBrowserUseClientTest {
     verifyNoInteractions(nodes);
   }
 
+  @Test
+  void recoverAdmissionAllowsInstanceOnlyFenceAndRejectsExplicitNull() throws Exception {
+    var intent = new IdeOpenIntent.Recover(CLAIM, IDENTITY_LOCAL, LOCAL_NODE, null);
+    var request =
+        new Request(
+            IDENTITY_REMOTE, USER, DOCUMENT, ENVIRONMENT, VIEW, CLAIM, 1, intent, LOCAL_NODE);
+
+    var encoded = request.toJson();
+    assertEquals(LOCAL_NODE.toString(), encoded.get("expectedDaemonInstanceId").textValue());
+    assertFalse(encoded.has("expectedBindingEpoch"));
+    assertEquals(request, Request.fromJson(encoded));
+
+    encoded.putNull("expectedBindingEpoch");
+    assertThrows(RuntimeException.class, () -> Request.fromJson(encoded));
+    encoded.remove("expectedBindingEpoch");
+    encoded.remove("expectedDaemonInstanceId");
+    encoded.put("expectedBindingEpoch", "7");
+    assertThrows(IllegalArgumentException.class, () -> Request.fromJson(encoded));
+  }
+
   /** 认证单跳携带完整原意图，只有有效非空回执才会交付给 owner。 */
   @Test
   void remoteAdmissionUsesAuthenticatedWireAndFailsClosedOnAmbiguousResponses() throws Exception {

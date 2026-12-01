@@ -276,10 +276,12 @@ Environment 的连接状态不做推送：Environment 的 `status` / `statusExpi
 
 IDE 使用证明走同一条通道：客户端发送 `ide-use`，携带 `browserSessionId`、同一连接内单调递增的 `revision`
 与 `views[]`；已绑定项带 `bindingEpoch`，待绑定项带 `create`、`resume` 或 `recover` 的冻结意图，不能用于续租。
+recover 意图以 `originalClaimId`、`originalEventNodeId`、`originalConnectionId` 指向原操作；可选 `expectedDaemonInstanceId`
+可单独提供并与查询结果的 Daemon 实例精确比较；`expectedBindingEpoch` 若提供则必须同时带实例，并与原 claim 的查询结果 epoch 精确比较。
 `ide-use-accepted` 确认 revision，并为每条打开意图返回 `intentRevision`，供后续 PUT 校验。帧字段集精确，
 多余或未知字段一律拒绝；同一 revision 的相同内容幂等，不同内容是连接级冲突错误，更高 revision 原子替换整份列表。
 `revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision；一个连接被接受后 `browserSessionId` 固定。该身份与当前
-`eventNodeId` / `connectionId` 只证明当前页面连接的使用意图，不是绕过认证的授权凭据。
+`eventNodeId` / `connectionId` 只证明当前页面连接的使用意图，不是绕过认证的授权凭据。结果未知时同一物理连接重放原 claim 的相同 PUT 只走已有许可的 `REPLAY`，不会再次发 OPEN；连接换代后必须登记新的 recover 意图，recover 只读确认原连接的提交结果，再显式 resume。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
 
 AsyncTextSender 每连接一个 in-flight frame，frame 数和 UTF-8 字节预算包含在途帧，
 完成回调驱动下一帧。锁内转移队列，网络发送在锁外；失败关闭入队围栏并清理订阅。

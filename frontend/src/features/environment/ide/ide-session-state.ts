@@ -25,7 +25,7 @@ export type IdePendingClaim =
       expectedDaemonInstanceId: string
       expectedBindingEpoch: string
     }
-  | {
+  | ({
       action: 'recover'
       viewId: string
       claimId: string
@@ -35,9 +35,10 @@ export type IdePendingClaim =
       originalClaimId: string
       originalEventNodeId: string
       originalConnectionId: string
-      expectedDaemonInstanceId?: string
-      expectedBindingEpoch?: string
-    }
+    } & (
+      | { expectedDaemonInstanceId?: never; expectedBindingEpoch?: never }
+      | { expectedDaemonInstanceId: string; expectedBindingEpoch?: string }
+    ))
 
 export interface IdeRecovery {
   environmentId: string
@@ -123,18 +124,15 @@ function parsePending(value: unknown, viewId: string): IdePendingClaim | null {
       || !isCanonicalUuid(value.originalConnectionId)) {
         return null
       }
-      const hasDaemon = value.expectedDaemonInstanceId !== null
-      const hasEpoch = value.expectedBindingEpoch !== null
-      if (hasDaemon !== hasEpoch) return null
-      if (hasDaemon && (
-        !isCanonicalUuid(value.expectedDaemonInstanceId)
-        || typeof value.expectedBindingEpoch !== 'string'
-        || !CANONICAL_POSITIVE_DECIMAL.test(value.expectedBindingEpoch)
-      )) {
-        return null
-      }
-      return {
-        action: 'recover',
+      const { expectedDaemonInstanceId, expectedBindingEpoch } = value
+      if (expectedBindingEpoch !== null && (
+        expectedDaemonInstanceId === null
+        || typeof expectedBindingEpoch !== 'string'
+        || !CANONICAL_POSITIVE_DECIMAL.test(expectedBindingEpoch)
+      )) return null
+      if (expectedDaemonInstanceId !== null && !isCanonicalUuid(expectedDaemonInstanceId)) return null
+      const recover = {
+        action: 'recover' as const,
         viewId,
         claimId: value.claimId,
         eventNodeId: value.eventNodeId,
@@ -143,12 +141,11 @@ function parsePending(value: unknown, viewId: string): IdePendingClaim | null {
         originalClaimId: value.originalClaimId,
         originalEventNodeId: value.originalEventNodeId,
         originalConnectionId: value.originalConnectionId,
-        ...(hasDaemon
-          ? {
-              expectedDaemonInstanceId: value.expectedDaemonInstanceId as string,
-              expectedBindingEpoch: value.expectedBindingEpoch as string,
-            }
-          : {}),
+      }
+      return expectedDaemonInstanceId === null ? recover : {
+        ...recover,
+        expectedDaemonInstanceId,
+        ...(expectedBindingEpoch === null ? {} : { expectedBindingEpoch }),
       }
     }
     default:

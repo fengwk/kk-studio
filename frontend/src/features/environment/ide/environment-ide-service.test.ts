@@ -71,19 +71,23 @@ describe('environmentIdeService', () => {
     )
   })
 
-  it('uses PUT /views/{viewId} and __ide/session GET/POST via executeFetch', async () => {
+  it('forwards instance-only recover to PUT /views/{viewId} and uses executeFetch for __ide/session', async () => {
     const body = {
-      action: 'create' as const,
+      action: 'recover' as const,
       browserSessionId: 'b1000000-0000-4000-8000-000000000001',
       eventNodeId: 'f1000000-0000-4000-8000-000000000001',
       connectionId: 'f2000000-0000-4000-8000-000000000002',
       claimId: 'e1000000-0000-4000-8000-000000000001',
       intentRevision: '1',
+      originalClaimId: 'e1000000-0000-4000-8000-000000000002',
+      originalEventNodeId: 'f1000000-0000-4000-8000-000000000002',
+      originalConnectionId: 'f2000000-0000-4000-8000-000000000003',
+      expectedDaemonInstanceId: 'd1000000-0000-4000-8000-000000000001',
     }
     await openIdeView('env/1', 'view/1', body)
-    expect(executeFetchMock).toHaveBeenCalledWith(
-      '/api/ide/environments/env%2F1/views/view%2F1',
-      { method: 'PUT', body },
+    expect(requestMock).toHaveBeenCalledWith(
+      'PUT /api/ide/environments/{environmentId}/views/{viewId}',
+      { path: { environmentId: 'env/1', viewId: 'view/1' }, body },
     )
 
     await probeIdeViewSession('/ide/env/view/__ide/session')

@@ -410,8 +410,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 
 阅读 case 结果时还需保留两个边界：
 
-- 无 READY owner 的 IDE 用例验证无 query 的视图集合读取以及视图读写均在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不证明已 READY 时的 exact-intent 校验、
-  视图占用或续租。
+- 无 READY owner 的 IDE 用例验证无 query 的视图集合读取及视图读写（含仅带实例围栏的 recover）在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不覆盖 READY 后的绑定或续租。已提交 resume 的只读重放和跨连接恢复由 Java 三节点回环测试 `IdeThreeNodeHttpFixtureTest` 覆盖，无需真实 Daemon。
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
 

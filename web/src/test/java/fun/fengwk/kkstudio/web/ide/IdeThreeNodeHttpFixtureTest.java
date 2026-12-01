@@ -49,6 +49,7 @@ import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
@@ -179,14 +180,15 @@ class IdeThreeNodeHttpFixtureTest {
     }
   }
 
-  /** B 接收请求，经认证转发给 C；C 向 A 申请许可，首次仅发 OPEN，重放和恢复仅 LIST。 */
+  /** B 转发给 C，C 向 A 申请许可；丢失 resume 回执后，重放和跨连接 recover 都仅 LIST。 */
   @Test
-  void threeNodesAdmitOnceOpenThenReadOnlyReplayAndRecoverNullableView() throws Exception {
+  void threeNodesReadOnlyReplayAndRecoverCommittedResume() throws Exception {
     HttpResponse<String> first = openAtB(createRequest(CLAIM));
     assertEquals(200, first.statusCode(), first.body());
     EnvironmentIdeViewDTO opened = mapper.readValue(first.body(), EnvironmentIdeViewDTO.class);
     assertEquals(VIEW.toString(), opened.getViewId());
     assertNull(opened.getDirectory());
+    assertEquals(5L, opened.getBindingEpoch());
     assertFalse(opened.isRequiresResume());
     assertTrue(opened.getEntryUrl().startsWith("/"));
     assertTrue(mapper.readTree(first.body()).path("entryExpiresAt").isIntegralNumber());
@@ -200,12 +202,34 @@ class IdeThreeNodeHttpFixtureTest {
     assertEquals(IdeAction.LIST_VIEWS, daemonTransport.actions.get(1));
     assertEquals(2, admissionRequests.get());
 
+    UUID resumeClaim = UUID.fromString("77777777-1111-4777-8777-777777777777");
+    browserRegistryA.accept(
+        eventConnection,
+        connectionGeneration,
+        new IdeBrowserUse(
+            BROWSER_SESSION,
+            2,
+            List.of(
+                new IdeBrowserUseView(
+                    ENVIRONMENT, VIEW, resumeClaim, null, new IdeOpenIntent.Resume(DAEMON, 5L)))));
+    var resume = resumeRequest(eventConnection, "2", resumeClaim, "5");
+    // Treat the original HTTP response as lost: the daemon transport has already committed epoch 8.
+    assertEquals(200, openAtB(resume).statusCode());
+    HttpResponse<String> resumeReplay = openAtB(resume);
+    assertEquals(200, resumeReplay.statusCode(), resumeReplay.body());
+    var replayed = mapper.readValue(resumeReplay.body(), EnvironmentIdeViewDTO.class);
+    assertEquals(8L, replayed.getBindingEpoch());
+    assertEquals(resumeClaim.toString(), replayed.getClaimId());
+    assertFalse(replayed.isRequiresResume());
+    assertTrue(replayed.getEntryUrl().startsWith("/"));
+
     UUID recoveryClaim = UUID.fromString("77777777-7777-4777-8777-777777777777");
     ConnectionIdentity reconnected =
         new ConnectionIdentity(NODE_A, UUID.fromString("11111111-2222-4333-8444-555555555555"));
     browserRegistryA.unregister(eventConnection, connectionGeneration);
     long reconnectedGeneration = browserRegistryA.register(reconnected, USER);
-    IdeOpenIntent.Recover recover = new IdeOpenIntent.Recover(CLAIM, eventConnection, null, null);
+    IdeOpenIntent.Recover recover =
+        new IdeOpenIntent.Recover(resumeClaim, eventConnection, DAEMON, null);
     browserRegistryA.accept(
         reconnected,
         reconnectedGeneration,
@@ -221,11 +245,41 @@ class IdeThreeNodeHttpFixtureTest {
     assertTrue(recoveredView.path("entryUrl").isNull());
     assertTrue(recoveredView.path("entryExpiresAt").isNull());
     assertEquals(CONNECTION.toString(), recoveredView.path("connectionId").asText());
-    assertEquals(CLAIM.toString(), recoveredView.path("claimId").asText());
-    assertEquals("7", recoveredView.path("bindingEpoch").asText());
-    assertEquals(3, daemonTransport.actions.size());
-    assertEquals(IdeAction.LIST_VIEWS, daemonTransport.actions.get(2));
-    assertEquals(3, admissionRequests.get());
+    assertEquals(resumeClaim.toString(), recoveredView.path("claimId").asText());
+    assertEquals(DAEMON.toString(), recoveredView.path("daemonInstanceId").asText());
+    assertEquals("8", recoveredView.path("bindingEpoch").asText());
+    List<IdeAction> readOnlyRecoveryActions =
+        List.of(
+            IdeAction.OPEN_VIEW,
+            IdeAction.LIST_VIEWS,
+            IdeAction.OPEN_VIEW,
+            IdeAction.LIST_VIEWS,
+            IdeAction.LIST_VIEWS);
+    assertEquals(readOnlyRecoveryActions, daemonTransport.actions);
+    assertEquals(5, admissionRequests.get());
+
+    UUID newResumeClaim = UUID.fromString("77777777-2222-4777-8777-777777777777");
+    browserRegistryA.accept(
+        reconnected,
+        reconnectedGeneration,
+        new IdeBrowserUse(
+            BROWSER_SESSION,
+            2,
+            List.of(
+                new IdeBrowserUseView(
+                    ENVIRONMENT,
+                    VIEW,
+                    newResumeClaim,
+                    null,
+                    new IdeOpenIntent.Resume(DAEMON, 8L)))));
+    HttpResponse<String> newResume = openAtB(resumeRequest(reconnected, "2", newResumeClaim, "8"));
+    assertEquals(200, newResume.statusCode(), newResume.body());
+    var rebound = mapper.readValue(newResume.body(), EnvironmentIdeViewDTO.class);
+    assertEquals(11L, rebound.getBindingEpoch());
+    assertEquals(reconnected.connectionId().toString(), rebound.getConnectionId());
+    assertEquals(newResumeClaim.toString(), rebound.getClaimId());
+    assertEquals(IdeAction.OPEN_VIEW, daemonTransport.actions.getLast());
+    assertEquals(readOnlyRecoveryActions.size() + 1, daemonTransport.actions.size());
   }
 
   /** 清单从 B 单跳到 C，只发 LIST_VIEWS，且 HTTP JSON 不携带任何绑定字段。 */
@@ -314,6 +368,18 @@ class IdeThreeNodeHttpFixtureTest {
         claim.toString(),
         "1",
         null);
+  }
+
+  private static EnvironmentIdeOpenViewDTO resumeRequest(
+      ConnectionIdentity connection, String revision, UUID claim, String epoch) {
+    return new EnvironmentIdeOpenViewDTO.Resume(
+        BROWSER_SESSION.toString(),
+        connection.eventNodeId().toString(),
+        connection.connectionId().toString(),
+        claim.toString(),
+        revision,
+        DAEMON.toString(),
+        epoch);
   }
 
   private static EnvironmentIdeOpenViewDTO recoverRequest(
@@ -439,6 +505,11 @@ class IdeThreeNodeHttpFixtureTest {
     public IdeRequest requestIde(EnvironmentId environmentId, IdeCommand command) {
       actions.add(command.getAction());
       if (command.getAction() == IdeAction.OPEN_VIEW) {
+        long epoch = 5L;
+        if (command.getMode() == IdeOpenMode.RESUME) {
+          assertEquals(view.getBindingEpoch(), command.getExpectedBindingEpoch());
+          epoch = view.getBindingEpoch() + 3L;
+        }
         view =
             IdeViewSummary.newBuilder()
                 .setViewId(command.getViewId())
@@ -446,7 +517,7 @@ class IdeThreeNodeHttpFixtureTest {
                 .setEventNodeId(command.getEventNodeId())
                 .setConnectionId(command.getConnectionId())
                 .setClaimId(command.getClaimId())
-                .setBindingEpoch(7)
+                .setBindingEpoch(epoch)
                 .setWorkspacePath("/daemon/workspaces/" + command.getViewId())
                 .setState(IdeViewState.OPEN)
                 .build();

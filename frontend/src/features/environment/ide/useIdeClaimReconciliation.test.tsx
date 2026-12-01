@@ -307,6 +307,84 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     expect(result.current.views[VIEW]?.bindingEpoch).toBe('4')
   })
 
+  it('recovers a committed resume with a lost receipt after WebSocket replacement', async () => {
+    vi.useFakeTimers()
+    const storage = new MemoryStorage()
+    saveIdeSession(USER, BROWSER, {
+      [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: DAEMON, bindingEpoch: '5' },
+    }, storage)
+    const { result, harness } = setupHook(storage)
+    const { socket } = autoAckSocket(harness, NODE_A, CONN_A)
+    let dropReceipt!: (error: ApiError) => void
+    const lostReceipt = new Promise<never>((_, reject) => { dropReceipt = reject })
+    const committed = {
+      viewId: VIEW,
+      environmentId: ENV,
+      browserSessionId: BROWSER,
+      eventNodeId: NODE_A,
+      connectionId: CONN_A,
+      daemonInstanceId: DAEMON,
+      directory: null,
+      workspacePath: `/srv/ide/${VIEW}.code-workspace`,
+      state: 'OPEN' as const,
+      entryUrl: null,
+      entryExpiresAt: null,
+    }
+    openIdeViewMock
+      .mockReturnValueOnce(lostReceipt)
+      .mockImplementationOnce(async (_envId, _viewId, body) => {
+        // The server confirms the original claim at epoch 8 only with a matching read-only intent.
+        expect(body).toMatchObject({ action: 'recover', ...originalFence })
+        expect(body).not.toHaveProperty('expectedBindingEpoch')
+        return { ...committed, claimId: originalFence.originalClaimId, bindingEpoch: '8', requiresResume: true }
+      })
+      .mockImplementationOnce(async (_envId, _viewId, body) => ({
+        ...committed,
+        claimId: body.claimId,
+        eventNodeId: body.eventNodeId,
+        connectionId: body.connectionId,
+        bindingEpoch: '12',
+        requiresResume: false,
+        entryUrl: `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t12`,
+        entryExpiresAt: 1767225640000,
+      }))
+
+    await act(async () => { result.current.ensureView(ENV, VIEW) })
+    expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+    const original = openIdeViewMock.mock.calls[0]![2]
+    expect(original).toMatchObject({
+      action: 'resume', eventNodeId: NODE_A, connectionId: CONN_A, expectedBindingEpoch: '5',
+    })
+    const originalFence = {
+      originalClaimId: original.claimId,
+      originalEventNodeId: NODE_A,
+      originalConnectionId: CONN_A,
+      expectedDaemonInstanceId: DAEMON,
+    }
+
+    await act(async () => {
+      socket.closeWith(1012)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const { ideUseFrames } = autoAckSocket(harness, NODE_B, CONN_B)
+    await act(async () => { dropReceipt(new ApiError('Request timeout', undefined, 'timeout')) })
+
+    expect(result.current.views[VIEW]).toMatchObject({ status: 'ready', bindingEpoch: '12' })
+    expect(Object.keys(result.current.views)).toEqual([VIEW])
+    const requests = openIdeViewMock.mock.calls
+    expect(requests.map(([envId, viewId, body]) => [envId, viewId, body.action])).toEqual([
+      [ENV, VIEW, 'resume'], [ENV, VIEW, 'recover'], [ENV, VIEW, 'resume'],
+    ])
+    expect(requests[2]![2]).toMatchObject({
+      eventNodeId: NODE_B, connectionId: CONN_B, expectedDaemonInstanceId: DAEMON, expectedBindingEpoch: '8',
+    })
+    expect(requests[2]![2].claimId).not.toBe(original.claimId)
+    const recoverIntent = ideUseFrames.flatMap(({ views }) => views as Array<Record<string, unknown>>)
+      .find(({ action }) => action === 'recover')
+    expect(recoverIntent).toMatchObject({ ...originalFence, claimId: requests[1]![2].claimId, viewId: VIEW })
+    expect(recoverIntent).not.toHaveProperty('expectedBindingEpoch')
+  })
+
   it('replays PUT once on lost HTTP receipt on the same WS and preserves recover pending on IDE_OUTCOME_UNKNOWN', async () => {
     const storage = new MemoryStorage()
     const { result, harness } = setupHook(storage)

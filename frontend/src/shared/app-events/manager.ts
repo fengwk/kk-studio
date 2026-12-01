@@ -611,33 +611,29 @@ function normalizeView(
       ) {
         throw new Error('recover intent original identity must be canonical UUIDs')
       }
-      const hasDaemon = view.expectedDaemonInstanceId !== undefined
-      const hasEpoch = view.expectedBindingEpoch !== undefined
-      if (hasDaemon !== hasEpoch) {
-        throw new Error('recover expectedDaemonInstanceId and expectedBindingEpoch must be paired')
+      const { expectedDaemonInstanceId, expectedBindingEpoch } = view
+      if (expectedBindingEpoch !== undefined && expectedDaemonInstanceId === undefined) {
+        throw new Error('recover expectedBindingEpoch requires expectedDaemonInstanceId')
       }
-      if (hasDaemon) {
-        if (!isCanonicalUuid(view.expectedDaemonInstanceId)) {
-          throw new Error('recover expectedDaemonInstanceId must be a canonical UUID')
-        }
-        if (parseRevision(view.expectedBindingEpoch) == null) {
-          throw new Error('recover expectedBindingEpoch must be a canonical positive decimal')
-        }
+      if (expectedDaemonInstanceId !== undefined && !isCanonicalUuid(expectedDaemonInstanceId)) {
+        throw new Error('recover expectedDaemonInstanceId must be a canonical UUID')
       }
-      return {
+      if (expectedBindingEpoch !== undefined && parseRevision(expectedBindingEpoch) == null) {
+        throw new Error('recover expectedBindingEpoch must be a canonical positive decimal')
+      }
+      const recover = {
         environmentId: view.environmentId,
         viewId: view.viewId,
         claimId: view.claimId,
-        action: 'recover',
+        action: 'recover' as const,
         originalClaimId: view.originalClaimId,
         originalEventNodeId: view.originalEventNodeId,
         originalConnectionId: view.originalConnectionId,
-        ...(hasDaemon
-          ? {
-              expectedDaemonInstanceId: view.expectedDaemonInstanceId,
-              expectedBindingEpoch: view.expectedBindingEpoch,
-            }
-          : {}),
+      }
+      return expectedDaemonInstanceId === undefined ? recover : {
+        ...recover,
+        expectedDaemonInstanceId,
+        ...(expectedBindingEpoch === undefined ? {} : { expectedBindingEpoch }),
       }
     }
     default:

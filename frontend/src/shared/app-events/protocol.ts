@@ -148,14 +148,15 @@ export type ApplicationEventIdeOpenIntent =
       expectedDaemonInstanceId: string
       expectedBindingEpoch: string
     }
-  | {
+  | ({
       action: 'recover'
       originalClaimId: string
       originalEventNodeId: string
       originalConnectionId: string
-      expectedDaemonInstanceId?: string
-      expectedBindingEpoch?: string
-    }
+    } & (
+      | { expectedDaemonInstanceId?: never; expectedBindingEpoch?: never }
+      | { expectedDaemonInstanceId: string; expectedBindingEpoch?: string }
+    ))
 
 /** 一项 IDE 使用证明：已绑定视图携带 bindingEpoch，待确认视图携带具体 action 意图。 */
 export type ApplicationEventIdeUseView =
