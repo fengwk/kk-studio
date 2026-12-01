@@ -7,6 +7,7 @@ import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/message
 import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
 import { TRANSCRIPT_READING_INTENT_EVENT } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import { setLocale } from '@/shared/i18n'
+import { formatBackendDateSeconds } from '@/shared/lib/date-format'
 import type {
   ToolAttachment,
   ToolContent,
@@ -2140,5 +2141,47 @@ describe('ToolMessageBlock identity', () => {
     // result 消息存在时它是唯一展示源，旧 partial 不得再贡献内容。
     expect(document.querySelector('.thread-tool-output')).toHaveTextContent('durable text')
     expect(document.querySelector('.thread-tool-output')).not.toHaveTextContent('stale partial')
+  })
+
+  it('exposes an authoritative localized timestamp tooltip for hover/focus and omits it without authoritative data', () => {
+    const callTs = Date.parse('2026-10-06T10:00:01Z')
+    const resultTs = Date.parse('2026-10-06T10:00:45Z')
+    const expected = formatBackendDateSeconds(callTs)
+    const { rerender } = render(
+      <ToolMessageBlock
+        message={message({
+          id: '40:tool-call:call-ts',
+          phase: 'call',
+          createdAt: callTs,
+        })}
+        result={message({
+          id: 'transient:tool-result:call-ts',
+          phase: 'result',
+          createdAt: resultTs,
+        })}
+      />,
+    )
+
+    const tooltip = screen.getByRole('tooltip')
+    expect(tooltip).toHaveTextContent(expected)
+    expect(tooltip.querySelector('time')).toHaveAttribute('datetime', new Date(callTs).toISOString())
+    expect(card()).toHaveAttribute('tabindex', '0')
+    expect(card()).toHaveAttribute('aria-describedby', tooltip.id)
+    // 不把 result/updatedAt 与 call 相减制造耗时，也不把 transient result 时间当作卡片时间。
+    expect(tooltip).not.toHaveTextContent('44')
+    expect(tooltip).not.toHaveTextContent(formatBackendDateSeconds(resultTs))
+
+    for (const missing of [
+      message({ id: 'transient:tool-result:call-only', createdAt: resultTs }),
+      message({ id: '40:tool-call:zero', phase: 'call', createdAt: 0 }),
+      message({ id: '40:tool-call:nan', phase: 'call', createdAt: Number.NaN }),
+      message({ id: '40:tool-call:neg', phase: 'call', createdAt: -1 }),
+    ]) {
+      rerender(<ToolMessageBlock message={missing} />)
+      expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+      expect(card()).not.toHaveAttribute('tabindex')
+      expect(card()).not.toHaveAttribute('aria-describedby')
+      expect(card()).not.toHaveTextContent('-')
+    }
   })
 })

@@ -17,6 +17,7 @@
  * scrollTop——卡片顶边与用户正在读的位置都停在原处。正文区同样排除，理由相同。
  */
 .thread-turn-tool {
+  position: relative;
   overflow-anchor: none;
 }
 
@@ -405,4 +406,38 @@
 .thread-tool-thread-link:focus-visible {
   outline: 1px solid var(--focus);
   outline-offset: 2px;
+}
+
+.thread-tool-timestamp {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--space-1));
+  z-index: 2;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--fg);
+  font-family: var(--mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    visibility var(--duration-fast) var(--ease-standard);
+}
+
+.thread-turn-tool:first-child > .thread-tool-timestamp {
+  top: calc(100% + var(--space-1));
+  bottom: auto;
+}
+
+.thread-turn-tool:hover > .thread-tool-timestamp,
+.thread-turn-tool:focus-within > .thread-tool-timestamp {
+  opacity: 1;
+  visibility: visible;
 }

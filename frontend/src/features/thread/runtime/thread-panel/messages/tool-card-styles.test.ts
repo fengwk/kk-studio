@@ -119,4 +119,20 @@ describe('tool card style contracts', () => {
     expect(dangerButton).toContain('background: var(--danger-soft)')
     expect(dangerButton).toContain('color: var(--danger)')
   })
+
+  it('reveals the out-of-flow tool timestamp only on hover or keyboard focus-within', () => {
+    const tooltip = rule(css, /^\.thread-tool-timestamp\s*\{[^}]*\}/m)
+    const revealed = rule(
+      css,
+      /^\.thread-turn-tool:hover > \.thread-tool-timestamp,\s*\.thread-turn-tool:focus-within > \.thread-tool-timestamp\s*\{[^}]*\}/m,
+    )
+
+    expect(rule(css, /^\.thread-turn-tool\s*\{[^}]*\}/m)).toContain('position: relative')
+    expect(tooltip).toContain('position: absolute')
+    expect(tooltip).toContain('opacity: 0')
+    expect(tooltip).toContain('visibility: hidden')
+    expect(tooltip).toContain('pointer-events: none')
+    expect(revealed).toContain('opacity: 1')
+    expect(revealed).toContain('visibility: visible')
+  })
 })

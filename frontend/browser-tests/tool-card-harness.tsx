@@ -382,6 +382,28 @@ const toolCardHarness = {
       streaming: false,
     })
   },
+  timestampStates() {
+    publish({
+      messages: [
+        { ...bashTool('has-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: Date.parse('2026-10-06T10:00:01Z') },
+        { ...bashTool('no-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: 0 },
+        {
+          id: 'transient:tool-result:transient-only',
+          role: 'tool',
+          subjectEntryId: null,
+          createdAt: Date.parse('2026-10-06T10:00:45Z'),
+          status: 'done',
+          phase: 'result',
+          contents: [{ type: 'text', text: 'transient output' }],
+          toolCallId: 'transient-only',
+          toolName: 'bash',
+          rendererKey: 'bash',
+          arguments: '{"command":"echo ok"}',
+        },
+      ],
+      streaming: false,
+    })
+  },
   /**
    * 流式且卡片在末尾：外部贴底时 bash 卡片与末尾 read 文本卡片都在可视区内。
    * 末尾 read 文本卡片默认收起，点开箭头就是「流式期间手动展开」。

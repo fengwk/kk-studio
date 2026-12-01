@@ -12,6 +12,7 @@ import type { Locator, Page } from './fixture'
 type HarnessApi = {
   task(): void
   taskRunning(): void
+  timestampStates(): void
   idle(lines?: number): void
   idleMid(lines?: number): void
   streaming(lines?: number): void
@@ -674,4 +675,49 @@ test('all durable states keep accessible labels and a neutral shell without stat
     await expect(page.locator(`[data-invocation-state="${state}"] .thread-tool-state-label`)).toHaveCount(0)
   }
   await expect(page.locator('[data-invocation-state="running"]')).toHaveAttribute('aria-busy', 'true')
+})
+
+test('shows localized real timestamp on hover and keyboard focus, and omits it when missing or transient', async ({ page }) => {
+  await harness(page, 'timestampStates')
+  const cards = page.locator('.thread-turn-tool')
+  await expect(cards).toHaveCount(3)
+
+  const expectedTimestamp = await page.evaluate(() => {
+    const date = new Date(Date.parse('2026-10-06T10:00:01Z'))
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+  })
+
+  const withTs = cards.nth(0)
+  const timestamp = withTs.locator('.thread-tool-timestamp')
+  await expect(timestamp).toHaveText(expectedTimestamp)
+  await expect(timestamp).toBeHidden()
+
+  // 悬停卡片显示权威时间，移开后隐藏。
+  await withTs.hover()
+  const tooltip = withTs.getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).toHaveText(expectedTimestamp)
+  await expect(tooltip).toHaveCSS('opacity', '1')
+  const box = await tooltip.boundingBox()
+  const viewport = page.viewportSize()!
+  expect(box).not.toBeNull()
+  expect(box!.x).toBeGreaterThanOrEqual(0)
+  expect(box!.y).toBeGreaterThanOrEqual(0)
+  expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width)
+
+  await page.mouse.move(0, 0)
+  await expect(timestamp).toBeHidden()
+
+  // 键盘 Tab 聚焦卡片本身也可显示时间。
+  await page.keyboard.press('Tab')
+  await expect(withTs.locator('.thread-block-tool')).toBeFocused()
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).toHaveCSS('opacity', '1')
+
+  // 无权威时间或仅 transient:tool-result:* 时不渲染时间节点，也不占位。
+  await expect(cards.nth(1).locator('.thread-tool-timestamp')).toHaveCount(0)
+  await expect(cards.nth(1).locator('.thread-block-tool')).not.toHaveAttribute('tabindex', /.*/)
+  await expect(cards.nth(2).locator('.thread-tool-timestamp')).toHaveCount(0)
+  await expect(cards.nth(2).locator('.thread-block-tool')).not.toHaveAttribute('tabindex', /.*/)
 })

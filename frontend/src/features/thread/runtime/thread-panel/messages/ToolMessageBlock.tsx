@@ -1,6 +1,6 @@
 import { ArrowUpRight, CircleX } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { AskUserRecord } from '@/features/thread/runtime/thread-panel/messages/AskUserRecord'
 import { ThreadDisclosure } from '@/features/thread/runtime/thread-panel/messages/ThreadDisclosure'
 import { ToolCallPreview } from '@/features/thread/runtime/thread-panel/messages/ToolCallPreview'
@@ -32,8 +32,21 @@ import { announceTranscriptReading } from '@/features/thread/runtime/thread-time
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { ToolRendererProps } from '@/platform/extensions/types'
 import { useI18n } from '@/shared/i18n'
+import { formatBackendDateSeconds } from '@/shared/lib/date-format'
 import { ResourceUriText } from '@/shared/ui/markdown/ResourceUriText'
 import './tool-card.css'
+
+function resolveAuthoritativeToolTimestamp(message: ToolDialogueMessage): number | null {
+  // transient:tool-result:* 的 createdAt 映射自 invocation.updatedAt，不作为工具发生时间。
+  if (message.id.startsWith('transient:tool-result:')) {
+    return null
+  }
+  const value = message.createdAt
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null
+  }
+  return Number.isFinite(new Date(value).getTime()) ? value : null
+}
 
 /**
  * 统一工具卡片适配器：把工具调用的状态、配额和内容投影到 ThreadDisclosure。
@@ -260,11 +273,20 @@ export function ToolMessageBlock({
 
   const showState = bash?.timedOut || ['environment', 'waiting-child', 'approval', 'input', 'failed', 'cancelled', 'unknown']
     .includes(view.executionState)
+  const timestampTooltipId = useId()
+  const authoritativeTimestamp = resolveAuthoritativeToolTimestamp(message)
+  const formattedTimestamp = authoritativeTimestamp != null ? formatBackendDateSeconds(authoritativeTimestamp) : null
+  const visibleTimestamp = formattedTimestamp != null && formattedTimestamp !== '-' ? formattedTimestamp : null
+  const isoTimestamp = visibleTimestamp != null && authoritativeTimestamp != null
+    ? new Date(authoritativeTimestamp).toISOString()
+    : null
 
   return (
     <div className="thread-turn thread-turn-tool">
       <ThreadDisclosure
         className="thread-block-tool"
+        tabIndex={visibleTimestamp != null ? 0 : undefined}
+        aria-describedby={visibleTimestamp != null ? timestampTooltipId : undefined}
         data-tool-state={view.visualState}
         data-invocation-state={view.executionState}
         aria-busy={view.executionState === 'running'}
@@ -298,6 +320,11 @@ export function ToolMessageBlock({
         )}
         actions={actions}
       />
+      {visibleTimestamp != null && isoTimestamp != null ? (
+        <div id={timestampTooltipId} role="tooltip" className="thread-tool-timestamp">
+          <time dateTime={isoTimestamp}>{visibleTimestamp}</time>
+        </div>
+      ) : null}
     </div>
   )
 }

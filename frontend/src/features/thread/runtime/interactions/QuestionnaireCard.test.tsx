@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -301,5 +303,25 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     await user.click(screen.getByRole('button', { name: '拒绝回答' }))
     await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(2))
     expect(submissionIds[1]).toBe(submissionIds[0])
+  })
+
+  it('选项样式使用柔和底色与统一指示器尺寸，不画突兀外框并保留全局焦点轮廓', () => {
+    const css = readFileSync(
+      resolve(process.cwd(), 'src/features/thread/runtime/interactions/interaction-card-content.css'),
+      'utf8',
+    )
+    const optionRule = css.match(/^\.interaction-option-btn\s*\{[^}]*\}/m)?.[0] ?? ''
+    const selectedRule = css.match(/^\.interaction-option-btn\.is-selected\s*\{[^}]*\}/m)?.[0] ?? ''
+    const indicatorRule = css.match(/^\.interaction-option-indicator\s*\{[^}]*\}/m)?.[0] ?? ''
+
+    expect(optionRule).toContain('border: 1px solid transparent')
+    expect(optionRule).toContain('background: var(--bg)')
+    expect(selectedRule).toContain('background: var(--accent-soft)')
+    expect(selectedRule).not.toContain('border-color: var(--accent)')
+    // 不覆盖全局 :focus-visible 1px --focus 轮廓，也不再用 box-shadow 替代焦点环。
+    expect(css).not.toMatch(/\.interaction-option-btn:focus-visible\s*\{/)
+    expect(indicatorRule).toContain('width: 16px')
+    expect(indicatorRule).toContain('height: 16px')
+    expect(indicatorRule).toContain('flex: 0 0 16px')
   })
 })
