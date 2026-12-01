@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.workspace;
 
+import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -13,11 +14,15 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -53,12 +58,18 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real PostgreSQL persistence coverage for schedule configuration, due work, and run history. */
 @Testcontainers
 class WorkspaceSchedulesPostgresIntegrationTest {
+  private static final int RACE_TIMEOUT_SECONDS = 15;
+
   @Container
   private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
 
@@ -462,6 +473,115 @@ class WorkspaceSchedulesPostgresIntegrationTest {
     }
   }
 
+  /** A claimed automatic run and member removal must serialize on the workspace row. */
+  @ParameterizedTest(name = "automatic run locks first: {0}")
+  @ValueSource(booleans = {true, false})
+  void automaticRunSerializesWithMemberRemoval(boolean automaticFirst) throws Exception {
+    try (var context = serviceContext();
+        var executor = Executors.newFixedThreadPool(2)) {
+      var jdbc = context.getBean(JdbcClient.class);
+      var spaces = context.getBean(WorkspaceService.class);
+      var schedules = context.getBean(WorkspaceSchedules.class);
+      var targets = context.getBean(ScheduleTargets.class);
+      String suffix = automaticFirst ? "auto" : "revoke";
+      var admin = testUser(context, "schedule-race-admin-" + suffix);
+      var runner = testUser(context, "schedule-race-runner-" + suffix);
+      UUID space = createSpace(spaces, admin, "Schedule member removal race");
+      spaces.addMember(admin, space, admin.userId());
+      spaces.addMember(admin, space, runner.userId());
+      UUID scheduleId =
+          createSchedule(
+                  jdbc,
+                  schedules,
+                  runner,
+                  space,
+                  UUID.randomUUID(),
+                  "Automatic run versus member removal",
+                  "schedule-race-agent")
+              .id();
+      jdbc.sql(
+              """
+              update durable_work set available_at=date_trunc('minute', statement_timestamp())
+              where target_type='SCHEDULE' and target_id=:id
+              """)
+          .param("id", scheduleId)
+          .update();
+      var claim = schedules.claim().orElseThrow();
+      assertEquals(scheduleId, claim.targetId());
+
+      var atSubmit = new CompletableFuture<Integer>();
+      var removed = new CompletableFuture<Integer>();
+      var allowSubmit = new CountDownLatch(automaticFirst ? 1 : 0);
+      var allowRemovalCommit = new CountDownLatch(1);
+      doAnswer(
+              invocation -> {
+                atSubmit.complete(backendPid(jdbc));
+                awaitGate(allowSubmit, "submit");
+                return insertSubmittedThread(jdbc);
+              })
+          .when(targets)
+          .submit(any(), any(), any(), any(), any());
+      var tx = new TransactionTemplate(context.getBean(JdbcTransactionManager.class));
+      Runnable removeMember =
+          () ->
+              tx.executeWithoutResult(
+                  status -> {
+                    spaces.removeMember(admin, space, runner.userId());
+                    removed.complete(backendPid(jdbc));
+                    awaitGate(allowRemovalCommit, "member removal commit");
+                  });
+      try {
+        Future<?> automatic;
+        Future<?> removal;
+        if (automaticFirst) {
+          automatic = executor.submit(() -> schedules.auto(claim));
+          int autoPid = atSubmit.get(RACE_TIMEOUT_SECONDS, SECONDS);
+          removal = executor.submit(removeMember);
+          awaitWorkspaceLockWait(autoPid);
+          allowSubmit.countDown();
+          automatic.get(RACE_TIMEOUT_SECONDS, SECONDS);
+          removed.get(RACE_TIMEOUT_SECONDS, SECONDS);
+
+          // While removal is uncommitted, a separate connection still sees the committed next Due.
+          var run = schedules.runs(admin, space, scheduleId, null).items().getFirst();
+          assertEquals(
+              run.scheduledAt().plus(Duration.ofMinutes(1)),
+              schedules.list(admin, space).getFirst().nextDueAt());
+        } else {
+          removal = executor.submit(removeMember);
+          int removalPid = removed.get(RACE_TIMEOUT_SECONDS, SECONDS);
+          automatic = executor.submit(() -> schedules.auto(claim));
+          awaitWorkspaceLockWait(removalPid);
+        }
+        allowRemovalCommit.countDown();
+        removal.get(RACE_TIMEOUT_SECONDS, SECONDS);
+        automatic.get(RACE_TIMEOUT_SECONDS, SECONDS);
+      } finally {
+        allowSubmit.countDown();
+        allowRemovalCommit.countDown();
+      }
+
+      Instant pgNow =
+          jdbc.sql("select statement_timestamp()").query(OffsetDateTime.class).single().toInstant();
+      assertTrue(
+          claim.leaseUntil().isAfter(pgNow), "The race must finish before the claim expires");
+      verify(targets, times(automaticFirst ? 1 : 0)).submit(any(), any(), any(), any(), any());
+      var runs = schedules.runs(admin, space, scheduleId, null).items();
+      assertEquals(automaticFirst ? 1 : 0, runs.size());
+      if (automaticFirst) {
+        var run = runs.getFirst();
+        assertEquals(runner.userId(), run.actorUserId());
+        assertEquals(ScheduleRunDTO.Result.SUBMITTED, run.result());
+        assertNull(run.reason());
+      }
+      assertFalse(spaces.allows(runner, space));
+      var paused = schedules.list(admin, space).getFirst();
+      assertFalse(paused.enabled());
+      assertNull(paused.nextDueAt());
+      assertEquals(0, workCount(jdbc, scheduleId));
+    }
+  }
+
   /**
    * A rejected automatic submission rolls back writes and preserves the next overdue occurrence.
    */
@@ -707,6 +827,74 @@ class WorkspaceSchedulesPostgresIntegrationTest {
         space,
         key,
         new ScheduleDraftDTO(title, "Check status", true, trigger, "UTC", target));
+  }
+
+  private static int backendPid(JdbcClient jdbc) {
+    return jdbc.sql("select pg_backend_pid()").query(Integer.class).single();
+  }
+
+  private static void awaitWorkspaceLockWait(int blockerPid) throws SQLException {
+    try (var connection =
+            DriverManager.getConnection(
+                POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+        var statement =
+            connection.prepareStatement(
+                """
+                select exists (
+                  select 1 from pg_stat_activity
+                  where datname=current_database() and wait_event_type='Lock'
+                    and query like '%from workspace w%for update%'
+                    and ? = any(pg_blocking_pids(pid))
+                )
+                """)) {
+      statement.setInt(1, blockerPid);
+      statement.setQueryTimeout(RACE_TIMEOUT_SECONDS);
+      long deadline = System.nanoTime() + SECONDS.toNanos(RACE_TIMEOUT_SECONDS);
+      while (System.nanoTime() < deadline) {
+        try (var result = statement.executeQuery()) {
+          if (result.next() && result.getBoolean(1)) {
+            return;
+          }
+        }
+      }
+    }
+    throw new AssertionError(
+        "No workspace row lock wait blocked by PostgreSQL backend " + blockerPid);
+  }
+
+  private static void awaitGate(CountDownLatch gate, String step) {
+    try {
+      assertTrue(
+          gate.await(2 * RACE_TIMEOUT_SECONDS, SECONDS), "Timed out waiting to release " + step);
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted waiting to release " + step, ex);
+    }
+  }
+
+  private static UUID insertSubmittedThread(JdbcClient jdbc) {
+    // The successful submit stub writes a local thread for the run's output foreign key.
+    return jdbc.sql(
+            """
+            with session as (
+              insert into harness_session (id, name, created_at)
+              values (gen_random_uuid(), 'Scheduled session', statement_timestamp()) returning id
+            ), entry as (
+              insert into harness_entry (id, session_id, entry_type, payload, created_at)
+              select gen_random_uuid(), id, 'ROOT', '{}', statement_timestamp() from session
+              returning id, session_id
+            )
+            insert into harness_thread
+              (id, session_id, head_entry_id, creation_request_hash, name, root_thread_id, kind,
+               constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+            select :thread, session_id, id, repeat('a', 64), 'Scheduled thread', :thread, 'USER',
+                   '{"maxOutputTokens":null,"allowAutoCompaction":true}', 'RUNNABLE', 1, 0,
+                   statement_timestamp(), statement_timestamp()
+            from entry returning id
+            """)
+        .param("thread", UUID.randomUUID())
+        .query(UUID.class)
+        .single();
   }
 
   private static int deleteMembershipIndependently(UUID spaceId, UUID userId) {
