@@ -53,7 +53,7 @@ interface IdePanelStatusBannersProps {
   terminalError: string | undefined
   onOpenNewView: (environmentId: string) => void
   onRetryClaim: (environmentId: string) => void
-  onReprobeSession?: (viewId: string) => void
+  onReprobeSession: (viewId: string) => void
   onDismissCloseError: (viewId: string) => void
   commandMessage: (code: string | undefined, fallback: TranslationKey) => string
 }
@@ -198,18 +198,14 @@ export function IdePanelStatusBanners({
           </Button>
         </div>
       ) : null}
-      {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'unavailable' ? (
-        <div className="ide-panel-warning-banner" role="status" data-testid="ide-cookie-unavailable">
-          <span>{t('ai.ide.cookieUnavailable')}</span>
-        </div>
-      ) : null}
-      {selectedView != null && selectedView.status === 'ready' && selectedView.workbenchReady && selectedView.cookieStatus === 'probe-error' ? (
-        <div className="ide-panel-warning-banner" role="status" data-testid="ide-cookie-probe-error">
-          <span>{t('ai.ide.cookieProbeError')}</span>
+      {selectedView?.status === 'ready' && selectedView.workbenchReady
+        && (selectedView.cookieStatus === 'unavailable' || selectedView.cookieStatus === 'probe-error') ? (
+        <div className="ide-panel-warning-banner" role="status" data-testid={`ide-cookie-${selectedView.cookieStatus}`}>
+          <span>{t(selectedView.cookieStatus === 'unavailable' ? 'ai.ide.cookieUnavailable' : 'ai.ide.cookieProbeError')}</span>
           <Button
             variant="secondary"
             size="compact"
-            onClick={() => (onReprobeSession ? onReprobeSession(selectedView.viewId) : onRetryClaim(selectedView.viewId))}
+            onClick={() => onReprobeSession(selectedView.viewId)}
             data-testid="ide-reprobe-session-btn"
           >
             {t('ai.ide.retryClaim')}

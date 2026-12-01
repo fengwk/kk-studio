@@ -178,13 +178,20 @@ describe('VsCodePaneRenderer', () => {
     fireEvent.click(screen.getByTestId('ide-reenter-btn'))
     expect(readyWithExpiredCookie.retryClaim).toHaveBeenCalledWith(VIEW_A)
 
-    const readyWithProbeError = mockWorkspace({
-      [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true, cookieStatus: 'probe-error' }),
-    })
-    rerender(<VsCodePaneRenderer {...props} />)
-    expect(screen.getByTestId('ide-cookie-probe-error')).toBeVisible()
-    fireEvent.click(screen.getByTestId('ide-reprobe-session-btn'))
-    expect(readyWithProbeError.reprobeSession).toHaveBeenCalledWith(VIEW_A)
+    // The event node can recover from a 503 without changing Environment status.
+    // Both session failures allow retrying the probe without rebinding the live iframe.
+    const iframe = screen.getByTestId('ide-iframe')
+    for (const status of ['unavailable', 'probe-error'] as const) {
+      const ideWithSessionFailure = mockWorkspace({
+        [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: true, cookieStatus: status }),
+      })
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId(`ide-cookie-${status}`)).toBeVisible()
+      fireEvent.click(screen.getByTestId('ide-reprobe-session-btn'))
+      expect(ideWithSessionFailure.reprobeSession).toHaveBeenCalledWith(VIEW_A)
+      expect(ideWithSessionFailure.retryClaim).not.toHaveBeenCalled()
+      expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+    }
 
     const preReadyWithProbeError = mockWorkspace({
       [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false, cookieStatus: 'probe-error' }),
