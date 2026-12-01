@@ -124,9 +124,9 @@ export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange,
         }
       }
       return <section key={id} className="ws-pane-host" data-pane-id={id} data-pane-active={active || undefined} hidden={!rect} style={position(rect)}
-        onPointerEnter={event => {
-          if (!canMovePointerFocus(event)) return
+        onPointerMove={event => {
           if (pointerPaneRef.current === id) return
+          if (!canMovePointerFocus(event)) return
           pointerPaneRef.current = id
           focus(id)
           if (suppressContentFocusPaneId !== id && !event.currentTarget.contains(document.activeElement)) {

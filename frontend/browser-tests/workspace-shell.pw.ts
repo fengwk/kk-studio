@@ -352,23 +352,31 @@ test('creates root and child folders inline, handles errors, renames with F2 and
   await childInput.press('Enter')
   const draftsRow = page.getByRole('treeitem', { name: 'Drafts', exact: true })
   await expect(draftsRow).toHaveAttribute('aria-level', '2')
+  await expect(draftsRow).toBeFocused()
 
   // Delete non-empty error keeps row, deleting empty succeeds
   await notesRow.press('F2')
   const rename = page.getByRole('textbox', { name: 'Rename Notes' })
   await rename.fill('Specs')
   await rename.press('Enter')
-  await expect(page.getByRole('treeitem', { name: 'Specs' })).toBeVisible()
+  const specsRow = page.getByRole('treeitem', { name: 'Specs', exact: true })
+  await expect(specsRow).toBeVisible()
+  await expect(specsRow).toBeFocused()
 
   await draftsRow.press('Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click()
   await expect(draftsRow).toHaveCount(0)
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
 
   const projectsRow = page.getByRole('treeitem', { name: 'Projects', exact: true })
   await projectsRow.press('Delete')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm' }).click()
   await expect(page.getByRole('alertdialog')).toContainText('The folder is not empty.')
   await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('alertdialog')).toHaveCount(0)
+  await expect(projectsRow).toBeFocused()
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await expect(projectsRow).toBeFocused()
 })
 
 test('keeps the Thread rename draft after a retryable serialization conflict', async ({ page }) => {

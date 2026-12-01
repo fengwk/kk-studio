@@ -850,8 +850,46 @@ describe('WorkspaceShell', () => {
     renameInput.focus()
     await user.clear(renameInput)
     await user.type(renameInput, 'Renamed General{Enter}')
-    expect(await within(treeEl).findByRole('treeitem', { name: 'Renamed General' })).toBeInTheDocument()
+    const renamedRow = await within(treeEl).findByRole('treeitem', { name: 'Renamed General' })
+    expect(renamedRow).toBeInTheDocument()
+    expect(renamedRow).toHaveFocus()
     expect(renamePatches).toHaveLength(1)
+  })
+
+  it('does not steal focus when an async tree edit completes after focus moved elsewhere', async () => {
+    const user = userEvent.setup()
+    const tree = makeTree()
+    let resolvePatch: ((res: Response) => void) | undefined
+
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input), 'http://localhost')
+      const method = (init?.method ?? 'GET').toUpperCase()
+      if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
+      if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
+      if (url.pathname.includes('/folders/') && method === 'PATCH') {
+        tree.folders[0]!.name = 'Renamed Async'
+        return new Promise<Response>((resolve) => { resolvePatch = resolve })
+      }
+      return jsonResponse({}, 404)
+    })
+
+    renderShell()
+    const treeEl = await screen.findByRole('tree', { name: 'Directory' })
+    const generalRow = within(treeEl).getByRole('treeitem', { name: 'General' })
+    fireEvent.keyDown(generalRow, { key: 'F2' })
+    const renameInput = within(treeEl).getByRole('textbox', { name: 'Rename General' })
+    await user.clear(renameInput)
+    await user.type(renameInput, 'Renamed Async{Enter}')
+
+    const filterInput = screen.getByPlaceholderText('Filter by name')
+    await user.click(filterInput)
+    expect(filterInput).toHaveFocus()
+
+    await act(async () => {
+      resolvePatch?.(jsonResponse({ treeVersion: '6' }))
+    })
+    expect(await within(treeEl).findByRole('treeitem', { name: 'Renamed Async' })).toBeInTheDocument()
+    expect(filterInput).toHaveFocus()
   })
 
   it('skips PanePicker and preserves binding/unsent draft when reopening the displayed Thread in a single pane, while keeping multi-pane picker', async () => {
@@ -1110,8 +1148,11 @@ describe('WorkspaceShell', () => {
     expect(initialDraft).toHaveAttribute('data-folder', folder2Id)
     expect(splitDraft).toHaveAttribute('data-folder', folder1Id)
 
-    // Desktop mouse pointer entering tree focuses the selected row (General) without opening it or fetching, and preserves keyboard nav
+    // Stationary pointerEnter does not steal focus; desktop mouse pointerMove entering tree focuses the selected row (General) without opening it or fetching, and preserves keyboard nav
+    const paneBHeader = document.querySelector<HTMLElement>('[data-pane-active="true"] [data-pane-header]')!
     fireEvent.pointerEnter(treeEl, { pointerType: 'mouse' })
+    expect(paneBHeader).toHaveFocus()
+    fireEvent.pointerMove(treeEl, { pointerType: 'mouse' })
     const generalRow = within(treeEl).getByRole('treeitem', { name: 'General' })
     expect(generalRow).toHaveFocus()
     expect(fetchMock.mock.calls.length).toBe(fetchCallsBeforeHover)

@@ -241,7 +241,7 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     setSpy.mockRestore()
   })
 
-  it('moves pane focus context on desktop mouse pointerEnter while respecting typing, form, overlay, drag, and touch guards', () => {
+  it('moves pane focus context on desktop mouse pointerMove while ignoring stationary pointerEnter and respecting guards', () => {
     setStageSize(1200, 800)
     let state = initialPaneState<string>()
     const firstId = state.focusedPaneId
@@ -255,24 +255,32 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     expect(firstHost).toHaveAttribute('data-pane-active', 'true')
 
     // Touch pointerType does not move focus
-    fireEvent.pointerEnter(secondHost, { pointerType: 'touch' })
+    fireEvent.pointerMove(secondHost, { pointerType: 'touch' })
     expect(firstHost).toHaveAttribute('data-pane-active', 'true')
 
-    // Mouse enter while buttons != 0 (dragging) does not move focus
-    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse', buttons: 1 })
+    // Mouse move while buttons != 0 (dragging) does not move focus
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse', buttons: 1 })
     expect(firstHost).toHaveAttribute('data-pane-active', 'true')
 
-    // Mouse enter while actively typing in pane 1 input does not steal focus
+    // Mouse move while actively typing in pane 1 input does not steal focus
     const input1 = screen.getByLabelText('Input-1')
     input1.focus()
     fireEvent.input(input1, { target: { value: 'abc' } })
-    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse' })
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
     expect(firstHost).toHaveAttribute('data-pane-active', 'true')
     expect(document.activeElement).toBe(input1)
 
-    // Blur clears typing guard; mouse enter moves active pane and focuses pane focus anchor (not content wrapper)
+    // Blur clears typing guard; active IME composition still blocks focus transfer
     fireEvent.focusOut(input1)
-    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse' })
+    input1.focus()
+    fireEvent.compositionStart(input1)
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
+    expect(firstHost).toHaveAttribute('data-pane-active', 'true')
+    fireEvent.compositionEnd(input1)
+    fireEvent.focusOut(input1)
+
+    // Mouse move activates pane and focuses pane focus anchor (not content wrapper)
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
     expect(secondHost).toHaveAttribute('data-pane-active', 'true')
     const secondFocusAnchor = secondHost.querySelector<HTMLElement>('[data-pane-focus]')!
     const secondContent = secondHost.querySelector('[data-pane-content]')!
@@ -280,38 +288,46 @@ describe('PaneLayout / PaneHeader / PanePicker / usePaneState', () => {
     expect(secondFocusAnchor.contains(secondContent)).toBe(false)
     expect(secondContent).not.toHaveAttribute('tabindex')
 
-    // Synthetic DOM-swap pointerEnter while pointer never left secondHost does not steal focus again
+    // Synthetic DOM-swap pointerMove while pointer never left secondHost does not steal focus again
     secondFocusAnchor.blur()
     expect(document.activeElement).toBe(document.body)
-    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse' })
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
     expect(document.activeElement).toBe(document.body)
 
-    // Leaving and re-entering secondHost moves focus to secondFocusAnchor again
+    // Leaving and moving inside secondHost moves focus to secondFocusAnchor again
     fireEvent.pointerLeave(secondHost, { pointerType: 'mouse' })
-    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse' })
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
     expect(document.activeElement).toBe(secondFocusAnchor)
 
-    // Inside a form, mouse enter into pane 1 does not steal focus
+    // Inside a form, mouse move into pane 1 does not steal focus
     const form = document.createElement('form')
     const formInput = document.createElement('input')
     form.appendChild(formInput)
     document.body.appendChild(form)
     formInput.focus()
-    fireEvent.pointerEnter(firstHost, { pointerType: 'mouse' })
+    fireEvent.pointerMove(firstHost, { pointerType: 'mouse' })
     expect(secondHost).toHaveAttribute('data-pane-active', 'true')
     expect(document.activeElement).toBe(formInput)
     form.remove()
 
-    // Blocking overlay prevents focus change on mouse enter
+    // Blocking overlay prevents focus change on mouse move
     const overlay = document.createElement('div')
     overlay.setAttribute('role', 'dialog')
     document.body.appendChild(overlay)
-    fireEvent.pointerEnter(firstHost, { pointerType: 'mouse' })
+    fireEvent.pointerMove(firstHost, { pointerType: 'mouse' })
     expect(secondHost).toHaveAttribute('data-pane-active', 'true')
     overlay.remove()
 
-    // Now pane 1 can take focus context on mouse enter
-    fireEvent.pointerEnter(firstHost, { pointerType: 'mouse' })
+    // Now pane 1 can take focus context on mouse move
+    fireEvent.pointerMove(firstHost, { pointerType: 'mouse' })
     expect(firstHost).toHaveAttribute('data-pane-active', 'true')
+
+    // Stationary pointerEnter does not steal focus; subsequent pointerMove transfers focus
+    fireEvent.pointerLeave(firstHost, { pointerType: 'mouse' })
+    fireEvent.pointerEnter(secondHost, { pointerType: 'mouse' })
+    expect(firstHost).toHaveAttribute('data-pane-active', 'true')
+    fireEvent.pointerMove(secondHost, { pointerType: 'mouse' })
+    expect(secondHost).toHaveAttribute('data-pane-active', 'true')
+    expect(document.activeElement).toBe(secondFocusAnchor)
   })
 })

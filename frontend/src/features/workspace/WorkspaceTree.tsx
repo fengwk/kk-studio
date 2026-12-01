@@ -126,6 +126,8 @@ export function WorkspaceTree({
   const createButton = useRef<HTMLButtonElement>(null)
   const suppressUserFocusRef = useRef(false)
   const keyboardNavFocusRef = useRef(false)
+  const pointerInsideRef = useRef(false)
+  const pendingFocusRef = useRef<{ rowId?: string } | null>(null)
   const handledRevealRef = useRef(0)
   const handledFocusRequestRef = useRef(0)
   const rows = visibleRows(roots, expanded, filter)
@@ -237,7 +239,7 @@ export function WorkspaceTree({
     onFocusRequestHandled?.(focusRequest)
   }, [filter, focusRequest, onFocusRequestHandled, rows, select, selection])
 
-  function focus(id: string, userInitiated = true, preventScroll = false) {
+  const focus = useCallback((id: string, userInitiated = true, preventScroll = false) => {
     select(id, userInitiated)
     const rowEl = list.current?.querySelector<HTMLElement>(`[data-tree-row="${CSS.escape(id)}"]`)
     if (!rowEl) return
@@ -250,6 +252,28 @@ export function WorkspaceTree({
       keyboardNavFocusRef.current = false
       suppressUserFocusRef.current = false
     }
+  }, [select])
+
+  useLayoutEffect(() => {
+    if (editing) {
+      pendingFocusRef.current = null
+      return
+    }
+    const pending = pendingFocusRef.current
+    if (!pending) return
+    pendingFocusRef.current = null
+    if (document.activeElement !== document.body) return
+    if (pending.rowId) focus(pending.rowId)
+    else createButton.current?.focus()
+  }, [editing, focus])
+
+  function finishEdit(form: HTMLFormElement | null, rowId?: string) {
+    if (!form || form !== inlineForm.current) return
+    const active = document.activeElement
+    if (active === document.body || form.contains(active)) {
+      pendingFocusRef.current = rowId ? { rowId } : {}
+    }
+    setEditing(undefined)
   }
   function activate(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'folder' || row.kind === 'session') toggle(row.id)
@@ -311,21 +335,19 @@ export function WorkspaceTree({
       <IconButton ref={createButton} className="workspace-touch" label={t('workspace.newFolder')} disabled={editorLocked} onClick={() => startCreate()}><Plus /></IconButton>
     </div>
     <div className="workspace-tree" role="tree" aria-label={t('workspace.directory')} ref={list}
-      onPointerEnter={event => {
-        if (!canMovePointerFocus(event) || !selected || menu || editing) return
+      onPointerMove={event => {
+        if (pointerInsideRef.current || !selected || menu || editing) return
+        if (!canMovePointerFocus(event)) return
+        pointerInsideRef.current = true
         if (list.current?.contains(document.activeElement)) return
         focus(selected.id, false, true)
-      }}>
+      }}
+      onPointerLeave={() => { pointerInsideRef.current = false }}>
       {rows.map((row, i) => {
         const editor = editing?.id === row.id ? editing : undefined
         const frozen = editor?.newFolder?.frozen
-        function cancelEdit() {
-          setEditing(undefined)
-          requestAnimationFrame(() => {
-            if (!editor?.newFolder) focus(row.id)
-            else if (row.parentId) focus(row.parentId)
-            else createButton.current?.focus()
-          })
+        function cancelEdit(form: HTMLFormElement | null) {
+          finishEdit(form, !editor?.newFolder ? row.id : row.parentId ?? undefined)
         }
         const movable = !filter.trim() && !editor && row.kind !== 'thread'
         const rowExpanded = row.children.length ? rows[i + 1]?.parentId === row.id : undefined
@@ -353,19 +375,19 @@ export function WorkspaceTree({
             if (event.key === 'Escape' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
               event.stopPropagation()
-              if (!editor.pending) cancelEdit()
+              if (!editor.pending) cancelEdit(event.currentTarget)
             }
           }} onSubmit={event => {
             event.preventDefault()
             if (editor.pending) return
             const name = editor.value.trim()
             if (!name) { setEditing({ ...editor, error: t('controls.nameRequired') }); return }
+            const form = event.currentTarget
             setEditing({ ...editor, pending: true })
             const request = editor.newFolder && (frozen ?? freezeTreeCreation(name, editor.newFolder.parentId, treeVersion))
             const saved = request ? createDirectory(request) : rename(row, name).then(() => row.id)
             void saved.then(id => {
-              setEditing(current => current?.id === editor.id ? undefined : current)
-              requestAnimationFrame(() => focus(id))
+              finishEdit(form, id)
             }).catch((error: Error) => {
               const uncertain = Boolean(request && !isCreateRejected(error))
               setEditing(current => current?.id === editor.id
@@ -384,7 +406,7 @@ export function WorkspaceTree({
               }} />
             {editor.error && <span role="alert" className="workspace-field-error" id={`workspace-error-${row.id}`}>{editor.error}</span>}
             {editor.newFolder && <div className="workspace-inline-actions">
-              <Button type="button" variant="secondary" size="compact" className="workspace-touch" onClick={cancelEdit} disabled={editor.pending}>{t('shared.cancel')}</Button>
+              <Button type="button" variant="secondary" size="compact" className="workspace-touch" onClick={event => cancelEdit(event.currentTarget.form)} disabled={editor.pending}>{t('shared.cancel')}</Button>
               <Button type="submit" size="compact" className="workspace-touch" loading={editor.pending}>{t(frozen ? 'workspace.retryCreation' : 'workspace.save')}</Button>
             </div>}
           </form> : <span className="ui-list-row-label" title={row.name}>{row.name}</span>}
