@@ -75,7 +75,13 @@ function monotonicNow(): number {
   return performance.now()
 }
 
-/** 将仍绑定在旧 WS 连接的 pending 转为新连接下的 recover，绝不自动降级为新 create。 */
+/**
+ * 跨连接迁徙待确认意图：
+ * - 无 `intentRevision` 的 `create` / `resume` 确定从未发出 PUT，保留原 `action`、`viewId`、`claimId`
+ *   及目标参数，仅更新为新连接的 `eventNodeId` / `connectionId` 重新登记 ACK；
+ * - 已持久化 `intentRevision` 的 `create` / `resume`（可能已发出 PUT）以及任意 `recover`
+ *   一律转为新连接下的只读 `recover`，绝不自动重放或降级。
+ */
 function convertPendingForConnection(
   pending: IdePendingClaim,
   view: IdeViewState,
@@ -83,6 +89,13 @@ function convertPendingForConnection(
 ): IdePendingClaim {
   if (pending.eventNodeId === identity.eventNodeId && pending.connectionId === identity.connectionId) {
     return pending
+  }
+  if ((pending.action === 'create' || pending.action === 'resume') && pending.intentRevision == null) {
+    return {
+      ...pending,
+      eventNodeId: identity.eventNodeId,
+      connectionId: identity.connectionId,
+    }
   }
   return toRecoverPending(pending, view, identity)
 }
@@ -124,8 +137,9 @@ function toRecoverPending(
  * IDE 视图恢复与绑定状态机。
  *
  * <p>热路径仅需单次阻塞 WS ACK（`ide-use` -> `ide-use-accepted` 写入 `intentRevision`）
- * 与单次 `PUT /views/{viewId}`，不再前置 GET；连接换代、刷新或结果未知一律按原操作身份
- * 转入 `recover`，已知原视图只发 `resume`，绝不自动创建替代窗口。
+ * 与单次 `PUT /views/{viewId}`，不再前置 GET；尚未持久化 `intentRevision` 的 `create` /
+ * `resume` 跨连接保留原操作与 `claimId` 重新登记 ACK，已持久化 `intentRevision` 或已处于
+ * `recover` 则在新连接转入只读 `recover`，已知原视图只发 `resume`，绝不自动创建替代窗口。
  */
 export function useIdeClaimReconciliation({
   userId,
@@ -376,7 +390,7 @@ export function useIdeClaimReconciliation({
     if (!saved) {
       updateView(pending.viewId, attempt, {
         status: 'error',
-        pending: undefined,
+        ...(pending.intentRevision == null ? { pending: undefined } : {}),
         errorMessage: 'storageUnavailable',
       })
       return false
@@ -470,7 +484,7 @@ export function useIdeClaimReconciliation({
       writeSession()
       return
     }
-    const appliedIdentity = identityRef.current
+    const appliedIdentity = events.getIdentity()
     if (
       appliedIdentity == null
       || appliedIdentity.eventNodeId !== requestIdentity.eventNodeId
@@ -487,7 +501,12 @@ export function useIdeClaimReconciliation({
         errorMessage: undefined,
       })
       writeSession()
-      if (appliedIdentity != null && sessionReady() && !pageSuspendedRef.current) {
+      if (
+        appliedIdentity != null
+        && identityRef.current?.connectionId === appliedIdentity.connectionId
+        && sessionReady()
+        && !pageSuspendedRef.current
+      ) {
         reconcile(viewId, 'connection')
       }
       return
@@ -636,7 +655,7 @@ export function useIdeClaimReconciliation({
       if (!mountedRef.current) {
         return
       }
-      const appliedIdentity = identityRef.current
+      const appliedIdentity = events.getIdentity()
       const latest = viewsRef.current[viewId]
       if (latest == null || latest.attempt !== attempt) {
         return
@@ -660,7 +679,12 @@ export function useIdeClaimReconciliation({
           errorMessage: undefined,
         })
         writeSession()
-        if (appliedIdentity != null && sessionReady() && !pageSuspendedRef.current) {
+        if (
+          appliedIdentity != null
+          && identityRef.current?.connectionId === appliedIdentity.connectionId
+          && sessionReady()
+          && !pageSuspendedRef.current
+        ) {
           reconcile(viewId, 'connection')
         }
         return
@@ -713,7 +737,7 @@ export function useIdeClaimReconciliation({
         ...(trace.t1 == null ? {} : { t2MinusT1Ms: Math.max(0, Math.round(confirmedAt - trace.t1)) }),
       }
       timingRef.current.set(viewId, trace)
-      const latestIdentity = identityRef.current
+      const latestIdentity = events.getIdentity()
       if (
         latestIdentity == null
         || latestIdentity.eventNodeId !== request.eventNodeId
@@ -729,7 +753,12 @@ export function useIdeClaimReconciliation({
           errorMessage: undefined,
         })
         writeSession()
-        if (latestIdentity != null && sessionReady() && !pageSuspendedRef.current) {
+        if (
+          latestIdentity != null
+          && identityRef.current?.connectionId === latestIdentity.connectionId
+          && sessionReady()
+          && !pageSuspendedRef.current
+        ) {
           reconcile(viewId, 'connection')
         }
         return
@@ -1237,7 +1266,11 @@ export function useIdeClaimReconciliation({
   }, [identity?.connectionId])
 
   useEffect(() => {
-    if (identity == null || !sessionReady()) {
+    if (identity == null) {
+      lastIdentityRef.current = null
+      return
+    }
+    if (!sessionReady()) {
       return
     }
     const key = identity.connectionId

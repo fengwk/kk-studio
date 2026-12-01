@@ -59,7 +59,12 @@ function makeEnvMap(): Map<string, EnvironmentSummaryDTO> {
   ])
 }
 
-function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, connectionId = CONN_A) {
+function connectSocket(
+  harness: FakeWebSocketHarness,
+  eventNodeId = NODE_A,
+  connectionId = CONN_A,
+  { autoAck = true }: { autoAck?: boolean } = {},
+) {
   const socket = harness.openLatest()
   const ideUseFrames: Array<Record<string, unknown>> = []
   socket.emitServer({
@@ -72,24 +77,56 @@ function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, conn
   socket.send = (raw: string) => {
     origSend(raw)
     const parsed = JSON.parse(raw) as Record<string, unknown>
-    if (parsed.type === 'ide-use') {
-      ideUseFrames.push(parsed)
-      const views = (parsed.views as Array<Record<string, unknown>>) ?? []
-      const intents = views
-        .filter((item) => typeof item.action === 'string')
-        .map((item) => ({
-          viewId: String(item.viewId),
-          claimId: String(item.claimId),
-          intentRevision: String(parsed.revision),
-        }))
-      socket.emitServer({
-        type: 'ide-use-accepted',
-        revision: String(parsed.revision),
-        intents,
-      })
+    if (parsed.type !== 'ide-use') {
+      return
     }
+    ideUseFrames.push(parsed)
+    if (!autoAck) {
+      return
+    }
+    const views = (parsed.views as Array<Record<string, unknown>>) ?? []
+    const intents = views
+      .filter((item) => typeof item.action === 'string')
+      .map((item) => ({
+        viewId: String(item.viewId),
+        claimId: String(item.claimId),
+        intentRevision: String(parsed.revision),
+      }))
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: String(parsed.revision),
+      intents,
+    })
   }
   return { socket, ideUseFrames }
+}
+
+function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, connectionId = CONN_A) {
+  return connectSocket(harness, eventNodeId, connectionId, { autoAck: true })
+}
+
+function readyViewDto(
+  envId: string,
+  viewId: string,
+  body: Parameters<typeof ideService.openIdeView>[2],
+  { bindingEpoch = '1', directory = null as string | null }: { bindingEpoch?: string; directory?: string | null } = {},
+) {
+  return {
+    viewId,
+    environmentId: envId,
+    browserSessionId: body.browserSessionId,
+    eventNodeId: body.eventNodeId,
+    connectionId: body.connectionId,
+    claimId: body.claimId,
+    daemonInstanceId: DAEMON,
+    bindingEpoch,
+    directory,
+    workspacePath: `/srv/ide/${viewId}.code-workspace`,
+    state: 'OPEN' as const,
+    requiresResume: false,
+    entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t${bindingEpoch}`,
+    entryExpiresAt: 1767225630000,
+  }
 }
 
 function setupHook(
@@ -224,7 +261,313 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       expect(result.current.views[VIEW]?.status).toBe('error')
     })
     expect(result.current.views[VIEW]?.errorMessage).toBe('storageUnavailable')
+    expect(result.current.views[VIEW]?.pending).toMatchObject({
+      action: 'create',
+      viewId: VIEW,
+      intentRevision: '1',
+    })
     expect(openIdeViewMock).not.toHaveBeenCalled()
+  })
+
+  // 意图：等待 ACK 时实际断线重连（尚未拿到 intentRevision，确定未发出 PUT），应在断开期间保持 waiting-ready，
+  //       并在新连接保留原 action/view/claim 重新登记 ACK 且全链路只发一次 PUT。
+  it.each([
+    {
+      label: 'create',
+      initialRecovery: undefined,
+      expectedAction: 'create' as const,
+      expectedPutFields: {},
+      expectedEpoch: '1',
+    },
+    {
+      label: 'resume',
+      initialRecovery: {
+        environmentId: ENV,
+        viewId: VIEW,
+        daemonInstanceId: DAEMON,
+        bindingEpoch: '5',
+      },
+      expectedAction: 'resume' as const,
+      expectedPutFields: {
+        expectedDaemonInstanceId: DAEMON,
+        expectedBindingEpoch: '5',
+      },
+      expectedEpoch: '6',
+    },
+  ])(
+    're-registers the same $label claim on a replacement socket when disconnected before ACK without sending an earlier PUT',
+    async ({ initialRecovery, expectedAction, expectedPutFields, expectedEpoch }) => {
+      vi.useFakeTimers()
+      const storage = new MemoryStorage()
+      if (initialRecovery != null) {
+        saveIdeSession(USER, BROWSER, { [VIEW]: initialRecovery }, storage)
+      }
+      const { result, harness } = setupHook(storage)
+      const { socket: firstSocket, ideUseFrames: firstFrames } = connectSocket(
+        harness,
+        NODE_A,
+        CONN_A,
+        { autoAck: false },
+      )
+
+      await act(async () => {
+        result.current.ensureView(ENV, VIEW)
+      })
+      expect(firstFrames).toHaveLength(1)
+      const firstIntent = (firstFrames[0]?.views as Array<Record<string, unknown>>)?.[0]
+      expect(firstIntent).toMatchObject({ environmentId: ENV, viewId: VIEW, action: expectedAction })
+      const firstClaimId = String(firstIntent?.claimId)
+      expect(openIdeViewMock).not.toHaveBeenCalled()
+
+      const savedBeforeDisconnect = JSON.parse(storage.getItem(ideSessionStorageKey(USER)) ?? '{}')
+      expect(savedBeforeDisconnect.recoveryByView?.[VIEW]?.pending).toMatchObject({
+        action: expectedAction,
+        viewId: VIEW,
+        claimId: firstClaimId,
+        eventNodeId: NODE_A,
+        connectionId: CONN_A,
+        intentRevision: null,
+      })
+
+      await act(async () => {
+        firstSocket.fail()
+      })
+      expect(result.current.views[VIEW]?.status).toBe('waiting-ready')
+      expect(openIdeViewMock).not.toHaveBeenCalled()
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(500)
+      })
+      openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) =>
+        readyViewDto(envId, viewId, body, { bindingEpoch: expectedEpoch }),
+      )
+
+      let secondFrames!: Array<Record<string, unknown>>
+      await act(async () => {
+        ({ ideUseFrames: secondFrames } = autoAckSocket(harness, NODE_B, CONN_B))
+      })
+
+      expect(result.current.views[VIEW]?.status).toBe('ready')
+      expect(secondFrames[0]?.views).toEqual([
+        expect.objectContaining({
+          environmentId: ENV,
+          viewId: VIEW,
+          claimId: firstClaimId,
+          action: expectedAction,
+          ...expectedPutFields,
+        }),
+      ])
+      expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+      expect(openIdeViewMock.mock.calls[0]?.[0]).toBe(ENV)
+      expect(openIdeViewMock.mock.calls[0]?.[1]).toBe(VIEW)
+      expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({
+        action: expectedAction,
+        claimId: firstClaimId,
+        eventNodeId: NODE_B,
+        connectionId: CONN_B,
+        intentRevision: '1',
+        ...expectedPutFields,
+      })
+    },
+  )
+
+  // 意图：跨页面刷新时，无 intentRevision 的 create/resume 保持原操作与 claimId 重新登记；
+  //       已处于 recover 的意图即使尚未持久化新连接 ACK 也绝不降级回 create/resume。
+  it.each([
+    {
+      label: 'create without intentRevision keeps create and claimId',
+      pending: {
+        action: 'create' as const,
+        viewId: VIEW,
+        claimId: 'e9000000-0000-4000-8000-000000000009',
+        eventNodeId: NODE_A,
+        connectionId: CONN_A,
+        directory: '/srv/work',
+      },
+      expectedAction: 'create' as const,
+      expectedOpenMatch: {
+        action: 'create',
+        claimId: 'e9000000-0000-4000-8000-000000000009',
+        eventNodeId: NODE_B,
+        connectionId: CONN_B,
+        directory: '/srv/work',
+      },
+      followUpResume: false,
+    },
+    {
+      label: 'resume without intentRevision keeps resume and claimId',
+      pending: {
+        action: 'resume' as const,
+        viewId: VIEW,
+        claimId: 'e9000000-0000-4000-8000-000000000010',
+        eventNodeId: NODE_A,
+        connectionId: CONN_A,
+        expectedDaemonInstanceId: DAEMON,
+        expectedBindingEpoch: '3',
+      },
+      expectedAction: 'resume' as const,
+      expectedOpenMatch: {
+        action: 'resume',
+        claimId: 'e9000000-0000-4000-8000-000000000010',
+        eventNodeId: NODE_B,
+        connectionId: CONN_B,
+        expectedDaemonInstanceId: DAEMON,
+        expectedBindingEpoch: '3',
+      },
+      followUpResume: false,
+    },
+    {
+      label: 'recover without intentRevision stays read-only recover and never downgrades',
+      pending: {
+        action: 'recover' as const,
+        viewId: VIEW,
+        claimId: 'e9000000-0000-4000-8000-000000000011',
+        eventNodeId: NODE_A,
+        connectionId: CONN_A,
+        originalClaimId: 'e9000000-0000-4000-8000-000000000012',
+        originalEventNodeId: NODE_A,
+        originalConnectionId: CONN_A,
+        expectedDaemonInstanceId: DAEMON,
+      },
+      expectedAction: 'recover' as const,
+      expectedOpenMatch: {
+        action: 'recover',
+        eventNodeId: NODE_B,
+        connectionId: CONN_B,
+        originalClaimId: 'e9000000-0000-4000-8000-000000000012',
+        originalEventNodeId: NODE_A,
+        originalConnectionId: CONN_A,
+        expectedDaemonInstanceId: DAEMON,
+      },
+      followUpResume: true,
+    },
+  ])(
+    'handles persisted pre-ACK refresh boundary: $label',
+    async ({ pending, expectedAction, expectedOpenMatch, followUpResume }) => {
+      const storage = new MemoryStorage()
+      saveIdeSession(USER, BROWSER, {
+        [VIEW]: {
+          environmentId: ENV,
+          viewId: VIEW,
+          ...(pending.action === 'create' && pending.directory != null ? { directory: pending.directory } : {}),
+          ...(pending.action !== 'create' ? { daemonInstanceId: DAEMON } : {}),
+          ...(pending.action === 'resume' ? { bindingEpoch: pending.expectedBindingEpoch } : {}),
+          pending,
+        },
+      }, storage)
+
+      const { result, harness } = setupHook(storage)
+      const { ideUseFrames } = autoAckSocket(harness, NODE_B, CONN_B)
+
+      if (followUpResume) {
+        openIdeViewMock
+          .mockResolvedValueOnce({
+            viewId: VIEW,
+            environmentId: ENV,
+            browserSessionId: BROWSER,
+            eventNodeId: NODE_A,
+            connectionId: CONN_A,
+            claimId: 'e9000000-0000-4000-8000-000000000012',
+            daemonInstanceId: DAEMON,
+            bindingEpoch: '3',
+            directory: null,
+            workspacePath: `/srv/ide/${VIEW}.code-workspace`,
+            state: 'OPEN',
+            requiresResume: true,
+            entryUrl: null,
+            entryExpiresAt: null,
+          })
+          .mockImplementationOnce(async (envId, viewId, body) =>
+            readyViewDto(envId, viewId, body, { bindingEpoch: '4' }),
+          )
+      } else {
+        openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) =>
+          readyViewDto(envId, viewId, body, {
+            bindingEpoch: '4',
+            directory: pending.action === 'create' ? (pending.directory ?? null) : null,
+          }),
+        )
+      }
+
+      act(() => {
+        result.current.ensureView(ENV, VIEW)
+      })
+
+      await waitFor(() => {
+        expect(result.current.views[VIEW]?.status).toBe('ready')
+      })
+
+      expect(ideUseFrames[0]?.views).toEqual([
+        expect.objectContaining({ environmentId: ENV, viewId: VIEW, action: expectedAction }),
+      ])
+      expect(openIdeViewMock).toHaveBeenCalledTimes(followUpResume ? 2 : 1)
+      expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject(expectedOpenMatch)
+      if (expectedAction === 'recover') {
+        expect(openIdeViewMock.mock.calls[0]?.[2]?.claimId).not.toBe(pending.claimId)
+        expect(openIdeViewMock.mock.calls[1]?.[2]).toMatchObject({
+          action: 'resume',
+          expectedDaemonInstanceId: DAEMON,
+          expectedBindingEpoch: '3',
+        })
+      }
+    },
+  )
+
+  // 意图：送 PUT 前持久化 intentRevision 失败时，内存围栏保守保留已领取的 revision（不得清除），
+  //       即使后续存储恢复并换代重连也保守进入只读 recover，绝不重新 create。
+  it('keeps conservative in-memory intentRevision fence across reconnect after pre-PUT persistence failure', async () => {
+    vi.useFakeTimers()
+    const storage = new MemoryStorage()
+    const { result, harness } = setupHook(storage)
+    const { socket: firstSocket, ideUseFrames: firstFrames } = connectSocket(
+      harness,
+      NODE_A,
+      CONN_A,
+      { autoAck: false },
+    )
+    const origSend = firstSocket.send.bind(firstSocket)
+    firstSocket.send = (raw: string) => {
+      origSend(raw)
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      if (parsed.type === 'ide-use') {
+        const view = (parsed.views as Array<Record<string, unknown>>)[0]!
+        storage.failWrites = true
+        firstSocket.emitServer({
+          type: 'ide-use-accepted',
+          revision: String(parsed.revision),
+          intents: [{ viewId: String(view.viewId), claimId: String(view.claimId), intentRevision: String(parsed.revision) }],
+        })
+      }
+    }
+
+    await act(async () => {
+      result.current.ensureView(ENV, VIEW)
+    })
+    expect(result.current.views[VIEW]?.status).toBe('error')
+    expect(result.current.views[VIEW]?.errorMessage).toBe('storageUnavailable')
+    expect(result.current.views[VIEW]?.pending?.intentRevision).toBe('1')
+    expect(openIdeViewMock).not.toHaveBeenCalled()
+
+    const firstClaimId = String((firstFrames[0]?.views as Array<Record<string, unknown>>)?.[0]?.claimId)
+    storage.failWrites = false
+    await act(async () => {
+      firstSocket.closeWith(1012)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    openIdeViewMock.mockRejectedValueOnce(new ApiError('gone', 404, 'not_found', undefined, 'VIEW_GONE'))
+    await act(async () => {
+      autoAckSocket(harness, NODE_B, CONN_B)
+    })
+
+    expect(result.current.views[VIEW]?.status).toBe('gone')
+    expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+    expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({
+      action: 'recover',
+      originalClaimId: firstClaimId,
+      originalEventNodeId: NODE_A,
+      originalConnectionId: CONN_A,
+    })
   })
 
   it('converts persisted pending create from an older connection into recover -> explicit resume after refresh', async () => {

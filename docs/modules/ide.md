@@ -80,6 +80,8 @@ OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, v
 
 浏览器先保存不可变的待确认操作，再通过 `/ws/events` 发送完整 `ide-use`：`{browserSessionId, revision, views}`。每项带 `environmentId`、`viewId`、`claimId`；待绑定项还带下表中的 `action` 与对应输入，已绑定项改带 `bindingEpoch`。`ide-use-accepted` 确认 `revision`，并在 `intents` 中返回各意图的 `viewId`、`claimId`、`intentRevision`。浏览器持久化该意图序号后才发 PUT；首屏只等待一次 ACK 和一次 PUT，无前置 GET。绑定后的使用证明在后台提交，不阻塞 iframe 加载。
 
+开窗意图以是否已写入 `intentRevision` 划分两个阶段：`create` 或 `resume` 在尚未持久化 `intentRevision` 前，确定从未发出 PUT；此时若发生 WS 断线重连或页面刷新，浏览器保留原 `action`、`viewId`、`claimId` 与目标输入，仅更新为新连接的 `eventNodeId` / `connectionId` 后重新发送 `ide-use` 领取 ACK、持久化 `intentRevision` 再发唯一一次 PUT。一旦 `intentRevision` 已写入持久态或已在内存建立围栏，即视为许可已就绪且 PUT 可能已发出，跨连接或跨刷新必须保守转为只读 `recover`，不得清掉已有 `intentRevision` 或重发原 `create` / `resume`。已进入 `recover` 的待确认操作即使尚未持久化新连接 ACK，也仍保留原 `originalClaimId` / `originalEventNodeId` / `originalConnectionId` 与既有期望身份继续只读 `recover`，绝不降级。
+
 PUT 使用路径中的 `viewId`，公共请求字段为 `browserSessionId`、`eventNodeId`、`connectionId`、`claimId`、`intentRevision`；其余字段由 `action` 决定：
 
 | action | 专用字段 | 行为 |
@@ -124,7 +126,7 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 
 继续使用 Problem+JSON 与统一 `DomainException` HTTP 映射，不借 IDE 改全仓错误体系。409 本身不决定重试策略，reason 与确定的执行阶段才决定；网络断线或 5xx 只表示结果可能未知。`DIRTY` 与 `IDE_CLOSE_CANCELLED` 是 `validation`（400），其余结构化失败统一映射为 409。`IDE_UNAUTHORIZED` 与 `IDE_CONFLICT` 只在本节点的请求被路由到远端 owner 时出现：前者是真实的认证失败，后者是内部 409 丢失 reason 时的兜底。
 
-旧连接以 epoch N 发起的 `resume` 可能已提交到更高的 epoch M（不保证 M=N+1），但 HTTP 回执丢失。若物理连接未变，浏览器可按原 claim 与冻结意图重放相同 PUT；已领取的许可只允许通过 `REPLAY` 只读对账，不再次发送 `OPEN_VIEW`。若连接已换代，浏览器在新连接登记 `recover`，按原 claim、事件节点和连接只读核验结果。它只携带已知实例，不把旧输入 N 当成结果 epoch。确认绑定仍在旧连接时返回 `requiresResume=true`，浏览器再用结果的实例与 epoch M 显式 `resume` 新连接；若绑定已在当前连接，则直接签发入口票据。快照未找到窗口不证明命令未执行，不能重发创建；已换代的 Daemon 也不能用旧绑定恢复。
+尚未持久化 `intentRevision` 的 `create` / `resume` 在 WS 断线后只更新当前连接信息重新领取 ACK；已持久化 `intentRevision`（许可已就绪）的请求才可能已发出 `OPEN_VIEW` 而进入结果对账。例如，旧连接以 epoch N 发起且已进入 PUT 阶段的 `resume` 可能已提交到更高的 epoch M（不保证 M=N+1），但 HTTP 回执丢失。若物理连接未变，浏览器可按原 claim 与冻结意图重放相同 PUT；已领取的许可只允许通过 `REPLAY` 只读对账，不再次发送 `OPEN_VIEW`。若连接已换代，浏览器在新连接登记 `recover`，按原 claim、事件节点和连接只读核验结果。它只携带已知实例，不把旧输入 N 当成结果 epoch。确认绑定仍在旧连接时返回 `requiresResume=true`，浏览器再用结果的实例与 epoch M 显式 `resume` 新连接；若绑定已在当前连接，则直接签发入口票据。快照未找到窗口不证明命令未执行，不能重发创建；已换代的 Daemon 也不能用旧绑定恢复。
 
 连接内只允许一个在途绑定操作。旧响应必须经过 claim、连接、实例与 epoch 复核，不能触发目录切换、终端新建等副作用。任何替代视图都必须由用户显式打开。
 
