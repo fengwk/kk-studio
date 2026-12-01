@@ -178,6 +178,86 @@ export const environmentCatalog = {
     'en-US': 'Open VS Code in {{name}}',
     'zh-CN': '在 {{name}} 打开 VS Code',
   },
+  'ai.environment.ide.inventory.trigger': {
+    'en-US': 'IDE Windows',
+    'zh-CN': 'IDE 窗口',
+  },
+  'ai.environment.ide.inventory.title': {
+    'en-US': 'IDE Windows',
+    'zh-CN': 'IDE 窗口',
+  },
+  'ai.environment.ide.inventory.selectEnvironment': {
+    'en-US': 'Environment',
+    'zh-CN': '选择环境',
+  },
+  'ai.environment.ide.inventory.refresh': {
+    'en-US': 'Refresh',
+    'zh-CN': '刷新',
+  },
+  'ai.environment.ide.inventory.loading': {
+    'en-US': 'Loading IDE windows...',
+    'zh-CN': '正在读取 IDE 窗口...',
+  },
+  'ai.environment.ide.inventory.loadFailed': {
+    'en-US': 'Failed to load IDE windows',
+    'zh-CN': '读取 IDE 窗口失败',
+  },
+  'ai.environment.ide.inventory.noEnvironment': {
+    'en-US': 'No environments available',
+    'zh-CN': '暂无可用环境',
+  },
+  'ai.environment.ide.inventory.empty': {
+    'en-US': 'No IDE windows on this environment',
+    'zh-CN': '该环境当前没有 IDE 窗口',
+  },
+  'ai.environment.ide.inventory.listLabel': {
+    'en-US': 'IDE windows',
+    'zh-CN': 'IDE 窗口列表',
+  },
+  'ai.environment.ide.inventory.noDirectory': {
+    'en-US': 'No folder',
+    'zh-CN': '未打开目录',
+  },
+  'ai.environment.ide.inventory.stateOpen': {
+    'en-US': 'Open',
+    'zh-CN': '已打开',
+  },
+  'ai.environment.ide.inventory.stateClosing': {
+    'en-US': 'Closing',
+    'zh-CN': '关闭中',
+  },
+  'ai.environment.ide.inventory.currentTab': {
+    'en-US': 'Current tab',
+    'zh-CN': '当前标签页',
+  },
+  'ai.environment.ide.inventory.otherTab': {
+    'en-US': 'Other tab',
+    'zh-CN': '其他标签页',
+  },
+  'ai.environment.ide.inventory.releaseDeferredBadge': {
+    'en-US': 'Draft preserved',
+    'zh-CN': '保留草稿',
+  },
+  'ai.environment.ide.inventory.releaseDeferredReason': {
+    'en-US': 'Cleanup deferred because unsaved drafts or unrecoverable editor state may exist.',
+    'zh-CN': '存在未保存草稿或暂不可观察的编辑器状态，已延后回收。',
+  },
+  'ai.environment.ide.inventory.otherTabNotice': {
+    'en-US': 'No local connection proof in this tab. Operate from the original tab.',
+    'zh-CN': '当前标签页无连接证明，请回到原标签页操作。',
+  },
+  'ai.environment.ide.inventory.resume': {
+    'en-US': 'Resume',
+    'zh-CN': '恢复',
+  },
+  'ai.environment.ide.inventory.normalClose': {
+    'en-US': 'Normal close',
+    'zh-CN': '正常关闭',
+  },
+  'ai.environment.ide.inventory.closeFailed': {
+    'en-US': 'Failed to close IDE window',
+    'zh-CN': '关闭 IDE 窗口失败',
+  },
   'ai.environment.status.ready': {
     'en-US': 'Ready',
     'zh-CN': '就绪',
