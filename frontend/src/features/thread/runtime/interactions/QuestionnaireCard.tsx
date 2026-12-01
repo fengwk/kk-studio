@@ -258,7 +258,7 @@ export function QuestionnaireCard({
                           >
                             {isSelected ? (
                               isMultiple ? (
-                                <Check size={12} />
+                                <Check className="interaction-option-check" size={11} strokeWidth={3} />
                               ) : (
                                 <span className="interaction-option-dot" />
                               )
