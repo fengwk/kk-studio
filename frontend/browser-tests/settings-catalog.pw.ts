@@ -25,7 +25,7 @@ test('retry backoff strategy options save and clear dirty state', async ({ page 
 /** en-US 页签文案最长，作为页签栏宽度的回归基准。 */
 const EN_TAB_LABELS = [
   'Preferences', 'Agent', 'Models', 'Providers', 'Skill packages', 'Environments', 'MCP servers',
-  'General', 'Users',
+  'General', 'Users', 'Workspaces',
   'Plugins',
   'AI Runtime',
   'Tools & Permissions',
@@ -64,6 +64,7 @@ test('en-US settings tabs show without horizontal scrolling at 1440', async ({ p
   const tablist = await openEnSettingsTabs(page, WIDE)
 
   // 宽屏下每个页签都完整落在视口内，页签栏本身不产生横向溢出。
+  expect(await tablist.getByRole('link').allInnerTexts()).toEqual(EN_TAB_LABELS)
   for (const label of EN_TAB_LABELS) {
     await expect(page.getByRole('link', { name: label, exact: true })).toBeInViewport({ ratio: 1 })
   }
@@ -79,6 +80,7 @@ test('en-US settings categories can be selected without horizontal scrolling at 
   const categories = page.getByRole('button', { name: 'Settings categories' })
   await categories.click()
   await expect(page.getByRole('listbox')).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Workspaces', exact: true })).toBeVisible()
   await page.getByRole('option', { name: 'Sync', exact: true }).click()
   await expect(categories).toHaveText('Sync')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(NARROW.width)
