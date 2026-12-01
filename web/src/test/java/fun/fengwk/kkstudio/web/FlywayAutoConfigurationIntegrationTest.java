@@ -126,18 +126,6 @@ class FlywayAutoConfigurationIntegrationTest {
         assertTrue(seed.next());
         assertEquals(1L, seed.getLong(1), "fixture seed must be visible through the data-source");
       }
-      // 业务表清单与当前 V1 的结构保持一致。
-      try (ResultSet businessTables =
-          st.executeQuery(
-              "select count(*) from information_schema.tables"
-                  + " where table_schema = 'public' and table_type = 'BASE TABLE'"
-                  + " and table_name <> 'flyway_schema_history'")) {
-        assertTrue(businessTables.next());
-        assertEquals(
-            45L,
-            businessTables.getLong(1),
-            "the canonical V1 baseline must expose exactly 45 business tables");
-      }
       try (ResultSet retiredTables =
           st.executeQuery(
               "select count(*) from information_schema.tables"
@@ -145,13 +133,14 @@ class FlywayAutoConfigurationIntegrationTest {
         assertTrue(retiredTables.next());
         assertEquals(0L, retiredTables.getLong(1));
       }
-      try (ResultSet clusterNode =
+      // Schema 模块验证结构清单；这里只确认自动迁移的新库已可支撑 Web 的两条关键路径。
+      try (ResultSet tables =
           st.executeQuery(
               "select count(*) from information_schema.tables"
-                  + " where table_schema = 'public' and table_name = 'cluster_node'")) {
-        assertTrue(clusterNode.next());
-        assertEquals(
-            1L, clusterNode.getLong(1), "the restored IDE routing registry must be part of V1");
+                  + " where table_schema = 'public' and table_type = 'BASE TABLE'"
+                  + " and table_name in ('cluster_node', 'workspace_member')")) {
+        assertTrue(tables.next());
+        assertEquals(2L, tables.getLong(1), "V1 must create cluster routing and membership tables");
       }
     }
   }

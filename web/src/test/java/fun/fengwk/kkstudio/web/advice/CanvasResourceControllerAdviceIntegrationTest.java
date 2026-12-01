@@ -2,8 +2,10 @@ package fun.fengwk.kkstudio.web.advice;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -94,9 +96,6 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
             + "\"nodeId\":\""
             + RESOURCE
             + "\",\"expectedResourceIds\":[]}]}";
-    doThrow(DomainException.notFound("canvas"))
-        .when(commandService)
-        .applyCommandsFromUploads(any(), any(), any(), any());
     mockMvc
         .perform(
             post("/api/canvas/canvases/{canvasId}/commands", CANVAS)
@@ -104,7 +103,12 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
                 .content(request))
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.code").value("not_found"))
-        .andExpect(jsonPath("$.detail").value("canvas not found"));
+        .andExpect(jsonPath("$.reason").value("RESOURCE_NOT_FOUND"))
+        .andExpect(jsonPath("$.detail").value("Resource not found"));
+    verifyNoInteractions(commandService);
+
+    // 仅在此画布通过准入后，继续验证命令服务异常的 Web 映射。
+    doNothing().when(access).require(any(), eq(Kind.CANVAS), eq(UUID.fromString(CANVAS)));
     doThrow(DomainException.conflict("IDEMPOTENCY_CONFLICT", "different request"))
         .when(commandService)
         .applyCommandsFromUploads(any(), any(), any(), any());
