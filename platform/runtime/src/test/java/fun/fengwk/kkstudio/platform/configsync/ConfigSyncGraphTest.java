@@ -11,6 +11,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillPa
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillRef;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.uploadSkillPackage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -71,21 +72,25 @@ class ConfigSyncGraphTest {
             agent(
                 "a",
                 "m",
-                agentConfig(List.of("tool_x"), List.of(skillRef("pkg", "s")), List.of("b"))),
+                agentConfig(
+                    List.of("tool_x"),
+                    List.of(skillRef("pkg", "s"), skillRef("upload-pkg", "s")),
+                    List.of("b"))),
             agent("b", "m", agentConfig(List.of(), List.of(), List.of("a")))),
-        List.of(skillPackage("pkg", "s")),
+        List.of(skillPackage("pkg", "s"), uploadSkillPackage("upload-pkg", "s")),
         List.of(environment("env")),
         List.of(mcpServer("mcp", true)),
         List.of(mcpTool("tool_x", "mcp")));
   }
 
   @Test
-  void allRefsCoversAllCategories() {
-    List<ConfigSyncRef> refs = graph.allRefs(richSnapshot());
+  void existingRefsCoversAllCategoriesIncludingUploadPackages() {
+    List<ConfigSyncRef> refs = graph.existingRefs(richSnapshot());
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
+    assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "mcp")));
     assertTrue(refs.contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
@@ -160,21 +165,43 @@ class ConfigSyncGraphTest {
   }
 
   @Test
-  void expandRejectsMissingDependency() {
-    // Agent 引用不存在的 subagent：导出必须拒绝而不是产出不完整包。
+  void expandRejectsDirectUploadPackageSelection() {
+    // 已知上传包只能作为外部依赖，不能作为选中的导出条目。
+    ConfigSyncGraph.Graph prepared = graph.graph(richSnapshot());
+    ConfigSyncRef upload = new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg");
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> graph.expand(prepared, List.of(upload)));
+
+    assertEquals("uploaded skill packages cannot be exported", error.getMessage());
+  }
+
+  @Test
+  void expandRejectsMissingSkillPackageDependency() {
+    // 严格闭包只豁免已发布的上传包，不把找不到的技能包也当成外部前置条件。
     ConfigSyncSnapshot snapshot =
         snapshot(
             List.of(provider("p")),
             List.of(model("p", "m")),
-            List.of(agent("a", "m", agentConfig(List.of(), List.of(), List.of("ghost")))),
-            List.of(),
+            List.of(
+                agent(
+                    "a",
+                    "m",
+                    agentConfig(
+                        List.of(),
+                        List.of(skillRef("upload-pkg", "s"), skillRef("ghost", "s")),
+                        List.of()))),
+            List.of(uploadSkillPackage("upload-pkg", "s")),
             List.of(),
             List.of(),
             List.of());
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);
-    assertThrows(
-        DomainException.class,
-        () -> graph.expand(prepared, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"))));
+    ConfigSyncRef selected = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> graph.expand(prepared, List.of(selected)));
+
+    assertEquals("export item has a missing dependency: ghost", error.getMessage());
   }
 
   @Test
@@ -190,6 +217,7 @@ class ConfigSyncGraphTest {
     assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
     assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(expanded.contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
+    assertFalse(expanded.contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg")));
     assertEquals(expanded.size(), expanded.stream().distinct().count());
   }
 
@@ -292,6 +320,7 @@ class ConfigSyncGraphTest {
     assertEquals(
         List.of(), graph.closure(prepared, new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
     // settings 仍被视为一个可同步条目。
-    assertTrue(prepared.present().contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
+    assertTrue(
+        prepared.exportableRefs().contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
   }
 }

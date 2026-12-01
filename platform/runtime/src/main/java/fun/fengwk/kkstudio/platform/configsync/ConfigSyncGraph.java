@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,7 +54,7 @@ public final class ConfigSyncGraph {
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
-  /** 为一次快照预构建依赖图与存在集合，供 inventory 与 export 复用，避免按条目重复构图。 */
+  /** 为一次快照预构建可导出条目的依赖图，并记录已发布但需独立恢复的上传包。 */
   public Graph graph(ConfigSyncSnapshot snapshot) {
     Map<String, String> toolServer = new LinkedHashMap<>();
     for (McpTool tool : snapshot.mcpTools()) {
@@ -69,8 +70,13 @@ public final class ConfigSyncGraph {
     for (Agent agent : snapshot.agents()) {
       edges.put(agentRef(agent), agentDependencies(agent, toolServer));
     }
+    Set<ConfigSyncRef> externalUploadPackages = new LinkedHashSet<>();
     for (SkillPackage pkg : snapshot.skillPackages()) {
-      edges.put(skillRef(pkg), List.of());
+      if (pkg.isGit()) {
+        edges.put(skillRef(pkg), List.of());
+      } else {
+        externalUploadPackages.add(skillRef(pkg));
+      }
     }
     for (Environment env : snapshot.environments()) {
       edges.put(environmentRef(env), List.of());
@@ -78,17 +84,15 @@ public final class ConfigSyncGraph {
     for (McpServer server : snapshot.mcpServers()) {
       edges.put(mcpRef(server), List.of());
     }
+    edges.put(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"), List.of());
     for (PluginConfigurationRow plugin : snapshot.plugins()) {
       edges.put(pluginRef(plugin), pluginDependencies(plugin));
     }
-    edges.put(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"), List.of());
-
-    List<ConfigSyncRef> allRefs = allRefs(snapshot);
-    return new Graph(edges, new LinkedHashSet<>(allRefs), allRefs);
+    return new Graph(edges, externalUploadPackages);
   }
 
-  /** 全部现存条目的稳定顺序。 */
-  public List<ConfigSyncRef> allRefs(ConfigSyncSnapshot snapshot) {
+  /** 导入预检使用全部现存条目（含不可导出的上传包）判断同名覆盖。 */
+  public List<ConfigSyncRef> existingRefs(ConfigSyncSnapshot snapshot) {
     List<ConfigSyncRef> refs = new ArrayList<>();
     snapshot.providers().forEach(provider -> refs.add(providerRef(provider)));
     snapshot.models().forEach(model -> refs.add(ConfigSyncRefs.model(model.name())));
@@ -101,36 +105,15 @@ public final class ConfigSyncGraph {
     return refs;
   }
 
-  /**
-   * 计算某条目在给定图中的传递依赖闭包（不含自身），返回顺序为 BFS 发现顺序，已去重并终止循环。
-   *
-   * <p>只返回在快照中真实存在的引用；缺失引用（例如 Settings 指向不存在的 Agent）不会出现在 inventory 结果。
-   */
+  /** 按 BFS 发现顺序列出可导出的依赖（不含自身）。inventory 不列出外部上传包或缺失依赖。 */
   public List<ConfigSyncRef> closure(Graph graph, ConfigSyncRef root) {
-    Set<ConfigSyncRef> visited = new LinkedHashSet<>();
-    visited.add(root);
-    List<ConfigSyncRef> result = new ArrayList<>();
-    ArrayDeque<ConfigSyncRef> queue = new ArrayDeque<>();
-    queue.add(root);
-    while (!queue.isEmpty()) {
-      ConfigSyncRef current = queue.poll();
-      for (ConfigSyncRef dependency : graph.edges().getOrDefault(current, List.of())) {
-        if (!visited.add(dependency)) {
-          continue;
-        }
-        if (graph.present().contains(dependency)) {
-          result.add(dependency);
-        }
-        queue.add(dependency);
-      }
-    }
-    return List.copyOf(result);
+    return closure(graph, root, false);
   }
 
   /**
    * 把导出选择补齐为闭包（含选择本身），保持稳定顺序。
    *
-   * <p>空选择、不存在的引用或无法满足的依赖都作为安全校验失败抛出，绝不输出不完整或不可导入的包。未选择到的既有依赖不在此校验范围。
+   * <p>拒绝空选择、不可选条目和真正缺失的依赖。已发布的上传包不加入闭包，引用它的配置仍可导出。
    */
   public List<ConfigSyncRef> expand(Graph graph, List<ConfigSyncRef> selected) {
     if (selected == null || selected.isEmpty()) {
@@ -138,17 +121,19 @@ public final class ConfigSyncGraph {
     }
     Set<ConfigSyncRef> ordered = new LinkedHashSet<>();
     for (ConfigSyncRef ref : selected) {
-      if (ref == null || !graph.present().contains(ref)) {
+      if (ref == null || !graph.exportableRefs().contains(ref)) {
+        if (ref != null && graph.externalUploadPackages().contains(ref)) {
+          throw DomainException.validation(RESOURCE, "uploaded skill packages cannot be exported");
+        }
         throw DomainException.validation(RESOURCE, "export references an unknown config item");
       }
       ordered.add(ref);
-      ordered.addAll(strictClosure(graph, ref));
+      ordered.addAll(closure(graph, ref, true));
     }
     return List.copyOf(ordered);
   }
 
-  /** 严格闭包：任一边指向不存在条目即视为依赖缺失并拒绝导出。 */
-  private List<ConfigSyncRef> strictClosure(Graph graph, ConfigSyncRef root) {
+  private List<ConfigSyncRef> closure(Graph graph, ConfigSyncRef root, boolean strict) {
     Set<ConfigSyncRef> visited = new LinkedHashSet<>();
     visited.add(root);
     List<ConfigSyncRef> result = new ArrayList<>();
@@ -157,9 +142,12 @@ public final class ConfigSyncGraph {
     while (!queue.isEmpty()) {
       ConfigSyncRef current = queue.poll();
       for (ConfigSyncRef dependency : graph.edges().getOrDefault(current, List.of())) {
-        if (!graph.present().contains(dependency)) {
-          throw DomainException.validation(
-              RESOURCE, "export item has a missing dependency: " + dependency.getName());
+        if (!graph.exportableRefs().contains(dependency)) {
+          if (strict && !graph.externalUploadPackages().contains(dependency)) {
+            throw DomainException.validation(
+                RESOURCE, "export item has a missing dependency: " + dependency.getName());
+          }
+          continue;
         }
         if (!visited.add(dependency)) {
           continue;
@@ -248,16 +236,17 @@ public final class ConfigSyncGraph {
     return ConfigSyncRefs.ref(ConfigSyncKind.PLUGINS, plugin.pluginId());
   }
 
-  /** 一次快照的依赖图：边、存在集合与稳定顺序的全部条目。 */
+  /** 依赖图的键是按清单顺序排列的可导出条目；已发布的外部上传包单独记录。 */
   public record Graph(
-      Map<ConfigSyncRef, List<ConfigSyncRef>> edges,
-      Set<ConfigSyncRef> present,
-      List<ConfigSyncRef> allRefs) {
+      Map<ConfigSyncRef, List<ConfigSyncRef>> edges, Set<ConfigSyncRef> externalUploadPackages) {
 
     public Graph {
-      edges = Map.copyOf(edges);
-      present = Set.copyOf(present);
-      allRefs = List.copyOf(allRefs);
+      edges = Collections.unmodifiableMap(new LinkedHashMap<>(edges));
+      externalUploadPackages = Set.copyOf(externalUploadPackages);
+    }
+
+    public Set<ConfigSyncRef> exportableRefs() {
+      return edges.keySet();
     }
   }
 }

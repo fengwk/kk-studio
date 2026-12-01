@@ -830,17 +830,19 @@ Environment Daemon 不属于服务端 App 容器。需要在某台主机上执�
 #### 配置导入与导出
 
 设置页的“同步”位于“高级”之后，提供“导入”和“导出”。
-导出默认选择全部配置，也可只选具体条目；依赖自动加入，无需另选开关。
+导出默认选择全部可导出配置，也可只选具体条目；可导出的依赖自动加入，无需另选开关。
 文件会携带 Provider 的凭据与 Environment 注册令牌的摘要，请保存在私密位置，不提交到 Git、不粘贴到日志；
 插件秘密（如 OpenCLI 的 `apiKey`）与受保护私有身份（如 `instanceId`）永不导出，只能在统一的 Plugin Secret API
 或登录流程里录入。
 
-可导出 Provider、Model、Agent、Skill Package（仅限 Git 渠道）、Environment、MCP 服务、插件普通配置与系统设置。上传渠道的本地归档技能包不进入配置导出，升级或重建后须在平台重新上传发布。
+可导出 Provider、Model、Agent、Skill Package（仅限 Git 渠道）、Environment、MCP 服务、插件普通配置与系统设置。
+上传渠道的技能包不在导出清单中，不能单独选择，归档需另行备份。引用已发布上传包的 Agent 仍可导出，YAML 保留技能引用。
+这些上传包是目标环境的外部前置条件：导入前先在目标环境上传发布同名技能包，并确保包含 Agent 引用的技能；否则预检会将相关 Agent 列为跳过。
 配置同步 YAML 使用 YAML 数字，与 HTTP 中 64 位整数的字符串表示分别处理。
 Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`、`name`、`registrationTokenHash` 并列嵌套；
 `daemonConfig` 缺失或不是对象时整份拒绝，不会清空已保存的卡片配置；文件省略 `note` 即清空备注。
 条目出现 `installConfig` 或 `operatingSystem` 同样整份拒绝，不降级为条目级跳过，也不回显提交值。
-Agent 自动包含 Model、Provider、引用的 Skill Package、MCP 服务和 Subagent；
+导出 Agent 时自动加入 Model、Provider、引用的 Git 技能包、MCP 服务和 Subagent；源环境中真正缺失的依赖会阻止导出。
 Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。
 系统持有身份的 Agent 只满足依赖，不作为条目导出。
 系统设置是有界的六节核心设置，不引用任何模型或提示词 Agent。
