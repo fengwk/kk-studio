@@ -541,7 +541,7 @@ Join 准入（需要时）→ 执行树（按根排序）→ Session → Thread
 | 首次读取或游标失配 | 完整 root-to-head 路径，`baseEntryId=null`。 | 当前 Thread、队列、checkpoint、调用、退出事实。 |
 | 游标命中当前路径 | `baseEntryId` 为该游标，返回其后 Entry；命中 head 时返回空切片。 | 同时返回当前执行事实，包括最新 checkpoint。 |
 | Session Entries | 按 `entry_seq` 分页。 | 覆盖 Session 内所有分支。 |
-| 执行树 | 以 `root_thread_id` 查父子节点。 | 各节点的设置、状态、回合结果、模型工作轮数与工具数；HTTP 返回公开节点。 |
+| 执行树 | 在同一个只读 MVCC 快照中以 `root_thread_id` 查父子节点及投影事实，不取领域锁。 | 各节点的设置、状态、回合结果、模型工作轮数与工具数；HTTP 与 WebSocket 共用公开节点查询。 |
 
 HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessThreadSnapshotDTO.java) 包含 `version`、`thread`、`baseEntryId`、`entries`、`queuedCommands`、`activeAssistantOutput`、`generationFailures`、`toolInvocations`、`stopReceipts`、`unconfirmedExecutions`。`thread.branchSettings` 从当前历史路径派生；`activeAssistantOutput` 用 `generationId`、`turnStartEntryId`、`attempt` 和 `sequence` 标识输出，Entry 物化后由历史接管。公开 generation 的 `WAITING_RETRY` 来自 `READY` 且已有失败 attempt；私有 `UNKNOWN` 映射为公开 generation 的 `BLOCKED`。
 

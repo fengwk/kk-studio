@@ -61,8 +61,8 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             treeNode(child),
             new ThreadTreeNode(
                 compaction, settings, ThreadRuntimeStatus.IDLE, null, new EntryPathMetrics(0, 0)));
-    when(runtime.readThreadTree(id(1))).thenReturn(completeTree);
-    when(runtime.readThreadTree(id(3))).thenReturn(completeTree);
+    when(runtime.getThreadTree(id(1))).thenReturn(completeTree);
+    when(runtime.getThreadTree(id(3))).thenReturn(completeTree);
 
     mockMvc
         .perform(get("/api/harness/threads/" + idText(1) + "/tree"))
@@ -89,8 +89,8 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(status().isNotFound())
         .andExpect(jsonPath("$.detail").value("thread " + idText(3) + " does not exist"));
 
-    verify(runtime).readThreadTree(id(1));
-    verify(runtime, never()).getThreadTree(any());
+    verify(runtime).getThreadTree(id(1));
+    verify(runtime).getThreadTree(id(3));
     verify(runtime, never()).getThreadSnapshot(any());
     verifyNoInteractions(modelRequestDebugService, interactionService);
   }
@@ -100,7 +100,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
   void treeRejectsInvalidUuidAndReturnsNotFoundForMissingThread() throws Exception {
     mockMvc.perform(get("/api/harness/threads/not-a-uuid/tree")).andExpect(status().isBadRequest());
     verifyNoInteractions(runtime);
-    when(runtime.readThreadTree(id(999)))
+    when(runtime.getThreadTree(id(999)))
         .thenThrow(DomainException.notFound("thread", "thread " + idText(999) + " does not exist"));
 
     mockMvc

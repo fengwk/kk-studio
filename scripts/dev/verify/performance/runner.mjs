@@ -58,7 +58,7 @@ export const SCENARIOS = Object.freeze([
     id: 'canvas',
     name: 'Canvas create transaction',
     concurrency: 4,
-    path: '/api/chat-spaces/{spaceId}/canvases',
+    path: '/api/workspaces/{workspaceId}/canvases',
   }),
 ])
 
@@ -811,17 +811,24 @@ async function operationFor(scenario, manager, runId) {
     const workers = []
     for (let index = 0; index < scenario.concurrency; index += 1) {
       const title = `performance-${runId}-${index}`
-      const space = await manager.request('POST', '/api/chat-spaces', { title, rootFolderName: 'Canvas' }, randomUUID())
-      requireStatus(space, 200, 'create benchmark space')
-      const spaceId = space.json?.id
-      requireCanonical(spaceId, UUID_PATTERN, 'benchmark space id', 'UUID')
-      const tree = await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`)
+      const workspace = await manager.request('POST', '/api/admin/workspaces', { title, rootFolderName: 'Canvas' }, randomUUID())
+      requireStatus(workspace, 200, 'create benchmark workspace')
+      const workspaceId = workspace.json?.id
+      requireCanonical(workspaceId, UUID_PATTERN, 'benchmark workspace id', 'UUID')
+      const identity = await manager.request('GET', '/api/auth/me')
+      requireStatus(identity, 200, 'read benchmark identity')
+      const userId = identity.json?.id
+      requireCanonical(userId, UUID_PATTERN, 'benchmark user id', 'UUID')
+      if (identity.json.role !== 'ADMIN') throw new BenchmarkError('benchmark identity must be an administrator')
+      const assignment = await manager.request('PUT', `/api/admin/workspaces/${workspaceId}/members/${userId}`)
+      requireStatus(assignment, 204, 'assign benchmark workspace member')
+      const tree = await manager.request('GET', `/api/workspaces/${workspaceId}/tree`)
       requireStatus(tree, 200, 'read benchmark tree')
       const folderId = tree.json?.folders?.[0]?.id
       const treeVersion = tree.json?.treeVersion
       requireCanonical(folderId, UUID_PATTERN, 'benchmark root folder id', 'UUID')
       requireCanonical(treeVersion, DECIMAL_PATTERN, 'benchmark treeVersion', 'decimal string')
-      workers.push({ title, folderId, treeVersion, sequence: 0, path: scenario.path.replace('{spaceId}', spaceId) })
+      workers.push({ title, folderId, treeVersion, sequence: 0, path: scenario.path.replace('{workspaceId}', workspaceId) })
     }
     return async (workerIndex) => {
       const worker = workers[workerIndex]

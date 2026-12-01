@@ -2,14 +2,18 @@ package fun.fengwk.kkstudio.web.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -27,6 +31,7 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.WebTestApplication;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,6 +39,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -327,58 +333,134 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void removingMembershipRevokesOnlyThatWorkspaceAndRefreshesMemberList() throws Exception {
-    HttpClient http = HttpClient.newHttpClient();
-    String removedWorkspaceId = createSpace(http, "removed-" + UUID.randomUUID());
-    String retainedWorkspaceId = createSpace(http, "retained-" + UUID.randomUUID());
-    String retainedThreadId = createThread(http, retainedWorkspaceId, "retained resource");
+  void removingMembershipRevokesOnlyThatWorkspaceAndRefreshesMemberList(@TempDir Path nodeDirectory)
+      throws Exception {
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      String removedWorkspaceId = createSpace(http, "removed-" + UUID.randomUUID());
+      String retainedWorkspaceId = createSpace(http, "retained-" + UUID.randomUUID());
+      String removedThreadId = createThread(http, removedWorkspaceId, "shared resource");
+      String retainedThreadId = createThread(http, retainedWorkspaceId, "retained resource");
+      String memberName = "ws-retained-member";
+      UUID memberId = accounts.create(memberName, "StrongPass123!", StudioRole.USER).id();
+      assignWorkspace(http, removedWorkspaceId, memberId);
+      String memberToken = accounts.login(memberName, "StrongPass123!").token();
 
-    FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
-    assertConnected(collector);
-    socket.sendText(workspaceSubscribeFrame(removedWorkspaceId), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspaceSubscribedFrame(removedWorkspaceId), collector.nextText());
-    socket.sendText(workspaceSubscribeFrame(retainedWorkspaceId), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspaceSubscribedFrame(retainedWorkspaceId), collector.nextText());
-    socket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
-    assertEquals(workspacesSubscribedFrame(), collector.nextText());
-    HttpResponse<String> removed =
-        http.send(
-            adminRequest(uri("/api/admin/workspaces/" + removedWorkspaceId + "/members/" + adminId))
-                .timeout(Duration.ofSeconds(10))
-                .DELETE()
-                .build(),
-            HttpResponse.BodyHandlers.ofString());
-    assertEquals(204, removed.statusCode(), removed.body());
+      // Only B handles the removal; A can learn about it only through the shared PostgreSQL LISTEN.
+      try (ConfigurableApplicationContext nodeB = startSecondNode(nodeDirectory)) {
+        int nodeBPort =
+            nodeB.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
+        assertNotEquals(port, nodeBPort);
+        FrameCollector collector = new FrameCollector();
+        WebSocket socket = connect(http, collector, adminCookieHeader());
+        FrameCollector memberCollector = new FrameCollector();
+        WebSocket memberSocket = null;
+        try {
+          memberSocket =
+              connect(http, memberCollector, StudioBrowserSession.COOKIE + "=" + memberToken);
+          var nodeAIdentity = assertConnected(collector);
+          assertNotEquals(nodeAIdentity.eventNodeId(), nodeB.getBean("nodeInstanceId", UUID.class));
+          assertEquals(nodeAIdentity.eventNodeId(), assertConnected(memberCollector).eventNodeId());
+          socket
+              .sendText(workspaceSubscribeFrame(removedWorkspaceId), true)
+              .get(10, TimeUnit.SECONDS);
+          assertEquals(workspaceSubscribedFrame(removedWorkspaceId), collector.nextText());
+          socket
+              .sendText(workspaceSubscribeFrame(retainedWorkspaceId), true)
+              .get(10, TimeUnit.SECONDS);
+          assertEquals(workspaceSubscribedFrame(retainedWorkspaceId), collector.nextText());
+          socket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
+          assertEquals(workspacesSubscribedFrame(), collector.nextText());
+          memberSocket
+              .sendText(workspaceSubscribeFrame(removedWorkspaceId), true)
+              .get(10, TimeUnit.SECONDS);
+          assertEquals(workspaceSubscribedFrame(removedWorkspaceId), memberCollector.nextText());
+          notifyThreadSnapshot(removedThreadId);
+          assertWorkspaceThread(collector, removedWorkspaceId, removedThreadId);
+          assertWorkspaceThread(memberCollector, removedWorkspaceId, removedThreadId);
 
-    JsonNode first = MAPPER.readTree(collector.nextText());
-    JsonNode second = MAPPER.readTree(collector.nextText());
-    assertTrue(
-        ("RESOURCE_NOT_FOUND".equals(first.path("code").asText())
-                && removedWorkspaceId.equals(first.path("resource").path("id").asText())
-                && workspacesChangedFrame().equals(second.toString()))
-            || ("RESOURCE_NOT_FOUND".equals(second.path("code").asText())
-                && removedWorkspaceId.equals(second.path("resource").path("id").asText())
-                && workspacesChangedFrame().equals(first.toString())));
-    assertEquals(
-        404,
-        http.send(
-                adminRequest(uri("/api/workspaces/" + removedWorkspaceId + "/tree")).GET().build(),
-                HttpResponse.BodyHandlers.ofString())
-            .statusCode());
-    assertEquals(
-        200,
-        http.send(
-                adminRequest(uri("/api/workspaces/" + retainedWorkspaceId + "/tree")).GET().build(),
-                HttpResponse.BodyHandlers.ofString())
-            .statusCode());
+          URI removal =
+              URI.create(
+                  "http://127.0.0.1:"
+                      + nodeBPort
+                      + "/api/admin/workspaces/"
+                      + removedWorkspaceId
+                      + "/members/"
+                      + adminId);
+          HttpResponse<String> removed =
+              http.send(
+                  adminRequest(removal).timeout(Duration.ofSeconds(10)).DELETE().build(),
+                  HttpResponse.BodyHandlers.ofString());
+          assertEquals(204, removed.statusCode(), removed.body());
+          // No resource signal is sent before these frames: an error here proves A processed B's
+          // notification.
+          assertEquals(
+              MAPPER.readTree(
+                  """
+              {"type":"error","code":"RESOURCE_NOT_FOUND","message":"Resource not found","resource":{"kind":"workspace","id":"%s"}}
+              """
+                      .formatted(removedWorkspaceId)),
+              MAPPER.readTree(collector.nextText()));
+          assertEquals(workspacesChangedFrame(), collector.nextText());
+          assertEquals(
+              404,
+              http.send(
+                      adminRequest(uri("/api/workspaces/" + removedWorkspaceId + "/tree"))
+                          .timeout(Duration.ofSeconds(10))
+                          .GET()
+                          .build(),
+                      HttpResponse.BodyHandlers.ofString())
+                  .statusCode());
+          assertEquals(
+              200,
+              http.send(
+                      adminRequest(uri("/api/workspaces/" + retainedWorkspaceId + "/tree"))
+                          .timeout(Duration.ofSeconds(10))
+                          .GET()
+                          .build(),
+                      HttpResponse.BodyHandlers.ofString())
+                  .statusCode());
 
-    notifyThreadSnapshot(retainedThreadId);
-    JsonNode retained = MAPPER.readTree(collector.nextText());
-    assertEquals("workspace", retained.path("resource").path("kind").asText());
-    assertEquals(retainedWorkspaceId, retained.path("resource").path("id").asText());
-    assertEquals(retainedThreadId, retained.path("data").path("thread").path("id").asText());
-    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+          // The publisher processes both hints in order. Each socket gets only its still-visible
+          // body.
+          notifyThreadSnapshot(removedThreadId);
+          notifyThreadSnapshot(retainedThreadId);
+          assertWorkspaceThread(memberCollector, removedWorkspaceId, removedThreadId);
+          assertWorkspaceThread(collector, retainedWorkspaceId, retainedThreadId);
+        } finally {
+          if (memberSocket != null) {
+            memberSocket.abort();
+          }
+          socket.abort();
+        }
+      }
+    }
+  }
+
+  private static ConfigurableApplicationContext startSecondNode(Path nodeDirectory) {
+    return new SpringApplicationBuilder(WebTestApplication.class)
+        .registerShutdownHook(false)
+        .run(
+            "--server.address=127.0.0.1",
+            "--server.port=0",
+            "--spring.datasource.url=" + sharedJdbcUrl(),
+            "--spring.datasource.username=" + sharedJdbcUsername(),
+            "--spring.datasource.password=" + sharedJdbcPassword(),
+            "--spring.flyway.enabled=false",
+            "--kk-studio.harness.runtime.workers-enabled=false",
+            "--kk-studio.harness.runtime.exit-confirmation-directory="
+                + nodeDirectory.resolve("execution-exits"),
+            "--kk-studio.plugins.resource.temp-directory=" + nodeDirectory,
+            "--management.tracing.export.otlp.enabled=false");
+  }
+
+  private static void assertWorkspaceThread(
+      FrameCollector collector, String workspaceId, String threadId) throws Exception {
+    JsonNode frame = MAPPER.readTree(collector.nextText());
+    assertEquals("event", frame.path("type").asText());
+    assertEquals("threads", frame.path("name").asText());
+    assertEquals("workspace", frame.path("resource").path("kind").asText());
+    assertEquals(workspaceId, frame.path("resource").path("id").asText());
+    assertEquals(threadId, frame.path("data").path("thread").path("id").asText());
   }
 
   @Test
@@ -668,9 +750,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   private void assignWorkspace(HttpClient http, String workspaceId) throws Exception {
+    assignWorkspace(http, workspaceId, adminId);
+  }
+
+  private void assignWorkspace(HttpClient http, String workspaceId, UUID memberId)
+      throws Exception {
     HttpResponse<String> response =
         http.send(
-            adminRequest(uri("/api/admin/workspaces/" + workspaceId + "/members/" + adminId))
+            adminRequest(uri("/api/admin/workspaces/" + workspaceId + "/members/" + memberId))
                 .timeout(Duration.ofSeconds(10))
                 .PUT(HttpRequest.BodyPublishers.noBody())
                 .build(),
@@ -811,9 +898,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   private WebSocket connect(FrameCollector collector, String token) throws Exception {
-    return HttpClient.newHttpClient()
-        .newWebSocketBuilder()
-        .header("Cookie", StudioBrowserSession.COOKIE + "=" + token)
+    return connect(
+        HttpClient.newHttpClient(), collector, StudioBrowserSession.COOKIE + "=" + token);
+  }
+
+  private WebSocket connect(HttpClient http, FrameCollector collector, String cookie)
+      throws Exception {
+    return http.newWebSocketBuilder()
+        .header("Cookie", cookie)
         .header("Origin", origin())
         .buildAsync(URI.create("ws://localhost:" + port + "/ws/events"), collector)
         .get(10, TimeUnit.SECONDS);

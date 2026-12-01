@@ -72,11 +72,13 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
- * getThreadTree：永久 parentThreadId 闭包、当前路径计数和单事务锁序。
+ * getThreadTree：永久 parentThreadId 闭包、当前路径计数和无领域锁的单一一致快照。
  *
  * <p>跨 Session 的父子与同 Session 的无关根必须由 parentThreadId 区分，不能用 Session 成员代替执行树。
  */
@@ -224,44 +226,57 @@ public abstract class HarnessRuntimeThreadTreeContract {
   }
 
   @Test
-  protected void treeQueryLocksRootThenThreadsByUuidBeforeCommands() {
-    // 低 UUID 的后代必须先于高 UUID 的根被锁；全部 Thread 锁必须先于任一 Command 锁。
+  protected void treeQueryUsesOneConsistentSnapshotWithoutDomainLocks() {
+    // 所有节点与排队命令必须来自同一快照，且查询不获取领域锁。
     TreeFixture tree = seedCrossSessionTree(store);
     runtime.acceptCommands(
         new AcceptCommandsCommand(
             new AcceptCommandsTarget.Thread(tree.earlySiblingId()),
             List.of(userMessageCommand(TestIds.id(90), "queued"))),
         AcceptancePreflight.IDENTITY);
-    List<String> locks = new ArrayList<>();
-
-    recordingStore(store, locks).transaction(tx -> null);
-    locks.clear();
+    List<String> calls = new ArrayList<>();
     HarnessRuntime recording =
         HarnessRuntimeTestSupport.runtime(
-            recordingStore(store, locks), Clock.fixed(T3, ZoneOffset.UTC));
-    recording.getThreadTree(tree.grandchildId());
+            recordingStore(store, calls), Clock.fixed(T3, ZoneOffset.UTC));
 
-    assertEquals("threads.lockTree:" + tree.rootId(), locks.get(0));
-    int rootThread = locks.indexOf("threads.lock:" + tree.rootId());
-    int earlyThread = locks.indexOf("threads.lock:" + tree.earlySiblingId());
-    int childThread = locks.indexOf("threads.lock:" + tree.childId());
-    int grandchildThread = locks.indexOf("threads.lock:" + tree.grandchildId());
-    int command = locks.indexOf("commands.loadQueued:" + tree.earlySiblingId());
-    assertTrue(earlyThread < childThread && childThread < grandchildThread);
-    assertTrue(grandchildThread < rootThread);
-    assertTrue(rootThread < command);
+    List<ThreadTreeNode> nodes = recording.getThreadTree(tree.grandchildId());
+
     assertEquals(
-        ThreadRuntimeStatus.RUNNING,
-        runtime.getThreadTree(tree.earlySiblingId()).stream()
-            .filter(snapshot -> snapshot.thread().id().equals(tree.earlySiblingId()))
-            .findFirst()
-            .orElseThrow()
-            .status());
+        List.of("readSnapshot"),
+        calls.stream()
+            .filter(call -> call.equals("readSnapshot") || call.equals("transaction"))
+            .toList());
+    assertEquals(
+        List.of(tree.rootId(), tree.childId(), tree.grandchildId(), tree.earlySiblingId()),
+        ids(nodes));
+    List<String> queues =
+        calls.stream().filter(call -> call.startsWith("commands.listQueued:")).toList();
+    assertEquals(nodes.size(), queues.size());
+    assertEquals(
+        ids(nodes).stream().map(id -> "commands.listQueued:" + id).collect(Collectors.toSet()),
+        Set.copyOf(queues));
+    assertTrue(
+        calls.stream()
+            .noneMatch(
+                call ->
+                    call.contains(".lock")
+                        || call.startsWith("lock")
+                        || call.equals("commands.loadQueued")),
+        () -> "Tree query acquired a domain lock: " + calls);
+
+    assertEquals(
+        List.of(
+            ThreadRuntimeStatus.IDLE,
+            ThreadRuntimeStatus.RUNNING,
+            ThreadRuntimeStatus.RUNNING,
+            ThreadRuntimeStatus.RUNNING),
+        nodes.stream().map(ThreadTreeNode::status).toList());
+    assertNull(nodes.get(3).outcome());
   }
 
   @Test
   protected void treeReadsTwoActiveBuiltinModelsWithoutPrivateLocks() {
-    // 两个不同节点的真实活动 Model 必须可在同一树事务读取，不在下一节点的 Command 锁处退阶。
+    // 两个不同节点的真实活动 Model 必须在同一树快照读取，不取 Driver 私有锁。
     TreeFixture tree = seedCrossSessionTree(store);
     UUID secondThread = TestIds.id(60);
     store.transaction(
@@ -283,7 +298,7 @@ public abstract class HarnessRuntimeThreadTreeContract {
               .orElseThrow();
       assertEquals(ThreadRuntimeStatus.RUNNING, snapshot.status());
       assertTrue(locks.contains("findModelInvocationByTurn:" + id));
-      assertTrue(locks.stream().noneMatch(lock -> lock.startsWith("entries.loadPath:")));
+      assertTrue(locks.stream().noneMatch("entries.loadPath"::equals));
     }
   }
 
@@ -304,13 +319,14 @@ public abstract class HarnessRuntimeThreadTreeContract {
                 ((BuiltinStore) delegate).in(recording.delegate());
                 return (BuiltinStore.Transaction) recording.wrapped();
               }
-              if (!method.getName().equals("transaction")) {
+              if (!method.getName().equals("transaction")
+                  && !method.getName().equals("readSnapshot")) {
                 return method.invoke(delegate, args);
               }
               @SuppressWarnings("unchecked")
               Function<HarnessStore.Transaction, ?> callback =
                   (Function<HarnessStore.Transaction, ?>) args[0];
-              return delegate.transaction(
+              Function<HarnessStore.Transaction, ?> recordingCallback =
                   tx -> {
                     HarnessStore.Transaction wrapped =
                         wrap(
@@ -318,10 +334,8 @@ public abstract class HarnessRuntimeThreadTreeContract {
                             (call, next) -> {
                               String name = call.operation();
                               Object[] transactionArgs = call.arguments();
-                              if (name.equals("threads.lockTree") || name.equals("threads.lock")) {
-                                locks.add(name + ":" + transactionArgs[0]);
-                              }
-                              if (name.equals("commands.loadQueued")
+                              locks.add(name);
+                              if (name.equals("commands.listQueued")
                                   || name.equals("findModelInvocationByTurn")) {
                                 locks.add(name + ":" + transactionArgs[0]);
                               }
@@ -347,7 +361,13 @@ public abstract class HarnessRuntimeThreadTreeContract {
                     } finally {
                       active.remove();
                     }
-                  });
+                  };
+              if (method.getName().equals("readSnapshot")) {
+                locks.add("readSnapshot");
+                return delegate.readSnapshot(recordingCallback);
+              }
+              locks.add("transaction");
+              return delegate.transaction(recordingCallback);
             });
   }
 

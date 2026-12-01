@@ -25,6 +25,7 @@ import {
 } from './offline-canvas-contract.mjs'
 import { buildOfflineSessionRequest } from './offline-workspace-payload.mjs'
 import { createHttpClient } from '../e2e/lib/http.mjs'
+import { canonicalUuid } from '../e2e/lib/harness.mjs'
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -45,13 +46,11 @@ export function createClient(baseUrl) {
     async login(username, password) {
       await http.login(username, password)
     },
-    async jsonCall(method, requestPath, body = null, headers = {}) {
-      const response = await http.request(requestPath, {
-        method,
-        headers: { ...(body === null ? {} : { 'Content-Type': 'application/json' }), ...headers },
-        body: body === null ? undefined : JSON.stringify(body),
-      })
-      assert.ok(response.status >= 200 && response.status < 300, `${method} ${requestPath} -> HTTP ${response.status}: ${response.text}`)
+    async jsonCall(method, requestPath, body = null, headers = {}, expectedStatus) {
+      const response = await http.request(requestPath, { method, headers, body: body ?? undefined })
+      if (expectedStatus !== undefined) {
+        assert.equal(response.status, expectedStatus, `${method} ${requestPath} -> HTTP ${response.status}`)
+      }
       return response.status === 204 ? null : response.json
     },
   }
@@ -153,9 +152,15 @@ export async function initializeOpencliPlugin(client) {
 /** Upload a Blob through a presigned PUT and verify the create-only guarantees. */
 export async function uploadBlob(client, image, fetchImpl = rawFetch) {
   const sha256 = createHash('sha256').update(image).digest('hex')
+  const width = image.readUInt32BE(16)
+  const height = image.readUInt32BE(20)
   const reservation = await client.jsonCall('POST', '/api/platform/storage/uploads', {
     filename: 'tiny.png',
     mediaType: 'image/png',
+    originalWidth: width,
+    originalHeight: height,
+    storedWidth: width,
+    storedHeight: height,
     sizeBytes: String(image.length),
     sha256,
   })
@@ -236,18 +241,18 @@ const entryPayload = (entry) => entry.payload
 const isMessage = (entry, role) =>
   entry.entryType.toUpperCase() === 'MESSAGE' && entryPayload(entry).message.role === role
 
-/** Offline Chat Space smoke: create a session with its first user message, then wait for quiescence. */
-async function offlineWorkspaceSession(client, spaceId) {
+/** Offline Workspace smoke: create a session with its first user message, then wait for quiescence. */
+async function offlineWorkspaceSession(client, workspaceId) {
   const { jsonCall, sleep: wait } = client
   const marker = `offline-workspace-smoke-${randomUUID().replaceAll('-', '').slice(0, 8)}`
   const accepted = await jsonCall(
     'POST',
-    `/api/chat-spaces/${spaceId}/sessions`,
+    `/api/workspaces/${workspaceId}/sessions`,
     buildOfflineSessionRequest({ marker }),
     { 'Idempotency-Key': randomUUID() },
   )
   const threadId = accepted.threadId
-  assert.match(threadId, UUID_V4, JSON.stringify(accepted))
+  canonicalUuid(threadId, 'threadId')
   let current
   let quiescent = false
   for (let attempt = 0; attempt < 240 && !quiescent; attempt += 1) {
@@ -283,26 +288,42 @@ async function offlineWorkspaceSession(client, spaceId) {
   assert.equal(entryPayload(turnEnd).outcome, 'COMPLETED', JSON.stringify(turnEnd))
 }
 
+export async function createAssignedWorkspace({ jsonCall }) {
+  const workspace = await jsonCall('POST', '/api/admin/workspaces', {
+    title: 'offline-smoke',
+    rootFolderName: 'Root',
+    defaultAgentName: 'default-assistant',
+    defaultYoloEnabled: false,
+  }, { 'Idempotency-Key': randomUUID() })
+  canonicalUuid(workspace?.id, 'workspaceId')
+
+  const identity = await jsonCall('GET', '/api/auth/me')
+  assert.equal(identity?.username, 'kkstudio')
+  assert.equal(identity.role, 'ADMIN')
+  canonicalUuid(identity.id, 'userId')
+  await jsonCall('PUT', `/api/admin/workspaces/${workspace.id}/members/${identity.id}`, null, {}, 204)
+
+  const workspaces = await jsonCall('GET', '/api/workspaces')
+  assert.ok(workspaces.some((memberWorkspace) => memberWorkspace.id === workspace.id), JSON.stringify(workspaces))
+  return workspace
+}
+
 export async function runSmoke({ baseUrl, imageFixture }) {
   const client = createClient(baseUrl)
   const { jsonCall, newId, sleep: wait } = client
   await client.login('kkstudio', 'kkstudio')
   const image = readFileSync(imageFixture)
   await createStubCatalog(client)
-  const space = await jsonCall('POST', '/api/chat-spaces', {
-    title: 'offline-smoke',
-    rootFolderName: 'Root',
-    defaultAgentName: 'default-assistant',
-    defaultYoloEnabled: false,
-  }, { 'Idempotency-Key': randomUUID() })
-  const tree = await jsonCall('GET', `/api/chat-spaces/${space.id}/tree`)
-  const canvasRef = await jsonCall('POST', `/api/chat-spaces/${space.id}/canvases`, {
+  const workspace = await createAssignedWorkspace(client)
+  const tree = await jsonCall('GET', `/api/workspaces/${workspace.id}/tree`)
+  const canvasRef = await jsonCall('POST', `/api/workspaces/${workspace.id}/canvases`, {
     folderId: null,
     title: 'container-resource-smoke',
     expectedTreeVersion: tree.treeVersion,
   }, { 'Idempotency-Key': randomUUID() })
   const canvas = await jsonCall('GET', `/api/canvas/canvases/${canvasRef.id}`)
-  assert.match(canvas.document.id, UUID_V4)
+  canonicalUuid(canvas.document.id, 'canvasId')
+  assert.equal(canvas.document.id, canvasRef.id)
   assert.equal(documentRevision(canvas.document), 0)
   const completed = await uploadBlob(client, image)
 
@@ -398,7 +419,7 @@ export async function runSmoke({ baseUrl, imageFixture }) {
   assert.equal(seedanceNode.resources.length, 1)
   assert.equal(seedanceNode.resources[0].kind, 'VIDEO')
 
-  await offlineWorkspaceSession(client, space.id)
+  await offlineWorkspaceSession(client, workspace.id)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

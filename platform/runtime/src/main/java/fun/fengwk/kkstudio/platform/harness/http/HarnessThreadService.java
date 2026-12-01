@@ -93,7 +93,7 @@ public class HarnessThreadService {
         status -> {
           access.requireThread(actor, threadId);
           return HarnessRuntimeResponseMapper.toThreadTreeDtos(
-              PublicExecutionTreeQuery.filter(runtime.readThreadTree(threadId), threadId));
+              PublicExecutionTreeQuery.get(runtime, threadId));
         });
   }
 

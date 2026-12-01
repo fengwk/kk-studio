@@ -37,6 +37,7 @@ import {
 import { assert, listResults, cid, createHttpClient } from '../e2e/lib/http.mjs'
 import {
   assertRootYoloEnabled,
+  canonicalUuid,
   getThreadSnapshot,
   listEnvironments,
   stopThread,
@@ -78,12 +79,7 @@ export async function main(argv = process.argv.slice(2)) {
   const ctx = {
     baseUrl: args.baseUrl,
     async call(method, requestPath, body, timeoutMs, headers = {}) {
-      const response = await http.request(requestPath, {
-        method,
-        headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
-        body: body === undefined ? undefined : JSON.stringify(body),
-        signal: timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs),
-      })
+      const response = await http.request(requestPath, { method, headers, body, timeoutMs })
       if (response.status < 200 || response.status >= 300) {
         throw new Error(`HTTP ${response.status} ${method} ${requestPath}: ${response.text}`)
       }
@@ -280,7 +276,7 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
   const startedAt = new Date().toISOString()
   const result = baseResult(testCase, startedAt)
   const artifacts = {}
-  let space = null
+  let workspace = null
   let sessionId = null
   let threadId = null
   let latestSnapshot = null
@@ -291,11 +287,12 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
     result.tests.precheck =
       testCase.taskClass === 'repair' ? 'expected-fail-confirmed' : 'clean-read-only'
 
-    space = await createReliabilitySpace(ctx, testCase, agent, environmentId)
+    workspace = await createReliabilityWorkspace(ctx, testCase, agent, environmentId)
+    await assignCurrentAdminToWorkspace(ctx, workspace)
     const request = buildNewSessionRequest({ testCase, prompt: buildUserPrompt(testCase) })
     const accepted = await ctx.call(
       'POST',
-      `/api/chat-spaces/${space.id}/sessions`,
+      `/api/workspaces/${workspace.id}/sessions`,
       request,
       undefined,
       { 'Idempotency-Key': cid() },
@@ -413,24 +410,26 @@ async function executeCase({ ctx, docker, runDir, testCase, agent, daemonEnv, en
         // Preserve the primary failure while still attempting cleanup.
       }
     }
-    if (space?.id) {
+    if (workspace?.id) {
       try {
         if (sessionId) {
-          const tree = (await ctx.call('GET', `/api/chat-spaces/${space.id}/tree`)).json
+          const tree = (await ctx.call('GET', `/api/workspaces/${workspace.id}/tree`)).json
           await ctx.call(
             'DELETE',
-            `/api/chat-spaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+            `/api/workspaces/${workspace.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
           )
         }
-        await ctx.call('PATCH', `/api/chat-spaces/${space.id}`, {
-          expectedVersion: space.version,
+        await ctx.call('PATCH', `/api/admin/workspaces/${workspace.id}`, {
+          expectedVersion: workspace.version,
           archived: true,
+          defaultAgentName: null,
+          defaultEnvironmentId: null,
         })
       } catch (error) {
         if (result.status !== 'fail') {
           result.status = 'fail'
           result.failureCategory = 'setup'
-          result.error = `Chat Space cleanup failed: ${error.message}`
+          result.error = `Workspace cleanup failed: ${error.message}`
         }
       }
     }
@@ -598,10 +597,10 @@ export function buildNewSessionRequest({ testCase, prompt }) {
   }
 }
 
-async function createReliabilitySpace(ctx, testCase, agent, environmentId) {
+export async function createReliabilityWorkspace(ctx, testCase, agent, environmentId) {
   const { status, json } = await ctx.call(
     'POST',
-    '/api/chat-spaces',
+    '/api/admin/workspaces',
     {
       title: `reliability-${testCase.id}-${cid().slice(0, 8)}`,
       rootFolderName: 'Root',
@@ -612,9 +611,26 @@ async function createReliabilitySpace(ctx, testCase, agent, environmentId) {
     undefined,
     { 'Idempotency-Key': cid() },
   )
-  assert(status >= 200 && status < 300, `create Chat Space status ${status}`)
-  assert(json?.id && json.defaultAgentName === agent.name, `created Chat Space identity mismatch: ${JSON.stringify(json)}`)
+  assert(status === 200, `create Workspace status ${status}`)
+  canonicalUuid(json?.id, 'workspaceId')
+  assert(json.defaultAgentName === agent.name, `created Workspace identity mismatch: ${JSON.stringify(json)}`)
   return json
+}
+
+export async function assignCurrentAdminToWorkspace(ctx, workspace) {
+  const { status, json: currentUser } = await ctx.call('GET', '/api/auth/me')
+  assert(status === 200 && currentUser?.username === 'kkstudio' && currentUser.role === 'ADMIN',
+    'current identity must be the reliability administrator')
+  const userId = canonicalUuid(currentUser.id, 'userId')
+  const memberPath = `/api/admin/workspaces/${workspace.id}/members/${userId}`
+  const assignment = await ctx.call('PUT', memberPath)
+  assert(assignment.status === 204, `assign current admin to Workspace status ${assignment.status}`)
+
+  const workspaces = listResults((await ctx.call('GET', '/api/workspaces')).json)
+  assert(
+    workspaces.some((candidate) => candidate.id === workspace.id),
+    `assigned Workspace is not available to current member: ${workspace.id}`,
+  )
 }
 
 export function assertThreadSettings(accepted, testCase, agentName) {
