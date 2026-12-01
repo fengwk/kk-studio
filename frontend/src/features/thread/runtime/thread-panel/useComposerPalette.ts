@@ -128,9 +128,15 @@ export function useComposerPalette({
       }
       return
     }
+    if (command.id === 'tree') {
+      blurComposer()
+      onCommand(command)
+      return
+    }
     focusComposer()
     onCommand(command)
   }, [
+    blurComposer,
     changeDraft,
     fileInputRef,
     focusComposer,

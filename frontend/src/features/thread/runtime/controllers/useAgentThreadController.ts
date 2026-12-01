@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/shared/app-events'
-import { useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
+import { extractManualCompactionDisabledReason, manualCompactionDisabledReasonKey } from '@/features/thread/runtime/thread-panel/thread-commands'
 import { useThreadApprovals } from '@/features/thread/runtime/thread-draft/useThreadApprovals'
 import { useThreadStopOperation } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { useThreadDraftRecord } from '@/features/thread/runtime/thread-draft/useThreadDraftRecord'
@@ -22,9 +23,10 @@ import {
   trimMessageParts,
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
-import { isConflictError } from '@/shared/api/client'
+import { isConflictError, isConflictReason } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
+import { queryKeys } from '@/shared/lib/query-keys'
 import { translate, useI18n, type TranslationKey } from '@/shared/i18n'
 import {
   presentConflict,
@@ -64,6 +66,8 @@ export function useAgentThreadController(
 
   const [actionError, setActionError] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
+  const [compactInFlightCount, setCompactInFlightCount] = useState(0)
+  const compactInFlightBindingsRef = useRef(new Set<string>())
   // 维护局部的 in-flight 计数与按绑定隔离的在途标识，保证跨 Thread 与重叠调用下状态准确。
   const [inFlightSubmissions, setInFlightSubmissions] = useState(0)
   const inFlightBindingsRef = useRef(new Set<string>())
@@ -120,9 +124,46 @@ export function useAgentThreadController(
     setPendingMessage(restoredPending)
 
     setInFlightSubmissions(0)
+    setCompactInFlightCount(0)
     setActionError(null)
     setConflict(null)
   }, [threadId, userId])
+
+  const compactMutation = useMutation({
+    mutationFn: ({
+      operationThreadId,
+      expectedVersion,
+    }: {
+      operationThreadId: string
+      expectedVersion: string
+    }) => harnessService.compactThread(operationThreadId, { expectedVersion }),
+  })
+
+  function localizeConflictPresentation(
+    error: unknown,
+    presented: ConflictPresentation,
+  ): ConflictPresentation {
+    if (isConflictReason(error, 'MANUAL_COMPACTION_UNAVAILABLE')) {
+      const reasonCode = extractManualCompactionDisabledReason(presented.detail)
+      const localized = t(manualCompactionDisabledReasonKey(reasonCode))
+      return {
+        reason: presented.reason,
+        detail: presented.detail && !presented.detail.includes(localized)
+          ? `${localized} (${presented.detail})`
+          : localized,
+      }
+    }
+    if (isConflictReason(error, 'STALE_VERSION')) {
+      const localized = t('ai.runtime.action.versionConflict')
+      return {
+        reason: presented.reason,
+        detail: presented.detail && !presented.detail.includes(localized)
+          ? `${localized} (${presented.detail})`
+          : localized,
+      }
+    }
+    return presented
+  }
 
   /**
    * 409 意味着本地 version 已过期或 Thread 未处于静默状态。给出明确提示并重新拉取
@@ -132,7 +173,7 @@ export function useAgentThreadController(
     if (isConflictError(error)) {
       const presented = presentConflict(error)
       if (presented != null) {
-        setConflict(presented)
+        setConflict(localizeConflictPresentation(error, presented))
       } else {
         setActionError(
           t('ai.runtime.action.threadStateChanged', {
@@ -142,6 +183,10 @@ export function useAgentThreadController(
         )
       }
       void requestThreadSnapshotRefresh(queryClient, applicationEvents, targetThreadId)
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.threads.compactionAvailability(targetThreadId),
+        exact: true,
+      })
       return
     }
     setConflict(null)
@@ -336,11 +381,13 @@ export function useAgentThreadController(
   const {
     stopThread,
     stopPending,
+    stopPhase,
     stopReplayPending,
   } = useThreadStopOperation({
     userId,
     threadId,
     thread: thread ?? null,
+    snapshotSyncError: snapshotQuery.error ?? projection.messagesError,
     bindingEpochRef,
     isStillBound,
     setActionError,
@@ -357,6 +404,53 @@ export function useAgentThreadController(
       }
     },
   })
+
+  function compactThread(): Promise<void> {
+    if (!thread || !requireBoundThread('ai.runtime.action.compactFailed')) {
+      return Promise.resolve()
+    }
+    if (thread.parentThreadId != null) {
+      setActionError(t('ai.runtime.action.compactUnavailable'))
+      return Promise.resolve()
+    }
+    const operationThreadId = threadId
+    const operationEpoch = bindingEpochRef.current
+    const operationBindingKey = `${operationThreadId}:${operationEpoch}`
+    if (compactInFlightBindingsRef.current.has(operationBindingKey)) {
+      return Promise.resolve()
+    }
+    compactInFlightBindingsRef.current.add(operationBindingKey)
+    setCompactInFlightCount((count) => count + 1)
+    setActionError(null)
+    setConflict(null)
+
+    return compactMutation
+      .mutateAsync({
+        operationThreadId,
+        expectedVersion: thread.version,
+      })
+      .then(async () => {
+        if (isStillBound(operationThreadId, operationEpoch)) {
+          setConflict(null)
+        }
+        await requestThreadSnapshotRefresh(queryClient, applicationEvents, operationThreadId)
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.threads.compactionAvailability(operationThreadId),
+          exact: true,
+        })
+      })
+      .catch((error: unknown) => {
+        if (isStillBound(operationThreadId, operationEpoch)) {
+          reportMutationError(error, 'ai.runtime.action.compactFailed', operationThreadId)
+        }
+      })
+      .finally(() => {
+        compactInFlightBindingsRef.current.delete(operationBindingKey)
+        if (isStillBound(operationThreadId, operationEpoch)) {
+          setCompactInFlightCount((count) => Math.max(0, count - 1))
+        }
+      })
+  }
 
   return {
     ...projection,
@@ -377,9 +471,12 @@ export function useAgentThreadController(
     setDraft,
     submitMessage,
     stopThread,
+    compactThread,
+    compactPending: compactInFlightCount > 0,
     decideApproval,
     approvalPending,
     stopPending,
+    stopPhase,
     // 等待精确重试的含混 Stop 操作会阻塞面板切换。
     stopReplayPending,
     replayPending,

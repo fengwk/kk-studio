@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,6 +108,7 @@ function renderThreadPane({
   active = true,
   focusIntent,
   onConsumeFocusIntent,
+  focusTree,
 }: {
   threadId?: string
   replace?: (next: PaneOpenTarget) => void
@@ -116,6 +117,7 @@ function renderThreadPane({
   active?: boolean
   focusIntent?: PaneFocusIntent
   onConsumeFocusIntent?: (token: number) => void
+  focusTree?: () => void
 } = {}) {
   const noop = () => {}
   if (seedSnapshot) {
@@ -140,6 +142,7 @@ function renderThreadPane({
               onUnsentChange={onUnsentChange}
               focusIntent={focusIntent}
               onConsumeFocusIntent={onConsumeFocusIntent}
+              focusTree={focusTree}
             />
           </MemoryRouter>
         </ApplicationEventProvider>
@@ -333,5 +336,158 @@ describe('ThreadPaneRenderer', () => {
     } finally {
       outside.remove()
     }
+  })
+
+  it('invokes /compact with authoritative expectedVersion and renders ConflictPresenter on 409', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(harnessService, 'getCompactionAvailability').mockResolvedValue({
+      available: true,
+      disabledReason: null,
+    })
+    const compactSpy = vi.spyOn(harnessService, 'compactThread')
+      .mockRejectedValueOnce(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
+    const batchSpy = vi.spyOn(harnessService, 'acceptThreadCommandBatch')
+
+    renderThreadPane()
+    const editor = await screen.findByRole('textbox')
+    await user.type(editor, '/compact')
+
+    const option = await screen.findByRole('option', { name: /compact/i })
+    expect(option).toBeEnabled()
+    await user.click(option)
+
+    await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedVersion: '1' }))
+    expect(batchSpy).not.toHaveBeenCalled()
+    // 409 冲突不得静默丢失，必须打开 ConflictPresenter alertdialog。
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('STALE_VERSION')
+  })
+
+  it('runs /tree to focus directory without sending a message or clearing existing drafts', async () => {
+    const user = userEvent.setup()
+    const focusTree = vi.fn()
+    const treeTarget = document.createElement('button')
+    treeTarget.textContent = 'Tree row'
+    document.body.appendChild(treeTarget)
+    focusTree.mockImplementation(() => treeTarget.focus())
+    const batchSpy = vi.spyOn(harnessService, 'acceptThreadCommandBatch')
+
+    try {
+      await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
+      renderThreadPane({ focusTree })
+      const editor = await screen.findByRole('textbox')
+      await waitFor(() => expect(editor).toHaveTextContent('keep this draft'))
+
+      await user.click(screen.getByRole('button', { name: '打开命令表' }))
+      await user.click(await screen.findByRole('option', { name: /tree/i }))
+
+      expect(focusTree).toHaveBeenCalledTimes(1)
+      expect(batchSpy).not.toHaveBeenCalled()
+      expect(editor).toHaveTextContent('keep this draft')
+      await waitFor(() => expect(treeTarget).toHaveFocus())
+    } finally {
+      treeTarget.remove()
+    }
+  })
+
+  it('keeps Stop non-flashable while waiting for snapshot and allows retrying persisted unknown Stop', async () => {
+    const user = userEvent.setup()
+    const baseSnapshot = idleThreadWithSentMessage()
+    const runningSnapshot: HarnessThreadSnapshotDTO = {
+      ...baseSnapshot,
+      version: '4',
+      thread: {
+        ...baseSnapshot.thread,
+        headEntryId: TURN_END_ENTRY,
+        version: '4',
+        status: 'EXIT_PENDING',
+        executionControl: 'RUNNABLE',
+      },
+      unconfirmedExecutions: [
+        { executionId: 'exec-1', invocationId: 'inv-1', kind: 'TOOL', attempt: 1, registeredAt: 0 },
+      ],
+    }
+    const stoppedExitSnapshot: HarnessThreadSnapshotDTO = {
+      ...runningSnapshot,
+      version: '5',
+      thread: {
+        ...runningSnapshot.thread,
+        headEntryId: TURN_END_ENTRY,
+        version: '5',
+        status: 'EXIT_PENDING',
+        executionControl: 'STOPPED',
+      },
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), runningSnapshot)
+    const getSnapshotSpy = vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(runningSnapshot)
+    const stopSpy = vi.spyOn(harnessService, 'stopThread')
+      .mockRejectedValueOnce(new Error('network drop'))
+      .mockResolvedValueOnce({
+        status: 'STOPPED',
+        thread: stoppedExitSnapshot.thread,
+        stoppedThreads: [],
+      })
+
+    renderThreadPane({ seedSnapshot: false })
+    const stopAndHandle = await screen.findByRole('button', { name: '停止并处理' })
+    expect(stopAndHandle).toBeEnabled()
+
+    // 第一次 Stop 结果未知：持久保留原 stopRequestId，且按钮仍可按原键重试。
+    await user.click(stopAndHandle)
+    await waitFor(() => expect(stopSpy).toHaveBeenCalledTimes(1))
+    const firstBody = stopSpy.mock.calls[0]?.[1]
+    expect(await screen.findByText('network drop')).toBeVisible()
+    expect(stopAndHandle).toBeEnabled()
+
+    // 第二次重试使用完全相同的原键与版本，受理 v5 后在快照尚未更新前保持禁用且展示等待快照文案。
+    await user.click(stopAndHandle)
+    await waitFor(() => expect(stopSpy).toHaveBeenCalledTimes(2))
+    expect(stopSpy.mock.calls[1]?.[1]).toEqual(firstBody)
+    expect(stopAndHandle).toBeDisabled()
+    expect(screen.getByText('已受理停止，等待权威快照…')).toBeVisible()
+
+    // 权威快照 v5 到达后收束为“已停止执行，仍有进程退出待确认”并可逐项放弃等待。
+    getSnapshotSpy.mockResolvedValue(stoppedExitSnapshot)
+    act(() => {
+      queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), stoppedExitSnapshot)
+    })
+    await waitFor(() => expect(screen.getByText('已停止执行，仍有进程退出待确认')).toBeVisible())
+    expect(screen.getByRole('button', { name: /放弃等待/ })).toBeEnabled()
+  })
+
+  it('collapsing Footer affects only readonly status text and never hides Stop, errors, or pending interactions', async () => {
+    const user = userEvent.setup()
+    const baseSnapshot = idleThreadWithSentMessage()
+    const runningSnapshot: HarnessThreadSnapshotDTO = {
+      ...baseSnapshot,
+      version: '4',
+      thread: {
+        ...baseSnapshot.thread,
+        headEntryId: TURN_END_ENTRY,
+        version: '4',
+        status: 'EXIT_PENDING',
+        executionControl: 'RUNNABLE',
+      },
+      unconfirmedExecutions: [
+        { executionId: 'exec-1', invocationId: 'inv-1', kind: 'TOOL', attempt: 1, registeredAt: 0 },
+      ],
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), runningSnapshot)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(runningSnapshot)
+    vi.spyOn(harnessService, 'stopThread').mockRejectedValueOnce(new Error('stop error visible'))
+
+    renderThreadPane({ seedSnapshot: false })
+    const stopAndHandle = await screen.findByRole('button', { name: '停止并处理' })
+    await user.click(stopAndHandle)
+    expect(await screen.findByText('stop error visible')).toBeVisible()
+
+    const footerToggle = screen.getByRole('button', { name: '折叠状态栏' })
+    await user.click(footerToggle)
+    expect(footerToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).not.toBeVisible()
+    // 折叠 Footer 绝不隐藏 Stop、错误横幅或待处理交互区。
+    expect(stopAndHandle).toBeVisible()
+    expect(screen.getByText('stop error visible')).toBeVisible()
+    expect(screen.getByRole('region', { name: '待处理事项' })).toBeVisible()
   })
 })

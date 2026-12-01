@@ -12,9 +12,15 @@ import { ThreadPane } from '@/features/thread/runtime/panes/ThreadPane'
 import { ThreadNavigationContext, type ThreadNavigationOptions } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { isDebugCloseEscape } from '@/features/thread/runtime/panes/thread-presentation'
 import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActiveThreadTree'
+import { useCompactionAvailability } from '@/features/thread/runtime/root-thread/useCompactionAvailability'
+import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { EntryBranchContext, EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type { ThreadComposerHandle } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
-import { THREAD_COMMANDS, type ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
+import {
+  buildThreadCommands,
+  type StopCommandAvailability,
+  type ThreadCommand,
+} from '@/features/thread/runtime/thread-panel/thread-commands'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
@@ -22,6 +28,8 @@ import { workspaceKeys } from '@/features/workspace/queries'
 import { isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { EnvironmentSummaryDTO, WorkspaceFolderDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import { useApplicationEvents } from '@/shared/app-events'
+import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { Button } from '@/shared/ui/controls/Button'
@@ -89,6 +97,7 @@ function RootPane({
   space,
   focusIntent,
   onConsumeFocusIntent,
+  focusTree,
   rootRef,
 }: Props & {
   projection: ThreadProjection
@@ -97,6 +106,7 @@ function RootPane({
 }) {
   const { t } = useI18n()
   const cache = useQueryClient()
+  const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
   const { controller, draft, settingsStatus, selectModel, selectEnvironment, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
   const views = useBoundThreadPanelViews(threadId, projection)
@@ -104,6 +114,7 @@ function RootPane({
   const composerRef = useRef<ThreadComposerHandle>(null)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
+  const [paletteOpen, setPaletteOpen] = useState(false)
   const [cut, setCut] = useState<{ kind: 'branch' | 'fork'; endEntryId: string; initialName: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
@@ -112,6 +123,47 @@ function RootPane({
   const composerDisabled = controller.disabled || !draft
   const unsent = hasMessageContent(controller.draft) || controller.pendingMessage != null
   useLayoutEffect(() => { onUnsentChange(unsent) }, [onUnsentChange, unsent])
+
+  const snapshotRevision = projection.thread
+    ? `${projection.thread.version}:${projection.thread.headEntryId}:${projection.thread.status}`
+    : undefined
+  const compactionState = useCompactionAvailability({
+    bound: projection.bound,
+    isRoot: projection.isRoot === true,
+    boundThreadId: threadId,
+    enabled: paletteOpen,
+    snapshotRevision,
+  })
+  const stopAvailability: StopCommandAvailability = controller.stopPending
+    ? {
+        disabled: true,
+        disabledReasonKey: controller.stopPhase === 'requesting'
+          ? 'ai.runtime.stop.requesting'
+          : 'ai.runtime.stop.acceptedWaitingSnapshot',
+      }
+    : controller.stopReplayPending
+      ? {
+          disabled: false,
+          descriptionKey: 'ai.runtime.stop.retryPending',
+        }
+      : projection.thread?.executionControl === 'STOPPED'
+        ? {
+            disabled: true,
+            disabledReasonKey: 'ai.runtime.stop.alreadyStopped',
+          }
+        : { disabled: false }
+  const commands = buildThreadCommands({
+    includeCompact: projection.isRoot === true,
+    compactionState,
+    compactPending: controller.compactPending,
+    includeTree: focusTree != null,
+    stopAvailability,
+  })
+  const combinedConflict = controller.conflict ?? settings.conflict
+  const dismissCombinedConflict = () => {
+    controller.dismissConflict()
+    settings.dismissConflict()
+  }
 
   useEffect(() => {
     if (!focusIntent) {
@@ -152,6 +204,8 @@ function RootPane({
   function handleCommand({ id }: ThreadCommand) {
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
+    if (id === 'compact') void controller.compactThread()
+    if (id === 'tree') focusTree?.()
   }
   /** 退出 Debug 后把焦点交回 Composer；交互面板接管输入或弹窗打开时 Composer 自行放弃聚焦。 */
   function closeDebug() {
@@ -186,7 +240,8 @@ function RootPane({
                   settings.dismissYoloError()
                 },
                 onStop: () => void controller.stopThread(),
-                stopPending: controller.stopPending || controller.stopReplayPending,
+                stopPending: controller.stopPending,
+                stopPhase: controller.stopPhase,
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
@@ -204,8 +259,9 @@ function RootPane({
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
-                  commands: THREAD_COMMANDS,
+                  commands,
                   onCommand: handleCommand,
+                  onCommandPaletteVisibilityChange: setPaletteOpen,
                   settings: draft && {
                     models: models.data ?? [],
                     modelSelection: getBuiltinModelSelection(draft.execution),
@@ -230,6 +286,25 @@ function RootPane({
     {cut && <TurnCutDialog kind={cut.kind} initialName={cut.initialName} turnEndEntryId={cut.endEntryId} hasUnsent={unsent}
       sourceThreadId={threadId} sessionId={sessionId} spaceId={space.id} onClose={() => setCut(undefined)}
       onCreated={(createdThreadId) => replace({ kind: 'thread', threadId: createdThreadId })} />}
+    <ConflictPresenter
+      className="modal-touch-target"
+      conflict={combinedConflict}
+      onRefresh={() => {
+        dismissCombinedConflict()
+        void requestThreadSnapshotRefresh(cache, applicationEvents, threadId)
+        void cache.invalidateQueries({
+          queryKey: queryKeys.threads.compactionAvailability(threadId),
+          exact: true,
+        })
+      }}
+      onRetry={controller.pendingMessage?.unknownOutcome
+        ? () => {
+            dismissCombinedConflict()
+            void controller.retryPendingMessage()
+          }
+        : undefined}
+      onClose={dismissCombinedConflict}
+    />
   </ThreadNavigationContext.Provider>
 }
 

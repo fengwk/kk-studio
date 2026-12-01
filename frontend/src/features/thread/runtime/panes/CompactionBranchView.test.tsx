@@ -1,8 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { AccountContext } from '@/features/account/account-context'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
 import { ApplicationEventProvider } from '@/shared/app-events'
+import { ApiError } from '@/shared/api/client'
+import { setLocale } from '@/shared/i18n'
 import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
 import { harnessService } from '@/shared/api/harness-service'
 import type { HarnessSessionEntryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
@@ -112,20 +116,29 @@ function snapshot(status: 'RUNNING' | 'IDLE'): HarnessThreadSnapshotDTO {
   }
 }
 
-function renderBranch(onBack: () => void) {
+function renderBranch(onBack: () => void, { userId = 'u-branch' }: { userId?: string } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const sockets = new FakeWebSocketHarness()
-  return render(
+  const utils = render(
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
-        <CompactionBranchView threadId={CHILD_ID} afterEntryId={CUT_ID} onBack={onBack} />
-      </ApplicationEventProvider>
+      <AccountContext.Provider value={{
+        user: { id: userId, username: 'tester', role: 'USER', profile: {} },
+        refresh: async () => {},
+        signOut: async () => {},
+      }}>
+        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+          <CompactionBranchView threadId={CHILD_ID} afterEntryId={CUT_ID} onBack={onBack} />
+        </ApplicationEventProvider>
+      </AccountContext.Provider>
     </QueryClientProvider>,
   )
+  return { ...utils, queryClient, sockets }
 }
 
 describe('CompactionBranchView', () => {
   beforeEach(() => {
+    localStorage.clear()
+    setLocale('zh-CN')
     vi.mocked(harnessService.getThreadSnapshot).mockReset()
     vi.mocked(harnessService.stopThread).mockReset()
   })
@@ -180,4 +193,68 @@ describe('CompactionBranchView', () => {
     fireEvent.click(await screen.findByRole('button', { name: '返回主对话' }))
     expect(onBack).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps accepted Stop non-flashable until authoritative snapshot arrives and replays unknown failures with the same stopRequestId', async () => {
+    const user = userEvent.setup()
+    const initialRunning = snapshot('RUNNING')
+    const exitPendingStopped: HarnessThreadSnapshotDTO = {
+      ...initialRunning,
+      version: '8',
+      thread: {
+        ...initialRunning.thread,
+        version: '8',
+        status: 'EXIT_PENDING',
+        executionControl: 'STOPPED',
+      },
+    }
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(initialRunning)
+    vi.mocked(harnessService.stopThread)
+      .mockRejectedValueOnce(new Error('network timeout'))
+      .mockResolvedValueOnce({
+        status: 'STOPPED',
+        thread: exitPendingStopped.thread,
+        stoppedThreads: [],
+      })
+
+    const { queryClient } = renderBranch(vi.fn())
+
+    const stopBtn = await screen.findByRole('button', { name: '停止' })
+    await user.click(stopBtn)
+    await waitFor(() => expect(harnessService.stopThread).toHaveBeenCalledTimes(1))
+    const firstBody = vi.mocked(harnessService.stopThread).mock.calls[0]?.[1]
+    expect(await screen.findByText('network timeout')).toBeVisible()
+    // 持久未知结果仍保留原请求且按钮可继续点击重放。
+    expect(stopBtn).toBeEnabled()
+
+    await user.click(stopBtn)
+    await waitFor(() => expect(harnessService.stopThread).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(harnessService.stopThread).mock.calls[1]?.[1]).toEqual(firstBody)
+    // 服务端返回 v8 后、快照尚未更新前：Stop 按钮保持禁用且显示等待快照状态，绝不闪回可再次停止。
+    expect(screen.getByRole('button', { name: '正在停止…' })).toBeDisabled()
+    expect(screen.getByRole('status')).toHaveTextContent('已受理停止，等待权威快照…')
+
+    act(() => {
+      queryClient.setQueryData(queryKeysFixture(CHILD_ID), exitPendingStopped)
+    })
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('已停止执行，仍有进程退出待确认'))
+    expect(screen.queryByRole('button', { name: /停止/ })).toBeNull()
+  })
+
+  it('surfaces 409 STALE_VERSION in ConflictPresenter on compaction branch Stop', async () => {
+    const user = userEvent.setup()
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot('RUNNING'))
+    vi.mocked(harnessService.stopThread).mockRejectedValueOnce(
+      new ApiError('stale branch version', 409, 'conflict', undefined, 'STALE_VERSION'),
+    )
+
+    renderBranch(vi.fn())
+    await user.click(await screen.findByRole('button', { name: '停止' }))
+
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('STALE_VERSION')
+  })
 })
+
+function queryKeysFixture(threadId: string) {
+  return ['threads', 'snapshot', threadId] as const
+}

@@ -55,6 +55,7 @@ import type {
   HarnessCancelledInputDTO,
   HarnessSessionEntryDTO,
   HarnessStoppedThreadReceiptDTO,
+  HarnessThreadCompactResultDTO,
   HarnessThreadDTO,
   HarnessThreadSnapshotDTO,
   HarnessThreadStopResultDTO,
@@ -77,6 +78,7 @@ vi.mock('@/shared/api/harness-service', () => ({
   harnessService: {
     getThreadSnapshot: vi.fn(),
     acceptThreadCommandBatch: vi.fn(),
+    compactThread: vi.fn(),
     stopThread: vi.fn(),
     decideApproval: vi.fn(),
   },
@@ -413,6 +415,11 @@ async function resetControllerTestEnvironment() {
   vi.mocked(harnessService.acceptThreadCommandBatch).mockResolvedValue(
     acceptedResponse(),
   )
+  vi.mocked(harnessService.compactThread).mockResolvedValue({
+    thread: threadFixture({ version: '1' }),
+    turnStartEntryId: 't1',
+    childThreadId: null,
+  })
   vi.mocked(harnessService.stopThread).mockResolvedValue({
     status: 'STOPPED',
     thread: threadFixture(),
@@ -1496,7 +1503,49 @@ describe('useAgentThreadController', () => {
       await result.current.stopThread()
     })
     expect(harnessService.stopThread).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.compactThread()
+    })
+    expect(harnessService.compactThread).not.toHaveBeenCalled()
     expect(result.current.actionError).toBeNull()
+  })
+
+  it('keeps stopPending in accepted phase until the authoritative snapshot catches up', async () => {
+    const runningThread = threadFixture({ version: '4', status: 'RUNNING', executionControl: 'RUNNABLE' })
+    const acceptedThread = threadFixture({
+      version: '5',
+      headEntryId: 'h-stopped',
+      status: 'EXIT_PENDING',
+      executionControl: 'STOPPED',
+    })
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(snapshotOf(runningThread))
+    vi.mocked(harnessService.stopThread).mockResolvedValueOnce({
+      status: 'STOPPED',
+      thread: acceptedThread,
+      stoppedThreads: [],
+    } as HarnessThreadStopResultDTO)
+
+    const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    await act(async () => {
+      await result.current.stopThread()
+    })
+
+    // 服务端已受理 Stop (v5)，但当前缓存快照仍停留在 v4：stopPending 必须保持为 true，不能闪回可再次停止。
+    expect(result.current.stopPhase).toBe('accepted')
+    expect(result.current.stopPending).toBe(true)
+
+    act(() => realtimeSockets.latest?.emitServer({
+      type: 'event',
+      resource: { kind: 'thread', id: THREAD_ID },
+      name: 'snapshot',
+      data: wireSnapshotOf(acceptedThread),
+    }))
+
+    await waitFor(() => expect(result.current.thread?.version).toBe('5'))
+    expect(result.current.stopPhase).toBe('idle')
+    expect(result.current.stopPending).toBe(false)
   })
 
   it('reports threadNotLoaded without a batch builder and silently no-ops a null plan', async () => {
@@ -1670,6 +1719,97 @@ describe('useAgentThreadController', () => {
     expect(messagePlan.request).not.toHaveProperty('target')
     expect(messagePlan.request).not.toHaveProperty('expectedHeadEntryId')
     expect(messagePlan.request).not.toHaveProperty('expectedNextCommandSequence')
+  })
+
+  it('runs manual compaction with authoritative expectedVersion, blocks non-root and concurrent re-entry, and surfaces localized 409 conflict', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(threadFixture({ version: '7' })),
+    )
+    let resolveCompact!: (value: HarnessThreadCompactResultDTO) => void
+    vi.mocked(harnessService.compactThread).mockImplementationOnce(
+      () => new Promise<HarnessThreadCompactResultDTO>((resolve) => {
+        resolveCompact = resolve
+      }),
+    )
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries')
+    const { result } = renderHook(() => useTestController(THREAD_ID), {
+      wrapper: clientWrapper(client),
+    })
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    // pending 防重入：并发两次调用只发出一次 POST /compact 且携带权威 version '7'。
+    let p1!: Promise<void>
+    let p2!: Promise<void>
+    act(() => {
+      p1 = result.current.compactThread()
+      p2 = result.current.compactThread()
+    })
+    expect(result.current.compactPending).toBe(true)
+    await waitFor(() => expect(harnessService.compactThread).toHaveBeenCalledTimes(1))
+    expect(harnessService.compactThread).toHaveBeenCalledWith(THREAD_ID, {
+      expectedVersion: '7',
+    })
+
+    await act(async () => {
+      resolveCompact({
+        thread: threadFixture({ version: '8' }),
+        turnStartEntryId: 'turn-8',
+        childThreadId: null,
+      })
+      await Promise.all([p1, p2])
+    })
+    expect(result.current.compactPending).toBe(false)
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ['threads', 'snapshot', THREAD_ID] }),
+    )
+    expect(invalidateSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ queryKey: ['threads', 'compaction-availability', THREAD_ID] }),
+    )
+
+    // 409 MANUAL_COMPACTION_UNAVAILABLE 与 STALE_VERSION 分别暴露到 conflict（且不静默丢失）。
+    vi.mocked(harnessService.compactThread).mockRejectedValueOnce(
+      new ApiError(
+        'thread cannot be compacted manually: THREAD_BUSY',
+        409,
+        'conflict',
+        undefined,
+        'MANUAL_COMPACTION_UNAVAILABLE',
+      ),
+    )
+    await act(async () => {
+      await result.current.compactThread()
+    })
+    expect(result.current.conflict?.reason).toBe('MANUAL_COMPACTION_UNAVAILABLE')
+    expect(result.current.conflict?.detail).toContain('THREAD_BUSY')
+    act(() => result.current.dismissConflict())
+
+    vi.mocked(harnessService.compactThread).mockRejectedValueOnce(
+      new ApiError('stale compact version', 409, 'conflict', undefined, 'STALE_VERSION'),
+    )
+    await act(async () => {
+      await result.current.compactThread()
+    })
+    expect(result.current.conflict?.reason).toBe('STALE_VERSION')
+    expect(result.current.conflict?.detail).toContain('stale compact version')
+
+    // 非执行根 Thread 不允许触发压缩。
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(threadFixture({ threadId: THREAD_ID_2, parentThreadId: THREAD_ID })),
+    )
+    const child = renderHook(() => useTestController(THREAD_ID_2), {
+      wrapper: clientWrapper(client),
+    })
+    await waitFor(() => expect(child.result.current.disabled).toBe(false))
+    await act(async () => {
+      await child.result.current.compactThread()
+    })
+    expect(harnessService.compactThread).toHaveBeenCalledTimes(3)
+    expect(child.result.current.actionError).toBeTruthy()
+    invalidateSpy.mockRestore()
   })
 
   it('guards a late stop success after rebind: invalidates the old thread but never mutates the new panel', async () => {
@@ -2283,6 +2423,56 @@ describe('useAgentThreadController', () => {
     // 断言 Thread B 绝不受影响
     expect(result.current.actionError).toBeNull()
     expect(result.current.conflict).toBeNull()
+  })
+
+  it('A -> B -> A switching: stale compact success from epoch 0 does not clear current conflict in epoch 2', async () => {
+    const threadA = threadFixture({ threadId: THREAD_ID })
+    const threadB = threadFixture({ threadId: THREAD_ID_2 })
+    vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) => {
+      return snapshotOf(tid === THREAD_ID ? threadA : threadB)
+    })
+
+    let resolveCompactEpoch0!: (res: HarnessThreadCompactResultDTO) => void
+    const compactPromiseEpoch0 = new Promise<HarnessThreadCompactResultDTO>((resolve) => {
+      resolveCompactEpoch0 = resolve
+    })
+    vi.mocked(harnessService.compactThread).mockImplementationOnce(async () => compactPromiseEpoch0)
+
+    const { result, rerender } = renderHook(
+      ({ tid }: { tid: string }) => useTestController(tid),
+      { wrapper, initialProps: { tid: THREAD_ID } },
+    )
+    await waitFor(() => expect(result.current.disabled).toBe(false))
+
+    let compactActionEpoch0!: Promise<void>
+    act(() => {
+      compactActionEpoch0 = result.current.compactThread()
+    })
+    await waitFor(() => expect(harnessService.compactThread).toHaveBeenCalledTimes(1))
+
+    rerender({ tid: THREAD_ID_2 })
+    await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID_2))
+    rerender({ tid: THREAD_ID })
+    await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID))
+
+    vi.mocked(harnessService.decideApproval).mockRejectedValueOnce(
+      new ApiError('stale conflict', 409, 'conflict', undefined, 'STALE_VERSION'),
+    )
+    await act(async () => {
+      await result.current.decideApproval('inv-conflict', 'ALLOW').catch(() => undefined)
+    })
+    expect(result.current.conflict?.reason).toBe('STALE_VERSION')
+
+    await act(async () => {
+      resolveCompactEpoch0({
+        thread: threadFixture({ threadId: THREAD_ID, version: '1' }),
+        turnStartEntryId: 't1',
+        childThreadId: null,
+      })
+      await compactActionEpoch0
+    })
+
+    expect(result.current.conflict?.reason).toBe('STALE_VERSION')
   })
 
   it('A -> B -> A switching: stale approval success from epoch 0 does not delete decisionId for epoch 2, so epoch 2 retry retains decisionId2', async () => {

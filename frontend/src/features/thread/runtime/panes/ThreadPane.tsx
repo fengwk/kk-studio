@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   ThreadPanel,
   ThreadStatusFooter,
@@ -19,6 +19,7 @@ import type { EnvironmentStatusIdentity } from '@/features/thread/runtime/thread
 import type { TurnUsage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { useI18n } from '@/shared/i18n'
 import { isExitPendingStatus } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import type { StopOperationPhase } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { deriveThreadWorkPhase } from '@/features/thread/runtime/thread-timeline/thread-work-phase'
 
@@ -37,6 +38,7 @@ interface ThreadPaneActivityInput {
   /** EXIT_PENDING + RUNNABLE 时把“停止并处理”接到现有 Stop 流程；只读视图可不提供。 */
   onStop?: () => void
   stopPending?: boolean
+  stopPhase?: StopOperationPhase
   widgets?: ReactNode
 }
 
@@ -73,6 +75,7 @@ export function ThreadPane({
 }) {
   const labels = useBoundThreadPanelLabels(environments, projection)
   const { t } = useI18n()
+  const [footerCollapsed, setFooterCollapsed] = useState(false)
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -97,12 +100,23 @@ export function ThreadPane({
     }),
     approval: t('ai.runtime.tool.approval'),
     input: t('ai.runtime.tool.input'),
-    'exit-confirmation': t('ai.runtime.thread.exitPending'),
+    'exit-confirmation': projection.thread?.executionControl === 'STOPPED'
+      ? t('ai.runtime.stop.exitPending')
+      : t('ai.runtime.thread.exitPending'),
     'async-result': t('ai.runtime.thread.status.WAITING'),
   }
   const phaseLabel = workPhase.kind === 'waiting'
     ? waitingLabels[workPhase.reason]
     : phaseLabels[workPhase.kind]
+
+  const stopPhase = activity.stopPhase ?? 'idle'
+  const stopWorkingLabel = stopPhase === 'requesting'
+    ? t('ai.runtime.stop.requesting')
+    : stopPhase === 'accepted'
+      ? t('ai.runtime.stop.acceptedWaitingSnapshot')
+      : null
+  const stopWorkingActive = !projection.unavailable && stopWorkingLabel != null
+  const baseWorking = !projection.timeline.compactionInProgress && workPhase.kind !== 'none'
 
   const transcript: ThreadPanelTranscriptInput = {
     messages: projection.timeline.messages,
@@ -117,9 +131,9 @@ export function ThreadPane({
     resetKey: projection.threadId,
   }
   const panelActivity: ThreadPanelActivityInput = {
-    working: !projection.timeline.compactionInProgress && workPhase.kind !== 'none',
-    workingLabel: phaseLabel,
-    animated: workPhase.kind === 'model-running' || workPhase.kind === 'tool-running',
+    working: stopWorkingActive || baseWorking,
+    workingLabel: stopWorkingLabel ?? phaseLabel,
+    animated: !stopWorkingActive && (workPhase.kind === 'model-running' || workPhase.kind === 'tool-running'),
     widgets: unconfirmedExecutions.length === 0
       ? activity.widgets
       : (
@@ -151,7 +165,17 @@ export function ThreadPane({
           mainView={views.mainView}
           controls={controls}
           activity={panelActivity}
-          slots={{ footer: projection.unavailable ? undefined : <ThreadStatusFooter {...labels} /> }}
+          slots={{
+            footer: projection.unavailable
+              ? undefined
+              : (
+                <ThreadStatusFooter
+                  {...labels}
+                  collapsed={footerCollapsed}
+                  onCollapsedChange={setFooterCollapsed}
+                />
+              ),
+          }}
         />
       </ResourceBlobUrlContext.Provider>
     </ResourceSessionContext.Provider>
