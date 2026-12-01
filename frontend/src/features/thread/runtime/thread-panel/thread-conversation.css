@@ -598,15 +598,6 @@ pre.thread-event-detail-payload {
   white-space: nowrap;
 }
 
-/* 草稿恢复失败：与 pending 控件同区展示，保留可见的手动重试入口。 */
-.thread-acceptance-retry-text {
-  display: block;
-  margin: 0 0 6px;
-  color: var(--danger);
-  font-size: var(--font-size-xs);
-  line-height: 1.45;
-}
-
 .thread-entry-row {
   display: flex;
   align-items: flex-start;

@@ -35,7 +35,6 @@
 .workspace-inbox-row { display: grid; width: 100%; min-width: 0; min-height: var(--touch-target); padding: var(--space-1) var(--space-2); color: var(--fg); border: 0; background: transparent; text-align: start; cursor: pointer; }
 .workspace-inbox-row:hover { background: var(--hover); }
 .workspace-inbox-row > :last-child { color: var(--fg-muted); font-size: var(--font-size-xs); }
-.workspace-name-controls { display: flex; align-items: center; }
 .workspace-tab-panel { flex: 1; display: flex; flex-direction: column; min-height: 0; padding-block-start: var(--space-2); }
 .workspace-tabs { flex: 1; min-height: 0; display: flex; flex-direction: column; margin-inline: var(--space-2); }
 .workspace-tree { min-height: 0; flex: 1; overflow: auto; padding: 0 0 var(--space-4); }
@@ -73,7 +72,6 @@
 .workspace-status-tab i { width: var(--space-1); height: var(--space-1); border-radius: var(--radius-pill); background: var(--warning); }
 .workspace-tree [data-thread-state='NEEDS_YOU'] { color: var(--warning); }
 .workspace-tree [data-thread-state='FAILED'] { color: var(--danger); }
-.workspace-default-form { display: grid; gap: var(--space-2); }
 .workspace-environments { flex: none; max-height: 28%; overflow: auto; }
 @media (pointer: coarse) {
   .workspace-shell .workspace-inline-actions .workspace-touch { min-width: var(--touch-target); min-height: var(--touch-target); }

@@ -22,14 +22,6 @@ const MAX_PRECISION = 64
 const MAX_SCALE = 18
 const SOURCE_ACCESS_PROBE = '0'
 
-export function isRawJsonNumber(value: unknown): value is ExactJsonNumber {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  return typeof (value as RawJsonNumber).rawJson === 'string'
-    || typeof (value as NativeRawJsonNumber).rawJSON === 'string'
-}
-
 /** 读取内部 sentinel 或原生 rawJSON 对象中的完整原文。 */
 export function rawJsonNumberText(value: ExactJsonNumber): string {
   if (typeof (value as RawJsonNumber).rawJson === 'string') {

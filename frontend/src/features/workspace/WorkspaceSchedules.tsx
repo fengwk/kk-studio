@@ -159,6 +159,7 @@ function ScheduleHistoryPanel({
       {(hasNewer || hasOlder) && (
         <div ref={pagerRef} className="workspace-schedule-pager">
           <Button
+            className="workspace-schedule-pager-btn"
             data-page="newer"
             variant="secondary"
             size="compact"
@@ -173,6 +174,7 @@ function ScheduleHistoryPanel({
             {t('workspace.schedule.newer')}
           </Button>
           <Button
+            className="workspace-schedule-pager-btn"
             data-page="older"
             variant="secondary"
             size="compact"

@@ -20,8 +20,3 @@ export function normalizeThreadName(raw: unknown): string | null {
   }
   return collapsed
 }
-
-/** 持久化/创建 target 中的名称必须是已规范化形态。 */
-export function isCanonicalThreadName(value: unknown): value is string {
-  return typeof value === 'string' && normalizeThreadName(value) === value
-}

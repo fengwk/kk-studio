@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isCanonicalThreadName, normalizeThreadName } from '@/features/thread/thread-name'
+import { normalizeThreadName } from '@/features/thread/thread-name'
 
 describe('Thread name normalization', () => {
   it('matches Java Unicode White_Space without folding FEFF, case or compatibility characters', () => {
@@ -27,14 +27,9 @@ describe('Thread name normalization', () => {
     expect(normalizeThreadName('a'.repeat(257))).toBeNull()
   })
 
-  it('collapses whitespace runs to a single space and recognizes canonical values', () => {
+  it('collapses whitespace runs to a single space', () => {
     // 与后端 Names.normalize 一致：先把任意 Unicode 空白折叠为单空格，再去首尾。
     expect(normalizeThreadName('  new   branch  ')).toBe('new branch')
     expect(normalizeThreadName('a\t\nb\u00a0c')).toBe('a b c')
-    expect(isCanonicalThreadName('new branch')).toBe(true)
-    expect(isCanonicalThreadName(' new branch ')).toBe(false)
-    expect(isCanonicalThreadName('new  branch')).toBe(false)
-    expect(isCanonicalThreadName('')).toBe(false)
-    expect(isCanonicalThreadName('a'.repeat(257))).toBe(false)
   })
 })

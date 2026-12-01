@@ -416,6 +416,21 @@ test('captures responsive schedules list and dialog acceptance screenshots at 14
   }
 })
 
+test('gives schedule history pagination a touch-sized target on narrow screens', async ({ page }) => {
+  await setupSchedulesHarness(page)
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto(path)
+  await page.getByRole('button', { name: 'Open sidebar' }).click()
+  await page.getByRole('tab', { name: 'Schedules' }).click()
+  await page.getByRole('button', { name: 'Run history for Cache hit regression' }).click()
+
+  for (const name of ['Newer', 'Older']) {
+    const button = page.getByRole('button', { name, exact: true })
+    await expect(button).toBeVisible()
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+  }
+})
+
 test('recovers a lost manual run receipt across sidebar tab changes and reload', async ({ page }) => {
   let drop!: () => void
   const dropFirstRunResponse = new Promise<void>(resolve => { drop = resolve })
