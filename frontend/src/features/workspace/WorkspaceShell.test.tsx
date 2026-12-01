@@ -867,8 +867,7 @@ describe('WorkspaceShell', () => {
       if (url.pathname === `/api/workspaces/${spaceId}/tree`) return jsonResponse(tree)
       if (url.pathname === '/api/harness/interactions') return jsonResponse({ items: [], nextCursor: null, total: 0 })
       if (url.pathname.includes('/folders/') && method === 'PATCH') {
-        tree.folders[0]!.name = 'Renamed Async'
-        return new Promise<Response>((resolve) => { resolvePatch = resolve })
+        return new Promise<Response>(resolve => { resolvePatch = resolve })
       }
       return jsonResponse({}, 404)
     })
@@ -885,10 +884,16 @@ describe('WorkspaceShell', () => {
     await user.click(filterInput)
     expect(filterInput).toHaveFocus()
 
+    expect(resolvePatch).toBeTypeOf('function')
     await act(async () => {
-      resolvePatch?.(jsonResponse({ treeVersion: '6' }))
+      tree.folders[0]!.name = 'Renamed Async'
+      resolvePatch!(jsonResponse({ treeVersion: '6' }))
     })
     expect(await within(treeEl).findByRole('treeitem', { name: 'Renamed Async' })).toBeInTheDocument()
+    // Let any focus restoration deferred by the completed edit run before asserting.
+    await act(async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+    })
     expect(filterInput).toHaveFocus()
   })
 
