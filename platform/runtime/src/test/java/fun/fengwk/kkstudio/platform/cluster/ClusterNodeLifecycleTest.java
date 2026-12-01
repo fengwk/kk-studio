@@ -3,8 +3,10 @@ package fun.fengwk.kkstudio.platform.cluster;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -139,13 +141,34 @@ class ClusterNodeLifecycleTest {
     order.verifyNoMoreInteractions();
   }
 
-  @Test
-  void disabledLifecycleDoesNotTouchClusterOrSubscriptions() {
-    start(new ClusterProperties());
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void disabledLifecycleDoesNotTouchClusterOrSubscriptions(boolean withOrigin) {
+    ClusterProperties properties = new ClusterProperties();
+    if (withOrigin) {
+      properties.setInternalUrl(ORIGIN.toString());
+    }
+    start(properties);
+    assertTrue(lifecycle.isRunning());
     lifecycle.heartbeat();
     lifecycle.stop();
 
     verifyNoInteractions(registry, subscriptions);
+  }
+
+  @Test
+  void failedInitialRegistrationStillRenewsOnHeartbeat() {
+    doThrow(new IllegalStateException("database unavailable"))
+        .doNothing()
+        .when(registry)
+        .registerLocalNode(ORIGIN, LEASE);
+    start(properties());
+    assertTrue(lifecycle.isRunning());
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(false);
+
+    lifecycle.heartbeat();
+
+    verify(registry).registerLocalNode(ORIGIN, LEASE);
   }
 
   @ParameterizedTest
