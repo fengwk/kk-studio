@@ -20,8 +20,11 @@
  * {"type":"ide-use","browserSessionId":"<canonical UUID>","revision":"<positive decimal>","views":[{"environmentId":"<canonical UUID>","viewId":"<canonical UUID>","claimId":"<canonical UUID>","bindingEpoch":"<positive decimal>"}]}
  * }</pre>
  *
- * <p>{@code ide-use} 至多 64 项，列表内 viewId 唯一；缺省 bindingEpoch 表示尚未 claim 的意图，不能用于续租。同一 revision
- * 相同内容幂等，不同内容拒绝；更高 revision 原子替换。每个连接固定一个 browserSessionId。
+ * <p>{@code ide-use} 至多 64 项，viewId 唯一。已绑定项精确包含示例中的四个字段；pending 项把 bindingEpoch 换成 action 与该动作的输入：
+ * create 可带 directory，resume 必须带 expectedDaemonInstanceId 和 expectedBindingEpoch，recover 必须带
+ * originalClaimId、 originalEventNodeId、originalConnectionId，且预期实例与 epoch 可成对提供。每个连接固定一个
+ * browserSessionId；同 revision 相同内容幂等， 更高 revision 原子替换。ACK 的 intents 每项对应一条
+ * pending；持续登记的相同意图保留初次接受的 intentRevision。
  *
  * <p>服务端帧：
  *
@@ -32,7 +35,7 @@
  * {"type":"snapshot-ref","resource":{"kind":"thread","id":"<canonical UUID>"},"version":"<canonical decimal>"}
  * {"type":"snapshot-ref","resource":{"kind":"thread-tree","id":"<canonical UUID>"}}
  * {"type":"heartbeat"}
- * {"type":"ide-use-accepted","revision":"<positive decimal>"}
+ * {"type":"ide-use-accepted","revision":"<positive decimal>","intents":[{"viewId":"<canonical UUID>","claimId":"<canonical UUID>","intentRevision":"<positive decimal>"}]}
  * {"type":"error","code":"<string>","message":"<string>","resource"?:{...}}
  * }</pre>
  *

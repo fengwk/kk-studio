@@ -2233,6 +2233,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .append('"');
         if (view.bindingEpoch() != null) {
           builder.append(",\"bindingEpoch\":\"").append(view.bindingEpoch()).append('"');
+        } else {
+          builder.append(",\"action\":\"create\"");
         }
         builder.append('}');
       }

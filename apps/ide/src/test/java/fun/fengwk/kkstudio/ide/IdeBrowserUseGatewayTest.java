@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 
@@ -75,7 +76,8 @@ class IdeBrowserUseGatewayTest {
             4L,
             List.of(
                 new IdeBrowserUseView(ENV, VIEW, CLAIM, 7L),
-                new IdeBrowserUseView(ENV, UNBOUND_VIEW, UNBOUND_CLAIM, null))));
+                new IdeBrowserUseView(
+                    ENV, UNBOUND_VIEW, UNBOUND_CLAIM, null, new IdeOpenIntent.Create(null)))));
 
     assertTrue(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, USER));
     assertFalse(gateway.findExactIntent(LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM));

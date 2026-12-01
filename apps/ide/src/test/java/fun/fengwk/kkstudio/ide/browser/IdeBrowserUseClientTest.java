@@ -18,6 +18,9 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Decision;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Request;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
@@ -193,6 +196,79 @@ class IdeBrowserUseClientTest {
     IdeBrowserUseClient client = client(registry, nodes, authentication(REMOTE_NODE));
 
     assertFalse(client.activeBoundProofs(IDENTITY_REMOTE, DOCUMENT).isPresent());
+  }
+
+  /** 同节点 admission 必须与本地登记共享一次性许可，不发内部 HTTP。 */
+  @Test
+  void localAdmissionUsesTheSameRegistry() {
+    var registry = new IdeBrowserUseRegistry();
+    var nodes = mock(ClusterNodeRegistry.class);
+    var intent = new IdeOpenIntent.Create(" /exact ");
+    registry.accept(
+        IDENTITY_LOCAL,
+        registry.register(IDENTITY_LOCAL, USER),
+        usage(8, new IdeBrowserUseView(ENVIRONMENT, VIEW, CLAIM, null, intent)));
+    var request =
+        new Request(
+            IDENTITY_LOCAL, USER, DOCUMENT, ENVIRONMENT, VIEW, CLAIM, 8, intent, REMOTE_NODE);
+    IdeBrowserUseClient client = client(registry, nodes, null);
+    assertEquals(new Result(Decision.FIRST, REMOTE_NODE), client.claimOpenIntent(request));
+    assertEquals(new Result(Decision.REPLAY, REMOTE_NODE), registry.claimOpenIntent(request));
+    verifyNoInteractions(nodes);
+  }
+
+  /** 认证单跳携带完整原意图，只有有效非空回执才会交付给 owner。 */
+  @Test
+  void remoteAdmissionUsesAuthenticatedWireAndFailsClosedOnAmbiguousResponses() throws Exception {
+    var requests = new AtomicInteger();
+    var intent = new IdeOpenIntent.Recover(CLAIM, IDENTITY_LOCAL, LOCAL_NODE, Long.MAX_VALUE);
+    var request =
+        new Request(
+            IDENTITY_REMOTE,
+            USER,
+            DOCUMENT,
+            ENVIRONMENT,
+            VIEW,
+            CLAIM,
+            Long.MAX_VALUE,
+            intent,
+            LOCAL_NODE);
+    startServer(
+        exchange -> {
+          verifyAuth("POST", exchange);
+          assertEquals("POST", exchange.getRequestMethod());
+          assertEquals(IdeBrowserUsePaths.OPEN_ADMISSION_PATH, exchange.getRequestURI().toString());
+          var body = MAPPER.readTree(exchange.getRequestBody());
+          assertEquals(request, Request.fromJson(body));
+          String success = "{\"decision\":\"REPLAY\",\"daemonInstanceId\":\"" + LOCAL_NODE + "\"}";
+          switch (requests.getAndIncrement()) {
+            case 0 -> respond(exchange, 200, success);
+            case 1 -> respond(
+                exchange, 409, "{\"code\":\"conflict\",\"reason\":\"STALE_BINDING\"}");
+            case 2 -> respond(exchange, 200, "null");
+            case 3 -> respond(
+                exchange, 200, success.replace(LOCAL_NODE.toString(), REMOTE_NODE.toString()));
+            case 4 -> respond(
+                exchange,
+                200,
+                success.replace("\"decision\":", "\"decision\":\"FIRST\",\"decision\":"));
+            case 5 -> respond(exchange, 200, success + " {}");
+            default -> respond(exchange, 503, "{\"code\":\"unavailable\"}");
+          }
+        });
+    var nodes = mock(ClusterNodeRegistry.class);
+    when(nodes.liveInternalOrigin(REMOTE_NODE)).thenReturn(Optional.of(origin()));
+    var client = client(new IdeBrowserUseRegistry(), nodes, authentication(LOCAL_NODE));
+    assertEquals(new Result(Decision.REPLAY, LOCAL_NODE), client.claimOpenIntent(request));
+    assertEquals(
+        "STALE_BINDING",
+        assertThrows(DomainException.class, () -> client.claimOpenIntent(request)).reason());
+    for (int i = 2; i <= 6; i++) {
+      assertEquals(
+          "IDE_UNAVAILABLE",
+          assertThrows(DomainException.class, () -> client.claimOpenIntent(request)).reason());
+      assertEquals(i + 1, requests.get(), "one request per attempt, including invalid responses");
+    }
   }
 
   private static final ConnectionIdentity IDENTITY_LOCAL =

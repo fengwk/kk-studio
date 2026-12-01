@@ -572,14 +572,16 @@ class ApplicationEventWebSocketHandlerTest {
     handler.handleTextMessage(
         springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     assertEquals(1, recorder.sent.size());
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"1\"}", recorder.sent.get(0));
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(0));
     recorder.complete(0);
     assertEquals(1L, browserUseRegistry.usage(identity).orElseThrow().revision());
 
     // 同 revision 同内容幂等 ack，不改变登记。
     handler.handleTextMessage(
         springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"1\"}", recorder.sent.get(1));
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(1));
     recorder.complete(1);
 
     // 同 revision 不同内容拒绝，但连接保持可用。
@@ -594,7 +596,8 @@ class ApplicationEventWebSocketHandlerTest {
 
     handler.handleTextMessage(
         springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "2", IDE_CLAIM, 6L)));
-    assertEquals("{\"type\":\"ide-use-accepted\",\"revision\":\"2\"}", recorder.sent.get(3));
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"2\",\"intents\":[]}", recorder.sent.get(3));
     recorder.complete(3);
     IdeBrowserUse accepted = browserUseRegistry.usage(identity).orElseThrow();
     assertEquals(2L, accepted.revision());
@@ -607,6 +610,33 @@ class ApplicationEventWebSocketHandlerTest {
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"browserSessionId is fixed for"
             + " this connection\"}",
         recorder.sent.get(4));
+  }
+
+  /** ACK 区分名单 revision 与 pending 首次登记 revision；转为绑定后不再回 pending。 */
+  @Test
+  void usageAckCarriesStableIntentRevisionUntilThePendingBecomesBound() throws Exception {
+    handler.afterConnectionEstablished(springSession);
+    String expected =
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"%s\",\"intents\":["
+            + "{\"viewId\":\""
+            + IDE_VIEW
+            + "\",\"claimId\":\""
+            + IDE_CLAIM
+            + "\",\"intentRevision\":\"7\"}]}";
+    for (int i = 0; i < 2; i++) {
+      String revision = Integer.toString(7 + i);
+      String pending =
+          ideUseFrame(IDE_DOCUMENT, revision, IDE_CLAIM, 5L)
+              .replace("\"bindingEpoch\":\"5\"", "\"action\":\"create\"");
+      handler.handleTextMessage(springSession, textMessage(pending));
+      assertEquals(expected.formatted(revision), recorder.sent.get(i));
+      recorder.complete(i);
+    }
+
+    handler.handleTextMessage(
+        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "9", IDE_CLAIM, 5L)));
+    assertEquals(
+        "{\"type\":\"ide-use-accepted\",\"revision\":\"9\",\"intents\":[]}", recorder.sent.get(2));
   }
 
   @Test

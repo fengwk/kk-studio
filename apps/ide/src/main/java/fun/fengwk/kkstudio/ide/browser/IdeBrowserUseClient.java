@@ -1,7 +1,10 @@
 package fun.fengwk.kkstudio.ide.browser;
 
 import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
@@ -38,6 +41,12 @@ import java.util.concurrent.TimeoutException;
 public final class IdeBrowserUseClient {
 
   public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(5);
+
+  private static final ObjectMapper OPEN_ADMISSION_MAPPER =
+      JsonMapper.builder()
+          .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+          .build();
 
   private final HttpClient httpClient;
   private final ObjectMapper objectMapper;
@@ -89,6 +98,40 @@ public final class IdeBrowserUseClient {
       throw new IllegalArgumentException("maxResponseBytes must be positive");
     }
     this.maxResponseBytes = maxResponseBytes;
+  }
+
+  /** 向当前事件节点申请开窗许可；不执行命令，也不在响应不明时重试。 */
+  public IdeOpenAdmission.Result claimOpenIntent(IdeOpenAdmission.Request request) {
+    ConnectionIdentity identity = request.identity();
+    if (isLocal(identity)) {
+      return localRegistry.claimOpenIntent(request);
+    }
+    Response response =
+        exchange(
+            "POST",
+            IdeBrowserUsePaths.OPEN_ADMISSION_PATH,
+            identity.eventNodeId(),
+            writeJson(request.toJson()));
+    if (response.status() == 409) {
+      Problem problem = ClusterInternalErrors.parse(objectMapper, response.body());
+      if ("conflict".equals(problem.code()) && "STALE_BINDING".equals(problem.reason())) {
+        throw IdeOpenAdmission.staleBinding();
+      }
+    }
+    if (response.status() != 200) {
+      throw unavailableStatus(response);
+    }
+    try {
+      IdeOpenAdmission.Result result =
+          IdeOpenAdmission.Result.fromJson(OPEN_ADMISSION_MAPPER.readTree(response.body()));
+      if (!request.candidateDaemonInstanceId().equals(result.daemonInstanceId())) {
+        throw new IllegalArgumentException("open admission instance does not match the candidate");
+      }
+      return result;
+    } catch (JacksonException | IllegalArgumentException error) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "browser event node returned an invalid open admission result", error);
+    }
   }
 
   /** 精确查询该连接/browser session 是否仍存活并登记了相同的 environment/view/claim 意图。 */

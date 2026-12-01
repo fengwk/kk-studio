@@ -10,8 +10,14 @@ public final class IdeBrowserUsePaths {
   /** 认证单跳端点；不经过 owner 路由，eventNodeId 由客户端用 cluster_node 现在时解析。 */
   public static final String INTERNAL_PATH = "/internal/ide/browser-use";
 
+  public static final String OPEN_ADMISSION_SEGMENT = "/open-admission";
+  public static final String OPEN_ADMISSION_PATH = INTERNAL_PATH + OPEN_ADMISSION_SEGMENT;
+
   /** 请求与回执的硬上限；超出即 fail-closed。 */
   public static final int MAX_BODY_BYTES = 16 * 1024;
+
+  /** 足以容纳 4096 个码点全部使用 JSON Unicode 转义的目录及固定元数据。 */
+  public static final int MAX_OPEN_ADMISSION_BODY_BYTES = 64 * 1024;
 
   private IdeBrowserUsePaths() {}
 
