@@ -587,10 +587,11 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     infoSpy.mockRestore()
   })
 
-  it('bounds T4 waiting with explicit workbench-timeout and recovers 503 cookie probe on environments update', async () => {
-    vi.useFakeTimers()
+  it('reveals on late T4 before load, measures both events and recovers a 503 cookie probe', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     const storage = new MemoryStorage()
-    const { result, harness } = setupHook(storage, { workbenchReadyTimeoutMs: 5000 })
+    const onTimingMetric = vi.fn()
+    const { result, harness } = setupHook(storage, { workbenchReadyTimeoutMs: 5000, onTimingMetric })
     autoAckSocket(harness, NODE_A, CONN_A)
 
     openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => ({
@@ -634,10 +635,16 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       .mockRejectedValueOnce(new ApiError('no ready route', 503, 'unavailable'))
       .mockResolvedValueOnce({ serverTime: 1000, expiresAt: 1000 + 3600_000 })
 
+    act(() => result.current.handleWorkbenchReady(VIEW, entryUrl, '3'))
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(true)
+    expect(result.current.views[VIEW]?.timing?.t4MinusT3Ms).toBeUndefined()
+    expect(onTimingMetric).not.toHaveBeenCalled()
+
     act(() => {
-      result.current.handleWorkbenchReady(VIEW, entryUrl, '3')
+      vi.advanceTimersByTime(25)
       result.current.handleIframeLoaded(VIEW, entryUrl)
     })
+    expect(onTimingMetric).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ t4MinusT3Ms: -25 }))
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()

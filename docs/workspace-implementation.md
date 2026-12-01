@@ -165,7 +165,7 @@ Daemon 启动时不启动 code-server。首个 view 按需启动，同一 Enviro
 
 T4 在受管工作台原生首次布局和编辑器组就绪后，以同源 `postMessage` 发送 `kk-studio.ide.workbench-ready`，携带 `viewId` 和十进制字符串 `bindingEpoch`；宿主严格检查 source、origin、当前绑定。T4 不等 extension-host bridge ready 或所有扩展激活。错误页不发送 T4；加载错误显示重试/重新进入，不无限转圈。日志只记录关联 ID、阶段和 duration，不记录票据、Cookie、文件正文或完整宿主路径。
 
-比较冷启动、第二个新窗和原窗口恢复时，保持机器、目录与网络条件一致；按 T1−T0、T2−T1、T3−T2、T4−T3 分开读耗时，并用 code-server PID 区分启动与复用。
+比较冷启动、第二个新窗和原窗口恢复时，保持机器、目录与网络条件一致；按 T1−T0、T2−T1、T3−T2、T4−T3 分开读耗时，并用 code-server PID 区分启动与复用。若工作台先于 iframe `load` 就绪，立即展示工作台，等两项事件都到达后再记录完整阶段；此时 T4−T3 为负数，不拿 T2 补作 T3。
 
 ### 加载前白闪与加载后主题分开处理
 

@@ -1032,23 +1032,21 @@ export function useIdeClaimReconciliation({
       return
     }
     const t3 = monotonicNow()
-    const baseTrace = timingRef.current.get(viewId) ?? {
-      action: before.mode,
-      claimId: before.claimId,
-      bindingEpoch: before.bindingEpoch,
-      t0: t3,
-    }
-    const nextTrace: IdeViewTiming = {
-      ...baseTrace,
+    const trace = before.timing
+    const timing = trace == null ? undefined : {
+      ...trace,
       t3,
-      ...(baseTrace.t2 == null ? {} : { t3MinusT2Ms: Math.max(0, Math.round(t3 - baseTrace.t2)) }),
+      ...(trace.t2 == null ? {} : { t3MinusT2Ms: Math.round(t3 - trace.t2) }),
+      ...(trace.t4 == null ? {} : { t4MinusT3Ms: Math.round(trace.t4 - t3) }),
     }
-    timingRef.current.set(viewId, nextTrace)
     updateView(viewId, before.attempt, {
       iframeLoaded: true,
       workbenchError: undefined,
-      timing: nextTrace,
+      timing,
     })
+    if (timing?.t4 != null) {
+      reportTiming(before, timing)
+    }
     if (!before.workbenchReady) {
       armWorkbenchTimeout(viewId, before.attempt, entryUrl)
     }
@@ -1083,45 +1081,21 @@ export function useIdeClaimReconciliation({
     }
     clearWorkbenchTimeout(viewId)
     const t4 = monotonicNow()
-    const baseTrace = timingRef.current.get(viewId) ?? {
-      action: before.mode,
-      claimId: before.claimId,
-      bindingEpoch: before.bindingEpoch,
-      t0: t4,
-    }
-    const t3Ref = baseTrace.t3 ?? baseTrace.t2 ?? baseTrace.t0
-    const completeTrace: IdeViewTiming = {
-      ...baseTrace,
-      bindingEpoch: before.bindingEpoch,
+    const trace = before.timing
+    const timing = trace == null ? undefined : {
+      ...trace,
       t4,
-      t4MinusT3Ms: Math.max(0, Math.round(t4 - t3Ref)),
-      totalMs: Math.max(0, Math.round(t4 - baseTrace.t0)),
+      ...(trace.t3 == null ? {} : { t4MinusT3Ms: Math.round(t4 - trace.t3) }),
+      totalMs: Math.round(t4 - trace.t0),
     }
-    timingRef.current.set(viewId, completeTrace)
     updateView(viewId, before.attempt, {
       workbenchReady: true,
       workbenchError: undefined,
-      timing: completeTrace,
+      timing,
     })
-    const metric = {
-      environmentId: before.environmentId,
-      viewId,
-      claimId: completeTrace.claimId,
-      action: completeTrace.action,
-      bindingEpoch: before.bindingEpoch,
-      stage: 'T4_WORKBENCH_READY',
-      t1MinusT0Ms: completeTrace.t1MinusT0Ms,
-      t2MinusT1Ms: completeTrace.t2MinusT1Ms,
-      t3MinusT2Ms: completeTrace.t3MinusT2Ms,
-      t4MinusT3Ms: completeTrace.t4MinusT3Ms,
-      totalMs: completeTrace.totalMs,
+    if (timing?.t3 != null) {
+      reportTiming(before, timing)
     }
-    console.info('[ide-timing]', metric)
-    onTimingMetricRef.current?.({
-      ...completeTrace,
-      environmentId: before.environmentId,
-      viewId,
-    })
     if (
       before.bindingEpoch != null
       && before.daemonInstanceId != null
@@ -1146,6 +1120,25 @@ export function useIdeClaimReconciliation({
       })()
     }
     maybeRunPendingShell(viewId)
+  }
+
+  // load 与工作台原生 ready 独立到达；收到后一个事件时只记录一次完整阶段。
+  function reportTiming(view: IdeViewState, trace: IdeViewTiming): void {
+    const { environmentId, viewId, bindingEpoch } = view
+    console.info('[ide-timing]', {
+      environmentId,
+      viewId,
+      bindingEpoch,
+      claimId: trace.claimId,
+      action: trace.action,
+      stage: 'T4_WORKBENCH_READY',
+      t1MinusT0Ms: trace.t1MinusT0Ms,
+      t2MinusT1Ms: trace.t2MinusT1Ms,
+      t3MinusT2Ms: trace.t3MinusT2Ms,
+      t4MinusT3Ms: trace.t4MinusT3Ms,
+      totalMs: trace.totalMs,
+    })
+    onTimingMetricRef.current?.({ ...trace, environmentId, viewId })
   }
 
   function reconcileEnvironments(available: Set<string>): void {
