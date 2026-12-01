@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
-import type { EnvironmentIdeOpenedViewDTO } from '@/features/environment/ide/environment-ide-service'
 import {
   buildOpenRequest,
   IdeProtocolError,
@@ -36,11 +35,14 @@ function view(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeVie
     directory: '/workspace/a|b',
     workspacePath: '/workspace/a|b',
     state: 'OPEN',
+    requiresResume: false,
+    entryUrl: null,
+    entryExpiresAt: null,
     ...overrides,
   }
 }
 
-function openedView(overrides: Partial<EnvironmentIdeOpenedViewDTO> = {}): EnvironmentIdeOpenedViewDTO {
+function openedView(overrides: Partial<EnvironmentIdeViewDTO> = {}): EnvironmentIdeViewDTO {
   return {
     ...view(),
     requiresResume: false,
@@ -185,11 +187,11 @@ describe('IDE contract validation', () => {
   it('accepts a zero-root OPEN receipt and command receipt without directory', () => {
     const request = buildOpenRequest(pending(), BROWSER)
     const entryUrl = `/ide/${ENV}/${VIEW}/__ide/bootstrap?token=t`
-    const nullDirectory: EnvironmentIdeOpenedViewDTO = {
+    const nullDirectory: EnvironmentIdeViewDTO = {
       ...openedView({ entryUrl }),
       directory: null,
     }
-    const omittedDirectory: EnvironmentIdeOpenedViewDTO = {
+    const omittedDirectory: EnvironmentIdeViewDTO = {
       ...viewWithoutDirectory(),
       entryUrl,
       requiresResume: false,

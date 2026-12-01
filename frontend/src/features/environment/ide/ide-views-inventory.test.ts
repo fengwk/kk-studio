@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { executeFetch } from '@/shared/api/client'
+import { request } from '@/shared/api/client'
 import { IdeProtocolError } from './ide-contract'
 import type { IdeViewState } from './ide-view-state'
 import {
@@ -8,9 +8,9 @@ import {
   parseEnvironmentIdeInventoryViews,
 } from './ide-views-inventory'
 
-vi.mock('@/shared/api/client', () => ({ executeFetch: vi.fn() }))
+vi.mock('@/shared/api/client', () => ({ request: vi.fn() }))
 
-const executeFetchMock = vi.mocked(executeFetch)
+const requestMock = vi.mocked(request)
 
 function makeLocalView(overrides: Partial<IdeViewState> = {}): IdeViewState {
   return {
@@ -23,6 +23,8 @@ function makeLocalView(overrides: Partial<IdeViewState> = {}): IdeViewState {
     daemonInstanceId: 'daemon-1',
     bindingEpoch: '3',
     iframeLoaded: true,
+    workbenchReady: true,
+    cookieStatus: 'idle',
     pendingShell: false,
     ...overrides,
   }
@@ -30,13 +32,13 @@ function makeLocalView(overrides: Partial<IdeViewState> = {}): IdeViewState {
 
 describe('ide-views-inventory', () => {
   beforeEach(() => {
-    executeFetchMock.mockReset()
+    requestMock.mockReset()
   })
 
-  // 意图：验证通过 executeFetch 读取指定环境视图清单，并严格校验和归一化返回结构。
-  it('fetches and parses server inventory views using executeFetch', async () => {
+  // 意图：验证通过生成路由读取指定环境视图清单，并归一化返回结构。
+  it('fetches and parses server inventory views from the generated route', async () => {
     const controller = new AbortController()
-    executeFetchMock.mockResolvedValueOnce([
+    requestMock.mockResolvedValueOnce([
       { viewId: 'view-1', directoryName: 'repo-a', state: 'OPEN', releaseDeferred: false },
       { viewId: 'view-2', directoryName: '   ', state: 'CLOSING', releaseDeferred: true },
       { viewId: 'view-3', directoryName: null, state: 'OPEN', releaseDeferred: true },
@@ -44,9 +46,10 @@ describe('ide-views-inventory', () => {
 
     const result = await listEnvironmentIdeViews('env/1', controller.signal)
 
-    expect(executeFetchMock).toHaveBeenCalledWith(
-      '/api/ide/environments/env%2F1/views',
-      { method: 'GET', signal: controller.signal },
+    expect(requestMock).toHaveBeenCalledWith(
+      'GET /api/ide/environments/{environmentId}/views',
+      { path: { environmentId: 'env/1' } },
+      { signal: controller.signal },
     )
     expect(result).toEqual([
       { viewId: 'view-1', directoryName: 'repo-a', state: 'OPEN', releaseDeferred: false },

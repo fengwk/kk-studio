@@ -8,7 +8,8 @@ import { chooseSelectOption } from '@/test-support/chooseSelectOption'
 import { IdeViewsDialog } from './IdeViewsDialog'
 import { useIdeWorkspace } from './ide-workspace-context'
 import type { IdeViewState } from './ide-view-state'
-import { listEnvironmentIdeViews, type EnvironmentIdeInventoryView } from './ide-views-inventory'
+import type { EnvironmentIdeManagedWindowDTO } from '@/shared/api/generated/contracts'
+import { listEnvironmentIdeViews } from './ide-views-inventory'
 
 vi.mock('./ide-workspace-context', () => ({ useIdeWorkspace: vi.fn() }))
 vi.mock('./ide-views-inventory', async (importOriginal) => {
@@ -41,6 +42,8 @@ const localView = (overrides: Partial<IdeViewState> = {}): IdeViewState => ({
   daemonInstanceId: 'daemon-1',
   bindingEpoch: '7',
   iframeLoaded: true,
+  workbenchReady: true,
+  cookieStatus: 'idle',
   pendingShell: false,
   ...overrides,
 })
@@ -78,7 +81,7 @@ describe('IdeViewsDialog', () => {
         'view-detached': localView({ viewId: 'view-detached', status: 'detached' }),
       },
     })
-    const serverItems: EnvironmentIdeInventoryView[] = [
+    const serverItems: EnvironmentIdeManagedWindowDTO[] = [
       { viewId: 'view-current', directoryName: 'kk-studio', state: 'OPEN', releaseDeferred: false },
       { viewId: 'view-other', directoryName: null, state: 'CLOSING', releaseDeferred: true },
       { viewId: 'view-detached', directoryName: 'notes', state: 'OPEN', releaseDeferred: false },

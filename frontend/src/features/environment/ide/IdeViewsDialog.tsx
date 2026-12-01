@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
+import type { EnvironmentIdeManagedWindowDTO } from '@/shared/api/generated/contracts'
 import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { Select, type SelectOption } from '@/shared/ui/controls/Select'
@@ -17,7 +18,6 @@ import { useIdeWorkspace } from '@/features/environment/ide/ide-workspace-contex
 import {
   classifyInventoryView,
   listEnvironmentIdeViews,
-  type EnvironmentIdeInventoryView,
 } from '@/features/environment/ide/ide-views-inventory'
 import './ide-views-dialog.css'
 
@@ -67,7 +67,7 @@ export function IdeViewsDialog({
     [environments, initialEnvironmentId, selectedEnvironmentId],
   )
 
-  const [items, setItems] = useState<EnvironmentIdeInventoryView[] | null>(null)
+  const [items, setItems] = useState<EnvironmentIdeManagedWindowDTO[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadToken, setReloadToken] = useState(0)

@@ -2,51 +2,12 @@ import { executeFetch, request, type RequestOptions } from '@/shared/api/client'
 import type {
   EnvironmentIdeChangeDirectoryDTO,
   EnvironmentIdeCloseViewDTO,
+  EnvironmentIdeOpenViewDTO,
   EnvironmentIdeViewBindingDTO,
   EnvironmentIdeViewDTO,
 } from '@/shared/api/generated/contracts'
 
-export type EnvironmentIdeOpenAction = 'create' | 'resume' | 'recover'
-
-export type EnvironmentIdeOpenViewRequest =
-  | {
-      action: 'create'
-      browserSessionId: string
-      eventNodeId: string
-      connectionId: string
-      claimId: string
-      intentRevision: string
-      directory?: string | null
-    }
-  | {
-      action: 'resume'
-      browserSessionId: string
-      eventNodeId: string
-      connectionId: string
-      claimId: string
-      intentRevision: string
-      expectedDaemonInstanceId: string
-      expectedBindingEpoch: string
-    }
-  | {
-      action: 'recover'
-      browserSessionId: string
-      eventNodeId: string
-      connectionId: string
-      claimId: string
-      intentRevision: string
-      originalClaimId: string
-      originalEventNodeId: string
-      originalConnectionId: string
-      expectedDaemonInstanceId?: string
-      expectedBindingEpoch?: string
-    }
-
-export type EnvironmentIdeOpenedViewDTO = EnvironmentIdeViewDTO & {
-  requiresResume: boolean
-  entryUrl: string | null
-  entryExpiresAt: number | null
-}
+export type EnvironmentIdeOpenAction = EnvironmentIdeOpenViewDTO['action']
 
 export interface IdeSessionTimeDTO {
   serverTime: number
@@ -57,12 +18,12 @@ export interface IdeSessionTimeDTO {
 export function openIdeView(
   environmentId: string,
   viewId: string,
-  body: EnvironmentIdeOpenViewRequest,
-): Promise<EnvironmentIdeOpenedViewDTO> {
-  return executeFetch<EnvironmentIdeOpenedViewDTO>(
-    `/api/ide/environments/${encodeURIComponent(environmentId)}/views/${encodeURIComponent(viewId)}`,
-    { method: 'PUT', body },
-  )
+  body: EnvironmentIdeOpenViewDTO,
+): Promise<EnvironmentIdeViewDTO> {
+  return request('PUT /api/ide/environments/{environmentId}/views/{viewId}', {
+    path: { environmentId, viewId },
+    body,
+  })
 }
 
 /** 探测指定 view 的会话 Cookie 有效期；只读不续期。 */

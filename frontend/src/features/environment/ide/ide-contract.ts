@@ -1,9 +1,5 @@
-import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
-import type {
-  EnvironmentIdeOpenedViewDTO,
-  EnvironmentIdeOpenViewRequest,
-  IdeSessionTimeDTO,
-} from '@/features/environment/ide/environment-ide-service'
+import type { EnvironmentIdeOpenViewDTO, EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
+import type { IdeSessionTimeDTO } from '@/features/environment/ide/environment-ide-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { validateIdeEntryUrl } from '@/features/environment/ide/ide-url'
@@ -61,8 +57,8 @@ export interface IdeBindingResult {
 export function validateOpenResponse(
   environmentId: string,
   viewId: string,
-  request: EnvironmentIdeOpenViewRequest,
-  response: EnvironmentIdeOpenedViewDTO,
+  request: EnvironmentIdeOpenViewDTO,
+  response: EnvironmentIdeViewDTO,
 ): IdeBindingResult {
   if (
     response == null
@@ -228,7 +224,7 @@ export function validateCommandView(
 export function buildOpenRequest(
   pending: IdePendingClaim,
   browserSessionId: string,
-): EnvironmentIdeOpenViewRequest {
+): EnvironmentIdeOpenViewDTO {
   if (!isCanonicalPositiveSigned64(pending.intentRevision)) {
     throw new IdeProtocolError('Cannot build IDE PUT request without persisted intentRevision')
   }

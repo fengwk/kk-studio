@@ -1,24 +1,13 @@
-import { executeFetch } from '@/shared/api/client'
+import { request } from '@/shared/api/client'
+import type { EnvironmentIdeManagedWindowDTO } from '@/shared/api/generated/contracts'
 import { isRecord } from '@/shared/lib/value'
 import { IdeProtocolError } from '@/features/environment/ide/ide-contract'
 import type { IdeViewState } from '@/features/environment/ide/ide-view-state'
 
-export type EnvironmentIdeInventoryViewState = 'OPEN' | 'CLOSING'
-
-/**
- * 服务器 owner 返回的当前账号 IDE 窗口摘要；暂不改动生成契约，后续合入可切换为 request()。
- */
-export interface EnvironmentIdeInventoryView {
-  viewId: string
-  directoryName: string | null
-  state: EnvironmentIdeInventoryViewState
-  releaseDeferred: boolean
-}
-
 export type InventoryViewOwnership = 'current-tab' | 'other-tab'
 
 export interface ClassifiedInventoryView {
-  item: EnvironmentIdeInventoryView
+  item: EnvironmentIdeManagedWindowDTO
   ownership: InventoryViewOwnership
   localView?: IdeViewState
   canRetry: boolean
@@ -27,7 +16,7 @@ export interface ClassifiedInventoryView {
   isClosing: boolean
 }
 
-function parseInventoryItem(raw: unknown): EnvironmentIdeInventoryView {
+function parseInventoryItem(raw: unknown): EnvironmentIdeManagedWindowDTO {
   if (!isRecord(raw)) {
     throw new IdeProtocolError('Invalid IDE views inventory item')
   }
@@ -55,7 +44,7 @@ function parseInventoryItem(raw: unknown): EnvironmentIdeInventoryView {
 
 export function parseEnvironmentIdeInventoryViews(
   payload: unknown,
-): EnvironmentIdeInventoryView[] {
+): EnvironmentIdeManagedWindowDTO[] {
   if (!Array.isArray(payload)) {
     throw new IdeProtocolError('Invalid IDE views inventory response')
   }
@@ -66,11 +55,10 @@ export function parseEnvironmentIdeInventoryViews(
 export async function listEnvironmentIdeViews(
   environmentId: string,
   signal?: AbortSignal,
-): Promise<EnvironmentIdeInventoryView[]> {
-  const payload = await executeFetch<unknown>(
-    `/api/ide/environments/${encodeURIComponent(environmentId)}/views`,
-    { method: 'GET', signal },
-  )
+): Promise<EnvironmentIdeManagedWindowDTO[]> {
+  const payload = await request('GET /api/ide/environments/{environmentId}/views', {
+    path: { environmentId },
+  }, { signal })
   return parseEnvironmentIdeInventoryViews(payload)
 }
 
@@ -80,7 +68,7 @@ export async function listEnvironmentIdeViews(
  * - 当前标签页视图仅复用既有重试/恢复/正常关闭边界，绝不伪造连接证明或创建替代窗口。
  */
 export function classifyInventoryView(
-  item: EnvironmentIdeInventoryView,
+  item: EnvironmentIdeManagedWindowDTO,
   environmentId: string,
   localViews: Readonly<Record<string, IdeViewState>>,
 ): ClassifiedInventoryView {
