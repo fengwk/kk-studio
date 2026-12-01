@@ -38,7 +38,7 @@ function KindToggle({
   )
 }
 
-/** 单个种类的条目清单：依赖带入的条目勾选但禁用，并标出“依赖”。 */
+/** 单个种类的条目清单：依赖带入的条目显示为勾选并标出“自动加入”。 */
 function KindItemList({
   kind,
   items,

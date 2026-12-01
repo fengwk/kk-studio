@@ -71,16 +71,16 @@ export const syncCatalog = {
     'zh-CN': '导出配置',
   },
   'settings.sync.export.dependency': {
-    'en-US': 'Dependency',
-    'zh-CN': '依赖',
+    'en-US': 'Auto-added',
+    'zh-CN': '自动加入',
   },
   'settings.sync.export.empty': {
     'en-US': 'Select at least one item to export.',
     'zh-CN': '请至少选择一项。',
   },
   'settings.sync.export.scopeSummary': {
-    'en-US': '{{kinds}} kinds · {{items}} items including dependencies',
-    'zh-CN': '共 {{kinds}} 类 · {{items}} 项，含依赖',
+    'en-US': '{{kinds}} categories · {{items}} items',
+    'zh-CN': '{{kinds}} 类 · {{items}} 项',
   },
   'settings.sync.export.kindCount': {
     'en-US': '{{kind}} × {{count}}',

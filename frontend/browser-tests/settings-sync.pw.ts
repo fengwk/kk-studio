@@ -38,7 +38,7 @@ test('export modal groups agents/models/providers together and defaults to the f
   ]) {
     await expect(dialog.getByRole('checkbox', { name: label, exact: true })).toBeChecked()
   }
-  await expect(dialog.getByText('共 7 类 · 10 项，含依赖')).toBeVisible()
+  await expect(dialog.getByText('7 类 · 10 项')).toBeVisible()
 })
 
 /** 共享 Checkbox 的 input 视觉隐藏；真实用户点击目标是与它同属一个 label 的方框与文案。 */
@@ -56,7 +56,7 @@ test('dependencies follow the selected source and cannot be removed on their own
   await checkableTarget(model).click()
   await expect(model).toBeChecked()
   await expect(model).toBeDisabled()
-  await expect(dialog.getByText('依赖').first()).toBeVisible()
+  await expect(dialog.getByText('自动加入').first()).toBeVisible()
 
   // 取消唯一来源后，依赖随之释放。
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Agent: reviewer', exact: true })).click()
@@ -88,7 +88,7 @@ test('export sends only directly selected roots while the UI shows the full scop
   }
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Agent: reviewer', exact: true })).click()
   // UI 展示完整闭包（reviewer + 4 个依赖，覆盖 5 个种类）。
-  await expect(dialog.getByText('共 5 类 · 5 项，含依赖')).toBeVisible()
+  await expect(dialog.getByText('5 类 · 5 项')).toBeVisible()
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),
@@ -295,6 +295,8 @@ test('renders the English copy consistently when the locale switches', async ({ 
   const dialog = page.getByRole('dialog', { name: 'Export configuration' })
   await expect(dialog.getByText('Keep this file secure. It contains credentials.')).toBeVisible()
   await expect(dialog.getByText('Agents, Models & Providers')).toBeVisible()
+  await checkableTarget(dialog.getByRole('checkbox', { name: 'Models: openai/gpt-4o', exact: true })).click()
+  await expect(dialog.getByText('Auto-added')).toBeVisible()
 })
 
 test('renders the English import preview, partial confirmation and result', async ({ page }) => {
