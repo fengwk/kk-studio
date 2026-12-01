@@ -452,7 +452,7 @@ Agent 引用的技能”只是提示，最终阻塞仍以服务端校验为准�
 工作区侧栏通过 `GET /api/platform/environment-summaries` 列出当前用户可访问的环境；就绪环境可以打开 VS Code。
 侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
-窗格未放置时不创建服务端视图。iframe 在未触发加载完成前隐藏在 `--surface` 载入遮罩之后；拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
+窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
 `sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。
@@ -462,14 +462,10 @@ Agent 引用的技能”只是提示，最终阻塞仍以服务端校验为准�
 前端恢复状态统一为 waiting-ready / reconciling / binding / ready / detached / gone / error；READY、连接身份变化
 与 BFCache 返回都进入同一对账入口。明确拒绝与结果未知分开，不添加轮询抢占、固定延时接管或任意重试。连接内
 只允许一个在途绑定操作；旧响应必须经 claim、连接、实例与 epoch 复核，不触发目录切换、终端新建等副作用。
-结果未知时先纯读 `/api/ide/environments/{id}/views/{viewId}`：已提交 claim 采用已确认结果；同 owner 但连接或
-epoch 变化时用权威 epoch 重新绑定；尚无 view 只按原 viewId、owner 与目录恢复幂等 create；被更新绑定取代返回
-`STALE_BINDING`；Daemon 已换代进入 `VIEW_GONE`，不用旧凭据自动复活。视图属于其它 browserSessionId 时
-（`VIEW_OWNED_BY_OTHER_SESSION`）不抢占，用户可显式打开独立视图；恢复线索保留，不静默替换成随机新视图。
-
-视图绑定跟随事件通道的连接身份：前端先用 `connected` 帧的 `eventNodeId` 与 `connectionId` 登记
-IDE 使用列表，再以同一身份 claim 视图；服务端核对 environment、view、browserSession、claim 与 expected epoch
-全部匹配才建立绑定。迟到的成功来自旧连接时，视图保留原 `viewId` 并按 resume 重新绑定到当前连接。
+视图绑定跟随事件通道的连接身份。前端通过 `ide-use` 登记操作，等待 ACK 并持久化对应 `intentRevision` 后，
+用 `connected` 帧给出的连接身份发起一次 PUT。结果未知时沿用原操作对账；连接换代则用 `recover` 核对原 claim，
+取得已确认绑定后才可 `resume`，不把缺失快照当成未创建的证据。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
+环境的窗口清单只读，按需刷新并区分本标签页与其他标签页的窗口，不接管其他标签页的绑定。
 入口 URL 必须是同源 bootstrap 路径（`/ide/{environmentId}/{viewId}/__ide/bootstrap?token=...`），
 前端逐项校验后用普通 iframe 嵌入；Studio 与受管环境属于同一可信浏览器边界，不要求独立域名。
 本地开发环境由 Vite 的 `/ide` 代理通过 `changeOrigin: false, ws: true` 保留 Host 与 Origin

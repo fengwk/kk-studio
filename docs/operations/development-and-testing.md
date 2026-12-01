@@ -168,12 +168,17 @@ bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scr
 下载校验、发布打包和归档验收。Unix PTY 用例需要宿主 `python3`：它只用标准库 `pty` 让安装器在真实
 TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行时不依赖 Python。Fixtures 替代网络与服务管理命令，
 验证 SHA256 校验、文件替换、暂存输入校验、显式版本与归档版本匹配、daemon `--check-config` 失败时保留
-现有安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon；真实发行归档由
-[scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 打包，再由 `daemon-release`
-工作流上传 GitHub Release。打包在按清单 SHA256 校验并解包后，用 Python 3.11+ 标准库一次性写入受管主题、
-启动配色与工作台就绪信号；失败不产出新归档。归档内 `runtime-manifest.json` 保留上游标识，发行元数据 JSON
-另记上游 SHA256、overlay 文件摘要和最终归档 SHA256。安装器不要求宿主 Go、Node 或 JDK；归档包含 Go
-可执行文件及供 IDE 使用的 code-server 运行时，运行时不依赖 Python。
+现有安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon。
+
+[scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
+选择固定的 code-server `4.146.0-kk.1` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
+脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库向暂存运行时写入受管主题、启动配色与工作台就绪信号；
+校验或接线不匹配即失败。归档内 `runtime-manifest.json` 保留该平台上游 URL 和 SHA256，发行元数据另记上游 SHA256、
+overlay 文件摘要与最终归档 SHA256。安装器校验的是最终归档，不是上游 code-server 摘要；宿主无需安装 Go、Node、JDK 或 Python。
+
+五个固定上游资产均已通过 CLI 的 SHA256 校验、解包和 overlay 静态检查；其中 Linux AMD64 还走完 Daemon 打包入口，
+生成的归档在隔离环境通过 CLI 烟测，归档内运行时通过 Chromium 的启动像素、主题偏好与 T4 就绪信号探针。
+其余四个平台没有由这次检查验证原生启动；这些结果不等于 Studio 全链路验收或生产发布。
 
 `daemon-release` 在各原生平台解包并检查 Daemon、code-server、IDE 扩展与法律文件，执行 Daemon `--version`。
 归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从

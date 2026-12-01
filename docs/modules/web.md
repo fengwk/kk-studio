@@ -87,7 +87,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
 | Configuration sync | `/api/platform/config-sync` | 清单、选择导出、导入检查与确认执行；响应禁止缓存 |
 | Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/install-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/rotate-token`、`/{id}/update-daemon`、`/{id}/events` | 创建、读取与整体替换（`note` + `daemonConfig`）、当前 owner 运行快照、注册令牌轮换、一次性安装码与按卡片安装/卸载脚本、受管二进制在线更新、运维事件；创建和轮换响应及安装脚本含凭据 |
-| Environment IDE | `/api/ide/environments/{id}/views`、`/ide/{environmentId}/{viewId}/` | 打开/关闭视图、切换目录与终端；同源 IDE 固定入口、bootstrap 票据与 HTTP/WebSocket 数据面 |
+| Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
 
 Agent 的创建、完整 PUT 和读取使用 `execution: {driver, settings}`，且必须配置；
@@ -163,7 +163,7 @@ Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。E
 - **Bootstrap 与会话隔离**：一次性票据请求由 `__ide/bootstrap?token=...` 消费，并在响应中通过 `Set-Cookie` 下发
   `Path` 限定在 `/ide/{environmentId}/{viewId}/` 的 HttpOnly cookie；重定向严格保持在当前环境 route base 之下。
   Studio 与受管环境属于同一可信浏览器边界（非沙箱隔离），不需要独立 IDE 域名或主机模板。
-- **会话探测**：`__ide/session` 只读、不触达 Daemon，返回 204（会话有效）、401（无会话）、409（代际已被另一个 Daemon 实例接管）或 503（暂无 READY 连接，同一实例重连后原 cookie 继续有效）。前端据此决定等待还是重新打开视图。
+- **会话探测与续期**：`GET __ide/session` 只读，`POST __ide/session` 要求精确同源并核验当前活动绑定证明；成功均返回 200、`{serverTime, expiresAt}`。401 表示登录或 cookie 不可用，409 表示绑定或证明不匹配，503 表示依赖暂不可用。详见 [IDE 浏览器会话](ide.md#浏览器会话与数据面)。
 - **开发代理**：本地开发时 Vite 代理 `/ide` 配置 `changeOrigin: false, ws: true`，保留浏览器原始 Host 与 Origin 以对齐同源校验。
 
 ## JSON、错误与信任边界
@@ -275,11 +275,10 @@ Environment 的连接状态不做推送：Environment 的 `status` / `statusExpi
 单帧超限不暂停订阅、不关闭 socket；发送队列帧数或累计字节超限仍以 `BACKPRESSURE` 和 1013 关闭。
 
 IDE 使用证明走同一条通道：客户端发送 `ide-use`，携带 `browserSessionId`、同一连接内单调递增的 `revision`
-与 `views[]`（每项是 `environmentId`、`viewId`、`claimId`，已绑定视图再带 `bindingEpoch`）；
-服务端回 `ide-use-accepted` 只确认 revision。帧字段集精确，多余或未知字段一律拒绝；
-同一 revision 的相同内容幂等，不同内容是连接级冲突错误，更高 revision 原子替换整份列表。
-`revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision。缺 `bindingEpoch` 的项
-只是使用意图，不能用于续租；一个连接被接受后 `browserSessionId` 固定。该身份与当前
+与 `views[]`；已绑定项带 `bindingEpoch`，待绑定项带 `create`、`resume` 或 `recover` 的冻结意图，不能用于续租。
+`ide-use-accepted` 确认 revision，并为每条打开意图返回 `intentRevision`，供后续 PUT 校验。帧字段集精确，
+多余或未知字段一律拒绝；同一 revision 的相同内容幂等，不同内容是连接级冲突错误，更高 revision 原子替换整份列表。
+`revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision；一个连接被接受后 `browserSessionId` 固定。该身份与当前
 `eventNodeId` / `connectionId` 只证明当前页面连接的使用意图，不是绕过认证的授权凭据。
 
 AsyncTextSender 每连接一个 in-flight frame，frame 数和 UTF-8 字节预算包含在途帧，
