@@ -436,6 +436,8 @@ message IdeViewSummary {
   optional string directory = 7;
   optional string workspace_path = 8;
   IdeViewState state = 9;
+  // Lease expiry kept the view because draft recovery could not be guaranteed. Absent means false.
+  optional bool release_deferred = 10;
 }
 
 message IdeLease {

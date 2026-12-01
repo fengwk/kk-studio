@@ -228,6 +228,39 @@ class IdeThreeNodeHttpFixtureTest {
     assertEquals(3, admissionRequests.get());
   }
 
+  /** 清单从 B 单跳到 C，只发 LIST_VIEWS，且 HTTP JSON 不携带任何绑定字段。 */
+  @Test
+  void inventoryUsesOneOwnerHopAndReturnsOnlyPublicFields() throws Exception {
+    assertEquals(200, openAtB(createRequest(CLAIM)).statusCode());
+    HttpClient client = HttpClient.newHttpClient();
+    HttpRequest request =
+        HttpRequest.newBuilder(
+                origin(serverB)
+                    .resolve(
+                        "/api/ide/environments/"
+                            + ENVIRONMENT
+                            + "/views?principalUserId="
+                            + NODE_A))
+            .timeout(TIMEOUT)
+            .GET()
+            .build();
+    HttpResponse<String> result = client.send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, result.statusCode(), result.body());
+    assertEquals(
+        mapper.readTree(
+            "[{\"viewId\":\""
+                + VIEW
+                + "\",\"directoryName\":null,\"state\":\"OPEN\",\"releaseDeferred\":false}]"),
+        mapper.readTree(result.body()));
+    assertEquals(1, admissionRequests.get());
+
+    registryC.current = Optional.empty();
+    HttpResponse<String> rejected = client.send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(409, rejected.statusCode(), rejected.body());
+    assertEquals("DAEMON_NOT_READY", mapper.readTree(rejected.body()).path("reason").asText());
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), daemonTransport.actions);
+  }
+
   /** A 已关连接拒绝许可，C 不发送任何命令。 */
   @Test
   void closedEventConnectionFailsBeforeAnyDaemonCommand() throws Exception {
@@ -374,7 +407,7 @@ class IdeThreeNodeHttpFixtureTest {
   }
 
   private static final class TestRegistry implements ClusterNodeRegistry {
-    private Optional<ClusterOwnerRoute> current = Optional.empty();
+    private volatile Optional<ClusterOwnerRoute> current = Optional.empty();
     private final Map<UUID, URI> origins = new ConcurrentHashMap<>();
 
     @Override

@@ -26,6 +26,7 @@ type viewRecord struct {
 	workspacePath     string
 	state             viewState
 	cleanupFailed     bool
+	releaseDeferred   bool
 	createdAt         time.Time
 	lastProofAt       time.Time
 	hasProof          bool
@@ -378,6 +379,7 @@ func (s *Service) commitResumedBinding(binding resumeBinding, assignDirectory bo
 			view.connectionID = command.connectionID
 			view.claimID = command.claimID
 			view.cleanupFailed = false
+			view.releaseDeferred = false
 			view.forceAllowed = false
 			view.hasProof = false
 			view.createdAt = s.scheduler.Now()
@@ -408,6 +410,7 @@ func (s *Service) markResumeUnverified(view *viewRecord, registerErr error) erro
 	if view.state != viewClosing || !view.cleanupFailed {
 		_, _ = s.commitRevisionLocked()
 		view.state, view.cleanupFailed, view.forceAllowed = viewClosing, true, true
+		view.releaseDeferred = false
 		s.clearExpiryLocked(view)
 	}
 	view.bindingPending = false
@@ -747,6 +750,7 @@ func (s *Service) enterClosing(view *viewRecord, forceAllowed *bool) error {
 	_, err := s.commitRevisionLocked()
 	if err == nil {
 		view.state = viewClosing
+		view.releaseDeferred = false
 	}
 	s.clearExpiryLocked(view)
 	s.mu.Unlock()
@@ -876,6 +880,7 @@ func (s *Service) cleanupFailed(view *viewRecord, err error) error {
 			_, _ = s.commitRevisionLocked()
 		}
 		view.state, view.cleanupFailed = viewClosing, true
+		view.releaseDeferred = false
 		s.clearExpiryLocked(view)
 	}
 	s.mu.Unlock()
@@ -917,6 +922,7 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 		return
 	}
 	view.state = viewClosing
+	view.releaseDeferred = false
 	s.operations.Add(1)
 	s.mu.Unlock()
 	defer s.operations.Done()
@@ -925,15 +931,19 @@ func (s *Service) expireView(view *viewRecord, epoch int64, generation uint64) {
 	ctx, cancel := context.WithTimeout(s.lifetime, closeOperationTimeout)
 	err := s.waitViewStreams(ctx, view)
 	cancel()
+	recoveryFailed := false
 	if err == nil {
 		_, err = s.snapshotRecovery(s.lifetime, view, true)
+		recoveryFailed = err != nil
 	}
 	if err != nil {
 		s.mu.Lock()
 		if !s.closed && s.views[view.viewID] == view && !view.cleanupFailed {
-			_, _ = s.commitRevisionLocked()
-			view.state = viewOpen
-			s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
+			if _, commitErr := s.commitRevisionLocked(); commitErr == nil {
+				view.state = viewOpen
+				view.releaseDeferred = recoveryFailed
+				s.scheduleExpiryLocked(view, s.scheduler.Now().Add(viewLeaseDuration))
+			}
 		}
 		s.mu.Unlock()
 		s.emit(IdeServiceEvent{Kind: "expiry-deferred", ViewID: view.viewID, Message: SafeMessage(err)})
@@ -966,6 +976,11 @@ func (s *Service) ApplyLease(lease *protocol.IdeLease, roundStartedAt time.Time)
 		view := s.views[binding.GetViewId()]
 		if view == nil || view.state != viewOpen || view.bindingPending || view.browserSession != binding.GetBrowserSessionId() || view.bindingEpoch != binding.GetBindingEpoch() || roundStartedAt.Before(view.createdAt) || view.hasProof && !roundStartedAt.After(view.lastProofAt) {
 			continue
+		}
+		if view.releaseDeferred {
+			if _, err := s.commitRevisionLocked(); err == nil {
+				view.releaseDeferred = false
+			}
 		}
 		view.lastProofAt, view.hasProof = roundStartedAt, true
 		s.scheduleExpiryLocked(view, time.Time{})

@@ -101,34 +101,35 @@ test('runtime absence case rejects with the canonical code and never fabricates 
 })
 
 test('IDE view case checks no-READY-owner rejection for canonical view commands', async () => {
-  // 以 HTTP recorder 执行 IDE case，检查无 READY owner 时各命令的 409 unavailable + DAEMON_NOT_READY 断言；
-  // 不返回任何绑定结果，并且非 canonical environmentId 走 400 validation。
+  // 以 HTTP recorder 执行 IDE case，检查无 READY owner 时集合读取及各命令的 409 unavailable + DAEMON_NOT_READY 断言；
+  // 不返回任何视图或绑定结果，并且非 canonical environmentId 走 400 validation。
   const { ctx, calls, isDeleted } = environmentWithoutDaemon()
 
   await getCase(IDE_CASE_ID).run(ctx)
 
   const ideCalls = calls.filter((call) => call.path.includes('/api/ide/environments/'))
-  assert.equal(ideCalls.length, 7, `IDE case must exercise seven IDE requests: ${JSON.stringify(ideCalls)}`)
+  assert.equal(ideCalls.length, 8, `IDE case must exercise eight IDE requests: ${JSON.stringify(ideCalls)}`)
   const viewsPath = `/api/ide/environments/${ENVIRONMENT_ID}/views`
-  const open = ideCalls.find((call) => call.method === 'POST' && call.path === viewsPath)
-  for (const field of ['viewId', 'browserSessionId', 'eventNodeId', 'connectionId', 'claimId', 'expectedDaemonInstanceId']) {
-    assert.match(open.body[field], /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
+  const list = ideCalls.find((call) => call.method === 'GET' && call.path === viewsPath)
+  assert.ok(list, 'IDE case must request the views collection without query parameters')
+  const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+  const opens = ideCalls.filter((call) => call.method === 'PUT' && call.path.startsWith(`${viewsPath}/`) && uuid.test(call.path.slice(viewsPath.length + 1)))
+  assert.equal(opens.length, 1, 'IDE case must open exactly one view on its own environment')
+  const [open] = opens
+  const bindingFields = ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId']
+  assert.deepEqual(Object.keys(open.body).sort(), ['action', ...bindingFields, 'intentRevision'].sort())
+  for (const field of bindingFields) {
+    assert.match(open.body[field], uuid)
   }
-  assert.equal(open.body.mode, 'create')
-  assert.equal(open.body.expectedBindingEpoch, '0')
-  assert.equal(Object.hasOwn(open.body, 'documentId'), false)
-  assert.equal(Object.hasOwn(open.body, 'directory'), false)
-  const read = ideCalls.find((call) => call.method === 'GET' && call.path.includes(`/views/${open.body.viewId}?`))
+  assert.equal(open.body.action, 'create')
+  assert.equal(open.body.intentRevision, '1')
+  const read = ideCalls.find((call) => call.method === 'GET' && call.path.startsWith(`${open.path}?`))
   assert.ok(read, 'IDE case must exercise pure-read recovery')
   const query = new URL(read.path, 'http://fixture').searchParams
-  for (const field of ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId', 'expectedDaemonInstanceId']) {
+  for (const field of bindingFields) {
     assert.equal(query.get(field), open.body[field])
   }
-  assert.equal(
-    ideCalls.filter((call) => call.method === 'POST' && call.path === viewsPath).length,
-    1,
-    'IDE case must open exactly one view on its own environment',
-  )
+  assert.match(query.get('expectedDaemonInstanceId'), uuid)
   assert.ok(
     ideCalls.some((call) => call.method === 'PUT' && call.path.endsWith('/directory')),
     'IDE case must attempt a directory change',

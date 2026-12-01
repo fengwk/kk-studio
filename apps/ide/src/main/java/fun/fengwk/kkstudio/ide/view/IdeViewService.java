@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -46,6 +47,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -565,6 +567,23 @@ public class IdeViewService {
     return IdeProtocol.toViews(identity, snapshot);
   }
 
+  /** 只列出本账号已确认的绑定；未知窗口留给既有开窗和租约证明流程，不在请求里逐个查询。 */
+  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
+      EnvironmentId environmentId, UUID userId) {
+    Objects.requireNonNull(userId, "userId");
+    DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
+    IdeViewSnapshotStore.Snapshot snapshot = snapshotBoundary.refresh(environmentId, identity);
+    List<EnvironmentIdeManagedWindowDTO> windows =
+        snapshot.views().stream()
+            .filter(
+                view ->
+                    userId.equals(bindings.boundUser(identity, view.viewId(), view.bindingEpoch())))
+            .map(IdeProtocol::toManagedWindow)
+            .toList();
+    snapshotBoundary.requireCurrentGeneration(identity);
+    return windows;
+  }
+
   public EnvironmentIdeViewSnapshotDTO readView(
       EnvironmentId environmentId,
       String viewId,
@@ -644,12 +663,12 @@ public class IdeViewService {
     return binding;
   }
 
-  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
-    return bindings.boundUser(identity, viewId);
+  UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+    return bindings.boundUser(identity, viewId, epoch);
   }
 
-  void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, UUID userId) {
-    bindings.recoverUserIfUnbound(userId, identity, viewId);
+  void recoverUserBinding(DaemonConnectionIdentity identity, UUID viewId, long epoch, UUID userId) {
+    bindings.recoverUserIfUnbound(userId, identity, viewId, epoch);
   }
 
   int trackedUserBindingCount() {

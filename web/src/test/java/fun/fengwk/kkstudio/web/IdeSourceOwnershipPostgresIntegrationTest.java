@@ -143,7 +143,8 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
         1L,
         "/home/user",
         viewId.equals(VIEW_A) ? "/workspaces/first" : "/workspaces/second",
-        IdeViewState.OPEN);
+        IdeViewState.OPEN,
+        false);
   }
 
   private static String bootstrap(

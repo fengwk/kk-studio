@@ -212,9 +212,9 @@ class IdeBindingsTest {
    */
   @Test
   void userBindingsEvictDisappearedViewsAndReplacedDaemonGenerations() {
-    bindings.bindUser(USER, IDENTITY, VIEW);
+    bindings.bindUser(USER, IDENTITY, VIEW, 7L);
     UUID secondView = UUID.fromString("22222222-3333-4444-5555-666666666666");
-    bindings.bindUser(USER, IDENTITY, secondView);
+    bindings.bindUser(USER, IDENTITY, secondView, 1L);
     assertEquals(2, bindings.trackedUserBindingCount());
 
     // 快照刷新后 secondView 已不在权威快照中 -> 自动淘汰 secondView，仅保留仍在快照中的 VIEW。
@@ -244,7 +244,8 @@ class IdeBindingsTest {
         epoch,
         summary.getDirectory(),
         summary.getWorkspacePath(),
-        IdeViewState.OPEN);
+        IdeViewState.OPEN,
+        false);
   }
 
   private static IdeViewSummary view(long epoch, UUID browserSessionId) {

@@ -86,7 +86,8 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
                 1L,
                 "/managed/dir",
                 WORKSPACE_PATH,
-                IdeViewState.OPEN)));
+                IdeViewState.OPEN,
+                false)));
 
     try (HttpClient client = HttpClient.newHttpClient()) {
       URI base = URI.create("http://127.0.0.1:" + port);

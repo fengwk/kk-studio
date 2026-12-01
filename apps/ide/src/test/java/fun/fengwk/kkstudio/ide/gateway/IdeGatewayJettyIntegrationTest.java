@@ -50,6 +50,7 @@ import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
@@ -203,7 +204,8 @@ class IdeGatewayJettyIntegrationTest {
             1L,
             "/managed/dir",
             "/managed/workspace",
-            IdeViewState.OPEN);
+            IdeViewState.OPEN,
+            false);
     snapshots.accept(IDENTITY, 1L, List.of(viewSnapshot));
     sessionCookie = registry.open(IDENTITY, VIEW.toString(), 1L, "/managed/workspace", USER_ID);
 

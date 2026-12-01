@@ -41,7 +41,8 @@ public final class IdeViewSnapshotStore {
       long bindingEpoch,
       String directory,
       String workspacePath,
-      IdeViewState state) {
+      IdeViewState state,
+      boolean releaseDeferred) {
 
     public View {
       viewId = Objects.requireNonNull(viewId, "viewId");

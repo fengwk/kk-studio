@@ -22,7 +22,7 @@ final class IdeBindings {
   private final IdeCommandTransport transport;
   private final IdeBrowserUseGateway browserUse;
   private final IdeSnapshots snapshots;
-  private final Map<UserBindingKey, UUID> userBindings = new HashMap<>();
+  private final Map<UserBindingKey, UserBinding> userBindings = new HashMap<>();
 
   IdeBindings(
       IdeCommandTransport transport, IdeBrowserUseGateway browserUse, IdeSnapshots snapshots) {
@@ -128,20 +128,32 @@ final class IdeBindings {
     }
   }
 
-  synchronized void bindUser(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
+  synchronized void bindUser(
+      UUID userId, DaemonConnectionIdentity identity, UUID viewId, long epoch) {
     Objects.requireNonNull(userId, "userId");
-    UUID previous = userBindings.putIfAbsent(new UserBindingKey(identity, viewId), userId);
-    if (previous != null && !previous.equals(userId)) {
+    UserBindingKey key = new UserBindingKey(identity, viewId);
+    UserBinding previous = userBindings.get(key);
+    if (previous != null && !previous.userId().equals(userId)) {
       throw notFound();
+    }
+    if (previous == null || epoch > previous.epoch()) {
+      userBindings.put(key, new UserBinding(userId, epoch));
     }
   }
 
   synchronized void recoverUserIfUnbound(
-      UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
-    Objects.requireNonNull(userId, "userId");
-    if (transport.connectionIdentity(identity.environmentId()).filter(identity::equals).isPresent()
-        && snapshots.cachedView(identity, viewId).isPresent()) {
-      userBindings.putIfAbsent(new UserBindingKey(identity, viewId), userId);
+      UUID userId, DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+    UUID known = boundUser(identity, viewId);
+    if ((known == null || known.equals(userId))
+        && transport
+            .connectionIdentity(identity.environmentId())
+            .filter(identity::equals)
+            .isPresent()
+        && snapshots
+            .cachedView(identity, viewId)
+            .filter(view -> view.bindingEpoch() == epoch)
+            .isPresent()) {
+      bindUser(userId, identity, viewId, epoch);
     }
   }
 
@@ -149,7 +161,7 @@ final class IdeBindings {
   synchronized void confirmOpenUser(
       UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
     requireCurrentOpenView(identity, view);
-    bindUser(userId, identity, view.viewId());
+    bindUser(userId, identity, view.viewId(), view.bindingEpoch());
   }
 
   void requireCurrentOpenView(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
@@ -199,13 +211,19 @@ final class IdeBindings {
         throw IdeProtocol.staleBinding("IDE view binding changed during user verification");
       }
       // 查询期间开窗或其他核验可能已确认归属；不得覆盖。
-      bindUser(liveOwner, identity, view.viewId());
+      bindUser(liveOwner, identity, view.viewId(), view.bindingEpoch());
       requireUser(userId, identity, view.viewId());
     }
   }
 
   synchronized UUID boundUser(DaemonConnectionIdentity identity, UUID viewId) {
-    return userBindings.get(new UserBindingKey(identity, viewId));
+    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
+    return binding == null ? null : binding.userId();
+  }
+
+  synchronized UUID boundUser(DaemonConnectionIdentity identity, UUID viewId, long epoch) {
+    UserBinding binding = userBindings.get(new UserBindingKey(identity, viewId));
+    return binding == null || binding.epoch() != epoch ? null : binding.userId();
   }
 
   synchronized int trackedUserBindingCount() {
@@ -248,6 +266,8 @@ final class IdeBindings {
       Objects.requireNonNull(viewId, "viewId");
     }
   }
+
+  private record UserBinding(UUID userId, long epoch) {}
 
   /** 一条已确认的 owner 绑定：READY 实例与权威快照中的视图。 */
   record Binding(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {}

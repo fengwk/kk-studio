@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -23,6 +24,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -98,6 +101,24 @@ public class IdeClusterClient {
         owner,
         request,
         EnvironmentIdeViewDTO.class);
+  }
+
+  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
+      EnvironmentId environmentId, ClusterOwnerRoute owner, StudioPrincipal principal) {
+    EnvironmentIdeManagedWindowDTO[] windows =
+        exchange(
+            "GET",
+            IdeInternalPaths.withPrincipal(IdeInternalPaths.viewsPath(environmentId), principal),
+            owner,
+            null,
+            EnvironmentIdeManagedWindowDTO[].class,
+            true,
+            false);
+    if (windows == null || Arrays.stream(windows).anyMatch(Objects::isNull)) {
+      throw DomainException.unavailable(
+          "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid window list");
+    }
+    return List.of(windows);
   }
 
   public EnvironmentIdeViewSnapshotDTO readView(

@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -115,6 +117,15 @@ public class ClusterEnvironmentIdeInternalController {
         readBody(request, EnvironmentIdeOpenViewDTO.class, strictOpenViewMapper);
     return localEnvironmentIdeService.openView(
         environment, viewId, body, principal(principalUserId, principalUsername, principalRole));
+  }
+
+  @GetMapping("/views")
+  public List<EnvironmentIdeManagedWindowDTO> listManagedWindows(
+      @PathVariable UUID environmentId,
+      @RequestParam UUID principalUserId,
+      HttpServletRequest request) {
+    EnvironmentId environment = authenticateAndAuthorize(request, environmentId);
+    return localEnvironmentIdeService.listManagedWindows(environment, principalUserId);
   }
 
   @GetMapping("/views/{viewId:" + VIEW_ID + "}")

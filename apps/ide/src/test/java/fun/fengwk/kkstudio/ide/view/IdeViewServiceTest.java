@@ -33,11 +33,13 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
+import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketTestAccess;
@@ -1218,10 +1220,45 @@ class IdeViewServiceTest {
 
     lateRev2.get(2, TimeUnit.SECONDS);
     assertTrue(blockingTickets.consume(newTicket).isPresent());
-    assertEquals(USER_ID, service.boundUser(current, VIEW));
+    assertEquals(USER_ID, service.boundUser(current, VIEW, 3L));
     if (replaceGeneration) {
-      assertNull(service.boundUser(identity, VIEW));
+      assertNull(service.boundUser(identity, VIEW, 1L));
     }
+  }
+
+  /** 清单只信当前 epoch 的已知归属，不为陌生窗口查询事件节点或签发票据。 */
+  @Test
+  void inventoryUsesOnlyEstablishedAccountBindingsForTheSnapshotEpoch() {
+    UUID unknownViewId = UUID.fromString("88888888-8888-4888-8888-888888888888");
+    UUID otherUser = UUID.fromString("99999999-9999-4999-8999-999999999999");
+    IdeViewSummary opened = summary(7L, CLAIM);
+    IdeViewSummary unknown =
+        opened.toBuilder().setViewId(unknownViewId.toString()).setBindingEpoch(8L).build();
+    transport.replies.add(snapshot(9L, opened, unknown));
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    int ticketCount = IdeBootstrapTicketTestAccess.pendingCount(tickets);
+    IdeViewSummary deferred =
+        opened.toBuilder().setDirectory("C:\\private\\project\\").setReleaseDeferred(true).build();
+    transport.replies.add(snapshot(10L, deferred, unknown));
+    assertEquals(
+        List.of(
+            new EnvironmentIdeManagedWindowDTO(
+                VIEW.toString(), "project", EnvironmentIdeViewState.OPEN, true)),
+        service.listManagedWindows(ENV, USER_ID));
+    transport.replies.add(snapshot(10L, deferred, unknown));
+    assertTrue(service.listManagedWindows(ENV, otherUser).isEmpty());
+    assertEquals(ticketCount, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    IdeViewSummary replacement =
+        unknown.toBuilder().setViewId(VIEW.toString()).setBindingEpoch(11L).build();
+    transport.replies.add(snapshot(12L, replacement, unknown));
+    assertTrue(service.listManagedWindows(ENV, USER_ID).isEmpty());
+    assertEquals(
+        List.of(
+            IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS, IdeAction.LIST_VIEWS),
+        actions());
+    assertEquals(1, browserUse.admissions.size());
+    assertTrue(browserUse.queries.isEmpty());
+    assertEquals(0, browserUse.ownerLookups.get());
   }
 
   /** 切主后只能从原认证连接恢复归属；未创建和已关闭的视图不保留归属。 */
@@ -1256,7 +1293,13 @@ class IdeViewServiceTest {
                     ENV, VIEW.toString(), readRequest(BROWSER_SESSION), otherPrincipal));
     assertEquals("RESOURCE_NOT_FOUND", foreignRead.reason());
     assertEquals(1, service.trackedUserBindingCount());
-    assertEquals(USER_ID, service.boundUser(identity, VIEW));
+    assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    assertEquals(
+        List.of(
+            new EnvironmentIdeManagedWindowDTO(
+                VIEW.toString(), "dir", EnvironmentIdeViewState.OPEN, false)),
+        service.listManagedWindows(ENV, USER_ID));
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
@@ -1337,7 +1380,7 @@ class IdeViewServiceTest {
     assertEquals(
         freshViewId.toString(), openView(freshViewId.toString(), create, PRINCIPAL).getViewId());
     DaemonConnectionIdentity identity = transport.connectionIdentity(ENV).orElseThrow();
-    assertNull(service.boundUser(identity, VIEW));
+    assertNull(service.boundUser(identity, VIEW, 7L));
     assertTrue(snapshot().find(VIEW).isPresent());
   }
 
@@ -1587,6 +1630,7 @@ class IdeViewServiceTest {
     private Runnable onAdmission = () -> {};
     private volatile UUID authenticatedOwner;
     private RuntimeException ownerLookupFailure;
+    private final AtomicInteger ownerLookups = new AtomicInteger();
 
     @Override
     public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
@@ -1621,6 +1665,7 @@ class IdeViewServiceTest {
     @Override
     public Optional<Proofs> authenticatedBoundProofs(
         UUID eventNodeId, UUID connectionId, UUID browserSessionId) {
+      ownerLookups.incrementAndGet();
       if (!EVENT_NODE.equals(eventNodeId)
           || !CONNECTION.equals(connectionId)
           || !BROWSER_SESSION.equals(browserSessionId)) {

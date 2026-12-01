@@ -759,6 +759,14 @@ export interface EnvironmentIdeCloseViewDTO {
   discard: boolean
 }
 
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO */
+export interface EnvironmentIdeManagedWindowDTO {
+  viewId: string
+  directoryName: string | null
+  state: EnvironmentIdeViewState
+  releaseDeferred: boolean
+}
+
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Create */
 export interface EnvironmentIdeOpenViewCreate {
   action: 'create'
@@ -3146,6 +3154,10 @@ export interface ApiRoutes {
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
     response: HarnessThreadTreeNodeDTO[]
+  }
+  'GET /api/ide/environments/{environmentId}/views': {
+    path: { environmentId: string }
+    response: EnvironmentIdeManagedWindowDTO[]
   }
   'GET /api/ide/environments/{environmentId}/views/{viewId}': {
     path: { environmentId: string; viewId: string }
