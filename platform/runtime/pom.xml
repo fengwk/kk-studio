@@ -230,7 +230,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.platform.cluster.RealtimeSubscriptionService</include>
+                                        <include>fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService</include>
                                         <include>fun.fengwk.kkstudio.platform.environment.gateway.EnvironmentDaemonGateway</include>
                                         <include>fun.fengwk.kkstudio.platform.harness.read.TextReadWindow</include>
                                         <include>fun.fengwk.kkstudio.platform.notification.SubscriptionFanOut</include>
