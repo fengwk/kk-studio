@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 from build import build_to_output  # noqa: E402
 from build_managed import build_managed  # noqa: E402
+from managed_startup import replace_once  # noqa: E402
 from theme_compiler import (  # noqa: E402
     ThemeCompileError,
     compile_theme,
@@ -79,6 +80,14 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
             with self.assertRaisesRegex(ThemeCompileError, "Managed runtime SHA-256 mismatch"):
                 build_managed(archive, output)
             self.assertFalse(output.exists())
+
+    def test_managed_patch_rejects_missing_or_ambiguous_native_seams(self) -> None:
+        # A changed minified layout must never be patched speculatively.
+        for text in ("missing", "seam seam"):
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(ThemeCompileError, "must occur exactly once"):
+                    replace_once(text, "seam", "patch")
+        self.assertEqual(replace_once("before seam after", "seam", "patch"), "before patch after")
 
     def test_manifest_gate_rejects_executable_keys_and_wildcard_engine(self) -> None:
         # Test intent: declarative manifest validation fails closed on executable keys or wildcard engines.

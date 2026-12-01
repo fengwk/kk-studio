@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a local, theme-only derivative of the pinned managed Linux AMD64 runtime."""
+"""Build a local derivative of the pinned managed Linux AMD64 runtime."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from typing import BinaryIO
 
 sys.dont_write_bytecode = True
 
+from managed_startup import WORKBENCH, apply_startup_palette
 from theme_compiler import (
     ThemeCompileError,
     assemble_theme,
@@ -33,7 +34,6 @@ PLATFORM = "linux-amd64"
 ARCHIVE_ROOT = f"code-server-{RUNTIME_VERSION}-{PLATFORM}"
 DERIVED_ARCHIVE = f"{ARCHIVE_ROOT}-kk-theme-local.tar.gz"
 VSCODE = Path("lib/vscode")
-WORKBENCH = Path("out/vs/code/browser/workbench/workbench.js")
 DEFAULT_THEMES = VSCODE / "extensions/theme-defaults"
 CONTRIBUTION = DEFAULT_THEMES / "package.json"
 THEME_PATH = DEFAULT_THEMES / "themes/kk-studio-dark.json"
@@ -77,13 +77,15 @@ def derive_payload(runtime: Path, repo_root: Path) -> tuple[dict[Path, bytes], d
     if (runtime / THEME_PATH).exists() or any(name in (t.get("id"), t["label"]) for t in themes):
         raise ThemeCompileError(f"Native theme contribution already exists: {name}")
     themes.append({"id": name, "label": name, "uiTheme": "vs-dark", "path": "./themes/kk-studio-dark.json"})
+    theme = assemble_theme(mapping, colors, syntax)
     payload = {
         CONTRIBUTION: format_json_bytes(manifest),
-        THEME_PATH: format_json_bytes(assemble_theme(mapping, colors, syntax)),
+        THEME_PATH: format_json_bytes(theme),
+        **{VSCODE / path: data for path, data in apply_startup_palette(app, theme).items()},
     }
     evidence = {
         "vscodeVersion": VSCODE_VERSION,
-        "workbenchSha256": file_sha256(app / WORKBENCH),
+        "inputWorkbenchSha256": file_sha256(app / WORKBENCH),
         "registryIds": len(registry),
         "mappedColors": len(colors),
         "syntaxEntry": upstream["path"],
@@ -96,23 +98,26 @@ def derive_payload(runtime: Path, repo_root: Path) -> tuple[dict[Path, bytes], d
 
 
 def write_derivative(source: BinaryIO, destination: Path, payload: dict[Path, bytes]) -> None:
-    replacement = f"{ARCHIVE_ROOT}/{CONTRIBUTION.as_posix()}"
+    pending = {f"{ARCHIVE_ROOT}/{path.as_posix()}": data for path, data in payload.items()}
+    theme_path = f"{ARCHIVE_ROOT}/{THEME_PATH.as_posix()}"
     with (
         tarfile.open(fileobj=source, mode="r|gz") as original,
         destination.open("xb") as output,
         gzip.GzipFile(filename="", fileobj=output, mode="wb", compresslevel=6, mtime=0) as compressed,
         tarfile.open(fileobj=compressed, mode="w|") as derived,
     ):
-        # Preserve the verified input order, metadata and symlinks. Only these two assets differ.
+        # Preserve the verified input order, metadata and symlinks outside the payload.
         for member in original:
-            if member.name == replacement:
-                data = payload[CONTRIBUTION]
+            data = pending.pop(member.name, None)
+            if data is not None:
                 member.size = len(data)
                 derived.addfile(member, io.BytesIO(data))
             else:
                 derived.addfile(member, original.extractfile(member) if member.isfile() else None)
-        data = payload[THEME_PATH]
-        member = tarfile.TarInfo(f"{ARCHIVE_ROOT}/{THEME_PATH.as_posix()}")
+        if pending.keys() != {theme_path}:
+            raise ThemeCompileError("Pinned archive must contain every patch target and no KK theme")
+        data = pending[theme_path]
+        member = tarfile.TarInfo(theme_path)
         member.size = len(data)
         derived.addfile(member, io.BytesIO(data))
 

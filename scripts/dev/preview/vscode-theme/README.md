@@ -44,7 +44,7 @@ python3 -B -m unittest scripts/dev/preview/vscode-theme/test_theme.py -v
 
 ## 受管构建与浏览器验证
 
-`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.146.0-kk.1` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档仅在 `theme-defaults` 添加声明式贡献和主题 JSON；不改启动代码、默认主题、官方版本或 Daemon manifest，不含 DOM 注入。
+`build_managed.py` 使用 `daemon/runtime-manifest.json` 固定的 `4.146.0-kk.1` Linux AMD64 归档，先校验 SHA-256，再离线构建本地派生归档。工作台颜色仍来自同一份映射；任何未注册的映射键都会使构建失败。语法使用归档本身的 `Dark Modern → Dark+ → Dark (Visual Studio)`，不读取桌面预览的 vendor。派生归档添加 `theme-defaults` 声明式贡献，并接线原生启动配置与 HTML 模板。只处理校验通过的固定归档及唯一匹配的原生接线点，不改官方版本或 Daemon manifest，不含运行后 DOM 注入。
 
 从仓库根目录运行（Python 3.12+）；两次输出在同一工具链下应逐字节一致：
 
@@ -67,7 +67,7 @@ TMPDIR="$ROOT" unshare -Urn sh -c '
 ' sh "$TOOLS" "$ARCHIVE" > "$ROOT/probe-evidence.json"
 ```
 
-显式工作区主题在同源、同浏览器上下文的不同 view 中交叉重载后分别生效；没有工作区覆盖的 view 仍共用用户级主题偏好。探针暂缓工作台 JS 时可以复现白底，因此不能用主题加载成功推断首帧不白。受管根路由当前通过 `x-kk-managed-view: 1` 在 `lib/vscode/out/server-main.js` 注入 `configurationDefaults`（`Dark Modern`）及 `initialColorTheme`（编辑器底色 `#1f1f1f`）。要统一启动色，需在受管入口将主题默认值和 `initialColorTheme` 接到同源产物，并在 `workbench.html` 的受管响应中提供 JS 执行前的背景。若产品要求按窗口选择不同主题，需将选择随 view 传入；可用每个 `.code-workspace` 的 `settings.workbench.colorTheme` 做窗口内覆盖，不能将选择写到共享的 `User/settings.json`。探针不覆盖 Studio iframe 的遮罩时序，也不代替用户目检。
+显式工作区主题在同源、同浏览器上下文的不同 view 中交叉重载后分别生效；没有工作区覆盖的 view 仍共用用户级主题偏好。派生包的私有 view 路由用 `x-kk-managed-view: 1` 触发 `server-main.js` 的 KK 主题默认值、同源 `initialColorTheme` 和模板中的不透明背景。该背景只在工作台 DOM 创建前生效，普通请求无该规则，显式其他主题不使用 KK 原生种子。HTML 阶段无法得知尚未加载的用户或工作区偏好，显式浅色也可能先见受管启动底色；原生工作台仍按其选择呈现。探针在工作台模块被暂缓时分别采样受管页及普通页，并验证浅色工作台建立后不再命中启动背景。若产品要求按窗口选择不同主题，需将选择随 view 传入；可用每个 `.code-workspace` 的 `settings.workbench.colorTheme` 做窗口内覆盖，不能将选择写到共享的 `User/settings.json`。探针不覆盖 Studio iframe 的遮罩时序，也不代替用户目检。
 
 ## 本地预览与安装方式
 
