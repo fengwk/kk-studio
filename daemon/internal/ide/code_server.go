@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -360,6 +361,14 @@ func (m *codeServerManager) launchProcess(ctx context.Context, launch CodeServer
 		}),
 	})
 	if err != nil {
+		if errors.Is(err, native.ErrScopeNotConverged) {
+			// Leave the unproven attempt's directory on disk, outside future starts and stops.
+			m.mu.Lock()
+			m.ipcDirectory = ""
+			m.mu.Unlock()
+		} else {
+			_ = m.removeIPCDirectory() // A cleanup failure is logged and the path retained for Close.
+		}
 		return nil, 0, nil, NewError("code-server could not be started", "UNAVAILABLE")
 	}
 	processExit := make(chan struct{})
@@ -390,7 +399,7 @@ func (m *codeServerManager) startArguments(launch CodeServerLaunch, port int) ([
 	return append(args, "--config", m.paths.ConfigFile, "--bind-addr", fmt.Sprintf("127.0.0.1:%d", port), "--auth", "password", "--user-data-dir", m.paths.UserDataDir, "--extensions-dir", m.paths.ExtensionsDir, "--disable-telemetry", "--disable-update-check", "--disable-workspace-trust", "--disable-getting-started-override"), nil
 }
 
-// ensureIPCDirectory creates the private session-socket directory once per manager.
+// ensureIPCDirectory allocates a private session-socket directory if none is owned.
 func (m *codeServerManager) ensureIPCDirectory() (string, error) {
 	m.mu.Lock()
 	ipcDirectory := m.ipcDirectory
@@ -412,6 +421,26 @@ func (m *codeServerManager) ensureIPCDirectory() (string, error) {
 	return ipcDirectory, nil
 }
 
+// removeIPCDirectory removes only the owned path, after the caller has established
+// there is no live process scope using it. Startup and stop serialize access to it.
+func (m *codeServerManager) removeIPCDirectory() error {
+	m.mu.Lock()
+	directory := m.ipcDirectory
+	m.mu.Unlock()
+	if directory == "" {
+		return nil
+	}
+	if err := os.RemoveAll(directory); err != nil {
+		failure := NewError("code-server IPC storage could not be removed", "UNAVAILABLE")
+		slog.Warn(failure.Message)
+		return failure
+	}
+	m.mu.Lock()
+	m.ipcDirectory = ""
+	m.mu.Unlock()
+	return nil
+}
+
 // abandonStart terminates a process that failed health or login and reports the original cause.
 func (m *codeServerManager) abandonStart(process native.ManagedProcess, cause error) error {
 	if terminateErr := process.Terminate(context.Background(), 5*time.Second); terminateErr != nil {
@@ -422,6 +451,7 @@ func (m *codeServerManager) abandonStart(process native.ManagedProcess, cause er
 		m.process = nil
 	}
 	m.mu.Unlock()
+	_ = m.removeIPCDirectory() // A cleanup failure is logged and the path retained for Close.
 	return cause
 }
 
@@ -576,18 +606,7 @@ func (m *codeServerManager) stop(ctx context.Context, closeManager bool) error {
 		}
 	}
 	if err == nil {
-		m.mu.Lock()
-		ipcDirectory := m.ipcDirectory
-		m.mu.Unlock()
-		if ipcDirectory != "" {
-			if removeErr := os.RemoveAll(ipcDirectory); removeErr != nil {
-				err = NewError("code-server IPC storage could not be removed", "UNAVAILABLE")
-			} else {
-				m.mu.Lock()
-				m.ipcDirectory = ""
-				m.mu.Unlock()
-			}
-		}
+		err = m.removeIPCDirectory()
 	}
 	m.finishStop(done, err)
 	return err
