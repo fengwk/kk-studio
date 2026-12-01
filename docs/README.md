@@ -1,7 +1,7 @@
 # 文档导航
 
 首次使用从[项目 README](../README.md)开始；理解代码先读[系统设计](system-design.md)。
-模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。共享 Workspace、定时执行与存储按[成员方案](workspace-membership.md)的最终契约说明；不代表任一发行版或部署已经切换。
+模块文档说明具体契约和实现，运行指南提供配置、命令与安全操作路径。[共享 Workspace](workspace-membership.md)说明当前代码中的成员访问、定时执行和空库切换要求。
 
 ## 我现在要做什么
 
@@ -14,7 +14,7 @@
 | 修改页面或共享 UI，保持紧凑与一致 | [Frontend：视觉与交互语言](modules/frontend.md#视觉与交互语言) |
 | 理解 Harness 的架构、库表、模型字段、执行与接口 | [Harness](workspace-harness.md) |
 | 理解工作区的产品概念和模型 | [产品设计与模型映射](workspace-design.md) |
-| 评审共享空间的成员分配、资源访问、定时执行与数据库切换 | [共享 Workspace 与数据库精简实施方案](workspace-membership.md)（目标设计） |
+| 核对共享空间的成员分配、资源访问、定时执行与数据库切换 | [共享 Workspace 与数据库精简](workspace-membership.md) |
 | 核对工作区操作的接口、事务和事件 | [交互与底层链路](workspace-interactions.md) |
 | 修改工作区的颜色、间距、焦点和组件样式 | [视觉语言与组件体系](workspace-ui.md) |
 | 评审 Workspace/IDE 重构、性能与体验改进并试用主题 | [实施设计与主题预览](workspace-implementation.md)（目标设计，不代表全部已发布） |

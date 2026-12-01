@@ -65,7 +65,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private StudioAccountService accounts;
-  @Autowired private WorkspaceService chatSpaces;
+  @Autowired private WorkspaceService workspaces;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ObjectMapper mapper;
 
@@ -228,11 +228,11 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                     .token())
             .orElseThrow();
     var space =
-        chatSpaces.create(
+        workspaces.create(
             admin,
             UUID.randomUUID(),
             new WorkspaceService.Create(title, "root", "default-assistant", null, false));
-    chatSpaces.addMember(admin, space.id(), userId);
+    workspaces.addMember(admin, space.id(), userId);
     jdbc.update(
         """
         insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)

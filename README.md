@@ -7,10 +7,8 @@ Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent �
 最短使用链路：
 
 ```text
-启动 Studio -> Provider -> Model -> Agent -> Chat Space -> Session
-                                                        |             |
-                                                        |             +-> Thread 执行与分支
-                                                        +-> Thread 选择 Environment（需要主机工具时）
+管理员：启动 Studio → 配置 Provider、Model、Agent → 创建 Workspace 并分配成员
+成员：打开获分配的 Workspace → 创建 Session → 在 Thread 中对话、分支或选择 Environment
 ```
 
 > Studio 使用内置用户登录与资源授权。默认本地栈只监听 `127.0.0.1`；部署到局域网或公网前，必须配置 TLS 和访问控制。
@@ -19,7 +17,7 @@ Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent �
 
 | 能力 | 用途 |
 | --- | --- |
-| Workspace 与 Agent | Chat Space、目录中的 Session/Canvas 资源、流式对话、历史分支、工具调用，以及可恢复的执行状态 |
+| Workspace 与 Agent | 成员共享目录和 Session/Canvas，可进行流式对话、创建历史分支、调用工具和恢复执行 |
 | Model Catalog | 分别管理 Provider、真实模型 ID、上下文限制、能力、Variant、价格与按顺序降级的模型组 |
 | Agent 能力组合 | 为 Agent 选择模型、系统提示词、Tools、Skills 和 Subagents；运行环境在 Thread 中选择 |
 | Environment | 通过独立 Daemon 在指定主机上执行文件读写、搜索、命令和 LSP 能力 |
@@ -86,7 +84,8 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
 3. 打开 [Agent](http://localhost:8080/settings/agents)，新建 Agent。
    - 选择 Model，填写系统提示词。
    - 第一次对话可以先不配置 Tools、Skills 或 Subagents。
-4. 打开工作区，创建 Chat Space 并在其中创建 Session，发送第一条消息开始对话。
+4. 打开[设置 → 系统 → 工作空间](http://localhost:8080/settings/workspaces)，创建一个 Workspace，在成员管理中分配要使用它的账号。管理员要使用这个空间，也需要显式加入。
+5. 使用已分配的账号打开 Workspace，创建 Session，发送第一条消息开始对话。未设置空间默认 Agent 时，在草稿中为这次会话选择 Agent。
 
 如果调用失败，Thread 中会保留错误；会话的调试视图可查看请求预览、活动调用的冻结请求与执行事件。
 

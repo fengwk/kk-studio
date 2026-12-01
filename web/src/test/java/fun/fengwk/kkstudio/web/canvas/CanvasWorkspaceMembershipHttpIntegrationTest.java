@@ -346,9 +346,9 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
 
   private static String createTextNodeCommand(String key, UUID nodeId, String text) {
     return """
-        {"idempotencyKey":"%s","commands":[{"type":"CREATE_NODE","nodeId":"%s","name":"node","transform":{"x":0,"y":0,"width":10,"height":10},"resources":[{"type":"TEXT","name":"text","textContent":"%s"}]}]}
+        {"idempotencyKey":"%s","commands":[{"type":"CREATE_NODE","nodeId":"%s","name":"%s","transform":{"x":0,"y":0,"width":10,"height":10},"resources":[{"type":"TEXT","name":"text","textContent":"%s"}]}]}
         """
-        .formatted(key, nodeId, text);
+        .formatted(key, nodeId, text, text);
   }
 
   private static String createBlobNodeCommand(String key, UUID nodeId, String uploadId) {

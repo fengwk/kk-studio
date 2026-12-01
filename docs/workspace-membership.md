@@ -1,8 +1,8 @@
-# 共享 Workspace 与数据库精简实施方案
+# 共享 Workspace 与数据库精简
 
 **系统管理员分配空间，成员使用空间；业务资源只归属一个空间，未提交的上传仍属于上传者。** 分配给第二个人，是让他访问同一份对话和画布，不是复制数据。移除第一个人，是撤销他的访问和未来的自动运行，不是删除他的贡献。
 
-本文是待实施的目标设计，不是当前发行版的权限说明。[现行 Workspace 模型](workspace-design.md)、[现行 Schema](modules/schema.md)和[唯一 V1 基线](../schema/src/main/resources/db/migration/V1__schema.sql)描述当前代码。所有 Studio 节点共用一份 PostgreSQL Schema；账号、登录会话和现有 `ADMIN` / `USER` 两种角色不变。空间不另设 owner、访客、读写等级或资源 ACL。现有部署不因本方案被授权修改或清空。
+本文说明当前代码中的成员访问、定时执行、存储约束和空库切换路径。所有 Studio 节点共用一份 PostgreSQL Schema。账号仍只有 `ADMIN` / `USER` 两种角色，空间不另设 owner、访客、读写等级或资源 ACL。表结构以[唯一 V1 基线](../schema/src/main/resources/db/migration/V1__schema.sql)为准；现有部署切换前须按下文验证备份并获得授权。
 
 ## 管理权与内容访问权
 
@@ -58,7 +58,7 @@ studio_user ──< login_session
 
 **选择本次会话使用的 Agent，不等于修改空间默认 Agent。** 新建 Session 请求支持 `agentName`，未提供时使用空间默认 Agent。模型变体按所选 Agent 的设置解析，不新增空间默认模型列；环境和 YOLO 沿用本次显式值优先、空间默认值次之的规则。若两处都没有可用 Agent，让成员在草稿中选择，不要求先获得管理员权限。选择按服务端目录与 Driver 能力校验，在接受首条命令时冻结；改全局配置和改空间默认值仍只限管理员。已存在会话的固定 Agent 不被覆盖。
 
-产品实体统一 `Workspace`，实体 DTO 用 `id`，其他 DTO 的空间引用和 URL 参数用 `workspaceId`。Java/TypeScript、存储键、错误码、i18n 和生成契约使用同一命名；待办用 `source` 表示来源，区分 `WORKSPACE` 和 `AGENT_TASK`，不再把来源称为用户 owner。删除 `ChatSpace`、`/api/chat-spaces`、`/chat-spaces/:spaceId`、`CHAT_SPACE`、`LAST_ACTIVE_CHAT_SPACE`、旧 WS 类型与旧键读取；不设重定向。通用事件信封自己的 `id` 不另加重复字段。IDE 的 `workspacePath`、`.code-workspace`、节点 owner 和上传者不是产品空间，不做全仓字符串替换。
+产品实体统一为 `Workspace`，实体 DTO 用 `id`，其他 DTO 的空间引用和 URL 参数用 `workspaceId`。待办用 `source` 区分 `WORKSPACE` 和 `AGENT_TASK`，通用事件信封只保留自己的 `id`。旧客户端的路由、订阅类型和本地状态键不在当前接口契约内。
 
 ## 一条授权路径覆盖所有资源
 
@@ -83,7 +83,7 @@ Workspace 授权隔离的是 Studio 内的数据，不是宿主操作系统。�
 
 ## 定时任务：执行身份与待触发时间分别只有一个来源
 
-规则和「以谁身份运行」由 `workspace_schedule` 保存；下一次**待处理排期**只在 `durable_work.available_at`；`workspace_schedule_run` 记录的是触发/提交结果，不是模型完成结果。成员制改变“谁可以提交”，不改变通用调度器、[数据库时间与 Work 租约](modules/work.md)。排期去重与权限替换分两个切片验收。
+`workspace_schedule` 保存规则和自动执行身份，`durable_work.available_at` 是唯一的下一次**待处理排期**。`workspace_schedule_run` 记录触发或提交结果，不是模型完成结果。所有节点按同一[数据库时间与 Work 租约](modules/work.md)处理任务。
 
 | 操作 | 执行身份与排期 |
 | --- | --- |
@@ -93,9 +93,9 @@ Workspace 授权隔离的是 Studio 内的数据，不是宿主操作系统。�
 | 移除成员、禁用账户 | 同一事务暂停指定范围内该账号的启用任务，推进其配置版本、删除对应 Work 并通知。移除成员只作用于该空间；禁用账户覆盖其所有空间。保留任务、原执行人和记录；不影响其他人的排期，重新加入也不自动启用 |
 | 手动运行 | 任一当前成员以本人身份点击，暂停的任务也可运行，不改自动执行人、不改排期。手动 occurrence 以「当前账号 + 请求键」区分，自动 occurrence 以规则选定的 UTC 时刻区分；仍用 `(schedule_id, occurrence_key)` 唯一和确定性 Harness 提交键 |
 
-[定时任务服务](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceSchedules.java)和[规则仓储](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleRepository.java)的实施要点：
+[定时任务服务](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceSchedules.java)和[规则仓储](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleRepository.java)遵循以下事务约定：
 
-1. 移除 `next_due_at`、`advance` 和双时间相等检查。列表/详情按 `w.target_type='SCHEDULE' AND w.target_id=s.id` 一次 `LEFT JOIN` 投影 `nextDueAt`；不能过滤掉已领取 Work，也不能用 `lease_until` 表示排期。无 Work 返回 null；一次性任务处理完可保持 `enabled=true` 而没有下一次。锁规则的联查使用 `FOR UPDATE OF s`，不提前锁 JOIN 的 Work 行。
+1. 列表和详情从对应的 SCHEDULE Work 投影 `nextDueAt`，已领取的 Work 也参与投影；`lease_until` 只表示租约截止。无 Work 返回 null；一次性任务处理完可保持 `enabled=true` 而没有下一次。联查锁规则用 `FOR UPDATE OF s`，不提前锁 Work 行。
 2. [通用 Work](../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java) 对已有行的 `requestAt` 只会取更早值；改期继续在同一事务删旧建新。配置版本与 `wakeVersion` 不是一回事：重建的 Work 可从 1 开始，旧 Worker 必须同时受随机租约 token、版本及数据库截止时间约束。claim、续租和接管不改排期。调度器归还未开工的 `SCHEDULE` 时，用明确的“只释放租约，保留 due”操作：锁行后取数据库时间，token 失配或过期返回未释放，只清租约字段，不改 wake 或 due；沿用已有通知。复用 Work 模块的写入口，不改[其他 Work 的 release 语义](../common/src/main/java/fun/fengwk/kkstudio/common/work/WorkState.java)，不新增第二个调度器。
 3. 自动任务先在独立短事务 claim。业务事务先只读定位本次 `workspaceId/runAsUserId`，按账号 → 空间 → 成员 → 任务取锁，复验当前执行人、账号启用、成员存在、规则启用、Work 到期及此次 claim。此身份不要求交互式登录。若执行人、规则或 claim 已换，旧 Worker 无副作用退出。若仍是同一启用规则和有效 claim，但账号已停用或已非成员，则由调度器在原事务暂停规则、递增版本、撤销此 Work 并通知；不提交命令、不生成虚假的运行记录，也不让失效任务反复被领取。数据库不可用不等于失去资格，失败回滚。
 4. 保留[补跑与时区算法](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleTiming.java)：排期是下界，不一定等于 `scheduled_at`。每分钟任务从 10:00 等到 10:05，最多补最近的 10:05；区间 `[now − 10min, now]` 内没有不早于 due 的规则时刻，则以原 due 记 `SKIPPED/EXPIRED`。不更改夏令时、目标未结算时跳过等规则。正常路径在同一物理事务接受 Harness 命令、写 run、推进到下一时刻或删除 Work；最终锁 Work 后以新的数据库时间复验租约，失权则全部回滚。
@@ -111,40 +111,23 @@ Workspace 授权隔离的是 Studio 内的数据，不是宿主操作系统。�
 - **断线与竞态**：LISTEN 重连、浏览器重连或 refresh 时先重验身份和可见范围，再请求/发送全量快照；过时订阅句柄的异步结果不能复活旧订阅。跨节点回拉的大载荷也必须经过最终用户准入。以传输前最后一次主库授权快照为界：撤权提交后发起的新准入不能成功；先于撤权获准、已进入本次发送的数据可能随后到达。数据库提交和网络发送不是原子操作。周期复核用于清理空闲订阅，而非允许继续发正文的宽限期。
 - **个人状态**：最近空间按用户保存；布局、展开状态、草稿、画布视口和未知操作记录按用户与所属空间/资源隔离，标签页身份按实际用途区分。[路由和查询缓存](../frontend/src/app/WorkspaceRoute.tsx)不能在切换账号、刷新成员列表或恢复标签页时先展示未验证的旧正文。确认失权后卸载受影响的窗格、取消请求和订阅、丢弃旧结果、清除服务端正文/快照与签名 URL 的应用缓存，回到仍可访问的空间或空态。属于本人的未发送草稿、结果未知的请求键隔离封存，不转交其他成员、不自动补发；未重新获权不据此打开资源。网络错误不是永久撤权，不因此删除草稿。已授权用户存下的文件、截屏和离线副本不受远程擦除保证。
 
-## 其余库表如何精简
+## 资源、Blob 和上传的持久化约束
 
-成员表是唯一必须新增的业务表。以下改动分开交付，不作为成员授权生效的条件。
+**资源放置 ID 取自领域外键。** `workspace_resource.id` 是 `coalesce(session_id, canvas_id)` 的存储生成列和主键。写入只填 Session 或 Canvas 外键，保留两类外键及互斥约束。
 
-**Blob 只存引用数，不再同时写状态。** 删除 `storage_blob.state`。`ref_count` 非空且非负：正数表示可用，0 表示待删除。新 Blob 从第一份引用开始；按 `(sha256, size_bytes)` 去重的部分唯一索引和 `ON CONFLICT` 使用同一谓词 `WHERE ref_count > 0`。retain、签名、消费、登记归档索引只接受正计数；release 原子递减，零计数不可复活。相同字节可以得到新 ID，不能覆盖旧 Blob 的媒体事实。保留持有边、提交后清扫、在途对象写入宽限及墓碑的 `next_attempt_at`、`retire_after`。引用计数对账只产出差异报告，不按报告自动删对象。见 [Blob 仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/persistence/StorageBlobRepository.java)和[回收入口](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageBlobManager.java)。
+**Blob 的可用性由引用数决定。** `storage_blob.ref_count` 非空且非负：正数表示可用，0 表示待删除。新 Blob 从第一份引用开始；按 `(sha256, size_bytes)` 去重的部分唯一索引和 `ON CONFLICT` 使用同一谓词 `WHERE ref_count > 0`。retain、签名、消费、登记归档索引只接受正计数；release 原子递减，零计数不可复活。相同字节可以得到新 ID，不能覆盖旧 Blob 的媒体事实。保留持有边、提交后清扫、在途对象写入宽限及墓碑的 `next_attempt_at`、`retire_after`。引用计数对账只产出差异报告，不按报告自动删对象。见 [Blob 仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/persistence/StorageBlobRepository.java)和[回收入口](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageBlobManager.java)。
 
-**上传只声明一次格式，真实格式仍由服务端判断。** 删除 `storage_upload.image_format` 及上传预约、PENDING/READY DTO 的重复 `format`。前端按缩放后实际上传文件的 MIME 作声明，不用源文件扩展名。原始和存储尺寸四列全空或全非空；有尺寸时，必须是合法图片 MIME，四个尺寸为正，保留现有像素预算。浏览器直传图片须声明完整尺寸；服务端 staging 可没有尺寸，不能由 `image/png` 补造。完成上传和去重复用时仍核对声明与服务端事实；字节探针、长度、SHA、旋转、动画及 HEIC/HEIF 校验不变。同步更新[上传校验](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadImageMetadata.java)、Composer/Canvas、生成契约和 E2E 数据，不删除探针的格式字段。
-
-| 其余候选 | 决定条件 |
-| --- | --- |
-| `workspace_resource.id` | 独立小切片：改为 `GENERATED ALWAYS AS (coalesce(session_id, canvas_id)) STORED PRIMARY KEY`。INSERT 不再填 `id`；仅去掉双写和相等 CHECK，不丢主键、两类外键或种类互斥约束 |
-| `idx_skill_package_git_source_head_commit`、`idx_canvas_document_updated`、`idx_canvas_resource_created` | 未发现对应生产查询。先在代表性隔离数据上比较删前删后读写及外键路径的 `EXPLAIN (ANALYZE, BUFFERS)`；仓库外消费者未核实时保留。列本身、槽位索引和复合唯一约束不删 |
-| 八个诊断时间戳 | `session_blob_ref.created_at`；`model_group_cooldown`、`plugin_configuration`、`plugin_credential` 各自的 `created_at/updated_at`；`plugin_auth_attempt.created_at`。不列为发布前提，只在确认无需该诊断信息时随模块删除。保留冷却截止、凭据代次、认证 nonce、刷新时间和租约 |
+**上传只声明 MIME，真实格式仍由服务端判断。** 前端声明缩放后实际上传文件的 MIME，不用源文件扩展名。原始和存储尺寸四列全空或全非空；有尺寸时，必须是合法图片 MIME，四个尺寸为正，并满足像素预算。浏览器直传图片须声明完整尺寸；服务端 staging 可没有尺寸，不能由 `image/png` 补造。完成上传和去重复用时，[上传校验](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadImageMetadata.java)仍核对声明与服务端事实，保留字节探针、长度、SHA、旋转、动画及 HEIC/HEIF 校验。
 
 保留支撑正确性的结构：`workspace_resource` 与 `session_blob_ref` 是放置和持有关系，不是计数副本；`root_thread_id` 用于执行树锁和批量读取，不换为热路径递归。Join、Stop 回执和 Execution Exit 分别回答交付、重复请求和物理退出；Invocation 的恢复现场与历史 Entry 的生命期不同。Canvas 的冻结计划、INPUT/OUTPUT pins、首次接受 revision 和 UNKNOWN 现场继续保留。插件普通配置、凭据和认证尝试分开；连接、节点与实时订阅的租约也各自独立。集群过期记录维护见[多节点生命周期设计](workspace-implementation.md#postgresql-控制记录的有界清理)，不是删表或级联删除业务历史。
 
-## 交付顺序与验收
+## 回归验证
 
-切片在隔离分支中按最终接口实现，可以分提交验证，**权限替换未贯通前不对外部署**。不为了中间提交引入兼容读写。
+[结构探针](modules/schema.md#测试入口)验证空库基线，SQL 表归属门禁把 `workspace` 与 `workspace_*` 归给 `apps/workspace`。HTTP 回归区分零成员管理员、共享成员和非成员，覆盖管理面、Thread/Canvas、待办、定时任务和上传持有关系。Jetty 双节点测试在同一个隔离 PostgreSQL 上验证：B 移除成员后，A 的 WebSocket 停止发送该空间正文，仍获权的空间和成员不受影响。发送队列测试另外验证通知迟到时的最终授权；普通 Thread 摘要由前端测试验证不重拉整棵目录树。
 
-| 顺序 | 产物 | 能证明完成的验收 |
-| --- | --- | --- |
-| 1. Schema 与管理入口 | 新基线的 Workspace、成员、执行账号；管理接口与成员列表分离 | 管理员创建后零成员，不能读正文；重复分配或移除不发重复通知；可归档最后一个空间；普通用户不可自建 |
-| 2. 资源授权与执行身份 | 事务内成员校验、批量待办、自动暂停和手动请求人 | A、B 属 W，C 非成员，M 是无成员管理员。B 可读写 A 的已提交内容，不能消费 A 的私人上传；C/M 访问 W 深链及申请签名均为 404。B 不能借 A 改任务；只有真插件任务允许管理员例外 |
-| 3. 前端与实时 | 切新路由、管理页、空态、个人缓存和 WS 契约 | 两节点、多成员、同用户两标签：分配无需重登；撤权后即使通知延迟、sender 堵塞或重连，也不新放行正文；其他空间正常。测鉴权 SQL 次数、队列积压；普通 Thread 状态零额外 tree GET |
-| 4. Schema 切换 | 完整新客户端、API、Worker 对同一新基线，按下节演练 | 旧客户端不能通过旧 API 或事件访问内容；有恢复副本，管理、协作和拒绝三条路径均通过，才开放流量 |
+真实 PostgreSQL 测试用行锁和同步点固定 Thread 接受、Canvas 写入、已领取的自动任务与撤权的先后，检查命令、持有边、run 和 Work 的结果。停用范围测试区分同一账号的不同空间与同一空间的不同账号，验证重新加入或启用不会启动旧任务。
 
-排期和其他库表按独立提交纳入切换版本：**排期**验证延迟补最近一次、ONCE 完成后无 Work、归还/接管不改期、第二事务不吞新到期项；**Blob**验证并发相同内容只留一条活跃行、最后 release 与新建交错不复活旧 ID、迟到写入仍被墓碑回收；**上传格式**验证直传与 staging、声明与字节不符、去重命中。生成 ID、候选索引、时间戳不与权限切片捆绑；无证据的候选留在原状。
-
-**必须有两组真实 PostgreSQL 竞争测试。** 一组让成员写、移除成员先后各赢一次，覆盖 Thread 接受/Canvas 写和已领取的自动触发，检查命令、放置、持有边、run、Work 和通知的提交或回滚，不只检查 HTTP 状态。另一组让运行账号在 W1 被移除、仍保留 W2 并有其他成员任务，再禁用账号；验证只暂停相应范围、重新启用/加入不重启、手动归属正确、旧 claim/拒绝补偿不回写。用数据库时间、同步点和确定的 lease 过期，不靠 sleep 碰竞态。
-
-Schema 实施提交同步更新[结构探针](modules/schema.md#测试入口)、seed/fixture 和[表归属映射](../scripts/dev/verify/repository/check.mjs)：删除 `chat_space` 规则，由 `apps/workspace` 拥有根表 `workspace` 与 `workspace_*`（含成员表），不放宽跨模块 SQL 门禁。同步更新[现行产品模型](workspace-design.md)、[Workspace 模块](modules/workspace.md)、[工作区交互](workspace-interactions.md)、[Web](modules/web.md)、[Platform](modules/platform.md)、[Work](modules/work.md)及[前端](modules/frontend.md)文档。代码搜索同时检查 SQL、Java/TS、HTTP/WS codecs、待办来源、生成契约、脚本、mock、E2E helper、两种语言文案及在开发切片；不将仍依赖 owner 的入口合入新模型。旧路由和旧帧类型不被识别，不能通过旧端点读到内容。完成后现行文档只描述新结构。
-
-本地沿用 [开发与测试](operations/development-and-testing.md)：PG 17 Testcontainers、隔离数据、stub 模型与内存对象存储。示例为排期切片的定向入口；核对各目标类的实际执行计数，允许依赖模块无匹配用例不等于目标类可以零执行。
+本地用 PG 17 Testcontainers、stub 和内存对象存储。以下命令检查新库和排期；其他测试入口见[开发与测试](operations/development-and-testing.md)。
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" mvn -o -B -ntp -pl web -am test \
@@ -152,7 +135,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -o -B -ntp -pl web -am test \
   -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-Storage 切片分别复用 `PostgresqlStorageSchemaTest`、`StorageBlobRepositoryIntegrationTest`、`StorageUploadServiceIntegrationTest`、`StorageObjectCleanupIntegrationTest` 和 `SessionBlobRefManagerIntegrationTest` 的相关用例。前端先在隔离 worktree 执行 `npm --prefix frontend ci --offline --no-audit --no-fund`，做契约生成/漂移、typecheck、定向 Vitest/Chromium；更新 [E2E 矩阵](../scripts/dev/verify/e2e/run-matrix.mjs)的成员/非成员、管理空态和多标签用例。无需访问真实 Hub、付费模型、线上 S3 或共享数据库。全量 CI 按发布授权另行验证；本设计不改 Daemon 控制协议。
+Storage 测试分别核对并发去重、零引用不可复活、墓碑清理，以及直传/staging、字节探针和去重命中的校验。前端用 Vitest 验证成员刷新和重登时的缓存边界，用 Chromium 验证工作台与定时任务交互。跨组件用例以 [E2E 矩阵](../scripts/dev/verify/e2e/run-matrix.mjs)的 `--list` 输出为准。
 
 ## 空库切换与停止条件
 

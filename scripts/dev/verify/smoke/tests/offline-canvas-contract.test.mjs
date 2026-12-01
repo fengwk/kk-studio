@@ -183,7 +183,7 @@ test('test intent: non-strict, unavailable, or missing definitions fail the smok
   }
 })
 
-// ---------- 离线会话请求必须匹配 Chat Space 创建接口 ----------
+// ---------- 离线会话请求必须匹配 Workspace 的 Session 创建接口 ----------
 
 test('test intent: session creation submits the initial user message and YOLO state', () => {
   assert.deepEqual(buildOfflineSessionRequest({ marker: MARKER }), {
