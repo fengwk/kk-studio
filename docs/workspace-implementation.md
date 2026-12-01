@@ -1,14 +1,12 @@
-# Workspace 与受管 IDE 实施设计
+# Workspace 与受管 IDE 实现
 
-**把编辑器尽快打开，让操作结果可理解，并让每一种状态都有明确的持有者和释放时机。** 本文是本轮重构与体验优化的实施契约；其中新的 PUT、会话续期和资源管理界面属于目标行为，不表示当前发行版已经具备。可立即试用的是文末的本地 VS Code 主题预览。现行协议见 [IDE 模块](modules/ide.md)，已有产品模型见 [Workspace 产品设计](workspace-design.md)。
+Workspace 负责组织用户的空间和执行历史；受管 IDE 把已授权用户连到 Environment 上的编辑器，窗口的打开、绑定和安全回收由 Daemon 驱动。下文描述当前代码的装配与交互。接口字段见 [IDE 模块](modules/ide.md)，空间、目录和会话的关系见 [Workspace 产品设计](workspace-design.md)。共享 Workspace 使用当前 V1 从空库初始化，不迁移旧接口、浏览器状态或业务历史；部署范围见[空库切换](workspace-membership.md#空库切换与停止条件)。
 
-本轮保持现有 Maven 模块与 Daemon 控制协议 v4。浏览器与内部 API、包结构和本地恢复数据按最终设计统一更新，不保留旧入口、字段别名或双实现。上线只操作明确授权的部署；方案本身不授权重建数据库、覆盖共享配置或替换发行资产。
+## 用户操作与状态
 
-## 从用户操作定义完成结果
-
-| 操作 | 用户应看到的结果 | 可验证的边界 |
+| 操作 | 用户看到的结果 | 状态边界 |
 | --- | --- | --- |
-| 打开第一个 IDE | 同主题加载画面，随后出现可编辑工作台 | 首屏不白闪；不等待语言服务、索引或恢复终端完成 |
+| 打开第一个 IDE | 显示加载遮罩，随后出现可编辑工作台 | 工作台就绪后撤罩；不等待语言服务、索引或恢复终端完成 |
 | 再开一个 IDE | 原窗口保持，新窗口独立打开 | 同 Environment 复用 code-server；已有 iframe 不重挂载 |
 | 刷新、重连或请求超时 | 恢复原窗口，或明确说明无法确认 | 不偷偷新建替代窗口，不把超时说成创建失败 |
 | 长期开着 IDE | 登录和窗口仍有效时可继续请求、重连 | 活跃会话静默续期，不重载工作台或更换绑定代次 |
@@ -23,14 +21,12 @@
 
 ### 包与模块归属
 
-下表中的名称是目标包，不要求为每个子包创建新模块或接口。业务类只为真实的跨边界依赖暴露 public API；同一业务内的校验、快照处理和异常转换保持 package-private。
-
-| 模块与目标包 | 唯一职责 | 主要内容 |
+| 模块与包 | 职责 | 主要内容 |
 | --- | --- | --- |
 | `apps/ide` · `ide.view` | 窗口业务与授权 | 创建、恢复、关闭、绑定版本、用户归属、权威快照缓存、租约协调 |
-| `apps/ide` · `ide.http` | 面向浏览器的控制入口 | `/api/ide/**`；参数解码、当前登录主体、调用 owner router |
-| `apps/ide` · `ide.browser` | 当前物理事件连接的使用证明 | 本节点登记、revision、打开许可、断线注销；不直接发 HTTP |
-| `apps/ide` · `ide.cluster` | 节点间 IDE 控制调用 | owner router、remote client、内部控制入口、事件节点证明 client/controller |
+| `apps/ide` · `ide.http` | 浏览器控制入口和事件节点内部入口 | `/api/ide/**`；登录主体、owner 路由；`/internal/ide/browser-use` 查询和领取许可 |
+| `apps/ide` · `ide.browser` | 当前物理事件连接的使用证明 | 本节点登记、revision、打开许可、断线注销与事件节点客户端 |
+| `apps/ide` · `ide.cluster` | 节点间 IDE 控制调用 | owner router、remote client、owner 内部控制入口 |
 | `apps/ide` · `ide.daemon` | IDE 命令到宿主协议的适配 | 请求句柄、发送与取消、回执解码、已知未发送／结果未知区分 |
 | `apps/ide` · `ide.gateway` | 工作台字节数据与浏览器入口 | bootstrap、窗口 Cookie、授权、HTTP 流、WebSocket 隧道及其内部入口 |
 | `apps/ide` · `ide.dto` | 公开控制 API 契约 | 前后端生成契约；同形请求不机械复制成内部 DTO |
@@ -44,21 +40,9 @@
 
 浏览器入口依赖显式 `IdeOwnerRouter`；router 本地调用 `IdeViewService`，远端经 `IdeClusterClient` 单跳转发。内部控制入口核对本机 owner 后只调用本地 `IdeViewService`，不再次路由。
 
-窗口业务依赖窄的 `IdeBrowserUseAccess` 使用证明访问契约，负责查询证明和领取本次打开许可。其集群实现本地访问 registry、远端调事件节点；registry 和内部入口不反向依赖该集群实现。数据网关直接使用平台的 [`ClusterInternalAuthentication`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalAuthentication.java) 与隧道能力。
+窗口业务通过 [`IdeBrowserUseGateway`](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBrowserUseGateway.java) 查询证明和领取打开许可：本地直接访问 registry，远端调用事件节点。数据网关直接使用平台的 [`ClusterInternalAuthentication`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalAuthentication.java) 与隧道能力。
 
-### 现有实现的迁移落点
-
-| 当前位置 | 迁移结果 |
-| --- | --- |
-| [IDE 集群装配](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeConfiguration.java)中的通用 Bean | 移至平台集群装配；IDE 只装配自己的 router/client |
-| IDE 根包的 service、binding、snapshot、lease 类 | 收入 `ide.view`；纯命令适配收入 `ide.daemon`，避免为搬包把全部 helper 改为 public |
-| `ide.http` 混放公开与内部 controller | 公开控制入口留在 `http`，内部控制入口进 `cluster`，数据入口进 `gateway` |
-| `IdeBrowserUseClient`、路径与内部查询 DTO | 移入 `ide.cluster` 并明确为事件节点客户端；本地 usage record 留在 `browser` |
-| `IdeRemoteDataPlaneForwarder` 依赖 `IdeClusterClient` 签名 | 改为直接依赖 `ClusterInternalAuthentication`，数据流不经过 metadata client |
-| [平台集群包](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster)中的 realtime 专属类和路径 | 移至 realtime；节点发现、认证和 HTTP 基础能力留在 cluster |
-| `web.environment` 的 Daemon admission/listener | 移入 `web.daemon`，Environment 管理 API 不夹杂连接准入 |
-
-模块依赖仍按平台在下、应用在上、Web 组合装配的方向。通用集群启动不能依赖 IDE 被扫描；节点注册先于业务准入，关闭时先停止业务、排空与释放连接，再结束节点生命周期。实时订阅续约和节点心跳仍共用已有调度节奏，不新增定时器框架。
+[Platform 集群配置](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterConfiguration.java)提供通用设施；[IDE 集群配置](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeConfiguration.java)装配 owner router 和控制客户端。Web 组合应用并接入浏览器、Daemon WebSocket。节点注册先于业务准入，关闭时先停止业务、排空与释放连接，再结束节点生命周期。
 
 ### 节点间传输
 
@@ -78,7 +62,7 @@
 
 ## 存储归属与过期记录
 
-PostgreSQL 保持一个数据库、一个 Schema 初始化入口。`schema` 定义结构，各领域持有自己的写入职责；Workspace 与 Harness/Canvas 的跨领域编排沿用同一事务，不把创建内容和建立目录放置关系拆成最终一致的两次写入。
+PostgreSQL 使用一个数据库和唯一的 Flyway V1 初始化入口。`schema` 定义结构，各领域持有自己的写入职责；Workspace 与 Harness/Canvas 在同一事务里创建内容并建立目录放置关系。配置导出不包含业务历史；独立空库、原库及 S3 备份的保护边界见[部署指南](operations/deployment.md#空库重建与恢复)。
 
 | 存储 | 权威事实 | 生命周期边界 |
 | --- | --- | --- |
@@ -89,20 +73,20 @@ PostgreSQL 保持一个数据库、一个 Schema 初始化入口。`schema` 定�
 | Daemon 磁盘 | 配置缓存、凭据、执行恢复材料、工作区描述、草稿备份与扩展数据 | 可再生描述与用户内容分开清理 |
 | 浏览器存储 | 布局、偏好、草稿和待确认操作线索 | 按用户/空间/tab 作用域保存，不承担服务端授权 |
 
-目录放置关系不是 Session/Canvas 内容副本；`durable_work` 的领取/租约状态不是 Thread 或 Canvas Run 的业务结果；附件历史引用、Session/Canvas 持有关系、对象字节也不合并成一个模型。资源引用计数对账若需增强，应独立采用只读差异报告和明确修复入口，不把重算引用或自动删对象塞进本轮租约清理。
+目录放置关系不是 Session/Canvas 内容副本；`durable_work` 的领取/租约状态不是 Thread 或 Canvas Run 的业务结果；附件历史引用、Session/Canvas 持有关系与对象字节各有自己的生命周期。控制记录到期不会重算引用、删除对象或清除业务历史。
 
 ### PostgreSQL 控制记录的有界清理
 
-租约过期意味着读路径不再选用记录，不等于记录已从表中删除。节点注册与 realtime 订阅各自补齐清理职责：
+租约过期意味着读路径不再选用记录，不等于记录已从表中删除。节点注册与 realtime 订阅按以下边界清理：
 
 - 正常停止在业务排空与本节点订阅释放后，按精确 node instance 删除自己的 `cluster_node` 注册行；停止续租后才删除，迟到回调不得重新登记。
 - 异常退出残留由现有节点心跳的维护阶段有界清理。先成功续租本节点和本地活跃订阅，再执行一小批清理；每节点最多每 60 秒触发一次，不新增独立调度系统。
-- 仅清理 `lease_until` 已早于数据库当前时间一个完整 node lease 的记录；使用 `statement_timestamp()`，不用本机墙钟。`realtime_subscription` 按自己的过期时间处理，不因为一瞬间查不到节点就删除刚续约的订阅。
+- 使用 `statement_timestamp()` 判断到期，不用本机墙钟。节点和订阅都在自己的 `lease_until` 后再保留一个对应租约周期；节点短时不可见不会导致刚续约的订阅被删除。
 - 通过按过期时间排序的候选 CTE、`FOR UPDATE SKIP LOCKED` 与最多 128 行的批次删除。删除条件在同一事务中复核，续租先取得行锁并延长有效期的记录必须保留；清理先完成时，恢复节点可用既有 upsert 重新登记，并按续租间隔触发 resync。
 - 先处理订阅，再处理过期节点；仍被未过期 `environment_connection` 引用的节点暂不清理。不级联删除 Environment、Thread 或任何业务记录。
-- 为清理访问路径在 Schema 增加 `(lease_until, instance_id)` 和 `(lease_until, thread_id, node_instance_id)` 索引；不为清理改动业务主键或引入新的状态表。单次维护事务使用 1 秒 statement timeout，失败只记录计数/错误类别，等下个维护周期，不阻塞主业务或立即重试。
+- V1 使用 `(lease_until, instance_id)` 和 `(lease_until, thread_id, node_instance_id)` 索引支持清理访问路径。单次维护事务使用 1 秒 statement timeout，失败只记录计数/错误类别，等下个维护周期，不阻塞主业务或立即重试。
 
-隔离 PG 测试覆盖过期批次上限、多个清理者、续租与删除竞争、停止后迟到回调、节点恢复 upsert/resync，以及活跃业务记录未被删除。已有部署的索引变更需要独立部署步骤和授权，不通过修改 baseline 假装已更新线上数据库。
+并发清理的回归入口是 [`ClusterLeaseReapPostgresIntegrationTest`](../platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/cluster/ClusterLeaseReapPostgresIntegrationTest.java)。
 
 ## 开窗：一次阻塞确认与一次 PUT
 
@@ -122,48 +106,22 @@ PostgreSQL 保持一个数据库、一个 Schema 初始化入口。`schema` 定�
 
 浏览器先持久化原操作，再发送完整 `ide-use` 名单。每个打开意图增加 `action`（create/resume/recover）及其不可变输入：目录、恢复所需实例/epoch，或待对账原操作身份。服务端限制名单大小，严格校验字段。ACK 返回 usage revision 及各打开意图的 `intentRevision`；浏览器把返回的 intent revision 写回原 pending 后才发 PUT，存储失败不发命令。ACK 不启动 Daemon，也不发入口票据。
 
-owner 执行 PUT 时，除了认证与 owner 检查，还向事件节点调用 `claimOpenIntent`。这是现有 exact-intent 核验的有界扩展，不是独立任务服务。事件节点在连接条目的同一把锁内：
+owner 执行 PUT 时，除认证与 owner 检查外，还通过 `claimOpenIntent` 向事件节点领取打开许可。事件节点在连接条目的同一把锁内：
 
 1. 核对登录用户、browser session、view、claim、intent revision 与完整请求内容。
 2. 首次调用把本次候选 `daemonInstanceId` 固定在该意图上，返回 `FIRST`；只有这个返回允许发送创建／恢复命令。
 3. 同一意图再次调用返回 `REPLAY` 和固定身份，只允许读原结果；请求或实例不匹配返回冲突。
 4. 意图撤回、被替换或连接关闭后，后续请求不能取得或重用旧许可。重新加入名单的同 view/claim 会获得新的 intent revision，旧请求不能复活。
 
-许可随当前连接中的有界使用条目存在，后续同形名单或绑定证明更新保留它。owner 在获得 `FIRST` 后复核 READY 身份，再把固定实例填入已有 v4 Daemon 命令。事件节点请求超时或结果不明时不发送命令。许可记录不承担最终窗口状态，也不宣称跨节点重启的持久 exactly-once。核验不是跨节点事务：已经取得 FIRST 的在途命令可能在浏览器断线后完成；该窗口不会因此继续获授权或续租，按窗口租约与安全回收规则收尾。
+许可随当前连接中的待绑定条目存在；更新其他名单项时保留未变的意图，改为已绑定证明时删除该待绑定许可。owner 在获得 `FIRST` 后复核 READY 身份，再把固定实例填入已有 v4 Daemon 命令。事件节点请求超时或结果不明时不发送命令。许可记录不承担最终窗口状态，也不宣称跨节点重启的持久 exactly-once。核验不是跨节点事务：已经取得 FIRST 的在途命令可能在浏览器断线后完成；该窗口不会因此继续获授权或续租，按窗口租约与安全回收规则收尾。
 
-这个步骤是保证无前置 GET 时不会因 owner 重试而误创建的必要约束：只在某个 Studio 节点的局部变量里固定实例，不能约束下一次落到其他节点的请求。
-
-### API
-
-唯一打开入口：`PUT /api/ide/environments/{environmentId}/views/{viewId}`。公共请求里的用户身份由 Studio 登录取得，不接受调用方自报 userId。
-
-| action | 必需字段（公共连接字段之外） | 允许的副作用 |
-| --- | --- | --- |
-| `create` | `claimId`、`intentRevision`、可选 `directory` | 只有 `FIRST` 可创建，Daemon 命令使用 epoch 0 |
-| `resume` | `claimId`、`intentRevision`、`expectedDaemonInstanceId`、`expectedBindingEpoch` | 只有 `FIRST` 可重绑既有窗口，不改变目录、不新建 |
-| `recover` | 新的只读意图身份，以及原 `claimId/eventNodeId/connectionId`、已知的实例和 epoch | 只读快照，恢复原请求结果；不发送 OPEN |
-
-公共连接字段为 `browserSessionId/eventNodeId/connectionId`。路径中的 viewId 与意图必须相同。成功 create/resume/replay 返回当前绑定、目录、工作区路径、一次性 `entryUrl` 与 `entryExpiresAt`；同一绑定可重新签发票据，但不重启窗口或增加 epoch。
-
-请求字段用判别联合生成 TypeScript 契约，不允许 create 偷带 resume 字段。64 位 revision/epoch 保持十进制字符串，时间使用已有毫秒时间戳。创建请求形状如下（占位值须替换为规范 UUID）：
-
-```json
-{
-  "action": "create",
-  "browserSessionId": "<browser-session-uuid>",
-  "eventNodeId": "<event-node-uuid>",
-  "connectionId": "<connection-uuid>",
-  "claimId": "<claim-uuid>",
-  "intentRevision": "17",
-  "directory": null
-}
-```
+实例由事件节点固定，不依赖持有 HTTP 请求的 Studio 节点，因此换 HTTP 入口也不能绕过同一意图的许可。浏览器使用唯一的 `PUT /api/ide/environments/{environmentId}/views/{viewId}` 打开、重绑或对账，请求字段与响应见 [IDE 开窗与使用证明](modules/ide.md#开窗与使用证明)。
 
 节点间 `POST /internal/ide/browser-use/open-admission` 接收已认证用户、上述冻结字段和候选 Daemon 实例，返回 `FIRST/REPLAY` 与固定实例。该接口用当前目标节点签名、严格 body 解码；无证据/连接已失效与节点不可达分别返回明确冲突/不可用，不返回空成功。已有证明查询与续租查询仍是只读入口。
 
 recover 仅在已有用户绑定或原认证连接证据足以证明归属时返回。当前物理连接仍匹配时可返回入口；需要换连接时只返回已确认绑定和 `requiresResume=true`，浏览器登记一条新的 resume 意图后显式恢复。归属不可证明则拒绝；查不到 view 且不能证明原命令未执行则返回 `IDE_OUTCOME_UNKNOWN`，不创建替代窗口。
 
-重复 PUT、节点转发重入和丢回执只能命中既有许可的 REPLAY。Daemon 的 256 条重放缓存仅是快速回放机制，不是永久幂等账本；被淘汰时依据现存 view 的原 claim/绑定纯读确认。窗口已关闭、实例已变或状态未知均不重新 create。
+在待绑定意图仍有效时，重复 PUT 命中既有许可的 `REPLAY`，只读 Daemon 快照中的原 claim 和绑定，不重发 `OPEN_VIEW`。Daemon 的命令重放缓存不是持久账本；窗口已关闭、实例已变或状态未知均不重新 create。
 
 ### 正常路径与异常路径
 
@@ -189,71 +147,58 @@ recover 仅在已有用户绑定或原认证连接证据足以证明归属时返
 | Daemon 实例改变 | 已确认窗口返回 gone；待确认操作保持未知或明确旧实例失效，不自动替换 |
 | 所有权证据丢失 | fail closed；说明无法认领，可由用户明确打开新窗口 |
 
-前置 GET 从新建热路径删除。独立只读快照仍可用于目录操作等确有需要的功能；浏览器不为每次开窗先请求一次快照。旧 POST 打开入口、旧 DTO 字段和旧前端调用全部替换。相关 WS codec、生成契约、mock 与矩阵同时更新。
+窗口清单是用户主动查看当前账号资源的独立只读请求，不在开窗热路径上。
 
 ## 快速进入工作台
 
 ### 轻量启动和真实计时
 
-code-server 主服务按 Environment 复用；每个 view 的工作区描述和扩展宿主独立，终端按需创建。打开新窗不启动 Agent LSP，不等待已有终端恢复或语言索引。用户可在当前工作区启用语言扩展，IDE 不另造语言服务器安装和管理系统。
-
-受管发行的轻量基线显式验证内建语言扩展、用户扩展和恢复文件的激活行为。文件浏览、编辑、ripgrep 搜索和 bridge 保持可用；已明确启用的语言扩展不被启动代码反复禁用。工作区启用语义必须在固定 code-server 发行版验证，不能用本机 VS Code 的菜单推断已验收。
+Daemon 启动时不启动 code-server。首个 view 按需启动，同一 Environment 的并发开窗共享启动尝试，后续窗口复用运行中的主服务。每个 view 有独立的工作区描述和扩展宿主，终端按需创建。打开新窗不启动 Agent LSP，不等待已有终端恢复、语言索引或扩展激活；语言扩展由工作台管理。
 
 | 时间点 | 事实 | 收集位置 |
 | --- | --- | --- |
-| T0 | 用户确认目标窗格 | Workspace renderer |
+| T0 | IDE 窗格进入打开或恢复流程 | 浏览器对账状态机 |
 | T1 | 打开意图 ACK | app-events manager |
 | T2 | PUT 返回已确认绑定 | IDE control client |
 | T3 | iframe 文档 load | iframe handler |
-| T4 | 工作台布局完成、编辑器可交互 | 受管 workbench 的窗口级 ready 消息 |
+| T4 | 工作台布局完成、编辑器组就绪 | 受管 workbench 的窗口级 ready 消息 |
 
 T4 在受管工作台原生首次布局和编辑器组就绪后，以同源 `postMessage` 发送 `kk-studio.ide.workbench-ready`，携带 `viewId` 和十进制字符串 `bindingEpoch`；宿主严格检查 source、origin、当前绑定。T4 不等 extension-host bridge ready 或所有扩展激活。错误页不发送 T4；加载错误显示重试/重新进入，不无限转圈。日志只记录关联 ID、阶段和 duration，不记录票据、Cookie、文件正文或完整宿主路径。
 
-在同一机器、同一目录与同一网络条件下比较冷启动、第二个新窗、原窗口恢复。报告 T1−T0、T2−T1、T3−T2、T4−T3 和总耗时，同时核对 code-server PID。达成“零前置 GET、一次阻塞 ACK、第二窗不重启主服务”后，再依据实际 p50/p95 决定是否优化静态资源；不在没有基线时承诺固定秒数。
+比较冷启动、第二个新窗和原窗口恢复时，保持机器、目录与网络条件一致；按 T1−T0、T2−T1、T3−T2、T4−T3 分开读耗时，并用 code-server PID 区分启动与复用。
 
 ### 加载前白闪与加载后主题分开处理
 
-iframe 创建起保持隐藏、照常加载；容器、iframe 背景和遮罩使用同一语义底色，铺满容器避免底部缝隙。T4 到达后才展示工作台并撤掉遮罩，不使用固定延时，也不让初始 about:blank 的 load 提前撤罩。工作台首帧使用与最终主题一致的启动色。
+iframe 创建起保持隐藏、照常加载；容器、iframe 背景和遮罩使用同一语义底色，铺满容器避免底部缝隙。T4 到达后才展示工作台并撤掉遮罩，不使用固定延时，也不让初始 about:blank 的 load 提前撤罩。受管默认主题的启动色与工作台底色一致；显式主题在原生设置加载后生效。
 
 窗口切换、全屏和重排保持 iframe DOM 身份稳定，只调整可见性和布局。窗口关闭失败时不卸载 iframe。
 
-### 搜索与静态资源
-
-Ctrl+P 文件候选搜索继续使用 VS Code 自带的 ripgrep，不依赖 LSP，也不接 Agent 搜索。归档保留 `@vscode/ripgrep-universal` 与对应平台 `rg/rg.exe`。归档内 Node 的模块导入、二进制执行和真实工作台 Ctrl+P 搜索分别验收；`rg --version` 成功不等于完整 UI 搜索已通过。
-
-若实测证明按 view 的资源 URL 导致重复下载占主导，再为发行包中的不可变 JS/CSS/字体设计版本化共享缓存。缓存键包含 runtime 版本或内容摘要；用户文件、扩展私有数据、工作区配置和带身份响应不进入共享缓存。该优化不作为首轮开窗重构的前提。
+Ctrl+P 文件候选搜索使用 VS Code 自带的 ripgrep，不依赖 LSP 或 Agent 搜索。归档保留 `@vscode/ripgrep-universal` 与对应平台 `rg` 或 `rg.exe`；归档烟测验证打包的模块和二进制可用，不替代真实工作台搜索。
 
 ## 长会话与资源回收
 
 ### Cookie 续期与窗口租约
 
-入口票据保持一次性、30 秒有效，绑定当前用户、Environment、Daemon 实例、view、epoch 与 workspace。浏览器持有的窗口 Cookie 保持 HttpOnly、SameSite=Strict、view Path 和可信 HTTPS 下 Secure。Studio 登录、窗口 Cookie、Daemon view lease 是独立有效期。
-
-`GET /ide/{environmentId}/{viewId}/__ide/session` 在有效时返回 200 和 `{serverTime, expiresAt}`，不续期。`POST` 在同一 endpoint 续期当前未失效会话，返回同形 200；其他方法返回 405，两者均 `Cache-Control: no-store`。POST 先做精确同源与 Studio 登录检查，再核验 Cookie、OPEN 快照、当前实例/epoch/workspace 和活跃 bound proof；服务端登记与 Set-Cookie 使用同一截止时刻。续期不重新 bootstrap、不执行 OPEN、不改变 epoch、不重载 iframe。
-
-前端按 `expiresAt - serverTime` 而非本机墙钟，为每个持有窗口安排截止前 5 分钟的一次续期，页面恢复时重算；不每秒探测。401 停止续期并提示重新认证/进入，409 转入绑定恢复，503 保留状态并等待已有连接恢复事件。超时不循环重试。到期 Cookie 不因 POST 自动复活；重新进入仍经已认证的绑定流程。续期不能延长已撤销的 Studio 登录。
+Studio 登录、窗口 Cookie 和 Daemon view 租约各自到期。一次性票据用于进入窗口；窗口 Cookie 续期需要原会话仍有效、存在当前绑定证明，且不更改绑定或重载工作台。Daemon view 租约由独立的心跳轮次与持有证明延长。详见 [IDE 浏览器会话与数据面](modules/ide.md#浏览器会话与数据面)。
 
 ### 清理按资源类别执行
 
 | 资源 | 正常关闭 | 异常退出／启动 |
 | --- | --- | --- |
 | 当前 view 与流、扩展宿主、终端 | 等实际退出证明后删除记录 | 旧实例不可复用；先终止受管进程范围 |
-| `ide/views/<viewId>.code-workspace` | cleanup.complete 后删除 | 独占数据目录锁且旧进程已退出后，清理明确归属的孤儿描述文件 |
-| `ide/recovery/` 完整草稿备份 | 保留供取回与离线归档 | 保留；不进入孤儿文件清扫 |
+| `ide/views/<viewId>.code-workspace` | 确认 `cleanup.complete` 且窗口已关闭后删除 | 启动只诊断可能遗留的描述文件，保留原文件 |
+| `ide/recovery/` 完整草稿备份 | 保留供取回与离线归档 | 保留 |
 | 安装扩展、用户设置、共享扩展数据 | 保留 | 保留 |
-| 窗口专属 workspace storage | 先核实版本对应关系和原生清理 API | 没有确定映射时不猜测哈希路径或删除整个 user-data |
-| 私有 IPC 目录 | 随服务退出清理 | 有真实归属与失活证据才清理 |
+| 工作台 workspace storage | 由工作台管理，不猜测哈希路径或删除整个 user-data | 保留 |
 | 用户工作目录和项目文件 | 不改动 | 不改动 |
 
-孤儿扫描仅处理私有 `views` 目录中规范 viewId 命名的普通描述文件；不跟随符号链接，不递归扫用户目录，不仅凭 mtime 判定失活。清理失败报告位置类别和原因，不回显文件内容。
+启动取得数据目录锁后，只检查私有 `views` 目录中以规范 viewId 命名的普通描述文件，不跟随符号链接，不扫描用户目录，诊断不带路径或 view ID。取得锁和终止进程都不等于干净退出（例如 SIGKILL）；缺少持久的失活证明与可安全恢复的证据时，不能自动删除遗留描述文件。
 
 显式关闭继续调用 VS Code 保存/放弃/取消；取消保留窗口。控制不可达或结果未知时，用户可明确确认强制关闭，界面说明未保存内容风险。强制关闭仍等待真实资源退出证明，不能把超时记为 CLOSED。
 
 标签页关闭只撤回证明，不等同于主动销毁。最后有效证明后约 10 分钟到期，仅在证明干净或完整可恢复备份已持久化时自动回收。无法观察的编辑器、untitled 文档、备份失败或额度不足都延后；Windows 的不可安全导出场景继续保留现场。最后窗口、预约和数据流均退出后，空闲 1 分钟停止主服务。
 
-在现有 Environment 管理/IDE 界面提供有权限访问的窗口列表，至少显示窗口、目录末段、状态、未释放原因和重试/恢复/关闭动作。完整路径只在授权详情中显示，不把其他用户的 view 元数据混入列表；管理员身份不自动赋予他人窗口所有权。列表使用只读 owner 查询，不触发进程启动，也不高频轮询。
-
-窗口管理界面与事件节点缓存分别在 view 关闭、实例换代、Environment 删除时淘汰。进程内缓存没有活动连接时的残留清理复用节点/环境生命周期，不增加独立清扫调度系统。
+Environment 的[窗口清单](modules/ide.md#管理-api)按需读取当前账号的已确认绑定，区分本标签页和其他标签页。用户可查看目录末段、状态和回收延后提示；恢复或关闭仍须满足绑定校验。列表不触发启动、续租或抢占。
 
 ## 实时事件：只更新发生变化的行
 
@@ -264,10 +209,10 @@ Ctrl+P 文件候选搜索继续使用 VS Code 自带的 ripgrep，不依赖 LSP�
 - 旧版本丢弃，完全相同摘要去重；同版本但子执行状态改变的合法摘要仍更新。
 - HTTP 在途读取结束时合并期间更新过的行，迟到基线不覆盖新事件。
 - 目录拓扑变化、缺基线/目标行、较新目录版本、resync 或断线恢复才重新读取完整树。
-- 数据库投影从 LISTEN 回调移到已有有界串行发布路径；无订阅不做重投影，过载或失败转 resync，不静默丢最终状态。
+- 数据库投影在有界串行发布路径执行，不阻塞 LISTEN 回调；无订阅不做重投影，过载或失败转 resync。
 - 按[共享 Workspace 成员方案](workspace-membership.md#实时撤权与客户端状态)同步「我的空间」：分配或移除只刷新当事人的列表，空间元数据变化刷新现成员的列表。发送端在交付受保护帧前按主库当前权限最终准入；通知仅用于加速失效。客户端丢弃失权正文、缓存与订阅，个人草稿及未知请求不转交或自动重发。
 
-验收以普通 Thread 状态变化的额外 Workspace tree GET 为零为准。结构操作继续全量恢复，不把行级增量宣传为全树拓扑增量。
+普通 Thread 状态变化不额外请求 Workspace tree；结构变化仍读取完整树。
 
 Workspace 成员资格只授权 Studio 产品资源，不转移 IDE 窗口所有权或个人浏览器视图。IDE 视图仍绑定登录用户、browser session 与当前连接；附件进入 IDE 同时要求当前成员资格和本人视图授权。`workspacePath`、`.code-workspace` 与宿主文件属于 Environment/OS 边界，不等同产品 Workspace；共享 Environment 上的终端、工具与 VS Code 仍受 Daemon 的 OS 账号权限控制。
 
@@ -302,15 +247,15 @@ Debug 标题和关闭按钮同一行对齐；中列选中后右列直接展示�
 
 问卷保持 radio/checkbox 的语义、aria-checked 和键盘操作，统一指示器尺寸；选中用柔和底色和主题色，不使用突兀外框。焦点轮廓仍清楚可见。Canvas 使用画板类图标，Workspace 左侧使用 K logo。同一资源列表多列等高，窄屏自然高度；Plugin 多操作换行，长文字不溢出。快捷键列表保留内容，删除无用“只读”说明。
 
-普通图片默认档位来自系统设置 `storageMedia.imageTier`，初始化默认改为 `1080P`，不在 Composer 写死。保留单图 `720P/1080P/ORIGINAL`，不放大小图。已有部署通过明确的设置操作调整，不覆盖管理员自定义值或已有草稿选择；`read` 工具的 1080P 行为保留。
+普通图片由系统设置 `storageMedia.imageTier` 提供默认档位，V1 空库初始化为 `1080P`；Composer 读取该设置，不放大小图，单图可选 `720P`、`1080P`、`ORIGINAL`。服务端在接受消息时补齐缺省档位，已选档位和已冻结历史不会因默认值变更而覆盖；`read` 工具独立使用 `1080P`。详见 [Platform 图片输入](modules/platform.md#storageblob-与-resource)。
 
-有效图片预算仍取系统配置（默认 20）与模型已知上限的较小值。服务端按既有契约在接受消息前处理超限并保留说明；前端对已知数量尽早提示，同时显示最终接受/省略结果，不另造一套不同的限制。图片真实字节校验、旋转与动画画布识别不回退。
+有效图片预算取系统配置（默认 20）与模型已知上限的较小值。前端提示已知限制；服务端以实际接受和省略结果为准。
 
-初始管理员用户名支持 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME`，未配置时为 `kkstudio`；只在空库创建，不重命名已有管理员。首次登录预填可编辑用户名，锁屏显示实际账号；退出确认使用 danger 样式。NAS Compose 透传用户名与密码变量，密码不写死，不因用户名相同而放宽密码规则。
+Studio 在空库初始化时创建首个管理员。用户名由 `KK_STUDIO_BOOTSTRAP_ADMIN_USERNAME` 指定，默认 `kkstudio`，不会重命名已有管理员。首次登录预填可编辑用户名，锁屏显示实际账号。NAS Compose 透传初始化账号配置。
 
-## 工作台主题：先本地验证，再接入受管 IDE
+## 工作台主题与启动外观
 
-主题与 iframe 白闪是两项交付：主题统一加载后的视觉语言，遮罩保护加载前画面。当前视觉范围是一套深色主题；不新增无需求的浅色主题切换系统。
+`KK Studio Dark` 通过 VS Code 原生主题机制应用工作台颜色；iframe 遮罩负责工作台就绪前的页面外观。
 
 ### 配色与范围
 
@@ -331,36 +276,12 @@ Debug 标题和关闭按钮同一行对齐；中列选中后右列直接展示�
 
 边框只表达真实分组或状态；避免外层 pane 和内层工作台重复包围。滚动条滑块从 `--fg-muted` 派生，贴近 KK Studio 原生滚动条的明度，同时保留透明度以显示滑块下方的错误和搜索标记。编辑器概览标尺不再使用额外分隔线。错误、警告、信息保留各自颜色。原生 Dark Modern 的 tokenColors 和 semanticTokenColors 不改，主题不调整终端 ANSI、字体、图标、布局或控件尺寸。
 
-主题通过原生 colors/theme 机制生效。受管接入的验收要求是启动背景跟随最终主题、保留用户选择、且不修改项目中的 `.vscode/settings.json`；窗口偏好不能写入共享的用户设置。
-
-### 预览与生产接入
+### 桌面预览与受管运行时
 
 本地预览扩展为 `kk-studio.kk-studio-theme-preview`，主题名 `KK Studio Dark`。它只贡献主题，没有 JS 入口、activationEvents、命令、运行依赖或网络请求；语法基线从本机 VS Code 1.148.0 的内建主题固定提取，保留 MIT 来源与校验值。预览限制在匹配版本范围，不能据此声称受管 code-server 已视觉验收。
 
 离线构建输出 VSIX、完整主题 JSON，以及仅工作台颜色的 `workbench.colorCustomizations` JSON。隔离预览可使用独立设置体验 10px 编辑器滚动条和紧凑布局；这两项不写进 VSIX，也不改变 Explorer 和终端的滚动条宽度。详细命令、预览和撤销见 [主题预览使用说明](../scripts/dev/preview/vscode-theme/README.md)。使用覆盖 JSON 时须合并而不是替换整个 settings；高对比主题应保留原生策略，不把普通深色覆盖全局套到它上面。
 
-[受管主题构建与浏览器探针](../scripts/dev/preview/vscode-theme/README.md#受管构建与浏览器验证)基于校验过的 `4.146.0-kk.1` Linux AMD64 归档，以 `1.146.0` 的实际注册键及内建语法生成并验证主题贡献。派生包只用于临时验证。显式工作区主题可跨窗口独立生效；默认用户级偏好仍共享。派生包将受管默认主题、启动色和 HTML 初始背景接到同源颜色；原生工作台建立后，显式选择的其他主题不受启动背景覆盖。正式接入须发布新的 runtime 版本及 SHA256，再更新 Daemon manifest，不覆盖已有资产。
+Daemon [打包流程](operations/development-and-testing.md#daemon-安装与发行归档回归)从固定的 `4.146.0-kk.1` 上游资产派生受管运行时，以其内建 VS Code `1.146.0` 的颜色注册键和语法为准，不使用桌面预览的 `1.148.0` 资产。构建期写入主题贡献、启动配色和 T4 接线。
 
-本地视觉核对按截图中“左侧目录—中间 IDE—右侧聊天”的层次执行：底色衔接、标题/标签/状态栏、蓝色主按钮替换、分割线、Ctrl+P、菜单、输入焦点、普通源码、终端与错误/警告状态。至少观察全屏与窄窗；色值/对比度检查不能代替这一步。
-
-## 实施切片与验收
-
-各切片更新对应源码、测试、生成契约和现行文档，删除被替代实现。现有本地修复按真实 diff 集成，不重复开发；提交与验证状态记录在工作区 NOTES，不写进稳定协议描述。
-
-| 切片 | 范围与依赖 | 必须交付的证据 |
-| --- | --- | --- |
-| 主题预览 | 不依赖业务重构 | 可复现 VSIX、语义映射、语法未变、无执行代码、基础对比度；用户原生 VS Code 目检 |
-| 包与装配 | 平台 cluster、IDE 边界、Web Daemon 接入 | 无循环依赖；无 IDE 时通用集群可装配；内部入口不再次路由 |
-| 打开契约 | 依赖清晰 owner/事件节点边界 | 一次阻塞 ACK＋一次 PUT；同形重复不重复 OPEN；节点换代、未知结果、缓存淘汰不误创建 |
-| 会话和释放 | Cookie、view、缓存与本地文件 | 续期不重载/重绑；关闭取消、跨用户拒绝、备份失败、孤儿清理；用户文件不动 |
-| 控制记录清理 | 平台节点注册与 realtime 订阅，依赖装配归位 | 过期行批量回收；续租竞争不误删；业务历史、附件与对象不受影响 |
-| 启动性能与搜索 | 使用固定 runtime | 冷/热/恢复分段计时；code-server PID 复用；原生三平台搜索与插件激活事实 |
-| 实时事件 | 集成行摘要与发布器修正 | 普通状态零额外 tree GET；迟到基线不回滚；断线/拓扑恢复；只有当前成员收到空间内容 |
-| 导航与 Thread | 集成已有焦点/Debug修复 | 最近目录、草稿锁定、鼠标/键盘/窄屏焦点；/tree、/compact、Stop 和 Footer |
-| 视觉与配置 | 主题目检后接入；图片、账号、NAS | 首帧不白闪；主题不串窗；1080P 默认来源唯一；既有管理员与显式设置不覆盖 |
-
-多节点用固定三节点拓扑验证：WS 在 A、HTTP 入口在 B、Daemon 在 C。覆盖 FIRST 后 C 中断、ACK 后 A 中断、PUT 回执丢失、旧连接迟到、同 claim 参数漂移、恢复时旧 epoch、view 已关闭和 Daemon 换代。所有失败不得借新的 claim/view 隐式绕过原操作。
-
-定向单测负责映射与状态推进；真实 HTTP/WS 集成测试负责认证、owner 路由、Cookie、流取消和表单字节转发；浏览器测试负责 iframe、焦点、草稿与交互。新增核心逻辑按模块 JaCoCo 门禁验证，目标行覆盖率至少 90%；不降低原有门禁。
-
-本地只执行与切片直接相关的静态检查、编译和定向测试；授权推送后确认完整 CI 已触发。Daemon 候选版本与项目版本一致，控制协议仍为 v4；Linux/macOS/Windows 原生归档 smoke、完整工作台搜索、Release 归档和 SHA256 完成后才宣布发布完成。真实 Hub、付费生成、线上 S3、共享数据库和已有部署不用于本轮默认验证。
+同一 Environment 下的 view 共享 code-server 用户级设置。受管启动（shared boot）只为受管路由提供配置默认值、启动色和 HTML 初始背景，不直接写入共享的 `User/settings.json`，也不修改项目的 `.vscode/settings.json`。显式用户主题保留；工作区主题设置可覆盖该窗口的选择。初始 HTML 尚不知道最终偏好，显式浅色主题也可能先显示受管启动底色，原生工作台仍按实际选择呈现。

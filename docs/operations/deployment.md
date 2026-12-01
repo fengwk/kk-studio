@@ -211,7 +211,7 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 5. 验收健康、关键业务操作、Environment `READY` 与 Daemon 重连后再切换入口；原库、备份与镜像
    按保留策略冻结，便于回退。
 
-共享 Workspace 的 Schema 切换不是滚动升级。停写并排空旧 App、Worker 和 Daemon 后，验证匹配的数据库与 S3 备份，再初始化独立空库；不混跑新旧应用、不改旧 Flyway 校验和、不从旧数据回填成员。隔离新库的对象写入和清理范围，确保不能清扫旧对象。由管理员创建空间并显式分配成员，验收管理、成员协作和非成员拒绝后才开放流量。若新入口必须保留旧历史，停止空库切换，另行审批并在恢复副本上演练离线转换。失败时保持停写，按下节成套恢复。
+共享 Workspace 只支持用当前 V1 初始化独立空库，不兼容旧数据面。切换获批后，停写并排空旧 App、Worker 和 Daemon，验证匹配的数据库与 S3 备份，再初始化空库。不混跑新旧应用、不改旧 Flyway 校验和、不从旧数据回填成员；原库与备份继续持有旧业务历史。隔离新库的对象写入和清理范围，确保新环境不能清扫旧对象。由管理员创建空间并显式分配成员，验收管理、成员协作和非成员拒绝后才开放流量。失败时保持停写，按下节成套恢复。
 
 ## 恢复与重建
 
@@ -356,8 +356,9 @@ Daemon 不发布宿主端口，只经 `ws://app:8080/ws/daemon` 连接 App。
 `KK_STUDIO_DAEMON_DIST`。
 
 [daemon.Dockerfile](../../deploy/reliability/daemon.Dockerfile) 使用 Go 1.27.4 构建静态 Daemon，
-并通过 [`prepare-release.sh`](../../scripts/daemon/prepare-release.sh) 暂存同一套官方发行归档；Node
-24.21.0 builder 负责归档与 npm CLI 依赖准备。运行镜像基于 `debian:bookworm-slim`，安装 bash、
+并用与发布相同的 [`prepare-release.sh`](../../scripts/daemon/prepare-release.sh) 在本地打包：校验固定的上游
+code-server 后应用受管启动与工作台 overlay，再暂存最终归档；这一步不上传发行资产。Node 24.21.0 builder
+负责归档与 npm CLI 依赖准备。运行镜像基于 `debian:bookworm-slim`，安装 bash、
 ca-certificates、git、libstdc++，**不安装系统 Node 或 JRE**。唯一的 Node 二进制来自归档内冻结的
 code-server 运行时（`runtime/code-server/lib/node`，链接为 `/usr/local/bin/node`）；`npm`/`npx`
 包装脚本也使用该运行时。Daemon 位于 `/opt/kk-studio/daemon/kk-studio-daemon`，归档运行时和 IDE
