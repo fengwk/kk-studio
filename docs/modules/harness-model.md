@@ -33,7 +33,7 @@
 - [`ModelFailureMetadata`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/ModelFailureMetadata.java) 只交付布尔重试指令、解析后的 Retry-After 毫秒数与传输阶段。`terminal:true` 覆盖 `retryable` 或 `retry`；HTTP `Retry-After` 支持秒数和 HTTP 日期，解析结果最多一小时。重试策略不读取错误文案。上游 code、request-id、cf-ray 与原始正文不进入错误字段。
 - 传输错误保留原有阶段与取消语义；只有 `CANCELLED` 是静默传输错误，由调用方根据线程中断状态收敛。成功模型输出以及 attempt-only 原生 SSE 调试通道不变，后者仍不进入 durable/realtime delta、产品 DTO 或日志。
 
-同一错误仍沿 Runtime 落入 `ModelInvocationError`，既有 `kind`、`message`、`httpStatus`、`providerErrorCode` 字段及可选 `metadata` schema / DTO 均不变；上游 code 不再作为错误 code 交付。错误持久化为 `builtin_model_invocation.error`，再经产品 DTO 送达客户端的仍是本地固定分类文案与受限结构化字段。此次边界不重写或迁移历史记录；既有历史仍按原格式读取。
+Runtime 将模型失败存为 `builtin_model_invocation.error` 中的 `ModelInvocationError`，并经产品 DTO 交付本地分类文案、`kind`、`httpStatus` 和可选 `metadata`。这条写入边界只作用于新记录。
 
 ## 请求、回放与媒体
 
