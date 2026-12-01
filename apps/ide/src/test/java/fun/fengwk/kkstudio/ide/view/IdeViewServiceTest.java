@@ -2,6 +2,8 @@ package fun.fengwk.kkstudio.ide.view;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,11 +27,12 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -106,11 +109,9 @@ class IdeViewServiceTest {
   private SessionBlobAccess sessionBlobAccess;
   private StorageBlobContentService blobContentService;
   private IdeViewService service;
-  private boolean createPreflightExpected;
 
   @BeforeEach
   void setUp() {
-    createPreflightExpected = false;
     transport = new FakeTransport();
     browserUse = new FakeBrowserUse();
     tickets = new IdeBootstrapTicketService();
@@ -133,26 +134,48 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void createListsViewsBeforeOpeningAndRejectsAnotherUserForTheSameView() {
+  void firstCreateOpensWithoutPreflightListAndRejectsAnotherUserForTheSameView() {
     transport.replies.add(openSnapshot(5L, 7L));
 
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
-    assertEquals(List.of(IdeAction.LIST_VIEWS, IdeAction.OPEN_VIEW), allActions());
+    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
+    assertEquals(1, browserUse.admissions.size());
+
+    assertThrows(
+        DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
+    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
+    assertEquals(2, browserUse.admissions.size());
+
     StudioPrincipal otherPrincipal =
         new StudioPrincipal(UUID.randomUUID(), "other", StudioRole.USER);
     assertThrows(
         DomainException.class,
-        () -> service.openView(ENV, openRequest("create", 0L, null), otherPrincipal));
+        () -> openView(VIEW.toString(), createRequest(null), otherPrincipal));
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
+    assertEquals(3, browserUse.admissions.size());
+  }
+
+  /** FIRST 只许可最初固定的 READY 实例；许可等待期间换代不能向新进程发送。 */
+  @Test
+  void firstAdmissionCannotOpenAfterReadyInstanceChanges() {
+    browserUse.onAdmission =
+        () -> transport.replaceCurrent(new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE));
+
+    DomainException error =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
+
+    assertEquals("STALE_BINDING", error.reason());
+    assertEquals(1, browserUse.admissions.size());
+    assertTrue(transport.commands.isEmpty());
   }
 
   @Test
   void openViewUsesExplicitInstanceAndCompleteSnapshot() {
     transport.replies.add(openSnapshot(5L, 7L));
 
-    EnvironmentIdeViewDTO dto =
-        service.openView(ENV, openRequest("create", 0L, "/client/dir"), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest("/client/dir"), PRINCIPAL);
 
     assertEquals(VIEW.toString(), dto.getViewId());
     assertEquals(BROWSER_SESSION.toString(), dto.getBrowserSessionId());
@@ -160,6 +183,8 @@ class IdeViewServiceTest {
     assertEquals(7L, dto.getBindingEpoch());
     assertEquals("/daemon/ws", dto.getWorkspacePath());
     assertTrue(dto.getEntryUrl().contains("?token="));
+    assertFalse(dto.isRequiresResume());
+    assertNotNull(dto.getEntryExpiresAt());
     assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
 
     IdeCommand command = transport.commands.get(0);
@@ -167,16 +192,21 @@ class IdeViewServiceTest {
     assertEquals(BROWSER_SESSION.toString(), command.getBrowserSessionId());
     assertEquals(0L, command.getExpectedBindingEpoch());
     assertEquals(DAEMON_INSTANCE, command.getExpectedDaemonInstanceId());
-    assertEquals(
-        List.of(new IntentQuery(EVENT_NODE, CONNECTION, BROWSER_SESSION, VIEW, CLAIM, USER_ID)),
-        browserUse.queries);
+    IdeOpenAdmission.Request admission = browserUse.admissions.getFirst();
+    assertEquals(EVENT_NODE, admission.identity().eventNodeId());
+    assertEquals(CONNECTION, admission.identity().connectionId());
+    assertEquals(BROWSER_SESSION, admission.browserSessionId());
+    assertEquals(VIEW, admission.viewId());
+    assertEquals(CLAIM, admission.claimId());
+    assertEquals(4L, admission.intentRevision());
+    assertInstanceOf(IdeOpenIntent.Create.class, admission.intent());
   }
 
   @Test
   void zeroRootOpenOmitsDirectoryAndKeepsWorkspaceBinding() {
     transport.replies.add(snapshot(5L, zeroRootSummary(7L, CLAIM)));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     assertNull(dto.getDirectory(), "a zero-root view must not report a directory");
     assertEquals("/daemon/ws", dto.getWorkspacePath());
@@ -189,11 +219,105 @@ class IdeViewServiceTest {
   }
 
   @Test
+  void resumeReadsAuthoritativeViewOnceWhenItIsNotCached() {
+    browserUse.authenticatedOwner = USER_ID;
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
+
+    EnvironmentIdeViewDTO dto =
+        openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), PRINCIPAL);
+
+    assertEquals(List.of(IdeAction.LIST_VIEWS, IdeAction.OPEN_VIEW), actions());
+    assertEquals(1, browserUse.admissions.size());
+    assertEquals(8L, dto.getBindingEpoch());
+    assertFalse(dto.isRequiresResume());
+    assertNotNull(dto.getEntryUrl());
+  }
+
+  @Test
+  void replayReadsExactBindingWithoutSendingOpenAgain() {
+    browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
+    browserUse.authenticatedOwner = USER_ID;
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+
+    assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
+    assertEquals(1, browserUse.admissions.size());
+    assertFalse(dto.isRequiresResume());
+    assertNotNull(dto.getEntryUrl());
+    assertNotNull(dto.getEntryExpiresAt());
+    assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+  }
+
+  /** 旧 epoch 尚未变化并不能证明在途 resume 没有执行。 */
+  @Test
+  void replayedResumeWithStillOldBindingRemainsUnknown() {
+    browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
+    transport.replies.add(snapshot(5L, summary(7L, UUID.randomUUID())));
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), PRINCIPAL));
+
+    assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
+    assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
+    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+  }
+
+  @Test
+  void replayFailsClosedForDifferentClaimWithoutSendingOpen() {
+    browserUse.admissionDecision = IdeOpenAdmission.Decision.REPLAY;
+    UUID differentClaim = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+    transport.replies.add(snapshot(5L, summary(7L, differentClaim)));
+
+    DomainException error =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
+
+    assertEquals("STALE_BINDING", error.reason());
+    assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
+    assertEquals(1, browserUse.admissions.size());
+    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+  }
+
+  @Test
+  void recoverReadsOriginalBindingAndRequiresResumeWithoutIssuingEntry() {
+    UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
+    UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");
+    browserUse.authenticatedOwner = USER_ID;
+    transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
+    EnvironmentIdeOpenViewDTO request =
+        new EnvironmentIdeOpenViewDTO.Recover(
+            BROWSER_SESSION.toString(),
+            EVENT_NODE.toString(),
+            newConnection.toString(),
+            newClaim.toString(),
+            "5",
+            CLAIM.toString(),
+            EVENT_NODE.toString(),
+            CONNECTION.toString(),
+            DAEMON_INSTANCE,
+            "7");
+
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), request, PRINCIPAL);
+
+    assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
+    assertEquals(1, browserUse.admissions.size());
+    assertTrue(dto.isRequiresResume());
+    assertEquals(CONNECTION.toString(), dto.getConnectionId());
+    assertNull(dto.getEntryUrl());
+    assertNull(dto.getEntryExpiresAt());
+    assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+  }
+
+  @Test
   void reconcileOpenAcceptsAZeroRootReplyWithoutDirectory() {
     transport.failNext.set(IdeAction.OPEN_VIEW);
     transport.replies.add(snapshot(5L, zeroRootSummary(7L, CLAIM)));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     assertNull(dto.getDirectory());
     assertEquals("/daemon/ws", dto.getWorkspacePath());
@@ -209,8 +333,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("IDE_PROTOCOL_ERROR", error.reason());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
@@ -219,7 +342,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryStillRequiresADirectory() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -235,41 +358,41 @@ class IdeViewServiceTest {
   }
 
   @Test
-  void openViewRequiresExplicitExpectedDaemonInstanceWithoutFallback() {
-    EnvironmentIdeOpenViewDTO request = openRequest("create", 0L, null);
-    request.setExpectedDaemonInstanceId(null);
+  void resumeRequiresCanonicalExpectedInstanceAndReadyInstanceMustMatchBeforeAdmission() {
+    EnvironmentIdeOpenViewDTO missingInstance = resumeRequest(null, "7");
+    DomainException missing =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), missingInstance, PRINCIPAL));
+    assertEquals("validation", missing.code().code());
+    assertTrue(browserUse.admissions.isEmpty());
+    assertTrue(transport.commands.isEmpty());
+
+    EnvironmentIdeOpenViewDTO replacedInstance = resumeRequest(REPLACEMENT_INSTANCE, "7");
+    DomainException replaced =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), replacedInstance, PRINCIPAL));
+    assertEquals("VIEW_GONE", replaced.reason());
+    assertTrue(browserUse.admissions.isEmpty());
+    assertTrue(transport.commands.isEmpty());
+  }
+
+  @Test
+  void invalidExpectedDaemonInstanceIdIsValidationBeforeAdmissionOrCommand() {
+    EnvironmentIdeOpenViewDTO resume = resumeRequest("daemon-instance", "7");
 
     DomainException error =
-        assertThrows(DomainException.class, () -> service.openView(ENV, request, PRINCIPAL));
+        assertThrows(DomainException.class, () -> openView(VIEW.toString(), resume, PRINCIPAL));
 
     assertEquals("validation", error.code().code());
+    assertTrue(browserUse.admissions.isEmpty());
     assertTrue(transport.commands.isEmpty());
   }
 
   @Test
-  void mismatchedExpectedDaemonInstanceIsViewGoneWithoutSendingCommand() {
-    EnvironmentIdeOpenViewDTO request = openRequest("create", 0L, null);
-    request.setExpectedDaemonInstanceId(REPLACEMENT_INSTANCE);
-
-    DomainException error =
-        assertThrows(DomainException.class, () -> service.openView(ENV, request, PRINCIPAL));
-
-    assertEquals("VIEW_GONE", error.reason());
-    assertTrue(transport.commands.isEmpty());
-  }
-
-  @Test
-  void invalidExpectedDaemonInstanceIdIsValidationBeforeAnyCommand() {
+  void invalidExpectedDaemonInstanceIdForBoundCommandsIsValidationBeforeCommand() {
     String invalid = "daemon-instance";
-    EnvironmentIdeOpenViewDTO open = openRequest("create", 0L, null);
-    open.setExpectedDaemonInstanceId(invalid);
-    DomainException openError =
-        assertThrows(DomainException.class, () -> service.openView(ENV, open, PRINCIPAL));
-    assertEquals("validation", openError.code().code());
-    assertTrue(transport.commands.isEmpty());
-
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     int before = transport.commands.size();
 
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
@@ -324,7 +447,7 @@ class IdeViewServiceTest {
     transport.failNext.set(IdeAction.OPEN_VIEW);
     transport.replies.add(openSnapshot(5L, 7L));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     assertEquals(7L, dto.getBindingEpoch());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
@@ -339,8 +462,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
@@ -354,8 +476,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
@@ -364,7 +485,7 @@ class IdeViewServiceTest {
   @Test
   void readViewReturnsAuthoritativeSnapshotWithoutEntryUrl() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
 
     EnvironmentIdeViewSnapshotDTO snapshot =
@@ -405,7 +526,7 @@ class IdeViewServiceTest {
   void readViewReportsOtherOwner() {
     UUID otherBrowserSession = UUID.fromString("cccccccc-dddd-eeee-ffff-000000000000");
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
 
     DomainException error =
@@ -421,7 +542,7 @@ class IdeViewServiceTest {
   @Test
   void staleEpochAndAbsentViewKeepDistinctReasons() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     EnvironmentIdeViewBindingDTO wrongEpoch = binding(8L);
     DomainException stale =
@@ -446,7 +567,7 @@ class IdeViewServiceTest {
   @Test
   void lowerRevisionReceiptCannotRemoveNewBinding() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     // Daemon 迟到的低 revision 快照仍然没有该 view：接受结果必须保持当前高 revision 绑定。
     transport.replies.add(snapshot(4L));
@@ -460,7 +581,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryUsesReplySnapshotAndDeleteDoesNotReadBack() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -579,7 +700,7 @@ class IdeViewServiceTest {
   @Test
   void openAttachmentRequiresOwnedSessionAndSessionResourceReference() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     doThrow(DomainException.notFound("session"))
         .when(resourceAccess)
         .require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
@@ -655,7 +776,7 @@ class IdeViewServiceTest {
   @Test
   void boundCommandsCarryBrowserSessionAndEpochAndCloseRevokesTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeViewBindingDTO binding = binding(7L);
     transport.replies.add(snapshot(6L, summary(7L, CLAIM)));
     service.focusTerminal(ENV, VIEW.toString(), binding, PRINCIPAL);
@@ -681,7 +802,7 @@ class IdeViewServiceTest {
   @Test
   void listViewsRevokesReplacedEpochTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
@@ -694,7 +815,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryRejectsOldEpochAfterResume() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(snapshot(6L, summary(8L, CLAIM)));
 
     service.listViews(ENV);
@@ -710,7 +831,7 @@ class IdeViewServiceTest {
   @Test
   void daemonGenerationReplacementInvalidatesCachedBindings() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replaceCurrent(new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE));
 
     DomainException error =
@@ -725,7 +846,7 @@ class IdeViewServiceTest {
   @Test
   void lateSnapshotFromReplacedInstanceIsRejectedWithoutReplacingCurrentCache() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     DaemonConnectionIdentity replacement = new DaemonConnectionIdentity(ENV, REPLACEMENT_INSTANCE);
     transport.replaceCurrent(replacement);
     transport.replyAs(new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE));
@@ -740,7 +861,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryRejectsReplyWhenBindingEpochChangedBeforeCacheWrite() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -766,8 +887,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("IDE_OUTCOME_UNKNOWN", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.LIST_VIEWS), actions());
@@ -778,7 +898,7 @@ class IdeViewServiceTest {
   @Test
   void terminalOutcomeUnknownIsNotReplayed() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.failNext.set(IdeAction.FOCUS_TERMINAL);
 
     DomainException error =
@@ -794,7 +914,7 @@ class IdeViewServiceTest {
   @Test
   void normalCloseWaitsForReplyWhileOtherCommandsRemainBounded() throws Exception {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
 
     transport.failNext.set(IdeAction.FOCUS_TERMINAL);
     assertThrows(
@@ -827,7 +947,7 @@ class IdeViewServiceTest {
   @Test
   void interruptingNormalCloseAbandonsPendingCommandWithOutcomeUnknown() throws Exception {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     CountDownLatch started = new CountDownLatch(1);
     CompletableFuture<IdeResult> pendingReply = transport.pending(started);
     AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -862,7 +982,7 @@ class IdeViewServiceTest {
   @Test
   void cancelledCloseKeepsBindingAndReason() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeCloseViewDTO close = closeRequest(false);
     transport.replies.add(
         IdeResult.newBuilder().setOk(false).setCode("CANCELLED").setMessage("cancelled").build());
@@ -884,7 +1004,7 @@ class IdeViewServiceTest {
   @Test
   void cancelledChangeDirectoryKeepsBindingTicketsAndLeaseSnapshot() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -929,31 +1049,30 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("DAEMON_NOT_READY", error.reason());
     assertTrue(transport.commands.isEmpty());
   }
 
   @Test
-  void openViewFailsClosedWithoutExactBrowserIntent() {
-    browserUse.matched = false;
+  void openViewFailsClosedWhenAdmissionRejectsTheIntent() {
+    browserUse.admissionFailure = DomainException.conflict("STALE_BINDING", "intent is stale");
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
     assertTrue(transport.commands.isEmpty());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
+    assertEquals(1, browserUse.admissions.size());
   }
 
   @Test
   void missingIntentDoesNotDeleteExistingViewOrDispatchWriteCommand() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     int before = transport.commands.size();
     assertTrue(snapshot().find(VIEW).isPresent());
     assertEquals(1, IdeBootstrapTicketTestAccess.pendingCount(tickets));
@@ -977,8 +1096,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("STALE_BINDING", error.reason());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
@@ -993,8 +1111,7 @@ class IdeViewServiceTest {
 
     DomainException error =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
 
     assertEquals("VIEW_GONE", error.reason());
     assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
@@ -1004,7 +1121,7 @@ class IdeViewServiceTest {
   @Test
   void closeViewGoneRevokesExactBindingTicket() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     transport.replies.add(
         IdeResult.newBuilder().setOk(false).setCode("VIEW_GONE").setMessage("gone").build());
 
@@ -1020,7 +1137,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryUnknownOutcomeIsNotReplayedOrAccepted() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -1041,7 +1158,7 @@ class IdeViewServiceTest {
   @Test
   void changeDirectoryRejectsDifferentBindingBeforeCacheWrite() {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
     change.setBrowserSessionId(BROWSER_SESSION.toString());
     change.setBindingEpoch(7L);
@@ -1092,9 +1209,8 @@ class IdeViewServiceTest {
           blockingTickets.blocked.await(2, TimeUnit.SECONDS), "Rev2 cleanup must be in flight");
       transport.replaceCurrent(current);
       transport.replies.add(openSnapshot(3L, 3L));
-      EnvironmentIdeOpenViewDTO create = openRequest("create", 0L, null);
-      create.setExpectedDaemonInstanceId(current.daemonInstanceId());
-      service.openView(ENV, create, PRINCIPAL);
+      EnvironmentIdeOpenViewDTO create = createRequest(null);
+      openView(VIEW.toString(), create, PRINCIPAL);
       newTicket = blockingTickets.issue(current, VIEW.toString(), 3L, "/daemon/ws", USER_ID);
     } finally {
       blockingTickets.release.countDown();
@@ -1124,8 +1240,7 @@ class IdeViewServiceTest {
             .build());
     DomainException rejectedCreate =
         assertThrows(
-            DomainException.class,
-            () -> service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL));
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
     assertEquals("IDE_CAPACITY_EXCEEDED", rejectedCreate.reason());
     assertEquals(0, service.trackedUserBindingCount());
 
@@ -1151,9 +1266,9 @@ class IdeViewServiceTest {
         service.readView(ENV, VIEW.toString(), readRequest(BROWSER_SESSION), PRINCIPAL);
     assertEquals(VIEW.toString(), ownerRead.getView().getViewId());
 
-    EnvironmentIdeOpenViewDTO ownerResume = openRequest("resume", 7L, null);
-    ownerResume.setConnectionId(newConnection.toString());
-    ownerResume.setClaimId(newClaim.toString());
+    EnvironmentIdeOpenViewDTO ownerResume =
+        resumeRequest(
+            BROWSER_SESSION, EVENT_NODE, newConnection, newClaim, "4", DAEMON_INSTANCE, "7");
     IdeViewSummary resumedSummary =
         IdeViewSummary.newBuilder()
             .setViewId(VIEW.toString())
@@ -1167,7 +1282,7 @@ class IdeViewServiceTest {
             .setState(IdeViewState.OPEN)
             .build();
     transport.replies.add(snapshot(6L, resumedSummary));
-    EnvironmentIdeViewDTO resumed = service.openView(ENV, ownerResume, PRINCIPAL);
+    EnvironmentIdeViewDTO resumed = openView(VIEW.toString(), ownerResume, PRINCIPAL);
     assertEquals(8L, resumed.getBindingEpoch());
     assertEquals(1, service.trackedUserBindingCount());
 
@@ -1198,11 +1313,11 @@ class IdeViewServiceTest {
                 () -> service.readView(ENV, VIEW.toString(), read, PRINCIPAL))
             .reason());
 
-    EnvironmentIdeOpenViewDTO resume = openRequest("resume", 7L, null);
-    resume.setConnectionId(newConnection.toString());
+    EnvironmentIdeOpenViewDTO resume =
+        resumeRequest(BROWSER_SESSION, EVENT_NODE, newConnection, CLAIM, "4", DAEMON_INSTANCE, "7");
     assertEquals(
         reason,
-        assertThrows(DomainException.class, () -> service.openView(ENV, resume, PRINCIPAL))
+        assertThrows(DomainException.class, () -> openView(VIEW.toString(), resume, PRINCIPAL))
             .reason());
     assertEquals(
         reason,
@@ -1212,23 +1327,28 @@ class IdeViewServiceTest {
             .reason());
     assertEquals(0, service.trackedUserBindingCount());
     assertEquals(0, IdeBootstrapTicketTestAccess.pendingCount(tickets));
-    assertEquals(List.of(IdeAction.LIST_VIEWS), allActions());
+    assertEquals(List.of(IdeAction.LIST_VIEWS), actions());
 
     // 新建独立视图无需认领或删除旧视图。
     UUID freshViewId = UUID.randomUUID();
-    EnvironmentIdeOpenViewDTO create = openRequest("create", 0L, null);
-    create.setViewId(freshViewId.toString());
-    IdeViewSummary fresh = summary(8L, CLAIM).toBuilder().setViewId(create.getViewId()).build();
+    EnvironmentIdeOpenViewDTO create = createRequest(null);
+    IdeViewSummary fresh = summary(8L, CLAIM).toBuilder().setViewId(freshViewId.toString()).build();
     transport.replies.add(snapshot(6L, summary(7L, CLAIM), fresh));
-    assertEquals(create.getViewId(), service.openView(ENV, create, PRINCIPAL).getViewId());
+    assertEquals(
+        freshViewId.toString(), openView(freshViewId.toString(), create, PRINCIPAL).getViewId());
     DaemonConnectionIdentity identity = transport.connectionIdentity(ENV).orElseThrow();
     assertNull(service.boundUser(identity, VIEW));
     assertTrue(snapshot().find(VIEW).isPresent());
   }
 
+  private EnvironmentIdeViewDTO openView(
+      String viewId, EnvironmentIdeOpenViewDTO request, StudioPrincipal principal) {
+    return service.openView(ENV, viewId, request, principal);
+  }
+
   private void prepareAttachment(byte[] bytes, String mediaType) {
     transport.replies.add(openSnapshot(5L, 7L));
-    service.openView(ENV, openRequest("create", 0L, null), PRINCIPAL);
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
     when(sessionBlobRefManager.contains(ATTACHMENT_SESSION_ID, ATTACHMENT_ID)).thenReturn(true);
     StorageBlob blob = new StorageBlob();
     blob.setId(ATTACHMENT_ID);
@@ -1250,23 +1370,44 @@ class IdeViewServiceTest {
     return transport.commands.stream().map(IdeCommand::getAction).toList();
   }
 
-  private List<IdeAction> allActions() {
-    return transport.allActions;
+  private static EnvironmentIdeOpenViewDTO createRequest(String directory) {
+    return new EnvironmentIdeOpenViewDTO.Create(
+        BROWSER_SESSION.toString(),
+        EVENT_NODE.toString(),
+        CONNECTION.toString(),
+        CLAIM.toString(),
+        "4",
+        directory);
   }
 
-  private EnvironmentIdeOpenViewDTO openRequest(String mode, long expectedEpoch, String directory) {
-    createPreflightExpected = "create".equals(mode);
-    EnvironmentIdeOpenViewDTO request = new EnvironmentIdeOpenViewDTO();
-    request.setViewId(VIEW.toString());
-    request.setBrowserSessionId(BROWSER_SESSION.toString());
-    request.setEventNodeId(EVENT_NODE.toString());
-    request.setConnectionId(CONNECTION.toString());
-    request.setClaimId(CLAIM.toString());
-    request.setMode(EnvironmentIdeOpenMode.fromWireValue(mode));
-    request.setExpectedBindingEpoch(expectedEpoch);
-    request.setExpectedDaemonInstanceId(DAEMON_INSTANCE);
-    request.setDirectory(directory);
-    return request;
+  private EnvironmentIdeOpenViewDTO resumeRequest(
+      String expectedDaemonInstanceId, String expectedEpoch) {
+    return resumeRequest(
+        BROWSER_SESSION,
+        EVENT_NODE,
+        CONNECTION,
+        CLAIM,
+        "4",
+        expectedDaemonInstanceId,
+        expectedEpoch);
+  }
+
+  private static EnvironmentIdeOpenViewDTO resumeRequest(
+      UUID browserSessionId,
+      UUID eventNodeId,
+      UUID connectionId,
+      UUID claimId,
+      String intentRevision,
+      String expectedDaemonInstanceId,
+      String expectedEpoch) {
+    return new EnvironmentIdeOpenViewDTO.Resume(
+        browserSessionId.toString(),
+        eventNodeId.toString(),
+        connectionId.toString(),
+        claimId.toString(),
+        intentRevision,
+        expectedDaemonInstanceId,
+        expectedEpoch);
   }
 
   private static EnvironmentIdeReadViewDTO readRequest(UUID browserSessionId) {
@@ -1356,7 +1497,6 @@ class IdeViewServiceTest {
     }
 
     private final List<IdeCommand> commands = new CopyOnWriteArrayList<>();
-    private final List<IdeAction> allActions = new CopyOnWriteArrayList<>();
     private final Deque<IdeResult> replies = new ArrayDeque<>();
     private final AtomicReference<IdeAction> failNext = new AtomicReference<>();
     private final AtomicInteger abandoned = new AtomicInteger();
@@ -1370,14 +1510,7 @@ class IdeViewServiceTest {
 
     @Override
     public IdeRequest requestIde(EnvironmentId environmentId, IdeCommand command) {
-      allActions.add(command.getAction());
-      boolean createPreflight =
-          command.getAction() == IdeAction.LIST_VIEWS && createPreflightExpected;
-      if (createPreflight) {
-        createPreflightExpected = false;
-      } else {
-        commands.add(command);
-      }
+      commands.add(command);
       CompletableFuture<IdeResult> future;
       CompletableFuture<IdeResult> pending = pendingReply;
       if (pending != null) {
@@ -1389,9 +1522,6 @@ class IdeViewServiceTest {
         }
       } else {
         future = new CompletableFuture<>();
-        if (createPreflight) {
-          future.complete(snapshot(1L));
-        }
         IdeAction failAction = failNext.get();
         if (failAction == command.getAction() && failNext.compareAndSet(failAction, null)) {
           // 让该命令超时，模拟结果未知。
@@ -1399,7 +1529,7 @@ class IdeViewServiceTest {
           if (hook != null) {
             hook.run();
           }
-        } else if (!createPreflight) {
+        } else {
           synchronized (replies) {
             future.complete(replies.removeFirst());
           }
@@ -1450,9 +1580,23 @@ class IdeViewServiceTest {
     }
 
     private final List<IntentQuery> queries = new CopyOnWriteArrayList<>();
+    private final List<IdeOpenAdmission.Request> admissions = new CopyOnWriteArrayList<>();
     private volatile boolean matched = true;
+    private volatile IdeOpenAdmission.Decision admissionDecision = IdeOpenAdmission.Decision.FIRST;
+    private RuntimeException admissionFailure;
+    private Runnable onAdmission = () -> {};
     private volatile UUID authenticatedOwner;
     private RuntimeException ownerLookupFailure;
+
+    @Override
+    public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
+      admissions.add(request);
+      if (admissionFailure != null) {
+        throw admissionFailure;
+      }
+      onAdmission.run();
+      return new IdeOpenAdmission.Result(admissionDecision, request.candidateDaemonInstanceId());
+    }
 
     @Override
     public boolean findExactIntent(

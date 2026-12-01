@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.ide.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -19,11 +20,11 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -144,15 +145,17 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   }
 
   @Test
-  void remoteOpenViewIsOneHopAndTheOwnerIssuesTheViewScopedBootstrapEntry() {
+  void firstCreateIsOneHopWithExactlyOneOpenAndTheOwnerIssuesTheViewScopedBootstrapEntry() {
     EnvironmentIdeViewDTO dto =
-        nodeAService.openView(ENV, openViewRequest("/home/dev/project"), PRINCIPAL);
+        nodeAService.openView(ENV, VIEW, openViewRequest("/home/dev/project"), PRINCIPAL);
 
     assertEquals(VIEW, dto.getViewId());
     assertEquals(ENV.toString(), dto.getEnvironmentId());
     assertEquals(7L, dto.getBindingEpoch());
     assertEquals("/home/dev/project", dto.getDirectory());
     assertEquals("/daemon/workspaces/" + VIEW, dto.getWorkspacePath());
+    assertFalse(dto.isRequiresResume());
+    assertNotNull(dto.getEntryExpiresAt());
     assertTrue(
         dto.getEntryUrl().startsWith("/ide/" + ENV + "/" + VIEW + "/__ide/bootstrap?token="),
         () -> "unexpected entry url: " + dto.getEntryUrl());
@@ -160,12 +163,13 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     assertEquals(received.get(), forwardedPrincipals.size());
     assertTrue(forwardedPrincipals.stream().allMatch(PRINCIPAL::equals));
     assertTrue(localTransportA.commands.isEmpty());
-    assertEquals(IdeAction.OPEN_VIEW, transportB.commands.getLast().getAction());
+    assertEquals(1, transportB.commands.size());
+    assertEquals(IdeAction.OPEN_VIEW, transportB.commands.getFirst().getAction());
   }
 
   @Test
   void remoteBoundCommandsCarryDocumentAndEpochOverAuthenticatedHttp() {
-    nodeAService.openView(ENV, openViewRequest("/home/dev/project"), PRINCIPAL);
+    nodeAService.openView(ENV, VIEW, openViewRequest("/home/dev/project"), PRINCIPAL);
     EnvironmentIdeViewBindingDTO binding = binding(7L);
 
     nodeAService.focusTerminal(ENV, VIEW, binding, PRINCIPAL);
@@ -173,7 +177,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     assertEquals(2, received.get());
     assertEquals(received.get(), forwardedPrincipals.size());
     assertTrue(forwardedPrincipals.stream().allMatch(PRINCIPAL::equals));
-    assertEquals(3, transportB.commands.size());
+    assertEquals(2, transportB.commands.size());
     IdeCommand focus = transportB.commands.getLast();
     assertEquals(IdeAction.FOCUS_TERMINAL, focus.getAction());
     assertEquals(DOCUMENT, focus.getBrowserSessionId());
@@ -184,7 +188,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   /** 零根视图：目录在 wire 上缺省，workspacePath 与正 epoch 仍是绑定权威。 */
   @Test
   void remoteZeroRootOpenKeepsWorkspaceAuthorityWithoutDirectory() {
-    EnvironmentIdeViewDTO dto = nodeAService.openView(ENV, openViewRequest(null), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = nodeAService.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL);
 
     assertEquals(VIEW, dto.getViewId());
     assertNull(dto.getDirectory(), "a zero-root view must not report a directory");
@@ -204,7 +208,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   /** 编码查询参与签名，远端按解码后的原始路径发送命令。 */
   @Test
   void mobileCommandReachesRemoteOwner() {
-    nodeAService.openView(ENV, openViewRequest(null), PRINCIPAL);
+    nodeAService.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL);
     nodeAService.collapseMobile(ENV, VIEW, binding(7L), PRINCIPAL);
     assertEquals(2, received.get());
     IdeCommand mobile = transportB.commands.getLast();
@@ -217,7 +221,8 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     registryA.current = Optional.empty();
 
     assertThrows(
-        DomainException.class, () -> nodeAService.openView(ENV, openViewRequest(null), PRINCIPAL));
+        DomainException.class,
+        () -> nodeAService.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL));
 
     assertEquals(0, received.get());
     assertTrue(localTransportA.commands.isEmpty());
@@ -227,7 +232,8 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   void invalidSignatureIsRejectedBeforeTheOwnerExecutes() {
     IdeOwnerRouter bad = serviceWithSecret("wrong-cluster-secret-0123456789abcdef");
 
-    assertThrows(DomainException.class, () -> bad.openView(ENV, openViewRequest(null), PRINCIPAL));
+    assertThrows(
+        DomainException.class, () -> bad.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL));
 
     assertEquals(1, received.get());
     assertTrue(transportB.commands.isEmpty());
@@ -267,7 +273,8 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
       IdeOwnerRouter service = new IdeOwnerRouter(registry, smallClient, localService());
 
       assertThrows(
-          DomainException.class, () -> service.openView(ENV, openViewRequest(null), PRINCIPAL));
+          DomainException.class,
+          () -> service.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL));
     } finally {
       oversizeServer.stop(0);
     }
@@ -430,7 +437,8 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
 
       long start = System.nanoTime();
       assertThrows(
-          DomainException.class, () -> service.openView(ENV, openViewRequest(null), PRINCIPAL));
+          DomainException.class,
+          () -> service.openView(ENV, VIEW, openViewRequest(null), PRINCIPAL));
       long elapsedMillis = (System.nanoTime() - start) / 1_000_000;
       assertTrue(
           elapsedMillis < 2_000,
@@ -443,10 +451,11 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
 
   @Test
   void oversizedDirectoryIsRejectedBeforeAnyNetworkCall() {
-    EnvironmentIdeOpenViewDTO request = openViewRequest(null);
-    request.setDirectory("x".repeat(20 * 1024));
+    EnvironmentIdeOpenViewDTO request =
+        new EnvironmentIdeOpenViewDTO.Create(
+            DOCUMENT, EVENT_NODE, CONNECTION, CLAIM, "4", "x".repeat(20 * 1024));
 
-    assertThrows(DomainException.class, () -> nodeAService.openView(ENV, request, PRINCIPAL));
+    assertThrows(DomainException.class, () -> nodeAService.openView(ENV, VIEW, request, PRINCIPAL));
     assertEquals(0, received.get());
   }
 
@@ -499,14 +508,14 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     String method = exchange.getRequestMethod();
     String[] segments = path.split("/");
     try {
-      if ("POST".equals(method) && path.endsWith("/views")) {
+      if ("PUT".equals(method) && segments.length == 7 && "views".equals(segments[5])) {
         EnvironmentIdeOpenViewDTO request =
             objectMapper.readValue(exchange.getRequestBody(), EnvironmentIdeOpenViewDTO.class);
         respond(
             exchange,
             200,
             objectMapper.writeValueAsString(
-                nodeBLocal.openView(environmentId, request, principal)));
+                nodeBLocal.openView(environmentId, segments[6], request, principal)));
         return;
       }
       if ("GET".equals(method) && segments.length == 7 && "views".equals(segments[5])) {
@@ -596,17 +605,8 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
   }
 
   private static EnvironmentIdeOpenViewDTO openViewRequest(String directory) {
-    EnvironmentIdeOpenViewDTO request = new EnvironmentIdeOpenViewDTO();
-    request.setViewId(VIEW);
-    request.setBrowserSessionId(DOCUMENT);
-    request.setEventNodeId(EVENT_NODE);
-    request.setConnectionId(CONNECTION);
-    request.setClaimId(CLAIM);
-    request.setMode(EnvironmentIdeOpenMode.CREATE);
-    request.setExpectedBindingEpoch(0L);
-    request.setExpectedDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    request.setDirectory(directory);
-    return request;
+    return new EnvironmentIdeOpenViewDTO.Create(
+        DOCUMENT, EVENT_NODE, CONNECTION, CLAIM, "4", directory);
   }
 
   private static EnvironmentIdeViewBindingDTO binding(long epoch) {
@@ -735,6 +735,12 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
 
     private AllowGateway() {
       super(mock(IdeBrowserUseClient.class));
+    }
+
+    @Override
+    public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
+      return new IdeOpenAdmission.Result(
+          IdeOpenAdmission.Decision.FIRST, request.candidateDaemonInstanceId());
     }
 
     @Override

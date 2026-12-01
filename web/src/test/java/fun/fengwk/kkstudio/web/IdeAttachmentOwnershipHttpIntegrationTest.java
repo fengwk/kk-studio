@@ -8,6 +8,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
@@ -24,10 +25,9 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
@@ -90,9 +90,10 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .thenReturn(Optional.of(daemonIdentity()));
     when(ideCommandTransport.current(EnvironmentId.of(ENVIRONMENT_ID)))
         .thenReturn(Optional.of(daemonIdentity()));
-    when(browserUseGateway.findExactIntent(
-            any(), any(), any(), eq(EnvironmentId.of(ENVIRONMENT_ID)), any(), any(), any()))
-        .thenReturn(true);
+    when(browserUseGateway.admit(any()))
+        .thenReturn(
+            new IdeOpenAdmission.Result(
+                IdeOpenAdmission.Decision.FIRST, UUID.fromString(DAEMON_INSTANCE_ID)));
     doAnswer(
             invocation -> {
               IdeCommand command = invocation.getArgument(1);
@@ -142,30 +143,28 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     assertEquals(
         "RESOURCE_NOT_FOUND",
         mapper.readTree(response.getContentAsString()).path("reason").asText());
-    verify(ideCommandTransport, times(2)).requestIde(eq(EnvironmentId.of(ENVIRONMENT_ID)), any());
-    verify(browserUseGateway, times(1))
-        .findExactIntent(
-            any(), any(), any(), eq(EnvironmentId.of(ENVIRONMENT_ID)), any(), any(), any());
+    verify(ideCommandTransport, times(1)).requestIde(eq(EnvironmentId.of(ENVIRONMENT_ID)), any());
+    verify(browserUseGateway, times(1)).admit(any());
   }
 
   private JsonNode openCurrentViewOverHttp() throws Exception {
-    EnvironmentIdeOpenViewDTO request = new EnvironmentIdeOpenViewDTO();
-    request.setViewId(CURRENT_VIEW_ID.toString());
-    request.setBrowserSessionId(BROWSER_SESSION_ID.toString());
-    request.setEventNodeId(EVENT_NODE_ID.toString());
-    request.setConnectionId(CONNECTION_ID.toString());
-    request.setClaimId(CLAIM_ID.toString());
-    request.setMode(EnvironmentIdeOpenMode.CREATE);
-    request.setExpectedBindingEpoch(0L);
-    request.setExpectedDaemonInstanceId(DAEMON_INSTANCE_ID);
-    request.setDirectory("/workspace");
+    String request =
+        "{\"action\":\"create\",\"browserSessionId\":\""
+            + BROWSER_SESSION_ID
+            + "\",\"eventNodeId\":\""
+            + EVENT_NODE_ID
+            + "\",\"connectionId\":\""
+            + CONNECTION_ID
+            + "\",\"claimId\":\""
+            + CLAIM_ID
+            + "\",\"intentRevision\":\"1\",\"directory\":\"/workspace\"}";
     var response =
         mvc.perform(
-                post("/api/ide/environments/" + ENVIRONMENT_ID + "/views")
+                put("/api/ide/environments/" + ENVIRONMENT_ID + "/views/" + CURRENT_VIEW_ID)
                     .cookie(ownerCookie)
                     .header("Origin", "http://localhost")
                     .contentType("application/json")
-                    .content(mapper.writeValueAsString(request)))
+                    .content(request))
             .andReturn()
             .getResponse();
     assertEquals(200, response.getStatus(), response.getContentAsString());

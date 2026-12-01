@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -36,7 +37,6 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -62,6 +62,7 @@ import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -77,6 +78,9 @@ class EnvironmentIdeControllerTest {
   private static final UUID ENV_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
   private static final String VIEW_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String DOCUMENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  private static final String EVENT_NODE_ID = "11111111-1111-4111-8111-111111111111";
+  private static final String CONNECTION_ID = "22222222-2222-4222-8222-222222222222";
+  private static final String CLAIM_ID = "33333333-3333-4333-8333-333333333333";
   private static final String DIRTY_REJECTION =
       "save or discard unsaved changes before switching directory";
   private static final StudioPrincipal PRINCIPAL =
@@ -160,12 +164,14 @@ class EnvironmentIdeControllerTest {
   void openViewForwardsRequestAndReturnsEntryUrl() throws Exception {
     EnvironmentIdeViewDTO view = view("/workspace");
     view.setEntryUrl("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t");
-    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
+    view.setEntryExpiresAt(Instant.parse("2025-01-01T00:00:00Z"));
+    view.setRequiresResume(false);
+    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenReturn(view);
 
     mockMvc
         .perform(
-            post("/api/ide/environments/" + ENV_ID + "/views")
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody("/workspace")))
@@ -175,13 +181,22 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.directory").value("/workspace"))
         .andExpect(
             jsonPath("$.entryUrl")
-                .value("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t"));
+                .value("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t"))
+        .andExpect(jsonPath("$.requiresResume").value(false))
+        .andExpect(jsonPath("$.entryExpiresAt").exists());
 
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
-    verify(ideOwnerRouter).openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
-    assertEquals(VIEW_ID, request.getValue().getViewId());
-    assertEquals("/workspace", request.getValue().getDirectory());
+    verify(ideOwnerRouter)
+        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+    assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
+    EnvironmentIdeOpenViewDTO.Create create = (EnvironmentIdeOpenViewDTO.Create) request.getValue();
+    assertEquals(DOCUMENT_ID, create.browserSessionId());
+    assertEquals(EVENT_NODE_ID, create.eventNodeId());
+    assertEquals(CONNECTION_ID, create.connectionId());
+    assertEquals(CLAIM_ID, create.claimId());
+    assertEquals("1", create.intentRevision());
+    assertEquals("/workspace", create.directory());
   }
 
   /** 零根视图在 HTTP 契约上缺省 directory，但仍带权威 workspacePath。 */
@@ -189,12 +204,13 @@ class EnvironmentIdeControllerTest {
   void openViewReturnsNullDirectoryForAZeroRootWorkspace() throws Exception {
     EnvironmentIdeViewDTO view = view(null);
     view.setWorkspacePath("/managed/zero.code-workspace");
-    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
+    view.setRequiresResume(false);
+    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenReturn(view);
 
     mockMvc
         .perform(
-            post("/api/ide/environments/" + ENV_ID + "/views")
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody(null)))
         .andExpect(status().isOk())
@@ -203,8 +219,12 @@ class EnvironmentIdeControllerTest {
 
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
-    verify(ideOwnerRouter).openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
-    assertNull(request.getValue().getDirectory(), "the wire contract keeps directory optional");
+    verify(ideOwnerRouter)
+        .openView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
+    assertTrue(request.getValue() instanceof EnvironmentIdeOpenViewDTO.Create);
+    assertNull(
+        ((EnvironmentIdeOpenViewDTO.Create) request.getValue()).directory(),
+        "the wire contract keeps directory optional");
   }
 
   /**
@@ -299,7 +319,7 @@ class EnvironmentIdeControllerTest {
   void invalidEnvironmentIdIsRejectedWithoutTouchingService() throws Exception {
     mockMvc
         .perform(
-            post("/api/ide/environments/not-a-uuid/views")
+            put("/api/ide/environments/not-a-uuid/views/" + VIEW_ID)
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody("/workspace")))
@@ -434,22 +454,13 @@ class EnvironmentIdeControllerTest {
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .build();
 
-    EnvironmentIdeOpenViewDTO openRequest = new EnvironmentIdeOpenViewDTO();
-    openRequest.setViewId(VIEW_ID);
-    openRequest.setBrowserSessionId(DOCUMENT_ID);
-    openRequest.setEventNodeId(UUID.randomUUID().toString());
-    openRequest.setConnectionId(UUID.randomUUID().toString());
-    openRequest.setClaimId(UUID.randomUUID().toString());
-    openRequest.setMode(EnvironmentIdeOpenMode.CREATE);
-    openRequest.setExpectedBindingEpoch(0L);
-    openRequest.setExpectedDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    openRequest.setDirectory(directory);
+    String openRequest = openViewBody(directory);
     realChain
         .perform(
-            post("/api/ide/environments/" + ENV_ID + "/views")
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(OBJECT_MAPPER.writeValueAsString(openRequest)))
+                .content(openRequest))
         .andExpect(status().isBadRequest())
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.detail", containsString("directory")));
@@ -473,6 +484,55 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(remoteClient);
   }
 
+  /**
+   * Open action is a strict tagged union; numbers and mixed/partial action fields fail at HTTP
+   * parsing.
+   */
+  @ParameterizedTest
+  @MethodSource("invalidOpenBodies")
+  void rejectsInvalidOpenActionShapesBeforeCallingRouter(String body) throws Exception {
+    mockMvc
+        .perform(
+            put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
+                .locale(Locale.US)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.code").value("validation"));
+
+    verifyNoInteractions(ideOwnerRouter);
+  }
+
+  private static Stream<String> invalidOpenBodies() {
+    String common =
+        "\"browserSessionId\":\""
+            + DOCUMENT_ID
+            + "\",\"eventNodeId\":\""
+            + EVENT_NODE_ID
+            + "\",\"connectionId\":\""
+            + CONNECTION_ID
+            + "\",\"claimId\":\""
+            + CLAIM_ID
+            + "\",\"intentRevision\":\"1\"";
+    String recover =
+        "{\"action\":\"recover\","
+            + common
+            + ",\"originalClaimId\":\"44444444-4444-4444-8444-444444444444\",\"originalEventNodeId\":\"55555555-5555-4555-8555-555555555555\",\"originalConnectionId\":\"66666666-6666-4666-8666-666666666666\"";
+    return Stream.of(
+        "{\"action\":\"unknown\"," + common + "}",
+        "{\"action\":\"create\","
+            + common.replace("\"intentRevision\":\"1\"", "\"intentRevision\":1")
+            + "}",
+        "{\"action\":\"resume\","
+            + common
+            + ",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"expectedBindingEpoch\":7}",
+        "{\"action\":\"create\","
+            + common
+            + ",\"directory\":\"/workspace\",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"expectedBindingEpoch\":\"7\"}",
+        recover + ",\"expectedDaemonInstanceId\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\"}",
+        recover + ",\"expectedDaemonInstanceId\":null,\"expectedBindingEpoch\":null}");
+  }
+
   private static Stream<String> invalidDirectories() {
     return Stream.of("   ", "a".repeat(4097), "/tmp/\u0001");
   }
@@ -486,17 +546,9 @@ class EnvironmentIdeControllerTest {
   }
 
   private static String openViewBody(String directory) throws Exception {
-    EnvironmentIdeOpenViewDTO request = new EnvironmentIdeOpenViewDTO();
-    request.setViewId(VIEW_ID);
-    request.setBrowserSessionId(DOCUMENT_ID);
-    request.setEventNodeId(UUID.randomUUID().toString());
-    request.setConnectionId(UUID.randomUUID().toString());
-    request.setClaimId(UUID.randomUUID().toString());
-    request.setMode(EnvironmentIdeOpenMode.CREATE);
-    request.setExpectedBindingEpoch(0L);
-    request.setExpectedDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    request.setDirectory(directory);
-    return OBJECT_MAPPER.writeValueAsString(request);
+    return OBJECT_MAPPER.writeValueAsString(
+        new EnvironmentIdeOpenViewDTO.Create(
+            DOCUMENT_ID, EVENT_NODE_ID, CONNECTION_ID, CLAIM_ID, "1", directory));
   }
 
   /** 记录发出的 IDE 命令的传输替身：真实服务链路只需证明坏目录未产生任何命令。 */

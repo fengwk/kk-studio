@@ -30,6 +30,10 @@ public final class IdeInternalPaths {
     return environmentPrefix(environmentId) + "/views";
   }
 
+  public static String openViewPath(EnvironmentId environmentId, String viewId) {
+    return viewsPath(environmentId) + "/" + viewId;
+  }
+
   public static String viewPath(
       EnvironmentId environmentId, String viewId, EnvironmentIdeReadViewDTO request) {
     StringBuilder path =

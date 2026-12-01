@@ -1,26 +1,130 @@
 package fun.fengwk.kkstudio.ide.dto;
 
-import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
+import tools.jackson.databind.DatabindException;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.annotation.JsonDeserialize;
 
-/**
- * 打开或恢复一个 IDE 视图的请求。
- *
- * <p>{@code viewId}/{@code browserSessionId}/{@code eventNodeId}/{@code connectionId}/{@code
- * claimId} 均为规范小写 UUID；{@code expectedDaemonInstanceId} 固定命令目标进程代次；{@code mode} 为 {@code
- * create}/{@code resume}，create 的 {@code expectedBindingEpoch} 必须为 0，resume 必须为正。目录只作为 create
- * 的候选输入，最终目录与 workspace 由 Daemon 回执确认。
- */
-@Data
-public class EnvironmentIdeOpenViewDTO {
+import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.common.number.DecimalLongs;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 
-  private String viewId;
-  private String browserSessionId;
-  private String eventNodeId;
-  private String connectionId;
-  private String claimId;
-  private EnvironmentIdeOpenMode mode;
-  private Long expectedBindingEpoch;
-  private String expectedDaemonInstanceId;
-  private @Nullable String directory;
+/** 与事件连接已登记意图形状一致的开窗请求；viewId 只出现在路径中。 */
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")
+@JsonSubTypes({
+  @JsonSubTypes.Type(value = EnvironmentIdeOpenViewDTO.Create.class, name = "create"),
+  @JsonSubTypes.Type(value = EnvironmentIdeOpenViewDTO.Resume.class, name = "resume"),
+  @JsonSubTypes.Type(value = EnvironmentIdeOpenViewDTO.Recover.class, name = "recover")
+})
+public sealed interface EnvironmentIdeOpenViewDTO {
+
+  String browserSessionId();
+
+  String eventNodeId();
+
+  String connectionId();
+
+  String claimId();
+
+  String intentRevision();
+
+  IdeOpenIntent toIntent();
+
+  /** 恢复围栏可以缺省，但显式 null 不是有效的围栏值。 */
+  final class RecoveryFieldDeserializer extends ValueDeserializer<String> {
+    @Override
+    public String deserialize(JsonParser parser, DeserializationContext context) {
+      if (parser.currentToken() != JsonToken.VALUE_STRING) {
+        throw DatabindException.from(parser, "expected a textual IDE recovery fence");
+      }
+      return parser.getString();
+    }
+
+    @Override
+    public String getNullValue(DeserializationContext context) {
+      throw DatabindException.from(context.getParser(), "IDE recovery fence cannot be null");
+    }
+
+    @Override
+    public @Nullable String getAbsentValue(DeserializationContext context) {
+      return null;
+    }
+  }
+
+  record Create(
+      @JsonProperty(required = true) String browserSessionId,
+      @JsonProperty(required = true) String eventNodeId,
+      @JsonProperty(required = true) String connectionId,
+      @JsonProperty(required = true) String claimId,
+      @JsonProperty(required = true) String intentRevision,
+      @Nullable String directory)
+      implements EnvironmentIdeOpenViewDTO {
+    @Override
+    public IdeOpenIntent toIntent() {
+      return new IdeOpenIntent.Create(directory);
+    }
+  }
+
+  record Resume(
+      @JsonProperty(required = true) String browserSessionId,
+      @JsonProperty(required = true) String eventNodeId,
+      @JsonProperty(required = true) String connectionId,
+      @JsonProperty(required = true) String claimId,
+      @JsonProperty(required = true) String intentRevision,
+      @JsonProperty(required = true) String expectedDaemonInstanceId,
+      @JsonProperty(required = true) String expectedBindingEpoch)
+      implements EnvironmentIdeOpenViewDTO {
+    @Override
+    public IdeOpenIntent toIntent() {
+      return new IdeOpenIntent.Resume(
+          Uuids.parseCanonical(expectedDaemonInstanceId, "expectedDaemonInstanceId"),
+          DecimalLongs.parsePositive(expectedBindingEpoch, "expectedBindingEpoch"));
+    }
+  }
+
+  record Recover(
+      @JsonProperty(required = true) String browserSessionId,
+      @JsonProperty(required = true) String eventNodeId,
+      @JsonProperty(required = true) String connectionId,
+      @JsonProperty(required = true) String claimId,
+      @JsonProperty(required = true) String intentRevision,
+      @JsonProperty(required = true) String originalClaimId,
+      @JsonProperty(required = true) String originalEventNodeId,
+      @JsonProperty(required = true) String originalConnectionId,
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+          @JsonDeserialize(using = RecoveryFieldDeserializer.class)
+          @Nullable String expectedDaemonInstanceId,
+      @JsonInclude(JsonInclude.Include.NON_NULL)
+          @JsonDeserialize(using = RecoveryFieldDeserializer.class)
+          @Nullable String expectedBindingEpoch)
+      implements EnvironmentIdeOpenViewDTO {
+    public Recover {
+      if ((expectedDaemonInstanceId == null) != (expectedBindingEpoch == null)) {
+        throw new IllegalArgumentException("expected instance and epoch must be supplied together");
+      }
+    }
+
+    @Override
+    public IdeOpenIntent toIntent() {
+      return new IdeOpenIntent.Recover(
+          Uuids.parseCanonical(originalClaimId, "originalClaimId"),
+          new ConnectionIdentity(
+              Uuids.parseCanonical(originalEventNodeId, "originalEventNodeId"),
+              Uuids.parseCanonical(originalConnectionId, "originalConnectionId")),
+          expectedDaemonInstanceId == null
+              ? null
+              : Uuids.parseCanonical(expectedDaemonInstanceId, "expectedDaemonInstanceId"),
+          expectedBindingEpoch == null
+              ? null
+              : DecimalLongs.parsePositive(expectedBindingEpoch, "expectedBindingEpoch"));
+    }
+  }
 }

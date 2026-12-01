@@ -286,7 +286,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
   void missingAuthenticationIsRejectedBeforeAnyLocalSideEffect() throws Exception {
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody()))
         .andExpect(status().isUnauthorized())
@@ -299,11 +299,11 @@ class ClusterEnvironmentIdeInternalControllerTest {
   @Test
   void wrongAuthenticationTargetIsRejectedBeforeAnyLocalSideEffect() throws Exception {
     Map<String, String> headers =
-        authentication.sign("POST", internalPath(IdeInternalPaths.viewsPath(ENV)), NODE_A);
+        authentication.sign("PUT", internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)), NODE_A);
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(headers))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody()))
@@ -319,7 +319,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(headers))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody()))
@@ -335,7 +335,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(validHeaders()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"pad\":\"" + "a".repeat(20 * 1024) + "\"}"))
@@ -351,11 +351,12 @@ class ClusterEnvironmentIdeInternalControllerTest {
     dto.setViewId(VIEW);
     dto.setEnvironmentId(ENV.toString());
     dto.setDirectory("/home/dev/project");
-    when(localEnvironmentIdeService.openView(eq(ENV), any(), eq(PRINCIPAL))).thenReturn(dto);
+    when(localEnvironmentIdeService.openView(eq(ENV), eq(VIEW), any(), eq(PRINCIPAL)))
+        .thenReturn(dto);
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(headers))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody()))
@@ -363,14 +364,14 @@ class ClusterEnvironmentIdeInternalControllerTest {
         .andExpect(jsonPath("$.viewId").value(VIEW))
         .andExpect(jsonPath("$.environmentId").value(ENV.toString()));
 
-    verify(localEnvironmentIdeService).openView(eq(ENV), any(), eq(PRINCIPAL));
+    verify(localEnvironmentIdeService).openView(eq(ENV), eq(VIEW), any(), eq(PRINCIPAL));
   }
 
   @Test
   void unauthenticatedOversizedBodyIsRejectedWithoutParsingOrSideEffects() throws Exception {
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"pad\":\"" + "a".repeat(20 * 1024) + "\"}"))
         .andExpect(status().isUnauthorized());
@@ -387,7 +388,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(headers)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(openViewBody()))
@@ -401,7 +402,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(validHeaders()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"pad\":\"" + "a".repeat(20 * 1024) + "\"}"))
@@ -416,7 +417,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(validHeaders()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{not-json"))
@@ -431,7 +432,7 @@ class ClusterEnvironmentIdeInternalControllerTest {
 
     mockMvc
         .perform(
-            post(internalPath(IdeInternalPaths.viewsPath(ENV)))
+            put(internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)))
                 .headers(mockHeaders(validHeaders()))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"viewId\":\"" + VIEW + "\",\"directory\":\"/d\",\"extra\":1}"))
@@ -444,7 +445,8 @@ class ClusterEnvironmentIdeInternalControllerTest {
   }
 
   private Map<String, String> validHeaders() {
-    return authentication.sign("POST", internalPath(IdeInternalPaths.viewsPath(ENV)), NODE_B);
+    return authentication.sign(
+        "PUT", internalPath(IdeInternalPaths.openViewPath(ENV, VIEW)), NODE_B);
   }
 
   private static HttpHeaders mockHeaders(Map<String, String> headers) {
@@ -454,6 +456,6 @@ class ClusterEnvironmentIdeInternalControllerTest {
   }
 
   private static String openViewBody() {
-    return "{\"viewId\":\"" + VIEW + "\",\"directory\":\"/home/dev/project\"}";
+    return "{\"action\":\"create\",\"browserSessionId\":\"11111111-1111-1111-1111-111111111111\",\"eventNodeId\":\"22222222-2222-2222-2222-222222222222\",\"connectionId\":\"33333333-3333-3333-3333-333333333333\",\"claimId\":\"44444444-4444-4444-4444-444444444444\",\"intentRevision\":\"1\",\"directory\":\"/home/dev/project\"}";
   }
 }
