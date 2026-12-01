@@ -73,6 +73,56 @@ class IdeGatewayFilterTest {
   }
 
   @Test
+  void redirectsWithinContextPathAndPreservesRawQuery() throws Exception {
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
+    IdeGatewayFilter filter = new IdeGatewayFilter(dataPlane);
+    FilterChain chain = mock(FilterChain.class);
+    String base = "/studio/ide/" + ENV + "/" + VIEW;
+    // 验证重定向不解码、不重排重复的查询参数。
+    String query = "path=%2Fsrc%2Fmain.ts&path=a+b";
+    HttpServletRequest req = request(base, query);
+    when(req.getContextPath()).thenReturn("/studio");
+    HttpServletResponse res = mock(HttpServletResponse.class);
+
+    filter.doFilter(req, res, chain);
+
+    verify(res).setStatus(HttpServletResponse.SC_MOVED_PERMANENTLY);
+    verify(res).setHeader("Location", base + "/?" + query);
+    verifyNoInteractions(dataPlane, chain);
+  }
+
+  @Test
+  void rejectsNonCanonicalViewPathWithoutDispatching() throws Exception {
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
+    IdeGatewayFilter filter = new IdeGatewayFilter(dataPlane);
+    FilterChain chain = mock(FilterChain.class);
+    // 大写 UUID 可被解析，但不能作为 canonical 路由标识进入数据面。
+    HttpServletRequest req =
+        request("/ide/" + ENV + "/AAAAAAAA-2222-4222-8222-222222222222/src/main.ts", null);
+    HttpServletResponse res = mock(HttpServletResponse.class);
+
+    filter.doFilter(req, res, chain);
+
+    verify(res).sendError(HttpServletResponse.SC_NOT_FOUND);
+    verifyNoInteractions(dataPlane, chain);
+  }
+
+  @Test
+  void rejectsMalformedEnvironmentPathWithoutDispatching() throws Exception {
+    IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
+    IdeGatewayFilter filter = new IdeGatewayFilter(dataPlane);
+    FilterChain chain = mock(FilterChain.class);
+    // /ide/ 下的无效环境地址应返回 404，而不是当作普通业务路径放行。
+    HttpServletRequest req = request("/ide/not-an-environment/" + VIEW + "/src/main.ts", null);
+    HttpServletResponse res = mock(HttpServletResponse.class);
+
+    filter.doFilter(req, res, chain);
+
+    verify(res).sendError(HttpServletResponse.SC_NOT_FOUND);
+    verifyNoInteractions(dataPlane, chain);
+  }
+
+  @Test
   void environmentRootWithoutViewIsNotFound() throws Exception {
     IdeGatewayDataPlane dataPlane = mock(IdeGatewayDataPlane.class);
     IdeGatewayFilter filter = new IdeGatewayFilter(dataPlane);

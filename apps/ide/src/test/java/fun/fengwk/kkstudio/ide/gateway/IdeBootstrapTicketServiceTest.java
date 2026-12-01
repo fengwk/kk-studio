@@ -1,9 +1,12 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -26,6 +29,18 @@ class IdeBootstrapTicketServiceTest {
   private static final String VIEW_1 = "11111111-2222-3333-4444-555555555555";
   private static final String VIEW_2 = "66666666-7777-8888-9999-aaaaaaaaaaaa";
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+
+  @ParameterizedTest
+  @ValueSource(longs = {0L, -1L})
+  void rejectsNonPositiveEpochWithoutStoringTicket(long epoch) {
+    IdeBootstrapTicketService service = new IdeBootstrapTicketService();
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.issue(CURRENT, VIEW_1, epoch, "/ws/1", USER_ID));
+    // 拒绝签发也不能留下待消费票据。
+    assertEquals(0, service.pendingCount());
+  }
 
   @Test
   void revokeOnlyExactViewInstanceAndEpoch() {
