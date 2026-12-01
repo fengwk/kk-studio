@@ -68,7 +68,8 @@ interface PendingUsage {
 }
 
 const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
-const MAX_SIGNED_LONG = 9_223_372_036_854_775_807n
+const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
+const MAX_SIGNED_LONG = BigInt(MAX_SIGNED_LONG_DECIMAL)
 const MAX_IDE_USE_VIEWS = 64
 
 /**
@@ -668,10 +669,12 @@ function intentsMatchPendingViews(
 }
 
 function parseRevision(value: unknown): ApplicationEventRevision | null {
-  if (typeof value !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value)) {
+  if (typeof value !== 'string' || value.length > MAX_SIGNED_LONG_DECIMAL.length
+    || !CANONICAL_POSITIVE_DECIMAL.test(value)
+    || (value.length === MAX_SIGNED_LONG_DECIMAL.length && value > MAX_SIGNED_LONG_DECIMAL)) {
     return null
   }
-  return BigInt(value) <= MAX_SIGNED_LONG ? value : null
+  return value
 }
 
 function asError(error: unknown): Error {
