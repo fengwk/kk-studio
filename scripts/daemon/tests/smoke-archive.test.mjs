@@ -20,13 +20,36 @@ const RIPGREP_PACKAGE = 'runtime/code-server/lib/vscode/node_modules/@vscode/rip
 const RIPGREP_BINARY = `${RIPGREP_PACKAGE}/bin/${process.platform}-${process.arch}/rg`
 const RIPGREP_EXECUTABLE = '#!/bin/sh\n[ "$1" = --version ] || exit 2\necho "ripgrep 99.0.0"\n'
 
-function withArchive(body, { ripgrep = 'bundled', ripgrepPackage = true, testSuite = false, missingExtensionFile = null, binary = true } = {}) {
+const THEMES_MANIFEST = 'extensions/theme-defaults/package.json'
+const THEME_FILE = 'extensions/theme-defaults/themes/kk-studio-dark.json'
+const MANAGED_THEME = {
+  id: 'KK Studio Dark', label: 'KK Studio Dark', uiTheme: 'vs-dark', path: './themes/kk-studio-dark.json',
+}
+const themeManifest = (...themes) => JSON.stringify({ contributes: { themes } })
+const MANAGED_FILES = {
+  [THEMES_MANIFEST]: themeManifest(MANAGED_THEME),
+  [THEME_FILE]: JSON.stringify({
+    name: 'KK Studio Dark', type: 'dark', colors: { 'editor.background': '#171719' },
+    tokenColors: [{ scope: 'comment', settings: { foreground: '#888888' } }],
+  }),
+  'out/server-main.js': 'const WORKBENCH_MANAGED_STARTUP_STYLE = ""',
+  'out/vs/code/browser/workbench/workbench.html': '<style>{{WORKBENCH_MANAGED_STARTUP_STYLE}}</style>',
+  'out/vs/code/browser/workbench/workbench.js': 'const readyType = "kk-studio.ide.workbench-ready"',
+}
+
+function withArchive(body, {
+  ripgrep = 'bundled', ripgrepPackage = true, testSuite = false, missingExtensionFile = null, binary = true,
+  overlay = {},
+} = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'kk-daemon-smoke-test-'))
   try {
     const members = [
       { name: 'runtime/code-server/out/node/entry.js', content: '// bundled runtime\n' },
       { name: 'runtime/code-server/lib/vscode/product.json', content: '{}\n' },
       { name: 'runtime/code-server/lib/node', content: `#!/bin/sh\nexec "${process.execPath}" "$@"\n`, mode: 0o755 },
+      ...Object.entries({ ...MANAGED_FILES, ...overlay })
+        .filter(([, content]) => content !== null)
+        .map(([name, content]) => ({ name: `runtime/code-server/lib/vscode/${name}`, content })),
       ...EXTENSION_FILES.map((name) => ({ name: `ide-extension/${name}`, content: `// ${name}\n` })),
       { name: 'runtime-manifest.json', content: '{"daemonVersion":"1.0.0"}\n' },
       { name: 'LICENSE', content: 'license\n' },
@@ -85,13 +108,13 @@ test('Windows smoke prefers native tar and selects one fallback executable', () 
   assert.match(source, /& \$tarPath -xzf \$Archive -C \$temp/)
 })
 
-test('Windows smoke runs the shared ripgrep probe from lib/vscode using bundled Node', () => {
+test('Windows smoke runs the shared runtime probe from lib/vscode using bundled Node', () => {
   const source = readFileSync(WINDOWS_SCRIPT, 'utf8')
   assert.match(source, /\$node = Join-Path \$codeServer 'lib\\node\.exe'/)
-  assert.match(source, /\$probe = Join-Path \$codeServer 'lib\\vscode\\\.kk-studio-smoke-ripgrep\.mjs'/)
-  assert.match(source, /Copy-Item -LiteralPath \(Join-Path \$PSScriptRoot 'smoke-ripgrep\.mjs'\) -Destination \$probe/)
+  assert.match(source, /\$probe = Join-Path \$codeServer 'lib\\vscode\\\.kk-studio-smoke-runtime\.mjs'/)
+  assert.match(source, /Copy-Item -LiteralPath \(Join-Path \$PSScriptRoot 'smoke-runtime\.mjs'\) -Destination \$probe/)
   assert.match(source, /'NODE_OPTIONS', 'NODE_PATH', 'npm_config_arch'/)
-  assert.match(source, /& \$node \$probe\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'bundled code-server ripgrep smoke failed' \}/)
+  assert.match(source, /& \$node \$probe\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'bundled code-server runtime smoke failed' \}/)
 })
 
 test('Unix smoke imports staged ripgrep and executes its native binary without host overrides', { skip: !UNIX_HOST }, () => {
@@ -99,6 +122,7 @@ test('Unix smoke imports staged ripgrep and executes its native binary without h
     const result = run(archive, { NODE_OPTIONS: '--invalid-smoke-test-option', npm_config_arch: 'not-the-host-arch' })
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
     assert.match(result.stdout, /^ripgrep 99\.0\.0$/m)
+    assert.match(result.stdout, /^managed code-server overlay content ok$/m)
     assert.match(result.stdout, /archive smoke ok/)
   })
 })
@@ -114,9 +138,29 @@ test('Unix smoke rejects missing, unstaged or unusable ripgrep', { skip: !UNIX_H
     withArchive(({ archive }) => {
       const result = run(archive)
       assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`)
-      assert.match(result.stderr, /bundled code-server ripgrep smoke failed/)
+      assert.match(result.stderr, /bundled code-server runtime smoke failed/)
       assert.match(result.stderr, diagnostic)
     }, options)
+  }
+})
+
+test('Unix smoke rejects absent or incorrect managed contributions and wiring', { skip: !UNIX_HOST }, () => {
+  // A theme file without the native contribution cannot be selected by the workbench.
+  for (const [overlay, diagnostic] of [
+    [{ [THEMES_MANIFEST]: themeManifest() }, /expected exactly one native KK Studio Dark contribution/],
+    [{ [THEMES_MANIFEST]: themeManifest({ ...MANAGED_THEME, path: './themes/wrong.json' }) }, /expected exactly one native KK Studio Dark contribution/],
+    [{ [THEME_FILE]: null }, /ENOENT.*theme-defaults\/themes/],
+    [{ [THEME_FILE]: '{}' }, /invalid native KK Studio Dark theme content/],
+    ...Object.keys(MANAGED_FILES).filter((name) => name.startsWith('out/')).map((name) => [
+      { [name]: '// unpatched' }, /missing managed runtime marker/,
+    ]),
+  ]) {
+    withArchive(({ archive }) => {
+      const result = run(archive)
+      assert.equal(result.status, 1, `${result.stdout}\n${result.stderr}`)
+      assert.match(result.stderr, diagnostic)
+      assert.doesNotMatch(result.stdout, /archive smoke ok/)
+    }, { overlay })
   }
 })
 

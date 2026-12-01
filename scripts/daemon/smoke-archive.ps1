@@ -23,8 +23,8 @@ try {
     $codeServer = Join-Path $temp 'runtime\code-server'
     $node = Join-Path $codeServer 'lib\node.exe'
     if (-not (Test-Path -LiteralPath $node -PathType Leaf)) { throw 'archive is missing bundled Node' }
-    $probe = Join-Path $codeServer 'lib\vscode\.kk-studio-smoke-ripgrep.mjs'
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke-ripgrep.mjs') -Destination $probe
+    $probe = Join-Path $codeServer 'lib\vscode\.kk-studio-smoke-runtime.mjs'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'smoke-runtime.mjs') -Destination $probe
     $savedEnv = @{}
     try {
         foreach ($variable in @('NODE_OPTIONS', 'NODE_PATH', 'npm_config_arch')) {
@@ -32,7 +32,7 @@ try {
             [Environment]::SetEnvironmentVariable($variable, $null)
         }
         & $node $probe
-        if ($LASTEXITCODE -ne 0) { throw 'bundled code-server ripgrep smoke failed' }
+        if ($LASTEXITCODE -ne 0) { throw 'bundled code-server runtime smoke failed' }
     }
     finally {
         foreach ($variable in $savedEnv.Keys) {

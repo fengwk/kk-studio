@@ -33,9 +33,9 @@ done
 code_server="$tmp/runtime/code-server"
 node="$code_server/lib/node"
 [ -x "$node" ] || fail 'archive is missing executable bundled Node'
-probe="$code_server/lib/vscode/.kk-studio-smoke-ripgrep.mjs"
-cp -- "$(dirname -- "${BASH_SOURCE[0]}")/smoke-ripgrep.mjs" "$probe"
-env -u NODE_OPTIONS -u NODE_PATH -u npm_config_arch "$node" "$probe" || fail 'bundled code-server ripgrep smoke failed'
+probe="$code_server/lib/vscode/.kk-studio-smoke-runtime.mjs"
+cp -- "$(dirname -- "${BASH_SOURCE[0]}")/smoke-runtime.mjs" "$probe"
+env -u NODE_OPTIONS -u NODE_PATH -u npm_config_arch "$node" "$probe" || fail 'bundled code-server runtime smoke failed'
 version=$($binary --version 2>&1) || fail 'daemon --version failed'
 [[ $version =~ ^kk-studio-daemon\ [0-9A-Za-z._+-]+$ ]] || fail "unexpected daemon version output: $version"
 if [ "$platform" = linux-amd64 ] || [ "$platform" = linux-arm64 ]; then

@@ -41,15 +41,27 @@ test('Daemon CI checkouts do not persist runner credentials', () => {
   }
 })
 
-test('Daemon CI watches its script suites and local composite actions for both push and pull requests', () => {
-  for (const dependency of [
-    'scripts/dev/lib/**',
-    'scripts/dev/verify/reliability/**',
-    'scripts/dev/verify/supply-chain/**',
-    '.github/actions/**',
-  ]) {
-    assert.equal(daemonCi.split(`- '${dependency}'`).length - 1, 2, `both events must watch ${dependency}`)
+test('Daemon CI watches its script suites, overlay inputs and local actions for both push and pull requests', () => {
+  for (const event of ['push', 'pull_request']) {
+    const paths = daemonCi.match(new RegExp(`^  ${event}:\\n    paths:\\n((?:      - [^\\n]+\\n)+)`, 'm'))?.[1]
+    assert.ok(paths, `missing paths for ${event}`)
+    for (const dependency of [
+      'scripts/dev/lib/**',
+      'scripts/dev/preview/vscode-theme/**',
+      'frontend/src/styles.css',
+      'scripts/dev/verify/reliability/**',
+      'scripts/dev/verify/supply-chain/**',
+      '.github/actions/**',
+    ]) {
+      assert.ok(paths.includes(`- '${dependency}'\n`), `${event} must watch ${dependency}`)
+    }
   }
+})
+
+test('Ubuntu quality runs the offline VS Code theme tests', () => {
+  const quality = daemonCi.split('\n  quality:\n')[1]?.split(/\n  [\w-]+:\n/)[0]
+  assert.match(quality, /runs-on: ubuntu-latest/)
+  assert.match(quality, /run: python3 -B -m unittest discover -s scripts\/dev\/preview\/vscode-theme\n/)
 })
 
 test('release history scanning requires the preceding release tag as its baseline', () => {
