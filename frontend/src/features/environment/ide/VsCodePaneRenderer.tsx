@@ -7,8 +7,9 @@ import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import { useIdeWorkspace, type VsCodeTarget } from './ide-workspace-context'
 import { IdePaneCloseContext } from './ide-pane-close'
 import { IdePanelStatusBanners } from './IdePanelStatusBanners'
-import { formatVsCodePaneTitle, isSameBinding, type IdeViewState } from './ide-view-state'
+import { computeIdeWorkbenchStage, formatVsCodePaneTitle, isSameBinding, type IdeViewState } from './ide-view-state'
 import { isIdeDirectory } from './ide-session-state'
+import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import './vscode-pane.css'
 
 const COMMAND_MESSAGES: Record<string, TranslationKey> = {
@@ -103,17 +104,37 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
     const unregister = closeHost?.register(viewId, close)
     function onMessage(event: MessageEvent) {
       const binding = latest.current.views[viewId]
-      if (binding?.status !== 'ready' || binding.environmentId !== environmentId || binding.closeInFlight
-        || commandPending.current || binding.entryUrl == null || event.origin !== window.location.origin
-        || frame.current?.contentWindow == null || event.source !== frame.current.contentWindow) return
-      const data: unknown = event.data
-      if (data == null || typeof data !== 'object' || Array.isArray(data)) return
-      const message = data as Record<string, unknown>
-      if (message.type !== 'kk-studio.ide.native-action' || message.viewId !== viewId
-        || message.bindingEpoch !== binding.bindingEpoch) return
+      if (
+        binding?.status !== 'ready'
+        || binding.environmentId !== environmentId
+        || binding.closeInFlight
+        || binding.entryUrl == null
+        || typeof binding.bindingEpoch !== 'string'
+        || event.origin !== window.location.origin
+        || frame.current?.contentWindow == null
+        || event.source !== frame.current.contentWindow
+      ) {
+        return
+      }
+      if (!isRecord(event.data)) {
+        return
+      }
+      const message = event.data
+      if (message.viewId !== viewId || message.bindingEpoch !== binding.bindingEpoch) {
+        return
+      }
+      if (message.type === 'kk-studio.ide.workbench-ready') {
+        if (hasExactKeys(message, ['type', 'viewId', 'bindingEpoch'])) {
+          latest.current.handleWorkbenchReady(viewId, binding.entryUrl, binding.bindingEpoch)
+        }
+        return
+      }
+      if (commandPending.current || message.type !== 'kk-studio.ide.native-action') {
+        return
+      }
       const keys = message.action === 'open-folder'
         ? ['type', 'viewId', 'bindingEpoch', 'action', 'directory'] : ['type', 'viewId', 'bindingEpoch', 'action']
-      if (Object.keys(message).length !== keys.length || keys.some((key) => !Object.hasOwn(message, key))) return
+      if (!hasExactKeys(message, keys)) return
       if (message.action === 'open-folder' && isIdeDirectory(message.directory)) {
         commandPending.current = true
         setDirectoryError(null)
@@ -138,7 +159,22 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const entryUrl = view?.entryUrl
   const busy = view?.status === 'reconciling' || view?.status === 'binding'
   const iframeLoaded = entryUrl != null && Boolean(view?.iframeLoaded)
-  const showLoading = (busy && entryUrl == null) || (entryUrl != null && !iframeLoaded)
+  const workbenchReady = entryUrl != null && Boolean(view?.workbenchReady)
+  const stage = computeIdeWorkbenchStage(view)
+  const overlayFailureKey: TranslationKey | null = entryUrl != null && !workbenchReady
+    ? view?.cookieStatus === 'expired'
+      ? 'ai.ide.cookieExpired'
+      : view?.cookieStatus === 'unavailable'
+        ? 'ai.ide.cookieUnavailable'
+        : view?.cookieStatus === 'probe-error'
+          ? 'ai.ide.cookieProbeError'
+          : view?.workbenchError === 'workbench-timeout'
+            ? 'ai.ide.workbenchTimeout'
+            : view?.workbenchError === 'iframe-error'
+              ? 'ai.ide.workbenchLoadFailed'
+              : null
+    : null
+  const showLoading = (busy && entryUrl == null) || (entryUrl != null && !workbenchReady)
   return (
     <div className="vscode-pane">
       <IdePanelStatusBanners
@@ -158,6 +194,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
           }
         }}
         onRetryClaim={() => ide.retryClaim(viewId)}
+        onReprobeSession={(id) => ide.reprobeSession(id)}
         onDismissCloseError={ide.dismissCloseError}
         commandMessage={commandMessage}
       />
@@ -167,22 +204,52 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
           <Button variant="secondary" size="compact" onClick={() => setDirectoryError(null)}>{t('ai.ide.dismiss')}</Button>
         </div>
       )}
-      <div className="vscode-workbench">
+      <div className="vscode-workbench" data-ide-stage={stage}>
         {entryUrl != null && (
           <iframe
             ref={frame}
             data-testid="ide-iframe"
             data-ide-view={viewId}
             data-loaded={iframeLoaded ? 'true' : undefined}
+            data-ready={workbenchReady ? 'true' : undefined}
             title={paneTitle}
             src={entryUrl}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"
             allow="clipboard-read; clipboard-write"
-            onLoad={() => ide.handleIframeLoaded(viewId, entryUrl)}
+            onLoad={() => {
+              if (entryUrl === 'about:blank' || frame.current?.getAttribute('src') !== entryUrl) {
+                return
+              }
+              ide.handleIframeLoaded(viewId, entryUrl)
+            }}
+            onError={() => ide.handleIframeError(viewId, entryUrl)}
           />
         )}
         {showLoading && (
-          <div className="vscode-loading" role="status"><LoadingSpinner />{t('ai.ide.loading')}</div>
+          overlayFailureKey != null ? (
+            <div className="vscode-loading vscode-loading-failed" role="alert" data-testid="ide-workbench-error">
+              <span>{t(overlayFailureKey)}</span>
+              <Button
+                variant="secondary"
+                size="compact"
+                data-testid="ide-workbench-retry-btn"
+                onClick={() => {
+                  if (view?.cookieStatus === 'unavailable' || view?.cookieStatus === 'probe-error') {
+                    ide.reprobeSession(viewId)
+                  } else {
+                    ide.retryClaim(viewId)
+                  }
+                }}
+              >
+                {t(view?.cookieStatus === 'expired' ? 'ai.ide.reenter' : 'ai.ide.retryClaim')}
+              </Button>
+            </div>
+          ) : (
+            <div className="vscode-loading" role="status">
+              <LoadingSpinner />
+              {t(iframeLoaded ? 'ai.ide.initializingWorkbench' : entryUrl != null ? 'ai.ide.loadingDocument' : 'ai.ide.loading')}
+            </div>
+          )
         )}
       </div>
       {forceStillValid && (

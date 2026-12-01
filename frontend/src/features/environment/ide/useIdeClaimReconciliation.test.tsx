@@ -23,11 +23,14 @@ vi.mock('@/features/environment/ide/environment-ide-service', async (importOrigi
     openIdeView: vi.fn(),
     readIdeView: vi.fn(),
     applyIdeMobileLayout: vi.fn(),
+    probeIdeViewSession: vi.fn(),
+    renewIdeViewSession: vi.fn(),
   }
 })
 
 const openIdeViewMock = vi.mocked(ideService.openIdeView)
 const readIdeViewMock = vi.mocked(ideService.readIdeView)
+const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
 const USER = 'u-test'
 const ENV = 'a1000000-0000-4000-8000-000000000001'
@@ -91,7 +94,10 @@ function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, conn
   return { socket, ideUseFrames }
 }
 
-function setupHook(storage = new MemoryStorage()) {
+function setupHook(
+  storage = new MemoryStorage(),
+  extraOptions: Partial<Parameters<typeof useIdeClaimReconciliation>[0]> = {},
+) {
   const harness = new FakeWebSocketHarness()
   const initial = initializeIdeSession(USER, storage)
   const session: IdeBrowserSessionState = {
@@ -113,6 +119,7 @@ function setupHook(storage = new MemoryStorage()) {
       session,
       getEnvironmentMap: () => envMap,
       onStorageStatusChange: () => {},
+      ...extraOptions,
     }),
     { wrapper },
   )
@@ -425,5 +432,148 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       expectedBindingEpoch: '5',
     })
     expect(result.current.views[VIEW]?.pending).toBeUndefined()
+  })
+
+  it('collects T0-T4 timing metrics, logs only sanitized IDs/durations, and rejects mismatched T4 epoch', async () => {
+    const storage = new MemoryStorage()
+    const metrics: Array<Record<string, unknown>> = []
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {})
+    const { result, harness } = setupHook(storage, {
+      onTimingMetric: (metric) => metrics.push(metric as unknown as Record<string, unknown>),
+    })
+    autoAckSocket(harness, NODE_A, CONN_A)
+    probeSessionMock.mockResolvedValue({ serverTime: 1_000_000, expiresAt: 1_000_000 + 3600_000 })
+
+    openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => ({
+      viewId,
+      environmentId: envId,
+      browserSessionId: body.browserSessionId,
+      eventNodeId: body.eventNodeId,
+      connectionId: body.connectionId,
+      claimId: body.claimId,
+      daemonInstanceId: DAEMON,
+      bindingEpoch: '7',
+      directory: '/srv/secret-host-dir',
+      workspacePath: `/srv/ide/${viewId}.code-workspace`,
+      state: 'OPEN',
+      requiresResume: false,
+      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=secret-ticket`,
+      entryExpiresAt: 1767225630000,
+    }))
+
+    act(() => {
+      result.current.ensureView(ENV, VIEW)
+    })
+    await waitFor(() => {
+      expect(result.current.views[VIEW]?.status).toBe('ready')
+    })
+    const entryUrl = result.current.views[VIEW]!.entryUrl!
+
+    act(() => {
+      result.current.handleIframeLoaded(VIEW, entryUrl)
+    })
+    expect(result.current.views[VIEW]?.iframeLoaded).toBe(true)
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(false)
+
+    // Wrong epoch T4 is ignored
+    act(() => {
+      result.current.handleWorkbenchReady(VIEW, entryUrl, '6')
+    })
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(false)
+
+    // Matching T4 completes timing trace
+    act(() => {
+      result.current.handleWorkbenchReady(VIEW, entryUrl, '7')
+    })
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(true)
+    expect(metrics).toHaveLength(1)
+    expect(metrics[0]).toMatchObject({
+      environmentId: ENV,
+      viewId: VIEW,
+      bindingEpoch: '7',
+      action: 'create',
+      t1MinusT0Ms: expect.any(Number),
+      t2MinusT1Ms: expect.any(Number),
+      t3MinusT2Ms: expect.any(Number),
+      t4MinusT3Ms: expect.any(Number),
+      totalMs: expect.any(Number),
+    })
+
+    const timingLog = infoSpy.mock.calls.find(([tag]) => tag === '[ide-timing]')
+    expect(timingLog).toBeDefined()
+    const logSerialized = JSON.stringify(timingLog?.[1])
+    expect(logSerialized).not.toContain('secret-ticket')
+    expect(logSerialized).not.toContain('secret-host-dir')
+    expect(logSerialized).not.toContain('code-workspace')
+    infoSpy.mockRestore()
+  })
+
+  it('bounds T4 waiting with explicit workbench-timeout and recovers 503 cookie probe on environments update', async () => {
+    vi.useFakeTimers()
+    const storage = new MemoryStorage()
+    const { result, harness } = setupHook(storage, { workbenchReadyTimeoutMs: 5000 })
+    autoAckSocket(harness, NODE_A, CONN_A)
+
+    openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => ({
+      viewId,
+      environmentId: envId,
+      browserSessionId: body.browserSessionId,
+      eventNodeId: body.eventNodeId,
+      connectionId: body.connectionId,
+      claimId: body.claimId,
+      daemonInstanceId: DAEMON,
+      bindingEpoch: '3',
+      directory: null,
+      workspacePath: `/srv/ide/${viewId}.code-workspace`,
+      state: 'OPEN',
+      requiresResume: false,
+      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t3`,
+      entryExpiresAt: 1767225630000,
+    }))
+
+    act(() => {
+      result.current.ensureView(ENV, VIEW)
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(result.current.views[VIEW]?.status).toBe('ready')
+    const entryUrl = result.current.views[VIEW]!.entryUrl!
+
+    // Advance past T4 timeout -> explicit workbench-timeout without infinite spinning
+    await act(async () => {
+      vi.advanceTimersByTime(5000)
+      await Promise.resolve()
+    })
+    expect(result.current.views[VIEW]?.workbenchError).toBe('workbench-timeout')
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(false)
+
+    // T4 arriving later still reveals cleanly; 503 on probe recovers when environments refreshes
+    probeSessionMock
+      .mockRejectedValueOnce(new ApiError('no ready route', 503, 'unavailable'))
+      .mockResolvedValueOnce({ serverTime: 1000, expiresAt: 1000 + 3600_000 })
+
+    act(() => {
+      result.current.handleWorkbenchReady(VIEW, entryUrl, '3')
+      result.current.handleIframeLoaded(VIEW, entryUrl)
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(result.current.views[VIEW]?.workbenchReady).toBe(true)
+    expect(result.current.views[VIEW]?.cookieStatus).toBe('unavailable')
+
+    act(() => {
+      result.current.reconcileEnvironments(new Set([ENV]))
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(result.current.views[VIEW]?.cookieStatus).toBe('active')
+    expect(result.current.views[VIEW]?.entryUrl).toBe(entryUrl)
   })
 })

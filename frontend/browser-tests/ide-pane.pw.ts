@@ -10,6 +10,9 @@ const DAEMON = 'd1000000-0000-4000-8000-000000000001'
 async function mockIde(page: Page, options: {
   environmentName?: string
   waitForBootstrap?: () => Promise<void>
+  deferWorkbenchReady?: boolean
+  sessionProbeResult?: () => { status: number; json: Record<string, unknown> }
+  sessionRenewResult?: () => { status: number; json: Record<string, unknown> }
   failNextPut?: { status: number; reason: string; createViewBeforeFail?: boolean }
 } = {}) {
   const envName = options.environmentName ?? 'local-node'
@@ -26,18 +29,22 @@ async function mockIde(page: Page, options: {
     originalClaimId?: string
   }> = []
   const preReads: string[] = []
+  const sessionProbes: string[] = []
+  const sessionRenews: string[] = []
   const closes: boolean[] = []
   const closeResults: Array<'cancel' | 'discard' | 'unavailable'> = []
   let epoch = 10
   let connections = 0
   let usage: Record<string, unknown>[] = []
   let pendingIntents = new Map<string, { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }>()
+  let activeSocket: { send: (data: string) => void } | null = null
   const adminRequests: string[] = []
   let nextPutFailure = options.failNextPut
   await page.routeWebSocket(/\/ws\/events$/, (socket) => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
     let connected = false
     pendingIntents = new Map()
+    activeSocket = socket
     socket.onMessage((raw) => {
       const message = JSON.parse(String(raw))
       if (!connected) {
@@ -204,12 +211,52 @@ async function mockIde(page: Page, options: {
     }
     await route.fulfill({ status: 404 })
   })
+  await page.route('**/ide/**/__ide/session', async (route) => {
+    const request = route.request()
+    const path = new globalThis.URL(request.url()).pathname
+    if (request.method() === 'GET') {
+      sessionProbes.push(path)
+      if (options.sessionProbeResult) {
+        const res = options.sessionProbeResult()
+        await route.fulfill({
+          status: res.status,
+          contentType: res.status >= 400 ? 'application/problem+json' : 'application/json',
+          json: res.json,
+        })
+        return
+      }
+      const now = 1_700_000_000_000
+      await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
+      return
+    }
+    if (request.method() === 'POST') {
+      sessionRenews.push(path)
+      if (options.sessionRenewResult) {
+        const res = options.sessionRenewResult()
+        await route.fulfill({
+          status: res.status,
+          contentType: res.status >= 400 ? 'application/problem+json' : 'application/json',
+          json: res.json,
+        })
+        return
+      }
+      const now = 1_700_000_000_000
+      await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
+      return
+    }
+    await route.fulfill({ status: 405 })
+  })
   await page.route('**/ide/**/__ide/bootstrap*', async (route) => {
     if (options.waitForBootstrap) {
       await options.waitForBootstrap()
     }
     const id = new globalThis.URL(route.request().url()).pathname.split('/')[3]!
     const view = views.get(id)!
+    const readyPayload = JSON.stringify({
+      type: 'kk-studio.ide.workbench-ready',
+      viewId: id,
+      bindingEpoch: view.bindingEpoch,
+    })
     await route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html>
       <html><head><meta charset="utf-8"><style>
       body{margin:0;background:#1e1e1e;color:#ccc;font:13px system-ui}
@@ -223,12 +270,32 @@ async function mockIde(page: Page, options: {
       <textarea aria-label="Editor" spellcheck="false"># Workspace</textarea>
       <script>
       const base = ${JSON.stringify({ type: 'kk-studio.ide.native-action', viewId: id, bindingEpoch: view.bindingEpoch })};
+      window.__emitWorkbenchReady = () => parent.postMessage(${readyPayload}, location.origin);
       document.querySelector('[data-testid="mock-new-window"]').onclick = () => parent.postMessage({ ...base, action: 'new-window' }, location.origin);
       document.querySelector('[data-testid="mock-open-posix"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: '/srv/projects/repo-alpha' }, location.origin);
       document.querySelector('[data-testid="mock-open-win-long"]').onclick = () => parent.postMessage({ ...base, action: 'open-folder', directory: 'C:\\\\Users\\\\dev\\\\very-long-workspace-directory-name-for-ellipsis-check\\\\' }, location.origin);
+      if (${JSON.stringify(!options.deferWorkbenchReady)}) {
+        window.__emitWorkbenchReady();
+      }
       </script></body></html>` })
   })
-  return { opens, preReads, closes, closeResults, adminRequests }
+  return {
+    opens,
+    preReads,
+    sessionProbes,
+    sessionRenews,
+    closes,
+    closeResults,
+    adminRequests,
+    emitEnvironmentsChanged: () => {
+      activeSocket?.send(JSON.stringify({
+        type: 'event',
+        resource: { kind: 'environments' },
+        name: 'changed',
+        data: {},
+      }))
+    },
+  }
 }
 
 async function openIde(page: Page) {
@@ -281,6 +348,7 @@ test('hides unloaded iframe behind surface loading overlay without white flash a
   releaseBootstrap()
   await expect(frame).toBeVisible()
   await expect(frame).toHaveAttribute('data-loaded', 'true')
+  await expect(frame).toHaveAttribute('data-ready', 'true')
   await expect(loading).toHaveCount(0)
   const workbenchBox = await workbench.boundingBox()
   expect(workbenchBox).not.toBeNull()
@@ -472,6 +540,112 @@ test('reloading after an unknown create outcome recovers original claim into exp
     [createdViewId, 'resume'],
   ])
   expect(mock.preReads).toEqual([])
+})
+
+test('gates iframe reveal on exact T4 workbench-ready rather than T3 load and logs sanitized T0-T4 durations', async ({ page }) => {
+  const timingLogs: string[] = []
+  page.on('console', (msg) => {
+    if (msg.text().includes('[ide-timing]')) {
+      timingLogs.push(msg.text())
+    }
+  })
+  const mock = await mockIde(page, { deferWorkbenchReady: true })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+
+  const workbench = page.locator('.vscode-workbench')
+  const loading = page.locator('.vscode-loading')
+  const frame = page.getByTestId('ide-iframe')
+
+  // T3 load completed, but T4 workbench-ready has not arrived: overlay MUST stay visible & iframe hidden!
+  await expect(frame).toHaveAttribute('data-loaded', 'true')
+  await expect(frame).not.toHaveAttribute('data-ready', 'true')
+  await expect(frame).toHaveCSS('visibility', 'hidden')
+  await expect(loading).toBeVisible()
+  await expect(workbench).toHaveAttribute('data-ide-stage', 'workbench-loading')
+  expect(mock.sessionProbes).toHaveLength(1)
+
+  // Forged workbench-ready from wrong source / wrong epoch must NOT reveal iframe!
+  const viewId = mock.opens[0]!.viewId
+  await page.evaluate((id) => {
+    window.postMessage({ type: 'kk-studio.ide.workbench-ready', viewId: id, bindingEpoch: '11' }, window.location.origin)
+  }, viewId)
+  await expect(frame).toHaveCSS('visibility', 'hidden')
+  await expect(loading).toBeVisible()
+
+  await frame.contentFrame().locator('body').evaluate((_, id) => {
+    window.parent.postMessage(
+      { type: 'kk-studio.ide.workbench-ready', viewId: id, bindingEpoch: '999' },
+      window.location.origin,
+    )
+  }, viewId)
+  await expect(frame).toHaveCSS('visibility', 'hidden')
+  await expect(loading).toBeVisible()
+
+  // Exact T4 from the iframe window reveals the workbench and emits sanitized T0-T4 log
+  await frame.evaluate((node) => {
+    const w = (node as HTMLIFrameElement).contentWindow as Window & { __emitWorkbenchReady?: () => void }
+    w.__emitWorkbenchReady?.()
+  })
+  await expect(frame).toHaveAttribute('data-ready', 'true')
+  await expect(frame).toBeVisible()
+  await expect(loading).toHaveCount(0)
+  await expect(workbench).toHaveAttribute('data-ide-stage', 'ready')
+  expect(timingLogs.length).toBeGreaterThanOrEqual(1)
+  expect(timingLogs[0]).not.toContain('token=')
+})
+
+test('probes __ide/session, handles 503 recovery and silent POST renewal without remounting iframe, and handles 401/409', async ({ page }) => {
+  const now = 1_700_000_000_000
+  let renewAttempt = 0
+  let probeAttempt = 0
+  const mock = await mockIde(page, {
+    sessionProbeResult: () => {
+      probeAttempt += 1
+      if (probeAttempt === 1) {
+        return { status: 200, json: { serverTime: now, expiresAt: now + 5 * 60_000 + 50 } }
+      }
+      if (probeAttempt === 2) {
+        return { status: 409, json: { status: 409, code: 'conflict' } }
+      }
+      return { status: 200, json: { serverTime: now, expiresAt: now + 12 * 3600_000 } }
+    },
+    sessionRenewResult: () => {
+      renewAttempt += 1
+      if (renewAttempt === 1) {
+        return { status: 503, json: { status: 503, reason: 'DAEMON_NOT_READY' } }
+      }
+      if (renewAttempt === 2) {
+        return { status: 200, json: { serverTime: now + 100, expiresAt: now + 5 * 60_000 + 350 } }
+      }
+      return { status: 401, json: { status: 401, code: 'unauthorized' } }
+    },
+  })
+
+  const frame = await openIde(page)
+  const checkHostUnchanged = await stableHost(page)
+  await frame.contentFrame().getByRole('textbox').fill('unsaved before 503')
+
+  // First scheduled POST hits 503 -> preserves iframe & state, shows 503 waiting banner
+  await expect(page.getByTestId('ide-cookie-unavailable')).toBeVisible()
+  expect(mock.sessionRenews).toHaveLength(1)
+  await checkHostUnchanged()
+
+  // Environments WS changed event triggers recovery -> deferred POST succeeds (200), banner disappears, NO iframe remount!
+  mock.emitEnvironmentsChanged()
+  await expect(page.getByTestId('ide-cookie-unavailable')).toHaveCount(0)
+  await expect.poll(() => mock.sessionRenews.length).toBeGreaterThanOrEqual(2)
+  await checkHostUnchanged()
+  await expect(frame.contentFrame().getByRole('textbox')).toHaveValue('unsaved before 503')
+
+  // Next scheduled POST returns 401 -> stops renewal, shows expired re-enter banner; clicking Re-enter resumes & 409 triggers binding recovery
+  await expect(page.getByTestId('ide-cookie-expired')).toBeVisible()
+  expect(mock.opens.map((o) => o.action)).toEqual(['create'])
+  await page.getByTestId('ide-reenter-btn').click()
+  await expect.poll(() => mock.opens.length).toBe(3)
+  expect(mock.opens.map((o) => o.action)).toEqual(['create', 'resume', 'resume'])
+  await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
+  await expect(page.getByTestId('ide-cookie-expired')).toHaveCount(0)
 })
 
 for (const width of [1440, 390, 320]) {

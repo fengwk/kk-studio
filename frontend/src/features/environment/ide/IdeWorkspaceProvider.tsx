@@ -53,7 +53,7 @@ export function IdeWorkspaceProvider({ children, userId, storage }: PropsWithChi
   })
   useEffect(() => {
     if (query.isSuccess) lifecycle.current?.reconcileEnvironments(new Set(environmentMap.keys()))
-  }, [query.isSuccess, environmentMap])
+  }, [query.isSuccess, query.dataUpdatedAt, environmentMap])
 
   function resolveTarget(environmentId: string): VsCodeTarget | null {
     const environment = currentEnvironments.current.get(environmentId)

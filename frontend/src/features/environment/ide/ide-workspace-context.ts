@@ -16,7 +16,7 @@ type IdeWorkspace = {
   resolveTarget: (environmentId: string) => VsCodeTarget | null
   canOpenAttachment: (environmentId: string) => boolean
   openAttachment: (environmentId: string, sessionId: string, resourceId: string) => Promise<void>
-} & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'retryClaim' | 'dismissCloseError' | 'setPendingShell' | 'maybeRunPendingShell'>
+} & Pick<ReturnType<typeof useIdeClaimReconciliation>, 'views' | 'ensureView' | 'releaseFrame' | 'closeEnvironment' | 'changeDirectory' | 'handleIframeLoaded' | 'handleIframeError' | 'handleWorkbenchReady' | 'reprobeSession' | 'retryClaim' | 'dismissCloseError' | 'setPendingShell' | 'maybeRunPendingShell'>
 
 export const IdeWorkspaceContext = createContext<IdeWorkspace | null>(null)
 

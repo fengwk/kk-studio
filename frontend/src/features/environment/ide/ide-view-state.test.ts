@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildUsageViews,
+  computeIdeWorkbenchStage,
   directoryBasename,
   formatVsCodePaneTitle,
   initialViews,
@@ -32,6 +33,7 @@ function view(viewId: string, claimId: string, daemonInstanceId: string): IdeVie
     daemonInstanceId,
     bindingEpoch: '2',
     iframeLoaded: true,
+    workbenchReady: true,
     pendingShell: false,
     entryUrl: `/ide/${ENV}/${viewId}`,
   }
@@ -152,5 +154,37 @@ describe('multi-view state', () => {
     expect(formatVsCodePaneTitle('win-box', 'C:\\workspace\\demo-app\\')).toBe('VS Code · win-box · demo-app')
     expect(formatVsCodePaneTitle(undefined, '/srv/app')).toBe('VS Code · app')
     expect(formatVsCodePaneTitle(undefined, undefined)).toBe('VS Code')
+  })
+
+  it('tracks T0-T4 workbench stages separately and omits runtime cookie/timing fields from recovery', () => {
+    const base = view(VIEW_A, CLAIM_A, DAEMON_A)
+    expect(computeIdeWorkbenchStage({ ...base, entryUrl: undefined, iframeLoaded: false, workbenchReady: false })).toBe('opening')
+    expect(computeIdeWorkbenchStage({ ...base, iframeLoaded: false, workbenchReady: false })).toBe('document-loading')
+    expect(computeIdeWorkbenchStage({ ...base, iframeLoaded: true, workbenchReady: false })).toBe('workbench-loading')
+    expect(computeIdeWorkbenchStage({ ...base, iframeLoaded: true, workbenchReady: true })).toBe('ready')
+    expect(computeIdeWorkbenchStage({ ...base, iframeLoaded: true, workbenchReady: false, workbenchError: 'workbench-timeout' })).toBe('failed')
+    expect(computeIdeWorkbenchStage({ ...base, iframeLoaded: true, workbenchReady: false, cookieStatus: 'expired' })).toBe('failed')
+
+    const persisted = recoveryFromViews({
+      [VIEW_A]: {
+        ...base,
+        cookieStatus: 'active',
+        sessionExpiresAt: 1767229999000,
+        timing: {
+          action: 'resume',
+          claimId: CLAIM_A,
+          bindingEpoch: '2',
+          t0: 10,
+          t1: 20,
+          t2: 30,
+          t3: 40,
+          t4: 50,
+          totalMs: 40,
+        },
+      },
+    })
+    expect(persisted).toEqual({
+      [VIEW_A]: recovery(VIEW_A, DAEMON_A),
+    })
   })
 })

@@ -19,6 +19,38 @@ export type IdeViewStatus =
   | 'gone'
   | 'error'
 
+export type IdeCookieSessionStatus =
+  | 'idle'
+  | 'active'
+  | 'expired'
+  | 'unavailable'
+  | 'probe-error'
+
+export type IdeWorkbenchError = 'workbench-timeout' | 'iframe-error'
+
+export type IdeWorkbenchStage =
+  | 'opening'
+  | 'document-loading'
+  | 'workbench-loading'
+  | 'ready'
+  | 'failed'
+
+export interface IdeViewTiming {
+  action: EnvironmentIdeOpenAction
+  claimId: string
+  bindingEpoch?: string
+  t0: number
+  t1?: number
+  t2?: number
+  t3?: number
+  t4?: number
+  t1MinusT0Ms?: number
+  t2MinusT1Ms?: number
+  t3MinusT2Ms?: number
+  t4MinusT3Ms?: number
+  totalMs?: number
+}
+
 export interface IdeViewState {
   environmentId: string
   viewId: string
@@ -38,11 +70,39 @@ export interface IdeViewState {
   entryUrl?: string
   entryExpiresAt?: number | null
   iframeLoaded: boolean
+  workbenchReady: boolean
+  workbenchError?: IdeWorkbenchError
+  cookieStatus?: IdeCookieSessionStatus
+  sessionExpiresAt?: number | null
+  timing?: IdeViewTiming
   pendingShell: boolean
   closeInFlight?: boolean
   closeError?: string
   terminalError?: string
   errorMessage?: string
+}
+
+export function computeIdeWorkbenchStage(view: IdeViewState | undefined): IdeWorkbenchStage {
+  if (view == null || view.entryUrl == null) {
+    return view?.status === 'error' || view?.status === 'gone' || view?.status === 'detached'
+      ? 'failed'
+      : 'opening'
+  }
+  if (view.workbenchReady) {
+    return 'ready'
+  }
+  if (
+    view.workbenchError != null
+    || view.cookieStatus === 'expired'
+    || view.cookieStatus === 'unavailable'
+    || view.cookieStatus === 'probe-error'
+  ) {
+    return 'failed'
+  }
+  if (view.iframeLoaded) {
+    return 'workbench-loading'
+  }
+  return 'document-loading'
 }
 
 /** 从 session 恢复的运行身份进入统一对账；不预置任何“已绑定”结论。 */
@@ -64,6 +124,8 @@ export function initialViews(
       ...(recovery.bindingEpoch == null ? {} : { bindingEpoch: recovery.bindingEpoch }),
       ...(recovery.directory == null ? {} : { directory: recovery.directory }),
       iframeLoaded: false,
+      workbenchReady: false,
+      cookieStatus: 'idle',
       pendingShell: false,
     }
   }

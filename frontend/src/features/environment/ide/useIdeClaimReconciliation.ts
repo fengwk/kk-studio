@@ -39,7 +39,9 @@ import {
   isBoundToConnection,
   retainAvailableViews,
   type IdeViewState,
+  type IdeViewTiming,
 } from '@/features/environment/ide/ide-view-state'
+import { useIdeSessionRenewal } from '@/features/environment/ide/useIdeSessionRenewal'
 import {
   failureStatus,
   ideFailureReason,
@@ -52,6 +54,8 @@ import {
   type IdeBrowserSessionState,
 } from '@/features/environment/ide/ide-browser-session'
 
+export const DEFAULT_WORKBENCH_READY_TIMEOUT_MS = 30_000
+
 export interface UseIdeClaimReconciliationOptions {
   userId: string
   storage?: IdeSessionStorage
@@ -59,10 +63,16 @@ export interface UseIdeClaimReconciliationOptions {
   session: IdeBrowserSessionState
   getEnvironmentMap: () => Map<string, EnvironmentSummaryDTO>
   onStorageStatusChange: (unavailable: boolean) => void
+  workbenchReadyTimeoutMs?: number
+  onTimingMetric?: (metric: IdeViewTiming & { environmentId: string; viewId: string }) => void
 }
 
 interface ReconcileOptions {
   allowRebind: boolean
+}
+
+function monotonicNow(): number {
+  return performance.now()
 }
 
 /** 将仍绑定在旧 WS 连接的 pending 转为新连接下的 recover，绝不自动降级为新 create。 */
@@ -120,6 +130,8 @@ export function useIdeClaimReconciliation({
   session,
   getEnvironmentMap,
   onStorageStatusChange,
+  workbenchReadyTimeoutMs = DEFAULT_WORKBENCH_READY_TIMEOUT_MS,
+  onTimingMetric,
 }: UseIdeClaimReconciliationOptions) {
   const events = useApplicationEvents()
   const [identity, setIdentity] = useState<ApplicationEventConnectionIdentity | null>(
@@ -143,6 +155,48 @@ export function useIdeClaimReconciliation({
     useIdeViewStore(mountedRef, initial)
 
   const mountedViews = useRef(new Set<string>())
+  const timingRef = useRef(new Map<string, IdeViewTiming>())
+  const workbenchTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const onTimingMetricRef = useRef(onTimingMetric)
+  // eslint-disable-next-line react-hooks/refs -- 渲染期同步回调镜像
+  onTimingMetricRef.current = onTimingMetric
+
+  function clearWorkbenchTimeout(viewId: string): void {
+    const timer = workbenchTimersRef.current.get(viewId)
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      workbenchTimersRef.current.delete(viewId)
+    }
+  }
+
+  function clearAllWorkbenchTimeouts(): void {
+    for (const timer of workbenchTimersRef.current.values()) {
+      clearTimeout(timer)
+    }
+    workbenchTimersRef.current.clear()
+  }
+
+  function armWorkbenchTimeout(viewId: string, attempt: number, entryUrl: string): void {
+    clearWorkbenchTimeout(viewId)
+    const timer = setTimeout(() => {
+      workbenchTimersRef.current.delete(viewId)
+      if (!mountedRef.current) {
+        return
+      }
+      const current = viewsRef.current[viewId]
+      if (
+        current == null
+        || current.attempt !== attempt
+        || current.status !== 'ready'
+        || current.entryUrl !== entryUrl
+        || current.workbenchReady
+      ) {
+        return
+      }
+      updateView(viewId, attempt, { workbenchError: 'workbench-timeout' })
+    }, workbenchReadyTimeoutMs)
+    workbenchTimersRef.current.set(viewId, timer)
+  }
 
   function getView(viewId: string): IdeViewState | undefined {
     return viewsRef.current[viewId]
@@ -183,16 +237,48 @@ export function useIdeClaimReconciliation({
     },
     registerUsage: (usage) => events.registerUsage(usage),
   })
-  const { closeView: closeEnvironment, dismissCloseError } = useIdeCloseCommands({
+  const {
+    probeViewSession,
+    reprobeActiveViews,
+    retryUnavailableViewsForEnvironment,
+    clearViewSessionTimer,
+    clearAllSessionTimers,
+  } = useIdeSessionRenewal({
+    viewsRef,
+    mountedRef,
+    sessionReady,
+    updateView,
+    onBindingConflict: (viewId) => {
+      clearWorkbenchTimeout(viewId)
+      reconcile(viewId, 'restore')
+    },
+    onProbeFailureOrStopped: (viewId) => {
+      clearWorkbenchTimeout(viewId)
+    },
+  })
+  const { closeView: closeEnvironmentRaw, dismissCloseError } = useIdeCloseCommands({
     viewsRef,
     sessionRef,
     updateView,
     commitViews,
-    forgetView: () => {},
+    forgetView: (_daemonInstanceId, viewId) => {
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
+      timingRef.current.delete(viewId)
+    },
     writeSession,
     registerUsageNow,
     registerUsageQuiet,
   })
+  const closeEnvironment: typeof closeEnvironmentRaw = async (viewId, discard) => {
+    const result = await closeEnvironmentRaw(viewId, discard)
+    if (result.ok) {
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
+      timingRef.current.delete(viewId)
+    }
+    return result
+  }
   const { setPendingShell, maybeRunPendingShell } = useIdeTerminalCommands({
     viewsRef,
     sessionRef,
@@ -220,6 +306,7 @@ export function useIdeClaimReconciliation({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      clearAllWorkbenchTimeouts()
     }
   }, [])
 
@@ -410,11 +497,18 @@ export function useIdeClaimReconciliation({
       return
     }
     if (isViewGone(error)) {
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
       updateView(viewId, attempt, {
         status: 'gone',
         errorMessage: undefined,
         entryUrl: undefined,
         entryExpiresAt: undefined,
+        iframeLoaded: false,
+        workbenchReady: false,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
+        sessionExpiresAt: undefined,
         pending: undefined,
         closeInFlight: false,
       })
@@ -423,9 +517,12 @@ export function useIdeClaimReconciliation({
       return
     }
     if (reason === 'VIEW_OWNED_BY_OTHER_SESSION') {
+      clearWorkbenchTimeout(viewId)
+      clearViewSessionTimer(viewId)
       updateView(viewId, attempt, {
         status: 'detached',
         errorMessage: undefined,
+        workbenchError: undefined,
         pending: undefined,
         closeInFlight: false,
       })
@@ -506,6 +603,18 @@ export function useIdeClaimReconciliation({
     }
     const effectivePending = convertPendingForConnection(initialPending, view, currentIdentity)
     const ownerEnvironmentId = view.environmentId
+    const existingTrace = timingRef.current.get(viewId)
+    const traceStart = existingTrace?.claimId === effectivePending.claimId
+      ? existingTrace.t0
+      : existingTrace?.t1 === undefined && existingTrace?.t2 === undefined && existingTrace != null
+        ? existingTrace.t0
+        : monotonicNow()
+    let trace: IdeViewTiming = {
+      action: effectivePending.action,
+      claimId: effectivePending.claimId,
+      t0: traceStart,
+    }
+    timingRef.current.set(viewId, trace)
     if (!preparePending(attempt, effectivePending)) {
       return
     }
@@ -559,6 +668,12 @@ export function useIdeClaimReconciliation({
           return
         }
         pendingWithRevision = persisted
+        trace = {
+          ...trace,
+          t1: ack.acceptedAt,
+          t1MinusT0Ms: Math.max(0, Math.round(ack.acceptedAt - trace.t0)),
+        }
+        timingRef.current.set(viewId, trace)
       } catch (error) {
         if (mountedRef.current) {
           await settleFailure(viewId, attempt, error, 'ack', effectivePending, currentIdentity, options)
@@ -579,6 +694,7 @@ export function useIdeClaimReconciliation({
 
     try {
       const response = await openIdeView(ownerEnvironmentId, viewId, request)
+      const confirmedAt = monotonicNow()
       if (!mountedRef.current) {
         return
       }
@@ -587,6 +703,13 @@ export function useIdeClaimReconciliation({
       if (current == null || current.attempt !== attempt) {
         return
       }
+      trace = {
+        ...trace,
+        bindingEpoch: validated.bindingEpoch,
+        t2: confirmedAt,
+        ...(trace.t1 == null ? {} : { t2MinusT1Ms: Math.max(0, Math.round(confirmedAt - trace.t1)) }),
+      }
+      timingRef.current.set(viewId, trace)
       const latestIdentity = identityRef.current
       if (
         latestIdentity == null
@@ -657,6 +780,9 @@ export function useIdeClaimReconciliation({
         return
       }
       const entryChanged = current.entryUrl !== validated.entryUrl
+      if (entryChanged) {
+        clearViewSessionTimer(viewId)
+      }
       updateView(viewId, attempt, {
         status: 'ready',
         mode: request.action,
@@ -672,11 +798,18 @@ export function useIdeClaimReconciliation({
         entryUrl: validated.entryUrl,
         entryExpiresAt: validated.entryExpiresAt,
         iframeLoaded: entryChanged ? false : current.iframeLoaded,
+        workbenchReady: entryChanged ? false : current.workbenchReady,
+        workbenchError: undefined,
+        ...(entryChanged ? { cookieStatus: 'idle', sessionExpiresAt: undefined } : {}),
+        timing: trace,
         errorMessage: undefined,
         closeError: undefined,
         closeInFlight: false,
       })
       writeSession()
+      if ((entryChanged || !current.workbenchReady) && validated.entryUrl != null) {
+        armWorkbenchTimeout(viewId, attempt, validated.entryUrl)
+      }
       registerUsageQuiet(usageOverride(
         ownerEnvironmentId,
         viewId,
@@ -697,6 +830,14 @@ export function useIdeClaimReconciliation({
     if (current != null && current.environmentId !== environmentId) return
     const alreadyMounted = mountedViews.current.has(viewId)
     mountedViews.current.add(viewId)
+    if (current == null || !alreadyMounted) {
+      const claimId = current?.pending?.claimId ?? current?.claimId ?? createUuid()
+      timingRef.current.set(viewId, {
+        action: current?.pending?.action ?? current?.mode ?? 'create',
+        claimId: isCanonicalUuid(claimId) ? claimId : createUuid(),
+        t0: monotonicNow(),
+      })
+    }
     if (current == null) {
       startAttempt(viewId, {
         environmentId,
@@ -705,6 +846,8 @@ export function useIdeClaimReconciliation({
         status: 'waiting-ready',
         claimId: createUuid(),
         iframeLoaded: false,
+        workbenchReady: false,
+        cookieStatus: 'idle',
         pendingShell: takePendingShellIntent(viewId),
       })
     }
@@ -716,10 +859,22 @@ export function useIdeClaimReconciliation({
 
   function releaseFrame(viewId: string): void {
     mountedViews.current.delete(viewId)
+    clearWorkbenchTimeout(viewId)
+    clearViewSessionTimer(viewId)
+    timingRef.current.delete(viewId)
     const current = getView(viewId)
     if (current != null) {
       // The URL bootstraps a single document. The remote view remains claimable by ID.
-      startViewAttempt({ ...current, entryUrl: undefined, entryExpiresAt: undefined, iframeLoaded: false })
+      startViewAttempt({
+        ...current,
+        entryUrl: undefined,
+        entryExpiresAt: undefined,
+        iframeLoaded: false,
+        workbenchReady: false,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
+        sessionExpiresAt: undefined,
+      })
     }
   }
 
@@ -842,6 +997,13 @@ export function useIdeClaimReconciliation({
     if (view == null) {
       return
     }
+    clearWorkbenchTimeout(viewId)
+    clearViewSessionTimer(viewId)
+    timingRef.current.set(viewId, {
+      action: view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
+      claimId: view.pending?.claimId ?? view.claimId,
+      t0: monotonicNow(),
+    })
     if (view.status === 'error' && view.pending?.action === 'recover') {
       const refreshed: IdePendingClaim = {
         ...view.pending,
@@ -853,6 +1015,8 @@ export function useIdeClaimReconciliation({
         status: canRun(viewId) ? 'reconciling' : 'waiting-ready',
         claimId: refreshed.claimId,
         pending: refreshed,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
         errorMessage: undefined,
       })
     } else if (view.pending == null && view.daemonInstanceId == null && view.mode === 'create') {
@@ -861,10 +1025,22 @@ export function useIdeClaimReconciliation({
         ...view,
         status: canRun(viewId) ? 'reconciling' : 'waiting-ready',
         claimId,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
+        errorMessage: undefined,
+      })
+    } else {
+      updateView(viewId, view.attempt, {
+        workbenchError: undefined,
+        cookieStatus: 'idle',
         errorMessage: undefined,
       })
     }
     void reconcile(viewId, 'retry')
+  }
+
+  function reprobeSession(viewId: string): void {
+    probeViewSession(viewId)
   }
 
   function handleIframeLoaded(viewId: string, entryUrl: string): void {
@@ -877,7 +1053,97 @@ export function useIdeClaimReconciliation({
     ) {
       return
     }
-    updateView(viewId, before.attempt, { iframeLoaded: true })
+    const t3 = monotonicNow()
+    const baseTrace = timingRef.current.get(viewId) ?? {
+      action: before.mode,
+      claimId: before.claimId,
+      bindingEpoch: before.bindingEpoch,
+      t0: t3,
+    }
+    const nextTrace: IdeViewTiming = {
+      ...baseTrace,
+      t3,
+      ...(baseTrace.t2 == null ? {} : { t3MinusT2Ms: Math.max(0, Math.round(t3 - baseTrace.t2)) }),
+    }
+    timingRef.current.set(viewId, nextTrace)
+    updateView(viewId, before.attempt, {
+      iframeLoaded: true,
+      workbenchError: undefined,
+      timing: nextTrace,
+    })
+    if (!before.workbenchReady) {
+      armWorkbenchTimeout(viewId, before.attempt, entryUrl)
+    }
+    probeViewSession(viewId)
+  }
+
+  function handleIframeError(viewId: string, entryUrl: string): void {
+    const before = getView(viewId)
+    if (
+      before == null
+      || before.status !== 'ready'
+      || before.entryUrl !== entryUrl
+      || before.workbenchReady
+    ) {
+      return
+    }
+    clearWorkbenchTimeout(viewId)
+    updateView(viewId, before.attempt, { workbenchError: 'iframe-error' })
+  }
+
+  function handleWorkbenchReady(viewId: string, entryUrl: string, bindingEpoch: string): void {
+    const before = getView(viewId)
+    if (
+      before == null
+      || before.status !== 'ready'
+      || before.entryUrl !== entryUrl
+      || before.bindingEpoch !== bindingEpoch
+      || before.closeInFlight
+      || before.workbenchReady
+    ) {
+      return
+    }
+    clearWorkbenchTimeout(viewId)
+    const t4 = monotonicNow()
+    const baseTrace = timingRef.current.get(viewId) ?? {
+      action: before.mode,
+      claimId: before.claimId,
+      bindingEpoch: before.bindingEpoch,
+      t0: t4,
+    }
+    const t3Ref = baseTrace.t3 ?? baseTrace.t2 ?? baseTrace.t0
+    const completeTrace: IdeViewTiming = {
+      ...baseTrace,
+      bindingEpoch: before.bindingEpoch,
+      t4,
+      t4MinusT3Ms: Math.max(0, Math.round(t4 - t3Ref)),
+      totalMs: Math.max(0, Math.round(t4 - baseTrace.t0)),
+    }
+    timingRef.current.set(viewId, completeTrace)
+    updateView(viewId, before.attempt, {
+      workbenchReady: true,
+      workbenchError: undefined,
+      timing: completeTrace,
+    })
+    const metric = {
+      environmentId: before.environmentId,
+      viewId,
+      claimId: completeTrace.claimId,
+      action: completeTrace.action,
+      bindingEpoch: before.bindingEpoch,
+      stage: 'T4_WORKBENCH_READY',
+      t1MinusT0Ms: completeTrace.t1MinusT0Ms,
+      t2MinusT1Ms: completeTrace.t2MinusT1Ms,
+      t3MinusT2Ms: completeTrace.t3MinusT2Ms,
+      t4MinusT3Ms: completeTrace.t4MinusT3Ms,
+      totalMs: completeTrace.totalMs,
+    }
+    console.info('[ide-timing]', metric)
+    onTimingMetricRef.current?.({
+      ...completeTrace,
+      environmentId: before.environmentId,
+      viewId,
+    })
     if (
       before.bindingEpoch != null
       && before.daemonInstanceId != null
@@ -914,6 +1180,7 @@ export function useIdeClaimReconciliation({
     for (const environmentId of available) {
       const ready = environmentReady(environmentId)
       if (ready && sessionReady() && identityRef.current != null) {
+        retryUnavailableViewsForEnvironment(environmentId)
         const viewIds = Object.values(viewsRef.current)
           .filter((view) => view.environmentId === environmentId)
           .map((view) => view.viewId)
@@ -952,12 +1219,20 @@ export function useIdeClaimReconciliation({
         && view.status !== 'gone'
         && (view.status !== 'error' || view.pending != null || view.daemonInstanceId != null)
       ) {
+        timingRef.current.set(viewId, {
+          action: view.pending?.action ?? (view.daemonInstanceId != null ? 'resume' : 'create'),
+          claimId: view.pending?.claimId ?? view.claimId,
+          t0: monotonicNow(),
+        })
         void reconcile(viewId, 'restore')
       }
     }
   }
 
   function resetForClone(): void {
+    clearAllWorkbenchTimeouts()
+    clearAllSessionTimers()
+    timingRef.current.clear()
     clearViews()
     resetRevision()
     lastIdentityRef.current = null
@@ -973,6 +1248,7 @@ export function useIdeClaimReconciliation({
     pageSuspendedRef.current = false
     if (identityRef.current != null && sessionReady()) {
       registerUsageQuiet()
+      reprobeActiveViews()
     }
   }
 
@@ -1026,6 +1302,9 @@ export function useIdeClaimReconciliation({
     setPendingShell: (viewId: string) => setPendingShell(viewId, viewId),
     maybeRunPendingShell,
     handleIframeLoaded,
+    handleIframeError,
+    handleWorkbenchReady,
+    reprobeSession,
     reconcileEnvironments,
     writeSession,
     resetForClone,

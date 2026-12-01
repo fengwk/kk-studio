@@ -97,7 +97,7 @@ export function useIdeTerminalCommands({
     if (
       view == null
       || !view.pendingShell
-      || !view.iframeLoaded
+      || !view.workbenchReady
       || view.status !== 'ready'
       || view.closeInFlight
     ) {
