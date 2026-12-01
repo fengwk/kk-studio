@@ -217,7 +217,11 @@ func (r *Runtime) handleDialFailure(runCtx context.Context, attempt *controlAtte
 		return true, dialErr
 	}
 	if rejected, targetVersion := attempt.upgradeRejection(); rejected {
-		if !r.beginManagedUpdate(runCtx, targetVersion) {
+		keepRunning := r.beginManagedUpdate(runCtx, targetVersion)
+		if runCtx.Err() != nil {
+			return true, nil
+		}
+		if !keepRunning {
 			return true, errProtocolUpgradeRequired
 		}
 	}

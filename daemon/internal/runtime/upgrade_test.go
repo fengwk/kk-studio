@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
@@ -26,6 +28,8 @@ type upgradeRunner struct {
 	// prepareFailure makes the runner finish without accepting the handover, like an installer that
 	// never became ready.
 	prepareFailure error
+	onConfigured   func()
+	onResume       func()
 }
 
 func newUpgradeRunner() *upgradeRunner {
@@ -38,8 +42,19 @@ func newUpgradeRunner() *upgradeRunner {
 	}
 }
 
-func (r *upgradeRunner) Configured() bool         { return r.configured }
-func (r *upgradeRunner) ResumeAfterFailedUpdate() {}
+func (r *upgradeRunner) Configured() bool {
+	if r.onConfigured != nil {
+		r.onConfigured()
+	}
+	return r.configured
+}
+
+func (r *upgradeRunner) ResumeAfterFailedUpdate() {
+	if r.onResume != nil {
+		r.onResume()
+	}
+}
+
 func (r *upgradeRunner) StopForUpdate(context.Context) error {
 	r.stopCalls.Add(1)
 	return nil
@@ -49,14 +64,13 @@ func (r *upgradeRunner) HandleUpdate(ctx context.Context, command update.Command
 	r.runCalls.Add(1)
 	r.started <- command
 	r.configs <- applied
-	if r.prepareFailure != nil {
-		r.finished <- struct{}{}
-		return update.Outcome{Phase: update.PhaseFailed, Message: r.prepareFailure.Error()}, nil
-	}
 	select {
 	case <-r.release:
 		r.signalSeen.Store(true)
 		r.finished <- struct{}{}
+		if r.prepareFailure != nil {
+			return update.Outcome{Phase: update.PhaseFailed, Message: r.prepareFailure.Error()}, nil
+		}
 		return update.Outcome{Phase: update.PhasePrepared}, nil
 	case <-ctx.Done():
 		r.finished <- struct{}{}
@@ -239,8 +253,7 @@ func TestRuntimeStopsOnUpgradeRequiredWithoutUpdater(t *testing.T) {
 	}
 }
 
-// A 426 rejection whose update never prepares stops the daemon, matching the TS
-// onUnprepared callback, instead of leaving it connected to a platform it cannot talk to.
+// A 426 rejection whose update never prepares stops the daemon with the protocol-upgrade failure.
 func TestRuntimeStopsWhenUpgradeUpdateIsNotPrepared(t *testing.T) {
 	runner := newUpgradeRunner()
 	close(runner.release)
@@ -275,6 +288,62 @@ func TestRuntimeStopsWhenUpgradeUpdateIsNotPrepared(t *testing.T) {
 	if runner.runCalls.Load() != 1 {
 		t.Fatalf("managed update ran %d times, want exactly once", runner.runCalls.Load())
 	}
+}
+
+// The next 426 passes the dial failure's cancellation check before the first update fails.
+// It must still decline admission after failure handling allows it to proceed.
+func TestRuntimeUpgradeFailureClosesAdmissionBeforeResuming(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		runner := newUpgradeRunner()
+		runner.prepareFailure = errors.New("official installer preparation failed")
+		retry := make(chan struct{})
+		allowRetry := make(chan struct{})
+		var checks int
+		runner.onConfigured = func() {
+			checks++
+			if checks == 2 {
+				close(retry)
+				<-allowRetry
+			}
+		}
+
+		factory := &rejectingAttemptConnectionFactory{reject: func(observer ControlObserver) {
+			observer.NotifyUpgradeFailed(statusUpgradeRequired, upgradeRequired("1.0.1"))
+		}}
+		options := runtimeOptionsForTest()
+		options.DaemonVersion = "1.0.0"
+		options.Connections = factory
+		options.Update = runner
+		options.InitialReconnectDelay = time.Millisecond
+		options.MaxReconnectDelay = time.Millisecond
+		r, err := NewRuntime(options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resuming := make(chan error)
+		runner.onResume = sync.OnceFunc(func() {
+			r.mu.RLock()
+			runCtx := r.sendCtx
+			r.mu.RUnlock()
+			resuming <- runCtx.Err()
+			<-allowRetry
+		})
+
+		done := make(chan error, 1)
+		go func() { done <- r.Run(t.Context()) }()
+		<-retry
+		close(runner.release)
+		if err := <-resuming; !errors.Is(err, context.Canceled) {
+			t.Errorf("Run context at failed update recovery = %v, want context.Canceled before admission reopens", err)
+		}
+		close(allowRetry)
+		if err := <-done; !errors.Is(err, errProtocolUpgradeRequired) {
+			t.Fatalf("Run = %v, want the protocol-upgrade failure", err)
+		}
+		if calls := runner.runCalls.Load(); calls != 1 {
+			t.Fatalf("managed update ran %d times, want exactly once", calls)
+		}
+	})
 }
 
 // A non-426 handshake rejection keeps the ordinary reconnect behavior: only a protocol
