@@ -8,7 +8,7 @@ import { repositoryRoot } from '../../../lib/repo-root.mjs'
 const root = repositoryRoot()
 const daemonCi = readFileSync(path.join(root, '.github/workflows/daemon-ci.yml'), 'utf8')
 const javaInterop = readFileSync(
-  path.join(root, 'web/src/test/java/fun/fengwk/kkstudio/web/environment/DaemonCrossLanguageIntegrationTest.java'),
+  path.join(root, 'web/src/test/java/fun/fengwk/kkstudio/web/daemon/DaemonCrossLanguageIntegrationTest.java'),
   'utf8',
 )
 const release = readFileSync(path.join(root, '.github/workflows/daemon-release.yml'), 'utf8')
