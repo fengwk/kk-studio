@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   ThreadPanel,
   ThreadStatusFooter,
@@ -75,6 +75,7 @@ export function ThreadPane({
 }) {
   const labels = useBoundThreadPanelLabels(environments, projection)
   const { t } = useI18n()
+  const [footerCollapsed, setFooterCollapsed] = useState(false)
   const workPhase = projection.unavailable ? { kind: 'none' } as const : deriveThreadWorkPhase({
     thread: projection.thread,
     activeAssistantOutput: projection.activeAssistantOutput,
@@ -164,7 +165,17 @@ export function ThreadPane({
           mainView={views.mainView}
           controls={controls}
           activity={panelActivity}
-          slots={{ footer: projection.unavailable ? undefined : <ThreadStatusFooter {...labels} /> }}
+          slots={{
+            footer: projection.unavailable
+              ? undefined
+              : (
+                <ThreadStatusFooter
+                  {...labels}
+                  collapsed={footerCollapsed}
+                  onCollapsedChange={setFooterCollapsed}
+                />
+              ),
+          }}
         />
       </ResourceBlobUrlContext.Provider>
     </ResourceSessionContext.Provider>

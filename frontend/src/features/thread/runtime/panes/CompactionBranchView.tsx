@@ -1,16 +1,21 @@
 import { useRef } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { useI18n } from '@/shared/i18n'
+import { useApplicationEvents } from '@/shared/app-events'
+import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { Button } from '@/shared/ui/controls/Button'
 import { ThreadPanel } from '@/features/thread/runtime/thread-panel'
 import { MetaMessageBlock } from '@/features/thread/runtime/thread-panel/messages/MetaMessageBlock'
+import { UnconfirmedExecutionsPanel } from '@/features/thread/runtime/panes/UnconfirmedExecutionsPanel'
 import { useCompactionBranch } from '@/features/thread/runtime/queries/useCompactionBranch'
+import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
+import { isExitPendingStatus } from '@/features/thread/runtime/thread-panel/thread-status-format'
 import { createTurnUsageMetaMessage } from '@/features/thread/runtime/thread-timeline/meta-projection'
 import { formatCompactTokens } from '@/features/thread/runtime/thread-timeline/content-utils'
-import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import './child-thread-view.css'
 import './compaction-branch-view.css'
 
-/** 压缩执行复用只读对话外壳。Stop 是唯一写操作。 */
+/** 压缩执行复用只读对话外壳。Stop 与未确认退出放弃是仅有的状态控制操作。 */
 export function CompactionBranchView({
   threadId,
   afterEntryId,
@@ -22,20 +27,31 @@ export function CompactionBranchView({
   onBack: () => void
 }) {
   const { t } = useI18n()
+  const queryClient = useQueryClient()
+  const applicationEvents = useApplicationEvents()
   const bodyRef = useRef<HTMLDivElement>(null)
-  const { branch, thread, messages, running, ...state } = useCompactionBranch(threadId, afterEntryId)
-  const stopError = state.stopError == null
-    ? null
-    : errorDetailMessage(state.stopError) ?? t('ai.runtime.compactionBranch.stopFailed')
+  const { branch, thread, messages, running, unconfirmedExecutions, ...state } = useCompactionBranch(threadId, afterEntryId)
   const outcome = branch?.outcome
-  const status = outcome === 'STOPPED' || (!running && thread?.executionControl === 'STOPPED')
-    ? t('ai.runtime.entry.compactionStopped')
-    : outcome === 'FAILED' || outcome === 'CANCELLED'
-      ? t('ai.runtime.entry.compactionFailed')
-      : running
-        ? t('ai.runtime.compactionBranch.generating')
-        : null
-  const candidate = !running && messages.length > 0 ? t('ai.runtime.compactionBranch.candidate') : null
+  const exitPendingStopped = isExitPendingStatus(thread?.status) && thread?.executionControl === 'STOPPED'
+  const showStopButton = state.stopPending
+    || state.stopReplayPending
+    || (running && thread?.executionControl !== 'STOPPED')
+  const status = state.stopPhase === 'requesting'
+    ? t('ai.runtime.stop.requesting')
+    : state.stopPhase === 'accepted'
+      ? t('ai.runtime.stop.acceptedWaitingSnapshot')
+      : exitPendingStopped
+        ? t('ai.runtime.stop.exitPending')
+        : outcome === 'STOPPED' || (!running && thread?.executionControl === 'STOPPED')
+          ? t('ai.runtime.entry.compactionStopped')
+          : outcome === 'FAILED' || outcome === 'CANCELLED'
+            ? t('ai.runtime.entry.compactionFailed')
+            : running
+              ? t('ai.runtime.compactionBranch.generating')
+              : null
+  const candidate = !running && state.stopPhase === 'idle' && messages.length > 0
+    ? t('ai.runtime.compactionBranch.candidate')
+    : null
   const hasDiagnostics = branch != null && (
     branch.instruction != null || branch.modelCalls.length > 0 || branch.toolErrors.length > 0
   )
@@ -48,7 +64,7 @@ export function CompactionBranchView({
               <Button variant="secondary" size="compact" onClick={onBack}>{t('ai.runtime.compactionBranch.back')}</Button>
               <h2 className="compaction-branch-title">{t('ai.runtime.compactionBranch.title')}</h2>
               <span className="thread-readonly-badge">{t('ai.runtime.childThread.readOnly')}</span>
-              {running ? (
+              {showStopButton ? (
                 <Button size="compact" variant="secondary" className="compaction-branch-stop"
                   disabled={state.stopPending} loading={state.stopPending} onClick={state.stop}>
                   {t(state.stopPending ? 'ai.runtime.compactionBranch.stopping' : 'ai.runtime.compactionBranch.stop')}
@@ -73,7 +89,22 @@ export function CompactionBranchView({
           bodyRef,
           resetKey: threadId,
         }}
-        activity={{ working: false, actionError: stopError }}
+        activity={{
+          working: false,
+          actionError: state.stopError,
+          onDismissActionError: state.dismissStopError,
+          widgets: unconfirmedExecutions.length > 0 && thread != null ? (
+            <UnconfirmedExecutionsPanel
+              threadId={threadId}
+              rootThreadId={thread.rootThreadId}
+              expectedVersion={thread.version}
+              executionControl={thread.executionControl}
+              executions={unconfirmedExecutions}
+              onStop={state.stop}
+              stopPending={state.stopPending}
+            />
+          ) : undefined,
+        }}
         slots={{ footer: hasDiagnostics ? (
           <details className="compaction-branch-diagnostics" key={threadId}>
             <summary>{t('ai.runtime.compactionBranch.diagnostics')}</summary>
@@ -112,6 +143,15 @@ export function CompactionBranchView({
             ) : null}
           </details>
         ) : undefined }}
+      />
+      <ConflictPresenter
+        className="modal-touch-target"
+        conflict={state.conflict}
+        onRefresh={() => {
+          state.dismissConflict()
+          void requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId)
+        }}
+        onClose={state.dismissConflict}
       />
     </div>
   )

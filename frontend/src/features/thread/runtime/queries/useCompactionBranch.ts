@@ -1,13 +1,25 @@
-import { useMemo } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { AccountContext } from '@/features/account/account-context'
 import { useApplicationEvents } from '@/shared/app-events'
-import { createStopRequestId } from '@/features/thread/thread-commands-plan'
+import { isConflictError, isConflictReason } from '@/shared/api/client'
+import {
+  presentConflict,
+  type ConflictPresentation,
+} from '@/shared/conflict/conflict-presenter'
 import {
   projectCompactionBranch,
   type CompactionBranchProjection,
 } from '@/features/thread/runtime/state/compaction-branch'
-import { harnessService } from '@/shared/api/harness-service'
-import { isThreadActiveStatus } from '@/features/thread/runtime/thread-panel/thread-status-format'
+import {
+  useThreadStopOperation,
+  type StopOperationPhase,
+} from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
+import {
+  isExitPendingStatus,
+  isThreadActiveStatus,
+} from '@/features/thread/runtime/thread-panel/thread-status-format'
+import { useI18n, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import {
   fetchThreadSnapshot,
@@ -19,7 +31,11 @@ import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import type { DialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
-import type { HarnessThreadDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
+import type {
+  HarnessThreadDTO,
+  HarnessThreadSnapshotDTO,
+  ToolInvocationDTO,
+} from '@/shared/api/generated/contracts'
 
 const NO_TOOLS: ToolInvocationDTO[] = []
 
@@ -27,6 +43,7 @@ interface CompactionBranchState {
   thread: HarnessThreadDTO | null
   branch: CompactionBranchProjection | null
   messages: DialogueMessage[]
+  unconfirmedExecutions: HarnessThreadSnapshotDTO['unconfirmedExecutions']
   isLoading: boolean
   isError: boolean
   unavailable: boolean
@@ -35,39 +52,121 @@ interface CompactionBranchState {
   running: boolean
   stop: () => void
   stopPending: boolean
-  stopError: unknown
+  stopPhase: StopOperationPhase
+  stopReplayPending: boolean
+  stopError: string | null
+  dismissStopError: () => void
+  conflict: ConflictPresentation | null
+  dismissConflict: () => void
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) {
+    return error.message
+  }
+  if (typeof error === 'string' && error.trim()) {
+    return error
+  }
+  return fallback
 }
 
 /**
  * 压缩执行视图的数据入口：只投影 `afterEntryId` 之后的分支自己的 Entry。
  *
- * 从共享 Thread 快照投影压缩分支；实时变化由 Thread 同步器推送。停止使用当前快照 version
- * 做 CAS，成功后显式刷新权威快照。
+ * 从共享 Thread 快照投影压缩分支；实时变化由 Thread 同步器推送。Stop 复用与主 Thread
+ * 相同的 {@link useThreadStopOperation}，保留原 stopRequestId 重试、用户/Thread 隔离、
+ * 旧 binding 守卫以及“已受理等待权威快照”收敛态。
  */
 export function useCompactionBranch(threadId: string, afterEntryId: string): CompactionBranchState {
+  const { t } = useI18n()
+  const account = useContext(AccountContext)
+  const userId = account?.user?.id ?? ''
   const queryClient = useQueryClient()
   const applicationEvents = useApplicationEvents()
+
+  const boundThreadIdRef = useRef(threadId)
+  const boundUserIdRef = useRef(userId)
+  const bindingEpochRef = useRef(0)
+  useLayoutEffect(() => {
+    if (boundThreadIdRef.current !== threadId || boundUserIdRef.current !== userId) {
+      boundThreadIdRef.current = threadId
+      boundUserIdRef.current = userId
+      bindingEpochRef.current += 1
+    }
+  }, [threadId, userId])
+  const isStillBound = (originThreadId: string, originEpoch: number) =>
+    boundThreadIdRef.current === originThreadId && bindingEpochRef.current === originEpoch
+
+  const [stopError, setStopError] = useState<string | null>(null)
+  const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
+
+  useEffect(() => {
+    setStopError(null)
+    setConflict(null)
+  }, [threadId, userId])
+
   const queryKey = queryKeys.threads.snapshot(threadId)
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => fetchThreadSnapshot(queryClient, threadId, { signal }),
-    enabled: (query) => isCanonicalUuid(threadId) && isCanonicalUuid(afterEntryId)
-      && !isThreadSnapshotUnavailable(query),
+    enabled: (q) => isCanonicalUuid(threadId) && isCanonicalUuid(afterEntryId)
+      && !isThreadSnapshotUnavailable(q),
   })
   const snapshotSync = useThreadSnapshotSync(threadId, query.data != null)
-  const stopMutation = useMutation({
-    mutationFn: async () => {
-      const thread = query.data?.thread
-      if (thread == null) {
-        throw new Error('compaction branch snapshot is not loaded')
+
+  function reportMutationError(
+    error: unknown,
+    fallbackKey: TranslationKey,
+    targetThreadId = threadId,
+  ) {
+    if (isConflictError(error)) {
+      const presented = presentConflict(error)
+      if (presented != null) {
+        const detail = isConflictReason(error, 'STALE_VERSION')
+          ? (presented.detail && !presented.detail.includes(t('ai.runtime.action.versionConflict'))
+            ? `${t('ai.runtime.action.versionConflict')} (${presented.detail})`
+            : t('ai.runtime.action.versionConflict'))
+          : presented.detail
+        setConflict({ reason: presented.reason, detail })
+      } else {
+        setStopError(
+          t('ai.runtime.action.threadStateChanged', {
+            action: t(fallbackKey),
+            error: errorMessage(error, t('ai.runtime.compactionBranch.stopFailed')),
+          }),
+        )
       }
-      return harnessService.stopThread(threadId, {
-        stopRequestId: createStopRequestId(),
-        expectedVersion: thread.version,
-      })
+      void requestThreadSnapshotRefresh(queryClient, applicationEvents, targetThreadId)
+      return
+    }
+    setConflict(null)
+    setStopError(errorMessage(error, t('ai.runtime.compactionBranch.stopFailed')))
+  }
+
+  const {
+    stopThread,
+    stopPending,
+    stopPhase,
+    stopReplayPending,
+  } = useThreadStopOperation({
+    userId,
+    threadId,
+    thread: query.data?.thread ?? null,
+    snapshotSyncError: query.error ?? snapshotSync.error,
+    bindingEpochRef,
+    isStillBound,
+    setActionError: setStopError,
+    setConflict: () => setConflict(null),
+    requireBoundThread: () => {
+      if (query.data?.thread != null) {
+        return true
+      }
+      setStopError(t('ai.runtime.compactionBranch.stopFailed'))
+      return false
     },
-    onSettled: () => requestThreadSnapshotRefresh(queryClient, applicationEvents, threadId),
+    reportMutationError,
   })
+
   const snapshot = query.data
   const entries = snapshot?.entries
   const branch = useMemo(() => {
@@ -93,18 +192,28 @@ export function useCompactionBranch(threadId: string, afterEntryId: string): Com
   const messages = buildThreadTimeline(branch?.assistantEntries ?? [], [], [], stream, null,
     snapshot?.generationFailures, output).messages.filter((message) =>
     message.role === 'assistant' && message.text.trim() !== '')
+  const unconfirmedExecutions = !snapshotSync.unavailable && isExitPendingStatus(snapshot?.thread.status)
+    ? snapshot?.unconfirmedExecutions ?? []
+    : []
+
   return {
     thread: query.data?.thread ?? null,
     branch,
     messages,
+    unconfirmedExecutions,
     isLoading: query.isLoading,
     // 找不到切点时，不把完整历史当成分支内容。
     isError: query.isError || snapshotSync.error != null || (query.data != null && branch == null),
     unavailable: snapshotSync.unavailable,
     refetch: snapshotSync.retry,
     running: !snapshotSync.unavailable && isThreadActiveStatus(query.data?.thread.status),
-    stop: () => { stopMutation.mutate() },
-    stopPending: stopMutation.isPending,
-    stopError: stopMutation.error,
+    stop: () => { void stopThread() },
+    stopPending,
+    stopPhase,
+    stopReplayPending,
+    stopError,
+    dismissStopError: () => setStopError(null),
+    conflict,
+    dismissConflict: () => setConflict(null),
   }
 }

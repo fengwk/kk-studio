@@ -1643,6 +1643,14 @@ export const chatCatalog = {
     'en-US': 'Retry the unconfirmed stop using the original request',
     'zh-CN': '按原请求重试上次未确认的停止',
   },
+  'ai.runtime.footer.collapse': {
+    'en-US': 'Collapse status bar',
+    'zh-CN': '折叠状态栏',
+  },
+  'ai.runtime.footer.expand': {
+    'en-US': 'Expand status bar',
+    'zh-CN': '展开状态栏',
+  },
   'ai.runtime.action.abandonedPendingNotice': {
     'en-US': 'The pending message was discarded locally. Commands already accepted by the server are not cancelled, and the message will not be resent automatically.',
     'zh-CN': '已放弃未决消息。这不会取消服务端可能已接受的命令，也不会自动重发。',

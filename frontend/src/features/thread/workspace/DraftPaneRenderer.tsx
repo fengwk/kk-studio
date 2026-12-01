@@ -80,6 +80,7 @@ function DraftPane({
   const [model, setModel] = useState<HarnessModelSelectionDTO>()
   const [environmentName, setEnvironmentName] = useState<string | null>(null)
   const [yolo, setYolo] = useState<boolean>()
+  const [footerCollapsed, setFooterCollapsed] = useState(false)
   const agents = useQuery({
     queryKey: ['agents', 'summaries'],
     queryFn: ({ signal }) => request('GET /api/platform/agent-summaries', {}, { signal }),
@@ -293,7 +294,9 @@ function DraftPane({
       }} />}
     slots={{ footer: <ThreadStatusFooter
       environment={environment ? { environmentId: environment.id, environmentName: environment.name } : null}
-      environmentReady={environment?.ready} /> }}
+      environmentReady={environment?.ready}
+      collapsed={footerCollapsed}
+      onCollapsedChange={setFooterCollapsed} /> }}
     />
   </div>
 }

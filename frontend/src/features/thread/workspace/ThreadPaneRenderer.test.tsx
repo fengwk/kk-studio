@@ -454,4 +454,40 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(screen.getByText('已停止执行，仍有进程退出待确认')).toBeVisible())
     expect(screen.getByRole('button', { name: /放弃等待/ })).toBeEnabled()
   })
+
+  it('collapsing Footer affects only readonly status text and never hides Stop, errors, or pending interactions', async () => {
+    const user = userEvent.setup()
+    const baseSnapshot = idleThreadWithSentMessage()
+    const runningSnapshot: HarnessThreadSnapshotDTO = {
+      ...baseSnapshot,
+      version: '4',
+      thread: {
+        ...baseSnapshot.thread,
+        headEntryId: TURN_END_ENTRY,
+        version: '4',
+        status: 'EXIT_PENDING',
+        executionControl: 'RUNNABLE',
+      },
+      unconfirmedExecutions: [
+        { executionId: 'exec-1', invocationId: 'inv-1', kind: 'TOOL', attempt: 1, registeredAt: 0 },
+      ],
+    }
+    queryClient.setQueryData(queryKeys.threads.snapshot(THREAD), runningSnapshot)
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue(runningSnapshot)
+    vi.spyOn(harnessService, 'stopThread').mockRejectedValueOnce(new Error('stop error visible'))
+
+    renderThreadPane({ seedSnapshot: false })
+    const stopAndHandle = await screen.findByRole('button', { name: '停止并处理' })
+    await user.click(stopAndHandle)
+    expect(await screen.findByText('stop error visible')).toBeVisible()
+
+    const footerToggle = screen.getByRole('button', { name: '折叠状态栏' })
+    await user.click(footerToggle)
+    expect(footerToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByLabelText('Thread 状态').querySelector('.thread-status-line')).not.toBeVisible()
+    // 折叠 Footer 绝不隐藏 Stop、错误横幅或待处理交互区。
+    expect(stopAndHandle).toBeVisible()
+    expect(screen.getByText('stop error visible')).toBeVisible()
+    expect(screen.getByRole('region', { name: '待处理事项' })).toBeVisible()
+  })
 })
