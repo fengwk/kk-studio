@@ -95,7 +95,7 @@ printf '{"mappedColors":1}\\n'
   const build = (env = {}) => run([`v${version}`, 'windows', 'amd64'], {
     KK_STUDIO_REPO_ROOT: fixture,
     GIT_DIR: git.stdout.trim(),
-    GO_BIN: path.join(fixture, 'bin/go'),
+    GO_BIN: '', // Use the fixture compiler through the default PATH lookup.
     NODE_BIN: process.execPath,
     PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
     FIXTURE_RUNTIME: runtime,
@@ -112,8 +112,8 @@ printf '{"mappedColors":1}\\n'
   assert.equal(existsSync(path.join(daemon, 'release')), false)
   assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-studio-daemon-stage.')))
 
-  const stage = () => {
-    const result = build()
+  const stage = (env) => {
+    const result = build(env)
     assert.equal(result.status, 0, result.stderr)
     const name = `kk-studio-daemon-v${version}-windows-amd64.tar.gz`
     const output = path.join(daemon, 'release/windows-amd64', name)
@@ -134,5 +134,5 @@ printf '{"mappedColors":1}\\n'
   const first = stage()
   // Ensure a timestamp from the second run cannot match due to gzip's one-second resolution.
   await new Promise((resolve) => setTimeout(resolve, 1000))
-  assert.equal(stage(), first)
+  assert.equal(stage({ GO_BIN: path.join(fixture, 'bin/go') }), first)
 })

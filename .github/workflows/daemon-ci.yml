@@ -7,6 +7,8 @@ on:
       - 'daemon/**'
       - 'scripts/daemon/**'
       - 'scripts/dev/lib/**'
+      - 'scripts/dev/preview/vscode-theme/**'
+      - 'frontend/src/styles.css'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -19,6 +21,8 @@ on:
       - 'daemon/**'
       - 'scripts/daemon/**'
       - 'scripts/dev/lib/**'
+      - 'scripts/dev/preview/vscode-theme/**'
+      - 'frontend/src/styles.css'
       - 'scripts/dev/verify/repository/**'
       - 'scripts/dev/verify/reliability/**'
       - 'scripts/dev/verify/supply-chain/**'
@@ -52,6 +56,8 @@ jobs:
         uses: ./.github/actions/repository-script-tests
         with:
           globs: scripts/daemon/tests/*.test.mjs scripts/dev/verify/repository/tests/check-version-alignment.test.mjs scripts/dev/verify/repository/tests/daemon-ci-contract.test.mjs scripts/dev/verify/repository/tests/workflow-action-pins.test.mjs scripts/dev/verify/repository/tests/workflow-validation-gates.test.mjs scripts/dev/verify/reliability/tests/daemon-entrypoint-contracts.test.mjs scripts/dev/verify/supply-chain/tests/supply-chain.test.mjs
+      - name: Test VS Code theme
+        run: python3 -B -m unittest discover -s scripts/dev/preview/vscode-theme
       - name: Install protoc and generator
         run: |
           sudo apt-get update
