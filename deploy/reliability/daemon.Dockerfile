@@ -14,7 +14,7 @@ ARG TARGETARCH
 RUN set -eux; \
     apt-get update; \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git; \
+      ca-certificates curl git python3; \
     curl -fsSL "https://go.dev/dl/go1.27.4.linux-$(dpkg --print-architecture).tar.gz" -o /tmp/go.tar.gz; \
     tar -xzf /tmp/go.tar.gz -C /usr/local; \
     rm -f /tmp/go.tar.gz; \
