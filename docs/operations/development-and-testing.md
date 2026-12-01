@@ -94,7 +94,7 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 | Studio 与 Environment Daemon 跨语言集成测试（真实 WebSocket + HTTP/2） | Maven 测试中的 `DaemonBinary` 使用 Go 1.27.4 自动构建临时二进制；运行 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=DaemonCrossLanguageIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false` |
 | Daemon IDE 协议与视图生命周期 | `cd daemon && CGO_ENABLED=0 go test ./internal/protocol ./internal/ide`；扩展宿主测试运行 `node --test daemon/ide-extension/extension.test.cjs` |
 | Studio → Daemon → code-server 真实链路（需 Docker、受管 code-server 发行目录；默认跳过） | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=IdeProductionChainAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false -Dkk-studio.it.ide.node=<absolute-Node-24-binary> -Dkk-studio.it.ide.code-server-release=<absolute-release-dir>`；追加 `-Dkk-studio.it.ide.playwright-module=<absolute-Playwright-module>` 运行真实 Chromium，再追加 `-Dkk-studio.it.ide.records-dir=<private-records-dir>` 保留日志；未设置发行目录时整组跳过 |
-| IDE 后端快照与服务定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -pl apps/ide -am test -Dtest=IdeViewSnapshotStoreTest,EnvironmentIdeServiceImplTest` |
+| IDE 后端快照与服务定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -pl apps/ide -am test -Dtest=IdeViewSnapshotStoreTest,IdeViewServiceTest` |
 | 只格式化本次改动的 Java 文件 | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl <module> spotless:apply '-DspotlessFiles=<file-regex>'` |
 | 前端单元测试 / lint / 类型与构建 / 覆盖率 | `npm --prefix frontend run test`、`run lint`、`run typecheck`、`run typecheck:test`、`run build`、`run coverage` |
 | Daemon 单元测试与覆盖率 | `cd daemon && CGO_ENABLED=0 go test ./...`；行覆盖率可用 `go test -cover ./...`；IDE 扩展运行 `node --test daemon/ide-extension/extension.test.cjs`

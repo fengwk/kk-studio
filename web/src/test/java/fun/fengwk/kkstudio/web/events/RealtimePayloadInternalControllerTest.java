@@ -13,8 +13,8 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalPaths;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeInternalPaths;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -73,7 +73,7 @@ class RealtimePayloadInternalControllerTest {
 
     String body =
         mockMvc
-            .perform(get(ClusterInternalPaths.realtimePayloadPath(payloadId)))
+            .perform(get(RealtimeInternalPaths.realtimePayloadPath(payloadId)))
             .andExpect(status().isUnauthorized())
             .andExpect(jsonPath("$.code").value("unauthorized"))
             .andReturn()
@@ -86,7 +86,7 @@ class RealtimePayloadInternalControllerTest {
   @Test
   void wrongAuthenticationTargetIsRejected() throws Exception {
     UUID payloadId = buffer.put(THREAD, EVENT_JSON).orElseThrow();
-    String path = ClusterInternalPaths.realtimePayloadPath(payloadId);
+    String path = RealtimeInternalPaths.realtimePayloadPath(payloadId);
 
     mockMvc
         .perform(get(path).headers(headers(authentication.sign("GET", path, OTHER_NODE))))
@@ -96,7 +96,7 @@ class RealtimePayloadInternalControllerTest {
   @Test
   void unknownPayloadIsNotFoundAfterAuthentication() throws Exception {
     UUID payloadId = UUID.fromString("22222222-2222-2222-2222-222222222222");
-    String path = ClusterInternalPaths.realtimePayloadPath(payloadId);
+    String path = RealtimeInternalPaths.realtimePayloadPath(payloadId);
 
     mockMvc
         .perform(get(path).headers(headers(authentication.sign("GET", path, NODE))))
@@ -107,7 +107,7 @@ class RealtimePayloadInternalControllerTest {
   @Test
   void nonCanonicalUuidPathIsRejected() throws Exception {
     String path =
-        ClusterInternalPaths.INTERNAL_REALTIME_PREFIX + "/ABCDEFAB-CDEF-ABCD-EFAB-CDEFABCDEFAB";
+        RealtimeInternalPaths.INTERNAL_REALTIME_PREFIX + "/ABCDEFAB-CDEF-ABCD-EFAB-CDEFABCDEFAB";
 
     mockMvc
         .perform(get(path).headers(headers(authentication.sign("GET", path, NODE))))

@@ -11,25 +11,19 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.cluster.BoundedBodySubscriber;
+import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors.Problem;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalPaths;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -50,8 +44,7 @@ public class EnvironmentRuntimeOwnerClient {
           .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
           .build();
 
-  private final HttpClient httpClient;
-  private final ClusterInternalAuthentication authentication;
+  private final ClusterHttpTransport transport;
   private final Duration requestTimeout;
 
   @Autowired
@@ -65,8 +58,7 @@ public class EnvironmentRuntimeOwnerClient {
       HttpClient httpClient,
       ClusterInternalAuthentication authentication,
       Duration requestTimeout) {
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
-    this.authentication = Objects.requireNonNull(authentication, "authentication");
+    this.transport = new ClusterHttpTransport(httpClient, authentication);
     this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
     if (requestTimeout.isZero() || requestTimeout.isNegative()) {
       throw new IllegalArgumentException("requestTimeout must be positive");
@@ -98,32 +90,14 @@ public class EnvironmentRuntimeOwnerClient {
     }
     String path =
         update
-            ? ClusterInternalPaths.environmentUpdatePath(environmentId.value())
-            : ClusterInternalPaths.environmentRuntimePath(environmentId.value());
+            ? EnvironmentInternalPaths.updatePath(environmentId.value())
+            : EnvironmentInternalPaths.runtimePath(environmentId.value());
     URI uri = resolveStrictly(owner.internalUrl(), path);
-    Map<String, String> authHeaders = authentication.sign(method, path, owner.nodeInstanceId());
-    HttpRequest.Builder builder =
-        HttpRequest.newBuilder(uri).timeout(requestTimeout).header("Accept", "application/json");
-    authHeaders.forEach(builder::header);
-    if (update) {
-      builder.POST(HttpRequest.BodyPublishers.noBody());
-    } else {
-      builder.GET();
-    }
-
-    BoundedBodySubscriber subscriber =
-        new BoundedBodySubscriber(
-            MAX_RESPONSE_BYTES,
-            () ->
-                DomainException.unavailable(
-                    "ENVIRONMENT_UNAVAILABLE",
-                    "environment owner response exceeds the internal limit"));
-    CompletableFuture<HttpResponse<byte[]>> responseFuture =
-        httpClient.sendAsync(builder.build(), responseInfo -> subscriber);
-    long deadlineNanos = System.nanoTime() + requestTimeout.toNanos();
     try {
-      HttpResponse<byte[]> response = await(responseFuture, deadlineNanos);
-      byte[] body = await(subscriber.bodyFuture(), deadlineNanos);
+      ClusterHttpTransport.Response response =
+          transport.exchange(
+              uri, method, path, owner.nodeInstanceId(), null, MAX_RESPONSE_BYTES, requestTimeout);
+      byte[] body = response.body();
       if (response.statusCode() == 200) {
         return decode(body, responseType);
       }
@@ -137,14 +111,15 @@ public class EnvironmentRuntimeOwnerClient {
           "ENVIRONMENT_UNAVAILABLE", "environment owner request was interrupted", error);
     } catch (ExecutionException error) {
       Throwable cause = error.getCause();
+      if (cause instanceof ClusterHttpTransport.ResponseBodyTooLargeException) {
+        throw DomainException.unavailable(
+            "ENVIRONMENT_UNAVAILABLE", "environment owner response exceeds the internal limit");
+      }
       if (cause instanceof RuntimeException runtime) {
         throw runtime;
       }
       throw DomainException.unavailable(
           "ENVIRONMENT_UNAVAILABLE", "environment owner is unavailable", cause);
-    } finally {
-      responseFuture.cancel(true);
-      subscriber.cancel();
     }
   }
 
@@ -183,37 +158,11 @@ public class EnvironmentRuntimeOwnerClient {
       throw DomainException.unavailable(
           "ENVIRONMENT_UNAVAILABLE", "environment owner has no internal origin");
     }
-    String scheme = origin.getScheme();
-    if (scheme == null
-        || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))
-        || origin.getHost() == null
-        || origin.getUserInfo() != null
-        || origin.getQuery() != null
-        || origin.getFragment() != null
-        || (origin.getPath() != null
-            && !origin.getPath().isEmpty()
-            && !origin.getPath().equals("/"))) {
+    try {
+      return ClusterHttpTransport.resolveOrigin(origin, path);
+    } catch (IllegalArgumentException error) {
       throw DomainException.unavailable(
-          "ENVIRONMENT_UNAVAILABLE", "environment owner origin is not trusted");
+          "ENVIRONMENT_UNAVAILABLE", "environment owner origin is not trusted", error);
     }
-    URI resolved = origin.resolve(path);
-    if (!scheme.equalsIgnoreCase(resolved.getScheme())
-        || !origin.getAuthority().equalsIgnoreCase(resolved.getAuthority())
-        || !path.equals(resolved.getRawPath())
-        || resolved.getRawQuery() != null
-        || resolved.getRawFragment() != null) {
-      throw DomainException.unavailable(
-          "ENVIRONMENT_UNAVAILABLE", "environment owner request path is invalid");
-    }
-    return resolved;
-  }
-
-  private static <T> T await(CompletableFuture<T> future, long deadlineNanos)
-      throws TimeoutException, InterruptedException, ExecutionException {
-    long remaining = deadlineNanos - System.nanoTime();
-    if (remaining <= 0) {
-      throw new TimeoutException("environment owner deadline exceeded");
-    }
-    return future.get(remaining, TimeUnit.NANOSECONDS);
   }
 }

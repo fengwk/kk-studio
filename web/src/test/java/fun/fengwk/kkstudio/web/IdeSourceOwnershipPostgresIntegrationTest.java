@@ -18,12 +18,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
-import fun.fengwk.kkstudio.ide.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionHandler;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayConstants;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;

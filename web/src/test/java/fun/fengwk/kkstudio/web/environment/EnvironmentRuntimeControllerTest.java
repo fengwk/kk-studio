@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.environment.update.EnvironmentUpdateService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeOwnerClient;
+import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeRoutingService;
 
 import java.net.URI;
 import java.util.Optional;
@@ -54,10 +55,10 @@ class EnvironmentRuntimeControllerTest {
     when(clusterNodeRegistry.runtimeRoute(any()))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    EnvironmentRuntimeController controller =
-        new EnvironmentRuntimeController(
-            new EnvironmentRuntimeRoutingService(
-                environmentUpdateService, clusterNodeRegistry, runtimeOwnerClient));
+    EnvironmentRuntimeRoutingService routingService =
+        new EnvironmentRuntimeRoutingService(
+            environmentUpdateService, clusterNodeRegistry, runtimeOwnerClient);
+    EnvironmentRuntimeController controller = new EnvironmentRuntimeController(routingService);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .setControllerAdvice(new ProblemAdvice(new MessageService()))

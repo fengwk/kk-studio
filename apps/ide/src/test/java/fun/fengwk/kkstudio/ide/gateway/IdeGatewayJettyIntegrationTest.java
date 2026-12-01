@@ -50,20 +50,16 @@ import org.springframework.context.annotation.AnnotatedBeanDefinitionReader;
 import org.springframework.web.context.support.GenericWebApplicationContext;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.config.annotation.DelegatingWebMvcConfiguration;
-import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
-import fun.fengwk.kkstudio.ide.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
-import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeConfiguration;
-import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
-import fun.fengwk.kkstudio.ide.http.ClusterEnvironmentIdeInternalDataPlaneController;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.ClusterConfiguration;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -161,7 +157,7 @@ class IdeGatewayJettyIntegrationTest {
   private static IdeBootstrapTicketService ticketService;
   private static IdeDataViewAuthorizer authorizer;
   private static IdeBrowserSessionHandler sessionHandler;
-  private static IdeClusterClient clusterClient;
+  private static ClusterInternalAuthentication signer;
   private static StudioAccountService accounts;
   private static IdeStudioSessionMonitor ownerSessions;
   private static IdeStudioSessionMonitor ingressSessions;
@@ -213,9 +209,8 @@ class IdeGatewayJettyIntegrationTest {
     ticketService = mock(IdeBootstrapTicketService.class);
     sessionHandler = new IdeBrowserSessionHandler(ticketService, registry, snapshots, transport);
     String testSecret = UUID.randomUUID().toString();
-    ClusterInternalAuthentication signer = testAuthentication(testSecret, UUID.randomUUID());
+    signer = testAuthentication(testSecret, UUID.randomUUID());
     ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
-    clusterClient = new IdeClusterClient(httpClient, new ObjectMapper(), signer);
 
     // 2. Start Node 2 (Owner)
     node2Server = new Server();
@@ -231,7 +226,7 @@ class IdeGatewayJettyIntegrationTest {
         .thenReturn(Optional.of(ClusterOwnerRoute.local(OWNER_NODE)));
 
     IdeRemoteDataPlaneForwarder node2Forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, signer);
     IdeGatewayDataPlane node2DataPlane =
         new IdeGatewayDataPlane(
             node2ClusterRegistry,
@@ -268,7 +263,7 @@ class IdeGatewayJettyIntegrationTest {
                         OWNER_NODE, URI.create("http://127.0.0.1:" + node2Port))));
 
     IdeRemoteDataPlaneForwarder node1Forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, signer);
     IdeDataViewAuthorizer nonOwnerAuthorizer =
         new SessionIdeDataViewAuthorizer(new IdeBrowserSessionRegistry(), snapshots, transport);
     IdeGatewayDataPlane node1DataPlane =
@@ -1073,7 +1068,7 @@ class IdeGatewayJettyIntegrationTest {
     properties.setSslBundle(CLUSTER_BUNDLE_NAME);
     StaticListableBeanFactory beanFactory =
         new StaticListableBeanFactory(Map.of("sslBundles", bundles));
-    return new ClusterEnvironmentIdeConfiguration()
+    return new ClusterConfiguration()
         .clusterInternalHttpClient(properties, beanFactory.getBeanProvider(SslBundles.class));
   }
 
@@ -1097,7 +1092,7 @@ class IdeGatewayJettyIntegrationTest {
   private static void forwardTo(HttpClient client, String host) {
     forwardingTarget.set(
         new ForwardingTarget(
-            new IdeRemoteDataPlaneForwarder(client, clusterClient),
+            new IdeRemoteDataPlaneForwarder(client, signer),
             ClusterOwnerRoute.remote(
                 OWNER_NODE, URI.create("https://" + host + ":" + tlsOwnerPort))));
   }

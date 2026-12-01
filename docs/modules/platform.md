@@ -59,10 +59,11 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
 | [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | 上传、Blob owner 引用、S3、媒体探针与预览、耐久对象清理 |
 | [environment](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) | Environment CRUD、注册令牌、路由租约与宿主信息 |
-| [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点内部基础设施：`cluster_node` 注册与心跳租约、内部 HMAC 请求认证、内部端点共用的路径/请求取值和 problem 解析，以及实时订阅判定与 oversize payload 回拉 |
+| [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与共享 [`ClusterHttpTransport`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)；短 HTTP 请求用于 IDE 元数据、Environment 运行态与实时 payload 回拉 |
 | [pluginhost](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost) | 插件宿主：PluginProperties、安全管理面、凭据存储/刷新与资源传输实现；纯 SPI 契约在 [Platform Plugin API](platform-plugin-api.md)，与宿主包名隔离 |
 | [settings](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings) | 全局设置、严格 codec、编辑 schema、版本快照与运行时现读的全局代理装配 |
 | [configsync](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync) | `ConfigSyncService` 编排八类配置的 YAML 读写、依赖闭包与导入 |
+| [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时订阅、PG 通知与 oversize payload 缓冲/回拉；节点间 HTTP 传输由 `platform.cluster` 共用能力提供 |
 | [events](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/events) | 各模块共享的进程内订阅结果 `SourceSubscribed`：订阅瞬间的 ack 游标与释放句柄；注册、投递与失效分发容器在 `platform.notification`，本包不含领域事件语义、持久化或 LISTEN |
 | [i18n](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/i18n) | 请求 locale 的用户可见消息解析 `MessageService`；资源包随本模块发布，中英文缺键回退固定 |
 
@@ -623,7 +624,7 @@ HMAC 不保护请求正文的完整性或机密性：正文不参与签名，HMA
 保持单节点模式，不发起内部请求，也不需要证书配置。
 
 节点间 HTTP 客户端与 IDE WebSocket 转发共用 `kk-studio.cluster.ssl-bundle` 指定的 Spring Boot SSL bundle 的
-SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在时启动失败。节点自身如何提供 https
+SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在时启动失败。短请求由 `ClusterHttpTransport` 统一执行受信目标请求；IDE 数据面流式转发仍由网关直接使用 `ClusterInternalAuthentication`，不经该短请求 transport 或元数据客户端。节点自身如何提供 https
 （`server.ssl.bundle` 或外部 TLS 终结代理）、证书与信任材料如何配置，见
 [部署与运行](../operations/deployment.md#多节点内部-tls)。
 
@@ -815,7 +816,7 @@ Daemon；浏览器的网络策略独立。
 属于 [Canvas](canvas.md#部署参数)。
 
 网关与传输层参数由核心常量持有，不设外部配置前缀：
-- Daemon 连接与控制面：入站二进制帧上限 1 MiB（[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/environment/EnvironmentDaemonAdmissionController.java)）；HTTP/2 流与 session 初始窗口（1 MiB / 4 MiB）及控制流超时（[`DaemonHttp2ClientSession`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2ClientSession.java)）；出站帧队列与背压（256 帧 / 16 MiB / 10s 写入超时，[`DaemonControlStream`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonControlStream.java)）。
+- Daemon 连接与控制面：入站二进制帧上限 1 MiB（[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)）；HTTP/2 流与 session 初始窗口（1 MiB / 4 MiB）及控制流超时（[`DaemonHttp2ClientSession`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2ClientSession.java)）；出站帧队列与背压（256 帧 / 16 MiB / 10s 写入超时，[`DaemonControlStream`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonControlStream.java)）。
 - 同源 IDE 网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
 
 默认值和完整字段以对应配置类及

@@ -14,8 +14,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.EnvironmentIdeService;
-import fun.fengwk.kkstudio.ide.IdeUuids;
+import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
@@ -23,6 +22,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
+import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
@@ -40,14 +40,14 @@ import java.util.UUID;
 @RestController
 public class EnvironmentIdeController {
 
-  private final EnvironmentIdeService environmentIdeService;
+  private final IdeOwnerRouter ideOwnerRouter;
 
   @PostMapping("/views")
   public EnvironmentIdeViewDTO openView(
       @PathVariable UUID environmentId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeOpenViewDTO request) {
-    return environmentIdeService.openView(EnvironmentId.of(environmentId), request, principal);
+    return ideOwnerRouter.openView(EnvironmentId.of(environmentId), request, principal);
   }
 
   @GetMapping("/views/{viewId}")
@@ -67,7 +67,7 @@ public class EnvironmentIdeController {
     request.setConnectionId(connectionId.toString());
     request.setClaimId(claimId.toString());
     request.setExpectedDaemonInstanceId(expectedDaemonInstanceId);
-    return environmentIdeService.readView(
+    return ideOwnerRouter.readView(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 
@@ -77,7 +77,7 @@ public class EnvironmentIdeController {
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeChangeDirectoryDTO request) {
-    return environmentIdeService.changeDirectory(
+    return ideOwnerRouter.changeDirectory(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 
@@ -88,7 +88,7 @@ public class EnvironmentIdeController {
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeViewBindingDTO request) {
-    environmentIdeService.focusTerminal(
+    ideOwnerRouter.focusTerminal(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 
@@ -102,7 +102,7 @@ public class EnvironmentIdeController {
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeViewBindingDTO request) {
     UUID parsedEnvironmentId = IdeUuids.requireInput(environmentId, "environmentId");
-    environmentIdeService.openAttachment(
+    ideOwnerRouter.openAttachment(
         EnvironmentId.of(parsedEnvironmentId), viewId, sessionId, resourceId, principal, request);
   }
 
@@ -113,7 +113,7 @@ public class EnvironmentIdeController {
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeViewBindingDTO request) {
-    environmentIdeService.collapseMobile(
+    ideOwnerRouter.collapseMobile(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 
@@ -124,7 +124,7 @@ public class EnvironmentIdeController {
       @PathVariable UUID viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeCloseViewDTO request) {
-    environmentIdeService.closeView(
+    ideOwnerRouter.closeView(
         EnvironmentId.of(environmentId), viewId.toString(), request, principal);
   }
 }

@@ -19,14 +19,14 @@ import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthenticationException;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalPaths;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.cluster.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
+import fun.fengwk.kkstudio.platform.harness.realtime.ClusterRealtimePayloadClient;
 import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSink;
 import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeInternalPaths;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeNotificationCodec;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 
@@ -86,7 +86,7 @@ class RealtimePayloadClusterRoundTripTest {
             Thread.ofPlatform().name("realtime-roundtrip-server-", 0L).daemon(true).factory());
     server.setExecutor(executor);
     server.createContext(
-        ClusterInternalPaths.INTERNAL_REALTIME_PREFIX,
+        RealtimeInternalPaths.INTERNAL_REALTIME_PREFIX,
         exchange -> {
           requests.incrementAndGet();
           try {

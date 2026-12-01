@@ -28,14 +28,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.EnvironmentIdeServiceImpl;
+import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeInternalController;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.ide.cluster.IdeInternalPaths;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
-import fun.fengwk.kkstudio.ide.http.ClusterEnvironmentIdeInternalController;
+import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
@@ -70,14 +70,14 @@ class ClusterEnvironmentIdeInternalControllerTest {
   private static final String VIEW = "11111111-2222-3333-4444-555555555555";
   private static final String SECRET = "test-cluster-secret-0123456789abcdef";
 
-  private EnvironmentIdeServiceImpl localEnvironmentIdeService;
+  private IdeViewService localEnvironmentIdeService;
   private ClusterNodeRegistry clusterNodeRegistry;
   private HmacClusterInternalAuthentication authentication;
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
-    localEnvironmentIdeService = mock(EnvironmentIdeServiceImpl.class);
+    localEnvironmentIdeService = mock(IdeViewService.class);
     clusterNodeRegistry = mock(ClusterNodeRegistry.class);
     authentication =
         new HmacClusterInternalAuthentication(

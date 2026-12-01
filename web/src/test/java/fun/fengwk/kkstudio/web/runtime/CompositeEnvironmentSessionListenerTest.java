@@ -23,7 +23,7 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.execution.RemoteExitReconciler;
-import fun.fengwk.kkstudio.ide.IdeLeaseCoordinator;
+import fun.fengwk.kkstudio.ide.view.IdeLeaseCoordinator;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;

@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.gateway.IdeGatewayDataPlane;
+import fun.fengwk.kkstudio.ide.gateway.IdeGatewayFilter;
 
 import java.util.UUID;
 

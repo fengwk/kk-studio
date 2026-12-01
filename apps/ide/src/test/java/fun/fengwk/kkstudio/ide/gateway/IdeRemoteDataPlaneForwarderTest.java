@@ -21,10 +21,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
 import java.io.ByteArrayInputStream;
@@ -96,11 +96,11 @@ class IdeRemoteDataPlaneForwarderTest {
   @Test
   void forwardDataHttpFiltersDisallowedJdkHeaders() throws Exception {
     HttpClient httpClient = mock(HttpClient.class);
-    IdeClusterClient clusterClient = mock(IdeClusterClient.class);
+    ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
     ClusterOwnerRoute owner =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:8080"));
 
-    when(clusterClient.signHeaders(any(), any(), any()))
+    when(authentication.sign(any(), any(), any()))
         .thenReturn(Map.of("X-KK-Cluster-Signature", "sig123"));
 
     HttpResponse<InputStream> httpResponse = mock(HttpResponse.class);
@@ -114,7 +114,7 @@ class IdeRemoteDataPlaneForwarderTest {
     when(httpClient.send(captor.capture(), any())).thenReturn((HttpResponse) httpResponse);
 
     IdeRemoteDataPlaneForwarder forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
     HttpServletRequest req = authenticatedRequest();
     when(req.getMethod()).thenReturn("POST");
@@ -166,6 +166,11 @@ class IdeRemoteDataPlaneForwarderTest {
     assertEquals(
         "userId=" + USER_ID, forwardedQuery.substring(forwardedQuery.lastIndexOf('&') + 1));
     HttpHeaders sentHeaders = sentRequest.headers();
+    verify(authentication)
+        .sign(
+            eq("POST"),
+            eq(sentRequest.uri().getRawPath() + "?" + sentRequest.uri().getRawQuery()),
+            eq(owner.nodeInstanceId()));
     // Prove that restricted JDK headers are completely excluded:
     assertFalse(sentHeaders.firstValue("host").isPresent());
     assertFalse(sentHeaders.firstValue("content-length").isPresent());
@@ -186,12 +191,12 @@ class IdeRemoteDataPlaneForwarderTest {
               UUID.randomUUID(), URI.create("http://127.0.0.1:" + address.getPort()));
 
       HttpClient httpClient = mock(HttpClient.class);
-      IdeClusterClient clusterClient = mock(IdeClusterClient.class);
-      when(clusterClient.signHeaders(any(), any(), any()))
+      ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
+      when(authentication.sign(any(), any(), any()))
           .thenReturn(Map.of("X-KK-Cluster-Signature", "sig123"));
 
       IdeRemoteDataPlaneForwarder forwarder =
-          new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+          new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
       AtomicReference<String> requestLine = new AtomicReference<>();
       Executors.newSingleThreadExecutor()
@@ -226,14 +231,15 @@ class IdeRemoteDataPlaneForwarderTest {
 
       forwarder.forwardWebSocket(req, res, owner, ENV, VIEW, "/ws");
 
-      assertEquals(
+      String targetPath =
           "/internal/ide/environments/"
               + ENV
               + "/data-ws?viewId="
               + VIEW
               + "&path=%2Fws&userId="
-              + USER_ID,
-          requestLine.get().lines().findFirst().orElseThrow().split(" ")[1]);
+              + USER_ID;
+      assertEquals(targetPath, requestLine.get().lines().findFirst().orElseThrow().split(" ")[1]);
+      verify(authentication).sign("GET", targetPath, owner.nodeInstanceId());
       verify(res).sendError(404);
     }
   }
@@ -245,14 +251,14 @@ class IdeRemoteDataPlaneForwarderTest {
       int port = ((InetSocketAddress) server.getLocalAddress()).getPort();
 
       HttpClient httpClient = mock(HttpClient.class);
-      IdeClusterClient clusterClient = mock(IdeClusterClient.class);
-      when(clusterClient.signHeaders(any(), any(), any())).thenReturn(Map.of());
+      ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
+      when(authentication.sign(any(), any(), any())).thenReturn(Map.of());
 
       ClusterOwnerRoute owner =
           ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:" + port));
 
       IdeRemoteDataPlaneForwarder forwarder =
-          new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+          new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
       Executors.newSingleThreadExecutor()
           .submit(
@@ -286,15 +292,15 @@ class IdeRemoteDataPlaneForwarderTest {
   @Test
   void forwardDataHttpErrorHandling() throws Exception {
     HttpClient httpClient = mock(HttpClient.class);
-    IdeClusterClient clusterClient = mock(IdeClusterClient.class);
+    ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
     ClusterOwnerRoute owner =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:8080"));
 
-    when(clusterClient.signHeaders(any(), any(), any())).thenReturn(Map.of());
+    when(authentication.sign(any(), any(), any())).thenReturn(Map.of());
     when(httpClient.send(any(), any())).thenThrow(new IOException("network down"));
 
     IdeRemoteDataPlaneForwarder forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
     HttpServletRequest req = authenticatedRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -308,15 +314,15 @@ class IdeRemoteDataPlaneForwarderTest {
   @Test
   void forwardWebSocketConnectFailureSendsBadGateway() throws Exception {
     HttpClient httpClient = mock(HttpClient.class);
-    IdeClusterClient clusterClient = mock(IdeClusterClient.class);
+    ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
     // Point to non-listening port
     ClusterOwnerRoute owner =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:1"));
 
-    when(clusterClient.signHeaders(any(), any(), any())).thenReturn(Map.of());
+    when(authentication.sign(any(), any(), any())).thenReturn(Map.of());
 
     IdeRemoteDataPlaneForwarder forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
     HttpServletRequest req = authenticatedRequest();
     HttpServletResponse res = mock(HttpServletResponse.class);
@@ -329,10 +335,10 @@ class IdeRemoteDataPlaneForwarderTest {
   @Test
   void managementVsDataForwardingPolicies() throws Exception {
     HttpClient httpClient = mock(HttpClient.class);
-    IdeClusterClient clusterClient = mock(IdeClusterClient.class);
+    ClusterInternalAuthentication authentication = mock(ClusterInternalAuthentication.class);
     ClusterOwnerRoute owner =
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://127.0.0.1:8080"));
-    when(clusterClient.signHeaders(any(), any(), any())).thenReturn(Map.of());
+    when(authentication.sign(any(), any(), any())).thenReturn(Map.of());
 
     HttpResponse<InputStream> response = mock(HttpResponse.class);
     when(response.statusCode()).thenReturn(303);
@@ -351,7 +357,7 @@ class IdeRemoteDataPlaneForwarderTest {
     when(httpClient.send(any(), any())).thenReturn((HttpResponse) response);
 
     IdeRemoteDataPlaneForwarder forwarder =
-        new IdeRemoteDataPlaneForwarder(httpClient, clusterClient);
+        new IdeRemoteDataPlaneForwarder(httpClient, authentication);
 
     // 1. Management forwarding: keeps Set-Cookie and does not rebase Location
     HttpServletRequest reqMgmt = authenticatedRequest();
