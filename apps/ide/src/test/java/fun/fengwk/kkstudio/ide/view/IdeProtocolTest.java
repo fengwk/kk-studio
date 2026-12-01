@@ -10,10 +10,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
@@ -36,26 +34,6 @@ class IdeProtocolTest {
         assertThrows(DomainException.class, () -> IdeProtocol.protocolUuid("not-a-uuid", "viewId"));
     assertEquals("IDE_PROTOCOL_ERROR", uuid.reason());
     assertEquals("daemon did not return a canonical viewId", uuid.getMessage());
-
-    assertEquals(
-        "daemon did not return a positive binding epoch",
-        assertThrows(DomainException.class, () -> IdeProtocol.requirePositiveEpoch(null))
-            .getMessage());
-    assertEquals(
-        "daemon did not return a positive binding epoch",
-        assertThrows(DomainException.class, () -> IdeProtocol.requirePositiveEpoch(0L))
-            .getMessage());
-    assertEquals(
-        "daemon did not return an IDE view state",
-        assertThrows(DomainException.class, () -> IdeProtocol.requireViewState(null)).getMessage());
-  }
-
-  @Test
-  void mapsStatesAndModesToWireVocabulary() {
-    assertEquals(IdeViewState.OPEN, IdeProtocol.protocolState(EnvironmentIdeViewState.OPEN));
-    assertEquals(IdeViewState.CLOSING, IdeProtocol.protocolState(EnvironmentIdeViewState.CLOSING));
-    assertEquals(IdeOpenMode.CREATE, IdeProtocol.protocolMode(EnvironmentIdeOpenMode.CREATE));
-    assertEquals(IdeOpenMode.RESUME, IdeProtocol.protocolMode(EnvironmentIdeOpenMode.RESUME));
   }
 
   @Test

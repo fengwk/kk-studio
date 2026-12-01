@@ -1,13 +1,10 @@
 package fun.fengwk.kkstudio.ide.view;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewsDTO;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
-import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
@@ -31,35 +28,6 @@ final class IdeProtocol {
     } catch (DomainException error) {
       throw protocolFailure("daemon did not return a canonical " + field);
     }
-  }
-
-  /** Daemon 回执里的 bindingEpoch：必填且为正数。 */
-  static long requirePositiveEpoch(Long value) {
-    if (value == null || value <= 0) {
-      throw protocolFailure("daemon did not return a positive binding epoch");
-    }
-    return value;
-  }
-
-  static EnvironmentIdeViewState requireViewState(EnvironmentIdeViewState state) {
-    if (state == null) {
-      throw protocolFailure("daemon did not return an IDE view state");
-    }
-    return state;
-  }
-
-  static IdeViewState protocolState(EnvironmentIdeViewState state) {
-    return switch (state) {
-      case OPEN -> IdeViewState.OPEN;
-      case CLOSING -> IdeViewState.CLOSING;
-    };
-  }
-
-  static IdeOpenMode protocolMode(EnvironmentIdeOpenMode mode) {
-    return switch (mode) {
-      case CREATE -> IdeOpenMode.CREATE;
-      case RESUME -> IdeOpenMode.RESUME;
-    };
   }
 
   static List<IdeViewSnapshotStore.View> toSnapshotViews(IdeResult reply) {

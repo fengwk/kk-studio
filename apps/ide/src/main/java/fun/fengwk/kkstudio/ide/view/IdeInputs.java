@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.ide.view;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.util.UUID;
@@ -66,28 +65,6 @@ public final class IdeInputs {
     return expected;
   }
 
-  /**
-   * OPEN 的预期 epoch：CREATE 必须为 0，RESUME 必须为正数。
-   *
-   * @return CREATE 的 0，或 RESUME 的期望 epoch
-   */
-  static long requireOpenEpoch(EnvironmentIdeOpenMode mode, Long expectedBindingEpoch) {
-    if (expectedBindingEpoch == null) {
-      throw DomainException.validation("environment", "expectedBindingEpoch is required");
-    }
-    if (mode == EnvironmentIdeOpenMode.CREATE) {
-      if (expectedBindingEpoch != 0) {
-        throw DomainException.validation("environment", "create requires expectedBindingEpoch 0");
-      }
-      return 0;
-    }
-    if (expectedBindingEpoch <= 0) {
-      throw DomainException.validation(
-          "environment", "resume requires a positive expectedBindingEpoch");
-    }
-    return expectedBindingEpoch;
-  }
-
   private static String requireInstance(String value, String requiredMessage) {
     if (value == null || value.isBlank()) {
       throw DomainException.validation("environment", requiredMessage);
@@ -106,14 +83,6 @@ public final class IdeInputs {
       throw IdeProtocol.protocolFailure("daemon did not return " + field);
     }
     return value;
-  }
-
-  /** 可缺省的目录回执：缺省是零根视图的正常事实，存在时仍必须非空白。 */
-  static String optionalProtocolPath(String value, String field) {
-    if (value == null) {
-      return null;
-    }
-    return requireProtocolPath(value, field);
   }
 
   /** 客户端提交的 viewId：canonical UUID。 */

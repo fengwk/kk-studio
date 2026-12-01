@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,11 @@ public class IdeBrowserUseGateway {
 
   public IdeBrowserUseGateway(IdeBrowserUseClient client) {
     this.client = Objects.requireNonNull(client, "client");
+  }
+
+  /** 通过登记意图的事件节点固定实例并区分首次许可与只读重放。 */
+  public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
+    return client.claimOpenIntent(request);
   }
 
   /** 无用户身份时不能验证意图，固定失败关闭；调用方必须使用带 userId 的重载。 */

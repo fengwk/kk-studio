@@ -16,11 +16,11 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
@@ -96,11 +96,12 @@ class IdeOwnerRouterTest {
   void localOwnerDelegatesToTheLocalDelegate() {
     registry.current = Optional.of(ClusterOwnerRoute.local(NODE_A));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, openViewRequest(), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL);
 
     assertEquals(VIEW, dto.getViewId());
-    assertEquals(IdeAction.LIST_VIEWS, localTransport.commands.get(0).getAction());
-    assertEquals(IdeAction.OPEN_VIEW, localTransport.commands.get(1).getAction());
+    assertEquals(
+        List.of(IdeAction.OPEN_VIEW),
+        localTransport.commands.stream().map(IdeCommand::getAction).toList());
     assertTrue(client.calls.isEmpty());
   }
 
@@ -149,9 +150,10 @@ class IdeOwnerRouterTest {
     registry.current =
         Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
 
-    EnvironmentIdeViewDTO dto = service.openView(ENV, openViewRequest(), PRINCIPAL);
+    EnvironmentIdeViewDTO dto = service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL);
 
     assertSame(client.view, dto);
+    assertEquals(VIEW, client.openViewId);
     assertEquals(List.of("openView"), client.calls);
     assertTrue(localTransport.commands.isEmpty());
   }
@@ -204,7 +206,7 @@ class IdeOwnerRouterTest {
     // 没有 owner 时确定未派发，reason 必须允许客户端等 READY 而不是把结果当作未知。
     DomainException error =
         assertThrows(
-            DomainException.class, () -> service.openView(ENV, openViewRequest(), PRINCIPAL));
+            DomainException.class, () -> service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL));
     assertEquals("DAEMON_NOT_READY", error.reason());
     DomainException readError =
         assertThrows(
@@ -257,17 +259,8 @@ class IdeOwnerRouterTest {
   }
 
   private static EnvironmentIdeOpenViewDTO openViewRequest() {
-    EnvironmentIdeOpenViewDTO request = new EnvironmentIdeOpenViewDTO();
-    request.setViewId(VIEW);
-    request.setBrowserSessionId(BROWSER_SESSION);
-    request.setEventNodeId(EVENT_NODE);
-    request.setConnectionId(CONNECTION);
-    request.setClaimId(CLAIM);
-    request.setMode(EnvironmentIdeOpenMode.CREATE);
-    request.setExpectedBindingEpoch(0L);
-    request.setExpectedDaemonInstanceId(DAEMON_INSTANCE);
-    request.setDirectory("/home/dev/project");
-    return request;
+    return new EnvironmentIdeOpenViewDTO.Create(
+        BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project");
   }
 
   private static EnvironmentIdeReadViewDTO readViewRequest() {
@@ -305,6 +298,7 @@ class IdeOwnerRouterTest {
   private static final class RecordingClient extends IdeClusterClient {
 
     private final List<String> calls = new ArrayList<>();
+    private String openViewId;
     private final EnvironmentIdeViewDTO view = new EnvironmentIdeViewDTO();
     private final EnvironmentIdeViewSnapshotDTO snapshot = new EnvironmentIdeViewSnapshotDTO();
 
@@ -325,8 +319,10 @@ class IdeOwnerRouterTest {
     public EnvironmentIdeViewDTO openView(
         EnvironmentId environmentId,
         ClusterOwnerRoute owner,
+        String viewId,
         EnvironmentIdeOpenViewDTO request,
         StudioPrincipal principal) {
+      openViewId = viewId;
       calls.add("openView");
       return view;
     }
@@ -456,6 +452,12 @@ class IdeOwnerRouterTest {
 
     private AllowGateway() {
       super(mock(IdeBrowserUseClient.class));
+    }
+
+    @Override
+    public IdeOpenAdmission.Result admit(IdeOpenAdmission.Request request) {
+      return new IdeOpenAdmission.Result(
+          IdeOpenAdmission.Decision.FIRST, request.candidateDaemonInstanceId());
     }
 
     @Override

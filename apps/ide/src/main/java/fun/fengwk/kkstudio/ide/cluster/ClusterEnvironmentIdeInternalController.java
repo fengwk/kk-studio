@@ -13,8 +13,12 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.cfg.CoercionAction;
+import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.type.LogicalType;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -70,6 +74,25 @@ public class ClusterEnvironmentIdeInternalController {
           .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
           .build();
 
+  /** PUT open intent rejects scalar coercion as well as unknown fields and duplicate keys. */
+  private final ObjectMapper strictOpenViewMapper =
+      JsonMapper.builder()
+          .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+          .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+          .disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT)
+          .disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
+          .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+          .withCoercionConfigDefaults(
+              config -> config.setCoercion(CoercionInputShape.EmptyString, CoercionAction.Fail))
+          .withCoercionConfig(
+              LogicalType.Textual,
+              config ->
+                  config
+                      .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+                      .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+                      .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+          .build();
+
   public ClusterEnvironmentIdeInternalController(
       IdeViewService localEnvironmentIdeService,
       ClusterNodeRegistry clusterNodeRegistry,
@@ -79,17 +102,19 @@ public class ClusterEnvironmentIdeInternalController {
     this.authentication = authentication;
   }
 
-  @PostMapping("/views")
+  @PutMapping("/views/{viewId:" + VIEW_ID + "}")
   public EnvironmentIdeViewDTO openView(
       @PathVariable UUID environmentId,
+      @PathVariable String viewId,
       @RequestParam UUID principalUserId,
       @RequestParam String principalUsername,
       @RequestParam StudioRole principalRole,
       HttpServletRequest request) {
     EnvironmentId environment = authenticateAndAuthorize(request, environmentId);
-    EnvironmentIdeOpenViewDTO body = readBody(request, EnvironmentIdeOpenViewDTO.class);
+    EnvironmentIdeOpenViewDTO body =
+        readBody(request, EnvironmentIdeOpenViewDTO.class, strictOpenViewMapper);
     return localEnvironmentIdeService.openView(
-        environment, body, principal(principalUserId, principalUsername, principalRole));
+        environment, viewId, body, principal(principalUserId, principalUsername, principalRole));
   }
 
   @GetMapping("/views/{viewId:" + VIEW_ID + "}")
@@ -222,9 +247,13 @@ public class ClusterEnvironmentIdeInternalController {
   }
 
   private <T> T readBody(HttpServletRequest request, Class<T> type) {
+    return readBody(request, type, strictMapper);
+  }
+
+  private <T> T readBody(HttpServletRequest request, Class<T> type, ObjectMapper mapper) {
     byte[] payload = readBoundedBody(request);
     try {
-      return strictMapper.readValue(payload, type);
+      return mapper.readValue(payload, type);
     } catch (JacksonException error) {
       throw DomainException.validation("environment", "internal IDE request body is invalid");
     }

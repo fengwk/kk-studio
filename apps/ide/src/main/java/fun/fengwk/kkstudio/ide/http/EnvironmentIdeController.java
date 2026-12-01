@@ -42,12 +42,13 @@ public class EnvironmentIdeController {
 
   private final IdeOwnerRouter ideOwnerRouter;
 
-  @PostMapping("/views")
+  @PutMapping("/views/{viewId}")
   public EnvironmentIdeViewDTO openView(
       @PathVariable UUID environmentId,
+      @PathVariable String viewId,
       @RequestAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE) StudioPrincipal principal,
       @RequestBody EnvironmentIdeOpenViewDTO request) {
-    return ideOwnerRouter.openView(EnvironmentId.of(environmentId), request, principal);
+    return ideOwnerRouter.openView(EnvironmentId.of(environmentId), viewId, request, principal);
   }
 
   @GetMapping("/views/{viewId}")

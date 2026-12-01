@@ -9,12 +9,11 @@ import org.junit.jupiter.api.function.Executable;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.util.List;
 
-/** 意图：客户端入参的错误码/文案保持原样；CREATE 与 RESUME 的显式实例与 epoch 约束不被放宽。 */
+/** 意图：客户端入参的错误码/文案保持原样。 */
 class IdeInputsTest {
 
   private static final EnvironmentId ENV =
@@ -98,26 +97,6 @@ class IdeInputsTest {
                     "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "expected is required", IDENTITY));
     assertEquals("VIEW_GONE", replaced.reason());
     assertEquals("environment daemon instance has been replaced", replaced.getMessage());
-  }
-
-  @Test
-  void openEpochDistinguishesCreateFromResume() {
-    assertEquals(0L, IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.CREATE, 0L));
-    assertEquals(3L, IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.RESUME, 3L));
-
-    assertValidation(
-        "expectedBindingEpoch is required",
-        () -> IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.CREATE, null));
-    assertValidation(
-        "create requires expectedBindingEpoch 0",
-        () -> IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.CREATE, 1L));
-    assertValidation(
-        "resume requires a positive expectedBindingEpoch",
-        () -> IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.RESUME, 0L));
-    // 缺失 epoch 的统一错误先于 mode 细分判定，与拆分前一致。
-    assertValidation(
-        "expectedBindingEpoch is required",
-        () -> IdeInputs.requireOpenEpoch(EnvironmentIdeOpenMode.RESUME, null));
   }
 
   @Test

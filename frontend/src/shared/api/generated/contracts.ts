@@ -759,28 +759,49 @@ export interface EnvironmentIdeCloseViewDTO {
   discard: boolean
 }
 
-/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode */
-export type EnvironmentIdeOpenMode =
-  | 'create'
-  | 'resume'
-
-export const ENVIRONMENT_IDE_OPEN_MODE_VALUES: readonly EnvironmentIdeOpenMode[] = [
-  'create',
-  'resume',
-]
-
-/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO */
-export interface EnvironmentIdeOpenViewDTO {
-  viewId: string
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Create */
+export interface EnvironmentIdeOpenViewCreate {
+  action: 'create'
   browserSessionId: string
   eventNodeId: string
   connectionId: string
   claimId: string
-  mode: EnvironmentIdeOpenMode
-  expectedBindingEpoch: string
-  expectedDaemonInstanceId: string
+  intentRevision: string
   directory?: string | null
 }
+
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Resume */
+export interface EnvironmentIdeOpenViewResume {
+  action: 'resume'
+  browserSessionId: string
+  eventNodeId: string
+  connectionId: string
+  claimId: string
+  intentRevision: string
+  expectedDaemonInstanceId: string
+  expectedBindingEpoch: string
+}
+
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Recover */
+export interface EnvironmentIdeOpenViewRecover {
+  action: 'recover'
+  browserSessionId: string
+  eventNodeId: string
+  connectionId: string
+  claimId: string
+  intentRevision: string
+  originalClaimId: string
+  originalEventNodeId: string
+  originalConnectionId: string
+  expectedDaemonInstanceId?: string | null
+  expectedBindingEpoch?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO */
+export type EnvironmentIdeOpenViewDTO =
+  | EnvironmentIdeOpenViewCreate
+  | EnvironmentIdeOpenViewResume
+  | EnvironmentIdeOpenViewRecover
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO */
 export interface EnvironmentIdeViewBindingDTO {
@@ -802,7 +823,9 @@ export interface EnvironmentIdeViewDTO {
   directory?: string | null
   workspacePath: string
   state: EnvironmentIdeViewState
-  entryUrl?: string | null
+  requiresResume: boolean
+  entryUrl: string | null
+  entryExpiresAt: number | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO */
@@ -1473,6 +1496,22 @@ export interface IdeBrowserUseSnapshotView {
   viewId: string
   claimId: string
   bindingEpoch: string
+}
+
+/** Java：fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Decision */
+export type IdeOpenAdmissionDecision =
+  | 'FIRST'
+  | 'REPLAY'
+
+export const IDE_OPEN_ADMISSION_DECISION_VALUES: readonly IdeOpenAdmissionDecision[] = [
+  'FIRST',
+  'REPLAY',
+]
+
+/** Java：fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission.Result */
+export interface IdeOpenAdmissionResult {
+  decision: IdeOpenAdmissionDecision
+  daemonInstanceId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Input */
@@ -3343,11 +3382,6 @@ export interface ApiRoutes {
     body: HarnessToolInputDTO
     response: HarnessToolInputResultDTO
   }
-  'POST /api/ide/environments/{environmentId}/views': {
-    path: { environmentId: string }
-    body: EnvironmentIdeOpenViewDTO
-    response: EnvironmentIdeViewDTO
-  }
   'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': {
     path: { environmentId: string; viewId: string }
     body: EnvironmentIdeViewBindingDTO
@@ -3536,6 +3570,11 @@ export interface ApiRoutes {
     path: { threadId: string }
     body: HarnessThreadYoloUpdateDTO
     response: HarnessThreadDTO
+  }
+  'PUT /api/ide/environments/{environmentId}/views/{viewId}': {
+    path: { environmentId: string; viewId: string }
+    body: EnvironmentIdeOpenViewDTO
+    response: EnvironmentIdeViewDTO
   }
   'PUT /api/ide/environments/{environmentId}/views/{viewId}/directory': {
     path: { environmentId: string; viewId: string }

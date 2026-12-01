@@ -35,6 +35,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -250,7 +251,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           1L,
-          List.of(new IntentView(environmentId, firstView, firstClaim, null)));
+          List.of(
+              IntentView.create(
+                  environmentId, firstView, firstClaim, daemon.workspaceDirectory())));
 
       JsonNode first = openView(environmentId, firstView, browserSessionId, identity, firstClaim);
       long firstEpoch = Long.parseLong(first.path("bindingEpoch").asText("0"));
@@ -286,7 +289,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           2L,
           List.of(
               new IntentView(environmentId, firstView, firstClaim, firstEpoch),
-              new IntentView(environmentId, secondView, secondClaim, null)));
+              IntentView.create(
+                  environmentId, secondView, secondClaim, daemon.workspaceDirectory())));
       JsonNode second =
           openView(environmentId, secondView, browserSessionId, identity, secondClaim);
       long secondEpoch = Long.parseLong(second.path("bindingEpoch").asText("0"));
@@ -360,7 +364,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId, 1L, List.of(IntentView.create(environmentId, viewId, claimId, null)));
 
       JsonNode opened =
           openView(environmentId, viewId, browserSessionId, identity, claimId, "create", null);
@@ -466,7 +470,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       Path workspace = daemon.workspaceDirectory();
@@ -638,7 +644,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -670,7 +678,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, firstClaim, null)));
+          browserSessionId,
+          1L,
+          List.of(
+              IntentView.create(environmentId, viewId, firstClaim, daemon.workspaceDirectory())));
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -681,7 +692,11 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
       UUID secondClaim = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 2L, List.of(new IntentView(environmentId, viewId, secondClaim, null)));
+          browserSessionId,
+          2L,
+          List.of(
+              IntentView.resume(
+                  environmentId, viewId, secondClaim, daemonInstances.get(viewId), firstEpoch)));
       JsonNode resumed =
           openView(environmentId, viewId, browserSessionId, identity, secondClaim, "resume");
       long secondEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
@@ -717,7 +732,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, firstClaim, null)));
+          browserSessionId,
+          1L,
+          List.of(
+              IntentView.create(environmentId, viewId, firstClaim, daemon.workspaceDirectory())));
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -746,7 +764,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       events.registerUsage(
           browserSessionId,
           2L,
-          List.of(new IntentView(environmentId, freshView, freshClaim, null)));
+          List.of(
+              IntentView.create(
+                  environmentId, freshView, freshClaim, daemon.workspaceDirectory())));
       JsonNode reopened =
           openView(environmentId, freshView, browserSessionId, identity, freshClaim);
       long freshEpoch = Long.parseLong(reopened.path("bindingEpoch").asText("0"));
@@ -783,7 +803,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -888,7 +910,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID claimOne = UUID.randomUUID();
       UUID claimTwo = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewOne, claimOne, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewOne, claimOne, dirOne)));
       JsonNode one =
           openView(environmentId, viewOne, browserSessionId, identity, claimOne, "create", dirOne);
       long oneEpoch = Long.parseLong(one.path("bindingEpoch").asText());
@@ -899,7 +923,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           2L,
           List.of(
               new IntentView(environmentId, viewOne, claimOne, oneEpoch),
-              new IntentView(environmentId, viewTwo, claimTwo, null)));
+              IntentView.create(environmentId, viewTwo, claimTwo, dirTwo)));
       JsonNode two =
           openView(environmentId, viewTwo, browserSessionId, identity, claimTwo, "create", dirTwo);
       long twoEpoch = Long.parseLong(two.path("bindingEpoch").asText());
@@ -983,7 +1007,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long epoch = Long.parseLong(opened.path("bindingEpoch").asText());
       browserDriver = BrowserDriver.start(node, recordsDir());
@@ -1099,7 +1125,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID oldClaim = UUID.randomUUID();
       oldEvents.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, oldClaim, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, oldClaim, daemon.workspaceDirectory())));
 
       JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, oldClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
@@ -1135,7 +1163,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         newEvents.registerUsage(
             browserSessionId,
             1L,
-            List.of(new IntentView(environmentId, viewId, newClaim, firstEpoch)));
+            List.of(
+                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
 
         long discoveryStart = System.nanoTime();
         JsonNode discovered =
@@ -1228,7 +1257,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
       oldEvents.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, firstClaim, null)));
+          browserSessionId,
+          1L,
+          List.of(
+              IntentView.create(environmentId, viewId, firstClaim, daemon.workspaceDirectory())));
       JsonNode opened = openView(environmentId, viewId, browserSessionId, oldIdentity, firstClaim);
       long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
       String daemonInstance = opened.path("daemonInstanceId").asText();
@@ -1271,7 +1303,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         newEvents.registerUsage(
             browserSessionId,
             1L,
-            List.of(new IntentView(environmentId, viewId, newClaim, firstEpoch)));
+            List.of(
+                IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
 
         JsonNode discovered =
             readView(
@@ -1409,7 +1442,9 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
       events.registerUsage(
-          browserSessionId, 1L, List.of(new IntentView(environmentId, viewId, claimId, null)));
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claimId, daemon.workspaceDirectory())));
       JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claimId);
       long bindingEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
 
@@ -1627,19 +1662,13 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       Long expectedEpochOverride,
       Path directory)
       throws IOException {
-    String daemonInstance = daemonInstances.get(viewId);
-    if (daemonInstance == null) {
-      daemonInstance =
-          discoverDaemonInstance(environmentId, viewId, browserSessionId, identity, claimId);
+    AcknowledgedIntent acknowledged = IntentRevisions.require(identity, viewId, claimId);
+    IntentView registered = acknowledged.view();
+    if (registered.bindingEpoch() != null) {
+      throw new AssertionError("open requires a pending action in the WebSocket acknowledgement");
     }
-    long expectedBindingEpoch =
-        expectedEpochOverride != null
-            ? expectedEpochOverride
-            : bindingEpochs.getOrDefault(viewId, 0L);
     StringBuilder body =
-        new StringBuilder("{\"viewId\":\"")
-            .append(viewId)
-            .append("\",\"browserSessionId\":\"")
+        new StringBuilder("{\"browserSessionId\":\"")
             .append(browserSessionId)
             .append("\",\"eventNodeId\":\"")
             .append(identity.eventNodeId())
@@ -1647,31 +1676,30 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .append(identity.connectionId())
             .append("\",\"claimId\":\"")
             .append(claimId)
-            .append("\",\"mode\":\"")
-            .append(mode)
-            .append("\",\"expectedBindingEpoch\":\"")
-            .append(expectedBindingEpoch)
-            .append("\",\"expectedDaemonInstanceId\":\"")
-            .append(daemonInstance)
+            .append("\",\"intentRevision\":\"")
+            .append(acknowledged.revision())
             .append('"');
-    if (directory != null) {
-      body.append(",\"directory\":\"").append(directory).append('"');
+    if (registered.openIntent() instanceof IdeOpenIntent.Create create) {
+      assertEquals("create", mode, "action must match its frozen WebSocket intent");
+      assertEquals(directory == null ? null : directory.toString(), create.directory());
+      body.append(",\"action\":\"create\"");
+      if (create.directory() != null) {
+        body.append(",\"directory\":\"").append(create.directory()).append('"');
+      }
+    } else if (registered.openIntent() instanceof IdeOpenIntent.Resume resume) {
+      assertEquals("resume", mode, "action must match its frozen WebSocket intent");
+      if (expectedEpochOverride != null) {
+        assertEquals(expectedEpochOverride.longValue(), resume.expectedBindingEpoch());
+      }
+      body.append(",\"action\":\"resume\",\"expectedDaemonInstanceId\":\"")
+          .append(resume.expectedDaemonInstanceId())
+          .append("\",\"expectedBindingEpoch\":\"")
+          .append(resume.expectedBindingEpoch())
+          .append('"');
+    } else {
+      throw new AssertionError("unsupported frozen open intent: " + registered.openIntent());
     }
     return body.append('}').toString();
-  }
-
-  /** 创建前必须通过纯读 GET 发现当前 Daemon 实例；不能猜测或用空值回退。 */
-  private String discoverDaemonInstance(
-      String environmentId,
-      UUID viewId,
-      UUID browserSessionId,
-      EventIdentity identity,
-      UUID claimId)
-      throws IOException {
-    JsonNode snapshot = readView(environmentId, viewId, browserSessionId, identity, claimId, null);
-    String daemonInstance = snapshot.path("daemonInstanceId").asText();
-    assertFalse(daemonInstance.isBlank(), "IDE view discovery must return a daemon instance");
-    return daemonInstance;
   }
 
   /** 纯读 GET：所有 owner 定位字段都是显式 query 参数，不发送任何命令副作用。 */
@@ -1790,8 +1818,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         browser
             .newCall(
                 new Request.Builder()
-                    .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views")
-                    .post(RequestBody.create(body, JSON))
+                    .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId)
+                    .put(RequestBody.create(body, JSON))
                     .build())
             .execute();
     try (response) {
@@ -1839,8 +1867,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     return browser
         .newCall(
             new Request.Builder()
-                .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views")
-                .post(
+                .url(baseUrl() + "/api/ide/environments/" + environmentId + "/views/" + viewId)
+                .put(
                     RequestBody.create(
                         openViewBody(
                             environmentId,
@@ -2166,11 +2194,89 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
 
   private record EventIdentity(String eventNodeId, String connectionId) {}
 
-  private record IntentView(String environmentId, UUID viewId, UUID claimId, Long bindingEpoch) {}
+  private record IntentRevisionKey(
+      String eventNodeId, String connectionId, UUID viewId, UUID claimId) {}
+
+  private record AcknowledgedIntent(long revision, IntentView view) {}
+
+  private static final class IntentRevisions {
+    private static final Map<IntentRevisionKey, AcknowledgedIntent> ACKNOWLEDGED =
+        new ConcurrentHashMap<>();
+
+    private static void clear(EventIdentity identity) {
+      ACKNOWLEDGED
+          .keySet()
+          .removeIf(
+              key ->
+                  key.eventNodeId().equals(identity.eventNodeId())
+                      && key.connectionId().equals(identity.connectionId()));
+    }
+
+    private static void accept(EventIdentity identity, IntentView view, long revision) {
+      if (view.openIntent() != null) {
+        ACKNOWLEDGED.put(
+            new IntentRevisionKey(
+                identity.eventNodeId(), identity.connectionId(), view.viewId(), view.claimId()),
+            new AcknowledgedIntent(revision, view));
+      }
+    }
+
+    private static AcknowledgedIntent require(EventIdentity identity, UUID viewId, UUID claimId) {
+      AcknowledgedIntent acknowledged =
+          ACKNOWLEDGED.get(
+              new IntentRevisionKey(
+                  identity.eventNodeId(), identity.connectionId(), viewId, claimId));
+      assertNotNull(
+          acknowledged,
+          "open requires the exact acknowledged frozen action for this physical event connection");
+      return acknowledged;
+    }
+  }
+
+  private record IntentView(
+      String environmentId,
+      UUID viewId,
+      UUID claimId,
+      Long bindingEpoch,
+      IdeOpenIntent openIntent) {
+    private IntentView(String environmentId, UUID viewId, UUID claimId, Long bindingEpoch) {
+      this(
+          environmentId,
+          viewId,
+          claimId,
+          bindingEpoch,
+          bindingEpoch == null ? new IdeOpenIntent.Create(null) : null);
+    }
+
+    private static IntentView create(
+        String environmentId, UUID viewId, UUID claimId, Path directory) {
+      return new IntentView(
+          environmentId,
+          viewId,
+          claimId,
+          null,
+          new IdeOpenIntent.Create(directory == null ? null : directory.toString()));
+    }
+
+    private static IntentView resume(
+        String environmentId,
+        UUID viewId,
+        UUID claimId,
+        String daemonInstanceId,
+        long bindingEpoch) {
+      return new IntentView(
+          environmentId,
+          viewId,
+          claimId,
+          null,
+          new IdeOpenIntent.Resume(UUID.fromString(daemonInstanceId), bindingEpoch));
+    }
+  }
 
   private static final class EventChannel implements AutoCloseable {
     private final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
     private WebSocket socket;
+    private EventIdentity identity;
 
     private EventChannel() {}
 
@@ -2206,12 +2312,16 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     EventIdentity awaitConnected() throws InterruptedException {
       JsonNode frame = awaitFrame();
       assertEquals("connected", frame.path("type").asText(), "the first event frame must connect");
-      return new EventIdentity(
-          frame.path("eventNodeId").asText(), frame.path("connectionId").asText());
+      identity =
+          new EventIdentity(
+              frame.path("eventNodeId").asText(), frame.path("connectionId").asText());
+      return identity;
     }
 
     void registerUsage(UUID browserSessionId, long revision, List<IntentView> views)
         throws InterruptedException {
+      assertNotNull(identity, "the physical event connection must be established before usage");
+      IntentRevisions.clear(identity);
       StringBuilder builder = new StringBuilder();
       builder.append("{\"type\":\"ide-use\",\"browserSessionId\":\"").append(browserSessionId);
       builder.append("\",\"revision\":\"").append(revision).append("\",\"views\":[");
@@ -2230,8 +2340,21 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             .append('"');
         if (view.bindingEpoch() != null) {
           builder.append(",\"bindingEpoch\":\"").append(view.bindingEpoch()).append('"');
-        } else {
+        } else if (view.openIntent() instanceof IdeOpenIntent.Create create) {
           builder.append(",\"action\":\"create\"");
+          if (create.directory() != null) {
+            builder.append(",\"directory\":\"").append(create.directory()).append('"');
+          }
+        } else if (view.openIntent() instanceof IdeOpenIntent.Resume resume) {
+          builder
+              .append(",\"action\":\"resume\",\"expectedDaemonInstanceId\":\"")
+              .append(resume.expectedDaemonInstanceId())
+              .append("\",\"expectedBindingEpoch\":\"")
+              .append(resume.expectedBindingEpoch())
+              .append('"');
+        } else {
+          throw new AssertionError(
+              "unsupported frozen WebSocket open intent: " + view.openIntent());
         }
         builder.append('}');
       }
@@ -2243,6 +2366,22 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           ack.path("type").asText(),
           "the ide-use frame must be accepted: " + ack);
       assertEquals(Long.toString(revision), ack.path("revision").asText());
+      JsonNode acknowledged = ack.path("intents");
+      long expectedIntentCount = views.stream().filter(view -> view.openIntent() != null).count();
+      assertEquals(
+          expectedIntentCount, acknowledged.size(), "ack must identify all pending actions");
+      for (JsonNode intent : acknowledged) {
+        UUID viewId = UUID.fromString(intent.path("viewId").asText());
+        UUID claimId = UUID.fromString(intent.path("claimId").asText());
+        IntentView registered =
+            views.stream()
+                .filter(view -> view.viewId().equals(viewId) && view.claimId().equals(claimId))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("ack named an unregistered open intent"));
+        assertNotNull(registered.openIntent(), "ack entries must refer to pending frozen actions");
+        IntentRevisions.accept(
+            identity, registered, Long.parseLong(intent.path("intentRevision").asText()));
+      }
     }
 
     private JsonNode awaitUsageAck() throws InterruptedException {

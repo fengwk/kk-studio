@@ -22,9 +22,7 @@ final class IdeBindings {
   private final IdeCommandTransport transport;
   private final IdeBrowserUseGateway browserUse;
   private final IdeSnapshots snapshots;
-  // 创建预约和用户归属由同一把锁保护，清理不能看到两者之间的中间状态。
   private final Map<UserBindingKey, UUID> userBindings = new HashMap<>();
-  private final Map<UserBindingKey, Integer> inFlightCreates = new HashMap<>();
 
   IdeBindings(
       IdeCommandTransport transport, IdeBrowserUseGateway browserUse, IdeSnapshots snapshots) {
@@ -147,29 +145,31 @@ final class IdeBindings {
     }
   }
 
-  synchronized void beginCreate(UUID userId, DaemonConnectionIdentity identity, UUID viewId) {
-    bindUser(userId, identity, viewId);
-    inFlightCreates.merge(new UserBindingKey(identity, viewId), 1, Integer::sum);
+  /** 只在权威快照已确认此次开窗的绑定后建立归属，不预先认领同名 view。 */
+  synchronized void confirmOpenUser(
+      UUID userId, DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
+    requireCurrentOpenView(identity, view);
+    bindUser(userId, identity, view.viewId());
   }
 
-  synchronized void endCreate(DaemonConnectionIdentity identity, UUID viewId, boolean accepted) {
-    UserBindingKey key = new UserBindingKey(identity, viewId);
-    decrementInFlight(key);
-    if (!accepted
-        && !inFlightCreates.containsKey(key)
-        && snapshots.cachedView(identity, viewId).isEmpty()) {
-      userBindings.remove(key);
+  void requireCurrentOpenView(DaemonConnectionIdentity identity, IdeViewSnapshotStore.View view) {
+    snapshots.requireCurrentGeneration(identity);
+    if (snapshots
+        .cachedView(identity, view.viewId())
+        .filter(
+            current -> IdeSnapshots.sameBinding(current, view) && current.state() == view.state())
+        .isEmpty()) {
+      throw IdeProtocol.staleBinding("IDE binding changed before publishing the open result");
     }
   }
 
   synchronized void evictGoneView(
       DaemonConnectionIdentity identity, IdeViewSnapshotStore.View expected) {
     UserBindingKey key = new UserBindingKey(identity, expected.viewId());
-    if (!inFlightCreates.containsKey(key)
-        && snapshots
-            .cachedView(identity, expected.viewId())
-            .map(current -> IdeSnapshots.sameBinding(current, expected))
-            .orElse(true)) {
+    if (snapshots
+        .cachedView(identity, expected.viewId())
+        .map(current -> IdeSnapshots.sameBinding(current, expected))
+        .orElse(true)) {
       userBindings.remove(key);
     }
   }
@@ -198,7 +198,7 @@ final class IdeBindings {
           .isEmpty()) {
         throw IdeProtocol.staleBinding("IDE view binding changed during user verification");
       }
-      // 查询期间创建预约或其他核验可能已写入归属；不得覆盖。
+      // 查询期间开窗或其他核验可能已确认归属；不得覆盖。
       bindUser(liveOwner, identity, view.viewId());
       requireUser(userId, identity, view.viewId());
     }
@@ -224,7 +224,6 @@ final class IdeBindings {
                   .removeIf(
                       key ->
                           key.identity().equals(current)
-                              && !inFlightCreates.containsKey(key)
                               && snapshots.cachedView(current, key.viewId()).isEmpty());
             });
   }
@@ -236,12 +235,7 @@ final class IdeBindings {
         .removeIf(
             key ->
                 key.identity().environmentId().equals(environmentId)
-                    && !key.identity().equals(current)
-                    && !inFlightCreates.containsKey(key));
-  }
-
-  private void decrementInFlight(UserBindingKey key) {
-    inFlightCreates.computeIfPresent(key, (ignored, count) -> count > 1 ? count - 1 : null);
+                    && !key.identity().equals(current));
   }
 
   private static DomainException notFound() {
