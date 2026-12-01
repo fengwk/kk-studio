@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check  # noqa: E402
 from build import build_to_output  # noqa: E402
+from build_managed import build_managed  # noqa: E402
 from theme_compiler import (  # noqa: E402
     ThemeCompileError,
     compile_theme,
@@ -68,6 +69,16 @@ class ThemeCompilerAndCheckTests(unittest.TestCase):
         # Test intent: build script enforces explicit absolute --output directories.
         with self.assertRaises(ThemeCompileError):
             build_to_output(Path("relative/out"))
+
+    def test_managed_build_rejects_unpinned_input_before_extracting(self) -> None:
+        # A digest mismatch must fail before unpacking or creating the output directory.
+        with tempfile.TemporaryDirectory(prefix="kk-managed-theme-unpinned-") as tmp:
+            archive = Path(tmp) / "wrong.tar.gz"
+            archive.write_bytes(b"not even a tar archive")
+            output = Path(tmp) / "output"
+            with self.assertRaisesRegex(ThemeCompileError, "Managed runtime SHA-256 mismatch"):
+                build_managed(archive, output)
+            self.assertFalse(output.exists())
 
     def test_manifest_gate_rejects_executable_keys_and_wildcard_engine(self) -> None:
         # Test intent: declarative manifest validation fails closed on executable keys or wildcard engines.

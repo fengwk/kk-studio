@@ -295,7 +295,11 @@ def verify_vendor_provenance(vendor_root: Path) -> dict[str, Any]:
 
 def extract_upstream_syntax(vendor_root: Path, entry_rel_path: str) -> dict[str, Any]:
     verify_vendor_provenance(vendor_root)
-    vendor_resolved = vendor_root.resolve()
+    return extract_native_syntax(vendor_root, entry_rel_path)
+
+
+def extract_native_syntax(syntax_root: Path, entry_rel_path: str) -> dict[str, Any]:
+    vendor_resolved = syntax_root.resolve()
 
     chain: list[dict[str, Any]] = []
     visited: set[Path] = set()
@@ -459,21 +463,15 @@ def build_vsix_manifest_xml(pkg: dict[str, Any]) -> bytes:
     return b'<?xml version="1.0" encoding="utf-8"?>\n' + xml_bytes + b"\n"
 
 
-def compile_theme(
-    repo_root: Path | None = None,
-    theme_dir: Path | None = None,
-) -> CompiledArtifacts:
-    resolved_theme_dir = (theme_dir or theme_root_dir()).resolve()
-    resolved_repo_root = (repo_root or find_repo_root(resolved_theme_dir)).resolve()
-
-    mapping_path = resolved_theme_dir / "src" / "kk-studio-dark.tokens.json"
+def compile_colors(repo_root: Path, theme_dir: Path) -> tuple[dict, dict[str, str], dict[str, str]]:
+    mapping_path = theme_dir / "src" / "kk-studio-dark.tokens.json"
     mapping = json.loads(mapping_path.read_text(encoding="utf-8"))
 
     css_rel = mapping.get("sourceCss")
     if not isinstance(css_rel, str):
         raise ThemeCompileError("Theme mapping missing 'sourceCss'")
-    css_path = (resolved_repo_root / css_rel).resolve()
-    if not css_path.is_relative_to(resolved_repo_root) or not css_path.is_file():
+    css_path = (repo_root / css_rel).resolve()
+    if not css_path.is_relative_to(repo_root) or not css_path.is_file():
         raise ThemeCompileError(f"Invalid sourceCss path: {css_rel}")
 
     css_tokens = parse_css_root_tokens(css_path)
@@ -501,6 +499,29 @@ def compile_theme(
             raise ThemeCompileError(f"Resolved color for {color_id} is invalid: {resolved_hex}")
         compiled_colors[color_id] = resolved_hex
 
+    return mapping, compiled_colors, resolved_css_colors
+
+
+def assemble_theme(mapping: dict, colors: dict[str, str], syntax: dict) -> dict:
+    return {
+        "$schema": "vscode://schemas/color-theme",
+        "name": mapping["name"],
+        "type": mapping["type"],
+        "semanticHighlighting": syntax["semanticHighlighting"],
+        "colors": colors,
+        "tokenColors": syntax["tokenColors"],
+        "semanticTokenColors": syntax["semanticTokenColors"],
+    }
+
+
+def compile_theme(
+    repo_root: Path | None = None,
+    theme_dir: Path | None = None,
+) -> CompiledArtifacts:
+    resolved_theme_dir = (theme_dir or theme_root_dir()).resolve()
+    resolved_repo_root = (repo_root or find_repo_root(resolved_theme_dir)).resolve()
+    mapping, compiled_colors, resolved_css_colors = compile_colors(resolved_repo_root, resolved_theme_dir)
+
     syntax_rel = mapping.get("syntaxSource")
     if not isinstance(syntax_rel, str):
         raise ThemeCompileError("Theme mapping missing 'syntaxSource'")
@@ -511,15 +532,7 @@ def compile_theme(
     syntax_entry = str(syntax_path.relative_to(vendor_root).as_posix())
     syntax = extract_upstream_syntax(vendor_root, syntax_entry)
 
-    theme_json = {
-        "$schema": "vscode://schemas/color-theme",
-        "name": mapping["name"],
-        "type": mapping["type"],
-        "semanticHighlighting": syntax["semanticHighlighting"],
-        "colors": compiled_colors,
-        "tokenColors": syntax["tokenColors"],
-        "semanticTokenColors": syntax["semanticTokenColors"],
-    }
+    theme_json = assemble_theme(mapping, compiled_colors, syntax)
     color_customizations_json = {
         "workbench.colorCustomizations": compiled_colors,
     }
