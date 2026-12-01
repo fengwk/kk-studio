@@ -25,7 +25,6 @@ func TestBundledExtensionDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
-		"workbench.colorTheme":                       "Dark Modern",
 		"window.density.editorTabHeight":             "compact",
 		"chat.disableAIFeatures":                     true,
 		"extensions.ignoreRecommendations":           true,

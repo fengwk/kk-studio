@@ -557,10 +557,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   @Order(10)
   void appliesBundledConfigurationDefaultsInTheRealWorkbench() throws Exception {
     ConfigurationObservation observation =
-        observeManagedWorkbenchConfiguration(null, "dark_modern");
+        observeManagedWorkbenchConfiguration(null, "kk-studio-dark");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertContributedDefault(snapshots, "workbench.colorTheme", "Dark Modern");
+    assertContributedDefault(snapshots, "workbench.colorTheme", "KK Studio Dark");
     assertContributedDefault(snapshots, "window.density.editorTabHeight", "compact");
     assertContributedBooleanDefault(snapshots, "chat.disableAIFeatures", true);
     assertContributedBooleanDefault(snapshots, "extensions.ignoreRecommendations", true);
@@ -604,7 +604,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         observeManagedWorkbenchConfiguration(explicitUserSettings(), "light_modern");
     JsonNode snapshots = observation.probe().path("snapshots");
 
-    assertExplicitUserValue(snapshots, "workbench.colorTheme", "Dark Modern", "Light Modern");
+    assertExplicitUserValue(snapshots, "workbench.colorTheme", "KK Studio Dark", "Light Modern");
     assertExplicitUserValue(snapshots, "window.density.editorTabHeight", "compact", "default");
     assertExplicitUserBoolean(snapshots, "chat.disableAIFeatures", true, false);
     assertExplicitUserBoolean(snapshots, "extensions.ignoreRecommendations", true, false);
@@ -782,7 +782,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
-  /** Chromium 真实工作台验收：首屏、内置终端执行命令、Monaco 文件编辑与保存。 */
+  /** Chromium 真实工作台验收：首屏、内置终端、Monaco 编辑保存与 Ctrl+P 文件搜索。 */
   @Test
   @Order(5)
   void drivesRealManagedCodeServerWorkbenchInChromium() throws Exception {
@@ -873,6 +873,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       assertTrue(
           saved.contains("appended by playwright in monaco editor"),
           "saved file must contain appended text from Monaco UI: " + saved);
+      browserDriver.await("quick-open-found-file");
 
       // 保存后的编辑器已无未保存修改：正常关闭必须直接成功，不等待原生对话框也不取消。
       CloseResult savedClose =
@@ -1373,6 +1374,120 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         browserDriver.finish();
       }
     }
+  }
+
+  /** 从真实 iframe 接收原生 ready；第二窗新建视图，原窗以新 epoch 恢复同一视图。 */
+  @Test
+  @Order(14)
+  void observesNativeReadyForColdOpenSecondWindowAndOriginalWindowResume() throws Exception {
+    Path playwright = explicitPlaywrightModule();
+    Path node = nodeBinary();
+    browserTempDir = Files.createTempDirectory("kk-ide-br-");
+    Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
+    String environmentId = startEnvironmentAndDaemon();
+    Path workspace = daemon.workspaceDirectory();
+    assertFalse(daemon.hasCodeServer(), "cold open must begin before code-server starts");
+
+    UUID session = UUID.randomUUID();
+    UUID firstView = UUID.randomUUID();
+    UUID secondView = UUID.randomUUID();
+    UUID firstClaim = UUID.randomUUID();
+    UUID secondClaim = UUID.randomUUID();
+    UUID resumeClaim = UUID.randomUUID();
+    List<Map<String, Object>> timings = new ArrayList<>();
+    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+      EventIdentity identity = events.awaitConnected();
+      long started = System.nanoTime();
+      events.registerUsage(
+          session, 1L, List.of(IntentView.create(environmentId, firstView, firstClaim, workspace)));
+      JsonNode opened = openView(environmentId, firstView, session, identity, firstClaim);
+      long bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+      long firstEpoch = Long.parseLong(opened.path("bindingEpoch").asText());
+      List<ProcessHandle> codeServer = daemon.codeServerProcesses();
+      assertEquals(1, codeServer.size());
+
+      browserDriver = BrowserDriver.start(node, recordsDir());
+      browserDriver.send(
+          Map.ofEntries(
+              Map.entry("playwrightModule", playwright.toString()),
+              Map.entry("baseUrl", baseUrl()),
+              Map.entry("accountCookie", adminCookieHeader()),
+              Map.entry("environmentId", environmentId),
+              Map.entry("browserSessionId", session.toString()),
+              Map.entry("workspaceDirectory", workspace.toString()),
+              Map.entry("browserTempDirectory", browserTempDir.toString()),
+              Map.entry("entryUrl", opened.path("entryUrl").asText()),
+              Map.entry("viewId", firstView.toString()),
+              Map.entry("bindingEpoch", Long.toString(firstEpoch)),
+              Map.entry("scenario", "native-ready")));
+      timings.add(awaitNativeTiming("cold-open", bindingMs));
+
+      started = System.nanoTime();
+      events.registerUsage(
+          session,
+          2L,
+          List.of(
+              new IntentView(environmentId, firstView, firstClaim, firstEpoch),
+              IntentView.create(environmentId, secondView, secondClaim, workspace)));
+      JsonNode second = openView(environmentId, secondView, session, identity, secondClaim);
+      bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+      long secondEpoch = Long.parseLong(second.path("bindingEpoch").asText());
+      browserDriver.send(nativeEntry(second, secondView, secondEpoch));
+      timings.add(awaitNativeTiming("warm-second-window", bindingMs));
+      assertEquals(
+          codeServer, daemon.codeServerProcesses(), "the second view must reuse code-server");
+
+      started = System.nanoTime();
+      events.registerUsage(
+          session,
+          3L,
+          List.of(
+              IntentView.resume(
+                  environmentId,
+                  firstView,
+                  resumeClaim,
+                  expectedDaemonInstance(firstView),
+                  firstEpoch),
+              new IntentView(environmentId, secondView, secondClaim, secondEpoch)));
+      JsonNode resumed =
+          openView(environmentId, firstView, session, identity, resumeClaim, "resume");
+      bindingMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+      long resumedEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
+      assertTrue(resumedEpoch > firstEpoch, "resume must replace the original binding");
+      browserDriver.send(nativeEntry(resumed, firstView, resumedEpoch));
+      timings.add(awaitNativeTiming("warm-original-window-resume", bindingMs));
+      assertEquals(codeServer, daemon.codeServerProcesses(), "resume must reuse code-server");
+      browserDriver.await("done");
+      browserDriver.finish();
+    }
+    Path evidence = Files.createTempFile(recordsDir(), "native-workbench-timing-", ".json");
+    JsonMapper.builder()
+        .build()
+        .writerWithDefaultPrettyPrinter()
+        .writeValue(evidence.toFile(), timings);
+  }
+
+  private static Map<String, String> nativeEntry(JsonNode opened, UUID viewId, long epoch) {
+    return Map.of(
+        "entryUrl",
+        opened.path("entryUrl").asText(),
+        "viewId",
+        viewId.toString(),
+        "bindingEpoch",
+        Long.toString(epoch));
+  }
+
+  private Map<String, Object> awaitNativeTiming(String scenario, long bindingMs) throws Exception {
+    long navigationMs =
+        browserDriver.await("native-workbench-ready").path("navigationToReadyMs").asLong(-1);
+    assertTrue(navigationMs > 0, "native ready must include a positive navigation duration");
+    return Map.of(
+        "scenario",
+        scenario,
+        "claimToBindingMs",
+        bindingMs,
+        "navigationToNativeReadyMs",
+        navigationMs);
   }
 
   private record CloseResult(int status, String body) {}
