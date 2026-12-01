@@ -228,7 +228,6 @@ export function useIdeClaimReconciliation({
     registerUsageNow,
     registerUsageQuiet,
     usageOverride,
-    resetRevision,
     withdrawUsage: withdrawUsageProof,
   } = useIdeUsageProof({
     identityRef,
@@ -1205,7 +1204,6 @@ export function useIdeClaimReconciliation({
     clearAllSessionTimers()
     timingRef.current.clear()
     clearViews()
-    resetRevision()
     lastIdentityRef.current = null
     invalidateOperations()
     pageSuspendedRef.current = false

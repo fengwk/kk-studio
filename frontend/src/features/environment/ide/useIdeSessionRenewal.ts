@@ -224,10 +224,6 @@ export function useIdeSessionRenewal({
     void runSessionRequest(viewId, 'probe')
   }
 
-  function renewViewSession(viewId: string): void {
-    void runSessionRequest(viewId, 'renew')
-  }
-
   function reprobeActiveViews(): void {
     if (!latestRef.current.sessionReady()) {
       return
@@ -290,7 +286,6 @@ export function useIdeSessionRenewal({
 
   return {
     probeViewSession,
-    renewViewSession,
     reprobeActiveViews,
     retryUnavailableViewsForEnvironment,
     clearViewSessionTimer,

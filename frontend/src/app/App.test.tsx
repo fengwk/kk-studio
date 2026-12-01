@@ -404,4 +404,61 @@ describe('workspace routes', () => {
       }
     },
   )
+
+  // 意图：SpaceMenu 切换工作区触发 keyed WorkspaceSelection 重挂载时，保持同一 WS 与同一 browserSessionId/恢复记录并隔离旧工作区 QueryClient。
+  it('preserves browserSessionId, recovery state and single WS across SpaceMenu workspace switches', async () => {
+    const user = userEvent.setup()
+    const sockets = fakeSockets()
+    const heldLocks = new Set<string>()
+    const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: {
+        request: vi.fn(async (name: string, _opts: LockOptions, cb: (lock: Lock | null) => Promise<unknown>) => {
+          if (heldLocks.has(name)) { await cb(null); return }
+          heldLocks.add(name)
+          try { await cb({ name } as Lock) } finally { heldLocks.delete(name) }
+        }),
+      } as unknown as LockManager,
+    })
+
+    const envId = id(20), viewId = id(21), daemonId = id(22), sessionKey = 'kk-studio.tab-state:vscode:member'
+    const browserSessionId = id(23)
+    sessionStorage.setItem(sessionKey, JSON.stringify({
+      browserSessionId,
+      recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+    }))
+    const pane = id(24)
+    tree = { treeVersion: '0', folders: [{ id: id(6), name: 'Root', children: [], resources: [{ kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] }] }] }
+    localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
+    }))
+
+    try {
+      const router = renderApp(`/workspaces/${first}`)
+      await screen.findByText('Old thread content')
+      const oldClient = scopedClient!
+      await waitFor(() => expect(sockets).toHaveLength(1))
+      await waitFor(() => expect(heldLocks.size).toBe(1))
+      connect(sockets[0]!)
+
+      await user.click(await screen.findByRole('button', { name: 'First' }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Recent' }))
+      await screen.findByRole('button', { name: 'Recent' })
+
+      expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
+      expect(oldClient.getQueryCache().getAll()).toEqual([])
+      expect(sockets).toHaveLength(1)
+      await waitFor(() => expect(navigator.locks.request).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(heldLocks.size).toBe(1))
+      expect(JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')).toMatchObject({
+        browserSessionId,
+        recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
+      })
+    } finally {
+      if (originalLocks == null) Reflect.deleteProperty(navigator, 'locks')
+      else Object.defineProperty(navigator, 'locks', originalLocks)
+      sessionStorage.clear()
+    }
+  })
 })

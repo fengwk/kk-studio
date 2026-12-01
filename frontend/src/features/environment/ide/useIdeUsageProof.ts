@@ -1,5 +1,8 @@
-import { useRef, type RefObject } from 'react'
-import type { ApplicationEventIdeUseAck } from '@/shared/app-events/manager'
+import type { RefObject } from 'react'
+import type {
+  ApplicationEventIdeUseAck,
+  ApplicationEventIdeUseRequest,
+} from '@/shared/app-events/manager'
 import type { ApplicationEventConnectionIdentity } from '@/shared/app-events/protocol'
 import type { IdeBrowserSessionState } from '@/features/environment/ide/ide-browser-session'
 import {
@@ -62,18 +65,14 @@ export interface IdeUsageProofOptions {
   sessionReady: () => boolean
   isPageSuspended: () => boolean
   setPageSuspended: (suspended: boolean) => void
-  registerUsage: (usage: {
-    browserSessionId: string
-    revision: string
-    views: ReturnType<typeof buildUsageViews>
-  }) => Promise<ApplicationEventIdeUseAck>
+  registerUsage: (usage: ApplicationEventIdeUseRequest) => Promise<ApplicationEventIdeUseAck>
 }
 
 /**
  * 浏览器使用证明：声明本 tab 仍持有哪些 view 意图。
  *
- * <p>每次证明都带新的单调 revision；发送失败不重试、不改变会话身份，后续只由新的 connected
- * 身份重新对账，因此静默失败是预期路径。
+ * <p>每次发送由同一物理连接的 {@code ApplicationEventManager} 统一分配单调 {@code revision}；
+ * 发送失败不重试、不改变会话身份，后续只由新的 connected 身份重新对账，因此静默失败是预期路径。
  */
 export function useIdeUsageProof({
   identityRef,
@@ -84,13 +83,6 @@ export function useIdeUsageProof({
   setPageSuspended,
   registerUsage,
 }: IdeUsageProofOptions) {
-  const revisionRef = useRef(0n)
-
-  function nextRevision(): string {
-    revisionRef.current += 1n
-    return revisionRef.current.toString()
-  }
-
   function usageOverride(
     environmentId: string,
     viewId: string,
@@ -108,7 +100,6 @@ export function useIdeUsageProof({
     }
     return registerUsage({
       browserSessionId,
-      revision: nextRevision(),
       views: buildUsageViews(viewsRef.current, override, currentIdentity),
     })
   }
@@ -117,11 +108,6 @@ export function useIdeUsageProof({
     void registerUsageNow(override).catch(() => {
       // 断线由 reject 明示；后续只由新的 connected 身份重新对账，不在这里重试。
     })
-  }
-
-  /** 全量重置（复制 tab）后 revision 回到起点，因为此后是另一个会话身份。 */
-  function resetRevision(): void {
-    revisionRef.current = 0n
   }
 
   /**
@@ -135,12 +121,11 @@ export function useIdeUsageProof({
     setPageSuspended(true)
     void registerUsage({
       browserSessionId: sessionRef.current.browserSessionId,
-      revision: nextRevision(),
       views: [],
     }).catch(() => {
       // pagehide/断线后发送失败是预期路径；Daemon 按最后有效证明回收。
     })
   }
 
-  return { registerUsageNow, registerUsageQuiet, usageOverride, resetRevision, withdrawUsage }
+  return { registerUsageNow, registerUsageQuiet, usageOverride, withdrawUsage }
 }
