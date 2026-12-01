@@ -18,10 +18,10 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 
@@ -31,7 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /** 意图：生产 gateway 只把 typed client 结果映射为窄证明，缺失为空、失败不可用，未绑定意图不产生续租证明。 */
-class IdeBrowserUseGatewayTest {
+class IdeBrowserUseAccessTest {
 
   private static final UUID LOCAL_NODE = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
   private static final UUID REMOTE_NODE = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
@@ -47,7 +47,7 @@ class IdeBrowserUseGatewayTest {
 
   private IdeBrowserUseRegistry registry;
   private ClusterNodeRegistry nodes;
-  private IdeBrowserUseGateway gateway;
+  private IdeBrowserUseAccess gateway;
 
   @BeforeEach
   void setUp() {
@@ -61,7 +61,7 @@ class IdeBrowserUseGatewayTest {
             nodes,
             registry,
             LOCAL_NODE);
-    gateway = new IdeBrowserUseGateway(client);
+    gateway = new IdeBrowserUseAccess(client);
   }
 
   @Test
@@ -87,9 +87,9 @@ class IdeBrowserUseGatewayTest {
             LOCAL_NODE, CONNECTION, DOCUMENT, ENV, VIEW, CLAIM, UUID.randomUUID()));
     assertTrue(
         gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, UUID.randomUUID()).isEmpty());
-    IdeBrowserUseGateway.Proofs proofs =
+    IdeBrowserUseAccess.Proofs proofs =
         gateway.activeBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT, USER).orElseThrow();
-    IdeBrowserUseGateway.Proofs authenticated =
+    IdeBrowserUseAccess.Proofs authenticated =
         gateway.authenticatedBoundProofs(LOCAL_NODE, CONNECTION, DOCUMENT).orElseThrow();
     assertEquals(proofs, authenticated);
 
@@ -97,7 +97,7 @@ class IdeBrowserUseGatewayTest {
     assertEquals(USER, proofs.userId());
     assertEquals(4L, proofs.revision());
     assertEquals(
-        List.of(new IdeBrowserUseGateway.Proof(ENV, VIEW, DOCUMENT, USER, 7L)), proofs.views());
+        List.of(new IdeBrowserUseAccess.Proof(ENV, VIEW, DOCUMENT, USER, 7L)), proofs.views());
     verifyNoMoreInteractions(nodes);
   }
 

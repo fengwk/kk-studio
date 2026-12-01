@@ -13,7 +13,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.EnvironmentIdeConfiguration;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -50,7 +50,7 @@ class ClusterEnvironmentIdeConfigurationTest {
       context.registerBean(StorageBlobRepository.class, () -> mock(StorageBlobRepository.class));
       context.registerBean(
           StorageBlobContentService.class, () -> mock(StorageBlobContentService.class));
-      context.registerBean(IdeBrowserUseGateway.class, () -> mock(IdeBrowserUseGateway.class));
+      context.registerBean(IdeBrowserUseAccess.class, () -> mock(IdeBrowserUseAccess.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
       context.registerBean(ObjectMapper.class, () -> JsonMapper.builder().build());

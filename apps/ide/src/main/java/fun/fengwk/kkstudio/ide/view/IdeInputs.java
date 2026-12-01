@@ -43,14 +43,6 @@ public final class IdeInputs {
     return value;
   }
 
-  /** 可选的预期 Daemon 实例：null 原样返回，否则必须是 canonical UUID。 */
-  static String optionalInstance(String value) {
-    if (value == null) {
-      return null;
-    }
-    return requireInstance(value, "expectedDaemonInstanceId must not be blank");
-  }
-
   /**
    * 本节点当前 READY 实例与客户端预期一致时返回该实例。
    *

@@ -17,7 +17,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -204,7 +204,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class));
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getParameter("token")).thenReturn("ticket");
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
@@ -282,7 +282,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     IDENTITY, VIEW.toString(), 1L, workspace, USER_ID)));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class));
     HttpServletRequest request = mock(HttpServletRequest.class);
     when(request.getParameter("token")).thenReturn("ticket");
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(PRINCIPAL);
@@ -427,7 +427,7 @@ class IdeBrowserSessionHandlerAndAuthorizerTest {
                     IDENTITY, VIEW.toString(), 1L, "/workspace", USER_ID)));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class));
     SessionIdeDataViewAuthorizer authorizer =
         new SessionIdeDataViewAuthorizer(sessions, snapshots, transport);
     return new Fixture(handler, authorizer, transport, snapshots, token);

@@ -1,19 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  EnvironmentIdeViewDTO,
-  EnvironmentIdeViewSnapshotDTO,
-} from '@/shared/api/generated/contracts'
+import type { EnvironmentIdeViewDTO } from '@/shared/api/generated/contracts'
 import type { EnvironmentIdeOpenedViewDTO } from '@/features/environment/ide/environment-ide-service'
 import {
   buildOpenRequest,
-  canonicalJson,
   IdeProtocolError,
   normalizeIdeView,
   validateCommandView,
   validateIdeSessionTime,
   validateOpenResponse,
-  validateViewSnapshot,
-  viewFingerprint,
 } from '@/features/environment/ide/ide-contract'
 import type { IdePendingClaim } from '@/features/environment/ide/ide-session-state'
 
@@ -68,15 +62,6 @@ function viewWithoutDirectory(overrides: Partial<EnvironmentIdeViewDTO> = {}): E
   return { ...wire, ...overrides }
 }
 
-function snapshot(overrides: Partial<EnvironmentIdeViewSnapshotDTO> = {}): EnvironmentIdeViewSnapshotDTO {
-  return {
-    daemonInstanceId: DAEMON,
-    revision: '20',
-    view: view(),
-    ...overrides,
-  }
-}
-
 function pending(
   overrides: Partial<Extract<IdePendingClaim, { action: 'resume' }>> = {},
 ): Extract<IdePendingClaim, { action: 'resume' }> {
@@ -94,75 +79,13 @@ function pending(
 }
 
 describe('IDE contract validation', () => {
-  it('canonical JSON is key-order independent and does not collide on path separators', () => {
-    expect(canonicalJson({ b: 1, a: { d: 'x|y', c: ['p|q'] } }))
-      .toBe(canonicalJson({ a: { c: ['p|q'], d: 'x|y' }, b: 1 }))
-    expect(canonicalJson({ path: 'a|b' })).not.toBe(canonicalJson({ path: 'a', extra: 'b' }))
-    expect(viewFingerprint(view())).toBe(viewFingerprint(view()))
-    expect(viewFingerprint(view())).not.toBe(viewFingerprint(malformedView({
-      directory: '/workspace/a',
-      workspacePath: 'b',
-    })))
-  })
-
-  it('accepts a canonical single-view snapshot with revision gaps and bindingEpoch <= revision', () => {
-    const accepted = validateViewSnapshot(ENV, VIEW, BROWSER, snapshot())
-    expect(accepted.revision).toBe('20')
-    expect(accepted.daemonInstanceId).toBe(DAEMON)
-    expect(accepted.view?.bindingEpoch).toBe('10')
-  })
-
-  it('normalizes a wire null directory and an omitted directory to the same no-directory view', () => {
+  it('normalizes a wire null directory to the omitted no-directory view', () => {
     expect(normalizeIdeView({ ...view(), directory: null })).toEqual(viewWithoutDirectory())
-    expect(viewFingerprint({ ...view(), directory: null }))
-      .toBe(viewFingerprint(viewWithoutDirectory()))
-    expect(viewFingerprint(viewWithoutDirectory())).not.toBe(viewFingerprint(view()))
   })
 
-  /** 零根 workspace 没有目录；快照指纹不能因 wire 的 null/缺省写法而冲突。 */
-  it('accepts a zero-root snapshot with a null or omitted directory', () => {
-    const nullDirectory = validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: { ...view(), directory: null },
-    }))
-    const omittedDirectory = validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: viewWithoutDirectory(),
-    }))
-    expect(nullDirectory.view?.directory).toBeUndefined()
-    expect(omittedDirectory.view?.directory).toBeUndefined()
-    expect(omittedDirectory.view?.workspacePath).toBe('/workspace/a|b')
-    expect(viewFingerprint(nullDirectory.view)).toBe(viewFingerprint(omittedDirectory.view))
-  })
-
-  it('rejects a present directory that is empty or contains control characters', () => {
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: malformedView({ directory: '' }),
-    }))).toThrow(IdeProtocolError)
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: malformedView({ directory: '/workspace/\u0000a' }),
-    }))).toThrow(IdeProtocolError)
+  it('rejects a command receipt with control characters in its directory', () => {
     expect(() => validateCommandView(ENV, BROWSER, VIEW, malformedView({
       directory: '/workspace/\u0000a',
-    }))).toThrow(IdeProtocolError)
-  })
-
-  it('rejects a snapshot whose binding epoch exceeds the revision or omits workspacePath', () => {
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      revision: '9',
-    }))).toThrow(IdeProtocolError)
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: malformedView({ workspacePath: undefined }),
-    }))).toThrow(IdeProtocolError)
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: malformedView({ workspacePath: '' }),
-    }))).toThrow(IdeProtocolError)
-  })
-
-  it('rejects entryUrl in a pure read snapshot and mismatched daemon instance', () => {
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: malformedView({ entryUrl: '/ide/x' }),
-    }))).toThrow(IdeProtocolError)
-    expect(() => validateViewSnapshot(ENV, VIEW, BROWSER, snapshot({
-      view: view({ daemonInstanceId: 'd2000000-0000-4000-8000-000000000002' }),
     }))).toThrow(IdeProtocolError)
   })
 

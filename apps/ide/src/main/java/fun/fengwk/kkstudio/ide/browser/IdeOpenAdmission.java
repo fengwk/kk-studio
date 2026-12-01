@@ -71,7 +71,7 @@ public final class IdeOpenAdmission {
           uuid(node, "candidateDaemonInstanceId"));
     }
 
-    ObjectNode toJson() {
+    public ObjectNode toJson() {
       ObjectNode node = JsonNodeFactory.instance.objectNode();
       node.put("eventNodeId", identity.eventNodeId().toString());
       node.put("connectionId", identity.connectionId().toString());
@@ -100,7 +100,7 @@ public final class IdeOpenAdmission {
       Objects.requireNonNull(daemonInstanceId, "daemonInstanceId");
     }
 
-    static Result fromJson(JsonNode value) {
+    public static Result fromJson(JsonNode value) {
       ObjectNode node = JsonCodecSupport.object(value, "open admission result");
       JsonCodecSupport.requireFields(
           node, Set.of("decision", "daemonInstanceId"), "open admission result");
@@ -110,7 +110,7 @@ public final class IdeOpenAdmission {
     }
   }
 
-  static DomainException staleBinding() {
+  public static DomainException staleBinding() {
     return DomainException.conflict(
         "STALE_BINDING", "browser open intent or daemon instance no longer matches");
   }

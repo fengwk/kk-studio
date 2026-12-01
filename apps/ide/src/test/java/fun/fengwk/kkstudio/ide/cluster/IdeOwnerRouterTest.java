@@ -14,18 +14,15 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
@@ -114,7 +111,6 @@ class IdeOwnerRouterTest {
     EnvironmentIdeChangeDirectoryDTO directory = new EnvironmentIdeChangeDirectoryDTO();
     EnvironmentIdeViewBindingDTO binding = new EnvironmentIdeViewBindingDTO();
     EnvironmentIdeCloseViewDTO close = new EnvironmentIdeCloseViewDTO();
-    EnvironmentIdeReadViewDTO read = readViewRequest();
 
     service.changeDirectory(ENV, VIEW, directory, PRINCIPAL);
     service.focusTerminal(ENV, VIEW, binding, PRINCIPAL);
@@ -127,7 +123,6 @@ class IdeOwnerRouterTest {
         binding);
     service.collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     service.closeView(ENV, VIEW, close, PRINCIPAL);
-    service.readView(ENV, VIEW, read, PRINCIPAL);
 
     verify(delegate).changeDirectory(ENV, VIEW, directory, PRINCIPAL);
     verify(delegate).focusTerminal(ENV, VIEW, binding, PRINCIPAL);
@@ -141,7 +136,6 @@ class IdeOwnerRouterTest {
             binding);
     verify(delegate).collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     verify(delegate).closeView(ENV, VIEW, close, PRINCIPAL);
-    verify(delegate).readView(ENV, VIEW, read, PRINCIPAL);
     verifyNoInteractions(remote);
   }
 
@@ -155,19 +149,6 @@ class IdeOwnerRouterTest {
     assertSame(client.view, dto);
     assertEquals(VIEW, client.openViewId);
     assertEquals(List.of("openView"), client.calls);
-    assertTrue(localTransport.commands.isEmpty());
-  }
-
-  @Test
-  void remoteReadUsesTheInternalClientExactlyOnce() {
-    registry.current =
-        Optional.of(ClusterOwnerRoute.remote(NODE_B, URI.create("http://b.internal")));
-
-    EnvironmentIdeViewSnapshotDTO snapshot =
-        service.readView(ENV, VIEW, readViewRequest(), PRINCIPAL);
-
-    assertSame(client.snapshot, snapshot);
-    assertEquals(List.of("readView"), client.calls);
     assertTrue(localTransport.commands.isEmpty());
   }
 
@@ -208,10 +189,6 @@ class IdeOwnerRouterTest {
         assertThrows(
             DomainException.class, () -> service.openView(ENV, VIEW, openViewRequest(), PRINCIPAL));
     assertEquals("DAEMON_NOT_READY", error.reason());
-    DomainException readError =
-        assertThrows(
-            DomainException.class, () -> service.readView(ENV, VIEW, readViewRequest(), PRINCIPAL));
-    assertEquals("DAEMON_NOT_READY", readError.reason());
     assertTrue(client.calls.isEmpty());
     assertTrue(localTransport.commands.isEmpty());
   }
@@ -251,26 +228,14 @@ class IdeOwnerRouterTest {
     service.focusTerminal(ENV, VIEW, binding, PRINCIPAL);
     service.collapseMobile(ENV, VIEW, binding, PRINCIPAL);
     service.closeView(ENV, VIEW, close, PRINCIPAL);
-    service.readView(ENV, VIEW, readViewRequest(), PRINCIPAL);
 
     assertEquals(
-        List.of("changeDirectory", "focusTerminal", "collapseMobile", "closeView", "readView"),
-        client.calls);
+        List.of("changeDirectory", "focusTerminal", "collapseMobile", "closeView"), client.calls);
   }
 
   private static EnvironmentIdeOpenViewDTO openViewRequest() {
     return new EnvironmentIdeOpenViewDTO.Create(
         BROWSER_SESSION, EVENT_NODE, CONNECTION, CLAIM, "4", "/home/dev/project");
-  }
-
-  private static EnvironmentIdeReadViewDTO readViewRequest() {
-    EnvironmentIdeReadViewDTO request = new EnvironmentIdeReadViewDTO();
-    request.setBrowserSessionId(BROWSER_SESSION);
-    request.setEventNodeId(EVENT_NODE);
-    request.setConnectionId(CONNECTION);
-    request.setClaimId(CLAIM);
-    request.setExpectedDaemonInstanceId(DAEMON_INSTANCE);
-    return request;
   }
 
   private static final class StubRegistry implements ClusterNodeRegistry {
@@ -300,7 +265,6 @@ class IdeOwnerRouterTest {
     private final List<String> calls = new ArrayList<>();
     private String openViewId;
     private final EnvironmentIdeViewDTO view = new EnvironmentIdeViewDTO();
-    private final EnvironmentIdeViewSnapshotDTO snapshot = new EnvironmentIdeViewSnapshotDTO();
 
     RecordingClient() {
       super(
@@ -311,8 +275,6 @@ class IdeOwnerRouterTest {
       view.setViewId(VIEW);
       view.setEnvironmentId(ENV.toString());
       view.setDirectory("/home/dev/project");
-      snapshot.setDaemonInstanceId(DAEMON_INSTANCE);
-      snapshot.setRevision(4L);
     }
 
     @Override
@@ -379,17 +341,6 @@ class IdeOwnerRouterTest {
         StudioPrincipal principal) {
       calls.add("collapseMobile");
     }
-
-    @Override
-    public EnvironmentIdeViewSnapshotDTO readView(
-        EnvironmentId environmentId,
-        ClusterOwnerRoute owner,
-        String viewId,
-        EnvironmentIdeReadViewDTO request,
-        StudioPrincipal principal) {
-      calls.add("readView");
-      return snapshot;
-    }
   }
 
   private static final class RecordingTransport extends IdeCommandTransport {
@@ -448,7 +399,7 @@ class IdeOwnerRouterTest {
     public void abandonIde(UUID invocationId) {}
   }
 
-  private static final class AllowGateway extends IdeBrowserUseGateway {
+  private static final class AllowGateway extends IdeBrowserUseAccess {
 
     private AllowGateway() {
       super(mock(IdeBrowserUseClient.class));

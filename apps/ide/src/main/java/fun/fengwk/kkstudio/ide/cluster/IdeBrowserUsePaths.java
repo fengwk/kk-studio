@@ -1,6 +1,7 @@
-package fun.fengwk.kkstudio.ide.browser;
+package fun.fengwk.kkstudio.ide.cluster;
 
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 
 import java.util.UUID;
 

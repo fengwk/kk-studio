@@ -10,8 +10,8 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandCaller;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
@@ -270,7 +270,7 @@ class IdeBindingsTest {
         .build();
   }
 
-  private static final class StubBrowserUse extends IdeBrowserUseGateway {
+  private static final class StubBrowserUse extends IdeBrowserUseAccess {
 
     private boolean matched = true;
     private DomainException failure;

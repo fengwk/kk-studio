@@ -11,8 +11,8 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
@@ -74,7 +74,7 @@ class IdeLeaseCoordinatorTest {
     views.response = views(view(VIEW_1, 7L), view(VIEW_2, 8L));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT,
             USER_ID,
             1L,
@@ -102,7 +102,7 @@ class IdeLeaseCoordinatorTest {
     views.response = views(zeroRoot);
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 44L);
@@ -123,7 +123,7 @@ class IdeLeaseCoordinatorTest {
     gateway.failures.add(new Group(EVENT_NODE, CONNECTION, DOCUMENT));
     gateway.proofs.put(
         new Group(otherNode, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_2, DOCUMENT, 8L))));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 43L);
@@ -149,7 +149,7 @@ class IdeLeaseCoordinatorTest {
     views.response = views(view(VIEW_1, 7L));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
     gateway.afterQuery =
         () -> transport.identity = new DaemonConnectionIdentity(ENV, "other-daemon");
@@ -169,7 +169,7 @@ class IdeLeaseCoordinatorTest {
     views.response = views(reported);
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_2, DOCUMENT, 7L))));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 44L);
@@ -226,7 +226,7 @@ class IdeLeaseCoordinatorTest {
     views.response = views(view(VIEW_1, 7L));
     gateway.proofs.put(
         new Group(EVENT_NODE, CONNECTION, DOCUMENT),
-        new IdeBrowserUseGateway.Proofs(
+        new IdeBrowserUseAccess.Proofs(
             DOCUMENT, USER_ID, 1L, List.of(proof(VIEW_1, DOCUMENT, 7L))));
 
     coordinator.onHeartbeat(ENV, IDENTITY, 50L);
@@ -261,8 +261,8 @@ class IdeLeaseCoordinatorTest {
     return dto;
   }
 
-  private static IdeBrowserUseGateway.Proof proof(UUID viewId, UUID browserSessionId, long epoch) {
-    return new IdeBrowserUseGateway.Proof(ENV, viewId, browserSessionId, USER_ID, epoch);
+  private static IdeBrowserUseAccess.Proof proof(UUID viewId, UUID browserSessionId, long epoch) {
+    return new IdeBrowserUseAccess.Proof(ENV, viewId, browserSessionId, USER_ID, epoch);
   }
 
   private record Group(UUID eventNodeId, UUID connectionId, UUID browserSessionId) {}
@@ -281,7 +281,7 @@ class IdeLeaseCoordinatorTest {
       super(
           mock(IdeCommandTransport.class),
           new IdeBootstrapTicketService(),
-          mock(IdeBrowserUseGateway.class),
+          mock(IdeBrowserUseAccess.class),
           mock(IdeViewSnapshotStore.class),
           IdeViewService.DEFAULT_COMMAND_TIMEOUT,
           mock(SessionBlobAccess.class),
@@ -347,7 +347,7 @@ class IdeLeaseCoordinatorTest {
     public void abandonIde(UUID invocationId) {}
   }
 
-  private static final class FakeGateway extends IdeBrowserUseGateway {
+  private static final class FakeGateway extends IdeBrowserUseAccess {
 
     private FakeGateway() {
       super(mock(IdeBrowserUseClient.class));

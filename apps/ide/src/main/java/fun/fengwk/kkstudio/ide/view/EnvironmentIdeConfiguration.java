@@ -7,7 +7,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
@@ -49,7 +49,7 @@ public class EnvironmentIdeConfiguration {
   public IdeViewService ideViewService(
       IdeCommandTransport ideCommandTransport,
       IdeBootstrapTicketService bootstrapTickets,
-      IdeBrowserUseGateway browserUse,
+      IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
       SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService) {
@@ -75,7 +75,7 @@ public class EnvironmentIdeConfiguration {
   public IdeLeaseCoordinator ideLeaseCoordinator(
       IdeViewService ideViewService,
       IdeCommandTransport ideCommandTransport,
-      IdeBrowserUseGateway browserUse,
+      IdeBrowserUseAccess browserUse,
       @Qualifier("ideLeaseExecutor") ExecutorService ideLeaseExecutor) {
     return new IdeLeaseCoordinator(
         ideViewService, ideCommandTransport, browserUse, ideLeaseExecutor);

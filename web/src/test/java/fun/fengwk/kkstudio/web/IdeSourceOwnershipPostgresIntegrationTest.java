@@ -20,7 +20,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionHandler;
@@ -74,7 +74,7 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A), view(VIEW_B)));
     IdeBrowserSessionHandler handler =
         new IdeBrowserSessionHandler(
-            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseAccess.class));
 
     String firstCookie = bootstrap(handler, tickets, first, VIEW_A, "/workspaces/first");
     String secondCookie = bootstrap(handler, tickets, second, VIEW_B, "/workspaces/second");

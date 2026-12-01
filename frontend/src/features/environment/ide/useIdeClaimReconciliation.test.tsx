@@ -21,7 +21,6 @@ vi.mock('@/features/environment/ide/environment-ide-service', async (importOrigi
   return {
     ...actual,
     openIdeView: vi.fn(),
-    readIdeView: vi.fn(),
     applyIdeMobileLayout: vi.fn(),
     probeIdeViewSession: vi.fn(),
     renewIdeViewSession: vi.fn(),
@@ -29,7 +28,6 @@ vi.mock('@/features/environment/ide/environment-ide-service', async (importOrigi
 })
 
 const openIdeViewMock = vi.mocked(ideService.openIdeView)
-const readIdeViewMock = vi.mocked(ideService.readIdeView)
 const probeSessionMock = vi.mocked(ideService.probeIdeViewSession)
 
 const USER = 'u-test'
@@ -135,7 +133,7 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     vi.useRealTimers()
   })
 
-  it('persists intentRevision from a single blocking ACK before sending PUT and never calls pre-GET', async () => {
+  it('persists intentRevision from a single blocking ACK before sending one PUT', async () => {
     const storage = new MemoryStorage()
     const { result, harness } = setupHook(storage)
     const { ideUseFrames } = autoAckSocket(harness, NODE_A, CONN_A)
@@ -170,8 +168,11 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       expect(result.current.views[VIEW]?.status).toBe('ready')
     })
 
-    expect(readIdeViewMock).not.toHaveBeenCalled()
+    act(() => {
+      result.current.ensureView(ENV, VIEW)
+    })
     expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+    expect(openIdeViewMock.mock.calls[0]?.[2]).toMatchObject({ action: 'create', intentRevision: '1' })
     expect(persistedBeforePut).toMatchObject({
       action: 'create',
       viewId: VIEW,

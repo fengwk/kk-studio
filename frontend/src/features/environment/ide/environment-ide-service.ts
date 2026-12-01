@@ -1,16 +1,10 @@
 import { executeFetch, request, type RequestOptions } from '@/shared/api/client'
 import type {
-  ApiRoutes,
   EnvironmentIdeChangeDirectoryDTO,
   EnvironmentIdeCloseViewDTO,
   EnvironmentIdeViewBindingDTO,
   EnvironmentIdeViewDTO,
-  EnvironmentIdeViewSnapshotDTO,
 } from '@/shared/api/generated/contracts'
-
-type ReadViewQuery = ApiRoutes[
-  'GET /api/ide/environments/{environmentId}/views/{viewId}'
-] extends { query: infer Query } ? Query : never
 
 export type EnvironmentIdeOpenAction = 'create' | 'resume' | 'recover'
 
@@ -92,21 +86,6 @@ export function renewIdeViewSession(
     method: 'POST',
     signal: options?.signal,
     timeoutMs: options?.timeoutMs,
-  })
-}
-
-/**
- * 纯读单个 view 的权威快照；不创建、不续租、不发票据。
- * 显式 query 参数全部来自当前已 ACK 的浏览器使用意图。
- */
-export function readIdeView(
-  environmentId: string,
-  viewId: string,
-  query: ReadViewQuery,
-): Promise<EnvironmentIdeViewSnapshotDTO> {
-  return request('GET /api/ide/environments/{environmentId}/views/{viewId}', {
-    path: { environmentId, viewId },
-    query,
   })
 }
 

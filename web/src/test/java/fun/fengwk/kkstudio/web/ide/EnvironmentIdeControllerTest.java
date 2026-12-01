@@ -30,7 +30,7 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
@@ -38,10 +38,8 @@ import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
@@ -125,38 +123,14 @@ class EnvironmentIdeControllerTest {
     assertEquals(7L, body.getValue().getBindingEpoch());
   }
 
-  /** 纯读 GET 使用显式 query DTO，直接返回权威快照且绝不携带 entryUrl。 */
+  /** 单视图 GET 已移除；仅支持 PUT 的视图资源必须拒绝 GET，且不得调用 owner router。 */
   @Test
-  void readViewForwardsExplicitQueryAndReturnsSnapshotWithoutEntryUrl() throws Exception {
-    EnvironmentIdeViewDTO view = view("/workspace");
-    EnvironmentIdeViewSnapshotDTO snapshot = new EnvironmentIdeViewSnapshotDTO();
-    snapshot.setDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-    snapshot.setRevision(9L);
-    snapshot.setView(view);
-    when(ideOwnerRouter.readView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
-        .thenReturn(snapshot);
-
+  void removedSingleViewGetEndpointIsMethodNotAllowed() throws Exception {
     mockMvc
-        .perform(
-            get("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
-                .param("browserSessionId", DOCUMENT_ID)
-                .param("eventNodeId", "11111111-1111-4111-8111-111111111111")
-                .param("connectionId", "22222222-2222-4222-8222-222222222222")
-                .param("claimId", "33333333-3333-4333-8333-333333333333")
-                .param("expectedDaemonInstanceId", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.daemonInstanceId").value("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"))
-        .andExpect(jsonPath("$.revision").value(9))
-        .andExpect(jsonPath("$.view.viewId").value(VIEW_ID))
-        .andExpect(jsonPath("$.view.entryUrl").doesNotExist());
+        .perform(get("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID))
+        .andExpect(status().isMethodNotAllowed());
 
-    ArgumentCaptor<EnvironmentIdeReadViewDTO> request =
-        ArgumentCaptor.forClass(EnvironmentIdeReadViewDTO.class);
-    verify(ideOwnerRouter)
-        .readView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
-    assertEquals(DOCUMENT_ID, request.getValue().getBrowserSessionId());
-    assertEquals(
-        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", request.getValue().getExpectedDaemonInstanceId());
+    verifyNoInteractions(ideOwnerRouter);
   }
 
   /** 意图：OPEN_VIEW 返回 200 与受控 entryUrl，并把路径中的 environmentId 与请求体原样转发给服务。 */
@@ -438,7 +412,7 @@ class EnvironmentIdeControllerTest {
         new IdeViewService(
             transport,
             new IdeBootstrapTicketService(),
-            mock(IdeBrowserUseGateway.class),
+            mock(IdeBrowserUseAccess.class),
             new IdeViewSnapshotStore(environmentId -> Optional.empty()),
             Duration.ofSeconds(5),
             mock(SessionBlobAccess.class),

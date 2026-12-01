@@ -9,10 +9,8 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeManagedWindowDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
-import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
@@ -119,23 +117,6 @@ public class IdeClusterClient {
           "IDE_UNAVAILABLE", "cluster IDE owner returned an invalid window list");
     }
     return List.of(windows);
-  }
-
-  public EnvironmentIdeViewSnapshotDTO readView(
-      EnvironmentId environmentId,
-      ClusterOwnerRoute owner,
-      String viewId,
-      EnvironmentIdeReadViewDTO request,
-      StudioPrincipal principal) {
-    return exchange(
-        "GET",
-        IdeInternalPaths.withPrincipal(
-            IdeInternalPaths.viewPath(environmentId, viewId, request), principal),
-        owner,
-        null,
-        EnvironmentIdeViewSnapshotDTO.class,
-        true,
-        false);
   }
 
   public void focusTerminal(

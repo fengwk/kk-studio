@@ -20,15 +20,16 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUsePaths;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeInternalController;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseInternalController;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUsePaths;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
@@ -37,7 +38,6 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
-import fun.fengwk.kkstudio.ide.http.IdeBrowserUseInternalController;
 import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
@@ -153,7 +153,7 @@ class IdeThreeNodeHttpFixtureTest {
         new IdeViewService(
             daemonTransport,
             new IdeBootstrapTicketService(),
-            new IdeBrowserUseGateway(browserClientC),
+            new IdeBrowserUseAccess(browserClientC),
             new IdeViewSnapshotStore(daemonTransport),
             TIMEOUT,
             mock(SessionBlobAccess.class),

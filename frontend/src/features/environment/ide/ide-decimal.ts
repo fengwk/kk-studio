@@ -1,5 +1,4 @@
-/** wire 上的十进制整数：`revision` 允许 0，`bindingEpoch` 必须为正。 */
-export const CANONICAL_NON_NEGATIVE_DECIMAL = /^(0|[1-9][0-9]*)$/
+/** wire 上的正 canonical 十进制整数。 */
 export const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
 const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
 

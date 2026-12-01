@@ -24,7 +24,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
@@ -70,7 +70,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private ObjectMapper mapper;
 
   @MockitoBean private IdeCommandTransport ideCommandTransport;
-  @MockitoBean private IdeBrowserUseGateway browserUseGateway;
+  @MockitoBean private IdeBrowserUseAccess browserUseGateway;
   @MockitoBean private JdbcClusterNodeRegistry clusterNodeRegistry;
 
   private MockMvc mvc;

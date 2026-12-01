@@ -5,9 +5,9 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
-import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
+import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,11 +21,11 @@ import java.util.UUID;
  * <p>生产实现委托 {@code IdeBrowserUseClient}：本节点是事件节点时读本地登记，否则按 {@code eventNodeId} 单跳认证查询。查询失败必须抛出不可用，
  * 不能用「没有证据」伪造成「没有使用」；claim 前只接受完全相同的 environment/view/browser session/claim 意图。
  */
-public class IdeBrowserUseGateway {
+public class IdeBrowserUseAccess {
 
   private final IdeBrowserUseClient client;
 
-  public IdeBrowserUseGateway(IdeBrowserUseClient client) {
+  public IdeBrowserUseAccess(IdeBrowserUseClient client) {
     this.client = Objects.requireNonNull(client, "client");
   }
 

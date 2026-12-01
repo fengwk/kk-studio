@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.ide.view;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
@@ -20,12 +20,12 @@ import java.util.UUID;
 final class IdeBindings {
 
   private final IdeCommandTransport transport;
-  private final IdeBrowserUseGateway browserUse;
+  private final IdeBrowserUseAccess browserUse;
   private final IdeSnapshots snapshots;
   private final Map<UserBindingKey, UserBinding> userBindings = new HashMap<>();
 
   IdeBindings(
-      IdeCommandTransport transport, IdeBrowserUseGateway browserUse, IdeSnapshots snapshots) {
+      IdeCommandTransport transport, IdeBrowserUseAccess browserUse, IdeSnapshots snapshots) {
     this.transport = Objects.requireNonNull(transport, "transport");
     this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
@@ -200,7 +200,7 @@ final class IdeBindings {
         browserUse
             .authenticatedBoundProofs(
                 view.eventNodeId(), view.connectionId(), view.browserSessionId())
-            .map(IdeBrowserUseGateway.Proofs::userId)
+            .map(IdeBrowserUseAccess.Proofs::userId)
             .orElseThrow(IdeBindings::notFound);
     synchronized (this) {
       snapshots.requireCurrentGeneration(identity);
