@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.model.provider.impl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -124,19 +123,36 @@ class ProviderModelDiscoveryTest {
     assertEquals("gk", requestHeaders.get().getFirst("x-goog-api-key"));
   }
 
-  /** 非 2xx 返回状态与截断后的正文，便于用户定位认证或地址问题。 */
+  /** 上游错误正文中的私有信息不进入可展示的异常消息。 */
   @Test
-  void reportsHttpFailureWithTruncatedBody() {
-    respond(401, "x".repeat(ProviderModelDiscovery.MAX_ERROR_BODY_CHARS + 10));
+  void reportsHttpStatusWithoutErrorBody() {
+    respond(401, "synthetic-upstream-error-body-marker");
 
     ProviderModelDiscovery.Failure failure =
         assertThrows(
             ProviderModelDiscovery.Failure.class,
-            () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/v1"), "bad"));
+            () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/v1"), null));
 
-    assertTrue(failure.getMessage().startsWith("Provider model list returned HTTP 401\n"));
-    assertTrue(failure.getMessage().endsWith(ProviderErrorHelper.TRUNCATION_MARKER));
-    assertFalse(failure.getMessage().contains("bad"));
+    assertEquals("Provider model list returned HTTP 401", failure.getMessage());
+  }
+
+  /** 即使错误正文在声明的长度前中断，也不尝试完整读取。 */
+  @Test
+  void reportsHttpStatusWithIncompleteErrorBody() {
+    server.createContext(
+        "/incomplete/models",
+        exchange -> {
+          try (exchange) {
+            exchange.sendResponseHeaders(401, 10);
+          }
+        });
+
+    ProviderModelDiscovery.Failure failure =
+        assertThrows(
+            ProviderModelDiscovery.Failure.class,
+            () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/incomplete"), null));
+
+    assertEquals("Provider model list returned HTTP 401", failure.getMessage());
   }
 
   @Test
@@ -171,9 +187,13 @@ class ProviderModelDiscoveryTest {
   void rejectsOversizedBodies() {
     respond(200, " ".repeat(ProviderModelDiscovery.MAX_BODY_BYTES + 1));
 
-    assertThrows(
-        ProviderModelDiscovery.Failure.class,
-        () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/v1"), null));
+    ProviderModelDiscovery.Failure failure =
+        assertThrows(
+            ProviderModelDiscovery.Failure.class,
+            () -> discovery().listModelIds(ProviderType.OPENAI, baseUrl("/v1"), null));
+    assertEquals(
+        "Provider model list response exceeds " + ProviderModelDiscovery.MAX_BODY_BYTES + " bytes",
+        failure.getMessage());
   }
 
   @Test

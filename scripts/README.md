@@ -43,8 +43,8 @@ systemd/launchd 服务，测试入口见
 
 | 任务 | 入口 | 前置条件与影响 |
 | --- | --- | --- |
-| 默认免费 L1 API 矩阵 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | JDK 21、Maven、Node、curl，Backend/Vite 可复用或由入口启动；报告在 `reports/e2e` |
-| 真模型、Tool、Branch、UI、Canvas 扩展 | 同一 E2E 入口：`--real`、`--real-model <idSuffix>`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-storage`、`--with-canvas-function` | `--real` 默认需 4 个 Provider 的 8 个 `TEST_*` URL/key；`--real-model` 隐含 real，只需并同步所选模型的 pair，且选择用于真实模型、UI、stop、branch、Tool case；不绕过各 case 的 capability 前置条件。branch 隐含 real；tools 启动/复用 Daemon；UI 需 Playwright；Canvas storage 需 S3，function 使用免费 fake 并隐含 storage + rebuild |
+| 默认免费 L1 API 矩阵 | [dev/verify/e2e/run.sh](dev/verify/e2e/run.sh) | `JAVA_HOME_21`、Maven、Node/npm、curl、lsof 和 Docker Compose；入口启动本次专用的 Backend/Vite 与依赖栈，退出时清理；报告在 `reports/e2e` |
+| 真模型、Tool、Branch、UI、Canvas 扩展 | 同一 E2E 入口：`--real`、`--real-model <idSuffix>`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-storage`、`--with-canvas-function` | `--real` 会向真实 Provider 发请求，可能计费；默认需 4 组 `TEST_*` URL/key。`--real-model` 隐含 `--real`，只需所选模型的凭据对；`--with-branch` 也隐含 `--real`。`--with-tools` 启动 Daemon，UI 需 Playwright。真实图片用例须同时传 `--real --with-canvas-storage`，真实附件工具用例还需 `--with-tools`。`--with-canvas-function` 使用 fake，并隐含 storage 和 rebuild |
 | 免费双节点矩阵 | 同一 E2E 入口：`--distributed` | 需 Docker；不能与 real/tools/branch/UI/storage/function 组合，结束清理隔离栈与数据卷 |
 | 双节点栈生命周期 | [dev/verify/e2e/distributed.sh](dev/verify/e2e/distributed.sh) | Docker Engine 与 Compose v2；创建/删除容器、网络和数据卷 |
 | 本机免费性能基线 | [dev/verify/performance/run.sh](dev/verify/performance/run.sh) | Docker、Node；构建隔离测试镜像、短时压测，报告在 `reports/performance`，不是无 Docker 的纯离线构建 |
@@ -53,14 +53,14 @@ systemd/launchd 服务，测试入口见
 | Agent 可靠性矩阵 | [dev/verify/reliability/run-agent-matrix.mjs](dev/verify/reliability/run-agent-matrix.mjs) | Node、Docker、可靠性栈与 `TEST_MINIMAX_*`；真实付费模型调用 |
 | SBOM、依赖与镜像漏洞检查 | [dev/verify/supply-chain/run.sh](dev/verify/supply-chain/run.sh) `sbom` / `audit` / `image` / `all` | 按子命令需 JDK 21/Maven、Node/npm、Docker、git 与网络；访问 registry、NVD/漏洞库，报告在 `reports/supply-chain`；`test` 只运行脚本测试 |
 | 隔离栈应用 smoke | [dev/verify/smoke/offline-workspace.sh](dev/verify/smoke/offline-workspace.sh) | Docker，`--with-app` 另需 Node，覆盖 Blob、Canvas revision/typed commands、fake Function 与工作区对话；创建/删除栈与数据卷 |
-| Seedance prepare-only smoke | [dev/verify/smoke/seedance-prepare.mjs](dev/verify/smoke/seedance-prepare.mjs) | 显式 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、`SEEDANCE_WORKSPACE_ID`、`OPENCLI_HUB_BASE_URL`；只做页面准备，不提交生成或下载视频 |
+| Seedance prepare-only smoke | [完整命令与前置条件](../deploy/test/README.md#真实-seedance-prepare-only-边界) | 唯一参数为 `--confirm-prepare-only`；设置 `RUN_REAL_SEEDANCE_PREPARE_SMOKE=1`、`SEEDANCE_WORKSPACE_ID`、`OPENCLI_HUB_BASE_URL`，通过环境提供 `OPENCLI_API_KEY`。访问真实 Hub，只准备页面，不提交生成或下载视频 |
 | 文档与仓库结构 | [dev/verify/repository/check.mjs](dev/verify/repository/check.mjs) | Node，只读 |
 | 主题映射与 VSIX 结构 | [dev/preview/vscode-theme/check.py](dev/preview/vscode-theme/check.py) | Python 3.10+ 标准库，临时目录双次构建；检查 token、语法高亮、包结构与基础对比度，不启动 VS Code |
-| 生成契约（前端传输、Daemon 协议代码与能力 Schema）生成/漂移 | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node；按 Web 控制器签名用真实 HTTP Jackson mapper 生成/比对 [frontend/src/shared/api/generated/contracts.ts](../frontend/src/shared/api/generated/contracts.ts)，根据 control.proto 校验 [daemon/internal/protocol](../daemon/internal/protocol)，并通过 capabilities.mjs 校验 Java classpath Schema 与 Go Schema 一致，只跑 `-pl web -am` 定向 reactor；`check.sh` 只读，`write.sh` 会改协议代码或前端契约，需人工审阅 diff。`mvn verify` 跑 Java 产物测试（含前端契约与能力 Schema 逐字节比较），不执行这个 shell，也不跑 Go schema 测试 |
+| 生成契约（前端传输、Daemon 协议代码与能力 Schema）生成/漂移 | [dev/verify/generated-contracts/check.sh](dev/verify/generated-contracts/check.sh)（更新用 [write.sh](dev/verify/generated-contracts/write.sh)） | Go 1.27.4、JDK 21、Maven、Node；按 Web 控制器签名用真实 HTTP Jackson mapper 生成/比对 [frontend/src/shared/api/generated/contracts.ts](../frontend/src/shared/api/generated/contracts.ts)，根据 control.proto 校验 [daemon/internal/protocol](../daemon/internal/protocol)，并通过 capabilities.mjs 校验 Java classpath Schema 与 Go Schema 一致，只跑 `-pl web -am` 定向 reactor；`check.sh` 只读，`write.sh` 会改协议代码或前端契约，需人工审阅 diff。`env JAVA_HOME="$JAVA_HOME_21" mvn verify` 跑 Java 产物测试（含前端契约与能力 Schema 逐字节比较），不执行这个 shell，也不跑 Go schema 测试 |
 | 当前代码树敏感数据门禁 | [dev/verify/repository/check-sensitive-data.mjs](dev/verify/repository/check-sensitive-data.mjs) | Node、git，只读；命中只报告规则与位置，不回显敏感值 |
 | Git 历史敏感数据审计 | [dev/verify/repository/check-sensitive-history.mjs](dev/verify/repository/check-sensitive-history.mjs) | Node、git；扫描本地可见 refs 与当前树，可选抓取公开 PR refs 到隔离临时仓库；`--baseline` 只让门禁忽略该 revision 已可达对象里的命中，报告仍完整；Daemon Release 同时检查公开 PR refs，以上一个发布 tag 为基线，之后新出现的高置信度命中或扫描不完整时停止，脱敏报告留在 runner 临时目录 |
 
-E2E 的精确 case 列表以 `run.sh --list` / `--docs` 为准，分类与执行路径见[开发与测试](../docs/operations/development-and-testing.md)。
+`run.sh --list` / `--docs` 只列出 API case，不启动测试栈。UI case ID 查阅 [UI runner](dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](dev/verify/e2e/ui/composer-matrix.mjs)，用 `run.sh --ui --only CASE_ID` 选择。分类与执行方式见[开发与测试](../docs/operations/development-and-testing.md#e2e)。
 
 ## 发布与数据库维护
 

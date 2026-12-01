@@ -102,7 +102,7 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 | 校验 Compose 配置 | `docker compose -f deploy/local/compose.yaml config --quiet` 等，见下文 |
 | 隔离栈 smoke | `./scripts/dev/verify/smoke/offline-workspace.sh`；`--with-app` 增加应用契约，见 [deploy/test](../../deploy/test/README.md) |
 | 免费 API 契约矩阵 | [`./scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh) |
-| 确认矩阵有哪些 case | `./scripts/dev/verify/e2e/run.sh --list`、`./scripts/dev/verify/e2e/run.sh --docs` |
+| 查 API case 与执行条件 | `./scripts/dev/verify/e2e/run.sh --list`、`./scripts/dev/verify/e2e/run.sh --docs`；UI case 见 [E2E](#e2e) |
 | 文档与敏感数据门禁 | `node scripts/dev/verify/repository/check.mjs`、`node scripts/dev/verify/repository/check-sensitive-data.mjs` |
 | 可靠性确定性回归 | `./scripts/dev/verify/reliability/regression.sh --iterations 1` |
 | 离线性能基线 | `./scripts/dev/verify/performance/run.sh` |
@@ -114,8 +114,6 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 免费只表示不调用付费模型，不表示无副作用：E2E 会写测试数据，离线 smoke/性能入口会建镜像、
 启停容器并删除同名测试栈卷；供应链除离线 `test` 子命令外还可能下载依赖、漏洞库或镜像。
 Canvas E2E 创建的画布不会通过 HTTP 删除，应使用可丢弃的测试数据环境。
-
-E2E 自身的 L1–L5 是 API case 的 level 分组，含义见下文 E2E 章节。
 
 ### 真实 IDE 与 Daemon 验收
 
@@ -129,7 +127,7 @@ Studio → Daemon → code-server 的真实链路入口是
 `-Dkk-studio.it.ide.code-server-release`。可用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
 该入口使用真实控制连接、Web 数据面和浏览器页面，不拦截 `/views`，并以服务端权威快照验证绑定。浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 等场景必须使用同一真实浏览器入口验证；只有实际完成并报告的场景才算覆盖，不预设或编造用例数。显式给出无效 Node、发行目录或 Playwright 路径必须使测试失败，不能降级为 skipped 或本地 stub。
 
-测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 Maven `test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/events` 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
+测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/events` 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
 
 ### CI 验证与镜像发布
 
@@ -146,8 +144,8 @@ gh workflow run docker-publish.yml --ref dev -f validate_only=true
 但整个镜像发布 job 会被跳过；它与发布使用独立并发组，不会取消同分支正在进行的镜像发布。
 启动测试使用可丢弃 PostgreSQL 17 与私有 MinIO，验证当前空库能通过正常生产入口启动并提供健康检查与模型目录 API。
 Java 门禁安装 FFmpeg 和 libheif 开发依赖，编译 `kk-studio-heif-probe` 并加入 PATH；上传测试由 Studio 探测真实图片尺寸。
-V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。Java 门禁以
-`mvn -B -ntp -Pdistribution verify` 启动完整仓库测试与覆盖率，并在同次 reactor 中只打包一次带内嵌
+V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。Java 门禁使用 JDK 21；本地执行同一 Maven 目标时用
+`env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -Pdistribution verify`。该目标启动完整仓库测试与覆盖率，并在同次 reactor 中只打包一次带内嵌
 React 产物的发行 Fat JAR；其后的必需步骤先用同一 JAR 验证生产入口启动，并单独校验生成的
 control protocol code 与提交产物一致。通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
 `main` publish 只下载同 run、同 SHA 的该 artifact，
@@ -266,8 +264,7 @@ env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -Pdistribution -pl web -am clean packa
 ```
 
 `distribution` profile 在 `prepare-package` 安装 Node 与 npm、对 [`frontend/`](../../frontend/) 执行
-`npm ci` 与 `npm run build`，并把产物打进 `BOOT-INF/classes/static`；普通 `mvn test` /
-`mvn package` 不激活它。启动命令见
+`npm ci` 与 `npm run build`，并把产物打进 `BOOT-INF/classes/static`；未启用该 profile 的 `test` 和 `package` 不构建前端。启动命令见
 [构建可运行产物](deployment.md#构建可运行产物)。
 
 ## Frontend 检查
@@ -319,8 +316,7 @@ npm --prefix frontend run build:browser
 首轮失败时，各 project 的报告目录（如 `reports/layout/`）保留 `trace.zip` 与失败截图，在 `frontend/` 执行
 `npx playwright show-trace <trace>` 可检查时间线、DOM 快照、网络请求与控制台。
 
-改动前端如果影响 API 契约、首发顺序或 usage 语义，需要同步更新 E2E 矩阵 case 与本文的分类说明；精确 case
-inventory 由 `node scripts/dev/verify/e2e/run-matrix.mjs --list` 与 `--docs` 提供，不在文档里复制。
+改动前端如果影响 API 契约、首发顺序或 usage 语义，需要同步更新 [E2E](#e2e) 矩阵 case 与分类说明。
 
 ## Compose、静态资源与文档门禁
 
@@ -366,35 +362,37 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 ## E2E
 
-标准入口是 [scripts/dev/verify/e2e/run.sh](../../scripts/dev/verify/e2e/run.sh)：
+从仓库根使用 [scripts/dev/verify/e2e/run.sh](../../scripts/dev/verify/e2e/run.sh)。先查 API case 的 ID 和 `requires`；这两条命令不启动测试栈：
+
+```bash
+./scripts/dev/verify/e2e/run.sh --list
+./scripts/dev/verify/e2e/run.sh --docs
+```
+
+运行前设置 `JAVA_HOME_21`、启动 Docker，并执行 `npm --prefix frontend ci`。首次运行 UI 时，在 `frontend/` 执行 `npx playwright install chromium`。默认运行免费 L1 API；只验证附件上传契约时不传 `--with-canvas-storage`，单跑 UI case 用 `--ui --only`：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh
-./scripts/dev/verify/e2e/run.sh --rebuild
-./scripts/dev/verify/e2e/run.sh --real
-./scripts/dev/verify/e2e/run.sh --real-model openai_responses
-./scripts/dev/verify/e2e/run.sh --with-tools
-./scripts/dev/verify/e2e/run.sh --real --with-branch
-./scripts/dev/verify/e2e/run.sh --with-canvas-storage
-./scripts/dev/verify/e2e/run.sh --with-canvas-function
-./scripts/dev/verify/e2e/run.sh --real --with-tools --with-canvas-storage
-./scripts/dev/verify/e2e/run.sh --distributed
-./scripts/dev/verify/e2e/run.sh --ui
-./scripts/dev/verify/e2e/run.sh --only CASE_ID
-./scripts/dev/verify/e2e/run.sh --level L1
-./scripts/dev/verify/e2e/run.sh --list
-./scripts/dev/verify/e2e/run.sh --docs
+./scripts/dev/verify/e2e/run.sh --level L1 --only canvas.storage_upload_contract
+./scripts/dev/verify/e2e/run.sh --ui --only ui.workspace.thread.snapshot_reload
+```
+
+真实图片和附件工具用例会向真实 Provider 发请求，可能计费。取得付费授权并配置下文所需凭据后，再按用例选择：
+
+```bash
+./scripts/dev/verify/e2e/run.sh --real --with-canvas-storage --only real.image_input.openai_responses
+./scripts/dev/verify/e2e/run.sh --real --with-tools --with-canvas-storage --only tool.read_turn
 ```
 
 | Flag | 语义 |
 | --- | --- |
 | `--rebuild` | Java 21 clean package 并重启 backend/frontend；带 tools 时也用 Go 1.27.4 构建并重启 Daemon |
-| `--real` | 启用真实 Provider case；默认同步并检查全部四组完整 `TEST_*_BASE_URL` / `TEST_*_API_KEY` |
+| `--real` | 启用可能计费的真实 Provider case；默认同步并检查全部四组完整 `TEST_*_BASE_URL` / `TEST_*_API_KEY` |
 | `--real-model <idSuffix>` | 隐含 `--real`，只同步并检查所选模型对应的一组 credential pair，并将所选模型用于真实模型 case，包括 UI、stop、branch 与 Tool；可用值见「真实 Provider 与付费边界」。该选择不绕过 Tool、UI、存储等 capability 前置条件 |
 | `--results-only` | 隔离付费验收只保留固定 case ID、状态、耗时和计数；须与真实模式并用，可叠加 `--ui` |
 | `--with-tools` | 启用 Daemon/Tool case；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
-| `--with-canvas-storage` | 允许依赖附件存储的真实模型、工具用例；默认 L1 的 Session/Canvas Blob 契约用例不需要此开关 |
+| `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；默认 L1 的 Session/Canvas Blob 契约不需要此开关 |
 | `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用工作区 Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
 | `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合 |
 | `--ui` | 在 API 矩阵后执行 Playwright Workspace UI 矩阵，截图并入同一 run |
@@ -402,10 +400,9 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
 | `--list` / `--docs` | 列出完整已注册的 API case、level 和 `requires`；`--docs` 另打印逐项契约。不启动栈或运行 case，也不列出 UI case。与 `--real-model` 并用时仍展示完整 inventory，不因模型选择裁剪清单 |
 
-矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5
-双节点分布式，外加独立的 UI 矩阵。每个 level 的 case 数、标题、输入、期望 wire 与覆盖边界
-以 `--list` / `--docs` 当前输出为准，不要复制 case 清单；默认执行哪些 case 由 flag 组合和 case 的
-`requires` 共同决定。默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
+
+默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
 精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算；它不调用真实 Provider。真实图片识别属于 L2。
@@ -420,7 +417,6 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 
 默认 backend URL 是 `http://127.0.0.1:18081`，frontend URL 是 `http://127.0.0.1:5173`。单实例 runner
 每次启动自己管理的 Backend、Vite 和独立 Compose 依赖栈；不会复用已有 Backend/Frontend，也不会杀占用端口的进程。
-首次运行前在当前工作树执行 `npm --prefix frontend ci`。
 端口被占用时 runner 会报错退出。需要避开冲突时可手动指定宿主端口，例如：
 
 ```bash
@@ -451,8 +447,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `lib/daemon-bootstrap.sh` 在 `runtime/e2e/daemon` 物化，安装与容器内选择器的区别见
 [Environment Daemon](environment-daemon.md)。
 
-执行 `--ui` 前必须完成 `npm --prefix frontend ci`，因为 Playwright 从
-[frontend/package.json](../../frontend/package.json) 加载。`--ui` 除执行工作区 smoke（`ui.workspace.smoke`）、环境管理页契约（`ui.environments.page_loads`）及带参数门禁的 Canvas/真实模型用例（`--with-canvas-function` / `--real` / `--with-tools`）外，还运行覆盖 Composer、Thread 重载恢复、Debug、Footer、多窗格隔离与 Settings CAS 的工作区 UI 回归矩阵（可用 `--ui --only CASE_ID` 按 ID 单跑，例如 `./scripts/dev/verify/e2e/run.sh --ui --only ui.workspace.thread.snapshot_reload`）。
+`--ui` 除执行工作区 smoke（`ui.workspace.smoke`）、环境管理页契约（`ui.environments.page_loads`）及带参数门禁的 Canvas/真实模型用例（`--with-canvas-function` / `--real` / `--with-tools`）外，还运行覆盖 Composer、Thread 重载恢复、Debug、Footer、多窗格隔离与 Settings CAS 的工作区 UI 回归矩阵。
 其中 `ui.workspace.smoke` 通过登录表单以 E2E 管理员账号登录（不打印密码），进入工作区并在默认新会话窗格配置临时默认 Agent（绑定本地离线
 mock 模型 Provider，不隐式分配环境），发送首条消息创建会话，校验目录树出现该 Session 且窗格标题切换为对应会话线程名，
 然后打开 `/settings/preferences` 并返回工作区，截图写入 `reports/e2e/`。`ui.environments.page_loads`
@@ -549,7 +544,7 @@ Gemini implicit cache 是机会性能力，零缓存不会导致失败：**Gemin
 已授权付费、且 `TEST_ANTHROPIC_BASE_URL` / `TEST_ANTHROPIC_API_KEY` 完整时，可显式运行：
 
 ```bash
-env JAVA_HOME=$JAVA_HOME_21 KK_STUDIO_REAL_CACHE_PROBE=true \
+env JAVA_HOME="$JAVA_HOME_21" KK_STUDIO_REAL_CACHE_PROBE=true \
   mvn -pl harness/model -am -Dtest=AnthropicHistoryCacheLiveProbeTest \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
@@ -568,11 +563,7 @@ system 很短，两组都保留其固定的 ephemeral 标记。
 `E2E_BUILTIN_MODEL` 仍可独立指定 `real.task_delegation` 与 `tool.read_turn` 的模型（默认 `minimax_anthropic`）；
 不影响其他用例，非法值在工具用例选模时失败。工具用例将实际模型写入 case artifact。
 
-隔离栈之外还有一条真实 Seedance prepare-only smoke：它只验证页面准备与 checkpoint，不点击生成、
-不创建 FunctionRun、不下载或导入视频，因此必须在显式开关下由人工执行。它固定 `seedance2.0fast`、
-`duration=4`、`submit=0`、`retry=0`，`OPENCLI_HUB_BASE_URL` 与显式 `OPENCLI_API_KEY` 没有默认值。完整命令、参数约束与失败
-边界见 [deploy/test 的真实 Seedance prepare-only 边界](../../deploy/test/README.md#真实-seedance-prepare-only-边界)；
-任何正式 Seedance/GPT Image 提交都可能产生费用，只能由人工通过应用的独立真实提交开关启用。
+Seedance prepare-only smoke 不走 E2E 隔离栈，会访问真实 OpenCLI Hub。需要验证页面准备与 checkpoint 时，按 [deploy/test 的完整命令](../../deploy/test/README.md#真实-seedance-prepare-only-边界)显式确认。该入口固定 `seedance2.0fast`、`ratio=16:9`、`duration=4`、`submit=0`、`retry=0`，不点击生成、不创建 FunctionRun，也不下载或导入视频。正式 Seedance/GPT Image 提交可能产生费用，须由人工通过应用的独立真实提交开关启用。
 
 ### 分布式双节点栈
 
@@ -830,17 +821,19 @@ Environment Daemon 不属于服务端 App 容器。需要在某台主机上执�
 #### 配置导入与导出
 
 设置页的“同步”位于“高级”之后，提供“导入”和“导出”。
-导出默认选择全部配置，也可只选具体条目；依赖自动加入，无需另选开关。
+导出默认选择全部可导出配置，也可只选具体条目；可导出的依赖自动加入，无需另选开关。
 文件会携带 Provider 的凭据与 Environment 注册令牌的摘要，请保存在私密位置，不提交到 Git、不粘贴到日志；
 插件秘密（如 OpenCLI 的 `apiKey`）与受保护私有身份（如 `instanceId`）永不导出，只能在统一的 Plugin Secret API
 或登录流程里录入。
 
-可导出 Provider、Model、Agent、Skill Package（仅限 Git 渠道）、Environment、MCP 服务、插件普通配置与系统设置。上传渠道的本地归档技能包不进入配置导出，升级或重建后须在平台重新上传发布。
+可导出 Provider、Model、Agent、Skill Package（仅限 Git 渠道）、Environment、MCP 服务、插件普通配置与系统设置。
+上传渠道的技能包不在导出清单中，不能单独选择，归档需另行备份。引用已发布上传包的 Agent 仍可导出，YAML 保留技能引用。
+这些上传包是目标环境的外部前置条件：导入前先在目标环境上传发布同名技能包，并确保包含 Agent 引用的技能；否则预检会将相关 Agent 列为跳过。
 配置同步 YAML 使用 YAML 数字，与 HTTP 中 64 位整数的字符串表示分别处理。
 Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`、`name`、`registrationTokenHash` 并列嵌套；
 `daemonConfig` 缺失或不是对象时整份拒绝，不会清空已保存的卡片配置；文件省略 `note` 即清空备注。
 条目出现 `installConfig` 或 `operatingSystem` 同样整份拒绝，不降级为条目级跳过，也不回显提交值。
-Agent 自动包含 Model、Provider、引用的 Skill Package、MCP 服务和 Subagent；
+导出 Agent 时自动加入 Model、Provider、引用的 Git 技能包、MCP 服务和 Subagent；源环境中真正缺失的依赖会阻止导出。
 Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。
 系统持有身份的 Agent 只满足依赖，不作为条目导出。
 系统设置是有界的六节核心设置，不引用任何模型或提示词 Agent。

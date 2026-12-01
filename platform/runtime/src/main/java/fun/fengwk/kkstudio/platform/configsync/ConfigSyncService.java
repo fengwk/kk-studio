@@ -43,13 +43,13 @@ public class ConfigSyncService {
   private final ConfigSyncApplier applier;
   private final SkillCatalogService skillCatalogService;
 
-  /** 返回全部可同步条目及其依赖闭包；不含配置值与凭据。 */
+  /** 返回可导出条目及其可导出依赖闭包；不含配置值与凭据。 */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ConfigSyncInventoryDTO inventory() {
     ConfigSyncSnapshot snapshot = snapshotReader.read();
     ConfigSyncGraph.Graph prepared = graph.graph(snapshot);
     List<ConfigSyncItem> items = new ArrayList<>();
-    for (ConfigSyncRef ref : prepared.allRefs()) {
+    for (ConfigSyncRef ref : prepared.exportableRefs()) {
       items.add(new ConfigSyncItem(ref.getKind(), ref.getName(), graph.closure(prepared, ref)));
     }
     return new ConfigSyncInventoryDTO(items);
@@ -71,7 +71,7 @@ public class ConfigSyncService {
         parser.parse(request == null ? null : request.getYaml());
     ConfigSyncSnapshot snapshot = snapshotReader.read();
     ConfigSyncPlan plan = planner.plan(document, snapshot);
-    Set<ConfigSyncRef> existing = new HashSet<>(graph.allRefs(snapshot));
+    Set<ConfigSyncRef> existing = new HashSet<>(graph.existingRefs(snapshot));
     List<ConfigSyncRef> created = new ArrayList<>();
     List<ConfigSyncRef> updated = new ArrayList<>();
     for (ConfigSyncRef ref : plan.imported()) {

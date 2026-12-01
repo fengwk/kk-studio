@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.canvas.infra.postgresql;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -37,9 +36,11 @@ import java.util.UUID;
 
 class CanvasCommandUploadAuthorizationTest {
 
+  /** 先锁定权限和文档、判定幂等，再按调用者身份访问上传。 */
   @Test
   void commandConsumesOnlyUploadOwnedByPrincipal() {
     UUID canvasId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
     UUID uploadId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
     UUID nodeId = UUID.randomUUID();
@@ -69,7 +70,7 @@ class CanvasCommandUploadAuthorizationTest {
         () ->
             service.applyCommandsFromUploads(
                 canvasId,
-                UUID.randomUUID(),
+                idempotencyKey,
                 List.of(
                     new CanvasCommand.CreateNode(
                         nodeId,
@@ -81,12 +82,14 @@ class CanvasCommandUploadAuthorizationTest {
     var inOrder = inOrder(resourceAccess, canvasStore, uploadOwnership);
     inOrder.verify(resourceAccess).lock(principal, Kind.CANVAS, canvasId);
     inOrder.verify(canvasStore).requireLockedDocument(canvasId);
+    inOrder.verify(canvasStore).findCommandDedup(canvasId, idempotencyKey);
     inOrder.verify(uploadOwnership).lockReady(eq(uploadId), eq(userId));
   }
 
   @Test
   void acceptedCommandTransfersOneUploadOwnerIntoEachCanvasResource() {
     UUID canvasId = UUID.randomUUID();
+    UUID idempotencyKey = UUID.randomUUID();
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
     UUID userId = UUID.randomUUID();
@@ -106,7 +109,7 @@ class CanvasCommandUploadAuthorizationTest {
     when(ownershipProvider.getIfAvailable()).thenReturn(uploadOwnership);
     when(canvasStore.requireLockedDocument(canvasId))
         .thenReturn(new CanvasDocument(canvasId, "canvas", 0L, Instant.EPOCH, Instant.EPOCH));
-    when(canvasStore.findCommandDedup(eq(canvasId), any())).thenReturn(Optional.empty());
+    when(canvasStore.findCommandDedup(canvasId, idempotencyKey)).thenReturn(Optional.empty());
     when(canvasStore.listNodes(canvasId)).thenReturn(List.of());
     when(canvasStore.listGroups(canvasId)).thenReturn(List.of());
     when(resourceRepository.findByCanvasId(canvasId)).thenReturn(List.of());
@@ -129,7 +132,7 @@ class CanvasCommandUploadAuthorizationTest {
     var result =
         service.applyCommandsFromUploads(
             canvasId,
-            UUID.randomUUID(),
+            idempotencyKey,
             List.of(
                 new CanvasCommand.CreateNode(
                     nodeId,
@@ -141,6 +144,9 @@ class CanvasCommandUploadAuthorizationTest {
             principal);
 
     assertEquals(1L, assertInstanceOf(Accepted.class, result).patch().revision());
+    // 首次接受走完整写入路径，但不在读取上传后重复查锁或回执。
+    verify(canvasStore).requireLockedDocument(canvasId);
+    verify(canvasStore).findCommandDedup(canvasId, idempotencyKey);
     var resources = ArgumentCaptor.forClass(CanvasResource.class);
     verify(resourceRepository, times(2)).add(resources.capture());
     assertEquals(

@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.retry.ModelHttpErrorPolicy;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
+import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.model.ModelInvocationError;
@@ -745,18 +747,17 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
     assertEquals("undeclared", model.result().toolCalls().getFirst().name());
   }
 
-  /** 事件管线异常（tool-call identity 冲突）：转 FAILED(INVALID_RESPONSE)，已发布 delta 保持。 */
+  /** Gateway 确认失败时，tool-call identity 冲突仍归为 INVALID_RESPONSE，并保留已发布增量。 */
   @Test
   void conflictingToolIdentityEventFailsWithInvalidResponse() {
     Fixture fixture = fixture(NO_RETRY, requestWithTool(), IMMEDIATE_STREAM);
-    fixture.gateway.queueControlled();
+    queueConflictingToolIdentity(
+        fixture,
+        new ModelGateway.Failed(new ModelInvocationError(ProviderErrorKind.TRANSIENT, "failed")));
     assertEquals(
         ProcessResult.STARTED,
         fixture.processor.process(claim(fixture.store, fixture.invocationId)));
-    ControlledRun listener = fixture.gateway.controlled(fixture.invocationId);
-
-    listener.event(new ProviderStreamEvent.ToolCallDelta(0, "call_1", null, null));
-    listener.event(new ProviderStreamEvent.ToolCallDelta(0, "call_2", null, null));
+    awaitTrue(() -> !fixture.gateway.executionThreads.isEmpty());
     awaitExecutionExit(fixture);
 
     ModelInvocation model = model(fixture.store, fixture.invocationId);
@@ -768,6 +769,48 @@ class ModelProcessorStreamTest extends ModelProcessorTestSupport {
         2,
         work(fixture.store, new WorkTarget(WorkTargetType.THREAD, fixture.baseline.threadId()))
             .wakeVersion());
+  }
+
+  /** 增量中止后 Gateway 无法确认结果：即使还有重试预算，也不能重发请求。 */
+  @Test
+  void conflictingToolIdentityEventPreservesUnknownWithoutRetry() {
+    Duration delay = Duration.ofSeconds(5);
+    Fixture fixture =
+        fixture(
+            new InvocationRetryPolicy(1, InvocationRetryBackoffStrategy.FIXED, delay, delay),
+            requestWithTool(),
+            IMMEDIATE_STREAM);
+    ModelInvocationError unknown =
+        new ModelInvocationError(
+            ProviderErrorKind.TRANSIENT, "provider outcome cannot be confirmed");
+    queueConflictingToolIdentity(fixture, new ModelGateway.Unknown(unknown));
+    assertEquals(
+        ProcessResult.STARTED,
+        fixture.processor.process(claim(fixture.store, fixture.invocationId)));
+    awaitTrue(() -> !fixture.gateway.executionThreads.isEmpty());
+    awaitExecutionExit(fixture);
+
+    ModelInvocation model = model(fixture.store, fixture.invocationId);
+    assertEquals(ModelInvocationStatus.UNKNOWN, model.status());
+    assertEquals(unknown, model.error());
+    assertEquals(1, model.attempt());
+    assertTrue(model.failedAttempts().isEmpty());
+    assertNull(work(fixture.store, new WorkTarget(BuiltinWorkType.MODEL, fixture.invocationId)));
+    assertEquals(1, fixture.gateway.admitCalls);
+    assertEquals(1, fixture.gateway.runCalls.get());
+  }
+
+  private static void queueConflictingToolIdentity(Fixture fixture, ModelGateway.Outcome outcome) {
+    fixture.gateway.queue(
+        (Script)
+            sink -> {
+              sink.onEvent(new ProviderStreamEvent.ToolCallDelta(0, "call_1", null, null));
+              assertThrows(
+                  ModelStreamPublisher.StreamAborted.class,
+                  () ->
+                      sink.onEvent(new ProviderStreamEvent.ToolCallDelta(0, "call_2", null, null)));
+              return outcome;
+            });
   }
 
   /** 无任何 streamed 内容且 final 为空：terminal 不写空 checkpoint。 */

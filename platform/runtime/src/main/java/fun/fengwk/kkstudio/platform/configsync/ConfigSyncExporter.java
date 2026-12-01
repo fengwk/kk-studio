@@ -79,7 +79,7 @@ public final class ConfigSyncExporter {
 
     List<Object> skills = new ArrayList<>();
     for (SkillPackage pkg : snapshot.skillPackages()) {
-      if (pkg.gitSource() != null
+      if (pkg.isGit()
           && selected.contains(
               ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, pkg.packageName()))) {
         skills.add(exportSkillPackage(pkg));

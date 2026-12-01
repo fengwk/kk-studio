@@ -71,7 +71,7 @@ final class ModelStreamPublisher {
   /** 首个非空输出 delta 的观察时刻（单调纳秒）；null 表示尚未观察到任何模型输出。 */
   private Long firstOutputNanos;
 
-  /** 增量与累积器不一致（INVALID_RESPONSE）：中止运行，终态以它为准。 */
+  /** 本地增量处理失败（INVALID_RESPONSE）：中止运行，但不覆盖 Gateway 的 Unknown。 */
   private ModelInvocationError eventFailure;
 
   ModelStreamPublisher(

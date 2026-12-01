@@ -337,7 +337,8 @@ Provider 改址时，PUT 拒绝使已保存模型的档位失效的地址；配�
 `GET /api/platform/providers/{name}/remote-models` 用已保存的 baseUrl 与 credential 读取 Provider 的
 模型列表（[`ProviderModelDiscovery`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/impl/ProviderModelDiscovery.java)），
 返回去重排序的模型 ID，只用于添加模型时预填，不写入 Catalog；请求不在数据库事务内，缺少 baseUrl 为校验错误，
-上游不可达或非 2xx 返回 502 `upstream_failed`，detail 带上游状态与截断正文。
+上游不可达或非 2xx 返回 502 `upstream_failed`。上游返回非 2xx 时，`detail` 只报告上游 HTTP 状态码，
+不读取或返回上游错误正文。
 MODEL 配置保存 limit、abilities、variants、pricing 与 default variant。`midConversationSystemMessages` 和 `messageLevelEffort` 缺省为 false；设置表单保留已有值，目录不按名称猜测这些兼容开关。
 `pricing` 为可空的完整定义：`null` 表示尚未配置价格，必须与显式全零费率区分；已配置时结构为
 `{base, rules, changes}`。费率以 USD / 每百万 token 计，费率和无单位倍率均使用十进制字符串；普通费率缺省归一为 0，

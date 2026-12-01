@@ -114,7 +114,8 @@ final class ModelTerminalCommitter {
       ProviderCompletion completion,
       long successNanos,
       List<ModelStreamPublisher.Publish> publishes) {
-    ModelInvocationError failure = stream.eventFailure();
+    ModelInvocationError failure =
+        outcome instanceof ModelGateway.Unknown ? null : stream.eventFailure();
     if (failure != null) {
       return finishFailure(failure, publishes);
     }

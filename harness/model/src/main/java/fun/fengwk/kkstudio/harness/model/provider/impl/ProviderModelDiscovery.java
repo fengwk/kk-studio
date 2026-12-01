@@ -12,7 +12,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -29,7 +28,6 @@ import java.util.TreeSet;
 public final class ProviderModelDiscovery {
 
   static final int MAX_BODY_BYTES = 4 * 1024 * 1024;
-  static final int MAX_ERROR_BODY_CHARS = 300;
   private static final String ANTHROPIC_VERSION = "2023-06-01";
   private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -122,20 +120,13 @@ public final class ProviderModelDiscovery {
     }
     byte[] body;
     try (InputStream stream = response.body()) {
+      int status = response.statusCode();
+      if (status < 200 || status >= 300) {
+        throw new Failure("Provider model list returned HTTP " + status);
+      }
       body = stream.readNBytes(MAX_BODY_BYTES + 1);
     } catch (IOException readFailure) {
       throw new Failure("Provider model list response could not be read");
-    }
-    int status = response.statusCode();
-    if (status < 200 || status >= 300) {
-      String text = new String(body, StandardCharsets.UTF_8).strip();
-      if (text.length() > MAX_ERROR_BODY_CHARS) {
-        text = text.substring(0, MAX_ERROR_BODY_CHARS) + ProviderErrorHelper.TRUNCATION_MARKER;
-      }
-      throw new Failure(
-          text.isEmpty()
-              ? "Provider model list returned HTTP " + status
-              : "Provider model list returned HTTP " + status + "\n" + text);
     }
     if (body.length > MAX_BODY_BYTES) {
       throw new Failure("Provider model list response exceeds " + MAX_BODY_BYTES + " bytes");

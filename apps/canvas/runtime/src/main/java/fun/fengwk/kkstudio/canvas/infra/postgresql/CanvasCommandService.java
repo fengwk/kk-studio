@@ -72,38 +72,6 @@ public class CanvasCommandService {
     this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
   }
 
-  private CanvasCommandResult applyCommandsWithHash(
-      UUID canvasId,
-      UUID idempotencyKey,
-      List<CanvasCommand> commands,
-      String requestHash,
-      CanvasUploadOwnership uploadOwner) {
-    CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
-    CommandDedup dedup = canvasStore.findCommandDedup(canvasId, idempotencyKey).orElse(null);
-    if (dedup != null) {
-      if (!dedup.requestHash().equals(requestHash)) {
-        throw DomainException.conflict(
-            "IDEMPOTENCY_CONFLICT", "idempotency key is bound to a different request");
-      }
-      return new Accepted(CanvasPatch.receipt(dedup.acceptedRevision()));
-    }
-    CanvasCommandPlan plan = planner.plan(loadGraph(canvasId), commands);
-    if (plan.isRejected()) {
-      return new Conflicted(plan.conflicts());
-    }
-    long acceptedRevision = document.revision();
-    if (plan.hasChanges()) {
-      applyMutations(canvasId, plan.mutations(), uploadOwner);
-      acceptedRevision++;
-      if (!canvasStore.advanceRevision(canvasId, document.revision(), acceptedRevision)) {
-        throw new IllegalStateException("canvas revision CAS failed under document row lock");
-      }
-    }
-    canvasStore.addCommandDedup(
-        new CommandDedup(canvasId, idempotencyKey, requestHash, acceptedRevision));
-    return new Accepted(plan.toPatch(acceptedRevision));
-  }
-
   /**
    * User command path: consume only READY uploads owned by that principal, in this Canvas
    * transaction.
@@ -116,7 +84,7 @@ public class CanvasCommandService {
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(commands, "commands");
     resourceAccess.lock(principal, Kind.CANVAS, canvasId);
-    canvasStore.requireLockedDocument(canvasId);
+    CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
     String requestHash = CanvasCommandHash.of(commands);
     CommandDedup dedup = canvasStore.findCommandDedup(canvasId, idempotencyKey).orElse(null);
     if (dedup != null) {
@@ -132,14 +100,27 @@ public class CanvasCommandService {
       resolved.add(resolveUploads(command, userId, uploads));
     }
     CanvasUploadOwnership owner = uploads.isEmpty() ? null : requireUploadOwnership();
-    CanvasCommandResult result =
-        applyCommandsWithHash(canvasId, idempotencyKey, resolved, requestHash, owner);
-    if (owner != null && result instanceof Accepted accepted && !accepted.patch().isEmpty()) {
+    CanvasCommandPlan plan = planner.plan(loadGraph(canvasId), resolved);
+    if (plan.isRejected()) {
+      return new Conflicted(plan.conflicts());
+    }
+    long acceptedRevision = document.revision();
+    if (plan.hasChanges()) {
+      applyMutations(canvasId, plan.mutations(), owner);
+      acceptedRevision++;
+      if (!canvasStore.advanceRevision(canvasId, document.revision(), acceptedRevision)) {
+        throw new IllegalStateException("canvas revision CAS failed under document row lock");
+      }
+    }
+    canvasStore.addCommandDedup(
+        new CommandDedup(canvasId, idempotencyKey, requestHash, acceptedRevision));
+    CanvasPatch patch = plan.toPatch(acceptedRevision);
+    if (owner != null && !patch.isEmpty()) {
       for (UUID uploadId : uploads.keySet()) {
         owner.delete(uploadId, userId);
       }
     }
-    return result;
+    return new Accepted(patch);
   }
 
   private CanvasCommand resolveUploads(

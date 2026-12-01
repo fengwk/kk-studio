@@ -4,7 +4,9 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillRef;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.uploadSkillPackage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,6 +35,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
+import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
@@ -87,8 +90,10 @@ class ConfigSyncServiceTest {
     return snapshot(
         List.of(provider("p")),
         List.of(model("p", "m")),
-        List.of(agent("a", "m", agentConfig(List.of(), List.of(), List.of()))),
-        List.of(),
+        List.of(
+            agent(
+                "a", "m", agentConfig(List.of(), List.of(skillRef("upload-pkg", "s")), List.of()))),
+        List.of(uploadSkillPackage("upload-pkg", "s")),
         List.of(),
         List.of(),
         List.of());
@@ -113,10 +118,18 @@ class ConfigSyncServiceTest {
     ConfigSyncInventoryDTO inventory = service.inventory();
 
     assertEquals(4, inventory.getItems().size());
+    // 上传包既不是可选条目，也不进入所引用 Agent 的可选依赖。
+    assertFalse(
+        inventory.getItems().stream()
+            .anyMatch(item -> item.getKind() == ConfigSyncKind.SKILL_PACKAGES));
     ConfigSyncItem agentItem = item(inventory, ConfigSyncKind.AGENTS, "a");
     assertTrue(agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(
         agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
+    assertFalse(
+        agentItem
+            .getDependencies()
+            .contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg")));
     // 闭包不含自身。
     assertFalse(
         agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
@@ -136,6 +149,39 @@ class ConfigSyncServiceTest {
     assertTrue(document.containsKey("providers"));
     assertTrue(document.containsKey("models"));
     assertFalse(document.containsKey("agents"));
+  }
+
+  @Test
+  void exportKeepsAgentSkillReferenceAndImportRequiresPublishedUploadPackage() {
+    // 备份保留引用而非上传包；目标缺包时预检报告跳过，已发布时可照常覆盖 Agent。
+    ConfigSyncSnapshot published = richSnapshot();
+    when(snapshotReader.read()).thenReturn(published);
+    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+    ConfigSyncRef agentRef = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
+    ConfigSyncExportRequestDTO export = new ConfigSyncExportRequestDTO();
+    export.setItems(List.of(agentRef));
+
+    String exported = service.export(export).getYaml();
+    ConfigSyncParser.ParsedDocument document = parser.parse(exported);
+    assertEquals(
+        List.of("a"), document.agents().stream().map(ConfigSyncParser.AgentSpec::name).toList());
+    assertEquals(
+        List.of(skillRef("upload-pkg", "s")),
+        document.agents().getFirst().properties().getConfig().getSkills());
+    assertTrue(document.skillPackages().isEmpty());
+
+    ConfigSyncImportCheckRequestDTO check = new ConfigSyncImportCheckRequestDTO();
+    check.setYaml(exported);
+    when(snapshotReader.read()).thenReturn(emptySnapshot());
+    ConfigSyncImportCheckDTO missing = service.checkImport(check);
+    assertEquals(
+        List.of(
+            new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "a", "missing skill package: upload-pkg")),
+        missing.getSkipped());
+    when(snapshotReader.read()).thenReturn(published);
+    ConfigSyncImportCheckDTO available = service.checkImport(check);
+    assertTrue(available.getUpdated().contains(agentRef));
+    assertTrue(available.getSkipped().isEmpty());
   }
 
   @Test
