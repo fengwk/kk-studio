@@ -129,7 +129,7 @@ Studio → Daemon → code-server 的真实链路入口是
 `-Dkk-studio.it.ide.code-server-release`。可用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
 该入口使用真实控制连接、Web 数据面和浏览器页面，不拦截 `/views`，并以服务端权威快照验证绑定。浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 等场景必须使用同一真实浏览器入口验证；只有实际完成并报告的场景才算覆盖，不预设或编造用例数。显式给出无效 Node、发行目录或 Playwright 路径必须使测试失败，不能降级为 skipped 或本地 stub。
 
-测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 Maven `test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动从实际界面点击开窗或恢复，核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch 和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
+测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 Maven `test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/events` 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
 
 ### CI 验证与镜像发布
 

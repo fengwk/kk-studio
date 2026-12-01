@@ -38,11 +38,17 @@ interface BrowserSessionLock {
 }
 
 /**
+ * 同文档内正在退出的锁回调（由 release() 登记，callback 完全退出并释放原生 Web Lock 后清除）。
+ * 不同标签页各自拥有独立运行时与空表，因此复制 tab 仍立即看到原标签页持有的锁。
+ */
+const pendingDocumentReleases = new Map<string, Promise<void>>()
+
+/**
  * 对 browserSessionId 做同源独占。Web Locks 不可用或无法取得锁时显式报告，
  * 不退回共享身份、心跳或本地时间接管。
  *
  * <p>release 可能早于 native request callback。已释放标记会让迟到 callback 立即返回，
- * completed 则保证同一文档的下一次请求不会排在已释放请求之后。
+ * completed 与同文档释放排队保证同一文档的连续挂载不会排在尚未退出的释放请求之前。
  */
 function acquireBrowserSessionLock(
   browserSessionId: string,
@@ -57,6 +63,7 @@ function acquireBrowserSessionLock(
     }
   }
   let released = false
+  let completedSettled = false
   let resolveAcquired: (acquired: boolean) => void = () => {}
   const acquired = new Promise<boolean>((resolve) => {
     resolveAcquired = resolve
@@ -75,6 +82,13 @@ function acquireBrowserSessionLock(
       if (after != null) {
         await after
       }
+      while (!released) {
+        const pendingRelease = pendingDocumentReleases.get(browserSessionId)
+        if (pendingRelease == null || pendingRelease === completed) {
+          break
+        }
+        await pendingRelease
+      }
       if (released) {
         return
       }
@@ -89,6 +103,10 @@ function acquireBrowserSessionLock(
     } catch {
       resolveAcquired(false)
     } finally {
+      completedSettled = true
+      if (pendingDocumentReleases.get(browserSessionId) === completed) {
+        pendingDocumentReleases.delete(browserSessionId)
+      }
       resolveCompleted()
     }
   })()
@@ -99,6 +117,9 @@ function acquireBrowserSessionLock(
         return
       }
       released = true
+      if (!completedSettled) {
+        pendingDocumentReleases.set(browserSessionId, completed)
+      }
       resolveAcquired(false)
       resolveRelease()
     },

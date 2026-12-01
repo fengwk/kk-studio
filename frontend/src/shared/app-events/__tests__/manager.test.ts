@@ -51,10 +51,9 @@ function connectLatest(socket: ReturnType<FakeWebSocketHarness['openLatest']>, n
   })
 }
 
-function usage(revision = '1', browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_ID_DEFAULT) {
+function usage(browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_ID_DEFAULT) {
   return {
     browserSessionId,
-    revision,
     views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId, action: 'create' as const }],
   }
 }
@@ -391,14 +390,14 @@ describe('ApplicationEventManager', () => {
     unsubscribe()
   })
 
-  it('registerUsage waits for the ack with intents, resends an identical pending revision and rejects conflicts', async () => {
+  it('allocates monotonic revisions per physical socket, rejects mismatched sessions, and resets after reconnect', async () => {
+    vi.useFakeTimers()
     const { manager, harness } = setup()
     const socket = harness.openLatest()
     connectLatest(socket)
 
     const first = manager.registerUsage(usage())
-    const duplicate = manager.registerUsage(usage())
-    expect(duplicate).toBe(first)
+    const second = manager.registerUsage(usage(BROWSER_SESSION_A, CLAIM_B))
     expect(socket.sentMessages()).toEqual([
       {
         type: 'ide-use',
@@ -409,13 +408,10 @@ describe('ApplicationEventManager', () => {
       {
         type: 'ide-use',
         browserSessionId: BROWSER_SESSION_A,
-        revision: '1',
-        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
+        revision: '2',
+        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_B, action: 'create' }],
       },
     ])
-    await expect(manager.registerUsage(usage('1', BROWSER_SESSION_A, CLAIM_B))).rejects.toThrow(
-      'already pending with different content',
-    )
 
     socket.emitServer({
       type: 'ide-use-accepted',
@@ -428,10 +424,50 @@ describe('ApplicationEventManager', () => {
       acceptedAt: expect.any(Number),
     })
 
-    // 服务端已接受后，同一物理连接仍只能绑定一个浏览器会话。
-    await expect(manager.registerUsage(usage('2', BROWSER_SESSION_B))).rejects.toThrow(
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: '2',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_B, intentRevision: '2' }],
+    })
+    await expect(second).resolves.toMatchObject({
+      revision: '2',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_B, intentRevision: '2' }],
+      acceptedAt: expect.any(Number),
+    })
+
+    // 服务端已接受后，同一物理连接仍只能绑定一个浏览器会话，且校验失败不推进 revision。
+    await expect(manager.registerUsage(usage(BROWSER_SESSION_B))).rejects.toThrow(
       'browserSessionId is fixed for this connection',
     )
+    const third = manager.registerUsage(usage())
+    expect(socket.sentMessages().at(-1)).toMatchObject({ revision: '3' })
+    socket.emitServer({
+      type: 'ide-use-accepted',
+      revision: '3',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_A, intentRevision: '3' }],
+    })
+    await expect(third).resolves.toMatchObject({ revision: '3' })
+
+    // 物理连接重建后，新 socket 重新从 revision 1 开始分配。
+    socket.fail()
+    vi.advanceTimersByTime(250)
+    const reconnected = harness.openLatest()
+    connectLatest(reconnected, EVENT_NODE_B, CONNECTION_B)
+    const fourth = manager.registerUsage(usage())
+    expect(reconnected.sentMessages()).toEqual([
+      {
+        type: 'ide-use',
+        browserSessionId: BROWSER_SESSION_A,
+        revision: '1',
+        views: [{ environmentId: ENVIRONMENT_A, viewId: VIEW_A, claimId: CLAIM_A, action: 'create' }],
+      },
+    ])
+    reconnected.emitServer({
+      type: 'ide-use-accepted',
+      revision: '1',
+      intents: [{ viewId: VIEW_A, claimId: CLAIM_A, intentRevision: '1' }],
+    })
+    await expect(fourth).resolves.toMatchObject({ revision: '1' })
   })
 
   it('validates pending action shapes and rejects mismatched ide-use-accepted intents', async () => {
@@ -441,7 +477,6 @@ describe('ApplicationEventManager', () => {
 
     await expect(manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,
-      revision: '1',
       // @ts-expect-error Exercise runtime rejection of an epoch without an instance.
       views: [{
         environmentId: ENVIRONMENT_A,
@@ -457,7 +492,6 @@ describe('ApplicationEventManager', () => {
 
     const recover = manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,
-      revision: '1',
       views: [{
         environmentId: ENVIRONMENT_A,
         viewId: VIEW_A,
@@ -493,7 +527,6 @@ describe('ApplicationEventManager', () => {
 
     await expect(manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,
-      revision: '1',
       views: [{
         environmentId: ENVIRONMENT_A,
         viewId: VIEW_A,
@@ -505,7 +538,6 @@ describe('ApplicationEventManager', () => {
 
     const pending = manager.registerUsage({
       browserSessionId: BROWSER_SESSION_A,
-      revision: '2',
       views: [{
         environmentId: ENVIRONMENT_A,
         viewId: VIEW_A,

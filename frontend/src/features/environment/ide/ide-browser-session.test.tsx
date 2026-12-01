@@ -135,4 +135,81 @@ describe('useIdeBrowserSession locks', () => {
     unmount()
     await secondCallback
   })
+
+  // 意图：验证同文档内不同 hook 实例先后卸载与挂载时，后者等待前者释放锁回调退出而不误判为复制标签页；
+  //       同时确认锁未被释放时（跨标签页并发），仍立即识别占用并派生克隆会话。
+  it('serializes same-document lock handoff across separate hook remounts while preserving clone detection', async () => {
+    const heldNames = new Set<string>()
+    let releaseFirstCallback!: () => void
+    const firstLockExited = new Promise<void>((resolve) => {
+      releaseFirstCallback = resolve
+    })
+    const request = vi.fn(async (
+      name: string,
+      _options: LockOptions,
+      callback: (lock: Lock | null) => Promise<unknown>,
+    ) => {
+      if (heldNames.has(name)) {
+        await callback(null)
+        return
+      }
+      heldNames.add(name)
+      try {
+        await callback({ name } as Lock)
+        if (request.mock.calls.length === 1) {
+          await firstLockExited
+        }
+      } finally {
+        heldNames.delete(name)
+      }
+    })
+    installLocks({ request } as unknown as LockManager)
+
+    const onClone1 = vi.fn()
+    const onRestore1 = vi.fn()
+    const first = renderHook(() => useIdeBrowserSession({
+      userId: 'u-1',
+      initial: initial(),
+      onClone: onClone1,
+      onRestore: onRestore1,
+      onSuspend: vi.fn(),
+    }))
+    await waitFor(() => expect(first.result.current.status).toBe('ready'))
+
+    // 卸载第一个实例：release() 触发但锁回调仍阻塞在 firstLockExited；同文档第二个实例立即挂载。
+    first.unmount()
+    const onClone2 = vi.fn()
+    const onRestore2 = vi.fn()
+    const second = renderHook(() => useIdeBrowserSession({
+      userId: 'u-1',
+      initial: initial(),
+      onClone: onClone2,
+      onRestore: onRestore2,
+      onSuspend: vi.fn(),
+    }))
+    await Promise.resolve()
+    expect(request).toHaveBeenCalledTimes(1)
+
+    releaseFirstCallback()
+    await waitFor(() => expect(second.result.current.status).toBe('ready'))
+    expect(second.result.current.browserSessionId).toBe(BROWSER_A)
+    expect(onClone2).not.toHaveBeenCalled()
+    expect(onRestore2).toHaveBeenCalledTimes(1)
+
+    // 当同文档尚未释放该锁时（模拟另一活标签页持有锁），新实例立即判为 cloned。
+    const onCloneOtherTab = vi.fn()
+    const otherTab = renderHook(() => useIdeBrowserSession({
+      userId: 'u-1',
+      initial: initial(),
+      onClone: onCloneOtherTab,
+      onRestore: vi.fn(),
+      onSuspend: vi.fn(),
+    }))
+    await waitFor(() => expect(otherTab.result.current.status).toBe('cloned'))
+    expect(otherTab.result.current.browserSessionId).not.toBe(BROWSER_A)
+    expect(onCloneOtherTab).toHaveBeenCalledTimes(1)
+
+    otherTab.unmount()
+    second.unmount()
+  })
 })

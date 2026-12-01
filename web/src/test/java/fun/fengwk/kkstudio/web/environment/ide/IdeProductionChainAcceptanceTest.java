@@ -1503,6 +1503,17 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     for (String scenario :
         List.of("cold-open", "warm-second-window", "warm-original-window-resume")) {
       JsonNode timing = browserDriver.await("studio-ui-timing").path("metrics");
+      assertEquals(1, timing.path("intentCount").asInt(), "each scenario must send one intent");
+      assertEquals(1, timing.path("intentAckCount").asInt(), "each scenario must await one ACK");
+      assertEquals(1, timing.path("putCount").asInt(), "each scenario must execute one PUT");
+      assertEquals(
+          1, timing.path("eventsSocketCount").asInt(), "SPA flow must keep one /ws/events socket");
+      assertEquals(
+          1,
+          timing.path("documentLoadCount").asInt(),
+          "SPA workspace switching must keep the same Document");
+      assertEquals(
+          0, timing.path("viewGetCount").asInt(), "open/resume must not issue view pre-read GET");
       List<ProcessHandle> processes = daemon.codeServerProcesses();
       assertEquals(1, processes.size(), "each Studio view must use one managed code-server");
       if (initialProcesses == null) {

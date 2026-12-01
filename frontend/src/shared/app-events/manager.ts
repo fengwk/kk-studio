@@ -59,16 +59,16 @@ interface SubscriptionEntry {
   refs: Map<ApplicationEventListener, number>
 }
 
+export type ApplicationEventIdeUseRequest = Omit<ApplicationEventIdeUse, 'revision'>
+
 interface PendingUsage {
-  fingerprint: string
   request: ApplicationEventIdeUse
-  promise: Promise<ApplicationEventIdeUseAck>
   resolve: (ack: ApplicationEventIdeUseAck) => void
   reject: (error: Error) => void
 }
 
 const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
-const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
+const MAX_SIGNED_LONG = 9_223_372_036_854_775_807n
 const MAX_IDE_USE_VIEWS = 64
 
 /**
@@ -94,6 +94,7 @@ export class ApplicationEventManager {
   private readonly pendingUsages = new Map<string, PendingUsage>()
   private connectionIdentity: ApplicationEventConnectionIdentity | null = null
   private acceptedBrowserSessionId: string | null = null
+  private usageRevision = 0n
 
   constructor(options: ApplicationEventManagerOptions) {
     this.connection = new ApplicationEventConnection({
@@ -244,16 +245,16 @@ export class ApplicationEventManager {
   }
 
   /**
-   * 发送完整 IDE 使用列表并等待服务端 {@code ide-use-accepted}。
+   * 为当前物理连接分配单调递增的 {@code revision}，发送完整 IDE 使用列表并等待服务端
+   * {@code ide-use-accepted}。
    *
-   * <p>Promise 只在 ack 到达时 resolve（只回显 revision）；未连接/未收到 connected、连接关闭、
-   * 服务端拒绝或同步发送失败都会 reject。同一 revision 相同内容的重复调用会重发同一 wire frame
-   * 并复用 pending Promise，供回执丢失时在同一连接重试；不同内容立即 reject。断线不会自动重发。
+   * <p>Promise 只在匹配该 revision 的 ack 到达时 resolve；未连接/未收到 connected、连接关闭、
+   * 服务端拒绝或同步发送失败都会 reject。断线或重连后在新连接重新从 1 分配 revision，绝不自动重放旧调用。
    */
-  registerUsage(usage: ApplicationEventIdeUse): Promise<ApplicationEventIdeUseAck> {
-    let normalized: ApplicationEventIdeUse
+  registerUsage(usage: ApplicationEventIdeUseRequest): Promise<ApplicationEventIdeUseAck> {
+    let normalized: ApplicationEventIdeUseRequest
     try {
-      normalized = normalizeUsage(usage)
+      normalized = normalizeUsageRequest(usage)
     } catch (error) {
       return Promise.reject(asError(error))
     }
@@ -266,19 +267,16 @@ export class ApplicationEventManager {
     ) {
       return Promise.reject(new Error('browserSessionId is fixed for this connection'))
     }
-    const fingerprint = JSON.stringify(normalized)
-    const existing = this.pendingUsages.get(normalized.revision)
-    if (existing != null) {
-      if (existing.fingerprint !== fingerprint) {
-        return Promise.reject(
-          new Error('ide-use revision is already pending with different content'),
-        )
-      }
-      if (!this.sendUsage(normalized)) {
-        this.pendingUsages.delete(normalized.revision)
-        existing.reject(new Error('application event connection is not open'))
-      }
-      return existing.promise
+    if (this.usageRevision >= MAX_SIGNED_LONG) {
+      return Promise.reject(new Error('ide-use revision exceeds signed 64-bit range'))
+    }
+    const nextRevision = this.usageRevision + 1n
+    const revision = nextRevision.toString()
+    this.usageRevision = nextRevision
+    const request: ApplicationEventIdeUse = {
+      browserSessionId: normalized.browserSessionId,
+      revision,
+      views: normalized.views,
     }
 
     let resolve!: (ack: ApplicationEventIdeUseAck) => void
@@ -288,16 +286,14 @@ export class ApplicationEventManager {
       reject = rejectPromise
     })
     const pending: PendingUsage = {
-      fingerprint,
-      request: normalized,
-      promise,
+      request,
       resolve,
       reject,
     }
     // 先登记再发送：fake/同步 server ack 必须能找到该 pending。
-    this.pendingUsages.set(normalized.revision, pending)
-    if (!this.sendUsage(normalized)) {
-      this.pendingUsages.delete(normalized.revision)
+    this.pendingUsages.set(revision, pending)
+    if (!this.sendUsage(request)) {
+      this.pendingUsages.delete(revision)
       pending.reject(new Error('application event connection is not open'))
     }
     return promise
@@ -316,6 +312,7 @@ export class ApplicationEventManager {
     this.clearSubscribedCursors()
     this.setConnectionIdentity(null)
     this.acceptedBrowserSessionId = null
+    this.usageRevision = 0n
     this.rejectPendingUsages('application event connection reopened')
     this.resubscribeAll()
   }
@@ -325,6 +322,7 @@ export class ApplicationEventManager {
     this.threadResubscribeAttempts.clear()
     this.setConnectionIdentity(null)
     this.acceptedBrowserSessionId = null
+    this.usageRevision = 0n
     this.rejectPendingUsages('application event connection closed')
   }
 
@@ -483,14 +481,10 @@ function resourceKey(resource: ApplicationEventResource): string {
   return 'id' in resource ? `${resource.kind}:${resource.id}` : resource.kind
 }
 
-/** 校验并规范化 ide-use：固定排序保证同 revision 的集合内容与顺序无关。 */
-function normalizeUsage(usage: ApplicationEventIdeUse): ApplicationEventIdeUse {
+/** 校验并规范化 ide-use 提交：固定排序保证集合内容与顺序无关，revision 由管理器按连接分配。 */
+function normalizeUsageRequest(usage: ApplicationEventIdeUseRequest): ApplicationEventIdeUseRequest {
   if (!isCanonicalUuid(usage.browserSessionId)) {
     throw new Error('browserSessionId must be a canonical UUID')
-  }
-  const revision = parseRevision(usage.revision)
-  if (revision == null) {
-    throw new Error('revision must be a canonical positive decimal within signed 64-bit range')
   }
   if (!Array.isArray(usage.views) || usage.views.length > MAX_IDE_USE_VIEWS) {
     throw new Error('views must be an array of at most 64 entries')
@@ -502,7 +496,7 @@ function normalizeUsage(usage: ApplicationEventIdeUse): ApplicationEventIdeUse {
       left.environmentId.localeCompare(right.environmentId)
       || left.viewId.localeCompare(right.viewId),
   )
-  return { browserSessionId: usage.browserSessionId, revision, views }
+  return { browserSessionId: usage.browserSessionId, views }
 }
 
 function normalizeView(
@@ -677,13 +671,7 @@ function parseRevision(value: unknown): ApplicationEventRevision | null {
   if (typeof value !== 'string' || !CANONICAL_POSITIVE_DECIMAL.test(value)) {
     return null
   }
-  if (
-    value.length > MAX_SIGNED_LONG_DECIMAL.length
-    || (value.length === MAX_SIGNED_LONG_DECIMAL.length && value > MAX_SIGNED_LONG_DECIMAL)
-  ) {
-    return null
-  }
-  return value
+  return BigInt(value) <= MAX_SIGNED_LONG ? value : null
 }
 
 function asError(error: unknown): Error {

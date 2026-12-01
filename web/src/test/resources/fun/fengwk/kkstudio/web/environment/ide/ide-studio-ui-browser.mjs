@@ -31,12 +31,26 @@ async function observe(context, config, lines) {
   const intents = []
   const acks = []
   const puts = []
+  const viewGets = []
   let order = 0
+  const sockets = []
+  let wsClosed = 0
+  const wsErrors = []
+  const ideUseRevisions = []
+  let documentLoads = 0
+  page.on('load', () => {
+    documentLoads += 1
+  })
   page.on('websocket', socket => {
     if (socket.url() !== `${baseUrl.replace(/^http/, 'ws')}/ws/events`) return
+    sockets.push(socket)
+    socket.on('close', () => {
+      wsClosed += 1
+    })
     socket.on('framesent', ({ payload }) => {
       const frame = JSON.parse(payload)
       if (frame.type === 'ide-use') {
+        ideUseRevisions.push(BigInt(frame.revision))
         for (const view of frame.views) {
           if (view.action != null) {
             intents.push({ socket, browserSessionId: frame.browserSessionId, revision: frame.revision, order: ++order, view })
@@ -50,14 +64,20 @@ async function observe(context, config, lines) {
         for (const intent of frame.intents) {
           acks.push({ socket, revision: frame.revision, order: ++order, intent })
         }
+      } else if (frame.type === 'error') {
+        wsErrors.push({ code: frame.code, resource: frame.resource ?? null })
       }
     })
   })
   page.on('request', request => {
     const url = new URL(request.url())
     const viewId = url.pathname.match(/^\/api\/ide\/environments\/[^/]+\/views\/([^/]+)$/)?.[1]
-    if (request.method() === 'PUT' && url.origin === baseUrl && viewId != null) {
-      puts.push({ request, viewId, order: ++order })
+    if (url.origin === baseUrl && viewId != null) {
+      if (request.method() === 'PUT') {
+        puts.push({ request, viewId, order: ++order })
+      } else if (request.method() === 'GET') {
+        viewGets.push({ viewId })
+      }
     }
   })
 
@@ -110,6 +130,7 @@ async function observe(context, config, lines) {
     const sent = intents.filter(({ view }) => view.viewId === viewId && view.claimId === claimId)
     const accepted = acks.filter(({ intent }) => intent.viewId === viewId && intent.claimId === claimId)
     check(sent.length === 1 && accepted.length === 1, 'ExpectedOneIntentAndAck')
+    check(sockets.length === 1 && sent[0].socket === sockets[0], 'ExpectedSingleEventsSocket')
     check(sent[0].view.environmentId === environmentId && sent[0].view.action === action
       && sent[0].browserSessionId === body.browserSessionId
       && sent[0].socket === accepted[0].socket && sent[0].revision === accepted[0].revision
@@ -118,11 +139,13 @@ async function observe(context, config, lines) {
     if (action === 'resume') {
       check(body.expectedBindingEpoch === previous.bindingEpoch
         && body.expectedDaemonInstanceId === previous.daemonInstanceId, 'ResumeBindingMismatch')
+      check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
     }
 
     emit({ event: 'studio-ui-timing', metrics: {
       view: name === 'warm-second-window' ? 'B' : 'A', action, bindingEpoch,
       intentCount: sent.length, intentAckCount: accepted.length, putCount: attempt.length,
+      eventsSocketCount: sockets.length, documentLoadCount: documentLoads, viewGetCount: viewGets.length,
       ...Object.fromEntries(durations.map(key => [key, result[key]])),
     } })
     const next = await lines.next()
@@ -139,12 +162,38 @@ async function observe(context, config, lines) {
   await measure('warm-second-window', 'create', () => open.click(), first)
 
   at('resume-inventory')
-  // Keep the same tab recovery state but enter a workspace with no panes to auto-resume.
-  await page.goto(`${baseUrl}/workspaces/${config.resumeWorkspaceId}`)
+  await page.evaluate(() => { window.__studioSameDocumentMarker = 'same-doc-marker' })
+  await page.getByRole('button', { name: 'IDE benchmark', exact: true }).click()
+  await page.getByRole('menu', { name: 'Workspaces', exact: true })
+    .getByRole('menuitem', { name: 'IDE resume', exact: true }).click()
+  await page.getByRole('button', { name: 'IDE resume', exact: true }).waitFor({ state: 'visible' })
+  check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
+    'ExpectedSameDocumentAcrossSpaceSwitch')
+  check(documentLoads === 1, 'ExpectedNoDocumentReloadAcrossSpaceSwitch')
+  check(new URL(page.url()).pathname === `/workspaces/${config.resumeWorkspaceId}`,
+    'ExpectedResumeWorkspaceUrl')
+  check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocketAcrossSpaceSwitch')
+  check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
+
   await page.getByRole('button', { name: 'IDE Windows', exact: true }).click()
   const row = page.getByRole('dialog', { name: 'IDE Windows' }).locator(`[data-view-id="${first.viewId}"]`)
-  await measure('warm-original-window-resume', 'resume', () => row.getByRole('button', { name: 'Resume' }).click(), first)
+  await row.waitFor({ state: 'visible', timeout: 15_000 })
+  await row.getByText('Current tab', { exact: true }).waitFor({ state: 'visible' })
+  const resumeBtn = row.getByRole('button', { name: 'Resume', exact: true })
+  check(await resumeBtn.isVisible(), 'ResumeButtonNotVisible')
+  const resumed = await measure('warm-original-window-resume', 'resume', () => resumeBtn.click(), first)
+  check(resumed.viewId === first.viewId && resumed.browserSessionId === first.browserSessionId,
+    'ExpectedOriginalWindowAndBrowserSession')
   check(puts.length === 3, 'ExpectedThreeTotalViewPuts')
+  check(viewGets.length === 0, 'UnexpectedViewPreReadGet')
+  check(sockets.length === 1 && wsClosed === 0, 'ExpectedSingleEventsSocket')
+  check(wsErrors.length === 0, 'UnexpectedEventsSocketError')
+  check(documentLoads === 1, 'ExpectedSameDocumentAfterResume')
+  check(await page.evaluate(() => window.__studioSameDocumentMarker === 'same-doc-marker'),
+    'ExpectedSameDocumentMarkerAfterResume')
+  check(ideUseRevisions.length >= 4 && ideUseRevisions.every((rev, index) => (
+    index === 0 ? rev === 1n : rev > ideUseRevisions[index - 1]
+  )), 'ExpectedMonotonicIdeUseRevisions')
 }
 
 const reader = createInterface({ input: process.stdin })

@@ -132,5 +132,5 @@ export function useIdeCloseCommands({
     updateView(viewId, view.attempt, { closeError: undefined })
   }
 
-  return { closeView, closeEnvironment: closeView, dismissCloseError }
+  return { closeView, dismissCloseError }
 }
