@@ -2,20 +2,27 @@ package fun.fengwk.kkstudio.platform.cluster;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 
-/** ClusterNodeLifecycle：复用节点心跳续租订阅、节点续约失败不误续租、退出清理订阅。 */
 class ClusterNodeLifecycleTest {
 
   private static final URI ORIGIN = URI.create("https://node-a.internal:8443");
@@ -23,79 +30,137 @@ class ClusterNodeLifecycleTest {
 
   private final JdbcClusterNodeRegistry registry = mock(JdbcClusterNodeRegistry.class);
   private final RealtimeSubscriptionService subscriptions = mock(RealtimeSubscriptionService.class);
+  private final AtomicLong clock = new AtomicLong();
+  private ClusterNodeLifecycle lifecycle;
 
-  /** 节点心跳成功时先续约 cluster_node，再用同一节拍续租本机订阅。 */
-  @Test
-  void heartbeatRenewsNodeThenSubscriptions() {
-    when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
-    ClusterNodeLifecycle lifecycle = lifecycle(properties());
-
-    lifecycle.heartbeat();
-
-    verify(registry).heartbeatLocalNode(LEASE);
-    verify(registry, never()).registerLocalNode(any(), any());
-    verify(subscriptions).renewLocalSubscriptions();
-  }
-
-  /** cluster_node 行缺失时在同一心跳内补偿注册，然后仍续租订阅。 */
-  @Test
-  void heartbeatReRegistersMissingNodeThenRenewsSubscriptions() {
-    when(registry.heartbeatLocalNode(LEASE)).thenReturn(false);
-    ClusterNodeLifecycle lifecycle = lifecycle(properties());
-
-    lifecycle.heartbeat();
-
-    verify(registry).registerLocalNode(ORIGIN, LEASE);
-    verify(subscriptions).renewLocalSubscriptions();
-  }
-
-  /** 节点续约失败时不续租订阅，避免远端看到“有效订阅 + 无有效节点”的假象。 */
-  @Test
-  void failedNodeHeartbeatSkipsSubscriptionRenewal() {
-    when(registry.heartbeatLocalNode(LEASE))
-        .thenThrow(new IllegalStateException("database unavailable"));
-    ClusterNodeLifecycle lifecycle = lifecycle(properties());
-
-    lifecycle.heartbeat();
-
-    verify(subscriptions, never()).renewLocalSubscriptions();
-  }
-
-  /** 正常停止释放订阅，即使调度线程已经结束。 */
-  @Test
-  void stopReleasesLocalSubscriptions() {
-    ClusterProperties properties = properties();
-    properties.setHeartbeatInterval(Duration.ofHours(1));
-    ClusterNodeLifecycle lifecycle = lifecycle(properties);
-    lifecycle.start();
-    try {
-      verify(registry).registerLocalNode(ORIGIN, LEASE);
-    } finally {
+  @AfterEach
+  void stopLifecycle() {
+    if (lifecycle != null) {
       lifecycle.stop();
     }
-
-    verify(subscriptions).releaseLocalSubscriptions();
   }
 
-  /** 未配置内部 origin 时不注册节点，也不触碰订阅服务。 */
+  /** 先续租再按顺序回收，两次维护之间的心跳仍要续租。 */
+  @Test
+  void heartbeatRenewsThenReapsAtMostOncePerMinute() {
+    start(properties());
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
+    when(subscriptions.renewLocalSubscriptions()).thenReturn(true);
+
+    lifecycle.heartbeat();
+    clock.set(Duration.ofSeconds(59).toNanos());
+    lifecycle.heartbeat();
+    clock.set(Duration.ofSeconds(60).toNanos());
+    lifecycle.heartbeat();
+
+    InOrder order = inOrder(registry, subscriptions);
+    order.verify(registry).heartbeatLocalNode(LEASE);
+    order.verify(subscriptions).renewLocalSubscriptions();
+    order.verify(registry).setReapStatementTimeout();
+    order.verify(subscriptions).reapExpiredSubscriptions();
+    order.verify(registry).reapExpiredNodes(LEASE);
+    order.verify(registry).heartbeatLocalNode(LEASE);
+    order.verify(subscriptions).renewLocalSubscriptions();
+    order.verify(registry).heartbeatLocalNode(LEASE);
+    order.verify(subscriptions).renewLocalSubscriptions();
+    order.verify(registry).setReapStatementTimeout();
+    order.verify(subscriptions).reapExpiredSubscriptions();
+    order.verify(registry).reapExpiredNodes(LEASE);
+    order.verifyNoMoreInteractions();
+    verify(registry, never()).registerLocalNode(any(), any());
+  }
+
+  /** cluster_node 行缺失时，在同一心跳内补偿注册，再续租订阅。 */
+  @Test
+  void heartbeatReRegistersMissingNodeThenRenewsSubscriptions() {
+    start(properties());
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(false);
+
+    lifecycle.heartbeat();
+
+    InOrder order = inOrder(registry, subscriptions);
+    order.verify(registry).registerLocalNode(ORIGIN, LEASE);
+    order.verify(subscriptions).renewLocalSubscriptions();
+  }
+
+  @Test
+  void failedNodeHeartbeatSkipsSubscriptionRenewalAndReap() {
+    start(properties());
+    when(registry.heartbeatLocalNode(LEASE))
+        .thenThrow(new IllegalStateException("database unavailable"));
+
+    lifecycle.heartbeat();
+
+    verifyNoInteractions(subscriptions);
+    verify(registry, never()).setReapStatementTimeout();
+  }
+
+  @Test
+  void failedSubscriptionRenewalSkipsReap() {
+    start(properties());
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
+    when(subscriptions.renewLocalSubscriptions()).thenReturn(false);
+
+    lifecycle.heartbeat();
+
+    verify(registry, never()).setReapStatementTimeout();
+  }
+
+  /** 维护失败不在下一次心跳重试，且不打断续租。 */
+  @Test
+  void failedReapConsumesTheInterval() {
+    start(properties());
+    when(registry.heartbeatLocalNode(LEASE)).thenReturn(true);
+    when(subscriptions.renewLocalSubscriptions()).thenReturn(true);
+    when(subscriptions.reapExpiredSubscriptions()).thenThrow(new IllegalStateException());
+
+    lifecycle.heartbeat();
+    lifecycle.heartbeat();
+
+    verify(subscriptions, times(2)).renewLocalSubscriptions();
+    verify(subscriptions).reapExpiredSubscriptions();
+    verify(registry, never()).reapExpiredNodes(LEASE);
+  }
+
+  @Test
+  void stopReleasesSubscriptionsBeforeUnregisterAndFencesLateHeartbeat() {
+    start(properties());
+
+    lifecycle.stop();
+    lifecycle.heartbeat();
+
+    InOrder order = inOrder(subscriptions, registry);
+    order.verify(subscriptions).releaseLocalSubscriptions();
+    order.verify(registry).unregisterLocalNode();
+    order.verifyNoMoreInteractions();
+  }
+
   @Test
   void disabledLifecycleDoesNotTouchClusterOrSubscriptions() {
-    ClusterNodeLifecycle lifecycle = lifecycle(new ClusterProperties());
-
-    lifecycle.start();
+    start(new ClusterProperties());
+    lifecycle.heartbeat();
     lifecycle.stop();
 
-    verifyNoInteractions(registry);
-    verifyNoInteractions(subscriptions);
+    verifyNoInteractions(registry, subscriptions);
   }
 
   @Test
   void phasePrecedesHarnessRuntimePhase() {
-    assertEquals(Integer.MAX_VALUE - 1, lifecycle(properties()).getPhase());
+    assertEquals(
+        Integer.MAX_VALUE - 1,
+        new ClusterNodeLifecycle(registry, properties(), subscriptions).getPhase());
   }
 
-  private ClusterNodeLifecycle lifecycle(ClusterProperties properties) {
-    return new ClusterNodeLifecycle(registry, properties, subscriptions);
+  private void start(ClusterProperties properties) {
+    PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
+    when(manager.getTransaction(any())).thenAnswer(call -> new SimpleTransactionStatus());
+    lifecycle = new ClusterNodeLifecycle(registry, properties, subscriptions, clock::get);
+    lifecycle.configureReapTransaction(manager);
+    lifecycle.start();
+    if (properties.remoteRoutingConfigured()) {
+      verify(registry).registerLocalNode(ORIGIN, LEASE);
+      clearInvocations(registry);
+    }
   }
 
   private static ClusterProperties properties() {
@@ -103,6 +168,7 @@ class ClusterNodeLifecycleTest {
     properties.setInternalUrl(ORIGIN.toString());
     properties.setSecret("test-cluster-secret-0123456789abcdef");
     properties.setNodeLease(LEASE);
+    properties.setHeartbeatInterval(Duration.ofHours(1));
     return properties;
   }
 }

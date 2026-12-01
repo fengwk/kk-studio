@@ -95,6 +95,28 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
       where instance_id = :instanceId
       """;
 
+  private static final String REAP_SQL =
+      """
+      with candidates as (
+          select n.instance_id
+          from cluster_node n
+          where n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
+            and not exists (
+                select 1 from environment_connection c
+                where c.owner_node_id = n.instance_id and c.lease_until > statement_timestamp())
+          order by n.lease_until, n.instance_id
+          limit 128
+          for update of n skip locked
+      )
+      delete from cluster_node n
+      using candidates
+      where n.instance_id = candidates.instance_id
+        and n.lease_until < statement_timestamp() - (:graceMillis * interval '1 millisecond')
+        and not exists (
+            select 1 from environment_connection c
+            where c.owner_node_id = n.instance_id and c.lease_until > statement_timestamp())
+      """;
+
   private final JdbcClient jdbcClient;
   private final UUID localNodeId;
   private final ClusterProperties properties;
@@ -188,6 +210,25 @@ public class JdbcClusterNodeRegistry implements ClusterNodeRegistry {
             .param("instanceId", localNodeId)
             .update()
         > 0;
+  }
+
+  void unregisterLocalNode() {
+    jdbcClient
+        .sql("delete from cluster_node where instance_id = :instanceId")
+        .param("instanceId", localNodeId)
+        .update();
+  }
+
+  void setReapStatementTimeout() {
+    jdbcClient.sql("set local statement_timeout = '1s'").update();
+  }
+
+  /** 仅在回收事务中调用；先无等待地排除连接写入，再用新快照检查有效 owner。 */
+  int reapExpiredNodes(Duration grace) {
+    // 行锁无法保护尚未插入或刚换 owner 的连接。与连接写事务冲突时让维护让路，
+    // 同时允许连接读及其他清理者并行；该锁仅持有至这次有界节点删除提交。
+    jdbcClient.sql("lock table environment_connection in share mode nowait").update();
+    return jdbcClient.sql(REAP_SQL).param("graceMillis", grace.toMillis()).update();
   }
 
   /** 已登记的 origin 只有裸 https origin 才能产生路由；其它 scheme、非法形状与非法 URI 都返回空。 */

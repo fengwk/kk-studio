@@ -301,6 +301,9 @@ create table cluster_node (
     )
 );
 
+create index idx_cluster_node_lease_until
+    on cluster_node (lease_until, instance_id);
+
 comment on table cluster_node is 'App 节点内部 IDE 路由注册表：节点可达 HTTP(S) origin 与心跳租约，只承载控制元数据，不保存环境存活字节';
 comment on column cluster_node.instance_id is '节点实例 UUID（PK），与 environment_connection.owner_node_id 对应';
 comment on column cluster_node.internal_url is '该节点对外可达的 HTTP(S) origin，仅用于内部单跳转发';
@@ -518,6 +521,9 @@ comment on column realtime_subscription.lease_until is '订阅租约到期时间
 
 create index idx_realtime_subscription_node
     on realtime_subscription (node_instance_id);
+
+create index idx_realtime_subscription_lease_until
+    on realtime_subscription (lease_until, thread_id, node_instance_id);
 
 comment on index idx_realtime_subscription_node is '节点退出时按 node_instance_id 清理本节点全部订阅';
 

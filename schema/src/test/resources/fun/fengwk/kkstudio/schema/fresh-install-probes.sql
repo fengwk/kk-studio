@@ -118,6 +118,16 @@ insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)
         now() + interval '1 minute', now());
 select pg_temp.assert_true('cluster node registry accepts a fresh node lease',
     (select lease_until > last_seen_at from cluster_node where instance_id = pg_temp.uid(9200)));
+select pg_temp.assert_true('cluster node lease cleanup index is exactly (lease_until, instance_id)',
+    (select indnatts = 2 from pg_index
+        where indexrelid = to_regclass('public.idx_cluster_node_lease_until'))
+    and (select array_agg(att.attname::text order by idx_key.ordinality)
+            = array['lease_until', 'instance_id']
+        from pg_index idx
+        join lateral unnest(idx.indkey) with ordinality as idx_key(attnum, ordinality) on true
+        join pg_attribute att
+            on att.attrelid = idx.indrelid and att.attnum = idx_key.attnum
+        where idx.indexrelid = to_regclass('public.idx_cluster_node_lease_until')));
 select pg_temp.rejects('cluster node lease must be after last_seen_at',
     $$insert into cluster_node (instance_id, internal_url, lease_until, last_seen_at)
         values (pg_temp.uid(9201), 'https://node-b.internal:8443',
@@ -220,6 +230,17 @@ select pg_temp.assert_true('realtime subscription node index is exactly (node_in
         join pg_attribute att
             on att.attrelid = idx.indrelid and att.attnum = idx_key.attnum
         where idx.indexrelid = to_regclass('public.idx_realtime_subscription_node')));
+select pg_temp.assert_true(
+    'realtime subscription lease cleanup index is exactly (lease_until, thread_id, node_instance_id)',
+    (select indnatts = 3 from pg_index
+        where indexrelid = to_regclass('public.idx_realtime_subscription_lease_until'))
+    and (select array_agg(att.attname::text order by idx_key.ordinality)
+            = array['lease_until', 'thread_id', 'node_instance_id']
+        from pg_index idx
+        join lateral unnest(idx.indkey) with ordinality as idx_key(attnum, ordinality) on true
+        join pg_attribute att
+            on att.attrelid = idx.indrelid and att.attnum = idx_key.attnum
+        where idx.indexrelid = to_regclass('public.idx_realtime_subscription_lease_until')));
 select pg_temp.rejects('realtime subscription is unique per thread and node',
     $$insert into realtime_subscription (thread_id, node_instance_id, lease_until)
         values (pg_temp.uid(300), pg_temp.uid(9201), now() + interval '1 minute')$$,

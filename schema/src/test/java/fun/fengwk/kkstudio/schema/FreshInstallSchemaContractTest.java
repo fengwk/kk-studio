@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 
 /**
  * 全新安装 Schema 契约：在测试自己拥有的临时 PostgreSQL 里经 Flyway（生产建库的同一条路径）执行全部版本迁移，再用 SQL 探针（{@code
- * fresh-install-probes.sql}）验证约束对非法写入的拒绝。
+ * fresh-install-probes.sql}）验证数据库约束与关键索引契约。
  */
 class FreshInstallSchemaContractTest {
 
@@ -32,7 +32,7 @@ class FreshInstallSchemaContractTest {
   private static final String PROBE_RESOURCE =
       "fun/fengwk/kkstudio/schema/fresh-install-probes.sql";
   private static final String PROBE_CONTAINER_PATH = "/tmp/fresh-install-probes.sql";
-  private static final int PROBE_ASSERTION_COUNT = 168;
+  private static final int PROBE_ASSERTION_COUNT = 170;
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
