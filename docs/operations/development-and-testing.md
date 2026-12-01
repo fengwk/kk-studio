@@ -131,8 +131,12 @@ Studio → Daemon → code-server 的真实链路入口是
 
 ### CI 验证与镜像发布
 
-`docker-publish` 每次触发先执行版本、文档与敏感数据 preflight（`dev` 也不跳过版本一致性）。
-`main` 随后并行运行 Java 仓库门禁、前端门禁与 Daemon 五平台矩阵；`dev` push 默认只以源码构建发布，
+`docker-publish` 每次触发先执行版本、文档、敏感数据与能力 Schema 同步检查。
+目标为 `main` 或 `dev` 的普通 `pull_request` 不按路径过滤，复用现有 Java 门禁（Maven `verify`、合并覆盖率与启动烟测）。
+PR 仍在 runner 上构建供烟测的 JAR，但不暂存或上传发布 artifact，不使用镜像仓库凭据，也不执行镜像发布。
+该 PR 路径不新增独立前端门禁或可复用 Daemon CI 的运行；Daemon 工作流自身的 PR 触发规则不变。
+
+`main` push 随后并行运行 Java 仓库门禁、前端门禁与 Daemon 五平台矩阵；`dev` push 默认只以源码构建发布，
 不会执行这些重门禁，因此不能把 dev 镜像构建成功当作测试通过。需要在合入 main 前运行完整 CI 时，
 先把待验证提交推送到目标分支，再显式运行不发布模式：
 
@@ -147,7 +151,7 @@ Java 门禁安装 FFmpeg 和 libheif 开发依赖，编译 `kk-studio-heif-probe
 V1 与当前基线不同的已有数据库必须在 Flyway 校验阶段拒绝，且表数据、迁移历史与结构均保持不变。Java 门禁使用 JDK 21；本地执行同一 Maven 目标时用
 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -Pdistribution verify`。该目标启动完整仓库测试与覆盖率，并在同次 reactor 中只打包一次带内嵌
 React 产物的发行 Fat JAR；其后的必需步骤先用同一 JAR 验证生产入口启动，并单独校验生成的
-control protocol code 与提交产物一致。通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
+control protocol code 与提交产物一致。非 PR 的 Java 门禁通过后上传仅含 `app.jar` 及版本/提交/SHA256 清单的 `kk-studio-app-<commit-sha>` artifact。
 `main` publish 只下载同 run、同 SHA 的该 artifact，
 校验版本、提交与文件摘要后选择 `deploy/local/Dockerfile` 的 `verified-artifact` 阶段构建镜像，
 仅用独立 `heif-probe-src` context 提供同一提交的探针 C 源文件，不重新构建应用 JAR；`dev` 仍从源码 context 使用默认 `source` 阶段。
