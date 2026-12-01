@@ -66,7 +66,7 @@ func TestLaunchEnvironment(t *testing.T) {
 	}
 }
 
-// Verifies startup and close preserve the termination failure when the login step fails.
+// Verifies failed termination preserves the IPC directory until a close retry converges.
 func TestStartupTerminationFailure(t *testing.T) {
 	root := t.TempDir()
 	installFakeDistribution(t, root)
@@ -75,8 +75,20 @@ func TestStartupTerminationFailure(t *testing.T) {
 	if _, err := manager.EnsureStarted(context.Background()); SafeMessage(err) != "code-server startup failed (code-server login failed) and could not be terminated" {
 		t.Fatalf("startup error=%v", err)
 	}
+	var directory string
+	if runtime.GOOS != "windows" {
+		directory = filepath.Dir(supervisor.lastSessionSocket(t))
+		if _, err := os.Stat(directory); err != nil {
+			t.Errorf("IPC directory not preserved after startup: %v", err)
+		}
+	}
 	if err := manager.Close(context.Background()); err == nil || err.Error() != "cannot terminate" {
 		t.Fatalf("close termination error=%v", err)
+	}
+	if directory != "" {
+		if _, err := os.Stat(directory); err != nil {
+			t.Errorf("IPC directory not preserved after failed close: %v", err)
+		}
 	}
 	supervisor.mu.Lock()
 	process := supervisor.proc
@@ -85,9 +97,14 @@ func TestStartupTerminationFailure(t *testing.T) {
 	if err := manager.Close(context.Background()); err != nil {
 		t.Fatalf("convergent close retry: %v", err)
 	}
+	if directory != "" {
+		if _, err := os.Stat(directory); !os.IsNotExist(err) {
+			t.Fatalf("IPC directory remains after close retry: %v", err)
+		}
+	}
 }
 
-// Verifies a reset login connection fails safely and terminates the startup process.
+// Verifies a reset login connection triggers IPC cleanup before the startup error returns.
 func TestLoginReset(t *testing.T) {
 	root := t.TempDir()
 	installFakeDistribution(t, root)
@@ -96,8 +113,66 @@ func TestLoginReset(t *testing.T) {
 	if _, err := manager.EnsureStarted(context.Background()); SafeMessage(err) != "code-server login failed" {
 		t.Fatalf("login reset error=%v", err)
 	}
+	if runtime.GOOS != "windows" {
+		if _, err := os.Stat(filepath.Dir(supervisor.lastSessionSocket(t))); !os.IsNotExist(err) {
+			t.Errorf("IPC directory remains after login failed: %v", err)
+		}
+	}
 	if err := manager.Close(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Verifies native Start errors allow cleanup only when the supervisor proves convergence.
+func TestNativeStartFailureIPC(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix session socket is not used on Windows")
+	}
+	for _, test := range []struct {
+		name     string
+		startErr error
+		retain   bool
+	}{
+		{"converged", errors.New("native start failed"), false},
+		{"unproven", &native.ProcessScopeNotConvergedError{Cause: errors.New("native start failed")}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			installFakeDistribution(t, root)
+			supervisor := &fakeSupervisor{startErr: test.startErr, loginStatus: http.StatusUnauthorized}
+			manager := NewCodeServerManager(fakeIDEConfig(root), supervisor, BridgeCredentials{})
+			if _, err := manager.EnsureStarted(context.Background()); SafeMessage(err) != "code-server could not be started" {
+				t.Fatalf("native startup error=%v", err)
+			}
+			directory := filepath.Dir(supervisor.lastSessionSocket(t))
+			t.Cleanup(func() {
+				if err := os.RemoveAll(directory); err != nil {
+					t.Error(err)
+				}
+			})
+			if test.retain {
+				if _, err := os.Stat(directory); err != nil {
+					t.Fatalf("IPC directory not preserved for the unproven attempt: %v", err)
+				}
+				supervisor.startErr = nil
+				if _, err := manager.EnsureStarted(context.Background()); SafeMessage(err) != "code-server login failed" {
+					t.Fatalf("replacement startup error=%v", err)
+				}
+				if next := filepath.Dir(supervisor.lastSessionSocket(t)); next == directory {
+					t.Error("replacement reused the unproven attempt's IPC directory")
+				}
+			} else if _, err := os.Stat(directory); !os.IsNotExist(err) {
+				t.Errorf("IPC directory remains after convergent native start failure: %v", err)
+			}
+			if err := manager.Close(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if test.retain {
+				if _, err := os.Stat(directory); err != nil {
+					t.Fatalf("later cleanup touched the unproven attempt's IPC directory: %v", err)
+				}
+			}
+		})
 	}
 }
 
@@ -305,7 +380,6 @@ func TestTerminationFailureOnClose(t *testing.T) {
 	}
 	supervisor.mu.Lock()
 	process := supervisor.proc
-	spec := supervisor.specs[0]
 	supervisor.mu.Unlock()
 	supervisor.terminateErr = errors.New("cannot terminate")
 	process.terminateErr = supervisor.terminateErr
@@ -313,17 +387,7 @@ func TestTerminationFailureOnClose(t *testing.T) {
 		t.Fatalf("close error=%v", err)
 	}
 	if runtime.GOOS != "windows" {
-		socketIndex := -1
-		for index, arg := range spec.Args {
-			if arg == "--session-socket" {
-				socketIndex = index + 1
-				break
-			}
-		}
-		if socketIndex < 0 {
-			t.Fatal("session socket argument missing")
-		}
-		if _, err := os.Stat(filepath.Dir(spec.Args[socketIndex])); err != nil {
+		if _, err := os.Stat(filepath.Dir(supervisor.lastSessionSocket(t))); err != nil {
 			t.Fatalf("IPC directory was removed after failed termination: %v", err)
 		}
 	}

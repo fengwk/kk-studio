@@ -77,6 +77,11 @@ func TestCodeServerExitDuringHealthCheck(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("startup did not observe process exit")
 	}
+	if runtime.GOOS != "windows" {
+		if _, err := os.Stat(filepath.Dir(supervisor.lastSessionSocket(t))); !os.IsNotExist(err) {
+			t.Errorf("IPC directory remains after health check failed: %v", err)
+		}
+	}
 	if err := manager.Close(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -177,16 +182,8 @@ func TestPrivateShortIPC(t *testing.T) {
 	if _, err := manager.EnsureStarted(ctx); err != nil {
 		t.Fatal(err)
 	}
-	supervisor.mu.Lock()
-	spec := supervisor.specs[0]
-	supervisor.mu.Unlock()
-	socket := ""
-	for index, arg := range spec.Args {
-		if arg == "--session-socket" && index+1 < len(spec.Args) {
-			socket = spec.Args[index+1]
-		}
-	}
-	if socket == "" || len(socket) > 107 {
+	socket := supervisor.lastSessionSocket(t)
+	if len(socket) > 107 {
 		t.Fatalf("session socket path length = %d: %q", len(socket), socket)
 	}
 	directory := filepath.Dir(socket)
@@ -324,6 +321,7 @@ type fakeSupervisor struct {
 func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (native.ManagedProcess, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.specs = append(s.specs, spec)
 	if s.startErr != nil {
 		return nil, s.startErr
 	}
@@ -334,7 +332,6 @@ func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (na
 		return nil, err
 	}
 	s.countN++
-	s.specs = append(s.specs, spec)
 	port := 0
 	for i, arg := range spec.Args {
 		if arg == "--bind-addr" && i+1 < len(spec.Args) {
@@ -405,6 +402,22 @@ func (s *fakeSupervisor) Start(ctx context.Context, spec native.ProcessSpec) (na
 
 func (s *fakeSupervisor) Close(context.Context) error { return nil }
 func (s *fakeSupervisor) count() int                  { s.mu.Lock(); defer s.mu.Unlock(); return s.countN }
+
+func (s *fakeSupervisor) lastSessionSocket(t *testing.T) string {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.specs) > 0 {
+		args := s.specs[len(s.specs)-1].Args
+		for i, arg := range args {
+			if arg == "--session-socket" && i+1 < len(args) && args[i+1] != "" {
+				return args[i+1]
+			}
+		}
+	}
+	t.Fatal("session socket argument missing")
+	return ""
+}
 
 func intPointer(value int) *int { return &value }
 
