@@ -212,6 +212,58 @@ export const chatCatalog = {
     'en-US': ' · ↑↓ select · Enter confirm',
     'zh-CN': ' · ↑↓ 选择 · Enter 确认',
   },
+  'ai.runtime.command.disabled.compaction.threadStopped': {
+    'en-US': 'Wait for execution to exit and child tasks to settle before compacting',
+    'zh-CN': '请等待执行退出、子任务结算后再压缩',
+  },
+  'ai.runtime.command.disabled.compaction.threadBusy': {
+    'en-US': 'The Thread is busy; wait for the current turn to finish',
+    'zh-CN': 'Thread 正在执行，请等待当前回合结束',
+  },
+  'ai.runtime.command.disabled.compaction.ownershipBarrier': {
+    'en-US': 'The history crosses another Thread and cannot be compacted',
+    'zh-CN': '历史跨越其他 Thread，无法压缩',
+  },
+  'ai.runtime.command.disabled.compaction.noResolvedContext': {
+    'en-US': 'No compactable context was found',
+    'zh-CN': '没有可用于压缩的上下文',
+  },
+  'ai.runtime.command.disabled.compaction.executionUnsupported': {
+    'en-US': 'Compaction is not supported by the current driver',
+    'zh-CN': '当前驱动不支持压缩',
+  },
+  'ai.runtime.command.disabled.compaction.nothingToCompact': {
+    'en-US': 'There is nothing to compact',
+    'zh-CN': '没有可压缩的内容',
+  },
+  'ai.runtime.command.disabled.compaction.checking': {
+    'en-US': 'Checking compaction availability...',
+    'zh-CN': '正在检查压缩可用性...',
+  },
+  'ai.runtime.command.disabled.compaction.checkFailed': {
+    'en-US': 'Failed to check compaction availability',
+    'zh-CN': '检查压缩可用性失败',
+  },
+  'ai.runtime.command.disabled.compaction.pending': {
+    'en-US': 'Compaction is already in progress',
+    'zh-CN': '正在执行压缩…',
+  },
+  'ai.runtime.command.compact': {
+    'en-US': 'Compact conversation context',
+    'zh-CN': '压缩当前会话上下文',
+  },
+  'ai.runtime.command.compactLabel': {
+    'en-US': 'compact',
+    'zh-CN': 'compact',
+  },
+  'ai.runtime.command.tree': {
+    'en-US': 'Focus workspace directory tree',
+    'zh-CN': '聚焦工作区目录树',
+  },
+  'ai.runtime.command.treeLabel': {
+    'en-US': 'tree',
+    'zh-CN': 'tree',
+  },
   'ai.runtime.command.upload': {
     'en-US': 'Upload files',
     'zh-CN': '上传文件',
@@ -1558,6 +1610,38 @@ export const chatCatalog = {
   'ai.runtime.action.stopFailed': {
     'en-US': 'Stop failed',
     'zh-CN': '停止失败',
+  },
+  'ai.runtime.action.compactFailed': {
+    'en-US': 'Compaction failed',
+    'zh-CN': '压缩失败',
+  },
+  'ai.runtime.action.compactUnavailable': {
+    'en-US': 'Manual compaction is currently unavailable',
+    'zh-CN': '当前无法手动压缩',
+  },
+  'ai.runtime.action.versionConflict': {
+    'en-US': 'Thread state is out of date; refresh and try again.',
+    'zh-CN': '当前 Thread 版本已过期，请刷新后重试。',
+  },
+  'ai.runtime.stop.requesting': {
+    'en-US': 'Sending stop request…',
+    'zh-CN': '正在发送停止请求…',
+  },
+  'ai.runtime.stop.acceptedWaitingSnapshot': {
+    'en-US': 'Stop accepted; waiting for snapshot…',
+    'zh-CN': '已受理停止，等待权威快照…',
+  },
+  'ai.runtime.stop.exitPending': {
+    'en-US': 'Stopped; waiting for process exit confirmation',
+    'zh-CN': '已停止执行，仍有进程退出待确认',
+  },
+  'ai.runtime.stop.alreadyStopped': {
+    'en-US': 'Thread is already stopped',
+    'zh-CN': 'Thread 已停止',
+  },
+  'ai.runtime.stop.retryPending': {
+    'en-US': 'Retry the unconfirmed stop using the original request',
+    'zh-CN': '按原请求重试上次未确认的停止',
   },
   'ai.runtime.action.abandonedPendingNotice': {
     'en-US': 'The pending message was discarded locally. Commands already accepted by the server are not cancelled, and the message will not be resent automatically.',

@@ -3,11 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { useAccount } from '@/features/account/account-context'
 import { clearSentComposerDraft } from '@/features/thread/composer/composer-draft'
-import { partsToMessageContents, type ComposerPart } from '@/features/thread/composer/composer-parts'
+import { partsToMessageContents, slashQueryOf, trimMessageParts, type ComposerPart } from '@/features/thread/composer/composer-parts'
 import { RootThreadControlArea } from '@/features/thread/runtime/panes/RootThreadControlArea'
 import { fetchThreadSnapshot } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { ThreadPanel, ThreadStatusFooter } from '@/features/thread/runtime/thread-panel'
-import { THREAD_COMMANDS } from '@/features/thread/runtime/thread-panel/thread-commands'
+import {
+  createTreeCommand,
+  dedupeThreadCommands,
+  THREAD_COMMANDS,
+} from '@/features/thread/runtime/thread-panel/thread-commands'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
@@ -24,7 +28,11 @@ import { usePaneDraft } from './usePaneDraft'
 import './thread-workspace.css'
 
 type Props = PaneRendererProps<{ kind: 'draft'; draftId: string; folderId?: string }>
-const draftCommands = THREAD_COMMANDS.filter(({ id }) => id === 'upload')
+
+function buildDraftCommands(includeTree: boolean) {
+  const base = THREAD_COMMANDS.filter(({ id }) => id === 'upload')
+  return dedupeThreadCommands(includeTree ? [...base, createTreeCommand()] : base)
+}
 
 export function DraftPaneRenderer(props: Props) {
   const { user } = useAccount()
@@ -38,6 +46,7 @@ function DraftPane({
   onUnsentChange,
   replace,
   onRequestComposerFocus,
+  focusTree,
   space,
   target,
   storageKey,
@@ -254,7 +263,7 @@ function DraftPane({
         onPartsChange: changeParts,
         onHistoryPartsChange: changeParts,
         onSubmit: (payload: ComposerPart[]) => {
-          if (locked || !agent || agents.isError) return
+          if (locked || !agent || agents.isError || slashQueryOf(trimMessageParts(payload)) != null) return
           submit({
             folderId: target.folderId,
             agentName: agent.name,
@@ -264,8 +273,12 @@ function DraftPane({
             yoloEnabled,
           })
         },
-        commands: draftCommands,
-        onCommand: () => {},
+        commands: buildDraftCommands(focusTree != null),
+        onCommand: (command) => {
+          if (command.id === 'tree') {
+            focusTree?.()
+          }
+        },
         settings: {
           modelSelection,
           models: models.data ?? [],

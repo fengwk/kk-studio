@@ -74,6 +74,8 @@ export type PaneRendererProps<T extends PaneTarget> = {
   onConsumeFocusIntent?: (token: number) => void
   /** Request a one-shot composer focus handoff when replacing this pane after a send. */
   onRequestComposerFocus?: () => void
+  /** Move focus to the workspace directory tree without altering drafts or sending requests. */
+  focusTree?: () => void
 }
 
 /** One renderer per target kind. The application layer composes them; the workspace does not import renderers. */

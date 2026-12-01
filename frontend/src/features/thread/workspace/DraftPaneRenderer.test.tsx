@@ -81,12 +81,14 @@ function renderDraftPane({
   defaultEnvironmentId = 'env-1' as string | null,
   replace = vi.fn<(next: PaneOpenTarget) => void>(),
   onUnsentChange = vi.fn<(unsent: boolean) => void>(),
+  focusTree,
 }: {
   user?: StudioAccountDTO | null
   defaultAgentName?: string | null
   defaultEnvironmentId?: string | null
   replace?: (next: PaneOpenTarget) => void
   onUnsentChange?: (unsent: boolean) => void
+  focusTree?: () => void
 } = {}) {
   const sockets = new FakeWebSocketHarness()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
@@ -111,6 +113,7 @@ function renderDraftPane({
               open={vi.fn()}
               openBeside={vi.fn()}
               onUnsentChange={onUnsentChange}
+              focusTree={focusTree}
             />
           </MemoryRouter>
         </ApplicationEventProvider>
@@ -363,5 +366,47 @@ describe('DraftPaneRenderer', () => {
       defaultEnvironmentId: null,
     })
     await waitFor(() => expect(screen.getByRole('link', { name: 'Agent 设置' })).toHaveAttribute('href', '/settings/agents'))
+  })
+
+  it('supports /tree on an empty draft when focusTree is available without exposing /compact or sending a message', async () => {
+    const user = userEvent.setup()
+    const focusTree = vi.fn()
+    mockedRequest.mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
+      if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as unknown as typeof request)
+
+    const { onUnsentChange } = renderDraftPane({ focusTree })
+    const editor = await screen.findByRole('textbox')
+    await user.click(screen.getByRole('button', { name: '打开命令表' }))
+    expect(screen.queryByRole('option', { name: /compact/i })).toBeNull()
+    expect(screen.getByRole('option', { name: /tree/i })).toBeInTheDocument()
+
+    await user.type(editor, '/tree')
+    await user.keyboard('{Enter}')
+
+    expect(focusTree).toHaveBeenCalledTimes(1)
+    expect(editor).toHaveTextContent('')
+    expect(onUnsentChange).toHaveBeenLastCalledWith(false)
+    expect(mockedRequest).not.toHaveBeenCalledWith('POST /api/workspaces/{workspaceId}/sessions', expect.anything(), expect.anything())
+  })
+
+  it('never sends /tree as a regular message when focusTree is unavailable', async () => {
+    const user = userEvent.setup()
+    mockedRequest.mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
+      if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as unknown as typeof request)
+
+    renderDraftPane()
+    const editor = await screen.findByRole('textbox')
+    await user.type(editor, '/tree')
+    await user.keyboard('{Enter}')
+
+    expect(mockedRequest).not.toHaveBeenCalledWith('POST /api/workspaces/{workspaceId}/sessions', expect.anything(), expect.anything())
   })
 })
