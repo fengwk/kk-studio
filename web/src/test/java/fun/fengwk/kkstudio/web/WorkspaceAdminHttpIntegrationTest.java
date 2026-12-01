@@ -88,6 +88,10 @@ class WorkspaceAdminHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$[0]").doesNotExist());
     mvc.perform(admin(get(productWorkspace + "/tree"))).andExpect(status().isNotFound());
 
+    // An empty patch must not consume the version used by the next valid change.
+    mvc.perform(write(patch(adminWorkspace), "{\"expectedVersion\":\"0\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.reason").value("INVALID_ARGUMENT"));
     mvc.perform(
             write(patch(adminWorkspace), "{\"expectedVersion\":\"0\",\"defaultAgentName\":null}"))
         .andExpect(status().isOk())

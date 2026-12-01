@@ -364,11 +364,17 @@ registerCase({
       const nodeId = key()
       const write = (member, id, name) => json(member, 'POST', `${canvasPath}/commands`, {
         idempotencyKey: key(),
-        commands: [{ type: 'CREATE_NODE', nodeId: id, name, transform: { x: 0, y: 0, width: 100, height: 100 }, resources: [] }],
+        commands: [{
+          type: 'CREATE_NODE', nodeId: id, name,
+          transform: { x: 0, y: 0, width: 100, height: 100 },
+          resources: [{ type: 'TEXT', name: 'Note', textContent: name }],
+        }],
       })
       await write(second, nodeId, 'Shared note')
       const snapshot = await json(first, 'GET', canvasPath)
-      assert(snapshot.nodes.some((node) => node.id === nodeId && node.name === 'Shared note'), 'first member must see the second member’s update')
+      assert(snapshot.nodes.some((node) => node.id === nodeId && node.name === 'Shared note'
+        && node.resources.some((resource) => resource.textContent === 'Shared note')),
+      'first member must see the second member’s update')
 
       await setWorkspaceMembership(ctx, workspaceId, first.user.id, false)
       await assertListInvalidation()
