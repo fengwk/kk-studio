@@ -28,10 +28,9 @@ import java.util.function.LongSupplier;
 /**
  * 一次 Model attempt 的流式发布组件：在运行线程上接收增量、维护累计与 sequence，并按窗口把有损 delta 发布到实时通道。
  *
- * <p>推送与落库是两条独立节奏：delta 在 {@link ModelStreamConfig#pushWindow()} 内合并为小批次后直接发布（不等待数据库、不依赖提交）； 累计
- * text/thinking 按 {@link ModelStreamConfig#checkpointInterval()} 或追帧请求交给 {@link
- * ModelCheckpointCommitter} 落库，提交成功后才发布 {@link RealtimeEvent.ModelCheckpoint}。增量只追加内存缓冲，任何推送失败都
- * 只降低实时体验。
+ * <p>delta 发布不等待持久 checkpoint：按 {@link ModelStreamConfig#pushWindow()} 或批量上限刷新，生产 sink 可同步向远端订阅发布。
+ * 累计 text/thinking 按 {@link ModelStreamConfig#checkpointInterval()} 或追帧请求交给 {@link
+ * ModelCheckpointCommitter}， 提交成功后才发布 {@link RealtimeEvent.ModelCheckpoint}。delta 推送失败只影响实时投影。
  *
  * <p>本类拥有全部流式状态与唯一的锁。终态提交必须在 {@link #lock()} 内调用本类的完成 / 取快照方法，保证 checkpoint 与终态提交天然串行；锁外只允许 {@link
  * #publish(List)} 发布已提交的尾部 delta。
@@ -106,7 +105,7 @@ final class ModelStreamPublisher {
     return lock;
   }
 
-  /** 运行线程上的增量入口：只追加内存缓冲，不触达数据库。 */
+  /** 运行线程追加增量；批量满时在流状态锁内同步发布。 */
   void onEvent(ProviderStreamEvent event) {
     if (abandoned.getAsBoolean()) {
       throw new StreamAborted();
