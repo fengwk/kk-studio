@@ -17,7 +17,7 @@ from typing import BinaryIO
 
 sys.dont_write_bytecode = True
 
-from managed_startup import WORKBENCH, apply_startup_palette
+from managed_startup import WORKBENCH, apply_managed_startup
 from theme_compiler import (
     ThemeCompileError,
     assemble_theme,
@@ -81,7 +81,7 @@ def derive_payload(runtime: Path, repo_root: Path) -> tuple[dict[Path, bytes], d
     payload = {
         CONTRIBUTION: format_json_bytes(manifest),
         THEME_PATH: format_json_bytes(theme),
-        **{VSCODE / path: data for path, data in apply_startup_palette(app, theme).items()},
+        **{VSCODE / path: data for path, data in apply_managed_startup(app, theme).items()},
     }
     evidence = {
         "vscodeVersion": VSCODE_VERSION,

@@ -207,7 +207,7 @@ code-server 主服务按 Environment 复用；每个 view 的工作区描述和�
 | T3 | iframe 文档 load | iframe handler |
 | T4 | 工作台布局完成、编辑器可交互 | 受管 workbench 的窗口级 ready 消息 |
 
-T4 复用受管工作台的 postMessage 通道，携带 viewId/epoch；宿主严格检查 source、origin、当前绑定。T4 不等 extension-host bridge ready 或所有扩展激活。错误页不发送 T4；加载错误显示重试/重新进入，不无限转圈。日志只记录关联 ID、阶段和 duration，不记录票据、Cookie、文件正文或完整宿主路径。
+T4 在受管工作台原生首次布局和编辑器组就绪后，以同源 `postMessage` 发送 `kk-studio.ide.workbench-ready`，携带 `viewId` 和十进制字符串 `bindingEpoch`；宿主严格检查 source、origin、当前绑定。T4 不等 extension-host bridge ready 或所有扩展激活。错误页不发送 T4；加载错误显示重试/重新进入，不无限转圈。日志只记录关联 ID、阶段和 duration，不记录票据、Cookie、文件正文或完整宿主路径。
 
 在同一机器、同一目录与同一网络条件下比较冷启动、第二个新窗、原窗口恢复。报告 T1−T0、T2−T1、T3−T2、T4−T3 和总耗时，同时核对 code-server PID。达成“零前置 GET、一次阻塞 ACK、第二窗不重启主服务”后，再依据实际 p50/p95 决定是否优化静态资源；不在没有基线时承诺固定秒数。
 

@@ -27,6 +27,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError, async_p
 
 from build_managed import ARCHIVE_ROOT, DERIVED_ARCHIVE, THEME_PATH, build_managed, read_json
 from managed_startup import STARTUP_COLOR_IDS
+from probe_ready import WORKBENCH_MODULE_URL, probe_ready
 from theme_compiler import format_json_bytes
 
 
@@ -71,20 +72,20 @@ def run_runtime(runtime: Path, scratch: Path, token: str):
                     process.wait()
 
 
-def register_view(origin: str, token: str, workspace: Path, theme: str | None = None) -> str:
+def register_view(origin: str, token: str, workspace: Path, theme: str | None = None, *, epoch: str) -> str:
     settings = {"workbench.colorTheme": theme} if theme else {}
     workspace.write_bytes(format_json_bytes({"folders": [], "settings": settings}))
     view_id = str(uuid4())
     request = Request(
         f"{origin}/__kk/ide/views/{view_id}",
-        data=format_json_bytes({"bindingEpoch": "1", "workspacePath": str(workspace)}),
+        data=format_json_bytes({"bindingEpoch": epoch, "workspacePath": str(workspace)}),
         headers={"Content-Type": "application/json", "x-kk-studio-management-token": token},
     )
     with build_opener(ProxyHandler({})).open(request, timeout=20) as response:
         binding = json.load(response)
-    if binding["viewId"] != view_id or binding["state"] != "OPEN":
+    if binding["viewId"] != view_id or binding["bindingEpoch"] != epoch or binding["state"] != "OPEN":
         raise RuntimeError(f"Unexpected managed view registration: {binding}")
-    return f"{origin}/__kk/ide/view/{view_id}/1/"
+    return f"{origin}/__kk/ide/view/{view_id}/{epoch}/"
 
 
 WORKBENCH_BACKGROUND = "--vscode-editor-background"
@@ -107,9 +108,6 @@ async def expect_workbench_color(page, expected: str, name: str = WORKBENCH_BACK
             return workbench && getComputedStyle(workbench).getPropertyValue(name).trim();
         }""", name)
         raise AssertionError(f"Expected {name} {expected}, observed {actual}") from exc
-
-
-WORKBENCH_MODULE_URL = "**/out/vs/code/browser/workbench/workbench.js"
 
 
 async def observe_startup(context, page, url: str) -> dict:
@@ -250,6 +248,7 @@ async def probe_browser(chromium: Path, origin: str, views: dict[str, str], them
                 "preWorkbenchPixelAt": [640, 360],
                 "lightDocumentBackgroundAfterLayout": light_document_background,
                 "nativeCssColorsChecked": len(expected_colors),
+                "workbenchReady": await probe_ready(context, origin, views["dark"]),
                 "sharedContextWorkspaceOverrides": {
                     "darkAfterLight": dark_after_light,
                     "lightAfterDark": light_after_dark,
@@ -286,7 +285,8 @@ def main() -> None:
         token = secrets.token_urlsafe(32)
         with run_runtime(runtime, scratch, token) as origin:
             views = {
-                name: register_view(origin, token, scratch / f"{name}.code-workspace", selection)
+                # Above Number.MAX_SAFE_INTEGER; the runtime and ready message must preserve all digits.
+                name: register_view(origin, token, scratch / f"{name}.code-workspace", selection, epoch="9007199254740993")
                 for name, selection in (("default", None), ("dark", theme["name"]),
                                         ("light", "Light Modern"), ("shared", None))
             }

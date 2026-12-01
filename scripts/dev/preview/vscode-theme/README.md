@@ -59,7 +59,7 @@ cmp "$ROOT/a/"*tar.gz "$ROOT/b/"*tar.gz
 cmp "$ROOT/a/build-evidence.json" "$ROOT/b/build-evidence.json"
 ```
 
-浏览器探针需要 Python Playwright、Chromium 和 Linux `unshare`/`ip`。它在只有 loopback 的网络命名空间内重新构建并运行候选，通过真实受管 view 路由访问工作台；工作区、用户配置和浏览器均使用隔离临时目录。输出的 JSON 带归档摘要、启动种子、工作台 JS 放行前的像素和两类设置的验证结果：
+浏览器探针需要 Python Playwright、Chromium 和 Linux `unshare`/`ip`。它在只有 loopback 的网络命名空间内重新构建并运行候选，通过真实受管 view 路由访问工作台；工作区、用户配置和浏览器均使用隔离临时目录。输出的 JSON 带归档摘要、启动种子、工作台 JS 放行前的像素、设置隔离和 T4 消息的验证结果：
 
 ```bash
 TMPDIR="$ROOT" unshare -Urn sh -c '
@@ -67,7 +67,9 @@ TMPDIR="$ROOT" unshare -Urn sh -c '
 ' sh "$TOOLS" "$ARCHIVE" > "$ROOT/probe-evidence.json"
 ```
 
-显式工作区主题在同源、同浏览器上下文的不同 view 中交叉重载后分别生效；没有工作区覆盖的 view 仍共用用户级主题偏好。派生包的私有 view 路由用 `x-kk-managed-view: 1` 触发 `server-main.js` 的 KK 主题默认值、同源 `initialColorTheme` 和模板中的不透明背景。该背景只在工作台 DOM 创建前生效，普通请求无该规则，显式其他主题不使用 KK 原生种子。HTML 阶段无法得知尚未加载的用户或工作区偏好，显式浅色也可能先见受管启动底色；原生工作台仍按其选择呈现。探针在工作台模块被暂缓时分别采样受管页及普通页，并验证浅色工作台建立后不再命中启动背景。若产品要求按窗口选择不同主题，需将选择随 view 传入；可用每个 `.code-workspace` 的 `settings.workbench.colorTheme` 做窗口内覆盖，不能将选择写到共享的 `User/settings.json`。探针不覆盖 Studio iframe 的遮罩时序，也不代替用户目检。
+显式工作区主题在同源、同浏览器上下文的不同 view 中交叉重载后分别生效；没有工作区覆盖的 view 仍共用用户级主题偏好。派生包的私有 view 路由用 `x-kk-managed-view: 1` 触发 `server-main.js` 的 KK 主题默认值、同源 `initialColorTheme` 和模板中的不透明背景。该背景只在工作台 DOM 创建前生效，普通请求无该规则，显式其他主题不使用 KK 原生种子。HTML 阶段无法得知尚未加载的用户或工作区偏好，显式浅色也可能先见受管启动底色；原生工作台仍按其选择呈现。探针在工作台模块被暂缓时分别采样受管页及普通页，并验证浅色工作台建立后不再命中启动背景。若产品要求按窗口选择不同主题，需将选择随 view 传入；可用每个 `.code-workspace` 的 `settings.workbench.colorTheme` 做窗口内覆盖，不能将选择写到共享的 `User/settings.json`。
+
+派生包在原生 `Workbench.startup()` 首次布局后等待编辑器组的 `whenReady`，再向同源父窗发出一次 `kk-studio.ide.workbench-ready`。消息带受管路由通过 product configuration 传入的 `viewId` 和十进制 `bindingEpoch` 字符串，不读取浏览器查询参数。T4 不等待扩展激活或 iframe `load`。探针在隐藏的沙箱 iframe 中验证发送窗口、origin、布局时点和绑定身份，并检查普通工作台不发该消息。它不覆盖 Studio 接收端的遮罩时序，也不代替用户目检。
 
 ## 本地预览与安装方式
 
