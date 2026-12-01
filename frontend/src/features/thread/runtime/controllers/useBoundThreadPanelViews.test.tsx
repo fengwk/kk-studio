@@ -122,8 +122,11 @@ it('renders on-demand preview, inspector and history actions and clears history 
   expect(screen.queryByText('生成时间')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '返回详情' }))
   expect(screen.queryByTestId('preview-request-body')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '关闭事件详情' }))
+  expect(screen.queryByRole('button', { name: '关闭事件详情' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByTestId('historical-request-preview'))
+  await waitFor(() => expect(screen.getByTestId('preview-request-body')).toHaveTextContent('history'))
   fireEvent.click(screen.getByRole('button', { name: '关闭 Debug' }))
+  fireEvent.click(screen.getByRole('button', { name: '测试 Debug 命令' }))
   expect(screen.queryByTestId('preview-request-body')).toBeNull()
 })
 
