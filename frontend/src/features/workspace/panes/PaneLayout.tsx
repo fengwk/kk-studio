@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
 import { useI18n } from '@/shared/i18n'
+import { canMovePointerFocus, usePointerFocusTracking } from '../pointer-focus-guard'
 import { PaneHeader } from './PaneHeader'
 import { PanePicker, type PanePickerActions } from './PanePicker'
 import { canSplit, closePane, MAX_PANES, needsSinglePane, paneIds, paneLetter, projectLayout, resizeSplit, splitPane, swapPanes,
@@ -16,6 +17,7 @@ export type PaneLayoutProps<T> = {
   onClosePane?: (paneId: string) => void
   activeHeaderLeading?: ReactNode
   onSizeChange?: (bounds: Rect) => void
+  suppressContentFocusPaneId?: string
 }
 
 function position(rect?: Rect) {
@@ -52,10 +54,12 @@ function Divider({ view, onResize }: { view: SplitView; onResize: (ratio: number
     }} />
 }
 
-export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange, describePane, picker, onClosePane, onSizeChange, activeHeaderLeading }: PaneLayoutProps<T>) {
+export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange, describePane, picker, onClosePane, onSizeChange, activeHeaderLeading, suppressContentFocusPaneId }: PaneLayoutProps<T>) {
   const { t } = useI18n()
+  usePointerFocusTracking()
   const stage = useRef<HTMLDivElement>(null)
   const pendingFocus = useRef(false)
+  const pointerPaneRef = useRef<string>(undefined)
   const [bounds, setBounds] = useState<Rect>({ x: 0, y: 0, width: 0, height: 0 })
   useLayoutEffect(() => {
     const element = stage.current!
@@ -119,7 +123,19 @@ export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange,
           splitBlocked[axis] = descriptions.length >= MAX_PANES ? t('pane.limit', { count: MAX_PANES }) : t('pane.noRoom')
         }
       }
-      return <section key={id} className="ws-pane-host" data-pane-id={id} data-pane-active={active || undefined} hidden={!rect} style={position(rect)}>
+      return <section key={id} className="ws-pane-host" data-pane-id={id} data-pane-active={active || undefined} hidden={!rect} style={position(rect)}
+        onPointerEnter={event => {
+          if (!canMovePointerFocus(event)) return
+          if (pointerPaneRef.current === id) return
+          pointerPaneRef.current = id
+          focus(id)
+          if (suppressContentFocusPaneId !== id && !event.currentTarget.contains(document.activeElement)) {
+            event.currentTarget.querySelector<HTMLElement>('[data-pane-focus]')?.focus({ preventScroll: true })
+          }
+        }}
+        onPointerLeave={() => {
+          if (pointerPaneRef.current === id) pointerPaneRef.current = undefined
+        }}>
         <div onFocus={event => { if ((event.target as HTMLElement).hasAttribute('data-pane-header')) focus(id) }}>
           <PaneHeader pane={pane} choices={descriptions} active={active} narrow={narrow} fullscreen={fullscreen}
             splitBlocked={splitBlocked} actions={pane.actions} leading={active ? activeHeaderLeading : undefined}
@@ -133,6 +149,7 @@ export function PaneLayout<T>({ state, setState, fullscreen, onFullscreenChange,
             }}
             onSwap={(from, to) => setState(previous => swapPanes(previous, from, to))} />
         </div>
+        <div className="ws-pane-focus-anchor" data-pane-focus tabIndex={-1} data-ui-focus="none" />
         <div className="ws-pane-content" data-pane-content onFocus={() => focus(id)} onPointerDown={() => focus(id)}>{pane.content}</div>
       </section>
     })}

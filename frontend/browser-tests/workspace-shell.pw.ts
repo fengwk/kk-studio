@@ -6,17 +6,26 @@ const spaceId = id(1), otherSpace = id(2), archivedSpace = id(12)
 const root = id(4), session = id(5), thread = id(6), canvas = id(7), second = id(8)
 const secondThread = id(9), archivedThread = id(13), backgroundThread = id(14)
 
-async function setup(page: Page, initialOptions?: {
-  archivedInteractions?: boolean
-  interactions?: Array<Record<string, unknown>>
-}) {
-  const tree = {
+type FixtureFolder = {
+  id: string
+  name: string
+  children: FixtureFolder[]
+  resources: Array<{
+    id: string
+    title: string
+    kind: string
+    threads?: Array<{ id: string; title: string; state: string; lastActivityAt: number; version: string }>
+  }>
+}
+
+function makeTree() {
+  return {
     treeVersion: '1',
     folders: [
       {
         id: root,
         name: 'Projects',
-        children: [],
+        children: [] as FixtureFolder[],
         resources: [
           {
             id: session,
@@ -30,9 +39,17 @@ async function setup(page: Page, initialOptions?: {
           { id: canvas, title: 'Diagram', kind: 'CANVAS' },
         ],
       },
-      { id: second, name: 'Archive', children: [], resources: [] },
-    ],
+      { id: second, name: 'Archive', children: [] as FixtureFolder[], resources: [] },
+    ] satisfies FixtureFolder[],
   }
+}
+
+async function setup(page: Page, initialOptions?: {
+  archivedInteractions?: boolean
+  interactions?: Array<Record<string, unknown>>
+  tree?: ReturnType<typeof makeTree>
+}) {
+  const tree = initialOptions?.tree ?? makeTree()
   const archivedTree = {
     treeVersion: '1',
     folders: [
@@ -629,7 +646,8 @@ test('reopening the currently displayed Thread in a single pane skips PanePicker
   await page.getByTestId('thread').evaluate((el) => el.setAttribute('data-preserved', 'yes'))
 
   // Reopen the same Thread (Release notes) from Directory and Status in a single pane
-  await page.getByRole('treeitem', { name: 'Release planning' }).click()
+  await expect(page.getByRole('treeitem', { name: 'Release planning' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('treeitem', { name: 'Release notes' })).toHaveAttribute('aria-selected', 'true')
   await page.getByRole('treeitem', { name: 'Release notes' }).click()
   await expect(page.getByRole('dialog', { name: 'Open in pane' })).toHaveCount(0)
   await expect(page.getByRole('alertdialog')).toHaveCount(0)
@@ -639,4 +657,177 @@ test('reopening the currently displayed Thread in a single pane skips PanePicker
   await page.getByRole('button', { name: 'Release notes Release planning', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Open in pane' })).toHaveCount(0)
   await expect(page.getByTestId('thread')).toHaveAttribute('data-preserved', 'yes')
+})
+
+test('status groups collapse individually, Canvas uses Palette icon, and tree reveal/scroll/selection follow active pane without stealing composer focus', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 640 })
+  const fillerFolders = Array.from({ length: 24 }, (_, idx) => ({
+    id: `10000000-0000-4000-8000-${String(200 + idx).padStart(12, '0')}`,
+    name: `Filler ${idx + 1}`,
+    children: [],
+    resources: [],
+  }))
+  const nestedFolder = '10000000-0000-4000-8000-000000000090'
+  const nestedSession = '10000000-0000-4000-8000-000000000091'
+  const nestedThread = '10000000-0000-4000-8000-000000000092'
+  const deepTree = makeTree()
+  deepTree.folders.push(...fillerFolders, {
+    id: nestedFolder,
+    name: 'Deep parent',
+    children: [],
+    resources: [{
+      id: nestedSession,
+      title: 'Deep session',
+      kind: 'SESSION',
+      threads: [{ id: nestedThread, title: 'Deep thread', state: 'IDLE', lastActivityAt: 50, version: '1' }],
+    }],
+  })
+  await setup(page, { tree: deepTree })
+  await page.route(`**/api/workspaces/${spaceId}/threads/${nestedThread}`, (route) => route.fulfill({
+    json: { sessionId: nestedSession, sessionTitle: 'Deep session', folderId: nestedFolder, title: 'Deep thread', state: 'IDLE', version: '1' },
+  }))
+
+  await page.goto(`${path}?thread=${nestedThread}&tree-action=1`)
+  const composer = page.getByLabel('Thread composer')
+  await expect(composer).toBeVisible()
+  await expect(composer).toBeFocused()
+
+  // Ancestors expanded, Deep thread selected and scrolled into view inside .workspace-tree, composer stays focused
+  const deepThreadItem = page.getByRole('treeitem', { name: 'Deep thread' })
+  await expect(page.getByRole('treeitem', { name: 'Deep parent' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('treeitem', { name: 'Deep session' })).toHaveAttribute('aria-expanded', 'true')
+  await expect(deepThreadItem).toHaveAttribute('aria-selected', 'true')
+  await expect(composer).toBeFocused()
+
+  const inView = await page.evaluate(() => {
+    const tree = document.querySelector('.workspace-tree')!
+    const row = document.querySelector('[aria-label="Deep thread"]')!
+    const tr = tree.getBoundingClientRect()
+    const rr = row.getBoundingClientRect()
+    return rr.top >= tr.top - 1 && rr.bottom <= tr.bottom + 1
+  })
+  expect(inView).toBe(true)
+
+  // Canvas uses Palette icon instead of Square
+  const canvasRow = page.getByRole('treeitem', { name: 'Diagram' })
+  await expect(canvasRow.locator('svg.lucide-palette')).toHaveCount(1)
+  await expect(canvasRow.locator('svg.lucide-square')).toHaveCount(0)
+
+  // Status groups default expanded and collapse independently via accessible buttons
+  await page.getByRole('tab', { name: 'Status' }).click()
+  const needsYou = page.getByRole('button', { name: 'Needs you' })
+  const running = page.getByRole('button', { name: 'Running' })
+  await expect(needsYou).toHaveAttribute('aria-expanded', 'true')
+  await expect(running).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Checklist Release planning', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Release notes Release planning', exact: true })).toBeVisible()
+
+  await needsYou.click()
+  await expect(needsYou).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('button', { name: 'Checklist Release planning', exact: true })).toHaveCount(0)
+  await expect(running).toHaveAttribute('aria-expanded', 'true')
+  await expect(page.getByRole('button', { name: 'Release notes Release planning', exact: true })).toBeVisible()
+})
+
+test('pointer enter moves focus context safely, draft folder inheritance locks populated drafts, and focusTree works without extra requests', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const childFolder = '10000000-0000-4000-8000-000000000080'
+  const tree = makeTree()
+  tree.folders[0]!.children.push({ id: childFolder, name: 'Subfolder', children: [], resources: [] })
+  await setup(page, { tree })
+  await page.goto(`${path}?tree-action=1`)
+
+  const networkAfterLoad: string[] = []
+  page.on('request', (req) => {
+    if (req.url().includes('/api/')) networkAfterLoad.push(`${req.method()} ${req.url()}`)
+  })
+
+  // Initial empty draft captures first root folder
+  const paneAId = (await page.locator('[data-pane-id]').first().getAttribute('data-pane-id'))!
+  const paneAHost = page.locator(`[data-pane-id="${paneAId}"]`)
+  const draftA = paneAHost.locator('[data-draft-folder]')
+  await expect(draftA).toHaveAttribute('data-draft-folder', root)
+
+  // Selecting Subfolder reparents empty draft; typing locks draft so selecting Projects does not reparent it
+  await page.getByRole('treeitem', { name: 'Subfolder' }).click()
+  await expect(draftA).toHaveAttribute('data-draft-folder', childFolder)
+  const draftInputA = draftA.getByLabel('Draft text')
+  await draftInputA.click()
+  await draftInputA.pressSequentially('My draft text')
+  await page.getByRole('treeitem', { name: 'Projects' }).click()
+  await expect(draftA).toHaveAttribute('data-draft-folder', childFolder)
+
+  // Typing guard prevents mouse pointer entering pane B from stealing focus while typing
+  await page.getByRole('button', { name: 'Split right' }).click()
+  const panes = page.locator('[data-pane-id]')
+  await expect(panes).toHaveCount(2)
+  const paneBHost = page.locator(`[data-pane-id]:not([data-pane-id="${paneAId}"])`)
+  const secondPaneInput = paneBHost.getByLabel('Draft text')
+  const pane0Box = (await paneAHost.boundingBox())!
+  const pane1Box = (await paneBHost.boundingBox())!
+  await secondPaneInput.click()
+  await page.keyboard.type('Typing')
+  await page.mouse.move(pane0Box.x + pane0Box.width / 2, pane0Box.y + pane0Box.height / 2)
+  await expect(secondPaneInput).toBeFocused()
+  await expect(paneBHost).toHaveAttribute('data-pane-active', 'true')
+
+  // Once blurred, moving mouse across panes transfers focus context; moving inside same pane does not steal composer focus
+  await secondPaneInput.evaluate((el: HTMLElement) => el.blur())
+  await page.mouse.move(pane1Box.x + 20, pane1Box.y + 20)
+  await page.mouse.move(pane0Box.x + pane0Box.width / 2, pane0Box.y + pane0Box.height / 2)
+  await expect(paneAHost).toHaveAttribute('data-pane-active', 'true')
+
+  // Moving mouse inside active pane while its textarea is focused must NOT blur the textarea
+  await draftInputA.click()
+  await expect(draftInputA).toBeFocused()
+  await page.mouse.move(pane0Box.x + 40, pane0Box.y + 40)
+  await page.mouse.move(pane0Box.x + 120, pane0Box.y + 120)
+  await expect(draftInputA).toBeFocused()
+
+  // Blocking overlay (dialog) / inline form prevents pointer enter from stealing focus
+  await page.getByRole('button', { name: 'New folder' }).click()
+  const newFolderInput = page.getByRole('textbox', { name: 'New folder' })
+  await expect(newFolderInput).toBeFocused()
+  await page.mouse.move(pane1Box.x + pane1Box.width / 2, pane1Box.y + pane1Box.height / 2)
+  await expect(newFolderInput).toBeFocused()
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+  // Clicking Cancel moved the Playwright pointer inside .workspace-tree; move outside before entering the tree
+  await page.mouse.move(pane1Box.x + pane1Box.width / 2, pane1Box.y + pane1Box.height / 2)
+
+  // Mouse pointer entering .workspace-tree focuses selected row (Projects) without opening it, preserves keyboard nav
+  const treeBox = (await page.locator('.workspace-tree').boundingBox())!
+  await page.mouse.move(treeBox.x + treeBox.width / 2, treeBox.y + treeBox.height / 2)
+  await expect(page.getByRole('treeitem', { name: 'Projects' })).toBeFocused()
+  await expect(page.getByRole('dialog', { name: 'Open in pane' })).toHaveCount(0)
+  // Clicking Projects above collapsed it; 'l' expands it again and 'j' navigates to the first child row
+  await page.keyboard.press('l')
+  await page.keyboard.press('j')
+  await expect(page.getByRole('treeitem', { name: 'Release planning' })).toBeFocused()
+
+  // focusTree opens collapsed sidebar, exits fullscreen, switches Status -> Directory, focuses current row, and issues 0 extra API requests
+  await page.getByRole('tab', { name: 'Status' }).click()
+  await page.getByRole('button', { name: 'Close sidebar' }).click()
+  await paneAHost.getByRole('button', { name: 'Fullscreen' }).click()
+  await expect(page.locator('.workspace-sidebar')).toHaveCount(0)
+
+  const countBeforeFocusTree = networkAfterLoad.length
+  await paneAHost.getByRole('button', { name: 'Focus tree' }).click()
+  await expect(page.locator('.workspace-sidebar')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Directory' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('treeitem', { name: 'Release planning' })).toBeFocused()
+  expect(networkAfterLoad.length).toBe(countBeforeFocusTree)
+
+  // Narrow viewport: focusTree opens drawer, switches to Directory, and focuses directory row cleanly
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Open sidebar' }).click()
+  await page.getByRole('tab', { name: 'Status' }).click()
+  await page.locator('.workspace-mobile-close').click()
+  await expect(page.locator('.workspace-shell')).not.toHaveAttribute('data-drawer', 'true')
+
+  await page.locator('[data-pane-id][data-pane-active="true"]').getByRole('button', { name: 'Focus tree' }).click()
+  await expect(page.locator('.workspace-shell')).toHaveAttribute('data-drawer', 'true')
+  await expect(page.getByRole('tab', { name: 'Directory' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('treeitem', { name: 'Release planning' })).toBeFocused()
+  expect(networkAfterLoad.length).toBe(countBeforeFocusTree)
 })

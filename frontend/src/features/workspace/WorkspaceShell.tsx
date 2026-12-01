@@ -19,8 +19,9 @@ import { SpaceMenu } from './SpaceMenu'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
 import { WorkspaceInbox } from './WorkspaceInbox'
+import { useWorkspaceInboxState } from './workspace-inbox-query'
 import { WorkspaceSchedules } from './WorkspaceSchedules'
-import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar } from './WorkspaceSidebar'
+import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar, type SidebarTab } from './WorkspaceSidebar'
 import { WorkspaceStatus, WorkspaceTree } from './WorkspaceTree'
 import { createCanvas, createFolder, deleteTreeRow, getThreadPlacement, moveTreeRow, readCanvasRevision, renameTreeRow, type TreeDeletion } from './workspace-api'
 import { workspaceTreeQuery } from './workspace-tree-query'
@@ -66,7 +67,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
     return <StateBlock title={t(unavailable ? 'workspace.unavailable' : 'workspace.loading')} tone={unavailable ? 'danger' : undefined} />
   }
   return <Activity mode={props.verifyingAccess ? 'hidden' : 'visible'}>
-    <WorkspaceBody {...props} tree={tree.data} />
+    <WorkspaceBody key={props.space.id} {...props} tree={tree.data} />
   </Activity>
 }
 
@@ -80,6 +81,12 @@ function loadSidebar(key: string): { width: number; expanded?: string[] } {
   return { width: DEFAULT_SIDEBAR_WIDTH }
 }
 
+function isNarrowViewport() {
+  if (typeof window === 'undefined') return false
+  return (typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 640px)').matches)
+    || window.innerWidth <= 640
+}
+
 function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteraction, goToSettings, renderers, account, environments: Environments,
   closeView, wrapPanes, link }: WorkspaceShellProps & { tree: WorkspaceTreeDTO }) {
   const { t } = useI18n()
@@ -89,7 +96,13 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
   const key = `workspace-sidebar:${JSON.stringify([userId, space.id])}`
   const [stored] = useState(() => loadSidebar(key))
   const [expanded, expand] = useState(() => new Set(stored.expanded ?? roots.map(row => row.id)))
+  const [collapsed, setCollapsed] = useState(false)
+  const [tab, setTab] = useState<SidebarTab>('directory')
   const [drawer, setDrawer] = useState(false)
+  const [selectedId, setSelectedId] = useState('')
+  const [lastDirectoryId, setLastDirectoryId] = useState<string | undefined>(undefined)
+  const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
+  const [focusTreeToken, setFocusTreeToken] = useState<number | null>(null)
   const [notice, setNotice] = useState<{ title: string; detail?: string | null }>()
   const report = useCallback((title: string) => setNotice({ title }), [])
   const [creation, setCreation] = useState<string>()
@@ -97,10 +110,109 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
   const narrowTrigger = useRef<HTMLButtonElement>(null)
   const drawerClose = useRef<HTMLButtonElement>(null)
   const restoreDrawerFocus = useRef(false)
+  const drawerOpenedForTreeRef = useRef(false)
+  const drawerRef = useRef(drawer)
   const consumed = useRef('')
-  const panes = useWorkspacePanes({ userId, space, rows: index, renderers, closeView, report })
+  const inboxState = useWorkspaceInboxState(userId, spaces)
+  const revealSeqRef = useRef(0)
+  const focusTreeSeqRef = useRef(0)
+  const exitFullscreenRef = useRef<() => void>(() => {})
+  const lastSyncedPaneRef = useRef<{ paneId: string; resourceId?: string; resolved: boolean } | null>(null)
+
+  const focusTree = useCallback(() => {
+    exitFullscreenRef.current()
+    setCollapsed(false)
+    setTab('directory')
+    if (isNarrowViewport() && !drawerRef.current) {
+      drawerOpenedForTreeRef.current = true
+      setDrawer(true)
+    }
+    focusTreeSeqRef.current += 1
+    setFocusTreeToken(focusTreeSeqRef.current)
+  }, [])
+
+  const panes = useWorkspacePanes({
+    userId,
+    space,
+    rows: index,
+    roots,
+    renderers,
+    closeView,
+    report,
+    focusTree,
+    draftDirectoryItemId: lastDirectoryId ?? (selectedId || undefined),
+  })
   const fullscreen = panes.layoutProps.fullscreen
   const openPane = panes.open
+  const focusedPaneId = panes.layoutProps.state.focusedPaneId
+  const focusedBinding = panes.focusedBinding
+  const focusedResourceId = focusedBinding?.kind === 'thread'
+    ? focusedBinding.threadId
+    : focusedBinding?.kind === 'canvas'
+      ? focusedBinding.canvasId
+      : undefined
+  const { exitFullscreen, syncEmptyDraftsToDirectory } = panes
+
+  useLayoutEffect(() => {
+    exitFullscreenRef.current = exitFullscreen
+    drawerRef.current = drawer
+  }, [drawer, exitFullscreen])
+
+  const syncSelectionToResource = useCallback((resourceId: string) => {
+    const row = index.get(resourceId)
+    if (!row) return false
+    const ancestors: string[] = []
+    for (let parentId = row.parentId; parentId; parentId = index.get(parentId)?.parentId ?? null) {
+      ancestors.push(parentId)
+    }
+    if (ancestors.length > 0) {
+      expand(old => {
+        if (ancestors.every(id => old.has(id))) return old
+        const next = new Set(old)
+        ancestors.forEach(id => next.add(id))
+        return next
+      })
+    }
+    setSelectedId(resourceId)
+    setLastDirectoryId(resourceId)
+    revealSeqRef.current += 1
+    setReveal({ id: resourceId, token: revealSeqRef.current })
+    return true
+  }, [index])
+
+  useEffect(() => {
+    const prev = lastSyncedPaneRef.current
+    if (
+      prev
+      && prev.paneId === focusedPaneId
+      && prev.resourceId === focusedResourceId
+      && (prev.resolved || !focusedResourceId)
+    ) {
+      return
+    }
+    if (!focusedResourceId) {
+      lastSyncedPaneRef.current = { paneId: focusedPaneId, resourceId: undefined, resolved: true }
+      return
+    }
+    const resolved = syncSelectionToResource(focusedResourceId)
+    lastSyncedPaneRef.current = { paneId: focusedPaneId, resourceId: focusedResourceId, resolved }
+  }, [focusedPaneId, focusedResourceId, syncSelectionToResource])
+
+  const handleTreeSelect = useCallback((id: string, userInitiated: boolean) => {
+    setSelectedId(id)
+    if (userInitiated) {
+      setLastDirectoryId(id)
+      syncEmptyDraftsToDirectory(id)
+    }
+  }, [syncEmptyDraftsToDirectory])
+
+  const handleRevealHandled = useCallback((token: number) => {
+    setReveal(current => (current?.token === token ? null : current))
+  }, [])
+
+  const handleFocusTreeHandled = useCallback((token: number) => {
+    setFocusTreeToken(current => (current === token ? null : current))
+  }, [])
   const errorText = (error: unknown) => {
     if (isVersionConflict(error)) return t('workspace.versionConflict')
     if (error instanceof ApiError) {
@@ -125,10 +237,18 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     }
   }
   useLayoutEffect(() => {
-    if (drawer) drawerClose.current?.focus()
-    else if (restoreDrawerFocus.current) {
-      restoreDrawerFocus.current = false
-      narrowTrigger.current?.focus()
+    if (drawer) {
+      if (drawerOpenedForTreeRef.current) {
+        drawerOpenedForTreeRef.current = false
+      } else {
+        drawerClose.current?.focus()
+      }
+    } else {
+      drawerOpenedForTreeRef.current = false
+      if (restoreDrawerFocus.current) {
+        restoreDrawerFocus.current = false
+        narrowTrigger.current?.focus()
+      }
     }
   }, [drawer])
 
@@ -156,6 +276,11 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
     // The picker or opened pane owns focus; the trigger is only the picker's return target.
     if (drawer) setDrawer(false)
     panes.open(target, drawer ? narrowTrigger.current : anchor)
+    if (target.kind === 'thread' && focusedResourceId === target.threadId) {
+      syncSelectionToResource(target.threadId)
+    } else if (target.kind === 'canvas' && focusedResourceId === target.canvasId) {
+      syncSelectionToResource(target.canvasId)
+    }
   }
   function openRow(row: TreeRow, anchor: HTMLElement) {
     if (row.kind === 'thread') open({ kind: 'thread', threadId: row.id }, anchor)
@@ -205,14 +330,19 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, openInteracti
         closeDrawer()
       }
     }}>
-    <WorkspaceSidebar fullscreen={fullscreen} storage={{ key, initialWidth: stored.width, expanded }}
+    <WorkspaceSidebar fullscreen={fullscreen} collapsed={collapsed} onCollapsedChange={setCollapsed}
+      tab={tab} onTabChange={setTab}
+      storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
       spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} />}
-      inbox={<WorkspaceInbox userId={userId} spaces={spaces} onOpen={(spaceId, threadId) => { if (drawer) closeDrawer(); openInteraction(spaceId, threadId) }} />}
+      inbox={<WorkspaceInbox userId={userId} spaces={spaces} state={inboxState} onOpen={(spaceId, threadId) => { if (drawer) closeDrawer(); openInteraction(spaceId, threadId) }} />}
       needsAttention={[...index.values()].some(row => row.kind === 'thread' && row.thread.state === 'NEEDS_YOU')}
       panels={{
         directory: <WorkspaceTree roots={roots} index={index} expanded={expanded} toggle={toggle} open={openRow} create={create}
-          treeVersion={tree.treeVersion} createDirectory={async ({ name, folderId, expectedTreeVersion, key }) => {
+          treeVersion={tree.treeVersion} selectedId={selectedId} onSelect={handleTreeSelect}
+          reveal={reveal} onRevealHandled={handleRevealHandled}
+          focusRequest={focusTreeToken} onFocusRequestHandled={handleFocusTreeHandled}
+          createDirectory={async ({ name, folderId, expectedTreeVersion, key }) => {
             const result = await write(() => createFolder(space.id, { parentId: folderId, name, expectedTreeVersion }, key))
             return result.id
           }}
