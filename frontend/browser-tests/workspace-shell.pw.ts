@@ -524,27 +524,28 @@ test('moves a canvas with native drag', async ({ page }) => {
   await expect(diagram).toBeVisible()
 })
 
-test('moves a folder with touch long press', async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1024, height: 900 } })
-  const page = await context.newPage()
-  await setup(page)
-  await page.goto(path)
-  const cdp = await context.newCDPSession(page)
-  const archive = page.getByRole('treeitem', { name: 'Archive', exact: true })
-  const projects = page.getByRole('treeitem', { name: 'Projects', exact: true })
-  const from = (await archive.boundingBox())!
-  const to = (await projects.boundingBox())!
+test.describe('touch long press', () => {
+  test.use({ hasTouch: true, viewport: { width: 1024, height: 900 } })
 
-  const x1 = Math.round(from.x + from.width / 2), y1 = Math.round(from.y + from.height / 2)
-  const x2 = Math.round(to.x + to.width / 2), y2 = Math.round(to.y + to.height / 2)
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1, id: 1 }] })
-  await page.waitForTimeout(430)
-  await expect(archive).toHaveAttribute('data-tree-dragging', '')
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x2, y: y2, id: 1 }] })
-  await expect(projects).toHaveAttribute('data-tree-drop', 'into')
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await expect(archive).toHaveAttribute('aria-level', '2')
-  await context.close()
+  test('moves a folder with touch long press', async ({ page }) => {
+    await setup(page)
+    await page.goto(path)
+    const cdp = await page.context().newCDPSession(page)
+    const archive = page.getByRole('treeitem', { name: 'Archive', exact: true })
+    const projects = page.getByRole('treeitem', { name: 'Projects', exact: true })
+    const from = (await archive.boundingBox())!
+    const to = (await projects.boundingBox())!
+
+    const x1 = Math.round(from.x + from.width / 2), y1 = Math.round(from.y + from.height / 2)
+    const x2 = Math.round(to.x + to.width / 2), y2 = Math.round(to.y + to.height / 2)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y: y1, id: 1 }] })
+    await page.waitForTimeout(430)
+    await expect(archive).toHaveAttribute('data-tree-dragging', '')
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x2, y: y2, id: 1 }] })
+    await expect(projects).toHaveAttribute('data-tree-drop', 'into')
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(archive).toHaveAttribute('aria-level', '2')
+  })
 })
 
 test('verifies deep link, status grouping, open flow deduplication, unsent confirmation and openBeside', async ({ page }) => {
@@ -586,36 +587,37 @@ test('verifies deep link, status grouping, open flow deduplication, unsent confi
   await expect(page.getByTestId('canvas')).toBeVisible()
 })
 
-test('inline new folder actions remain touch-sized and contained on narrow touch viewports', async ({ browser }) => {
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } })
-  const page = await context.newPage()
-  await setup(page)
-  await page.goto(path)
+test.describe('touch narrow viewport', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
 
-  await page.getByRole('button', { name: 'Open sidebar' }).tap()
-  await page.getByRole('button', { name: 'New folder' }).tap()
+  test('inline new folder actions remain touch-sized and contained on narrow touch viewports', async ({ page }) => {
+    await setup(page)
+    await page.goto(path)
 
-  const input = page.getByRole('textbox', { name: 'New folder' })
-  const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
-  const save = page.getByRole('button', { name: 'Save', exact: true })
-  await expect(input).toBeVisible()
-  await expect(cancel).toBeVisible()
-  await expect(save).toBeVisible()
+    await page.getByRole('button', { name: 'Open sidebar' }).tap()
+    await page.getByRole('button', { name: 'New folder' }).tap()
 
-  const sidebarBox = (await page.locator('.workspace-sidebar').boundingBox())!
-  for (const control of [input, cancel, save]) {
-    const box = (await control.boundingBox())!
-    expect(box.height).toBeGreaterThanOrEqual(44)
-    expect(box.x).toBeGreaterThanOrEqual(sidebarBox.x - 1)
-    expect(box.x + box.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width + 1)
-  }
-  expect((await cancel.boundingBox())!.width).toBeGreaterThanOrEqual(44)
-  expect((await save.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+    const input = page.getByRole('textbox', { name: 'New folder' })
+    const cancel = page.getByRole('button', { name: 'Cancel', exact: true })
+    const save = page.getByRole('button', { name: 'Save', exact: true })
+    await expect(input).toBeVisible()
+    await expect(cancel).toBeVisible()
+    await expect(save).toBeVisible()
 
-  await input.fill('MobileDir')
-  await save.tap()
-  await expect(page.getByRole('treeitem', { name: 'MobileDir', exact: true })).toBeVisible()
-  await context.close()
+    const sidebarBox = (await page.locator('.workspace-sidebar').boundingBox())!
+    for (const control of [input, cancel, save]) {
+      const box = (await control.boundingBox())!
+      expect(box.height).toBeGreaterThanOrEqual(44)
+      expect(box.x).toBeGreaterThanOrEqual(sidebarBox.x - 1)
+      expect(box.x + box.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width + 1)
+    }
+    expect((await cancel.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+    expect((await save.boundingBox())!.width).toBeGreaterThanOrEqual(44)
+
+    await input.fill('MobileDir')
+    await save.tap()
+    await expect(page.getByRole('treeitem', { name: 'MobileDir', exact: true })).toBeVisible()
+  })
 })
 
 test('reopening the currently displayed Thread in a single pane skips PanePicker and preserves binding', async ({ page }) => {

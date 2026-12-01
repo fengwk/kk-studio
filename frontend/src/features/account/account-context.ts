@@ -3,6 +3,7 @@ import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
 
 interface AccountContextValue {
   user: StudioAccountDTO | null
+  expired?: boolean
   refresh: () => Promise<void>
   signOut: () => Promise<void>
 }

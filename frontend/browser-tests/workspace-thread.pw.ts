@@ -40,6 +40,7 @@ async function captureWidths(page: Page, state: string) {
 
 async function serve(target: Page | BrowserContext, { agents = true, admin = false, rejectFolder = false, rejectFirstSession = false, loseFirstResponse = false, withChild = false } = {}) {
   const posts: { path: string; key: string | undefined; body: unknown }[] = []
+  const writes: { method: string; path: string }[] = []
   const creations = new Map<string, { body: string | null; result: { sessionId: string; threadId: string; commandId: string; treeVersion: string } }>()
   const messages = new Map<string, string>()
   let rejectedFirstSession = false
@@ -47,6 +48,7 @@ async function serve(target: Page | BrowserContext, { agents = true, admin = fal
   await target.route('**/api/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname
+    if (req.method() !== 'GET') writes.push({ method: req.method(), path })
     const json = (value: unknown) => route.fulfill({ json: value })
     if (path === '/api/auth/me') return json({ id: 'user', username: 'tester', role: admin ? 'ADMIN' : 'USER', enabled: true })
     if (path === '/api/platform/agent-summaries') return json(agents ? [{ name: 'assistant', driver: 'builtin', modelName: 'Code model', variant: 'max' }] : [])
@@ -128,7 +130,7 @@ async function serve(target: Page | BrowserContext, { agents = true, admin = fal
     }
     return route.fulfill({ status: 404, body: `Unhandled ${path}` })
   })
-  return Object.assign(posts, { creations })
+  return Object.assign(posts, { creations, writes })
 }
 
 const sendButton = (page: Page) => page.getByRole('button', { name: 'Send message' })
@@ -238,16 +240,35 @@ for (const scenario of ['available', 'admin', 'user'] as const) {
     await expect(unsent(page)).toHaveAttribute('data-unsent', 'true')
     await expect(sendButton(page)).toBeDisabled()
     if (scenario === 'available') {
-      await page.getByRole('button', { name: 'Space settings' }).click()
-      await expect(page.locator('[data-settings]')).toHaveAttribute('data-settings', 'true')
+      const picker = page.getByRole('button', { name: 'Session Agent' })
+      await expect(picker).toHaveText('Select an Agent')
+      await captureWidths(page, `no-agent-${scenario}`)
+      await picker.click()
+      await page.getByRole('option', { name: 'assistant' }).click()
+      await expect(picker).toHaveText('assistant')
+      await expect(sendButton(page)).toBeEnabled()
+      await sendButton(page).click()
+      await expect(page.getByText(referenceMessage, { exact: true })).toBeVisible()
+      await expect(unsent(page)).toHaveAttribute('data-unsent', 'false')
+      expect(posts).toHaveLength(1)
+      expect(posts[0]).toMatchObject({
+        path: `${api}/sessions`,
+        key: draftId,
+        body: {
+          agentName: 'assistant',
+          message: [{ type: 'TEXT', text: referenceMessage }],
+        },
+      })
+      expect(posts.writes).toEqual([{ method: 'POST', path: `${api}/sessions` }])
     } else {
+      await expect(page.getByRole('button', { name: 'Session Agent' })).toHaveCount(0)
       await expect(page.getByText('No Agents available')).toBeVisible()
       const link = page.getByRole('link', { name: 'Agent settings' })
       if (scenario === 'admin') await expect(link).toHaveAttribute('href', '/settings/agents')
       else await expect(link).toHaveCount(0)
+      expect(posts).toHaveLength(0)
+      await captureWidths(page, `no-agent-${scenario}`)
     }
-    expect(posts).toHaveLength(0)
-    await captureWidths(page, `no-agent-${scenario}`)
   })
 }
 

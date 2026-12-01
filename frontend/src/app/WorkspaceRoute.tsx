@@ -53,11 +53,11 @@ function WorkspacePage(props: Omit<WorkspaceShellProps, 'renderers' | 'account' 
 }
 
 export function WorkspaceRoute() {
-  const { user } = useAccount()
-  return user && <WorkspaceAccess key={user.id} userId={user.id} admin={user.role === 'ADMIN'} />
+  const { user, expired } = useAccount()
+  return user && <WorkspaceAccess key={user.id} userId={user.id} admin={user.role === 'ADMIN'} expired={Boolean(expired)} />
 }
 
-function WorkspaceAccess({ userId, admin }: { userId: string; admin: boolean }) {
+function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: boolean; expired: boolean }) {
   const { t } = useI18n()
   const { workspaceId } = useParams()
   const query = useQueryClient()
@@ -68,6 +68,7 @@ function WorkspaceAccess({ userId, admin }: { userId: string; admin: boolean }) 
   const [showArchived, setShowArchived] = useState(false)
   const sequence = useRef(0)
   const refreshMembership = useCallback(async () => {
+    if (expired) return
     const check = sequence.current + 1
     sequence.current = check
     setMembership(previous => previous.status === 'failed' ? { ...previous, status: 'checking' } : previous)
@@ -83,19 +84,30 @@ function WorkspaceAccess({ userId, admin }: { userId: string; admin: boolean }) 
       // Keep an open editor mounted but hidden until access can be verified again.
       if (check === sequence.current) setMembership(previous => ({ ...previous, status: 'failed' }))
     }
-  }, [query, refetch, userId])
+  }, [expired, query, refetch, userId])
   useResourceSync({ kind: 'workspaces' }, { sync: refreshMembership, syncOn: name => name === 'changed' })
-  useEffect(() => {
+  useLayoutEffect(() => {
+    sequence.current += 1
+    if (expired) {
+      setShowArchived(false)
+      setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
+      void query.cancelQueries({ queryKey: workspaceKeys.spaces(userId), exact: true })
+      return () => { sequence.current += 1 }
+    }
+    setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
     void refreshMembership()
+    return () => { sequence.current += 1 }
+  }, [expired, query, refreshMembership, userId])
+  useEffect(() => {
     function onVisibilityChange() {
-      setMembership(previous => ({ ...previous, status: 'checking' }))
+      setMembership(previous => previous.status === 'checking' ? previous : { ...previous, status: 'checking' })
       if (document.visibilityState === 'visible') void refreshMembership()
     }
     document.addEventListener('visibilitychange', onVisibilityChange)
-    return () => { sequence.current += 1; document.removeEventListener('visibilitychange', onVisibilityChange) }
+    return () => { document.removeEventListener('visibilitychange', onVisibilityChange) }
   }, [refreshMembership])
   const { spaces, status } = membership
-  const checking = status !== 'ready'
+  const checking = expired || status !== 'ready'
   const storageKey = `workspace-last-active:${userId}`
   const settingsPath = admin ? '/settings/workspaces' : '/settings/preferences'
   const settings = <Link className="btn-primary" to={settingsPath}>{t('workspace.settings')}</Link>
