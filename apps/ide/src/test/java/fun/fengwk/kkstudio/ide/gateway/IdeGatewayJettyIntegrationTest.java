@@ -54,8 +54,13 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.cluster.ClusterEnvironmentIdeConfiguration;
 import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.ide.http.ClusterEnvironmentIdeInternalDataPlaneController;
@@ -160,6 +165,8 @@ class IdeGatewayJettyIntegrationTest {
   private static HttpClient httpClient;
   private static IdeBootstrapTicketService ticketService;
   private static IdeDataViewAuthorizer authorizer;
+  private static IdeBrowserUseClient browserUseClient;
+  private static IdeViewSnapshotStore.View viewSnapshot;
   private static IdeBrowserSessionHandler sessionHandler;
   private static IdeClusterClient clusterClient;
   private static StudioAccountService accounts;
@@ -190,20 +197,18 @@ class IdeGatewayJettyIntegrationTest {
     IdeBrowserSessionRegistry registry = new IdeBrowserSessionRegistry();
     IdeViewSnapshotStore snapshots =
         new IdeViewSnapshotStore(environmentId -> Optional.of(IDENTITY));
-    snapshots.accept(
-        IDENTITY,
-        1L,
-        List.of(
-            new IdeViewSnapshotStore.View(
-                VIEW,
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                1L,
-                "/managed/dir",
-                "/managed/workspace",
-                IdeViewState.OPEN)));
+    viewSnapshot =
+        new IdeViewSnapshotStore.View(
+            VIEW,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            1L,
+            "/managed/dir",
+            "/managed/workspace",
+            IdeViewState.OPEN);
+    snapshots.accept(IDENTITY, 1L, List.of(viewSnapshot));
     sessionCookie = registry.open(IDENTITY, VIEW.toString(), 1L, "/managed/workspace", USER_ID);
 
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
@@ -211,7 +216,14 @@ class IdeGatewayJettyIntegrationTest {
     authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport);
 
     ticketService = mock(IdeBootstrapTicketService.class);
-    sessionHandler = new IdeBrowserSessionHandler(ticketService, registry, snapshots, transport);
+    browserUseClient = mock(IdeBrowserUseClient.class);
+    sessionHandler =
+        new IdeBrowserSessionHandler(
+            ticketService,
+            registry,
+            snapshots,
+            transport,
+            new IdeBrowserUseGateway(browserUseClient));
     String testSecret = UUID.randomUUID().toString();
     ClusterInternalAuthentication signer = testAuthentication(testSecret, UUID.randomUUID());
     ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
@@ -832,6 +844,88 @@ class IdeGatewayJettyIntegrationTest {
     Optional<String> secureSetCookie = secureResponse.headers().firstValue("Set-Cookie");
     assertTrue(secureSetCookie.isPresent());
     assertTrue(secureSetCookie.get().contains("; Secure"));
+  }
+
+  @Test
+  void nonOwnerPostRenewsOnlyWithIngressOriginAndActiveBrowserProof() throws Exception {
+    String studioToken = "studio-token-for-renewal";
+    String ingressOrigin = "http://127.0.0.1:" + node1Port;
+    String ownerOrigin = "http://127.0.0.1:" + node2Port;
+    String sessionEndpoint = "/ide/" + ENV + "/" + VIEW + "/__ide/session";
+    String ideCookie = IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie;
+    IdeBrowserUse usage =
+        new IdeBrowserUse(
+            viewSnapshot.browserSessionId(),
+            1L,
+            List.of(
+                new IdeBrowserUseView(
+                    ENV, VIEW, viewSnapshot.claimId(), viewSnapshot.bindingEpoch())));
+    when(browserUseClient.activeBoundProofs(
+            new ConnectionIdentity(viewSnapshot.eventNodeId(), viewSnapshot.connectionId()),
+            viewSnapshot.browserSessionId(),
+            USER_ID))
+        .thenReturn(Optional.of(usage));
+    when(accounts.authenticate(studioToken))
+        .thenReturn(Optional.of(PRINCIPAL), Optional.of(PRINCIPAL), Optional.empty());
+    internalCookie.set(null);
+
+    HttpRequest mismatchedOriginRequest =
+        HttpRequest.newBuilder(URI.create(ingressOrigin + sessionEndpoint))
+            .header("Origin", ownerOrigin)
+            .header("Cookie", ideCookie + "; " + StudioBrowserSession.COOKIE + "=" + studioToken)
+            .POST(HttpRequest.BodyPublishers.noBody())
+            .build();
+    HttpResponse<String> mismatchedOriginResponse =
+        httpClient.send(mismatchedOriginRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(403, mismatchedOriginResponse.statusCode());
+    verify(browserUseClient, never())
+        .activeBoundProofs(
+            new ConnectionIdentity(viewSnapshot.eventNodeId(), viewSnapshot.connectionId()),
+            viewSnapshot.browserSessionId(),
+            USER_ID);
+    assertNull(internalCookie.get(), "CSRF rejection must happen before owner forwarding");
+
+    HttpRequest renewalRequest =
+        HttpRequest.newBuilder(URI.create(ingressOrigin + sessionEndpoint))
+            .header("Origin", ingressOrigin)
+            .header("Cookie", ideCookie + "; " + StudioBrowserSession.COOKIE + "=" + studioToken)
+            .POST(HttpRequest.BodyPublishers.noBody())
+            .build();
+    HttpResponse<String> renewalResponse =
+        httpClient.send(renewalRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, renewalResponse.statusCode());
+    var renewalJson = new ObjectMapper().readTree(renewalResponse.body());
+    assertTrue(renewalJson.get("serverTime").isIntegralNumber());
+    assertTrue(renewalJson.get("expiresAt").isIntegralNumber());
+    long serverTime = renewalJson.get("serverTime").longValue();
+    long expiresAt = renewalJson.get("expiresAt").longValue();
+    assertTrue(serverTime > 0);
+    assertEquals(IdeGatewayConstants.DEFAULT_SESSION_TTL.toMillis(), expiresAt - serverTime);
+    String setCookie = renewalResponse.headers().firstValue("Set-Cookie").orElseThrow();
+    assertEquals(
+        IdeGatewayConstants.SESSION_COOKIE_NAME + "=" + sessionCookie,
+        setCookie.substring(0, setCookie.indexOf(';')));
+    assertTrue(setCookie.contains("Path=/ide/" + ENV + "/" + VIEW + "/"));
+    assertTrue(setCookie.contains("; HttpOnly"));
+    assertTrue(setCookie.contains("; SameSite=Strict"));
+    verify(browserUseClient, times(1))
+        .activeBoundProofs(
+            new ConnectionIdentity(viewSnapshot.eventNodeId(), viewSnapshot.connectionId()),
+            viewSnapshot.browserSessionId(),
+            USER_ID);
+    assertNotNull(internalCookie.get(), "renewal must reach the authenticated owner route");
+    assertTrue(internalCookie.get().contains(ideCookie));
+
+    // Revoking the explicit Studio login rejects the request even though the IDE session cookie is
+    // unchanged.
+    HttpResponse<String> revokedLoginResponse =
+        httpClient.send(renewalRequest, HttpResponse.BodyHandlers.ofString());
+    assertEquals(401, revokedLoginResponse.statusCode());
+    verify(browserUseClient, times(1))
+        .activeBoundProofs(
+            new ConnectionIdentity(viewSnapshot.eventNodeId(), viewSnapshot.connectionId()),
+            viewSnapshot.browserSessionId(),
+            USER_ID);
   }
 
   @Test

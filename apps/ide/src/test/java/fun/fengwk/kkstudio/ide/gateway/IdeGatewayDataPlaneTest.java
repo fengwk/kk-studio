@@ -429,6 +429,7 @@ class IdeGatewayDataPlaneTest {
     verify(sessionHandler).handleBootstrap(ENV, VIEW, req, resLocal);
 
     // 4. Session: No route -> 503
+    when(req.getMethod()).thenReturn("GET");
     when(registry.route(ENV)).thenReturn(Optional.empty());
     HttpServletResponse resSessionNoRoute = mock(HttpServletResponse.class);
     dataPlane.handleBrowserTraffic(

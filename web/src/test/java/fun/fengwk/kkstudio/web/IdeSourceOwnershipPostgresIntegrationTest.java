@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.web;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -15,10 +16,12 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionHandler;
@@ -70,14 +73,15 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
     IdeViewSnapshotStore snapshots = new IdeViewSnapshotStore(environmentId -> Optional.of(DAEMON));
     snapshots.accept(DAEMON, 1L, List.of(view(VIEW_A), view(VIEW_B)));
     IdeBrowserSessionHandler handler =
-        new IdeBrowserSessionHandler(tickets, sessions, snapshots, transport);
+        new IdeBrowserSessionHandler(
+            tickets, sessions, snapshots, transport, mock(IdeBrowserUseGateway.class));
 
     String firstCookie = bootstrap(handler, tickets, first, VIEW_A, "/workspaces/first");
     String secondCookie = bootstrap(handler, tickets, second, VIEW_B, "/workspaces/second");
     assertNotEquals(firstCookie, secondCookie);
 
-    assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_NO_CONTENT);
-    assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_NO_CONTENT);
+    assertSession(handler, first, VIEW_A, firstCookie, HttpServletResponse.SC_OK);
+    assertSession(handler, second, VIEW_B, secondCookie, HttpServletResponse.SC_OK);
     assertSession(handler, first, VIEW_B, secondCookie, HttpServletResponse.SC_UNAUTHORIZED);
     assertSession(handler, second, VIEW_A, firstCookie, HttpServletResponse.SC_UNAUTHORIZED);
   }
@@ -170,16 +174,24 @@ class IdeSourceOwnershipPostgresIntegrationTest extends WebPostgresTestSupport {
       StudioPrincipal principal,
       UUID viewId,
       String cookieValue,
-      int expectedStatus) {
+      int expectedStatus)
+      throws IOException {
     HttpServletRequest request = mock(HttpServletRequest.class);
+    when(request.getMethod()).thenReturn("GET");
     when(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)).thenReturn(principal);
     when(request.getCookies())
         .thenReturn(
             new Cookie[] {new Cookie(IdeGatewayConstants.SESSION_COOKIE_NAME, cookieValue)});
-    HttpServletResponse response = mock(HttpServletResponse.class);
+    MockHttpServletResponse response = new MockHttpServletResponse();
 
     handler.handleSession(ENV, viewId, request, response);
 
-    verify(response).setStatus(expectedStatus);
+    assertEquals(expectedStatus, response.getStatus());
+    if (expectedStatus == HttpServletResponse.SC_OK) {
+      assertEquals("application/json", response.getContentType());
+      String body = response.getContentAsString();
+      assertTrue(body.contains("\"serverTime\":"));
+      assertTrue(body.contains("\"expiresAt\":"));
+    }
   }
 }

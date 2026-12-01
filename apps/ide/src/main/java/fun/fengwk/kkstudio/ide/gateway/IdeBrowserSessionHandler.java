@@ -5,12 +5,17 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
+import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
 import fun.fengwk.kkstudio.ide.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.IdeGenerationState;
 import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.ActiveSession;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Session;
+import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry.Timing;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
@@ -24,7 +29,7 @@ import java.util.UUID;
  * 浏览器 IDE 的 bootstrap/session 入口：只处理 view 基址下的两个保留端点。
  *
  * <p>bootstrap 消费一次性票据后，只依据唯一权威视图快照确认 ticket 的实例/view/epoch/workspace，再设置 view 作用域的 HttpOnly
- * cookie；session 只报告当前 cookie、权威快照与代际是否仍可进入数据面。
+ * cookie；session 探测不修改状态，续期还须验证当前绑定的活动浏览器证明。
  */
 @Component
 public final class IdeBrowserSessionHandler {
@@ -33,16 +38,19 @@ public final class IdeBrowserSessionHandler {
   private final IdeBrowserSessionRegistry sessions;
   private final IdeViewSnapshotStore snapshots;
   private final IdeCommandTransport transport;
+  private final IdeBrowserUseGateway browserUse;
 
   public IdeBrowserSessionHandler(
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserSessionRegistry sessions,
       IdeViewSnapshotStore snapshots,
-      IdeCommandTransport transport) {
+      IdeCommandTransport transport,
+      IdeBrowserUseGateway browserUse) {
     this.bootstrapTickets = Objects.requireNonNull(bootstrapTickets, "bootstrapTickets");
     this.sessions = Objects.requireNonNull(sessions, "sessions");
     this.snapshots = Objects.requireNonNull(snapshots, "snapshots");
     this.transport = Objects.requireNonNull(transport, "transport");
+    this.browserUse = Objects.requireNonNull(browserUse, "browserUse");
   }
 
   /** 消费一次性 bootstrap ticket 并设置 view 作用域 cookie。 */
@@ -95,6 +103,14 @@ public final class IdeBrowserSessionHandler {
             ticket.userId());
 
     String base = IdeDataPaths.viewBase(request, environmentId, viewId);
+    setSessionCookie(response, base, cookieValue, request.isSecure());
+    response.setStatus(HttpServletResponse.SC_SEE_OTHER);
+    response.setHeader(
+        "Location", base + "?workspace=" + UrlEncoding.encode(ticket.workspacePath()));
+  }
+
+  private void setSessionCookie(
+      HttpServletResponse response, String base, String cookieValue, boolean secure) {
     StringBuilder cookie =
         new StringBuilder(IdeGatewayConstants.SESSION_COOKIE_NAME)
             .append('=')
@@ -102,63 +118,131 @@ public final class IdeBrowserSessionHandler {
             .append("; Path=")
             .append(base)
             .append("; Max-Age=")
-            .append(Math.max(1L, IdeGatewayConstants.DEFAULT_SESSION_TTL.toSeconds()))
+            .append(sessions.maxAgeSeconds())
             .append("; HttpOnly; SameSite=Strict");
-    if (request.isSecure()) {
+    if (secure) {
       cookie.append("; Secure");
     }
     response.addHeader("Set-Cookie", cookie.toString());
-    response.setStatus(HttpServletResponse.SC_SEE_OTHER);
-    response.setHeader(
-        "Location", base + "?workspace=" + UrlEncoding.encode(ticket.workspacePath()));
   }
 
-  /** 探测当前 view 的 cookie；不刷新 cookie、不续租视图。 */
+  static boolean allowSessionMethod(HttpServletRequest request, HttpServletResponse response) {
+    response.setHeader("Cache-Control", "no-store");
+    if ("GET".equals(request.getMethod()) || "POST".equals(request.getMethod())) {
+      return true;
+    }
+    response.setHeader("Allow", "GET, POST");
+    response.setStatus(HttpServletResponse.SC_METHOD_NOT_ALLOWED);
+    return false;
+  }
+
+  /** Owner 端处理；浏览器 Origin 在公开入口验证，不使用内部转发的 Host。 */
   public void handleSession(
       EnvironmentId environmentId,
       UUID viewId,
       HttpServletRequest request,
-      HttpServletResponse response) {
+      HttpServletResponse response)
+      throws IOException {
     Objects.requireNonNull(environmentId, "environmentId");
     Objects.requireNonNull(viewId, "viewId");
-    response.setHeader("Cache-Control", "no-store");
-    IdeBrowserSessionRegistry.Session session = session(request, environmentId, viewId);
+    if (!allowSessionMethod(request, response)) {
+      return;
+    }
     UUID userId = authenticatedUserId(request);
-    if (session == null || userId == null || !session.userId().equals(userId)) {
+    if (userId == null) {
       response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
       return;
     }
-    boolean current =
-        snapshots
-            .snapshot(session.identity())
-            .flatMap(snapshot -> snapshot.find(viewId))
-            .filter(view -> view.state() == IdeViewState.OPEN)
-            .filter(view -> view.bindingEpoch() == session.bindingEpoch())
-            .filter(view -> view.workspacePath().equals(session.workspacePath()))
-            .isPresent();
-    if (!current) {
+    String token = sessionToken(request);
+    ActiveSession active = sessions.inspect(token, environmentId, viewId.toString()).orElse(null);
+    if (active == null || !active.binding().userId().equals(userId)) {
+      response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+      return;
+    }
+    Session binding = active.binding();
+    IdeViewSnapshotStore.View view = currentView(binding, viewId).orElse(null);
+    if (view == null) {
       response.setStatus(HttpServletResponse.SC_CONFLICT);
       return;
     }
-    int rejection = generationRejection(IdeGenerationState.of(transport, session.identity()));
-    response.setStatus(rejection == 0 ? HttpServletResponse.SC_NO_CONTENT : rejection);
+    int rejection = generationRejection(IdeGenerationState.of(transport, binding.identity()));
+    if (rejection != 0) {
+      response.setStatus(rejection);
+      return;
+    }
+
+    Timing timing = active.timing();
+    if ("POST".equals(request.getMethod())) {
+      try {
+        IdeBrowserUseGateway.Proof expected =
+            new IdeBrowserUseGateway.Proof(
+                environmentId, viewId, view.browserSessionId(), userId, view.bindingEpoch());
+        boolean proven =
+            browserUse
+                .activeBoundProofs(
+                    view.eventNodeId(), view.connectionId(), view.browserSessionId(), userId)
+                .filter(proofs -> proofs.views().contains(expected))
+                .isPresent();
+        if (!proven) {
+          response.setStatus(HttpServletResponse.SC_CONFLICT);
+          return;
+        }
+      } catch (DomainException unavailable) {
+        // 查询端口将事件节点错误统一为 IDE_UNAVAILABLE，不能将未知当成有效证明。
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        return;
+      }
+      // 远程证明查询期间，权威视图或 READY 实例可能已经变化。
+      if (currentView(binding, viewId).filter(view::equals).isEmpty()) {
+        response.setStatus(HttpServletResponse.SC_CONFLICT);
+        return;
+      }
+      rejection = generationRejection(IdeGenerationState.of(transport, binding.identity()));
+      if (rejection != 0) {
+        response.setStatus(rejection);
+        return;
+      }
+      timing = sessions.renew(token, binding).orElse(null);
+      if (timing == null) {
+        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        return;
+      }
+      setSessionCookie(
+          response,
+          IdeDataPaths.viewBase(request, environmentId, viewId),
+          token,
+          request.isSecure());
+    }
+    response.setStatus(HttpServletResponse.SC_OK);
+    response.setContentType("application/json");
+    response
+        .getWriter()
+        .write(
+            "{\"serverTime\":"
+                + timing.serverTime().toEpochMilli()
+                + ",\"expiresAt\":"
+                + timing.expiresAt().toEpochMilli()
+                + "}");
   }
 
-  private IdeBrowserSessionRegistry.Session session(
-      HttpServletRequest request, EnvironmentId environmentId, UUID viewId) {
-    String cookieName = IdeGatewayConstants.SESSION_COOKIE_NAME;
+  private Optional<IdeViewSnapshotStore.View> currentView(Session binding, UUID viewId) {
+    return snapshots
+        .snapshot(binding.identity())
+        .flatMap(snapshot -> snapshot.find(viewId))
+        .filter(view -> view.state() == IdeViewState.OPEN)
+        .filter(view -> view.bindingEpoch() == binding.bindingEpoch())
+        .filter(view -> view.workspacePath().equals(binding.workspacePath()));
+  }
+
+  private static String sessionToken(HttpServletRequest request) {
     Cookie[] cookies = request.getCookies();
     if (cookies == null) {
       return null;
     }
     for (Cookie cookie : cookies) {
-      if (!cookieName.equals(cookie.getName())) {
-        continue;
-      }
-      Optional<IdeBrowserSessionRegistry.Session> session =
-          sessions.lookup(cookie.getValue(), environmentId, viewId.toString());
-      if (session.isPresent()) {
-        return session.get();
+      // 与 owner 转发使用同一个 Cookie 值。
+      if (IdeGatewayConstants.SESSION_COOKIE_NAME.equals(cookie.getName())) {
+        return cookie.getValue();
       }
     }
     return null;

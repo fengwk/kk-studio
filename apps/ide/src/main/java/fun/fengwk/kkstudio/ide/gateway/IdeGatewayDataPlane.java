@@ -523,6 +523,19 @@ public class IdeGatewayDataPlane {
       HttpServletRequest request,
       HttpServletResponse response)
       throws IOException {
+    if (!IdeBrowserSessionHandler.allowSessionMethod(request, response)) {
+      return;
+    }
+    // 校验发生在浏览器入口；owner 只接受经集群认证后转发的用户身份。
+    if ("POST".equals(request.getMethod()) && !StudioOriginPolicy.hasExactOrigin(request)) {
+      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+      return;
+    }
+    if (!(request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE)
+        instanceof StudioPrincipal)) {
+      response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+      return;
+    }
     Optional<ClusterOwnerRoute> route = clusterNodeRegistry.route(environmentId);
     if (route.isEmpty()) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
