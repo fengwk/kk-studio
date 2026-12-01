@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +28,7 @@ import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.CanvasFunction;
 import fun.fengwk.kkstudio.canvas.CanvasGroupPatch;
 import fun.fengwk.kkstudio.canvas.CanvasNodePatch;
+import fun.fengwk.kkstudio.canvas.CanvasPatch;
 import fun.fengwk.kkstudio.canvas.CanvasResource;
 import fun.fengwk.kkstudio.canvas.CanvasResourceInput;
 import fun.fengwk.kkstudio.canvas.CanvasResourceNode;
@@ -189,6 +191,36 @@ class CanvasCommandServiceIntegrationTest extends PostgresCanvasInfraTestSupport
     assertEquals(first.patch(), replay.patch());
     assertEquals(0L, replay.patch().revision());
     assertTrue(replay.patch().isEmpty());
+  }
+
+  /** 上传已消费、画布又继续推进时，原批次仍可精确重放，只返回原回执。 */
+  @Test
+  void exactReplayReturnsRecordedReceiptWithoutConsumedUpload() {
+    UUID canvasId = canvasDocuments.create(USER_ID, "canvas").id();
+    UUID idempotencyKey = UUID.randomUUID();
+    UUID uploadId = UUID.randomUUID();
+    UUID blobId = addBlob();
+    UUID nodeId = UUID.randomUUID();
+    when(uploadOwnership.lockReady(uploadId, USER_ID))
+        .thenReturn(new CanvasUploadOwnership.ReadyUpload(blobId, "image.png"))
+        .thenThrow(DomainException.notFound("upload"));
+    List<CanvasCommand> commands =
+        List.of(
+            new CanvasCommand.CreateNode(
+                nodeId,
+                "node",
+                TRANSFORM,
+                List.of(new CanvasResourceInput.Blob("client.png", uploadId))));
+
+    Accepted first = assertInstanceOf(Accepted.class, apply(canvasId, idempotencyKey, commands));
+    assertEquals(1L, first.patch().revision());
+    apply(canvasId, List.of(new CanvasCommand.RenameNode(nodeId, "node", "renamed")));
+
+    Accepted replay = assertInstanceOf(Accepted.class, apply(canvasId, idempotencyKey, commands));
+    assertEquals(CanvasPatch.receipt(first.patch().revision()), replay.patch());
+    assertEquals(2L, findSnapshot(canvasId).document().revision());
+    verify(uploadOwnership).lockReady(uploadId, USER_ID);
+    verify(uploadOwnership).delete(uploadId, USER_ID);
   }
 
   /** 相同幂等键绑定不同请求指纹时必须拒绝，且不写入任何行。 */
