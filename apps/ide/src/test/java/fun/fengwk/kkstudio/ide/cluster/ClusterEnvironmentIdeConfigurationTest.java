@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -43,6 +44,8 @@ class ClusterEnvironmentIdeConfigurationTest {
   void combinedConfigurationWiresOwnerRouterAndViewServiceByType() {
     try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
       context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
+      context.registerBean(
+          PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(mock(DataSource.class)));
       context.registerBean(IdeCommandTransport.class, () -> mock(IdeCommandTransport.class));
       context.registerBean(ResourceAccess.class, () -> mock(ResourceAccess.class));

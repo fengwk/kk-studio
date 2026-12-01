@@ -158,7 +158,7 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 [`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeInternalController.java)、
 [`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/ClusterEnvironmentIdeInternalDataPlaneController.java)
-与 [`IdeBrowserUseInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/IdeBrowserUseInternalController.java)
+与 [`IdeBrowserUseInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeBrowserUseInternalController.java)
 的成功响应是裸 DTO，错误响应与浏览器 API 使用同一 problem+json 格式。认证失败固定 401 `unauthorized`，请求体超限为 413 `validation`。[`IdeClusterClient`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClient.java) 按 `code`、`reason` 与 `detail` 处理内部错误；关闭取消以 `IDE_CLOSE_CANCELLED` 原因穿透到调用方。
 
 ## 从哪里改

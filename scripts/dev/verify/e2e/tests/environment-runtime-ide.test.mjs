@@ -113,9 +113,10 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   const list = ideCalls.find((call) => call.method === 'GET' && call.path === viewsPath)
   assert.ok(list, 'IDE case must request the views collection without query parameters')
   const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-  const opens = ideCalls.filter((call) => call.method === 'PUT' && call.path.startsWith(`${viewsPath}/`) && uuid.test(call.path.slice(viewsPath.length + 1)))
-  assert.equal(opens.length, 1, 'IDE case must open exactly one view on its own environment')
-  const [open] = opens
+  const operations = ideCalls.filter((call) => call.method === 'PUT' && call.path.startsWith(`${viewsPath}/`) && uuid.test(call.path.slice(viewsPath.length + 1)))
+  assert.deepEqual(operations.map(({ body }) => body.action), ['create', 'recover'])
+  const [open, recovery] = operations
+  assert.equal(recovery.path, open.path, 'recovery must refer to the original view')
   const bindingFields = ['browserSessionId', 'eventNodeId', 'connectionId', 'claimId']
   assert.deepEqual(Object.keys(open.body).sort(), ['action', ...bindingFields, 'intentRevision'].sort())
   for (const field of bindingFields) {
@@ -123,13 +124,18 @@ test('IDE view case checks no-READY-owner rejection for canonical view commands'
   }
   assert.equal(open.body.action, 'create')
   assert.equal(open.body.intentRevision, '1')
-  const read = ideCalls.find((call) => call.method === 'GET' && call.path.startsWith(`${open.path}?`))
-  assert.ok(read, 'IDE case must exercise pure-read recovery')
-  const query = new URL(read.path, 'http://fixture').searchParams
-  for (const field of bindingFields) {
-    assert.equal(query.get(field), open.body[field])
-  }
-  assert.match(query.get('expectedDaemonInstanceId'), uuid)
+  assert.deepEqual(recovery.body, {
+    ...open.body,
+    action: 'recover',
+    claimId: recovery.body.claimId,
+    intentRevision: '2',
+    originalClaimId: open.body.claimId,
+    originalEventNodeId: open.body.eventNodeId,
+    originalConnectionId: open.body.connectionId,
+  })
+  assert.match(recovery.body.claimId, uuid)
+  assert.notEqual(recovery.body.claimId, open.body.claimId)
+  assert.equal(ideCalls.filter(({ method }) => method === 'GET').length, 1)
   assert.ok(
     ideCalls.some((call) => call.method === 'PUT' && call.path.endsWith('/directory')),
     'IDE case must attempt a directory change',

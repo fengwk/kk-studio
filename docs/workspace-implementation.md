@@ -40,7 +40,7 @@ Workspace 负责组织用户的空间和执行历史；受管 IDE 把已授权�
 
 浏览器入口依赖显式 `IdeOwnerRouter`；router 本地调用 `IdeViewService`，远端经 `IdeClusterClient` 单跳转发。内部控制入口核对本机 owner 后只调用本地 `IdeViewService`，不再次路由。
 
-窗口业务通过 [`IdeBrowserUseGateway`](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBrowserUseGateway.java) 查询证明和领取打开许可：本地直接访问 registry，远端调用事件节点。数据网关直接使用平台的 [`ClusterInternalAuthentication`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalAuthentication.java) 与隧道能力。
+窗口业务通过 [`IdeBrowserUseAccess`](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBrowserUseAccess.java) 查询证明和领取打开许可：本地直接访问 registry，远端调用事件节点。数据网关直接使用平台的 [`ClusterInternalAuthentication`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalAuthentication.java) 与隧道能力。
 
 [Platform 集群配置](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterConfiguration.java)提供通用设施；[IDE 集群配置](../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeConfiguration.java)装配 owner router 和控制客户端。Web 组合应用并接入浏览器、Daemon WebSocket。节点注册先于业务准入，关闭时先停止业务、排空与释放连接，再结束节点生命周期。
 

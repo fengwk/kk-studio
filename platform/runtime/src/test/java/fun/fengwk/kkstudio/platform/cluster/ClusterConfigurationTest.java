@@ -14,6 +14,7 @@ import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
@@ -29,6 +30,8 @@ class ClusterConfigurationTest {
   void genericClusterBeansAreAvailableWithoutIdeContext() {
     try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
       context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
+      context.registerBean(
+          PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
       context.register(ClusterConfiguration.class, RealtimeConfiguration.class);
@@ -53,6 +56,8 @@ class ClusterConfigurationTest {
               new MapPropertySource(
                   "test", Map.of("kk-studio.cluster.ssl-bundle", "missing-cluster-bundle")));
       context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
+      context.registerBean(
+          PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
       context.registerBean(Clock.class, Clock::systemUTC);
       context.registerBean("nodeInstanceId", UUID.class, UUID::randomUUID);
       context.registerBean(SslBundles.class, DefaultSslBundleRegistry::new);

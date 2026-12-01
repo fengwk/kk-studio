@@ -234,7 +234,7 @@ public class RealtimeSubscriptionService {
    * resync；任一相邻两次成功续租的单调时钟间隔达到租约时长，也视为可能发生通知空窗并在恢复续租后触发 resync，覆盖心跳提前返回或长停顿但不抛 SQL
    * 异常的路径。回调统一在服务锁外执行，失败不向心跳抛出且不做额外重试。
    */
-  boolean renewLocalSubscriptions() {
+  public boolean renewLocalSubscriptions() {
     if (!enabled) {
       return false;
     }
@@ -276,7 +276,7 @@ public class RealtimeSubscriptionService {
   }
 
   /** 按订阅自身租约回收；节点注册缺失不影响保留未过 grace 的订阅。 */
-  int reapExpiredSubscriptions() {
+  public int reapExpiredSubscriptions() {
     return jdbcClient.sql(REAP_SQL).param("graceMillis", lease.toMillis()).update();
   }
 

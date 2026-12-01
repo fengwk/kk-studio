@@ -836,13 +836,6 @@ export interface EnvironmentIdeViewDTO {
   entryExpiresAt: number | null
 }
 
-/** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO */
-export interface EnvironmentIdeViewSnapshotDTO {
-  daemonInstanceId: string
-  revision: string
-  view: EnvironmentIdeViewDTO | null
-}
-
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewState */
 export type EnvironmentIdeViewState =
   | 'OPEN'
@@ -1520,6 +1513,12 @@ export const IDE_OPEN_ADMISSION_DECISION_VALUES: readonly IdeOpenAdmissionDecisi
 export interface IdeOpenAdmissionResult {
   decision: IdeOpenAdmissionDecision
   daemonInstanceId: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
+export interface ImageInputSettingsDTO {
+  imageTier: string
+  maxImagesPerRequest: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO.Input */
@@ -3159,11 +3158,6 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentIdeManagedWindowDTO[]
   }
-  'GET /api/ide/environments/{environmentId}/views/{viewId}': {
-    path: { environmentId: string; viewId: string }
-    query: { browserSessionId: string; claimId: string; connectionId: string; eventNodeId: string; expectedDaemonInstanceId?: string }
-    response: EnvironmentIdeViewSnapshotDTO
-  }
   'GET /api/platform/agent-summaries': {
     response: AgentSummaryDTO[]
   }
@@ -3240,6 +3234,10 @@ export interface ApiRoutes {
   }
   'GET /api/platform/settings': {
     response: SystemSettingsDTO
+  }
+  'GET /api/platform/settings/image-input': {
+    query: { modelName?: string }
+    response: ImageInputSettingsDTO
   }
   'GET /api/platform/settings/schema': {
     response: SystemSettingsSchemaDTO

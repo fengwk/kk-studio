@@ -15,6 +15,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionTestSupport;
 
 import javax.sql.DataSource;
 
@@ -378,8 +380,7 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   }
 
   private RealtimeSubscriptionService subscriptions(UUID nodeId, AtomicLong clock) {
-    return new RealtimeSubscriptionService(
-        jdbc, nodeId, properties(), Duration.ofSeconds(1), clock::get);
+    return RealtimeSubscriptionTestSupport.withClock(jdbc, nodeId, properties(), clock::get);
   }
 
   private static ClusterProperties properties() {
