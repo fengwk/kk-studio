@@ -85,9 +85,13 @@ func (r *Runtime) beginManagedUpdate(ctx context.Context, targetVersion string) 
 	r.mu.RLock()
 	configuration := cloneDaemonConfig(r.config)
 	r.mu.RUnlock()
-	// A rejection-driven upgrade is not turned down by in-flight work: like the TS beginUpgrade it
-	// hands the runner the stop signal instead of waiting for admission to free up.
+	// A rejection-driven upgrade asks the runner to stop in-flight work instead of rejecting it as busy.
 	r.admissionMu.Lock()
+	// A failed upgrade may have cancelled Run while this attempt was waiting for admission.
+	if ctx.Err() != nil {
+		r.admissionMu.Unlock()
+		return false
+	}
 	decision, err := r.updateOps.Decide(command, r.options.DaemonVersion, true, "")
 	if err != nil {
 		r.admissionMu.Unlock()
@@ -123,12 +127,8 @@ func (r *Runtime) beginManagedUpdate(ctx context.Context, targetVersion string) 
 	return true
 }
 
-// executeUpgradeUpdate runs one rejection-triggered update and stops the daemon when the installer
-// never accepted the handover, mirroring the TS onUnprepared callback.
 func (r *Runtime) executeUpgradeUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
-	if r.runUpdate(ctx, cancel, command, configuration) {
-		r.stopRun(errProtocolUpgradeRequired)
-	}
+	r.runUpdate(ctx, cancel, command, configuration, func() { r.stopRun(errProtocolUpgradeRequired) })
 }
 
 func (r *Runtime) updateBusyReason() string {
@@ -148,37 +148,53 @@ func (r *Runtime) updateBusyReason() string {
 }
 
 func (r *Runtime) executeUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
-	r.runUpdate(ctx, cancel, command, configuration)
+	r.runUpdate(ctx, cancel, command, configuration, nil)
 }
 
-// runUpdate drives one admitted managed update through the runner and publishes its receipts. It
-// reports whether the daemon must stop because the installer never accepted the handover; a
-// shutdown cancellation is not a failure.
-func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) (stopDaemon bool) {
+// runUpdate drives one admitted update and publishes its receipts. A 426 update stops Run via
+// onUnprepared before failure cleanup can reopen admission. Explicit UPDATE leaves Run active.
+func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig, onUnprepared func()) {
 	defer r.wg.Done()
 	defer cancel()
+	if onUnprepared == nil {
+		onUnprepared = func() {}
+	}
+	failUnprepared := func(message string) {
+		onUnprepared()
+		r.failUpdate(command.OperationID, message)
+	}
 	runner := r.options.Update
 	if runner == nil {
-		r.failUpdate(command.OperationID, "managed update is not configured")
-		return true
+		failUnprepared("managed update is not configured")
+		return
 	}
 	if err := runner.StopForUpdate(ctx); err != nil {
-		r.reportStopFailure(ctx, command, err)
-		return true
+		if ctx.Err() != nil {
+			// A cancelled stop still ends a 426 upgrade, but does not publish FAILED.
+			onUnprepared()
+			return
+		}
+		message := "capability execution failed"
+		if !errors.Is(err, context.Canceled) && strings.TrimSpace(err.Error()) != "" {
+			message = safeUpdateError(err)
+		}
+		failUnprepared(message)
+		return
 	}
 	outcome, err := runner.HandleUpdate(ctx, command, configuration, func(progress update.Progress) {
 		r.publishUpdateProgress(command, progress)
 	})
 	if ctx.Err() != nil {
-		return false
+		return
 	}
 	if err != nil || outcome.Phase != update.PhasePrepared {
-		r.failUpdate(command.OperationID, updateFailureMessage(outcome, err))
-		return true
+		failUnprepared(updateFailureMessage(outcome, err))
+		return
 	}
 	receipt, ok := r.updateOps.Complete(command.OperationID, update.PhasePrepared, outcome.Message)
 	if !ok {
-		return true
+		onUnprepared()
+		return
 	}
 	var stopWatching func()
 	if outcome.WatchFailure != nil {
@@ -199,14 +215,15 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 		if stopWatching != nil {
 			stopWatching()
 		}
-		return false
+		return
 	}
 	if active, ok := r.updateOps.Active(); !ok || active.Command.OperationID != command.OperationID {
 		r.updateMu.Unlock()
 		if stopWatching != nil {
 			stopWatching()
 		}
-		return true
+		onUnprepared()
+		return
 	}
 	r.updateCancel = nil
 	r.updatePermit = outcome.ReleasePermit
@@ -214,20 +231,6 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 	r.updateMu.Unlock()
 	_ = r.sendStatus()
 	_ = r.deliverUpdateReceipt(receipt)
-	return false
-}
-
-// reportStopFailure records why the running work could not be stopped, unless the update context
-// itself was cancelled.
-func (r *Runtime) reportStopFailure(ctx context.Context, command update.Command, err error) {
-	if ctx.Err() != nil {
-		return
-	}
-	message := "capability execution failed"
-	if !errors.Is(err, context.Canceled) && strings.TrimSpace(err.Error()) != "" {
-		message = safeUpdateError(err)
-	}
-	r.failUpdate(command.OperationID, message)
 }
 
 // publishUpdateProgress forwards runner progress for the operation that still holds admission.

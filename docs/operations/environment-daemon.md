@@ -486,9 +486,9 @@ Backend 自身的模型、MCP、插件与 S3 SDK 请求由 Studio 的**系统设
 - 一个 Environment 同一时刻至多一次更新：Server 只在命令下发的短暂窗口内登记内存准入，发送返回后
   立即释放；最终互斥由本机 `install.lock` 保证。更新期间普通 capability 调用在起点被 busy 拒绝，
   连接仍保持认证。
-- 受管更新开始前临时暂停原生进程监管：先停止受管原生进程并拒绝新启动。安装器准备失败、停止受管
-  进程失败，或安装器报告失败且 Daemon 仍在运行时，Daemon 会恢复监管，此后可再次执行 Bash 命令、
-  使用语言服务器或打开 IDE。成功交接后保持暂停，直到旧 Daemon 停止。
+- 受管更新开始前临时暂停原生进程监管：先停止受管原生进程并拒绝新启动。显式更新未能停止受管进程
+  或准备安装器时，Daemon 恢复监管并报告 `FAILED`，可以再次发起更新。交接后若安装器报告失败且
+  Daemon 仍在运行，也会恢复监管。成功交接后保持暂停，直到旧 Daemon 停止。
 - 只有官方受管安装接受更新：Daemon 的 config/token/distribution 路径必须等于本卡片受管目录。
 - Daemon 启动 **OS 级独立、短生命周期的任务**（Linux `systemd-run` 瞬时单元、
   macOS `launchctl submit` 瞬时 job、Windows 一次性计划任务），任务在目标服务作用域之外运行，
@@ -503,7 +503,8 @@ Backend 自身的模型、MCP、插件与 S3 SDK 请求由 Studio 的**系统设
   `updates/<operationId>-*`、`install.log` 或历史目录。服务仍在运行时安装失败会发送安全的失败回执；
   旧 Daemon 已退出时不承诺通过控制通道回报，卡片会离线，本地保留最近结果。
 - 协议版本不一致时，准入端点返回 HTTP 426 + protobuf `UpgradeRequired`（含目标 Daemon 版本），
-  Daemon 据此执行本机受管更新；无法受管更新时需重新覆盖安装。
+  Daemon 据此执行本机受管更新。若无法启动受管更新，或安装器未能完成准备，Daemon 停止运行，
+  不会因后续 426 再次启动安装器。无法受管更新时需重新覆盖安装。
 
 ### 覆盖安装
 
