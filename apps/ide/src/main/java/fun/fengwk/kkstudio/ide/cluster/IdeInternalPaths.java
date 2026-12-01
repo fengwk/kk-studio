@@ -3,8 +3,8 @@ package fun.fengwk.kkstudio.ide.cluster;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.IdeUuids;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
+import fun.fengwk.kkstudio.ide.view.IdeUuids;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 
 /**

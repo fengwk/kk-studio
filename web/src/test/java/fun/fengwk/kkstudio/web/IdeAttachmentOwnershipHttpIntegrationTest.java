@@ -24,8 +24,8 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.IdeRequest;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;

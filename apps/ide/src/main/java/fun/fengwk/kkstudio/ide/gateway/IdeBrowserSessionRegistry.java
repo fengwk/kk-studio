@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 
 import java.security.SecureRandom;
@@ -22,9 +23,8 @@ import java.util.UUID;
  * IDE 浏览器 cookie 会话登记。
  *
  * <p>cookie 严格绑定 Environment + Daemon 实例 + viewId + bindingEpoch，并只通过 view 作用域 Path 下发。本类只管理一次性
- * bootstrap 之后的 cookie 生命周期；视图是否存在、是否仍属于该 epoch 与 workspace 完全由 {@link
- * fun.fengwk.kkstudio.ide.IdeViewSnapshotStore} 的唯一权威快照裁决。签发新 cookie 时回收已过期条目与同一 view 更旧 epoch 的
- * 条目，条目数不随历史打开次数增长。
+ * bootstrap 之后的 cookie 生命周期；视图是否存在、是否仍属于该 epoch 与 workspace 完全由 {@link IdeViewSnapshotStore}
+ * 的唯一权威快照裁决。签发新 cookie 时回收已过期条目与同一 view 更旧 epoch 的 条目，条目数不随历史打开次数增长。
  */
 @Component
 public final class IdeBrowserSessionRegistry {

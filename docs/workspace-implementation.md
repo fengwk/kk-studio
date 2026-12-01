@@ -42,9 +42,9 @@
 | [platform/daemon-server](../platform/daemon-server) | Studio 端宿主通信 | Daemon 会话、owner/lease 围栏、控制协议、复用数据隧道 |
 | `daemon/internal/ide` | 宿主机 IDE 生命周期 | code-server、view、工作区文件、扩展宿主桥接、关闭和恢复备份 |
 
-浏览器入口依赖显式 `IdeOwnerRouter`；router 本地调用 `IdeViewService`，远端调用 `IdeNodeClient`。内部控制入口核对本机 owner 后只调用本地 `IdeViewService`，不再次路由。这里不再使用同一接口的 `@Primary` 装饰链来隐式选择调用目标。
+浏览器入口依赖显式 `IdeOwnerRouter`；router 本地调用 `IdeViewService`，远端经 `IdeClusterClient` 单跳转发。内部控制入口核对本机 owner 后只调用本地 `IdeViewService`，不再次路由。
 
-窗口业务依赖窄的 `IdeBrowserUseAccess` 使用证明访问契约，负责查询证明和领取本次打开许可。其集群实现本地访问 registry、远端调事件节点；registry 和内部入口不反向依赖该集群实现。数据网关直接使用平台认证与隧道能力，不通过控制客户端借用 `signHeaders`。
+窗口业务依赖窄的 `IdeBrowserUseAccess` 使用证明访问契约，负责查询证明和领取本次打开许可。其集群实现本地访问 registry、远端调事件节点；registry 和内部入口不反向依赖该集群实现。数据网关直接使用平台的 [`ClusterInternalAuthentication`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterInternalAuthentication.java) 与隧道能力。
 
 ### 现有实现的迁移落点
 
@@ -62,7 +62,7 @@
 
 ### 节点间传输
 
-短请求统一复用一个小的内部 HTTP transport：受信目标地址、HTTPS/HMAC、正文大小限制、整次调用 deadline 和取消。具体的 method/path、DTO、业务错误映射与是否允许对账由各业务 client 持有。普通关闭等待用户保存选择，由调用方明确使用可取消但不设普通短 deadline 的等待策略。
+短请求统一复用 Platform 的 [`ClusterHttpTransport`](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)：受信目标地址、HTTPS/HMAC、正文大小限制、整次调用 deadline 和取消。IDE 元数据、Environment 运行态与实时 payload 回拉使用该共享 transport；具体的 method/path、DTO、业务错误映射与是否允许对账由各业务 client 持有。IDE 页面与 WebSocket 流式转发仍直接使用平台 HMAC/隧道能力，不交由短请求 transport。普通关闭等待用户保存选择，由调用方明确使用可取消但不设普通短 deadline 的等待策略。
 
 | 交互 | 传输 | 路由依据 |
 | --- | --- | --- |

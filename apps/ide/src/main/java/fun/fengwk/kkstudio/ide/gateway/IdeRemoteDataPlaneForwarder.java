@@ -8,9 +8,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
 import javax.net.ssl.SNIHostName;
@@ -50,13 +50,14 @@ import java.util.concurrent.TimeUnit;
 public class IdeRemoteDataPlaneForwarder {
 
   private final HttpClient httpClient;
-  private final IdeClusterClient clusterClient;
+  private final ClusterInternalAuthentication clusterInternalAuthentication;
 
   public IdeRemoteDataPlaneForwarder(
       @Qualifier("clusterInternalHttpClient") HttpClient httpClient,
-      IdeClusterClient clusterClient) {
+      ClusterInternalAuthentication clusterInternalAuthentication) {
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
-    this.clusterClient = Objects.requireNonNull(clusterClient, "clusterClient");
+    this.clusterInternalAuthentication =
+        Objects.requireNonNull(clusterInternalAuthentication, "clusterInternalAuthentication");
   }
 
   public void forwardDataHttp(
@@ -95,7 +96,7 @@ public class IdeRemoteDataPlaneForwarder {
     String targetPath = IdeDataPaths.dataHttpPath(environmentId, viewId, rawPathAndQuery, userId);
     URI targetUri = owner.internalUrl().resolve(targetPath);
     Map<String, String> authHeaders =
-        clusterClient.signHeaders(request.getMethod(), targetPath, owner);
+        clusterInternalAuthentication.sign(request.getMethod(), targetPath, owner.nodeInstanceId());
 
     boolean hasBody =
         request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
@@ -279,7 +280,8 @@ public class IdeRemoteDataPlaneForwarder {
             connectTimeout);
       }
 
-      Map<String, String> authHeaders = clusterClient.signHeaders("GET", targetPath, owner);
+      Map<String, String> authHeaders =
+          clusterInternalAuthentication.sign("GET", targetPath, owner.nodeInstanceId());
 
       StringBuilder req = new StringBuilder();
       req.append("GET ").append(targetPath).append(" HTTP/1.1\r\n");

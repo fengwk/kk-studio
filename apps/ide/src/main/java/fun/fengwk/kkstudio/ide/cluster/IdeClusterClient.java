@@ -13,7 +13,7 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.cluster.BoundedBodySubscriber;
+import fun.fengwk.kkstudio.platform.cluster.ClusterHttpTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalErrors.Problem;
@@ -21,24 +21,16 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 /**
  * 跨节点 IDE 元数据命令的简洁 HTTP 客户端：只承载小 metadata JSON（view 命令与 ViewDTO 回执），绝不传输环境字节。
  *
- * <p>每次调用最多一次认证 HTTP 请求，失败即上抛，绝不自动重放。响应体交给私有的有界 {@link HttpResponse.BodySubscriber}
- * 读取：按到达字节数真正计数，一旦超过上限就 {@code subscription.cancel()} 并让 completion 异常完成， 除等待用户确认的普通关闭外，以 {@code
- * requestTimeout} 作为覆盖响应体的硬截止，取消订阅并关闭连接，绝不整包无界读取。大字节数据面（HTTP/WS 逐 exchange）由 gateway 宿主复用 {@link
- * #signHeaders} 与既有流式客户端实现，不经过本类。
+ * <p>每次调用最多一次认证 HTTP 请求，失败即上抛，绝不自动重放。响应体按配置上限读取，并在适用时受请求超时约束；大字节数据面由 gateway 宿主的流式客户端处理，不经过本类。
  */
 public class IdeClusterClient {
 
@@ -46,9 +38,8 @@ public class IdeClusterClient {
 
   private static final int DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024;
 
-  private final HttpClient httpClient;
   private final ObjectMapper objectMapper;
-  private final ClusterInternalAuthentication authentication;
+  private final ClusterHttpTransport transport;
   private final Duration requestTimeout;
   private final int maxResponseBytes;
 
@@ -70,28 +61,13 @@ public class IdeClusterClient {
       ClusterInternalAuthentication authentication,
       Duration requestTimeout,
       int maxResponseBytes) {
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
     this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
-    this.authentication = Objects.requireNonNull(authentication, "authentication");
+    this.transport = new ClusterHttpTransport(httpClient, authentication);
     this.requestTimeout = Objects.requireNonNull(requestTimeout, "requestTimeout");
     if (maxResponseBytes <= 0) {
       throw new IllegalArgumentException("maxResponseBytes must be positive");
     }
     this.maxResponseBytes = maxResponseBytes;
-  }
-
-  /**
-   * 暴露发往目标 owner 的内部请求认证头，供 gateway 宿主直接用既有流式客户端发送反向数据面请求。
-   *
-   * @param method HTTP 方法
-   * @param requestPath 已编码的 canonical path（含 query），如 {@code
-   *     /internal/ide/environments/{env}/data-http?path=...}
-   * @param owner 目标 owner 路由
-   * @return 认证头
-   */
-  public Map<String, String> signHeaders(
-      String method, String requestPath, ClusterOwnerRoute owner) {
-    return authentication.sign(method, requestPath, owner.nodeInstanceId());
   }
 
   public EnvironmentIdeViewDTO openView(
@@ -226,63 +202,32 @@ public class IdeClusterClient {
       Class<T> type,
       boolean boundedTime,
       boolean commandMayHaveExecuted) {
+    // Paths come from IdeInternalPaths and may contain an encoded query; the owner URL is trusted
+    // registry data.
     URI uri = owner.internalUrl().resolve(path);
-    Map<String, String> authHeaders = authentication.sign(method, path, owner.nodeInstanceId());
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri).header("Accept", "application/json");
-    if (boundedTime) {
-      builder.timeout(requestTimeout);
-    }
-    HttpRequest.BodyPublisher publisher = HttpRequest.BodyPublishers.noBody();
-    if (body != null) {
-      byte[] payload = writeRequestJson(body);
-      builder.header("Content-Type", "application/json");
-      publisher = HttpRequest.BodyPublishers.ofByteArray(payload);
-    }
-    authHeaders.forEach(builder::header);
-    HttpRequest request = builder.method(method, publisher).build();
-
-    BoundedBodySubscriber subscriber =
-        new BoundedBodySubscriber(
-            maxResponseBytes,
-            () ->
-                DomainException.unavailable(
-                    "IDE_UNAVAILABLE", "cluster IDE owner response exceeds the metadata limit"));
-    CompletableFuture<byte[]> bodyFuture = subscriber.bodyFuture();
-    CompletableFuture<HttpResponse<byte[]>> responseFuture =
-        httpClient.sendAsync(request, responseInfo -> subscriber);
-    // requestTimeout 覆盖响应体读取：超时使 subscriber future 异常完成，whenComplete 触发
-    // subscription.cancel() 并关闭 HTTP 连接；get(timeout) 作为线程不被无限挂起的硬兜底。
-    bodyFuture.whenComplete(
-        (value, error) -> {
-          if (error != null) {
-            subscriber.cancel();
-          }
-        });
-    if (boundedTime) {
-      bodyFuture.orTimeout(requestTimeout.toMillis(), TimeUnit.MILLISECONDS);
-    }
-
-    HttpResponse<byte[]> response;
+    byte[] requestBody = body == null ? null : writeRequestJson(body);
+    ClusterHttpTransport.Response response;
     try {
       response =
-          boundedTime
-              ? responseFuture.get(requestTimeout.toMillis(), TimeUnit.MILLISECONDS)
-              : responseFuture.get();
+          transport.exchange(
+              uri,
+              method,
+              path,
+              owner.nodeInstanceId(),
+              requestBody,
+              maxResponseBytes,
+              boundedTime ? requestTimeout : null);
     } catch (TimeoutException error) {
-      subscriber.cancel();
-      responseFuture.cancel(true);
       throw transportFailure("cluster IDE owner response timed out", error, commandMayHaveExecuted);
     } catch (InterruptedException error) {
       Thread.currentThread().interrupt();
-      subscriber.cancel();
-      responseFuture.cancel(true);
       throw transportFailure("cluster IDE request was interrupted", error, commandMayHaveExecuted);
     } catch (ExecutionException error) {
       throw mapFailure(error.getCause(), commandMayHaveExecuted);
     }
     int status = response.statusCode();
     byte[] payload = response.body();
-    String responseBody = payload == null ? "" : new String(payload, StandardCharsets.UTF_8);
+    String responseBody = new String(payload, StandardCharsets.UTF_8);
     if (status == 200) {
       return type == null ? null : readJson(responseBody, type);
     }
@@ -296,6 +241,10 @@ public class IdeClusterClient {
   }
 
   private static DomainException mapFailure(Throwable cause, boolean commandMayHaveExecuted) {
+    if (cause instanceof ClusterHttpTransport.ResponseBodyTooLargeException) {
+      return DomainException.unavailable(
+          "IDE_UNAVAILABLE", "cluster IDE owner response exceeds the metadata limit");
+    }
     if (cause instanceof DomainException error) {
       return error;
     }

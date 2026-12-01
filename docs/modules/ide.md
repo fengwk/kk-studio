@@ -20,13 +20,16 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 ## 控制面
 
 ```text
-元数据命令：Studio API -> EnvironmentIdeService -> IdeCommandTransport -> IDE_COMMAND / IDE_RESULT
+Studio API -> IdeOwnerRouter
+  本地 owner：-> IdeViewService
+  远端 owner：-> IdeClusterClient -> owner 内部 REST -> IdeViewService
+IdeViewService -> IdeCommandTransport -> IDE_COMMAND / IDE_RESULT
 使用证明：  Server -> IDE_LEASE（随心跳轮次批量下发的浏览器持有列表）
 ```
 
 [`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `requestIde` 沿用 Agent 调用准入（本节点持有 READY 连接、无更新在途、锁内复核数据库 READY 租约），登记一条在途调用，并把匹配 `invocationId` 的 `IDE_RESULT` 载荷原样交回。IDE 调用不进入 Agent journal，也不重放：确认未进入传输时返回 `DAEMON_NOT_READY`；递交过程中传输失败或连接代际关闭时以 `IDE_OUTCOME_UNKNOWN` 终结，调用方超时后 `abandonIde`，迟到回执不再改变权威快照。
 
-[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/control.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/control.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`，OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 还携带同一提交点冻结的 `revision` 与 `views`：
+[`IdeCommandTransport`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/IdeCommandTransport.java) 使用 Protobuf 生成的 [`IdeCommand`](../../platform/daemon-server/src/main/protocol/control.proto) 与 [`IdeResult`](../../platform/daemon-server/src/main/protocol/control.proto)。命令与回执都是严格形状，多余或缺失字段都是协议错误。下表成功回执均包含 `ok:true`，OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 还携带同一提交点冻结的 `revision` 与 `views`：
 
 | action | 请求字段 | 成功回执 |
 | --- | --- | --- |
@@ -53,7 +56,7 @@ Daemon 只维护一个 IDE revision 序列。create/resume 在原生注册前从
 
 OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, views}`；错误若已改变 CLOSING 或其它可见状态，也携带完整的提交后快照。快照同步冻结当前已提交视图，不等待其它 view 的在途绑定，不把执行前旧列表包装成新 revision。`views` 按 `viewId` 排序，最多 64 项，不包含票据、用户文件内容或心跳时间；相同 revision 必须对应相同内容，否则是协议错误。reservation 不在快照中，一个 view 的绑定 CAS 也不阻塞对其它 view 的同步读取。
 
-[`IdeViewSnapshotStore`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeViewSnapshotStore.java) 是 Backend 唯一接受的权威快照缓存：同一 Daemon 进程只接受单调递增 revision，更大 revision 原子替换，更小 revision 不生效，相同 revision 内容漂移为 `IDE_PROTOCOL_ERROR`。新 Daemon 进程使用新的缓存代际，不跨 `daemonInstanceId` 比较 revision；迟到旧快照中的 absent view 不能删除新绑定。[`IdeBindings`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBindings.java) 按 `(Daemon 身份, viewId)` 记录视图绑定的 `userId`，随权威快照刷新、Daemon 换代、显式关闭与未建立视图的创建失败自动淘汰失效条目；owner 节点重启或切主后，本地没有用户绑定时，只能从视图登记的原物理连接的认证主体恢复归属。没有证据则拒绝访问，核验异常则返回 `IDE_UNAVAILABLE`；两者都不发起视图变更或签发新票据。若本地归属与原连接证据都已丢失，即使是同一 tab 也不能认领旧视图；用户可打开新的独立视图，旧视图仍按租约与草稿恢复规则处理。网关授权、绑定查询、容量与 bootstrap 校验都读取同一个已接受快照；[`IdeBrowserSessionRegistry`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBrowserSessionRegistry.java) 只管理 cookie，[`IdeBootstrapTicketService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeBootstrapTicketService.java) 只管理一次性票据。票据与 cookie 按完整 `(Daemon 身份, viewId, bindingEpoch)` 处理，旧 epoch 的回滚、清理或迟到回执不能撤销新 cookie/票据。cookie 登记在签发新 cookie 时回收已过期条目与同一 `(Daemon 身份, viewId)` 下更旧 `bindingEpoch` 的条目，条目数不随历史打开次数增长。
+[`IdeViewSnapshotStore`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStore.java) 是 Backend 唯一接受的权威快照缓存：同一 Daemon 进程只接受单调递增 revision，更大 revision 原子替换，更小 revision 不生效，相同 revision 内容漂移为 `IDE_PROTOCOL_ERROR`。新 Daemon 进程使用新的缓存代际，不跨 `daemonInstanceId` 比较 revision；迟到旧快照中的 absent view 不能删除新绑定。[`IdeBindings`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeBindings.java) 按 `(Daemon 身份, viewId)` 记录视图绑定的 `userId`，随权威快照刷新、Daemon 换代、显式关闭与未建立视图的创建失败自动淘汰失效条目；owner 节点重启或切主后，本地没有用户绑定时，只能从视图登记的原物理连接的认证主体恢复归属。没有证据则拒绝访问，核验异常则返回 `IDE_UNAVAILABLE`；两者都不发起视图变更或签发新票据。若本地归属与原连接证据都已丢失，即使是同一 tab 也不能认领旧视图；用户可打开新的独立视图，旧视图仍按租约与草稿恢复规则处理。网关授权、绑定查询、容量与 bootstrap 校验都读取同一个已接受快照；[`IdeBrowserSessionRegistry`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBrowserSessionRegistry.java) 只管理 cookie，[`IdeBootstrapTicketService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeBootstrapTicketService.java) 只管理一次性票据。票据与 cookie 按完整 `(Daemon 身份, viewId, bindingEpoch)` 处理，旧 epoch 的回滚、清理或迟到回执不能撤销新 cookie/票据。cookie 登记在签发新 cookie 时回收已过期条目与同一 `(Daemon 身份, viewId)` 下更旧 `bindingEpoch` 的条目，条目数不随历史打开次数增长。
 
 ## 管理 API
 
@@ -129,7 +132,7 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 每个 browserSession 使用浏览器 Web Locks 做同源独占：刷新复用会话；复制 tab 发现会话已被活页面持有就生成新会话并清空复制来的运行身份，只保留非运行态展示偏好。pagehide 只撤回或暂停使用证明，不删除视图；BFCache pageshow 重新确认锁与权威绑定。Web Locks 不可用时明确报告浏览器能力不足，不退回共享身份或基于本地时间的接管。
 
-使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表，在核对视图用户归属（含切主后按已认证连接主体认领无主快照视图）且 environment/view/browserSession/epoch 完全匹配后才写进 `IDE_LEASE`。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期，到期回收只在取得安全证据时发生，规则见下节。
+使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表，在核对视图用户归属（含切主后按已认证连接主体认领无主快照视图）且 environment/view/browserSession/epoch 完全匹配后才写进 `IDE_LEASE`。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期，到期回收只在取得安全证据时发生，规则见下节。
 
 ### 自动到期回收
 
@@ -143,19 +146,19 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 ## 跨节点
 
-多节点部署时，Environment 的 Daemon 连接只在一个 owner 节点上。元数据请求、快照读取与使用意图查询由 [`ClusterEnvironmentIdeService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeService.java) 按 owner 快照路由；owner 校验目录输入，Daemon 确认规范目录。所有内部路径都参与 HMAC 签名并核对本节点 owner 归属；没有 READY 租约、路由为空或认证失败时立即失败，不改投其它节点、不自动重放。租约续租只在 owner 本地读取 `LIST_VIEWS` 快照，不走内部 HTTP，因此内部面只暴露 view 命令、单 view 纯读与数据面转发。数据面在 HMAC 验证和 owner 核对成功后才从参与签名的原始 URL query 解析唯一的 `viewId`、`path`、`userId`，不通过 Servlet 表单参数读取；浏览器的原始 path/query 和请求体分别原样转交。
+多节点部署时，Environment 的 Daemon 连接只在一个 owner 节点上。浏览器控制入口通过显式 [`IdeOwnerRouter`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeOwnerRouter.java) 按 owner 快照路由：本地 owner 调用 [`IdeViewService`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewService.java)，远端 owner 经 [`IdeClusterClient`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClient.java) 单跳转发；内部控制入口只在核对本机 owner 后调用本地服务，不递归路由。owner 校验目录输入，Daemon 确认规范目录。控制与数据的内部入口均校验 HMAC 和本机 owner 归属；没有 READY 租约、路由为空或认证失败时立即失败，不改投其它节点、不自动重放。`LIST_VIEWS` 在 owner 本地读取权威快照。浏览器使用证明则按事件节点路由，在对应节点核验物理连接与意图。数据面在 HMAC 验证和 owner 核对成功后才从参与签名的原始 URL query 解析唯一的 `viewId`、`path`、`userId`，不通过 Servlet 表单参数读取；流式转发直接使用 Platform 的 `ClusterInternalAuthentication`，不经过元数据客户端；浏览器的原始 path/query 和请求体分别原样转交。
 
-[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/ClusterEnvironmentIdeInternalController.java)、
-[`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/ClusterEnvironmentIdeInternalDataPlaneController.java)
+[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeInternalController.java)、
+[`ClusterEnvironmentIdeInternalDataPlaneController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/ClusterEnvironmentIdeInternalDataPlaneController.java)
 与 [`IdeBrowserUseInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/IdeBrowserUseInternalController.java)
 的成功响应是裸 DTO，错误响应与浏览器 API 使用同一 problem+json 格式。认证失败固定 401 `unauthorized`，请求体超限为 413 `validation`。[`IdeClusterClient`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/IdeClusterClient.java) 按 `code`、`reason` 与 `detail` 处理内部错误；关闭取消以 `IDE_CLOSE_CANCELLED` 原因穿透到调用方。
 
 ## 从哪里改
 
 - 新增或调整 IDE 动作：同时修改 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)、[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java)、Daemon 的 [`internal/protocol`](../../daemon/internal/protocol/) 与 [`internal/ide/service.go`](../../daemon/internal/ide/service.go)，并更新 Java/Go golden 与协议测试。协议变化属于 Daemon 发布，见 [Environment Daemon](../operations/environment-daemon.md)。
-- 视图服务与快照：[`EnvironmentIdeServiceImpl.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/EnvironmentIdeServiceImpl.java)、[`IdeViewSnapshotStore.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeViewSnapshotStore.java)；数据面与授权在 [`gateway`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/)，跨节点在 [`cluster`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/) 包。
+- 视图服务与快照：[`IdeViewService.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewService.java)、[`IdeViewSnapshotStore.java`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStore.java)；命令适配在 [`daemon`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/daemon/)；数据面与授权在 [`gateway`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/)，跨节点在 [`cluster`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/) 包。
 - 浏览器侧栏环境列表、VS Code 窗格与按标签页隔离的恢复状态机位于 [`frontend/src/features/environment/ide`](../../frontend/src/features/environment/ide)。侧栏打开与工作台原生 New Window 共用同一窗格打开流程，每次新建放置都分配独立 `viewId` 并遵循原有选择器、未发送/脏状态与关闭守卫，不自动拆分或移动既有窗格；窗格标题按 `VS Code · <环境名>` 或 `VS Code · <环境名> · <目录末段>` 随绑定目录更新。关闭遵循原生保存 / 不保存 / 取消确认。
-- 测试入口：Java [`ControlProtocolCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodecTest.java) 与 Go `daemon/internal/protocol` golden 测试守护 wire 格式；`daemon/internal/ide` 的 Go 测试覆盖视图生命周期；扩展宿主测试位于 [`daemon/ide-extension/extension.test.cjs`](../../daemon/ide-extension/extension.test.cjs)。[`IdeViewSnapshotStoreTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/IdeViewSnapshotStoreTest.java)、[`EnvironmentIdeServiceImplTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/EnvironmentIdeServiceImplTest.java) 与 [`EnvironmentIdeControllerTest.java`](../../web/src/test/java/fun/fengwk/kkstudio/web/ide/EnvironmentIdeControllerTest.java) 覆盖快照接受、纯读、reason 映射与 Problem 传递。
+- 测试入口：Java [`ControlProtocolCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodecTest.java) 与 Go `daemon/internal/protocol` golden 测试守护 wire 格式；`daemon/internal/ide` 的 Go 测试覆盖视图生命周期；扩展宿主测试位于 [`daemon/ide-extension/extension.test.cjs`](../../daemon/ide-extension/extension.test.cjs)。[`IdeViewSnapshotStoreTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeViewSnapshotStoreTest.java)、[`IdeViewServiceTest.java`](../../apps/ide/src/test/java/fun/fengwk/kkstudio/ide/view/IdeViewServiceTest.java) 与 [`EnvironmentIdeControllerTest.java`](../../web/src/test/java/fun/fengwk/kkstudio/web/ide/EnvironmentIdeControllerTest.java) 覆盖快照接受、纯读、reason 映射与 Problem 传递。
 - 真实 code-server 链路从 [`IdeProductionChainAcceptanceTest.java`](../../web/src/test/java/fun/fengwk/kkstudio/web/environment/ide/IdeProductionChainAcceptanceTest.java) 的显式验收命令运行，参数与浏览器入口见[开发与测试](../operations/development-and-testing.md#真实-ide-与-daemon-验收)。该入口需要显式 Node 24、code-server 发行目录与 Playwright 模块；未实际运行的结果或固定用例数不能作为验收结论。
 
 ---

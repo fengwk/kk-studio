@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalPaths;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
@@ -26,7 +25,7 @@ import java.util.UUID;
  * <p>顺序固定为 HMAC 认证 → 目标本节点 READY owner 核对 → 调用本地更新服务。它只做单跳转发，不向所有节点广播，也不递归回组合实现。
  */
 @RestController
-@RequestMapping(ClusterInternalPaths.INTERNAL_ENVIRONMENT_PREFIX + "/{environmentId}")
+@RequestMapping(EnvironmentInternalPaths.PREFIX + "/{environmentId}")
 public class ClusterEnvironmentRuntimeInternalController {
 
   private final EnvironmentUpdateService localEnvironmentUpdateService;

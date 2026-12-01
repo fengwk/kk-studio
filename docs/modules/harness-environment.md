@@ -391,7 +391,7 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 在每次 READY 后于锁外唤醒宿主；生产组合 listener 依次唤醒 Harness Work dispatcher、异步
 Skill Package 对账与远端退出对账，三者失败彼此隔离，也不回滚已经成立的 READY 会话。另一个 Daemon 实例在本节点接管某个 Environment 时，
 连接服务关闭该 Environment 的旧会话，使旧连接上的全部隧道子流失败；绑定旧代际的 IDE ticket 与 cookie 在下一次使用时由
-[`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeGenerationState.java) 判定为 `REPLACED` 并返回 409。同一实例断线重连不触发该接管路径。
+[`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeGenerationState.java) 判定为 `REPLACED` 并返回 409。同一实例断线重连不触发该接管路径。
 生产组合 listener 的 READY、心跳与 Skill 状态宿主动作独立隔离失败；失败时以 WARN 记录 Environment ID、
 动作名与异常类型，不输出异常正文。租约断开与释放的数据库写入失败按未成功处理，同时记录操作与 Environment ID。
 

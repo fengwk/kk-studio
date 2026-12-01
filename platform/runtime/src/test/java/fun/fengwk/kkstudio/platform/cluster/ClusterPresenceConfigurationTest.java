@@ -11,6 +11,9 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+
 import java.util.Map;
 import java.util.UUID;
 
@@ -33,7 +36,7 @@ class ClusterPresenceConfigurationTest {
                       "kk-studio.cluster.secret", "test-cluster-secret-0123456789abcdef")));
       context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
       context.registerBean("nodeInstanceId", UUID.class, () -> UUID.randomUUID());
-      context.register(ClusterPresenceConfiguration.class);
+      context.register(ClusterPresenceConfiguration.class, RealtimeConfiguration.class);
       context.refresh();
 
       ClusterProperties properties = context.getBean(ClusterProperties.class);
@@ -57,7 +60,7 @@ class ClusterPresenceConfigurationTest {
                   Map.of("kk-studio.cluster.internal-url", "http://platform-only.internal:8080")));
       context.registerBean(JdbcClient.class, () -> mock(JdbcClient.class));
       context.registerBean("nodeInstanceId", UUID.class, () -> UUID.randomUUID());
-      context.register(ClusterPresenceConfiguration.class);
+      context.register(ClusterPresenceConfiguration.class, RealtimeConfiguration.class);
 
       RuntimeException error = assertThrows(RuntimeException.class, context::refresh);
 

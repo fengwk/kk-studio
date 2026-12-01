@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
-import fun.fengwk.kkstudio.platform.cluster.ClusterInternalPaths;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeInternalPaths;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 
 import java.util.Optional;
@@ -24,7 +24,7 @@ import java.util.Optional;
  * 缺失、过期或驱逐一律 404，绝不返回截断内容或替代数据。该端点不暴露 buffer 大小、Thread、URL 或任何凭据。
  */
 @RestController
-@RequestMapping(ClusterInternalPaths.INTERNAL_REALTIME_PREFIX)
+@RequestMapping(RealtimeInternalPaths.INTERNAL_REALTIME_PREFIX)
 public class RealtimePayloadInternalController {
 
   private static final String CANONICAL_UUID =

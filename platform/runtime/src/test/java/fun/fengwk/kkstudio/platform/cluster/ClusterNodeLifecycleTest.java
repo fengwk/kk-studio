@@ -10,6 +10,8 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+
 import java.net.URI;
 import java.time.Duration;
 

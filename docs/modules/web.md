@@ -48,7 +48,7 @@ timer 只唤醒和分派，heartbeat worker 执行续租事务，model executor 
 
 [`HarnessEnvironmentConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/runtime/HarnessEnvironmentConfiguration.java)
 装配远端退出对账专用虚拟线程 Executor 与 RemoteExitReconciler，并把 dispatcher 唤醒、远端退出事实对账与 IDE 租约心跳收进同一个会话监听器。
-另一个 Daemon 实例接管时，连接服务关闭前一代会话，其隧道子流随之失败；旧代际 IDE 票据与 cookie 在下次使用时按 `IdeGenerationState` 的 `REPLACED` 拒绝，会话探测返回 409。
+另一个 Daemon 实例接管时，连接服务关闭前一代会话，其隧道子流随之失败；旧代际 IDE 票据与 cookie 在下次使用时按 [`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeGenerationState.java) 的 `REPLACED` 拒绝，会话探测返回 409。
 PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话或 store。各动作在监听器内通过 ObjectProvider 延迟解析并各自隔离运行时异常。
 
 | 生命周期 owner | 启停职责 |
@@ -157,8 +157,8 @@ Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。E
 
 同源 IDE 网关在 Studio 同源下固定 `/ide/{environmentId}/{viewId}/` 路由：
 按路径严格解析 canonical UUID 的 `environmentId` 与 `viewId`。跨节点控制命令经由
-[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/ClusterEnvironmentIdeInternalController.java)
-进行 HMAC 认证与 owner 转发。
+[`ClusterEnvironmentIdeInternalController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/cluster/ClusterEnvironmentIdeInternalController.java)
+完成 HMAC 认证和本机 owner 核对后，直接交给本地视图服务。
 
 - **Bootstrap 与会话隔离**：一次性票据请求由 `__ide/bootstrap?token=...` 消费，并在响应中通过 `Set-Cookie` 下发
   `Path` 限定在 `/ide/{environmentId}/{viewId}/` 的 HttpOnly cookie；重定向严格保持在当前环境 route base 之下。
@@ -292,7 +292,7 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ## Daemon 端点
 
-[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/environment/EnvironmentDaemonAdmissionController.java)
+[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)
 提供 `/ws/daemon` 准入端点，使用 Jetty 原生 `JettyWebSocketServerContainer` 升级 HTTP 连接为 WebSocket（`maxBinaryMessageSize = 1 MiB`）。
 
 准入阶段在升级前严格校验握手：

@@ -924,7 +924,7 @@ function checkHarnessPackageAccess() {
 }
 
 /**
- * 表只由归属模块或职责包的 SQL 访问；唯一例外是依赖 work 的模块只读 join durable_work。
+ * 表只由归属模块或职责包的 SQL 访问；跨职责只读例外在检查中显式限定。
  * 前缀映射只有这一份，schema 中的每张表都必须能命中。
  */
 const tableOwners = [
@@ -943,7 +943,7 @@ const tableOwners = [
   ['model', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['plugin_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost'],
   ['provider', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
-  ['realtime_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster'],
+  ['realtime_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime'],
   ['session_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
   ['skill_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog'],
   ['storage_', 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage'],
@@ -1036,6 +1036,14 @@ function checkTableOwnership() {
         }
         const readOnly = operation === 'from' || operation === 'join'
         if (table === 'durable_work' && readOnly && dependsOnWork) {
+          continue
+        }
+        // 远端订阅只有在所属节点的租约也有效时才参与投递。
+        if (
+          table === 'cluster_node' &&
+          operation === 'join' &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime/RealtimeSubscriptionService.java'
+        ) {
           continue
         }
         const line = literal.line + literal.text.slice(0, match.index).split('\n').length - 1

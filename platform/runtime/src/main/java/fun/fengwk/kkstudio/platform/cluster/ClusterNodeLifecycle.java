@@ -3,6 +3,8 @@ package fun.fengwk.kkstudio.platform.cluster;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
 
+import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+
 import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;

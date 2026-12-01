@@ -29,13 +29,11 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.ide.EnvironmentIdeService;
-import fun.fengwk.kkstudio.ide.EnvironmentIdeServiceImpl;
-import fun.fengwk.kkstudio.ide.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseGateway;
-import fun.fengwk.kkstudio.ide.IdeCommandTransport;
-import fun.fengwk.kkstudio.ide.IdeRequest;
-import fun.fengwk.kkstudio.ide.IdeViewSnapshotStore;
+import fun.fengwk.kkstudio.ide.cluster.IdeClusterClient;
+import fun.fengwk.kkstudio.ide.cluster.IdeOwnerRouter;
+import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
+import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeChangeDirectoryDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeCloseViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenMode;
@@ -44,9 +42,14 @@ import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeReadViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewBindingDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewDTO;
 import fun.fengwk.kkstudio.ide.dto.EnvironmentIdeViewSnapshotDTO;
+import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.http.EnvironmentIdeController;
+import fun.fengwk.kkstudio.ide.view.IdeViewService;
+import fun.fengwk.kkstudio.ide.view.IdeViewSnapshotStore;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
@@ -80,13 +83,13 @@ class EnvironmentIdeControllerTest {
       new StudioPrincipal(UUID.randomUUID(), "ide-test", StudioRole.USER);
   private static final ObjectMapper OBJECT_MAPPER = StrictHttpJsonMapperTestSupport.strictHttp();
 
-  private EnvironmentIdeService environmentIdeService;
+  private IdeOwnerRouter ideOwnerRouter;
   private MockMvc mockMvc;
 
   @BeforeEach
   void setUp() {
-    environmentIdeService = mock(EnvironmentIdeService.class);
-    EnvironmentIdeController controller = new EnvironmentIdeController(environmentIdeService);
+    ideOwnerRouter = mock(IdeOwnerRouter.class);
+    EnvironmentIdeController controller = new EnvironmentIdeController(ideOwnerRouter);
     mockMvc =
         MockMvcBuilders.standaloneSetup(controller)
             .defaultRequest(post("/").requestAttr("studioPrincipal", PRINCIPAL))
@@ -112,7 +115,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(status().isNoContent());
     ArgumentCaptor<EnvironmentIdeViewBindingDTO> body =
         ArgumentCaptor.forClass(EnvironmentIdeViewBindingDTO.class);
-    verify(environmentIdeService)
+    verify(ideOwnerRouter)
         .collapseMobile(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), body.capture(), eq(PRINCIPAL));
     assertEquals(DOCUMENT_ID, body.getValue().getBrowserSessionId());
     assertEquals(7L, body.getValue().getBindingEpoch());
@@ -126,8 +129,7 @@ class EnvironmentIdeControllerTest {
     snapshot.setDaemonInstanceId("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
     snapshot.setRevision(9L);
     snapshot.setView(view);
-    when(environmentIdeService.readView(
-            eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.readView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenReturn(snapshot);
 
     mockMvc
@@ -146,7 +148,7 @@ class EnvironmentIdeControllerTest {
 
     ArgumentCaptor<EnvironmentIdeReadViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeReadViewDTO.class);
-    verify(environmentIdeService)
+    verify(ideOwnerRouter)
         .readView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
     assertEquals(DOCUMENT_ID, request.getValue().getBrowserSessionId());
     assertEquals(
@@ -158,7 +160,7 @@ class EnvironmentIdeControllerTest {
   void openViewForwardsRequestAndReturnsEntryUrl() throws Exception {
     EnvironmentIdeViewDTO view = view("/workspace");
     view.setEntryUrl("http://" + ENV_ID + ".ide.browser.localhost:8080/ide/bootstrap?ticket=t");
-    when(environmentIdeService.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
         .thenReturn(view);
 
     mockMvc
@@ -177,8 +179,7 @@ class EnvironmentIdeControllerTest {
 
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
-    verify(environmentIdeService)
-        .openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
+    verify(ideOwnerRouter).openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
     assertEquals(VIEW_ID, request.getValue().getViewId());
     assertEquals("/workspace", request.getValue().getDirectory());
   }
@@ -188,7 +189,7 @@ class EnvironmentIdeControllerTest {
   void openViewReturnsNullDirectoryForAZeroRootWorkspace() throws Exception {
     EnvironmentIdeViewDTO view = view(null);
     view.setWorkspacePath("/managed/zero.code-workspace");
-    when(environmentIdeService.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
+    when(ideOwnerRouter.openView(eq(EnvironmentId.of(ENV_ID)), any(), eq(PRINCIPAL)))
         .thenReturn(view);
 
     mockMvc
@@ -202,8 +203,7 @@ class EnvironmentIdeControllerTest {
 
     ArgumentCaptor<EnvironmentIdeOpenViewDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeOpenViewDTO.class);
-    verify(environmentIdeService)
-        .openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
+    verify(ideOwnerRouter).openView(eq(EnvironmentId.of(ENV_ID)), request.capture(), eq(PRINCIPAL));
     assertNull(request.getValue().getDirectory(), "the wire contract keeps directory optional");
   }
 
@@ -213,7 +213,7 @@ class EnvironmentIdeControllerTest {
    */
   @Test
   void changeDirectoryKeepsDirtyRejectionAsBadRequestValidation() throws Exception {
-    when(environmentIdeService.changeDirectory(
+    when(ideOwnerRouter.changeDirectory(
             eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenThrow(DomainException.validation("environment", DIRTY_REJECTION));
 
@@ -236,7 +236,7 @@ class EnvironmentIdeControllerTest {
   /** 意图：CHANGE_DIRECTORY 成功时返回 200 与更新后的目录，不伪造新的 bootstrap 入口。 */
   @Test
   void changeDirectoryReturnsUpdatedDirectoryAndForwardsDocumentEpoch() throws Exception {
-    when(environmentIdeService.changeDirectory(
+    when(ideOwnerRouter.changeDirectory(
             eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenReturn(view("/workspace/subdir"));
 
@@ -256,7 +256,7 @@ class EnvironmentIdeControllerTest {
 
     ArgumentCaptor<EnvironmentIdeChangeDirectoryDTO> request =
         ArgumentCaptor.forClass(EnvironmentIdeChangeDirectoryDTO.class);
-    verify(environmentIdeService)
+    verify(ideOwnerRouter)
         .changeDirectory(
             eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), request.capture(), eq(PRINCIPAL));
     assertEquals(DOCUMENT_ID, request.getValue().getBrowserSessionId());
@@ -272,7 +272,7 @@ class EnvironmentIdeControllerTest {
   })
   void ideChannelFailuresReturnTypedConflictInRequestLocale(
       String languageTag, String expectedMessage) throws Exception {
-    when(environmentIdeService.changeDirectory(
+    when(ideOwnerRouter.changeDirectory(
             eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), any(), eq(PRINCIPAL)))
         .thenThrow(
             DomainException.unavailable("IDE_UNAVAILABLE", "environment IDE command timed out"));
@@ -307,7 +307,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.detail").value(containsString("environmentId")));
 
-    verifyNoInteractions(environmentIdeService);
+    verifyNoInteractions(ideOwnerRouter);
   }
 
   /** 意图：无法反序列化的请求体仍走统一 400 problem，不泄露 parser 细节也不触达服务。 */
@@ -325,7 +325,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.title").value("The request is invalid."))
         .andExpect(jsonPath("$.detail").value("Failed to read request"));
 
-    verifyNoInteractions(environmentIdeService);
+    verifyNoInteractions(ideOwnerRouter);
   }
 
   /** 意图：终端/关闭 204 且请求体中的 document 与 epoch 原样转发，旧代际不能作用到新绑定。 */
@@ -356,9 +356,9 @@ class EnvironmentIdeControllerTest {
         ArgumentCaptor.forClass(EnvironmentIdeViewBindingDTO.class);
     ArgumentCaptor<EnvironmentIdeCloseViewDTO> close =
         ArgumentCaptor.forClass(EnvironmentIdeCloseViewDTO.class);
-    verify(environmentIdeService)
+    verify(ideOwnerRouter)
         .focusTerminal(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), focus.capture(), eq(PRINCIPAL));
-    verify(environmentIdeService)
+    verify(ideOwnerRouter)
         .closeView(eq(EnvironmentId.of(ENV_ID)), eq(VIEW_ID), close.capture(), eq(PRINCIPAL));
     assertEquals(DOCUMENT_ID, focus.getValue().getBrowserSessionId());
     assertEquals(7L, focus.getValue().getBindingEpoch());
@@ -383,7 +383,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.detail").value("discard is required"));
 
-    verifyNoInteractions(environmentIdeService);
+    verifyNoInteractions(ideOwnerRouter);
   }
 
   /** 意图：未知字段必须被严格拒绝，避免 IDE 契约静默漂移。 */
@@ -402,7 +402,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.code").value("validation"))
         .andExpect(jsonPath("$.detail").value("unknown is not allowed"));
 
-    verifyNoInteractions(environmentIdeService);
+    verifyNoInteractions(ideOwnerRouter);
   }
 
   /**
@@ -414,8 +414,8 @@ class EnvironmentIdeControllerTest {
   void invalidDirectoryIsRejectedAsBadRequestWithoutDaemonCommand(String directory)
       throws Exception {
     RecordingIdeTransport transport = new RecordingIdeTransport();
-    EnvironmentIdeService service =
-        new EnvironmentIdeServiceImpl(
+    IdeViewService viewService =
+        new IdeViewService(
             transport,
             new IdeBootstrapTicketService(),
             mock(IdeBrowserUseGateway.class),
@@ -423,6 +423,11 @@ class EnvironmentIdeControllerTest {
             Duration.ofSeconds(5),
             mock(SessionBlobAccess.class),
             mock(StorageBlobContentService.class));
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(EnvironmentId.of(ENV_ID)))
+        .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    IdeClusterClient remoteClient = mock(IdeClusterClient.class);
+    IdeOwnerRouter service = new IdeOwnerRouter(registry, remoteClient, viewService);
     MockMvc realChain =
         MockMvcBuilders.standaloneSetup(new EnvironmentIdeController(service))
             .defaultRequest(post("/").requestAttr("studioPrincipal", PRINCIPAL))
@@ -465,6 +470,7 @@ class EnvironmentIdeControllerTest {
         .andExpect(jsonPath("$.detail", containsString("directory")));
 
     assertNull(transport.command);
+    verifyNoInteractions(remoteClient);
   }
 
   private static Stream<String> invalidDirectories() {
