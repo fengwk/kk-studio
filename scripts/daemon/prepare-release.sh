@@ -72,6 +72,8 @@ main() {
   curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$runtime_archive" "$runtime_url"
   [ "$(sha256_of "$runtime_archive")" = "$runtime_sha" ] || die 'code-server SHA256 mismatch'
   tar -xzf "$runtime_archive" -C "$STAGING_DIR/runtime/code-server" --strip-components=1
+  python3 -B "$REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" \
+    --staged-runtime "$STAGING_DIR/runtime/code-server" >"$WORK_DIR/runtime-overlay.json"
   cp "$WORK_DIR/$bin_name" "$STAGING_DIR/$bin_name"
   cp -R "$EXTENSION/." "$STAGING_DIR/ide-extension/"
   find "$STAGING_DIR/ide-extension" -type f -name '*.test.cjs' -delete
@@ -82,20 +84,18 @@ main() {
   local digest
   digest=$(sha256_of "$WORK_DIR/$artifact")
   printf '%s  %s\n' "$digest" "$artifact" >"$WORK_DIR/$checksum"
-  cat >"$WORK_DIR/$metadata" <<EOF
-{
-  "tag": "$tag",
-  "commit": "$commit",
-  "sourceDateEpoch": $epoch,
-  "projectVersion": "$version",
-  "os": "$os",
-  "arch": "$arch",
-  "entrypoint": "$bin_name",
-  "codeServerVersion": "$server_version",
-  "artifact": "$artifact",
-  "artifactSha256": "$digest"
-}
-EOF
+  "$NODE_BIN" - "$WORK_DIR/$metadata" "$WORK_DIR/runtime-overlay.json" \
+    "$tag" "$commit" "$epoch" "$version" "$os" "$arch" "$bin_name" \
+    "$server_version" "$runtime_sha" "$artifact" "$digest" <<'NODE'
+const fs = require('node:fs')
+const [output, overlay, tag, commit, epoch, projectVersion, os, arch, entrypoint,
+  codeServerVersion, codeServerUpstreamSha256, artifact, artifactSha256] = process.argv.slice(2)
+const runtimeOverlay = JSON.parse(fs.readFileSync(overlay, 'utf8'))
+fs.writeFileSync(output, JSON.stringify({
+  tag, commit, sourceDateEpoch: Number(epoch), projectVersion, os, arch, entrypoint,
+  codeServerVersion, codeServerUpstreamSha256, runtimeOverlay, artifact, artifactSha256,
+}, null, 2) + '\n')
+NODE
   local output="$RELEASE_ROOT/$release_key"
   rm -rf -- "$output"
   mkdir -p "$output"

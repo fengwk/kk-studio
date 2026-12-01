@@ -170,8 +170,10 @@ TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行
 验证 SHA256 校验、文件替换、暂存输入校验、显式版本与归档版本匹配、daemon `--check-config` 失败时保留
 现有安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon；真实发行归档由
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 打包，再由 `daemon-release`
-工作流上传 GitHub Release。安装器不要求宿主 Go、Node 或 JDK；归档包含 Go 可执行文件及供 IDE 使用的冻结
-code-server 运行时。
+工作流上传 GitHub Release。打包在按清单 SHA256 校验并解包后，用 Python 3.11+ 标准库一次性写入受管主题、
+启动配色与工作台就绪信号；失败不产出新归档。归档内 `runtime-manifest.json` 保留上游标识，发行元数据 JSON
+另记上游 SHA256、overlay 文件摘要和最终归档 SHA256。安装器不要求宿主 Go、Node 或 JDK；归档包含 Go
+可执行文件及供 IDE 使用的 code-server 运行时，运行时不依赖 Python。
 
 `daemon-release` 在各原生平台解包并检查 Daemon、code-server、IDE 扩展与法律文件，执行 Daemon `--version`。
 归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从

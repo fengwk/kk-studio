@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a local derivative of the pinned managed Linux AMD64 runtime."""
+"""Apply the managed theme overlay to a staged runtime or build a local preview archive."""
 
 from __future__ import annotations
 
@@ -152,13 +152,30 @@ def build_managed(source: Path, output: Path) -> dict:
     return evidence
 
 
+def apply_staged_runtime(runtime: Path) -> dict:
+    if read_json(runtime / "package.json")["version"] != RUNTIME_VERSION:
+        raise ThemeCompileError(f"Expected managed code-server version {RUNTIME_VERSION}")
+    # Resolve every seam before writing. The release builder discards staging on any write error.
+    payload, evidence = derive_payload(runtime, find_repo_root())
+    for path, data in payload.items():
+        with (runtime / path).open("xb" if path == THEME_PATH else "wb") as stream:
+            stream.write(data)
+    return evidence
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--archive", required=True, type=Path, help="Official linux-amd64 tar.gz from the runtime manifest")
-    parser.add_argument("--output", required=True, type=Path, help="New absolute directory inside an existing temporary root")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--archive", type=Path, help="Official linux-amd64 tar.gz from the runtime manifest")
+    inputs.add_argument("--staged-runtime", type=Path, help="Disposable code-server directory extracted from a SHA-256-verified release asset")
+    parser.add_argument("--output", type=Path, help="For --archive: new absolute directory inside an existing temporary root")
     args = parser.parse_args()
+    if (args.archive is None) != (args.output is None):
+        parser.error("--output is required with --archive and not allowed with --staged-runtime")
     try:
-        print(format_json_bytes(build_managed(args.archive, args.output)).decode(), end="")
+        evidence = (apply_staged_runtime(args.staged_runtime) if args.staged_runtime is not None
+                    else build_managed(args.archive, args.output))
+        print(format_json_bytes(evidence).decode(), end="")
     except (OSError, ThemeCompileError, tarfile.TarError) as exc:
         parser.exit(1, f"Managed theme build failed: {exc}\n")
 

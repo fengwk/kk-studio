@@ -50,7 +50,7 @@ test('prepare-release rejects unsafe or oversized tags before staging', () => {
 
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
 
-test('prepare-release preserves the IDE search dependency in reproducible archives', async (t) => {
+test('prepare-release gates reproducible archives on the managed overlay and preserves IDE search', async (t) => {
   const tar = spawnSync('tar', ['--version'], { encoding: 'utf8' })
   if (!tar.stdout?.includes('GNU tar')) {
     t.skip('release staging requires GNU tar')
@@ -74,36 +74,61 @@ test('prepare-release preserves the IDE search dependency in reproducible archiv
   write('daemon/ide-extension/extension.cjs', 'fixture extension\n')
   const version = `1.0.0+${'a'.repeat(58)}` // Exercise '+' at the 64-character limit.
   write('daemon/internal/config/version.go', `var DaemonVersion = "${version}"\n`)
-  write('daemon/runtime-manifest.json', JSON.stringify({
-    codeServerVersion: 'fixture',
-    codeServer: { 'windows-amd64': {
-      url: 'https://github.com/fengwk/code-server/releases/download/fixture/runtime.tar.gz',
-      sha256: digest(readFileSync(runtime)),
-    } },
-  }))
-  // Stub only the build and download; run the real extraction, staging, tar/gzip and hashing.
+  const asset = {
+    url: 'https://github.com/fengwk/code-server/releases/download/fixture/runtime.tar.gz',
+    sha256: digest(readFileSync(runtime)),
+  }
+  write('daemon/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset } }))
+  // Fake the overlay CLI to check ordering and failure propagation with a synthetic tarball.
   write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\nprintf fixture > "$2"\nchmod +x "$2"\n', { mode: 0o755 })
   write('bin/curl', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != --output ]; do shift; done\ncp "$FIXTURE_RUNTIME" "$2"\n', { mode: 0o755 })
+  write('bin/python3', `#!/usr/bin/env bash
+set -eu
+[[ "$#" -eq 4 && "$1" = -B && "$2" = "$KK_STUDIO_REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" ]]
+[[ "$3" = --staged-runtime && "$4" = "$KK_STUDIO_REPO_ROOT/daemon/.kk-studio-daemon-stage."*/runtime/code-server ]]
+[[ "$(<"$4/entry.js")" = 'fixture entry.js' && ! -e "$4/overlay.marker" ]]
+printf 'overlay applied\\n' > "$4/overlay.marker"
+[ "$FIXTURE_OVERLAY_FAIL" != yes ] || { echo 'fixture overlay failed' >&2; exit 42; }
+printf '{"mappedColors":1}\\n'
+`, { mode: 0o755 })
+  write('invalid-runtime.tar.gz', 'not the pinned runtime\n')
+  const build = (env = {}) => run([`v${version}`, 'windows', 'amd64'], {
+    KK_STUDIO_REPO_ROOT: fixture,
+    GIT_DIR: git.stdout.trim(),
+    GO_BIN: path.join(fixture, 'bin/go'),
+    NODE_BIN: process.execPath,
+    PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
+    FIXTURE_RUNTIME: runtime,
+    FIXTURE_OVERLAY_FAIL: 'no',
+    ...env,
+  })
+  const badInput = build({ FIXTURE_RUNTIME: path.join(fixture, 'invalid-runtime.tar.gz') })
+  assert.equal(badInput.status, 1)
+  assert.match(badInput.stderr, /code-server SHA256 mismatch/)
+  const failedOverlay = build({ FIXTURE_OVERLAY_FAIL: 'yes' })
+  assert.equal(failedOverlay.status, 42)
+  assert.match(failedOverlay.stderr, /fixture overlay failed/)
+  const daemon = path.join(fixture, 'daemon')
+  assert.equal(existsSync(path.join(daemon, 'release')), false)
+  assert.ok(readdirSync(daemon).every((entry) => !entry.startsWith('.kk-studio-daemon-stage.')))
+
   const stage = () => {
-    const result = run([`v${version}`, 'windows', 'amd64'], {
-      KK_STUDIO_REPO_ROOT: fixture,
-      GIT_DIR: git.stdout.trim(),
-      GO_BIN: path.join(fixture, 'bin/go'),
-      NODE_BIN: process.execPath,
-      PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
-      FIXTURE_RUNTIME: runtime,
-    })
+    const result = build()
     assert.equal(result.status, 0, result.stderr)
     const name = `kk-studio-daemon-v${version}-windows-amd64.tar.gz`
-    const output = path.join(fixture, 'daemon/release/windows-amd64', name)
+    const output = path.join(daemon, 'release/windows-amd64', name)
     const members = tarNames(output)
-    for (const file of runtimeFiles) {
+    for (const file of [...runtimeFiles, 'overlay.marker']) {
       assert.ok(members.includes(`runtime/code-server/${file}`), `archive is missing ${file}`)
     }
     const bytes = readFileSync(output)
     assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the timestamp')
     const sha = digest(bytes)
     assert.equal(readFileSync(`${output}.sha256`, 'utf8'), `${sha}  ${name}\n`)
+    const metadata = JSON.parse(readFileSync(output.replace(/\.tar\.gz$/, '.json'), 'utf8'))
+    assert.deepEqual(metadata.runtimeOverlay, { mappedColors: 1 })
+    assert.equal(metadata.codeServerUpstreamSha256, asset.sha256)
+    assert.equal(metadata.artifactSha256, sha)
     return sha
   }
   const first = stage()
