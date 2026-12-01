@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './fixture'
 import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
+import { ideSessionStorageKey } from '@/features/environment/ide/ide-session-state'
 
 const URL = '/browser-tests/ide-pane-harness.html'
 const ENV_1 = 'a1000000-0000-4000-8000-000000000001'
@@ -36,17 +37,33 @@ async function setupInventoryHarness(page: Page, options: {
     ],
   ])
   const inventoryRequests: string[] = []
-  const openRequests: Array<{ viewId: string; mode: string }> = []
+  const preReads: string[] = []
+  const sessionProbes: string[] = []
+  const protocolSequence: string[] = []
+  const openRequests: Array<{
+    viewId: string
+    action: string
+    claimId: string
+    intentRevision: string
+    pendingClaim?: string
+    pendingIntentRevision?: string
+    connectionId: string
+  }> = []
   const closeRequests: Array<{ viewId: string; discard: boolean }> = []
+  const mobileLayoutRequests: string[] = []
   let failReconnect = Boolean(options.failReconnectOpen)
-  let revision = 100
   let epoch = 10
   let connections = 0
   let usage: Record<string, unknown>[] = []
+  let pendingIntents = new Map<
+    string,
+    { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }
+  >()
 
   await page.routeWebSocket(/\/ws\/events$/, (socket) => {
     const connectionId = `f1000000-0000-4000-8000-${String(++connections).padStart(12, '0')}`
     let connected = false
+    pendingIntents = new Map()
     socket.onMessage((raw) => {
       const message = JSON.parse(String(raw))
       if (!connected) {
@@ -61,8 +78,32 @@ async function setupInventoryHarness(page: Page, options: {
       if (message.type === 'subscribe') {
         socket.send(JSON.stringify({ type: 'subscribed', resource: message.resource, cursor: '0' }))
       } else if (message.type === 'ide-use') {
-        usage = message.views
-        socket.send(JSON.stringify({ type: 'ide-use-accepted', revision: message.revision }))
+        usage = Array.isArray(message.views) ? message.views : []
+        const nextPending = new Map<
+          string,
+          { viewId: string; claimId: string; intentRevision: string; raw: Record<string, unknown> }
+        >()
+        const intents: Array<{ viewId: string; claimId: string; intentRevision: string }> = []
+        for (const item of usage) {
+          if (typeof item.action === 'string') {
+            const viewId = String(item.viewId)
+            const claimId = String(item.claimId)
+            const prev = pendingIntents.get(viewId)
+            const same = prev != null && JSON.stringify(prev.raw) === JSON.stringify(item)
+            const intentRevision = same ? prev.intentRevision : String(message.revision)
+            nextPending.set(viewId, { viewId, claimId, intentRevision, raw: item })
+            intents.push({ viewId, claimId, intentRevision })
+            if (!same) {
+              protocolSequence.push(`ws-ack:${item.action}:${viewId}`)
+            }
+          }
+        }
+        pendingIntents = nextPending
+        socket.send(JSON.stringify({
+          type: 'ide-use-accepted',
+          revision: message.revision,
+          intents,
+        }))
       }
     })
   })
@@ -88,12 +129,60 @@ async function setupInventoryHarness(page: Page, options: {
       return
     }
 
-    if (envMatch && request.method() === 'POST') {
-      const envId = envMatch[1]!
-      const body = request.postDataJSON()
-      const viewId = String(body.viewId)
-      openRequests.push({ viewId, mode: body.mode })
-      if (body.mode === 'resume' && failReconnect) {
+    const viewReadMatch = /^\/api\/ide\/environments\/([^/]+)\/views\/([^/]+)$/.exec(url.pathname)
+    if (viewReadMatch && request.method() === 'GET') {
+      preReads.push(url.pathname)
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/problem+json',
+        json: { status: 500, detail: 'unexpected pre-GET' },
+      })
+      return
+    }
+
+    if (viewReadMatch && request.method() === 'PUT') {
+      const envId = viewReadMatch[1]!
+      const viewId = viewReadMatch[2]!
+      const body = request.postDataJSON() as Record<string, unknown>
+      const action = String(body.action)
+      const storedPending = await page.evaluate(([key, targetViewId]) => {
+        const pending = JSON.parse(sessionStorage.getItem(key) ?? '{}').recoveryByView?.[targetViewId]?.pending
+        return { claimId: pending?.claimId, intentRevision: pending?.intentRevision }
+      }, [ideSessionStorageKey('u-harness'), viewId] as const)
+
+      openRequests.push({
+        viewId,
+        action,
+        claimId: String(body.claimId),
+        intentRevision: String(body.intentRevision),
+        pendingClaim: storedPending.claimId,
+        pendingIntentRevision: storedPending.intentRevision,
+        connectionId: String(body.connectionId),
+      })
+      protocolSequence.push(`put:${action}:${viewId}`)
+
+      const admitted = usage.find((item) => (
+        item.environmentId === envId
+        && item.viewId === viewId
+        && item.claimId === body.claimId
+        && item.action === action
+      ))
+      const recordedIntent = pendingIntents.get(viewId)
+      if (
+        !admitted
+        || !recordedIntent
+        || recordedIntent.claimId !== body.claimId
+        || recordedIntent.intentRevision !== body.intentRevision
+      ) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          json: { status: 409, reason: 'STALE_BINDING' },
+        })
+        return
+      }
+
+      if (action === 'resume' && failReconnect) {
         failReconnect = false
         await route.fulfill({
           status: 503,
@@ -102,12 +191,23 @@ async function setupInventoryHarness(page: Page, options: {
         })
         return
       }
-      if (!usage.some((item) => item.environmentId === envId && item.viewId === viewId && item.claimId === body.claimId)) {
-        await route.fulfill({ status: 409, json: { reason: 'STALE_BINDING' } })
+
+      const existing = views.get(viewId)
+      if (
+        action === 'resume'
+        && (existing == null
+          || existing.daemonInstanceId !== body.expectedDaemonInstanceId
+          || existing.bindingEpoch !== body.expectedBindingEpoch)
+      ) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          json: { status: 409, reason: 'STALE_BINDING' },
+        })
         return
       }
+
       const bindingEpoch = String(++epoch)
-      const existing = views.get(viewId)
       const view = {
         viewId,
         environmentId: envId,
@@ -120,7 +220,9 @@ async function setupInventoryHarness(page: Page, options: {
         directory: existing?.directory ?? '/srv/projects/repo-alpha',
         workspacePath: `/srv/kk-studio/ide/${envId}/${viewId}.code-workspace`,
         state: 'OPEN',
+        requiresResume: false,
         entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=${viewId}-${bindingEpoch}`,
+        entryExpiresAt: Date.now() + 30_000,
       }
       views.set(viewId, view)
       const envItems = inventoryByEnv.get(envId) ?? []
@@ -132,26 +234,29 @@ async function setupInventoryHarness(page: Page, options: {
       return
     }
 
-    const viewReadMatch = /^\/api\/ide\/environments\/([^/]+)\/views\/([^/]+)$/.exec(url.pathname)
-    if (viewReadMatch && request.method() === 'GET') {
-      const viewId = viewReadMatch[2]!
-      const view = views.get(viewId)
-      await route.fulfill({
-        json: {
-          daemonInstanceId: DAEMON,
-          revision: String(++revision),
-          view: view ? { ...view, entryUrl: null } : null,
-        },
-      })
-      return
-    }
-
     const closeMatch = /^\/api\/ide\/environments\/([^/]+)\/views\/([^/]+)\/close$/.exec(url.pathname)
     if (closeMatch && request.method() === 'POST') {
       const envId = closeMatch[1]!
       const viewId = closeMatch[2]!
-      const { discard } = request.postDataJSON() as { discard: boolean }
-      closeRequests.push({ viewId, discard })
+      const body = request.postDataJSON() as {
+        bindingEpoch?: string
+        expectedDaemonInstanceId?: string
+        discard: boolean
+      }
+      const existing = views.get(viewId)
+      if (
+        existing != null
+        && (body.expectedDaemonInstanceId !== existing.daemonInstanceId
+          || body.bindingEpoch !== existing.bindingEpoch)
+      ) {
+        await route.fulfill({
+          status: 409,
+          contentType: 'application/problem+json',
+          json: { status: 409, reason: 'STALE_BINDING' },
+        })
+        return
+      }
+      closeRequests.push({ viewId, discard: body.discard })
       views.delete(viewId)
       const envItems = (inventoryByEnv.get(envId) ?? []).filter((item) => item.viewId !== viewId)
       inventoryByEnv.set(envId, envItems)
@@ -160,6 +265,7 @@ async function setupInventoryHarness(page: Page, options: {
     }
 
     if (url.pathname.endsWith('/apply-mobile-layout')) {
+      mobileLayoutRequests.push(url.pathname)
       await route.fulfill({ status: 204 })
       return
     }
@@ -167,14 +273,39 @@ async function setupInventoryHarness(page: Page, options: {
     await route.fulfill({ status: 404 })
   })
 
+  await page.route('**/ide/**/__ide/session', async (route) => {
+    const request = route.request()
+    const path = new globalThis.URL(request.url()).pathname
+    if (request.method() === 'GET') {
+      sessionProbes.push(path)
+    }
+    const now = 1_700_000_000_000
+    await route.fulfill({ json: { serverTime: now, expiresAt: now + 12 * 3600_000 } })
+  })
+
   await page.route('**/ide/**/__ide/bootstrap*', async (route) => {
+    const viewId = new globalThis.URL(route.request().url()).pathname.split('/')[3]!
+    const view = views.get(viewId)!
+    const readyPayload = JSON.stringify({
+      type: 'kk-studio.ide.workbench-ready',
+      viewId,
+      bindingEpoch: view.bindingEpoch,
+    })
     await route.fulfill({
       contentType: 'text/html; charset=utf-8',
-      body: '<!doctype html><html><body><textarea aria-label="Editor"># Ready</textarea></body></html>',
+      body: `<!doctype html><html><body><textarea aria-label="Editor"># Ready</textarea><script>parent.postMessage(${readyPayload}, location.origin);</script></body></html>`,
     })
   })
 
-  return { inventoryRequests, openRequests, closeRequests }
+  return {
+    inventoryRequests,
+    preReads,
+    sessionProbes,
+    protocolSequence,
+    openRequests,
+    closeRequests,
+    mobileLayoutRequests,
+  }
 }
 
 test('reads inventory lazily on open, isolates other-tab views, and supports normal close and environment switching', async ({ page }) => {
@@ -186,9 +317,19 @@ test('reads inventory lazily on open, isolates other-tab views, and supports nor
 
   await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
   const frame = page.getByTestId('ide-iframe')
+  await expect(frame).toHaveAttribute('data-loaded', 'true')
+  await expect(frame).toHaveAttribute('data-ready', 'true')
   await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
   const currentViewId = mock.openRequests[0]!.viewId
   expect(mock.inventoryRequests).toEqual([])
+  expect(mock.preReads).toEqual([])
+  expect(mock.protocolSequence).toEqual([
+    `ws-ack:create:${currentViewId}`,
+    `put:create:${currentViewId}`,
+  ])
+  expect(mock.openRequests[0]!.pendingClaim).toBe(mock.openRequests[0]!.claimId)
+  expect(mock.openRequests[0]!.pendingIntentRevision).toBe(mock.openRequests[0]!.intentRevision)
+  expect(mock.sessionProbes).toHaveLength(1)
 
   await page.getByRole('button', { name: 'IDE 窗口' }).click()
   const dialog = page.getByRole('dialog', { name: 'IDE 窗口' })
@@ -242,6 +383,8 @@ test('supports retry and resume for current-tab views and preserves touch target
   // Open view first so it exists on server and in current tab
   await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
   const frame = page.getByTestId('ide-iframe')
+  await expect(frame).toHaveAttribute('data-loaded', 'true')
+  await expect(frame).toHaveAttribute('data-ready', 'true')
   await expect(frame.contentFrame().getByRole('textbox', { name: 'Editor' })).toBeVisible()
   const viewId = mock.openRequests[0]!.viewId
 
@@ -257,12 +400,30 @@ test('supports retry and resume for current-tab views and preserves touch target
   // Retry from the inventory dialog succeeds without creating a replacement viewId
   await currentItem.getByRole('button', { name: '对账' }).click()
   await expect.poll(() => mock.openRequests.length).toBe(3)
-  expect(mock.openRequests.map((item) => item.viewId)).toEqual([viewId, viewId, viewId])
+  expect(mock.openRequests.map((item) => [item.viewId, item.action])).toEqual([
+    [viewId, 'create'],
+    [viewId, 'resume'],
+    [viewId, 'resume'],
+  ])
+  for (const open of mock.openRequests) {
+    expect(open.pendingClaim).toBe(open.claimId)
+    expect(open.pendingIntentRevision).toBe(open.intentRevision)
+  }
+  expect(mock.preReads).toEqual([])
+  expect(mock.protocolSequence).toEqual([
+    `ws-ack:create:${viewId}`,
+    `put:create:${viewId}`,
+    `ws-ack:resume:${viewId}`,
+    `put:resume:${viewId}`,
+    `put:resume:${viewId}`,
+  ])
   await expect(currentItem.getByRole('button', { name: '对账' })).toHaveCount(0)
 
   // Resume places/focuses the existing viewId without creating a replacement viewId
   await currentItem.getByRole('button', { name: '恢复' }).click()
   await expect(dialog).toHaveCount(0)
   await expect(page.locator(`[data-ide-view="${viewId}"]`)).toBeVisible()
+  await expect(frame).toHaveAttribute('data-ready', 'true')
   expect(mock.openRequests).toHaveLength(3)
+  expect(mock.preReads).toEqual([])
 })
