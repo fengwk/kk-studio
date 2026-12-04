@@ -157,8 +157,8 @@ select pg_temp.rejects('environment daemon config must be object',
       values(pg_temp.uid(42),pg_temp.uid(1),'array-config','[]')$$,
     '23514');
 
-select pg_temp.assert_true('system defaults contain empty mux.stunUrls',
-    (select config #> '{mux,stunUrls}' = '[]'::jsonb from system_setting where id=1));
+select pg_temp.assert_true('system defaults use the Cloudflare public STUN server',
+    (select config #> '{mux,stunUrls}' = '["stun:stun.cloudflare.com:3478"]'::jsonb from system_setting where id=1));
 select pg_temp.rejects('Noise static key must have 32 bytes',
     $$update system_setting set mux_static_key=decode(repeat('00',31),'hex') where id=1$$,
     '23514');

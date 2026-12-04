@@ -37,7 +37,7 @@
 
 规则按空间、所有者、Agent、直接 Environment 和源 Session 建索引，可按依赖定位并暂停启用规则；续作/分支的环境经 `chat_space_item.environment_id` 反向定位。下一次可运行时间只存 `durable_work('SCHEDULE', id).available_at`。Run 按 `(schedule_id, occurrence_key)` 去重，记录 `SUBMITTED`、`SKIPPED` 或 `NOT_SUBMITTED`，不代表模型结果。
 
-`environment.bind_code_hash` 与 `bind_code_expires_at` 成对出现；注册令牌与绑定码都只保存摘要。未登记或归档允许 `registration_token_hash` 为空，归档行不得有有效凭据。`environment_connection` 的 UUID `daemon_instance_id` 随 Daemon 进程更换，UUID `route_generation` 每次接受注册重建；这两项与 Noise 公钥 `daemon_public_key`（原始 32 字节 `bytea`）在租约 CAS 下原子更新。路由只选择当前未过期的 `READY` 连接。Studio 的原始 32 字节 X25519 私钥在 `system_setting.mux_static_key` 中由服务端初始化，不进入设置 API 或配置同步；公开设置 JSON 含 `mux.stunUrls`（默认 `[]`）。
+`environment.bind_code_hash` 与 `bind_code_expires_at` 成对出现；注册令牌与绑定码都只保存摘要。未登记或归档允许 `registration_token_hash` 为空，归档行不得有有效凭据。`environment_connection` 的 UUID `daemon_instance_id` 随 Daemon 进程更换，UUID `route_generation` 每次接受注册重建；这两项与 Noise 公钥 `daemon_public_key`（原始 32 字节 `bytea`）在租约 CAS 下原子更新。路由只选择当前未过期的 `READY` 连接。Studio 的原始 32 字节 X25519 私钥在 `system_setting.mux_static_key` 中由服务端初始化，不进入设置 API 或配置同步；公开设置 JSON 含 `mux.stunUrls`：默认 Cloudflare 公共 STUN，设为空列表即不使用公网 STUN。
 
 Harness 命令保留序号与幂等键，`submitted_by` 留存账号；纯内部命令可空。允许的命令类型为 `USER_MESSAGE`、`CUSTOM_MESSAGE`、`SET_EXECUTION`、`NOTIFICATION`。Entry JSON 由 Harness 编解码器维护：`TURN_START` 保存或引用冻结的接受快照，`MESSAGE` 可携带 `injectedContext` 和 `NativeToolCall`。`entry_seq` 用于按追加顺序分页，不是业务身份。
 
