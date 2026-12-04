@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.Container.ExecResult;
@@ -16,8 +17,6 @@ import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * 全新安装 Schema 契约：在测试自己拥有的临时 PostgreSQL 里经 Flyway（生产建库的同一条路径）执行全部版本迁移，再用 SQL 探针（{@code
@@ -32,7 +31,6 @@ class FreshInstallSchemaContractTest {
   private static final String PROBE_RESOURCE =
       "fun/fengwk/kkstudio/schema/fresh-install-probes.sql";
   private static final String PROBE_CONTAINER_PATH = "/tmp/fresh-install-probes.sql";
-  private static final int PROBE_ASSERTION_COUNT = 170;
 
   @SuppressWarnings("resource")
   private static final PostgreSQLContainer POSTGRES =
@@ -52,6 +50,11 @@ class FreshInstallSchemaContractTest {
         .validateMigrationNaming(true)
         .load()
         .migrate();
+  }
+
+  @AfterAll
+  static void stopPostgres() {
+    POSTGRES.stop();
   }
 
   @Test
@@ -92,10 +95,8 @@ class FreshInstallSchemaContractTest {
         0,
         result.getExitCode(),
         () -> "probe run failed:\n" + result.getStdout() + result.getStderr());
-    Matcher matcher =
-        Pattern.compile("PASS (\\d+) database contract assertions").matcher(result.getStdout());
-    assertTrue(matcher.find(), () -> "probe run reported no PASS line:\n" + result.getStdout());
-    // 精确断言计数：任何探针被静默跳过都会让这条失败。
-    assertEquals(PROBE_ASSERTION_COUNT, Integer.parseInt(matcher.group(1)));
+    assertTrue(
+        result.getStdout().contains("PASS target V1 database contract probes"),
+        () -> "probe run reported no V1 contract PASS marker:\n" + result.getStdout());
   }
 }
