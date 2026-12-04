@@ -396,6 +396,7 @@ function extractPomModules(pomRelativePath) {
  */
 const moduleDependencies = {
   common: [],
+  mux: ['common'],
   schema: [],
   work: ['common'],
   'harness/environment': ['common'],

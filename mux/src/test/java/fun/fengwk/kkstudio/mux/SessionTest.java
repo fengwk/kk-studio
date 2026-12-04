@@ -1,0 +1,240 @@
+package fun.fengwk.kkstudio.mux;
+
+import static fun.fengwk.kkstudio.mux.Frame.EMPTY;
+import static fun.fengwk.kkstudio.mux.Frame.Type.*;
+import static fun.fengwk.kkstudio.mux.MuxException.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.KeyPairGenerator;
+import java.security.PrivateKey;
+import java.util.Random;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+class SessionTest {
+  @Test
+  void streamsUseBothParitiesAndCanSendBeforeAcceptanceAndAfterPeerFin() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    try (MuxSession client = MuxSession.plaintext(pipe[0], true);
+        MuxSession server = MuxSession.plaintext(pipe[1], false)) {
+      assertArrayEquals(EMPTY, client.awaitReady());
+      MuxStream outgoing = client.open("events", 1, bytes("params"));
+      assertEquals(1, outgoing.id());
+      outgoing.output().write(200);
+      outgoing.output().close();
+      outgoing.output().close();
+      MuxStream incoming = server.accept();
+      assertEquals("events", incoming.name());
+      assertArrayEquals(bytes("params"), incoming.parameters());
+      assertThrows(IllegalStateException.class, () -> incoming.output().write(1));
+      assertEquals(200, incoming.input().read()); // Optimistic DATA arrived without an OPEN_ACK.
+      assertEquals(-1, incoming.input().read());
+      incoming.acknowledge(bytes("ack"));
+      assertArrayEquals(bytes("ack"), outgoing.awaitAcknowledgment());
+      incoming.output().write(bytes("reply"));
+      incoming.output().close();
+      assertArrayEquals(bytes("reply"), outgoing.input().readAllBytes());
+
+      MuxStream reverse = server.open("control", 0, EMPTY);
+      assertEquals(2, reverse.id());
+      MuxStream other = client.accept();
+      other.reset(UNSUPPORTED_STREAM_TYPE, "unsupported");
+      MuxException refused = assertThrows(MuxException.class, reverse::awaitAcknowledgment);
+      assertEquals(UNSUPPORTED_STREAM_TYPE, refused.code());
+      assertEquals("unsupported", refused.getMessage());
+      assertEquals(3, client.open("events", 1, EMPTY).id());
+    }
+  }
+
+  @Test
+  void goAwayRefusesUnprocessedStreamButKeepsAcceptedStreamOpenUntilBothFin() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    try (MuxSession client = MuxSession.plaintext(pipe[0], true);
+        MuxSession server = MuxSession.plaintext(pipe[1], false)) {
+      MuxStream accepted = client.open("events", 1, EMPTY);
+      MuxStream remote = server.accept();
+      remote.acknowledge(EMPTY);
+      accepted.awaitAcknowledgment();
+      MuxStream refused = client.open("events", 1, EMPTY);
+      server.accept();
+      server.goAway(NO_ERROR, "done");
+      server.goAway(NO_ERROR, "already draining");
+      assertEquals(
+          REFUSED_STREAM, assertThrows(MuxException.class, refused::awaitAcknowledgment).code());
+      assertEquals(
+          REFUSED_STREAM,
+          assertThrows(MuxException.class, () -> client.open("events", 1, EMPTY)).code());
+      assertEquals(REFUSED_STREAM, assertThrows(MuxException.class, client::accept).code());
+      accepted.output().write(42);
+      accepted.output().close();
+      assertEquals(42, remote.input().read());
+      assertEquals(-1, remote.input().read());
+      remote.output().close();
+      assertEquals(-1, accepted.input().read());
+    }
+  }
+
+  @Test
+  void relayCarriesFullNoiseConnectionAndIndependentFlowControl() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    PrivateKey clientKey = privateKey();
+    PrivateKey serverKey = privateKey();
+    try (MuxSession outerClient = MuxSession.plaintext(pipe[0], true);
+        MuxSession outerServer = MuxSession.plaintext(pipe[1], false)) {
+      MuxStream relayClient = outerClient.open("relay", 1, EMPTY);
+      MuxStream relayServer = outerServer.accept();
+      relayServer.acknowledge(EMPTY);
+      try (MuxSession client =
+              MuxSession.initiateNoise(
+                  relayClient, clientKey, MuxSession.noisePublicKey(serverKey), bytes("ticket"));
+          MuxSession server = MuxSession.respondNoise(relayServer, serverKey)) {
+        MuxSession.AuthRequest request = server.awaitAuthentication();
+        assertArrayEquals(MuxSession.noisePublicKey(clientKey), request.peerStatic());
+        assertArrayEquals(bytes("ticket"), request.payload());
+        assertThrows(IllegalStateException.class, () -> client.open("file", 2, EMPTY));
+        assertThrows(IllegalStateException.class, () -> server.open("control", 0, EMPTY));
+        server.authenticate(bytes("verified"));
+        assertArrayEquals(bytes("verified"), client.awaitReady());
+        server.awaitReady();
+        MuxStream file = client.open("file", 2, EMPTY);
+        MuxStream incoming = server.accept();
+        incoming.acknowledge(EMPTY);
+        file.awaitAcknowledgment();
+        byte[] data = new byte[MuxSession.STREAM_WINDOW + 17];
+        new Random(1L).nextBytes(data);
+        FutureTask<Void> transfer =
+            new FutureTask<>(
+                () -> {
+                  file.output().write(data);
+                  file.output().close();
+                  return null;
+                });
+        Thread.startVirtualThread(transfer);
+        assertArrayEquals(data, incoming.input().readAllBytes());
+        transfer.get(5, TimeUnit.SECONDS);
+        incoming.output().close();
+        assertEquals(-1, file.input().read());
+      }
+    }
+  }
+
+  @Test
+  void noiseAuthAckRespectsCiphertextRecordLimit() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    PrivateKey serverKey = privateKey();
+    try (MuxSession client =
+            MuxSession.initiateNoise(
+                pipe[0], privateKey(), MuxSession.noisePublicKey(serverKey), EMPTY);
+        MuxSession server = MuxSession.respondNoise(pipe[1], serverKey)) {
+      server.awaitAuthentication();
+      int max = Records.MAX_BODY - Frame.HEADER_SIZE - NoiseIk.TAG;
+      assertThrows(IllegalArgumentException.class, () -> server.authenticate(new byte[max + 1]));
+      byte[] response = new byte[max];
+      new Random(2L).nextBytes(response);
+      server.authenticate(response);
+      assertArrayEquals(response, client.awaitReady());
+    }
+  }
+
+  @Test
+  void authenticationRejectionReturnsUnauthorizedGoAway() throws Exception {
+    TestCarrier[] pipe = TestCarrier.pair();
+    PrivateKey serverKey = privateKey();
+    try (MuxSession client =
+            MuxSession.initiateNoise(
+                pipe[0], privateKey(), MuxSession.noisePublicKey(serverKey), EMPTY);
+        MuxSession server = MuxSession.respondNoise(pipe[1], serverKey)) {
+      server.awaitAuthentication();
+      server.rejectAuthentication();
+      assertEquals(UNAUTHORIZED, assertThrows(MuxException.class, client::awaitReady).code());
+    }
+  }
+
+  @Test
+  void handshakeAndAuthenticationTimeoutsHaveIndependentDeadlines() throws Exception {
+    PrivateKey key = privateKey();
+    AtomicLong clock = new AtomicLong();
+    TestCarrier[] stalled = TestCarrier.pair();
+    try (MuxSession server = new MuxSession(stalled[0], false, key, null, null, clock::get, false);
+        TestCarrier peer = stalled[1]) {
+      clock.set(TimeUnit.SECONDS.toNanos(10));
+      server.tick();
+      assertEquals(TIMEOUT, assertThrows(MuxException.class, server::awaitAuthentication).code());
+      assertNull(Records.read(peer.input()));
+    }
+
+    TestCarrier[] pair = TestCarrier.pair();
+    try (MuxSession server = new MuxSession(pair[0], false, key, null, null, clock::get, false);
+        TestCarrier peer = pair[1]) {
+      clock.set(TimeUnit.SECONDS.toNanos(19));
+      server.tick();
+      NoiseIk.Result result =
+          NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(key));
+      send(peer, result, Frame.control(AUTH, 0, EMPTY));
+      server.awaitAuthentication();
+      clock.set(TimeUnit.SECONDS.toNanos(28));
+      server.tick();
+      assertThrows(IllegalStateException.class, () -> server.open("events", 1, EMPTY));
+      clock.set(TimeUnit.SECONDS.toNanos(29));
+      server.tick();
+      assertEquals(TIMEOUT, assertThrows(MuxException.class, server::awaitReady).code());
+      assertNull(Records.read(peer.input()));
+    }
+  }
+
+  @Test
+  void rejectsNonemptyProfileHandshakePayloadAndFramesBeforeAuth() throws Exception {
+    PrivateKey key = privateKey();
+    byte[] publicKey = MuxSession.noisePublicKey(key);
+    TestCarrier[] first = TestCarrier.pair();
+    try (MuxSession server = MuxSession.respondNoise(first[0], key);
+        TestCarrier peer = first[1]) {
+      NoiseIk noise = new NoiseIk(true, privateKey(), privateKey(), publicKey, NoiseIk.PROLOGUE);
+      Records.write(peer.output(), noise.write(bytes("unexpected")));
+      assertNull(Records.read(peer.input()));
+      assertEquals(PROTOCOL_ERROR, assertThrows(MuxException.class, server::awaitReady).code());
+    }
+    TestCarrier[] second = TestCarrier.pair();
+    try (MuxSession server = MuxSession.respondNoise(second[0], key);
+        TestCarrier peer = second[1]) {
+      NoiseIk.Result result = NoiseIk.handshake(peer, true, privateKey(), publicKey);
+      send(peer, result, new Frame(OPEN, 0, 1, 1, new byte[] {1, 'x'}));
+      Frame reply = Frame.decode(result.receiver().decrypt(Records.read(peer.input())));
+      assertEquals(GOAWAY, reply.type());
+      assertEquals(PROTOCOL_ERROR, reply.intAt(4));
+      assertNull(Records.read(peer.input()));
+    }
+  }
+
+  @Test
+  void corruptedTransportCiphertextClosesWithoutReply() throws Exception {
+    PrivateKey key = privateKey();
+    TestCarrier[] pipe = TestCarrier.pair();
+    try (MuxSession server = MuxSession.respondNoise(pipe[0], key);
+        TestCarrier peer = pipe[1]) {
+      NoiseIk.handshake(peer, true, privateKey(), MuxSession.noisePublicKey(key));
+      Records.write(peer.output(), new byte[Frame.HEADER_SIZE + NoiseIk.TAG]);
+      assertNull(Records.read(peer.input()));
+      assertThrows(IOException.class, server::awaitReady);
+    }
+  }
+
+  private static void send(TestCarrier peer, NoiseIk.Result keys, Frame frame) throws Exception {
+    Records.write(peer.output(), keys.sender().encrypt(frame.encode()));
+  }
+
+  private static PrivateKey privateKey() throws Exception {
+    return KeyPairGenerator.getInstance("X25519").generateKeyPair().getPrivate();
+  }
+
+  private static byte[] bytes(String value) {
+    return value.getBytes(StandardCharsets.US_ASCII);
+  }
+}
