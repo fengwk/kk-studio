@@ -2,6 +2,9 @@
 import { createRoot } from 'react-dom/client'
 import { useMemo, useRef, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { WorkspaceRoute } from '@/app/WorkspaceRoute'
+import { AccountProvider } from '@/features/account/AccountProvider'
 import { ApplicationEventProvider, useApplicationEvents } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { PaneLayout } from '@/features/workspace/panes/PaneLayout'
@@ -150,10 +153,13 @@ function PaneHarness() {
   </IdePaneCloseContext.Provider>
 }
 
+const workspace = new URLSearchParams(location.search).get('workspace')
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
     <ApplicationEventProvider>
-      <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>
+      {workspace ? <MemoryRouter initialEntries={[`/workspaces/${workspace}`]}>
+        <AccountProvider><Routes><Route path="/workspaces/:workspaceId" element={<WorkspaceRoute />} /></Routes></AccountProvider>
+      </MemoryRouter> : <IdeWorkspaceProvider userId="u-harness"><PaneHarness /></IdeWorkspaceProvider>}
     </ApplicationEventProvider>
   </QueryClientProvider>,
 )

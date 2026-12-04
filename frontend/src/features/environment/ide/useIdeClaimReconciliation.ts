@@ -517,11 +517,12 @@ export function useIdeClaimReconciliation({
       registerUsageQuiet()
       return
     }
-    if (isViewGone(error)) {
+    const gone = isViewGone(error)
+    if (gone || reason === 'VIEW_OWNED_BY_OTHER_SESSION') {
       clearWorkbenchTimeout(viewId)
       clearViewSessionTimer(viewId)
       updateView(viewId, attempt, {
-        status: 'gone',
+        status: gone ? 'gone' : 'detached',
         errorMessage: undefined,
         entryUrl: undefined,
         entryExpiresAt: undefined,
@@ -530,20 +531,6 @@ export function useIdeClaimReconciliation({
         workbenchError: undefined,
         cookieStatus: 'idle',
         sessionExpiresAt: undefined,
-        pending: undefined,
-        closeInFlight: false,
-      })
-      writeSession()
-      registerUsageQuiet()
-      return
-    }
-    if (reason === 'VIEW_OWNED_BY_OTHER_SESSION') {
-      clearWorkbenchTimeout(viewId)
-      clearViewSessionTimer(viewId)
-      updateView(viewId, attempt, {
-        status: 'detached',
-        errorMessage: undefined,
-        workbenchError: undefined,
         pending: undefined,
         closeInFlight: false,
       })
