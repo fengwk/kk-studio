@@ -528,7 +528,11 @@ HTTP 边界是 [`StorageController`](../../platform/runtime/src/main/java/fun/fe
 联合：PENDING 携带 `presignedPut`，READY 携带 `blobId`；两者回显可空图片尺寸与响应时刻的 `expiresAt`（Instant），不重复回显图片格式。浏览器上传 URL 只提供 PUT 预约；Blob 取址通过持有该 Blob 的 Session 或 Canvas 接口完成，不提供通用 Blob ID 取址。服务端受信 staging 可创建 owner 为 null 的暂存上传；只有受信内部调用以 null owner 锁定/读取它，用户 API 始终使用登录用户 ID。
 DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/dto/)。
 
-浏览器上传使用 reserve → PUT → complete。图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；去重命中时也复验 Blob 的已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+普通上传使用 reserve → PUT → complete。没有可核验的当前持有时，预约必须返回 PENDING；全局摘要、大小和 Blob ID 只标识内容，不授予持有权。服务端在 complete 验证实际上传对象的大小和 SHA-256 后才建立该上传的持有；相同字节复用一份物理 Blob。
+
+客户端可在预约中传 `reuseUploadId` 免传：来源须为登录用户自己持有的 READY 上传，未过期、未进入清理且关联的可用 Blob 与本次摘要和大小一致。验证在锁定来源行的事务内完成，并原子登记新 READY 上传及其独立引用，不消费来源。来源不可用或不匹配时仍返回 PENDING；Session 与 Canvas 的下载授权只沿各自引用边生效，不是上传复用凭证。无用户所有者的受信 staging 不走免传。
+
+图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；复用 Blob 时也核对其已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
 complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，

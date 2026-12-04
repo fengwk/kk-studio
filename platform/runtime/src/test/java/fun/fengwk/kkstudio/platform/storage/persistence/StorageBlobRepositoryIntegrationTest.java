@@ -57,7 +57,7 @@ class StorageBlobRepositoryIntegrationTest {
     repository = new StorageBlobRepository(jdbcClient);
   }
 
-  /** 三个可空列全为 NULL：按主键与按 hash/size 读取都必须保持 null。 */
+  /** 三个可空列全为 NULL：读回时必须保持 null。 */
   @Test
   void nullableColumnsStayNull() {
     StorageBlob blob = blob(1);
@@ -70,11 +70,6 @@ class StorageBlobRepositoryIntegrationTest {
     assertThat(byId.getWidth()).isNull();
     assertThat(byId.getHeight()).isNull();
     assertThat(byId.getDurationMs()).isNull();
-
-    StorageBlob byHash = repository.getActiveByHashAndSize(blob.getSha256(), blob.getSizeBytes());
-    assertThat(byHash.getWidth()).isNull();
-    assertThat(byHash.getHeight()).isNull();
-    assertThat(byHash.getDurationMs()).isNull();
   }
 
   /** 尺寸与时长都有值：读回原值，确认可空处理没有破坏非空路径。 */

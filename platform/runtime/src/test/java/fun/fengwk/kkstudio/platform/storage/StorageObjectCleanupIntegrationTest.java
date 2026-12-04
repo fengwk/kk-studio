@@ -472,9 +472,9 @@ class StorageObjectCleanupIntegrationTest extends PostgresSpringTestSupport {
     UUID blobId = UUID.fromString(complete(first, content, "application/octet-stream"));
     String originalKey = StorageObjectKeys.blobOriginal(blobId);
 
-    // 第二个上传命中同一 ACTIVE 内容，直接 READY 并 retain。
+    // 第二个上传提交相同字节后复用同一个 ACTIVE Blob。
     StorageUploadDTO second = reserve("second.bin", "application/octet-stream", content);
-    assertEquals(blobId.toString(), ((StorageUploadReadyDTO) second).getBlobId());
+    assertEquals(blobId.toString(), complete(second, content, "application/octet-stream"));
 
     uploadService.delete(firstId);
     assertEquals(1, uploadService.expireOnce());

@@ -121,6 +121,17 @@ public class StorageUploadRepository {
     return findOne(SELECT_SQL + " where id = :id for update", id);
   }
 
+  /** 仅锁定请求者自己的上传行，供免传复用与清理/消费串行化。 */
+  public StorageUpload getOwnedByIdForUpdate(UUID id, UUID ownerUserId) {
+    return jdbcClient
+        .sql(SELECT_SQL + " where id = :id and owner_user_id = :ownerUserId for update")
+        .param("id", id)
+        .param("ownerUserId", ownerUserId)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
+  }
+
   /** CAS 标记显式清理请求；调用方必须在同一事务内按 READY 状态恰好 release 一次。 */
   public boolean markCleanupRequested(UUID id, Instant requestedAt) {
     return jdbcClient
