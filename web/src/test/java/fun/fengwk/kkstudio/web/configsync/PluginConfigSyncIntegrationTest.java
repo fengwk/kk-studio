@@ -134,7 +134,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         withStalePlugin(planFor(ROLLBACK_PROVIDER, List.of(first, second)), second);
     ConfigSyncSnapshot before = snapshotReader.read();
 
-    assertThrows(DomainException.class, () -> applier.apply(tampered, List.of(), Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(tampered, Set.of()));
 
     ConfigSyncSnapshot after = snapshotReader.read();
     assertEquals(
@@ -158,7 +158,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     pluginManagementService.updateConfiguration(
         pluginId, row.version(), row.valuesJson(), Map.of(), false);
 
-    assertThrows(DomainException.class, () -> applier.apply(plan, List.of(), Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
 
     ConfigSyncSnapshot after = snapshotReader.read();
     assertEquals(row.version() + 1, pluginRow(after, pluginId).version());
@@ -211,8 +211,6 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     return new ConfigSyncPlan(
         plan.providers(),
         plan.models(),
-        plan.skillPackages(),
-        plan.mcpServers(),
         plan.environments(),
         plan.agents(),
         plugins,

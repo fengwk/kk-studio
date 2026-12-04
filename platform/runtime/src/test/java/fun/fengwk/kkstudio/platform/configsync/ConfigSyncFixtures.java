@@ -36,10 +36,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelLimitDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpDiscoveryStatus;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
@@ -51,11 +47,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogTestFixtures;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillManifestEntry;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageGitSource;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
@@ -147,12 +138,6 @@ final class ConfigSyncFixtures {
     return new DriverRegistry(driver);
   }
 
-  /**
-   * 真实 {@code SkillCatalogService.validateImport}：只做纯静态校验，避免单测 mock 掉能力而要求另一份生产校验。其余仓储依赖由 {@link
-   * SkillCatalogTestFixtures} 以 mock 占位。
-   */
-  static final SkillCatalogService SKILL_CATALOG_SERVICE = SkillCatalogTestFixtures.realValidator();
-
   private ConfigSyncFixtures() {}
 
   /** 构造注入了真实校验器的 Parser，供解析期硬校验测试使用；无已安装插件。 */
@@ -167,7 +152,6 @@ final class ConfigSyncFixtures {
         PROVIDER_SERVICE,
         MODEL_SERVICE,
         AGENT_SERVICE,
-        SKILL_CATALOG_SERVICE,
         new SystemSettingsCodec(),
         pluginRegistry);
   }
@@ -225,19 +209,12 @@ final class ConfigSyncFixtures {
   }
 
   static AgentConfigDTO agentConfig(
-      List<String> tools, List<SkillRefDTO> skills, List<String> subagents) {
+      List<String> tools, List<String> skills, List<String> subagents) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setTools(tools);
     config.setSkills(skills);
     config.setSubagents(subagents);
     return config;
-  }
-
-  static SkillRefDTO skillRef(String packageName, String name) {
-    SkillRefDTO ref = new SkillRefDTO();
-    ref.setPackageName(packageName);
-    ref.setName(name);
-    return ref;
   }
 
   static Provider provider(String name) {
@@ -295,49 +272,6 @@ final class ConfigSyncFixtures {
         .build();
   }
 
-  static SkillPackage skillPackage(String packageName, String... skillNames) {
-    return gitSkillPackage(
-        packageName, "https://example.com/" + packageName + ".git", "main", null, skillNames);
-  }
-
-  static SkillPackage gitSkillPackage(
-      String packageName, String repositoryUrl, String branch, String token, String... skillNames) {
-    List<SkillManifestEntry> skills = new ArrayList<>();
-    for (String skillName : skillNames) {
-      skills.add(new SkillManifestEntry(skillName, "desc " + skillName));
-    }
-    return new SkillPackage(
-        packageName,
-        "desc " + packageName,
-        "1.0.0",
-        UUID.randomUUID(),
-        skills,
-        Instant.EPOCH,
-        0L,
-        Instant.EPOCH,
-        Instant.EPOCH,
-        new SkillPackageGitSource(
-            repositoryUrl, branch, token, "0".repeat(40), Instant.EPOCH, null));
-  }
-
-  static SkillPackage uploadSkillPackage(String packageName, String... skillNames) {
-    List<SkillManifestEntry> skills = new ArrayList<>();
-    for (String skillName : skillNames) {
-      skills.add(new SkillManifestEntry(skillName, "desc " + skillName));
-    }
-    return new SkillPackage(
-        packageName,
-        "desc " + packageName,
-        "1.0.0",
-        UUID.randomUUID(),
-        skills,
-        Instant.EPOCH,
-        0L,
-        Instant.EPOCH,
-        Instant.EPOCH,
-        null);
-  }
-
   static Environment environment(String name) {
     Environment environment = new Environment();
     environment.setId(UUID.randomUUID());
@@ -350,23 +284,6 @@ final class ConfigSyncFixtures {
     return environment;
   }
 
-  static McpServer mcpServer(String name, boolean enabled) {
-    McpServer server =
-        McpServer.builder()
-            .name(name)
-            .url("https://mcp.example.com/" + name)
-            .enabled(enabled)
-            .timeoutMillis(30_000L)
-            .discoveryStatus(McpDiscoveryStatus.AVAILABLE)
-            .build();
-    return server;
-  }
-
-  static McpTool mcpTool(String name, String serverName) {
-    McpTool tool = McpTool.builder().name(name).serverName(serverName).sourceName(name).build();
-    return tool;
-  }
-
   static SystemSettingsRepository.SystemSettingsRecord settings(long version) {
     return new SystemSettingsRepository.SystemSettingsRecord(
         SystemSettingsTestFixture.DEFAULT, version, Instant.EPOCH, Instant.EPOCH);
@@ -376,33 +293,17 @@ final class ConfigSyncFixtures {
       List<Provider> providers,
       List<Model> models,
       List<Agent> agents,
-      List<SkillPackage> skillPackages,
-      List<Environment> environments,
-      List<McpServer> mcpServers,
-      List<McpTool> mcpTools) {
-    return snapshotWithPlugins(
-        providers, models, agents, skillPackages, environments, mcpServers, mcpTools, List.of());
+      List<Environment> environments) {
+    return snapshotWithPlugins(providers, models, agents, environments, List.of());
   }
 
   static ConfigSyncSnapshot snapshotWithPlugins(
       List<Provider> providers,
       List<Model> models,
       List<Agent> agents,
-      List<SkillPackage> skillPackages,
       List<Environment> environments,
-      List<McpServer> mcpServers,
-      List<McpTool> mcpTools,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(
-        providers,
-        models,
-        agents,
-        skillPackages,
-        environments,
-        mcpServers,
-        mcpTools,
-        settings(1L),
-        plugins);
+    return new ConfigSyncSnapshot(providers, models, agents, environments, settings(1L), plugins);
   }
 
   static PluginConfigurationRow pluginRow(String pluginId, long revision, String valuesJson) {
@@ -541,7 +442,7 @@ final class ConfigSyncFixtures {
     }
   }
 
-  /** 通用「Provider p + Model m」文档基座；具体测试再追加 mcpServers/agents 等段落。 */
+  /** 通用「Provider p + Model m」文档基座；具体测试再追加 Agent 等段落。 */
   static String providerAndModelYaml() {
     return "providers:\n  - name: p\n    providerType: openai\n" + resourceYaml("model-entry.yaml");
   }

@@ -26,12 +26,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpDiscoveryStatus;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 
@@ -39,7 +33,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -61,7 +54,7 @@ class AgentConfigValidatorTest {
     try (Fixture fixture = new Fixture(List.of(hostTool("host_tool"), fixedEnvironmentTool))) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of(ENVIRONMENT_TOOL_NAME, "host_tool", CUSTOM_TOOL_NAME));
-      config.setSkills(List.of(skillRef("tools", "dev"), skillRef("tools", "ops")));
+      config.setSkills(List.of("dev", "ops"));
       config.setSubagents(List.of("reviewer"));
 
       assertDoesNotThrow(() -> fixture.validator.validate(config));
@@ -96,31 +89,42 @@ class AgentConfigValidatorTest {
   }
 
   @Test
-  void rejectsSkillNameExceeding128Characters() {
+  void acceptsWellFormedSkillNamesWithoutCheckingHostExistence() {
     try (Fixture fixture = new Fixture(List.of())) {
-      String tooLong = "x".repeat(129);
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of());
-      config.setSkills(List.of(skillRef("tools", tooLong)));
+      config.setSkills(List.of("host-managed-skill"));
       config.setSubagents(List.of());
-      assertTrue(
-          assertThrows(DomainException.class, () -> fixture.validator.validate(config))
-              .getMessage()
-              .contains("canonical short names"));
+      assertDoesNotThrow(() -> fixture.validator.validate(config));
     }
   }
 
   @Test
-  void rejectsSkillNamesRepeatedAcrossPackages() {
+  void rejectsSkillNamesExceeding64Characters() {
     try (Fixture fixture = new Fixture(List.of())) {
       AgentConfigDTO config = new AgentConfigDTO();
       config.setTools(List.of());
-      config.setSkills(List.of(skillRef("first", "review"), skillRef("second", "review")));
+      config.setSkills(List.of("x".repeat(65)));
+      config.setSubagents(List.of());
+      assertTrue(
+          assertThrows(DomainException.class, () -> fixture.validator.validate(config))
+              .getMessage()
+              .contains("canonical names"));
+    }
+  }
+
+  @Test
+  void rejectsDuplicateSkillNames() {
+    try (Fixture fixture = new Fixture(List.of())) {
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setTools(List.of());
+      config.setSkills(List.of("review", "review"));
       config.setSubagents(List.of());
 
       DomainException error =
           assertThrows(DomainException.class, () -> fixture.validator.validate(config));
-      assertTrue(error.getMessage().contains("agent skill names must be unique: review"));
+      assertTrue(
+          error.getMessage().contains("agent config skills must not contain duplicates: review"));
     }
   }
 
@@ -191,49 +195,6 @@ class AgentConfigValidatorTest {
     assertTrue(error.getMessage().contains("duplicate tool name"));
   }
 
-  @Test
-  void acceptsDynamicMcpToolName() {
-    // 意图：验证动态 MCP 工具按 mcp_tool.name 聚合到 RuntimeToolCatalog 后能够正常通过 Agent 配置校验
-    McpServerRepository repo = mock(McpServerRepository.class);
-    McpToolCatalog mcpCatalog = new McpToolCatalog(repo);
-
-    McpServer server =
-        McpServer.builder()
-            .name("test_server")
-            .discoveryStatus(McpDiscoveryStatus.AVAILABLE)
-            .enabled(true)
-            .version(1L)
-            .url("http://localhost:8080/mcp")
-            .headers(Map.of())
-            .timeoutMillis(5000L)
-            .build();
-
-    McpTool mcpTool =
-        McpTool.builder()
-            .name("mcp_test_server_echo")
-            .serverName("test_server")
-            .sourceName("echo")
-            .description("echo tool")
-            .inputSchemaJson(
-                "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":true}")
-            .build();
-
-    when(repo.getTool("mcp_test_server_echo")).thenReturn(Optional.of(mcpTool));
-    when(repo.getByName("test_server")).thenReturn(Optional.of(server));
-    when(repo.listAllServers()).thenReturn(List.of(server));
-    when(repo.listTools("test_server")).thenReturn(List.of(mcpTool));
-
-    AgentConfigValidator validator =
-        new AgentConfigValidator(TestRuntimeToolCatalogSource.ofMcp(mcpCatalog));
-
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setTools(List.of("mcp_test_server_echo"));
-    config.setSkills(List.of());
-    config.setSubagents(List.of());
-
-    assertDoesNotThrow(() -> validator.validate(config));
-  }
-
   private static Tool hostTool(String name) {
     return tool(hostDescriptor(name));
   }
@@ -281,7 +242,7 @@ class AgentConfigValidatorTest {
       when(dummyTask.descriptor()).thenReturn(hostDescriptor("task"));
       when(dummyTask.requirements()).thenReturn(ToolRequirements.none());
       contributors.add(
-          new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), dummyTask, null));
+          new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), dummyTask));
 
       if (!tools.isEmpty()) {
         contributors.add(
@@ -304,12 +265,5 @@ class AgentConfigValidatorTest {
 
     @Override
     public void close() {}
-  }
-
-  private static SkillRefDTO skillRef(String packageName, String name) {
-    SkillRefDTO ref = new SkillRefDTO();
-    ref.setPackageName(packageName);
-    ref.setName(name);
-    return ref;
   }
 }

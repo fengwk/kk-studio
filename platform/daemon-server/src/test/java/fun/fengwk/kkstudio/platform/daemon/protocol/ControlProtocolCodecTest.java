@@ -740,28 +740,6 @@ class ControlProtocolCodecTest {
         ControlProtocolFixtures.golden("update.bin"), ControlProtocolCodec.encodeBinary(update));
   }
 
-  /** 下载申请只提供 transferId，且 invocationId 必须来自 Envelope scope。 */
-  @Test
-  void validatesDownloadRequestScopeAndTransferId() throws IOException {
-    Envelope request =
-        ControlProtocolCodec.decodeBinary(ControlProtocolFixtures.golden("download-request.bin"));
-    assertEquals(
-        "66666666-6666-4666-8666-666666666666",
-        request.getResourceDownloadRequest().getTransferId());
-
-    assertThrows(
-        ControlProtocolException.class,
-        () -> ControlProtocolCodec.encodeBinary(request.toBuilder().clearInvocationId().build()));
-    assertThrows(
-        ControlProtocolException.class,
-        () ->
-            ControlProtocolCodec.encodeBinary(
-                request.toBuilder()
-                    .setResourceDownloadRequest(
-                        request.getResourceDownloadRequest().toBuilder().clearTransferId())
-                    .build()));
-  }
-
   /** 共享 golden 解码后重新编码必须逐字节相同，裸消息和帧路径都要覆盖。 */
   @Test
   void roundtripsSharedGoldenByteForByte() throws IOException {

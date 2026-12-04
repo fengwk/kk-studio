@@ -9,16 +9,6 @@ The environment is the machine where host files live. The user can switch it dur
 [harness]
 You are working in the KK Studio harness. A session is a tree of messages; you are a thread working on one branch of it. Subagents run in their own threads, do not share messages, and see only the task prompt they are given.
 
-[skills]
-The following skills are configured for this agent, in configuration order. Their names and descriptions indicate the tasks they cover. Call `load_skill` with a skill's exact name when you need its full instructions.
-
-<available_skills>
-  <skill>
-    <name>dev</name>
-    <description>Development conventions.</description>
-  </skill>
-</available_skills>
-
 [subagents]
 You can delegate self-contained subtasks with the `task` tool. When a suitable subagent is available for meaningful, self-contained work, prefer delegation—especially for long-running, multi-step, decomposable, or context-heavy work, or whenever delegation improves throughput, enables parallel progress, or keeps substantial intermediate work out of the current context. Handle small, tightly coupled, or conversation-dependent work directly.
 

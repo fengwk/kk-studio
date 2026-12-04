@@ -84,11 +84,11 @@ describe('tool display', () => {
       script: 'line1\n  line2 "quoted" \\backslash\\',
       nested: { text: 'a\tb' },
     })
-    expect(formatToolCallSummary('mcp__server__tool', messy).detail).toBe(messy)
+    expect(formatToolCallSummary('custom_tool', messy).detail).toBe(messy)
   })
 
   it('keeps real false/0/empty values and never invents defaults for unknown tools', () => {
-    const detail = formatToolCallSummary('mcp__server__tool', JSON.stringify({
+    const detail = formatToolCallSummary('custom_tool', JSON.stringify({
       flag: false,
       count: 0,
       empty: '',

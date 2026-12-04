@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * settings 段落的读取与解析期契约检查。
  *
- * <p>settings 是单例段落而不是条目列表：未知字段逐项上报为 skip，而剩余结构必须在解析期满足当前完整六节契约，避免对必然无效的 文件做外部 Git/MCP 准备。
+ * <p>settings 是单例段落而不是条目列表：未知字段逐项上报为 skip，而剩余结构必须在解析期满足当前完整六节契约。
  */
 final class ConfigSyncSettingsEntries {
 

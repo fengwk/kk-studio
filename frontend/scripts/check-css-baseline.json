@@ -28,12 +28,6 @@
     "spacing": 10,
     "box-shadow": 1
   },
-  "src/features/catalog/mcp/mcp-servers.css": {
-    "important": 1
-  },
-  "src/features/catalog/skills/skill-packages.css": {
-    "spacing": 7
-  },
   "src/features/environment/environment-config.css": {
     "spacing": 1
   },

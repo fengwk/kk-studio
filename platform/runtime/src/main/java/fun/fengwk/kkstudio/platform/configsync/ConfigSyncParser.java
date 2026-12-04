@@ -12,11 +12,9 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
@@ -46,9 +44,7 @@ public final class ConfigSyncParser {
           ConfigSyncKind.PROVIDERS.wireValue(),
           ConfigSyncKind.MODELS.wireValue(),
           ConfigSyncKind.AGENTS.wireValue(),
-          ConfigSyncKind.SKILL_PACKAGES.wireValue(),
           ConfigSyncKind.ENVIRONMENTS.wireValue(),
-          ConfigSyncKind.MCP_SERVERS.wireValue(),
           ConfigSyncKind.SETTINGS.wireValue(),
           ConfigSyncKind.PLUGINS.wireValue());
 
@@ -63,13 +59,12 @@ public final class ConfigSyncParser {
       ProviderService providerService,
       ModelService modelService,
       AgentService agentService,
-      SkillCatalogService skillCatalogService,
       SystemSettingsCodec systemSettingsCodec,
       PluginRegistry pluginRegistry) {
     this.yaml = yaml;
     this.catalogEntries =
         new ConfigSyncCatalogEntries(yaml, providerService, modelService, agentService);
-    this.platformEntries = new ConfigSyncPlatformEntries(yaml, skillCatalogService);
+    this.platformEntries = new ConfigSyncPlatformEntries(yaml);
     this.pluginEntries = new ConfigSyncPluginEntries(pluginRegistry);
     this.settingsEntries = new ConfigSyncSettingsEntries(yaml, systemSettingsCodec);
   }
@@ -90,29 +85,14 @@ public final class ConfigSyncParser {
         parseCategory(document, ConfigSyncKind.MODELS, catalogEntries::parseModel, skipped);
     List<AgentSpec> agents =
         parseCategory(document, ConfigSyncKind.AGENTS, catalogEntries::parseAgent, skipped);
-    List<SkillSpec> skillPackages =
-        parseCategory(
-            document, ConfigSyncKind.SKILL_PACKAGES, platformEntries::parseSkillPackage, skipped);
     List<EnvironmentSpec> environments =
         parseCategory(
             document, ConfigSyncKind.ENVIRONMENTS, platformEntries::parseEnvironment, skipped);
-    List<McpSpec> mcpServers =
-        parseCategory(
-            document, ConfigSyncKind.MCP_SERVERS, platformEntries::parseMcpServer, skipped);
     List<PluginSpec> plugins =
         parseCategory(document, ConfigSyncKind.PLUGINS, pluginEntries::parsePlugin, skipped);
     SystemSettingsSectionsDTO settings = settingsEntries.parseSettings(document, skipped);
 
-    return new ParsedDocument(
-        providers,
-        models,
-        agents,
-        skillPackages,
-        environments,
-        mcpServers,
-        plugins,
-        settings,
-        skipped);
+    return new ParsedDocument(providers, models, agents, environments, plugins, settings, skipped);
   }
 
   /** 按文档顺序读一类条目：读取器返回 {@code null} 表示按契约 skip 该条目，其余进入候选集合；返回前判定文件内业务名唯一。 */
@@ -145,9 +125,7 @@ public final class ConfigSyncParser {
       List<ProviderSpec> providers,
       List<ModelSpec> models,
       List<AgentSpec> agents,
-      List<SkillSpec> skillPackages,
       List<EnvironmentSpec> environments,
-      List<McpSpec> mcpServers,
       List<PluginSpec> plugins,
       SystemSettingsSectionsDTO settings,
       List<ConfigSyncSkipped> skipped) {}
@@ -177,13 +155,8 @@ public final class ConfigSyncParser {
   public record AgentSpec(
       String name, ModelSelection builtinModel, AgentEditablePropertiesDTO properties) {}
 
-  public record SkillSpec(
-      String packageName, String description, String repositoryUrl, String branch, String token) {}
-
   public record EnvironmentSpec(
       String name, String note, String registrationTokenHash, DaemonConfigDTO daemonConfig) {}
-
-  public record McpSpec(String name, McpConfigParser.HttpConfig config) {}
 
   /**
    * 已安装插件的普通配置条目：安装身份加该插件 schema 归一化后的普通值文本。

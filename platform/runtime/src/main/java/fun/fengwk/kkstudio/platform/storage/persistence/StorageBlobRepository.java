@@ -25,17 +25,16 @@ import java.util.UUID;
 public class StorageBlobRepository {
 
   private static final String COLUMNS =
-      "id, sha256, size_bytes, media_type, width, height, duration_ms, archive_index, ref_count, "
+      "id, sha256, size_bytes, media_type, width, height, duration_ms, ref_count, "
           + "created_at, updated_at";
 
   private static final String INSERT_ACTIVE_SQL =
       """
       insert into storage_blob (
-          id, sha256, size_bytes, media_type, width, height, duration_ms, archive_index,
+          id, sha256, size_bytes, media_type, width, height, duration_ms,
           ref_count, created_at, updated_at
       ) values (
           :id, :sha256, :sizeBytes, :mediaType, :width, :height, :durationMs,
-          cast(:archiveIndex as jsonb),
           1, current_timestamp, current_timestamp
       )
       on conflict (sha256, size_bytes) where ref_count > 0
@@ -174,22 +173,6 @@ public class StorageBlobRepository {
         == 1;
   }
 
-  /** 记录服务端校验通过的归档索引；对同一内容重复写入相同索引是幂等的。 */
-  public boolean updateArchiveIndex(UUID id, String archiveIndex) {
-    Objects.requireNonNull(archiveIndex, "archiveIndex");
-    return jdbcClient
-            .sql(
-                """
-                update storage_blob
-                set archive_index = cast(:archiveIndex as jsonb), updated_at = current_timestamp
-                where id = :id and ref_count > 0
-                """)
-            .param("id", id)
-            .param("archiveIndex", archiveIndex)
-            .update()
-        == 1;
-  }
-
   /** 删除零引用行：仅在 S3 对象已删除后调用。 */
   public boolean deleteDeleting(UUID id) {
     return jdbcClient
@@ -222,8 +205,7 @@ public class StorageBlobRepository {
         .param("mediaType", blob.getMediaType())
         .param("width", blob.getWidth())
         .param("height", blob.getHeight())
-        .param("durationMs", blob.getDurationMs())
-        .param("archiveIndex", blob.getArchiveIndex());
+        .param("durationMs", blob.getDurationMs());
   }
 
   private static StorageBlob mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -235,7 +217,6 @@ public class StorageBlobRepository {
     blob.setWidth(nullableLong(rs, "width"));
     blob.setHeight(nullableLong(rs, "height"));
     blob.setDurationMs(nullableLong(rs, "duration_ms"));
-    blob.setArchiveIndex(rs.getString("archive_index"));
     blob.setRefCount(rs.getLong("ref_count"));
     blob.setCreatedAt(
         PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)));

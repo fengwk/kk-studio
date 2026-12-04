@@ -125,7 +125,7 @@ Workspace 创建用 200，目录结构删除用 200 返回新的 `treeVersion`�
 
 - `Instant` 以 epoch 毫秒整数读写，领域时间字段统一命名为 `createdAt`、`updatedAt`、`occurredAt` 等。
   64 位整数字段在请求与响应中均为规范非负十进制字符串，DTO 使用 `Long` / `long`，由 HTTP 边界统一解析；
-  非法值按请求校验错误处理。Provider 超时、MCP `timeoutMillis` 和上传 `sizeBytes` 也遵循此规则。
+  非法值按请求校验错误处理。Provider 超时和上传 `sizeBytes` 也遵循此规则。
 - 结构由运行时决定的自由格式 JSON 使用 JSON 节点；多形态 DTO 使用 `type` 区分各变体。
   Harness 的 `execution.settings`、Canvas 的 Function `args` / `argsSchema` 与 Canvas Function 的 `data`
   都是节点，必须保留原始文本的内容按对应字段契约传输。Harness Entry 的 `payload` 使用持久历史编码，
@@ -135,7 +135,7 @@ Workspace 创建用 200，目录结构删除用 200 返回新的 `treeVersion`�
 - 需要乐观并发控制的资源响应 `version`，写入请求提供 `expectedVersion`；DELETE 放在查询参数中，
   其他写入放在请求体中。Canvas 的 `revision` 表示内容修订。
 - 密钥更新使用 `SecretUpdate`：`{operation: "KEEP" | "SET" | "CLEAR", value?}`。更新 DTO 的密钥字段必填，
-  保留需显式 `KEEP`；创建 DTO 的密钥字段可空，MCP headers、Git 技能包 token 与 Provider credential
+  保留需显式 `KEEP`；创建 DTO 的密钥字段可空，Provider credential
   提供时只接受 `SET`。插件的 `secretPatch` 是逐键补丁，缺省的键保持不变。
   读取投影只返回配置状态，不返回秘密值。
 
@@ -178,7 +178,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 | 包 | 内容 |
 | --- | --- |
 | `api` | 命令、会话、线程、历史、工具、执行、压缩、交互、Join、realtime、retry 等公开值；`HarnessChangeSubscriptions` 是变更订阅入口 |
-| `spi` | `ToolGateway`、`RealtimeEventSink`、`RealtimePayloadFetcher`、`AcceptancePreflight`、`ToolResultHistoryMaterializer`、`ToolHistoryActionResolver`、`ResourceReadGateway`、`SkillLoadGateway` |
+| `spi` | `ToolGateway`、`RealtimeEventSink`、`RealtimePayloadFetcher`、`AcceptancePreflight`、`ToolResultHistoryMaterializer`、`ToolHistoryActionResolver`、`ResourceReadGateway` |
 | `spi.store` | `HarnessStore` 与 `SessionStore`、`EntryStore`、`ThreadStore`、`CommandStore`、`ToolStore`、`WorkStore`、`JoinStore`、`StopReceiptStore`、`ExecutionExitStore` |
 | `spi.driver` | `AgentDriver`、`DriverWork`、`DriverThreadDeletion`、`LockedDriverState` 与进程外 Driver 的公共构件 |
 | `spi.work` | Work 值契约，以及 claim 后的 `ClaimedExecutionSupport`、租约与心跳 |
@@ -259,7 +259,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 
 ### 存储与附件
 
-`storage_blob` 保存 SHA-256、大小、媒体类型、可选归档索引和引用计数，对象实体在 S3。引用数为正时可用，归零后进入回收，不再复活。
+`storage_blob` 保存 SHA-256、大小、媒体类型和引用计数，对象实体在 S3。引用数为正时可用，归零后进入回收，不再复活。
 
 - 上传是显式流程：reserve 取得预签名 PUT，complete 校验并探针临时对象后复制最终对象、去重插入 Blob 并绑定上传。
   写对象与绑定期间持有上传操作锁，S3 的 HEAD、复制与删除绝不发生在数据库事务或行锁内。
@@ -299,28 +299,14 @@ Canvas，平台只按类型转交。凭据经 `PluginCredentialAccess` 在上游
 
 ## Resource URI 与 Session 持有
 
-`resource://files/<uuid>` 指向全局 Blob，`resource://skills/<package>/<version>/<skill>/<relativePath>` 指向技能包当前版本归档中的文件，两者都由平台的 `read` 读取；本地绝对路径交给绑定的 Environment。URI 只是定位标识，不含存储键或预签名地址，浏览器也不能把它当作导航地址。
+`resource://files/<uuid>` 指向全局 Blob，由平台的 `read` 读取；本地绝对路径交给绑定的 Environment。URI 只是定位标识，不含存储键或预签名地址，浏览器也不能把它当作导航地址。
 
 URI 编码与解析、读取鉴权、Session 持有与释放见 [Common：Resource 引用与 URI 校验](modules/common.md#resource-引用与-uri-校验)与
 [Platform：Resource URI 与 Session 持有](modules/platform.md#resource-uri-与-session-持有)。
 
-## 技能包
+## Agent Skills
 
-技能包是「名称 + 当前版本」：当前版本是版本号、一份规范化归档与技能清单，每个包只保留当前版本。`skill_package`
-持有归档 Blob、`manifest`、发布时间与乐观锁版本；`skill_package_git_source` 只在 Git 渠道的包上存在，保存仓库
-地址、分支、令牌、最近一次观察到的 HEAD 与检查错误；`storage_blob.archive_index` 保存服务端从最终 ZIP 读出的条目
-索引（路径、大小、偏移、压缩长度、CRC），文件树与解压总量都从索引推导。
-
-- 构建规则对两个渠道相同：包根是仓库根或压缩包根（唯一一级目录可作为根）；技能是根下直接包含 `SKILL.md` 的
-  一级目录，其余内容忽略并在结果中列出；拒绝符号链接、硬链接、子模块、特殊文件、绝对路径、`..` 与重复路径，报错
-  给出具体路径；包名与技能名按 Agent Skills 规范且必须与目录名一致。
-- 归档格式固定：ZIP + DEFLATE，条目按路径排序，时间与属主固定，权限 0644/0755，每个技能一个顶层目录；归档
-  大小、解压总量、条目数与单文件大小都有上限，由服务端校验而不信任客户端提交的结构信息。
-- Git 渠道只用 `ls-remote` 检查分支 HEAD，不下载内容；发布时按检查到的 commit 浅拉取并直接遍历对象树，不检出
-  工作区。上传渠道沿用预签名上传，服务端读取原始压缩包后走同一个构建器。
-- 预览与发布：构建结果作为暂存上传保留给用户预览；发布在短事务内校验乐观锁与 Agent 引用、切换当前版本并释放旧
-  归档；取消或超期的暂存对象由存储清理回收。配置导入导出只包含 Git 渠道的包，上传的包可在详情页下载归档备份。
-- Agent 的系统提示按技能配置顺序列出名称与描述。`load_skill` 按技能名返回 `SKILL.md` 正文：所在回合已选择 Environment 时，平台再以 `skill.install` 让 Daemon 凭平台签发的下载票据取到包归档并解压，返回 `skill_dir`；未选择时返回 `resource://skills/...` 基准 URI，附属文件由平台的 `read` 读取。
+Builtin Agent 的 `skills` 字段是技能名称字符串列表。Studio 校验名称格式和唯一性，不校验技能是否已安装，也不将这些名称注入提示词。宿主解析契约见[目标架构：BuiltinAgent](architecture-refactor.md#62-builtinagent)。
 
 ## 产品纵向切片
 
@@ -345,8 +331,7 @@ WebSocket 隧道）、浏览器会话与使用身份、跨节点路由，以及 
 错误映射。视图生命周期、64 个视图上限与 revision/绑定 epoch 见下文[IDE 服务](#ide-服务)与 [IDE](modules/ide.md)。
 
 **插件**：构建期注册安装定义与配置 Schema，实例按类型交出 Harness 贡献与产品贡献；插件目录快照在启动时校验依赖
-与名称并冻结，失败候选释放资源。MCP 不通过插件接入，由平台用 Streamable HTTP 发现与执行，预算与取消见
-[Platform](modules/platform.md#mcp-client)。
+与名称并冻结，失败候选释放资源。宿主 MCP 由 Daemon 管理，并通过 `kk-cli mcp` 调用；Studio 不负责连接 MCP Server。
 
 ## 环境与 Daemon
 
@@ -377,14 +362,13 @@ origin 不产生路由；HMAC 只负责节点身份与防重放，正文完整�
 Studio 与每个 Daemon 之间只有一条 WSS 连接承载 HTTP/2：`POST /control` 建立控制流，IDE 数据面使用独立流。控制流使用 Protobuf（控制协议 v4）
 Envelope 成帧，消息类型覆盖 `READY`、`HEARTBEAT`、`INVOKE`、`STARTED`、`PROGRESS`、`COMPLETED`、`FAILED`、
 `CANCEL`、`CANCELLED`、`RECOVER`、`RECOVER_NOT_FOUND`、`EXECUTION_EXITED`、资源上传三段式
-（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）、资源下载两段式
-（`RESOURCE_DOWNLOAD_REQUEST`、`RESOURCE_DOWNLOAD_TICKET`）、`TEMPORARY_RESOURCE_POLICY`、
+（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）、`TEMPORARY_RESOURCE_POLICY`、
 `UPDATE`、`UPDATE_RESULT`、`IDE_COMMAND`、`IDE_RESULT`、`IDE_LEASE`、`SETTINGS`、`ENVIRONMENT_CONFIG`、
 `RUNTIME_STATUS`、`ERROR`。
 
-能力目录由 harness 定义、Daemon 实现，共 12 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
-`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力与 `SKILL_INSTALL`。
-`FS_EDIT_PREVIEW`、`FS_WRITE_PREVIEW` 与 `SKILL_INSTALL` 只供内部调用，其余 9 项映射为模型工具。
+能力目录由 harness 定义、Daemon 实现，共 11 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
+`FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES` 和三个 LSP 能力。
+`FS_EDIT_PREVIEW` 与 `FS_WRITE_PREVIEW` 只供内部调用，其余 9 项映射为模型工具。
 每个能力带输入 Schema 与默认超时，需要 `workdir` 的能力只从参数里取目录。
 调用契约区分「发送前一定未执行」（Busy、Unavailable）与「可能已被接受」（SendUncertain，禁止重放），成功启动后
 事件流严格是若干 partial 加一次 terminal，迟到事件静默丢弃。完整协议与租约见
@@ -518,16 +502,16 @@ subscribe -> 注册资源 -> 读取 durable cursor -> subscribed(cursor) -> even
 
 | 段 | 内容 |
 | --- | --- |
-| 1 | 共享基础：全局 Blob（`storage_blob` 含 `archive_index`）、上传（`storage_upload`）、图片档位模型视图（`storage_image_model_view`）与对象清理（`storage_object_cleanup`） |
+| 1 | 共享基础：全局 Blob（`storage_blob`）、上传（`storage_upload`）、图片档位模型视图（`storage_image_model_view`）与对象清理（`storage_object_cleanup`） |
 | 2 | 平台内核存储：账号与登录会话（`studio_user`、`login_session`）、环境（`environment`、`environment_connection`、`cluster_node`）、单行 `system_setting`、Harness 执行协议（`harness_session`、`harness_entry`、`harness_thread`、`realtime_subscription`、`harness_thread_command`、`harness_tool_invocation`、`durable_work`、`harness_thread_join`、`harness_thread_stop_receipt`、`harness_execution_exit`）与 Session 引用（`session_blob_ref`） |
-| 3 | 平台 Driver 存储：目录（`provider`、`model`、`agent`、`model_group_cooldown`）、技能包（`skill_package`、`skill_package_git_source`）、插件（`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt`）、MCP（`mcp_server`、`mcp_tool`）与 `builtin_model_invocation` |
+| 3 | 平台 Driver 存储：目录（`provider`、`model`、`agent`、`model_group_cooldown`）、插件（`plugin_configuration`、`plugin_credential`、`plugin_auth_attempt`）与 `builtin_model_invocation` |
 | 4 | 产品表：Canvas（`canvas_*`）与 Workspace（`workspace`、`workspace_member`、`workspace_folder`、`workspace_resource`、`workspace_schedule`、`workspace_schedule_run`） |
 
 - 表与 SQL 只由归属模块访问：产品表由产品模块维护，目录、设置、存储、环境与插件由平台维护，`harness_*` 由平台的
   内核存储适配包维护，`builtin_model_invocation` 由平台的 Builtin 适配包维护。
 - 引擎表的领域语义由 harness 定义，DDL 与 SQL 实现归平台；新增 Driver 只在自己的适配分包内加表，不改通用存储。
 - 产品表只引用 harness 的公开身份（Session、Thread），不复制引擎内部状态，也不 join 引擎内部表做查询。
-- 约束表达真实不变量：Agent 定义的 `execution` 形状与 USER 类型必须有执行方式、`durable_work` 的租约成对与类型格式、技能包的命名与描述长度。
+- 约束表达真实不变量：Agent 定义的 `execution` 形状与 USER 类型必须有执行方式、`durable_work` 的租约成对与类型格式、Agent Skills 名称列表的格式。
 - 关系、索引与约束细节见 [Schema](modules/schema.md)。
 
 ## 部署与安全条件

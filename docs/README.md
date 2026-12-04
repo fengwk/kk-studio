@@ -58,7 +58,7 @@
 
 | 文档 | 回答的问题 |
 | --- | --- |
-| [Platform](modules/platform.md) | Catalog、Plugin、工作区归属、Storage、Environment、MCP 与外部系统如何编排？ |
+| [Platform](modules/platform.md) | Catalog、Plugin、工作区归属、Storage、Environment 与外部系统如何编排？ |
 | [Platform Plugin API](modules/platform-plugin-api.md) | 构建期 Plugin 与宿主共享哪些纯 SPI、实例如何按类型交出产品域贡献、凭据与资源端口契约是什么？ |
 | [Plugins](modules/plugins.md) | 内置的 ComfyUI、Media、MiniMax Mavis 和 OpenCLI 插件如何配置、认证与提供能力？ |
 | [Schema](modules/schema.md) | 唯一 Flyway baseline、表关系、seed 与数据库约束是什么？ |

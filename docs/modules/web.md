@@ -24,7 +24,6 @@ Canvas 目录则作为产品目录投影在同一次构建里冻结（[`PluginCa
 通知只排队，不信任 payload，也不在 LISTEN 线程上配置插件；漏通知由周期回读追平。
 修订变化时整体重建并原子发布，旧快照直到最后一个活动租用释放才关闭。
 存取见 [Plugin 配置存储](platform.md#plugin-配置存储)。
-Platform 的 RuntimeToolCatalogConfiguration 加入现读数据库的 MCP 目录。
 Canvas HTTP 目录查询在一次 `PluginCanvasFunctionCatalogSource` 租用内完成，输出定义与可用性来自同一快照；
 Run 的完整定义只保存在执行状态中，普通 Run DTO 不回显它。
 目录每项都携带 `version`（`definitionFingerprint` 字符串）；
@@ -71,8 +70,6 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | --- | --- | --- |
 | Health | `/actuator/health` | 健康探针 |
 | Catalog | `/api/platform/{providers,models,model-catalog,tools,agents}` | Provider/MODEL/GROUP/Agent CRUD、工具候选、Provider 远端模型 ID（`providers/{name}/remote-models`）、新建模型的目录候选与手动刷新（`model-catalog`、`model-catalog/refresh`）；Provider credential 用 SecretUpdate 且只回 `configured`；Provider/Model/Agent 列表直接返回数组，Model 的 PUT/DELETE 为 `/models/{*name}`，名称可含斜杠；变更使用 expectedVersion |
-| Skill | `/api/platform/skill-packages`、`/api/platform/skill-package-stagings` | CRUD、branch check、exact commit 发布、上传暂存与发布、归档读取；Git 令牌用 SecretUpdate，响应只回 `configured` |
-| MCP | `/api/platform/mcp-servers` | name-keyed CRUD、摘要数组、headers 用 SecretUpdate 且只回 `configured`、同步 discover |
 | Plugin | `/api/platform/plugins` | 安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
 | Workspace | `GET/POST /api/admin/workspaces`、`PATCH /api/admin/workspaces/{workspaceId}`、`GET /api/admin/workspaces/{workspaceId}/members`、`PUT/DELETE /api/admin/workspaces/{workspaceId}/members/{userId}`、`GET /api/workspaces`、`/api/workspaces/{workspaceId}/…` | 管理空间与成员、读取我的空间及访问空间资源；成员关系 PUT/DELETE 成功返回 204。Session/Canvas 与其空间放置由 Workspace 入口负责 |
 | Harness command | `/api/harness/threads/{threadId}/command-batches` | 既有 Thread 续写，返回 202；Session 与 Thread 的创建由 Workspace 入口负责 |
@@ -198,8 +195,8 @@ YAML 最多 8 × 1024² 个 UTF-16 单元，常规 UTF-8 JSON 编码后该字段
 插件配置值、凭据和模型变体协议选项各有 64 KiB 的逐项上限；命令批消息正文没有单独的字节上限。
 配置导出没有总大小上限，若超出导入的传输或 YAML 解析上限，可按选择项分批导出与导入。
 集群内部 IDE 元数据与 browser-use 端点各自按既有 16 KiB 上限读取请求体，不经过该转换器。
-创建请求中的 Provider credential、MCP headers 与 Git 技能包 token 是可空 `SecretUpdate`，非空时只接受
-`SET`；更新请求中的对应密钥字段必填，`KEEP` / `CLEAR` 必须显式提交，读取投影只返回 `configured`。
+创建请求中的 Provider credential 是可空 `SecretUpdate`，非空时只接受
+`SET`；Provider 更新请求中的 credential 字段必填，`KEEP` / `CLEAR` 必须显式提交，读取投影只返回 `configured`。
 UUID 路径和查询参数统一按 canonical 小写文本解析，非规范形式拒绝。领域 codec 另有严格语法校验。
 
 领域失败由 [`DomainException`](../../common/src/main/java/fun/fengwk/kkstudio/common/error/DomainException.java)

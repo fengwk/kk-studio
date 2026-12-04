@@ -1014,7 +1014,6 @@ const populatedCapabilityIds = [
   'lsp.goto-definition',
   'lsp.workspace-symbols',
   'lsp.java-decompile',
-  'skill.install',
 ]
 
 /** 读取每条事件的级别与类型协议码：两者只应出现在 title 提示里。 */

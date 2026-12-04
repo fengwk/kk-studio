@@ -14,7 +14,6 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -39,7 +38,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -112,14 +110,9 @@ class AgentServiceUnitTest {
   @Test
   void persistsCanonicalConfigurationAndKeepsIdentity() throws Exception {
     Agent created =
-        createAndCapture(
-            create(
-                "agent",
-                "model",
-                config(List.of(), List.of(skillRef("tools", "java"), skillRef("tools", "dev"))),
-                null));
+        createAndCapture(create("agent", "model", config(List.of(), List.of("java", "dev")), null));
     AgentConfigDTO stored = objectMapper.readValue(created.configJson(), AgentConfigDTO.class);
-    assertEquals(List.of(skillRef("tools", "java"), skillRef("tools", "dev")), stored.getSkills());
+    assertEquals(List.of("java", "dev"), stored.getSkills());
     assertEquals(ModelSelection.model("model", null), BuiltinExecution.model(created.execution()));
 
     Agent current = definition();
@@ -153,15 +146,8 @@ class AgentServiceUnitTest {
             () ->
                 service.validateImport(
                     "agent",
-                    create(
-                        "agent",
-                        "model",
-                        config(
-                            List.of(),
-                            List.of(skillRef("tools", "java"), skillRef("tools", "java"))),
-                        null)));
-    assertEquals(
-        "agent config skills must not contain duplicates: tools/java", duplicate.getMessage());
+                    create("agent", "model", config(List.of(), List.of("java", "java")), null)));
+    assertEquals("agent config skills must not contain duplicates: java", duplicate.getMessage());
     DomainException tool =
         assertThrows(
             DomainException.class,
@@ -231,25 +217,6 @@ class AgentServiceUnitTest {
             service.createAgent(
                 create("agent", "model", config(List.of("no-such-tool"), List.of()), null)));
     verify(repository, never()).create(any());
-  }
-
-  /** 创建与更新都按当前 Skill/工具引用做有序加锁校验。 */
-  @Test
-  void validatesCurrentSkillReferencesOnCreateAndUpdate() {
-    SkillRefDTO skillRef = skillRef("tools", "dev");
-    createAndCapture(create("agent", "model", config(List.of(), List.of(skillRef)), null));
-    verify(resolver).requireReferencedLifecycles(List.of(skillRef), List.of());
-    verify(resolver).requireSubagentsForCreate("agent", List.of());
-
-    Agent current = definition();
-    when(resolver.requireAgent("agent")).thenReturn(current);
-    when(resolver.requireAgentAndSubagentsForUpdate("agent", List.of())).thenReturn(current);
-    when(repository.updateByName(any(), eq(0L))).thenReturn(true);
-    when(repository.getByName("agent")).thenReturn(current);
-    AgentUpdateDTO update = update(0L);
-    update.getConfig().setSkills(List.of(skillRef));
-    service.updateAgent("agent", update);
-    verify(resolver, times(2)).requireReferencedLifecycles(List.of(skillRef), List.of());
   }
 
   /** 仓库写入失败：重复为 409、完整性错误原样抛出，CAS 落空重读后为 404 或版本冲突。 */
@@ -474,19 +441,12 @@ class AgentServiceUnitTest {
     return execution;
   }
 
-  private static AgentConfigDTO config(List<String> tools, List<SkillRefDTO> skills) {
+  private static AgentConfigDTO config(List<String> tools, List<String> skills) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setTools(tools);
     config.setSkills(skills);
     config.setSubagents(List.of());
     return config;
-  }
-
-  private static SkillRefDTO skillRef(String packageName, String name) {
-    SkillRefDTO ref = new SkillRefDTO();
-    ref.setPackageName(packageName);
-    ref.setName(name);
-    return ref;
   }
 
   private static DataIntegrityViolationException integrityFailure(String sqlState) {

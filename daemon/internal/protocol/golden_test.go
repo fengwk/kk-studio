@@ -39,7 +39,7 @@ func TestProtocol_GoldenDecodeReencodeByteIdentical(t *testing.T) {
 			}
 		})
 	}
-	if count != 28 {
-		t.Fatalf("golden sample count = %d, want 28", count)
+	if count != 25 {
+		t.Fatalf("golden sample count = %d, want 25", count)
 	}
 }

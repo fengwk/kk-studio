@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
@@ -28,7 +27,6 @@ import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -150,7 +148,7 @@ class ConfigSyncImportLockPostgresIntegrationTest {
     new TransactionTemplate(transactions)
         .execute(
             status -> {
-              applier.apply(plan(providers), List.of(), Set.of());
+              applier.apply(plan(providers), Set.of());
               return null;
             });
   }
@@ -170,8 +168,6 @@ class ConfigSyncImportLockPostgresIntegrationTest {
         providers,
         mock(ModelRepository.class),
         mock(ModelService.class),
-        mock(SkillCatalogService.class),
-        mock(McpServerService.class),
         mock(AgentRepository.class),
         mock(AgentService.class),
         mock(EnvironmentRepository.class),
@@ -183,8 +179,7 @@ class ConfigSyncImportLockPostgresIntegrationTest {
 
   private static ConfigSyncPlan plan(List<ConfigSyncParser.ProviderSpec> providers) {
     return new ConfigSyncPlan(
-        providers, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), null,
-        List.of(), List.of());
+        providers, List.of(), List.of(), List.of(), List.of(), null, List.of(), List.of());
   }
 
   private static ConfigSyncParser.ProviderSpec providerSpec(String name, String description) {

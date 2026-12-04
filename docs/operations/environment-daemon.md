@@ -180,7 +180,6 @@ Linux 启动前清除本卡片受管服务的旧失败计数，避免上一次�
 | 安装操作锁 | `install.lock`（内核锁，由独立 helper 持有） | `install.lock` |
 | 程序发行目录 | `lib/`（Daemon 可执行文件与 `ide-extension/`） | `lib\` |
 | IDE 数据与恢复 | `ide/` | `ide\` |
-| 技能 | `skills/` | `skills\` |
 | 操作暂存 | `.work/`（持锁修改，发布中断可保留待恢复程序） | `.work\` |
 | 最近一次操作诊断 | `last-operation.json`（≤4 KiB） | `last-operation.json` |
 | 日志 | Linux 走 journal；macOS `daemon.stdout.log` / `daemon.stderr.log` | Task Scheduler 不捕获 stdout/stderr |
@@ -410,7 +409,7 @@ Daemon 自身环境。启动语言服务器时，采样到的变量覆盖 Daemon
   执行继续收敛。代理或地址错误可能使执行端失联，此时只能恢复原网络可达性后接收修正，或者修正卡片
   后重新执行安装引导。没有隐式直连回退、自动恢复旧配置或额外救援连接。
 
-Backend 自身的模型、MCP、插件与 S3 SDK 请求由 Studio 的**系统设置 → 网络**（`backendNetwork`）
+Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 → 网络**（`backendNetwork`）
 单独治理，和卡片代理互不覆盖。透明 VPN/TUN 的底层路由由宿主网络栈决定。
 
 ## 验证与 READY
@@ -550,7 +549,7 @@ Backend 自身的模型、MCP、插件与 S3 SDK 请求由 Studio 的**系统设
 ## 卸载与数据保留
 
 `uninstall` 停止服务、删除受管服务定义与本卡片 `lib/` 下的程序发行目录，**保留 `daemon.json`、
-`daemon.token`、`ide/`、`skills/`、日志、`last-operation.json` 与其它用户数据**。在 Linux 上，确认
+`daemon.token`、`ide/`、日志、`last-operation.json` 与其它用户数据**。在 Linux 上，确认
 受管服务已停止并释放运行锁后，先通过 systemd 取消该卡片服务的自动启动，再删除服务定义和程序。
 若禁用失败，卸载失败并保留定义和程序，修正后可重试。
 
@@ -562,8 +561,7 @@ Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新
 数据目录持有 `daemon.lock`，同一卡片目录只允许一个 Daemon。`tmp/workspaces/<uuid>` 保存命令与检索的
 大文本全文（`*.part` 中转后原子发布 `*.log`），模型历史可能仍引用其绝对路径。定时清扫（默认 30 分钟
 一次）只回收超过当前保留期（默认 3 天）且未被使用的 workspace。全文从发布时开始计时，未发布的残留
-从创建时计时；历史引用的全文在保留期后可能被自动回收。`skills` 保存已安装包及 `.staging-*` / `.old-*`
-安装暂存与替换备份；安装器负责清理暂存，并保留已发布的技能包。安装器自身不创建 `backups/`，
+从创建时计时；历史引用的全文在保留期后可能被自动回收。安装器自身不创建 `backups/`，
 也不保留历史程序或配置副本。
 
 ## 参数与排错

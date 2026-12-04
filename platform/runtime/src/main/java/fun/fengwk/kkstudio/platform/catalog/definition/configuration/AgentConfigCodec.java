@@ -11,10 +11,9 @@ import tools.jackson.databind.cfg.CoercionInputShape;
 import tools.jackson.databind.type.LogicalType;
 
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentSkillNames;
 import fun.fengwk.kkstudio.platform.catalog.definition.SubagentNames;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillNames;
 
 import java.util.HashSet;
 import java.util.List;
@@ -96,38 +95,25 @@ public class AgentConfigCodec {
     validateSubagents(config.getSubagents());
   }
 
-  /** 校验选中的全局 Skill 引用列表：非空列表、非空元素、canonical 短名、保序且不重复。 */
-  private static void validateSkills(List<SkillRefDTO> skills) {
+  /** Skill names are shape-checked but resolved only by the host runtime. */
+  private static void validateSkills(List<String> skills) {
     if (skills == null) {
       throw new IllegalArgumentException("agent config skills is required");
     }
-    Set<SkillRefKey> seen = new HashSet<>();
-    for (SkillRefDTO skill : skills) {
-      if (skill == null) {
-        throw new IllegalArgumentException("agent config skills must not contain null elements");
-      }
+    Set<String> seen = new HashSet<>();
+    for (String skill : skills) {
       try {
-        SkillNames.canonicalPackageName(skill.getPackageName());
-        SkillNames.canonicalSkillName(skill.getName());
-      } catch (IllegalArgumentException | NullPointerException error) {
+        AgentSkillNames.require(skill);
+      } catch (IllegalArgumentException error) {
         throw new IllegalArgumentException(
-            "agent config skills must contain canonical short names: "
-                + skill.getPackageName()
-                + "/"
-                + skill.getName(),
-            error);
+            "agent config skills must contain canonical names: " + skill, error);
       }
-      if (!seen.add(new SkillRefKey(skill.getPackageName(), skill.getName()))) {
+      if (!seen.add(skill)) {
         throw new IllegalArgumentException(
-            "agent config skills must not contain duplicates: "
-                + skill.getPackageName()
-                + "/"
-                + skill.getName());
+            "agent config skills must not contain duplicates: " + skill);
       }
     }
   }
-
-  private record SkillRefKey(String packageName, String name) {}
 
   private static void validateToolNames(List<String> values) {
     if (values == null) {

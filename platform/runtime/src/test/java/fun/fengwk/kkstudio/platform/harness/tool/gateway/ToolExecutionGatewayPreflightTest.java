@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -32,11 +31,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpDiscoveryStatus;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.tool.permission.PermissionAction;
@@ -47,7 +41,6 @@ import fun.fengwk.kkstudio.platform.harness.tool.permission.ToolSettings;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /** {@link ToolExecutionGateway#preflight}：三个 permission 状态的映射，且不改写冻结 request。 */
@@ -492,64 +485,6 @@ class ToolExecutionGatewayPreflightTest {
                 null,
                 null));
     return gateway.preflight(request, SCOPE);
-  }
-
-  @Test
-  void preflightAcceptsDynamicMcpTool() {
-    // 意图：验证动态 MCP 工具在通过 RuntimeToolCatalog 聚合后能够顺利通过 Gateway preflight
-    McpServerRepository repo = mock(McpServerRepository.class);
-    McpToolCatalog mcpCatalog = new McpToolCatalog(repo);
-
-    McpServer server =
-        McpServer.builder()
-            .name("mcp_server")
-            .discoveryStatus(McpDiscoveryStatus.AVAILABLE)
-            .enabled(true)
-            .version(1L)
-            .url("http://localhost:8080/mcp")
-            .headers(Map.of())
-            .timeoutMillis(5000L)
-            .build();
-
-    McpTool mcpTool =
-        McpTool.builder()
-            .name("mcp_mcp_server_echo")
-            .serverName("mcp_server")
-            .sourceName("echo")
-            .description("echo tool")
-            .inputSchemaJson(
-                "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":true}")
-            .build();
-
-    when(repo.getTool("mcp_mcp_server_echo")).thenReturn(Optional.of(mcpTool));
-    when(repo.getByName("mcp_server")).thenReturn(Optional.of(server));
-    when(repo.listAllServers()).thenReturn(List.of(server));
-    when(repo.listTools("mcp_server")).thenReturn(List.of(mcpTool));
-
-    HarnessCatalog harnessCatalog = HarnessCatalog.from(List.of());
-    ToolExecutionGateway gateway =
-        ToolGatewayTestSupport.gateway(
-            TestRuntimeToolCatalogSource.of(harnessCatalog, mcpCatalog),
-            new ToolGatewayTestSupport.FakeTransport(),
-            new ToolGatewayTestSupport.FakeResourceStager(),
-            ToolGatewayTestSupport.RESOURCE_MAX_BYTES,
-            ToolGatewayTestSupport.settings(PermissionAction.ALLOW),
-            new ConcurrencyAdmission(Integer.MAX_VALUE));
-
-    ToolContribution contribution = mcpCatalog.findTool("mcp_mcp_server_echo").orElseThrow();
-    ToolInvocationRequest request =
-        new ToolInvocationRequest(
-            new ToolCall("call-mcp", "mcp_mcp_server_echo", "{}"),
-            new ToolBinding(
-                contribution.definition(),
-                new ContributorBinding(
-                    contribution.id().contributorId().value(), contribution.id().localName()),
-                EnvironmentSupport.NONE,
-                null,
-                null));
-
-    ToolGateway.PreflightResult result = gateway.preflight(request, SCOPE);
-    assertInstanceOf(ToolGateway.Allow.class, result);
   }
 
   private static AgentToolDefinition hostDefinition(ToolDescriptor descriptor) {

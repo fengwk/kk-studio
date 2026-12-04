@@ -111,7 +111,7 @@ final class ToolGatewayTestSupport {
   }
 
   static BuiltinHarnessContributor builtinContributor() {
-    return new BuiltinHarnessContributor(dummyFileTools(), dummyTaskTool(), null);
+    return new BuiltinHarnessContributor(dummyFileTools(), dummyTaskTool());
   }
 
   static HarnessCatalog defaultCatalog(Tool... tools) {

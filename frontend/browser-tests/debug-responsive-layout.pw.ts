@@ -532,7 +532,7 @@ test.describe('Responsive Debug Layout Real React Component Regression', () => {
     await expect(colDetail.locator('h3')).toHaveText('helper')
     await expect(colDetail.getByText('Execution and verification helper')).toBeVisible()
     await expect(colDetail.locator('[data-testid="subagent-tools-tags"]')).toContainText('read')
-    await expect(colDetail.locator('[data-testid="subagent-skills-tags"]')).toContainText('dev-tools/dev')
+    await expect(colDetail.locator('[data-testid="subagent-skills-tags"]')).toContainText('dev')
     await expect(colDetail.locator('[data-testid="subagent-configuration-json"]')).toContainText('tools')
 
     // 按 Escape 局部关闭详情，焦点恢复至 helperBtn

@@ -19,6 +19,17 @@ import (
 
 const testUploadID = "123e4567-e89b-12d3-a456-426614174001"
 
+type transportRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f transportRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+type failingBody struct{}
+
+func (failingBody) Read([]byte) (int, error) { return 0, errors.New("private body error") }
+func (failingBody) Close() error             { return nil }
+
 type uploadControlStub struct {
 	requestState  protocol.TicketState
 	commitState   protocol.TicketState

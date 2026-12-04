@@ -40,8 +40,7 @@ class EnvironmentCapabilityCatalogTest {
             EnvironmentCapabilityIds.FS_FIND_FILES,
             EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
             EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
-            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.SKILL_INSTALL);
+            EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE);
 
     assertEquals(
         List.of(
@@ -55,8 +54,7 @@ class EnvironmentCapabilityCatalogTest {
             "fs.find-files",
             "lsp.goto-definition",
             "lsp.workspace-symbols",
-            "lsp.java-decompile",
-            "skill.install"),
+            "lsp.java-decompile"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
         expected,

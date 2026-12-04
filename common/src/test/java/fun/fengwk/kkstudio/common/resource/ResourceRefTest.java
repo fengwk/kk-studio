@@ -413,7 +413,6 @@ class ResourceRefTest {
     assertNull(ResourceRef.sessionBlobId("resource://files/"));
     assertNull(ResourceRef.sessionBlobId("resource://files/" + blobId + "/x"));
     assertNull(ResourceRef.sessionBlobId("resource://files/" + blobId + "?a=b"));
-    assertNull(ResourceRef.sessionBlobId("resource://skills/pkg/v1/name/file"));
     assertNull(ResourceRef.sessionBlobId("x-resource://files/" + blobId));
     assertNull(ResourceRef.sessionBlobId("kks:/resources/" + blobId));
   }

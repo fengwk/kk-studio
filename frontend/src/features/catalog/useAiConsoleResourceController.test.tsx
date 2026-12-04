@@ -25,7 +25,6 @@ vi.mock('@/shared/api/agent-service', () => ({
     listModels: vi.fn(),
     listAgents: vi.fn(),
     listTools: vi.fn(),
-    listSkillPackages: vi.fn(async () => []),
     createProvider: vi.fn(),
     updateProvider: vi.fn(),
     deleteProvider: vi.fn(),
@@ -59,7 +58,6 @@ describe('useAiConsoleResourceController', () => {
     vi.mocked(agentService.deleteModel).mockResolvedValue(undefined)
     vi.mocked(agentService.createAgent).mockResolvedValue(currentAgent)
     vi.mocked(agentService.deleteAgent).mockResolvedValue(undefined)
-    vi.mocked(agentService.listSkillPackages).mockResolvedValue([])
     vi.mocked(agentService.updateProvider).mockImplementation(async (_name, data) => {
       currentProvider = {
         ...currentProvider,
@@ -392,66 +390,6 @@ describe('useAiConsoleResourceController', () => {
     expect(agentService.deleteAgent).not.toHaveBeenCalled()
   })
 
-  it('queries global skills and exposes a ready skills capability directory', async () => {
-    vi.mocked(agentService.listSkillPackages).mockResolvedValue([
-      {
-        packageName: 'core',
-        description: 'Core skills',
-        packageVersion: '1111111111111111111111111111111111111111',
-        publishedAt: 1789948800000,
-        skills: [{ name: 'dev', description: 'dev skill' }],
-        source: 'GIT',
-        updateAvailable: false,
-        version: '1',
-        createdAt: 1789948800000,
-        updatedAt: 1789948800000,
-      },
-    ])
-
-    renderHarness()
-    await ready()
-
-    expect(agentService.listSkillPackages).toHaveBeenCalled()
-    expect(screen.getByTestId('skills-count')).toHaveTextContent('1')
-    await waitFor(() => {
-      expect(screen.getByTestId('skills-status')).toHaveTextContent('ready')
-    })
-  })
-
-  // 目录读取失败只影响自己的能力面板，重试成功后状态与候选一起恢复。
-  it('reports a failed skills directory and recovers through its retry', async () => {
-    vi.mocked(agentService.listSkillPackages)
-      .mockRejectedValueOnce(new Error('skills unavailable'))
-      .mockResolvedValue([
-        {
-          packageName: 'core',
-          description: 'Core skills',
-          packageVersion: '1111111111111111111111111111111111111111',
-          publishedAt: 1789948800000,
-          skills: [{ name: 'dev', description: 'dev skill' }],
-          source: 'GIT',
-          updateAvailable: false,
-          version: '1',
-          createdAt: 1789948800000,
-          updatedAt: 1789948800000,
-        },
-      ])
-    const user = userEvent.setup()
-    renderHarness()
-
-    await waitFor(() => {
-      expect(screen.getByTestId('skills-status')).toHaveTextContent('error')
-    })
-    expect(screen.getByTestId('skills-count')).toHaveTextContent('0')
-
-    await user.click(screen.getByRole('button', { name: 'retry-skills' }))
-    await waitFor(() => {
-      expect(screen.getByTestId('skills-status')).toHaveTextContent('ready')
-    })
-    expect(screen.getByTestId('skills-count')).toHaveTextContent('1')
-    expect(agentService.listSkillPackages).toHaveBeenCalledTimes(2)
-  })
-
   // 删除失败必须留在发起它的确认弹窗里：弹窗关闭前用户只看得到弹窗内容。
   it('reports a failed delete inside the confirm modal and clears it on close', async () => {
     const user = userEvent.setup()
@@ -481,7 +419,6 @@ function ResourceControllerHarness() {
     models: true,
     agents: true,
     tools: true,
-    skills: true,
     environments: true,
   })
   const modal = controller.resourceEditorModal.modal
@@ -500,16 +437,6 @@ function ResourceControllerHarness() {
       <div data-testid="modal-open">{modal ? 'open' : 'closed'}</div>
       <div data-testid="form-error">{formError}</div>
       <div data-testid="field-error">{errorField}</div>
-      <div data-testid="skills-status">
-        {editor.capabilityDirectories?.skills?.status ?? 'missing'}
-      </div>
-      <button
-        type="button"
-        onClick={() => editor.capabilityDirectories?.skills?.retry()}
-      >
-        retry-skills
-      </button>
-      <div data-testid="skills-count">{editor.skills.length}</div>
       <button type="button" onClick={() => editor.onClose()}>
         close-resource
       </button>

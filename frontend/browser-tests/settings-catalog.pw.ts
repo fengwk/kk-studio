@@ -24,7 +24,7 @@ test('retry backoff strategy options save and clear dirty state', async ({ page 
 
 /** en-US 页签文案最长，作为页签栏宽度的回归基准。 */
 const EN_TAB_LABELS = [
-  'Preferences', 'Agent', 'Models', 'Providers', 'Skill packages', 'Environments', 'MCP servers',
+  'Preferences', 'Agent', 'Models', 'Providers', 'Environments',
   'General', 'Users', 'Workspaces',
   'Plugins',
   'AI Runtime',

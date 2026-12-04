@@ -37,12 +37,11 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 | 目录 | 入口与职责 |
 | --- | --- |
-| [catalog](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog) | Provider/Model/Agent、Git Skill Package、MCP Server/Tool 的名称寻址与 CAS；每个实体一个包，以 record、`JdbcClient` Repository（SQL、行锁与 CAS）和 Service（校验、引用保护与 DTO 投影）为主；`catalog/model` 另含模型配置的严格 codec、组配置与其能力派生、Variant 解析 |
+| [catalog](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog) | Provider/Model/Agent 的名称寻址与 CAS；以 record、`JdbcClient` Repository（SQL、行锁与 CAS）和 Service（校验、引用保护与 DTO 投影）为主；`catalog/model` 另含模型配置的严格 codec、组配置与其能力派生、Variant 解析 |
 | [harness/model](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model) | Provider 解析、资源物化、Model admission 与流式网关 |
 | [harness/dto](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto) | Harness HTTP 请求/响应 DTO：command、target 与用户消息均为 `type` discriminator 的 sealed union；固定取值使用最终枚举，实体创建/更新时间字段为 `createdAt` / `updatedAt`，事件时刻使用各自语义化名称 |
 | [harness/http](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http) | Harness HTTP 边界：`/api/harness` 下的命令、Thread、模型请求调试与历史 Provider 请求；UUID/枚举参数类型化，命令接受返回 202 |
-| [catalog/tool](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool) | `RuntimeToolCatalog` 聚合静态与 MCP 工具，提供工具目录查询 |
-| [catalog/mcp/client](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client) | MCP Streamable HTTP client：单一 deadline、调用级取消与结果映射 |
+| [catalog/tool](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool) | `RuntimeToolCatalog` 提供运行时工具目录查询 |
 | [harness/tool](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool) | 执行网关校验冻结绑定并终态化结果 |
 | [harness/tool/permission](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission) | Tool permission 的规则模型与有序求值、Bash 静态 surface 分析，以及部署范围 permission 快照的现读端口 `ToolSettingsProvider`；只产出策略候选 |
 | [harness/admission](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/admission) | Model 与 Tool 网关共用的进程内并发槽位 `ConcurrencyAdmission`：无等待队列、幂等释放，不持久化、不跨进程协调 |
@@ -53,7 +52,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 | [harness/notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification) | 实现公开变更订阅：四个 LISTEN channel 协议、Thread version 的权威 cursor、payload 解析与 resync |
 | [notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification) | 与业务无关的订阅容器、通用版本推送与 NOTIFY 失效分发基座，供 Harness、Canvas 与 Environment 生产方组合 |
 | [harness/task](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task) | Prompt 拼接与子 Agent 分支设置 |
-| [harness/read](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read) | Skill URI、Session 授权 Blob 文本、本地路径路由与文本窗口 |
+| [harness/read](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read) | Session 授权 Blob 文本、本地路径路由与文本窗口 |
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
 | [orchestration](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration) | 通用执行编排：命令接受、空闲分支与复制、Session 深删除；资源归属与授权由 Workspace 的 `ResourceOwnership` 和 Platform `ResourceAccess` 协作 |
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
@@ -62,7 +61,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 | [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与共享 [`ClusterHttpTransport`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)；短 HTTP 请求用于 IDE 元数据、Environment 运行态与实时 payload 回拉 |
 | [pluginhost](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost) | 插件宿主：PluginProperties、安全管理面、凭据存储/刷新与资源传输实现；纯 SPI 契约在 [Platform Plugin API](platform-plugin-api.md)，与宿主包名隔离 |
 | [settings](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/settings) | 全局设置、严格 codec、编辑 schema、版本快照与运行时现读的全局代理装配 |
-| [configsync](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync) | `ConfigSyncService` 编排八类配置的 YAML 读写、依赖闭包与导入 |
+| [configsync](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/configsync) | `ConfigSyncService` 编排六类配置的 YAML 读写、依赖闭包与导入 |
 | [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时订阅、PG 通知与 oversize payload 缓冲/回拉；节点间 HTTP 传输由 `platform.cluster` 共用能力提供 |
 | [events](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/events) | 各模块共享的进程内订阅结果 `SourceSubscribed`：订阅瞬间的 ack 游标与释放句柄；注册、投递与失效分发容器在 `platform.notification`，本包不含领域事件语义、持久化或 LISTEN |
 | [i18n](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/i18n) | 请求 locale 的用户可见消息解析 `MessageService`；资源包随本模块发布，中英文缺键回退固定 |
@@ -367,83 +366,9 @@ Agent 定义以 `execution: {driver, settings}` 选择执行后端，格式与 T
 使用单 MODEL 的默认 Variant，GROUP 不允许指定组级 Variant。Builtin 适配在写事务中
 锁定并校验模型和显式 Variant；模型改名仅更新指向它的 Builtin Agent 并推进其版本，
 模型或 Variant 被引用时阻止删除，不解释其他 Driver 的 settings。
-Agent 的 `config` 另保存工具名、`SkillRef(packageName, name)` 和 subagents；工具候选和
-Skill 引用在写入时校验。子 Agent 使用执行根当前 Environment。
+Agent 的 `config` 另保存工具名、Agent Skills 名称列表和 subagents；工具候选在写入时校验，技能名称只校验格式和唯一性。子 Agent 使用执行根当前 Environment。
 
 Agent 没有系统持有的所有权类型：目录中的每个 Agent 都由用户创建、编辑与删除，`execution` 必须配置。
-
-### Git Skill Package
-
-每个 Package 保存不可变 `packageName`、当前 `packageVersion` 及其 Skill 列表。
-Git 渠道另保存不可变 repository URL、可编辑的检查 branch、最近检查的 `headCommit` 与检查结果；
-Git 渠道的 `packageVersion` 是发布的 commit SHA。
-Package 名和 Skill 名均为 1–64 个小写字母或数字，以单个连字符分隔。
-根目录 `<name>/SKILL.md` 的 frontmatter 名称必须与目录一致；description 去掉首尾空白后为
-1–1024 个字符，允许换行；
-路径和符号链接保持在仓库树内。正文和附属文件由 Git 保存。
-
-创建发布当时 branch 的 exact HEAD；Check 只更新观察事实，不推进 CAS 版本。
-描述与 branch/令牌都是可编辑事实：编辑命中 `expectedVersion` 后把 CAS 版本推进一次，同一请求同时改多项也只加一，
-陈旧卡片统一得到 version conflict。发布要求
-`targetCommit + expectedVersion`，target 必须等于最近检查的 `headCommit`，
-校验全部 Skill 与 Agent 引用后原子替换当前版本和 Skill 列表。
-检查失败保留已发布内容；详情返回检查时间、错误与 `updateAvailable`。
-
-发布时使用临时 bare 仓库浅拉取目标 commit 并生成 Skill 归档，完成后立即清理临时仓库，
-平台服务端不保留本地 Git 缓存。
-系统提示按 Agent 技能配置顺序列出名称与描述；正文与附属文件不在规划期下发，`load_skill` 按需从归档取出，
-归档内的单个文件也通过 `resource://skills/<package>/<version>/<skill>/<relativePath>` 由 `read` 读取
-（见 [Resource URI 与 Session 持有](#resource-uri-与-session-持有)）。
-
-### MCP server 与运行时工具目录
-
-Server 以不可变 name 寻址。列表是有界配置集合，直接返回全部摘要（enabled、timeout、发现状态、
-工具数与版本）；详情额外返回 URL，headers 只以 `{configured}` 事实出现，变量占位符在服务端解析前保持原样。
-headers 作为整体秘密：创建时省略即无 header，只接受 `SET`；更新时字段必填，`KEEP` 保留、`SET` 整体替换、`CLEAR` 清空，`SET` 的值是 header 映射的 JSON 对象文本。整值环境变量占位符 `${VAR}` 仅允许引用 `KK_STUDIO_MCP_` 前缀的宿主机环境变量，非该前缀的占位符在 CRUD 保存、配置同步导入、工具发现与调用解析阶段均按校验错误拒绝。
-列表在一次语句中读取全部 Server，工具数另以一次分组查询获取，未发现工具的 Server 计数为零。
-`discovery_status` 只有 `UNVERIFIED` 与 `AVAILABLE`：创建/更新重置为 `UNVERIFIED`，成功发现置为 `AVAILABLE`；
-主动发现遇到上游故障时返回 `502 upstream_failed`，保留既有状态与工具行；输入校验失败仍返回 `400`。
-发现先在事务外完成 HTTP 握手、`tools/list` 与 schema 校验，再锁 server、校验版本、
-原子替换该 server 的工具行；失败保留整批旧目录，Agent 引用保护仍生效。
-
-[`RuntimeToolCatalogConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool/RuntimeToolCatalogConfiguration.java)
-发布动态 `McpToolCatalog`，Web 组合根把它与 `PluginCatalogRuntime` 组合为唯一的 `RuntimeToolCatalogSource`。
-每次租用钉住插件运行时的当前快照，同时一次读取 MCP 的 planning 与 selectable 事实，冻结为不可变目录；后续查找不再读库。
-重复模型可见工具名使查询失败关闭。MCP 可选面要求 server enabled 且 AVAILABLE；
-查找面按已持久化工具行返回定义，调用前再复验 server 状态与归属。
-远端 MCP 工具使用 `EnvironmentSupport.NONE`、`NON_IDEMPOTENT`，deadline 覆盖初始化和调用。
-
-执行网关从当前租用取回 binding 冻结的工具，逐项校验完整定义、贡献身份与 requirements，
-不会按当前同名工具替换旧执行语义。工具所属插件已停用或移除时，调用以确定性失败返回模型：
-说明工具已不可用且未执行，建议不用它继续或询问用户；定义已变化时说明工具在规划后发生变化，
-提示重新调用（下一轮使用当前定义）。MCP 工具同样按现读定义校验。
-准入后，目录租用与并发租约只在终态决议提交之后、工具执行体返回（或抛出）之后释放；
-取消表现为对执行线程的 interrupt，不会提前回收仍被访问的插件实例。取消先于执行体开始时不会调用工具。
-
-### MCP client
-
-[`catalog/mcp/client`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/) 用官方 MCP Java SDK 的同步 Streamable HTTP client
-适配为平台自有的配置、工具定义与结果，供发现与执行共用，公共签名不出现 SDK 类型。
-[`McpClientFactory`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/McpClientFactory.java) 是唯一构造入口：
-固定 client protocol version，使用 JDK HttpClient 的 Streamable HTTP 传输，不启用调用结果 schema 缓存，不同 client 不共享远端会话；
-初始化在独立线程完成，超时、构建失败或交接竞态都不会留下半开的连接。
-
-时间预算只有一个：[`McpDeadline`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/McpDeadline.java)
-保存绝对截止时刻，同一实例依次交给 factory 与 `listTools` / `callTool`，初始化花掉的时间从后续阶段扣除，没有无预算的形式。
-[`McpCancellationToken`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/McpCancellationToken.java)
-只结束本次调用的本地等待（取消该调用的 worker 并中断其线程），绝不关闭共享 client。每个 client 至多 64 个真实 worker，
-交接不排队，池满或已关闭时立即抛 `McpException`，不挂起调用方。
-调用级取消不表示远端工具已经停止；SDK 在途请求可继续等待服务端响应或请求超时，不以销毁共享 client 取消其他调用。
-
-失败分两类：工具自身以错误结束映射为可读的 `McpToolCallResult.errorText`；只有连接或协议失败才抛
-`McpException`、`McpTimeoutException` 或 `McpCancelledException`，上层据此决定保留还是重建 client。
-[`McpResultExtractor`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/McpResultExtractor.java)
-把官方 SDK 的 MCP content 映射为 Common 的内容单元，统一使用 Jackson 3；普通 content 优先，仅在 content 为空时把结构化结果写成可读 JSON，`_meta` 中的业务详情单独保留，
-文本与二进制内容共享单次响应 64 MiB 累计预算，结构化内容另受单条 JSON 上限约束。传输报文预算容纳内容最坏六倍 JSON 转义和单条 JSON 大小的信封余量，JSON 字符串读取上限与报文预算对齐，不用 SDK 的默认限制缩小内容预算。
-业务详情无法编码时回退为空对象并记录告警，只输出阶段与异常类型，不记录元数据内容。
-入参要求严格 JSON object，重复键或尾随内容在本地拒绝，不交给服务端偶然实现；远端工具的 `inputSchema` 也必须是 JSON object，非法形状使发现失败，不归一化为无参数工具。
-[`RemoteMcpConfig`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client/RemoteMcpConfig.java)
-的 `toString` 只输出 URL 长度与 header 数量，因为 URL 可能内嵌凭证。
 
 ## 命令接受、产品归属与派发
 
@@ -458,16 +383,15 @@ Runtime 在 Gateway 本地准入通过后，于自己的 lease 所有权短事�
 
 ## Model 与 Tool 执行
 
-`DatabaseAgentTurnContextResolver` 每个 live turn 只租用一次工具目录，解析 Agent、Environment、工具、Skill、
+`DatabaseAgentTurnContextResolver` 每个 live turn 只租用一次工具目录，解析 Agent、Environment、工具、
 subagent 与 system instruction，形成与模型无关的 `AgentTurnContext`。`DatabaseTurnResolver` 只在这份快照上规划 Model、Variant、
 模型组、压缩、缓存与输出预算；它不查询 Thread 的工作区归属，也不据此覆写 Environment 或注入工具；工具与身份上下文由 Agent 配置和执行请求明确提供。缺失引用返回规划失败，唯一例外是模型：branch 设置的 Model 已被删除或改名时，
 本回合改用当前 Agent 的默认模型（variant 优先沿用原值，否则取 Agent 声明的 variant 或模型默认 variant），
 并在 `TURN_START.fallbackModel` 记录实际型号供界面提示与计价；branch 设置本身不被改写，默认模型也不可用时拒绝本回合。
 设置的 variant 已从模型中移除时，同一模型改用自身默认 variant。Agent 与 Environment 失效一律停止，不做回退。
 `NONE`、`ROUTED` 与 `REQUIRED` 工具都进入模型工具面；未选 Environment 时 `REQUIRED` 以无环境 binding 声明，
-调用返回确定性的 needs-Environment 未执行结果。配置 Skill 时加入统一 `read` 与内部 `load_skill`，
-subagent allowlist 非空时加入内部 `task`。System prompt 按实际工具、Environment、Skill 与
-subagent 生成，并保留稳定具名 sections；技能按 Agent 配置顺序列出名称与描述，不依赖 Environment 的连接或安装状态。
+调用返回确定性的 needs-Environment 未执行结果。subagent allowlist 非空时加入内部 `task`。
+System prompt 按实际工具、Environment 与 subagent 生成，并保留稳定具名 sections。
 每条 Thread 路径以 `SYSTEM` Entry 保存初始 prompt、模型可见 client-tool 定义与 vendor-hosted-tool baseline，后续 prompt 或工具定义变化作为 append-only delta 与使用该上下文的 `TURN_START` 同事务提交；无变化复用既有基线，分支继承其路径上的上下文。Claude capability 开启且 baseline 含 client tools 时，请求始终启用 deferred-tool lane，在 tools 末尾追加 encoder-only placeholder 并保持此前工具前缀可缓存；其中变化以有序 system messages 表达，其它协议按具名段落的当前值生成顶层指令，不追加已替换的历史正文。段落按名称自然排序，只有名称或正文变化才生成增量，JSONB 的键重排不触发更新。历史工具调用与结果始终按已存记录投影，不因当前 Environment 或 binding 变化而改写。
 规划期冻结 variant 的缓存留存档位，执行期以该档位及本次 Session UUID 构造缓存控制；压缩使用 `aiRuntime.compactionModel` 选定模型的 variant，后续配置更改不影响已冻结调用。
 输出预算所需的请求输入 token 估算只经内核端口 [`spi.compaction.RequestTokenEstimator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/compaction/RequestTokenEstimator.java) 注入；[`HarnessCompactionConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/configuration/HarnessCompactionConfiguration.java)
@@ -497,7 +421,7 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 类型与字节不符直接失败。媒体模态在 TOOL 与 USER 位置都不支持时对全部模态显式失败；仅 USER 普通内容位置的非图片保留说明文本回退。
 原生推理回放与协议请求上限见 [Harness Model](harness-model.md)。
 
-统一 `read` 按 path 路由。`resource://files/<uuid>` 的受管 Blob 必须由执行上下文中的 Session 持有引用，`resource://skills/...` 读取当前版本归档（见 [Resource URI 与 Session 持有](#resource-uri-与-session-持有)）；权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前，用 `TURN_START` 冻结的消费者媒体能力与 MIME 及内联预算校验，不支持则明确失败；通过后返回指向同一已授权 Blob 的真实媒体（不是上传成功文本），由 Provider 物化进模型。读取预算覆盖 S3 握手和响应体。本地文件与受管 Blob 共用 [`TextReadWindow`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read/TextReadWindow.java)：`offset` 与 `column_offset` 从 1 起，至多 2000 行、60000 个码点，受管 Blob 流扫描到 EOF 以给出准确的截断结论，但只保留窗口正文；非文本判定沿用 Daemon codec 的二进制规则：前 8000 字节内的 NUL 字节报二进制文件（`read supports text files, directories and supported media.`），8000 字节之后的 NUL 按文本返回；其余非法 UTF-8 按 Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD，不拒绝读取（受管资源不声明编码，按 UTF-8 解码）；UTF-8 BOM 照常剔除。Daemon 侧本地实现是 [`daemon/internal/coding/text.go`](../../daemon/internal/coding/text.go)，检测到窗口外仍有内容后停止扫描，因此窗口后的内容不会影响当前读取。本地路径交给 BoundEnvironment，URI 路径拒绝 workdir。
+统一 `read` 按 path 路由。`resource://files/<uuid>` 的受管 Blob 必须由执行上下文中的 Session 持有引用（见 [Resource URI 与 Session 持有](#resource-uri-与-session-持有)）；权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前，用 `TURN_START` 冻结的消费者媒体能力与 MIME 及内联预算校验，不支持则明确失败；通过后返回指向同一已授权 Blob 的真实媒体（不是上传成功文本），由 Provider 物化进模型。读取预算覆盖 S3 握手和响应体。本地文件与受管 Blob 共用 [`TextReadWindow`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read/TextReadWindow.java)：`offset` 与 `column_offset` 从 1 起，至多 2000 行、60000 个码点，受管 Blob 流扫描到 EOF 以给出准确的截断结论，但只保留窗口正文；非文本判定沿用 Daemon codec 的二进制规则：前 8000 字节内的 NUL 字节报二进制文件（`read supports text files, directories and supported media.`），8000 字节之后的 NUL 按文本返回；其余非法 UTF-8 按 Unicode 3.9/WHATWG 的最大子部分规则各自替换为一个 U+FFFD，不拒绝读取（受管资源不声明编码，按 UTF-8 解码）；UTF-8 BOM 照常剔除。Daemon 侧本地实现是 [`daemon/internal/coding/text.go`](../../daemon/internal/coding/text.go)，检测到窗口外仍有内容后停止扫描，因此窗口后的内容不会影响当前读取。本地路径交给 BoundEnvironment，URI 路径拒绝 workdir。
 
 结构化 Debug 区分 `NEXT_REQUEST_PREVIEW` 与活动 `FROZEN_INVOCATION`，排除 credential
 与 Base64 正文。公开的只读入口为 Thread 模型请求调试与历史 Provider 请求重建，
@@ -571,9 +495,9 @@ Daemon 字节走对象存储直传，控制协议见 [Harness Environment](harne
 
 ## Resource URI 与 Session 持有
 
-全局资源以 `resource://files/<uuid>` 标识；技能内容使用 `resource://skills/<package>/<version>/<skill>/<relativePath>`。路径段按 UTF-8 百分号编码，解析时也接受未编码的路径段。URI 不含对象存储键、预签名地址或内部网络位置。
+全局资源以 `resource://files/<uuid>` 标识。URI 不含对象存储键、预签名地址或内部网络位置。
 
-`read` 的 URI 由平台读取器处理，本地绝对路径交给所选 Environment；没有 Environment 时本地路径返回明确错误。`resource://files/<uuid>` 必须指向 `ref_count > 0` 的 Blob，且在消费前已由当前 Session 持有；任意 Blob ID 不会凭读取自动建立持有边。可信的 Session 创建/分叉、消息附件或工具结果物化，在各自授权事务内登记持有边。技能 URI 先校验包的当前版本与技能存在，把归档 Blob 登记为当前 Session 的持有，再只下载归档索引中目标条目的压缩范围并解压，解压后的大小与 CRC32 必须与索引一致；文本沿用 `TextReadWindow` 的窗口契约，`.png` / `.jpg` / `.jpeg` / `.gif` / `.webp` 以二进制内容返回。
+`read` 的 URI 由平台读取器处理，本地绝对路径交给所选 Environment；没有 Environment 时本地路径返回明确错误。`resource://files/<uuid>` 必须指向 `ref_count > 0` 的 Blob，且在消费前已由当前 Session 持有；任意 Blob ID 不会凭读取自动建立持有边。可信的 Session 创建/分叉、消息附件或工具结果物化，在各自授权事务内登记持有边。
 
 `session_blob_ref(session_id, blob_id)` 以 `(session_id, blob_id)` 唯一记录每个 Session 对 Blob 的持有。一条持有边对应 Blob `ref_count` 的一次 retain：读取 `resource://files/<uuid>` 前要求当前 Session 已持有；用户消息只能使用当前用户持有的 READY 上传，工具结果登记须通过其获准来源；这些获准写入在接受/物化事务内登记引用。空间成员可以读取已放置内容中由 Session 持有的 Blob，但不能仅凭成员身份或 Blob ID 建立持有；上传预约、完成、取消与 READY 上传消费仍只认上传者。图片和其他媒体结果仍保留原始 `resource://` URI；重复登记幂等，Session fork 为复制的资源各自登记持有；删除 Session 时在删除 Session 行前释放全部引用。`ref_count` 是唯一生命周期事实，最后一条持有边释放后进入异步回收。
 
@@ -737,29 +661,27 @@ lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保�
 
 `ConfigSyncService` 提供条目清单、选择导出、导入检查与 YAML 导入。清单和检查结果不含配置值；
 导出在单一只读数据库快照中沿依赖边补齐选择，循环 Subagent 去重，不做反向扩展。
-YAML 使用业务名称寻址，只保存可编辑字段，显式包含 Provider 凭据、Environment 注册令牌的摘要与完整卡片配置、Skill Package 私有仓库访问令牌以及 MCP headers。
-Skill Package 私有仓库访问令牌与 Provider 凭据采用同一策略：导出保留原值，导入按文件值覆盖或清空；清单、检查结果和普通 API 响应都不回显。
+YAML 使用业务名称寻址，只保存可编辑字段，显式包含 Provider 凭据、Environment 注册令牌的摘要与完整卡片配置。
 运行态、数据库身份、版本和时间戳不进入文件。
 
 导入检查复用写入路径的字段与 codec 校验，在一次计划快照上分类新增、覆盖和跳过，不写数据库。
-计划快照在单个只读 REPEATABLE READ 短事务内读取；MCP 发现与 Git 准备都在数据库事务之外执行。
+计划快照在单个只读 REPEATABLE READ 短事务内读取。
 未知或不支持内容、依赖不满足和外部准备失败可明确跳过：条目的未知字段按条目级跳过并报告
 （例如 Agent 条目顶层的 `model` / `variant`），已知字段仍先按写入路径校验，未知字段不能绕过硬错误；必填缺失、结构/类型/有效值错误、
-Environment 令牌摘要冲突、Skill 仓库身份变化和移除仍被引用的 Skill/MCP 工具整份拒绝。
+Environment 令牌摘要冲突整份拒绝。
 Environment 条目的 `daemonConfig` 在未知字段跳过判断之前就用同一 codec 深度校验，已知非法设置不会被
 条目级跳过。卡片配置只来自 `daemonConfig`：条目缺少它，或携带 `installConfig` / `operatingSystem`，
 都整份拒绝；条目省略 `note` 表示清空备注。
 Agent 使用 `execution: {driver, settings}` 往返，不接受顶层 `model` / `variant`。
 Builtin Agent 的依赖边与显式 Variant 按导入后将生效的 Model 配置检查，文件内同名 Model
 优先；未知 Variant 整份拒绝。其他 Driver 的 settings 不被解释为模型引用。
-MCP 发现由计划阶段执行；Git Skill 在导入执行时解析分支当前 HEAD 并构建归档。
 
 执行重新生成计划，按名称新增或更新，不删除文件外配置；有跳过项而未显式 `allowPartial=true`
 时拒绝写入。Environment 的注册令牌摘要、备注与 `daemonConfig` 在同一次 CAS 更新中生效，同名更新保留其 UUID 身份。
 预览不冻结状态，执行时同名配置以文件为准，不维护跨步骤检查状态。
 导入复用现有校验、引用保护和 CAS；循环 Agent 用同事务两阶段写入。
-配置导入具备全文件事务原子性（包含 Git 技能包）：Git 远端网络拉取与归档准备在写事务前执行，发布在同一数据库事务内完成；写入失败时整体回滚。准备阶段生成的暂存归档尽力清理，未清理的暂存对象由存储过期机制回收。
-插件是第八类：条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。
+配置导入具备全文件事务原子性；写入失败时整体回滚。
+插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。
 导出只覆盖已安装插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
 导入时未安装的 id 按条目级跳过，已安装插件按本插件的
 configurationSchema 归一化普通值，非法值整份拒绝。普通值可随文件往返，秘密与受保护身份不进入文件，
@@ -794,7 +716,7 @@ null 表示强制直连；`noProxyHosts` 为逗号分隔绕过规则，默认 `l
 支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR（CIDR 只按目标 URL 中的数值 IP
 逐位匹配，不为域名解析 DNS）。
 代理选择在每次请求时现读内存快照：保存后新发起的 HTTP 请求立即使用新路由，正在执行的请求
-由其自身连接与响应流继续完成，不受影响；模型、Git、MCP、集成、媒体与 S3 统一使用该策略，
+由其自身连接与响应流继续完成，不受影响；Provider/model、插件集成、媒体与 S3 统一使用该策略，
 无模块覆盖，也不回退宿主代理环境。媒体 CONNECT 仍固定到已校验的公网 IP，Host/SNI 与证书
 校验保留原域名。Daemon 的代理只来自各自卡片的 `daemonConfig.proxyUrl`，Backend 设置不会下发给
 Daemon；浏览器的网络策略独立。

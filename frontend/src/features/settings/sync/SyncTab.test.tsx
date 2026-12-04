@@ -29,25 +29,20 @@ const INVENTORY_ITEMS: ConfigSyncItem[] = [
     dependencies: [
       { kind: 'models', name: 'openai/gpt' },
       { kind: 'providers', name: 'openai' },
-      { kind: 'skillPackages', name: 'core-tools' },
     ],
   },
   { kind: 'models', name: 'openai/gpt', dependencies: [{ kind: 'providers', name: 'openai' }] },
   { kind: 'providers', name: 'openai', dependencies: [] },
-  { kind: 'skillPackages', name: 'core-tools', dependencies: [] },
   { kind: 'environments', name: 'dev-env', dependencies: [] },
-  { kind: 'mcpServers', name: 'fetch', dependencies: [] },
   { kind: 'settings', name: 'settings', dependencies: [] },
 ]
 
-const KIND_TOGGLES = ['Agent', '模型', '提供商', '技能包', '环境', 'MCP 服务', '设置']
+const KIND_TOGGLES = ['Agent', '模型', '提供商', '环境', '设置']
 const ITEM_LABELS = [
   'Agent: reviewer',
   '模型: openai/gpt',
   '提供商: openai',
-  '技能包: core-tools',
   '环境: dev-env',
-  'MCP 服务: fetch',
   '设置: settings',
 ]
 
@@ -150,17 +145,17 @@ describe('SyncTab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '导出' })).toBeEnabled())
   })
 
-  it('defaults to selecting every item across all seven kinds with no credentials switch', async () => {
+  it('defaults to selecting every item in the remaining kinds with no credentials switch', async () => {
     renderSyncTab()
     const dialog = await openExportModal()
     expect(within(dialog).getByText('文件含密钥，请妥善保管。')).toBeInTheDocument()
-    // 7 个种类开关 + 7 个条目，恰好 14 个 checkbox：不存在额外凭据开关。
-    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(14)
+    // 5 个有库存的类别开关 + 5 个条目：不存在额外凭据开关。
+    expect(within(dialog).getAllByRole('checkbox')).toHaveLength(10)
     for (const label of ITEM_LABELS) {
       expect(within(dialog).getByRole('checkbox', { name: label })).toBeChecked()
     }
     expect(
-      within(dialog).getByText('7 类 · 7 项'),
+      within(dialog).getByText('5 类 · 5 项'),
     ).toBeInTheDocument()
   })
 
@@ -170,18 +165,18 @@ describe('SyncTab', () => {
     await clearAllSelections()
     await userEvent.setup().click(within(dialog).getByRole('checkbox', { name: 'Agent: reviewer' }))
 
-    for (const label of ['模型: openai/gpt', '提供商: openai', '技能包: core-tools']) {
+    for (const label of ['模型: openai/gpt', '提供商: openai']) {
       const checkbox = within(dialog).getByRole('checkbox', { name: label })
       expect(checkbox).toBeChecked()
       // 依赖不能独立移除。
       expect(checkbox).toBeDisabled()
     }
-    expect(within(dialog).getAllByText('自动加入')).toHaveLength(3)
-    expect(within(dialog).getByText('4 类 · 4 项')).toBeInTheDocument()
+    expect(within(dialog).getAllByText('自动加入')).toHaveLength(2)
+    expect(within(dialog).getByText('3 类 · 3 项')).toBeInTheDocument()
 
     // 移除源选择后依赖随之释放。
     await userEvent.setup().click(within(dialog).getByRole('checkbox', { name: 'Agent: reviewer' }))
-    for (const label of ['模型: openai/gpt', '提供商: openai', '技能包: core-tools']) {
+    for (const label of ['模型: openai/gpt', '提供商: openai']) {
       expect(within(dialog).getByRole('checkbox', { name: label })).not.toBeChecked()
     }
   })
@@ -193,7 +188,7 @@ describe('SyncTab', () => {
     await clearAllSelections()
     await userEvent.setup().click(within(dialog).getByRole('checkbox', { name: 'Agent: reviewer' }))
     // UI 仍展示完整闭包。
-    expect(within(dialog).getByText('4 类 · 4 项')).toBeInTheDocument()
+    expect(within(dialog).getByText('3 类 · 3 项')).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: '导出' }))
     await waitFor(() => expect(mocks.exportConfig).toHaveBeenCalledTimes(1))
@@ -330,8 +325,6 @@ describe('SyncTab', () => {
     expect(within(dialog).getByText('Agent、模型与提供商')).toBeInTheDocument()
     expect(within(dialog).getByText('设置')).toBeInTheDocument()
     expect(within(dialog).queryByText('环境')).not.toBeInTheDocument()
-    expect(within(dialog).queryByText('MCP 服务')).not.toBeInTheDocument()
-    expect(within(dialog).queryByText('技能包')).not.toBeInTheDocument()
   })
 
   it('stays open while exporting and ignores backdrop dismissal', async () => {
@@ -375,7 +368,7 @@ describe('SyncTab', () => {
       name: '插件配置: minimax-mavis',
     })
     expect(pluginsCheckbox).toBeChecked()
-    expect(within(dialog).getByText('8 类 · 8 项')).toBeInTheDocument()
+    expect(within(dialog).getByText('6 类 · 6 项')).toBeInTheDocument()
 
     // 清空全部选择后再只勾选插件配置：它可独立选择，并自动纳入声明的 Agent 依赖。
     for (const label of [...KIND_TOGGLES, '插件配置']) {
@@ -387,8 +380,8 @@ describe('SyncTab', () => {
     const agentDependency = within(dialog).getByRole('checkbox', { name: 'Agent: reviewer' })
     expect(agentDependency).toBeChecked()
     expect(agentDependency).toBeDisabled()
-    // 传递闭包：插件 → Agent → 模型/提供商/技能包。
-    expect(within(dialog).getByText('5 类 · 5 项')).toBeInTheDocument()
+    // 传递闭包：插件 → Agent → 模型/提供商。
+    expect(within(dialog).getByText('4 类 · 4 项')).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: '导出' }))
 
@@ -453,9 +446,7 @@ describe('SyncTab import', () => {
         ['providers'],
         ['models'],
         ['agents'],
-        ['skills'],
         ['environments'],
-        ['mcp-servers'],
         ['plugins'],
         ['config-sync', 'inventory'],
       ]) {

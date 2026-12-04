@@ -3,7 +3,6 @@ package capability
 import (
 	"context"
 	"encoding/json"
-	"reflect"
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -17,7 +16,7 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	}
 	want := []string{
 		"fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep", "fs.read", "fs.write", "fs.write.preview",
-		"lsp.goto-definition", "lsp.java-decompile", "lsp.workspace-symbols", "process.exec", "skill.install",
+		"lsp.goto-definition", "lsp.java-decompile", "lsp.workspace-symbols", "process.exec",
 	}
 	if len(schemas) != len(want) {
 		t.Fatalf("got %d schemas, want %d", len(schemas), len(want))
@@ -68,15 +67,5 @@ func TestSchemas_DeclareEveryCapability(t *testing.T) {
 	}
 	if position.Description != "1-based character offset at the target position. Defaults to 1." {
 		t.Fatalf("character description=%q", position.Description)
-	}
-
-	var install struct {
-		Required []string `json:"required"`
-	}
-	if err := json.Unmarshal(schemas["skill.install"], &install); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(install.Required, []string{"transferId", "package", "version", "skill"}) {
-		t.Fatalf("skill.install required=%v", install.Required)
 	}
 }

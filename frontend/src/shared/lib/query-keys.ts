@@ -15,11 +15,6 @@ export const queryKeys = {
     all: ['tools'] as const,
     list: ['tools', 'list'] as const,
   },
-  skills: {
-    all: ['skills'] as const,
-    list: ['skills', 'list'] as const,
-    packages: ['skills', 'packages'] as const,
-  },
   plugins: {
     all: ['plugins'] as const,
     list: ['plugins', 'list'] as const,
@@ -32,11 +27,6 @@ export const queryKeys = {
     detail: (id: string) => ['environments', 'detail', id] as const,
     events: (id: string) => ['environments', 'events', id] as const,
     runtime: (id: string) => ['environments', 'runtime', id] as const,
-  },
-  mcpServers: {
-    all: ['mcp-servers'] as const,
-    list: () => ['mcp-servers', 'list'] as const,
-    detail: (name: string) => ['mcp-servers', 'detail', name] as const,
   },
   threads: {
     all: ['threads'] as const,

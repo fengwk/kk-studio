@@ -347,7 +347,7 @@ Builtin 将冻结规格与 `request_head_entry_id` 对应的历史组装成中�
 | JSON 列 | 保存内容 |
 | --- | --- |
 | `call` | 调用 ID、工具名、参数 |
-| [`binding`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/ToolBindingJsonCodec.java) | `definition`、`contributor`、`environmentSupport`、`environmentId`、`environmentName`、`configuredSkills` |
+| [`binding`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/ToolBindingJsonCodec.java) | `definition`、`contributor`、`environmentSupport`、`environmentId`、`environmentName` |
 | `approval` | 决策、决策 ID、操作者、原因、时间、可选编辑审查 |
 | `input_receipt` | `submissionId`、`actor`、`acceptedAt` |
 | `result` / `error` | 互斥的终态字段；`result` 可携带工具返回的业务错误标记 |

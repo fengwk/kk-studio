@@ -1183,18 +1183,6 @@ export const chatCatalog = {
     'en-US': 'none',
     'zh-CN': '无',
   },
-  'ai.runtime.debug.skillsTitle': {
-    'en-US': 'SKILLS',
-    'zh-CN': '技能',
-  },
-  'ai.runtime.debug.noSkills': {
-    'en-US': 'No skills',
-    'zh-CN': '暂无技能',
-  },
-  'ai.runtime.debug.skillAriaPrefix': {
-    'en-US': 'Skill',
-    'zh-CN': '技能',
-  },
   'ai.runtime.debug.subagentsLabel': {
     'en-US': 'Subagents:',
     'zh-CN': '子 Agent：',
@@ -1278,18 +1266,6 @@ export const chatCatalog = {
   'ai.runtime.debug.inspector.inputSchema': {
     'en-US': 'Input Schema JSON:',
     'zh-CN': '输入 Schema JSON：',
-  },
-  'ai.runtime.debug.inspector.skillName': {
-    'en-US': 'Skill Name',
-    'zh-CN': '技能名称',
-  },
-  'ai.runtime.debug.inspector.package': {
-    'en-US': 'Package',
-    'zh-CN': '包名',
-  },
-  'ai.runtime.debug.inspector.promptXml': {
-    'en-US': 'Prompt XML:',
-    'zh-CN': '提示词 XML：',
   },
   'ai.runtime.debug.inspector.cacheTitle': {
     'en-US': 'Cache Policy',

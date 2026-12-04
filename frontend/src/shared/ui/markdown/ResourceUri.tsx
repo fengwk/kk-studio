@@ -20,10 +20,6 @@ export function ResourceUri({ uri, label, image = false }: {
   const { t } = useI18n()
   const match = FILE_RESOURCE_URI.exec(uri)
   const resourceId = match?.[1]
-
-  if (uri.startsWith('resource://skills/')) {
-    return <span className="md-resource-unavailable">{label ?? uri} — {t('ai.resource.unsupported')}</span>
-  }
   if (resourceId == null || !sessionId) {
     return <span className="md-resource-unavailable">{label ?? uri} — {t('ai.resource.unavailable')}</span>
   }

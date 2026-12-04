@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -18,7 +17,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
-	"github.com/fengwk/kk-studio/daemon/internal/skill"
 	"github.com/fengwk/kk-studio/daemon/internal/transport"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
@@ -38,7 +36,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	// The directory lock is held for the whole daemon lifetime: it is acquired before process
 	// supervision starts and released after the supervisor's shutdown attempt.
-	temporaryResources, cleanupDataDirectory, err := prepareDataDirectory(ctx, initial, &runErr)
+	temporaryResources, cleanupDataDirectory, err := prepareDataDirectory(initial, &runErr)
 	if err != nil {
 		return err
 	}
@@ -108,9 +106,8 @@ func startProcessSupervision(runErr *error) (native.UpdateSupervisor, func(), er
 	}, nil
 }
 
-// prepareDataDirectory creates the private data directory, holds its single-instance lock, drops
-// any abandoned skill staging directory and opens the temporary resource store.
-func prepareDataDirectory(ctx context.Context, initial config.DaemonConfig, runErr *error) (*coding.TextOutputStore, func(), error) {
+// prepareDataDirectory creates the private data directory, holds its single-instance lock, and opens the temporary resource store.
+func prepareDataDirectory(initial config.DaemonConfig, runErr *error) (*coding.TextOutputStore, func(), error) {
 	if err := native.EnsurePrivateDirectory(initial.DataDir); err != nil {
 		return nil, nil, productionFailure("daemon data directory is unavailable", err)
 	}
@@ -125,10 +122,6 @@ func prepareDataDirectory(ctx context.Context, initial config.DaemonConfig, runE
 	// process shutdown does not persist proof that the editor no longer needs its descriptors.
 	if hasPossibleIDEOrphan(initial.DataDir) {
 		slog.Info("Possible IDE orphan descriptors retained", "resource", "ide/views", "reason", "previous process exit and draft safety are not proven")
-	}
-	if err := (&skill.Installer{DataDir: initial.DataDir}).CleanupStaging(ctx); err != nil {
-		releaseLock()
-		return nil, nil, productionFailure("abandoned skill staging cleanup failed", err)
 	}
 	temporaryResources, err := coding.TextOutputStoreForDataDir(initial.DataDir)
 	if err != nil {
@@ -241,7 +234,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		})
 	})
 	resourceControl := &runtimeResourceControl{}
-	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, environmentConfig.Current, assembly.networks, resourceControl))
+	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade))
 	if err != nil {
 		return nil, nil, productionFailure("daemon capability declarations are incomplete", err)
 	}
@@ -282,7 +275,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 // productionCapabilities is the single registration point for daemon capabilities. The
 // runtime and the production assembly test consume this map so every registered capability
 // carries the same execution-exit obligations.
-func productionCapabilities(lspFacade *lsp.Facade, current func() config.DaemonConfig, networks *networkRuntimeStore, control *runtimeResourceControl) map[string]daemonruntime.CapabilityExecutor {
+func productionCapabilities(lspFacade *lsp.Facade) map[string]daemonruntime.CapabilityExecutor {
 	capabilities := coding.Provider{LSPStatus: func(file string) (string, bool) {
 		support := lspFacade.Support(file)
 		if support.Language == nil {
@@ -293,7 +286,6 @@ func productionCapabilities(lspFacade *lsp.Facade, current func() config.DaemonC
 	for id, handler := range lspFacade.Capabilities() {
 		capabilities[id] = handler
 	}
-	capabilities["skill.install"] = skillCapability(current, networks, control)
 	return capabilities
 }
 
@@ -378,15 +370,6 @@ func (c *runtimeResourceControl) Commit(ctx context.Context, invocationID, trans
 	return c.runtime.Commit(ctx, invocationID, transferID, uploadID)
 }
 
-type ticketRequester struct {
-	runtime      *daemonruntime.Runtime
-	invocationID string
-}
-
-func (r ticketRequester) RequestTicket(ctx context.Context, transferID string) (*protocol.ResourceDownloadTicket, error) {
-	return r.runtime.RequestResourceDownloadTicket(ctx, r.invocationID, transferID)
-}
-
 type dynamicResourceUploader struct {
 	networks *networkRuntimeStore
 	control  transport.UploadControl
@@ -399,32 +382,6 @@ func (u dynamicResourceUploader) Upload(ctx context.Context, invocationID string
 	}
 	defer release()
 	return (&transport.ResourceUploader{Control: u.control, Network: network}).Upload(ctx, invocationID, content)
-}
-
-func skillCapability(current func() config.DaemonConfig, networks *networkRuntimeStore, control *runtimeResourceControl) daemonruntime.CapabilityExecutor {
-	return func(ctx context.Context, call daemonruntime.CapabilityCall, capability daemonruntime.CapabilityContext) (daemonruntime.CapabilityResult, error) {
-		if capability.ConfirmExecutionExit != nil {
-			defer capability.ConfirmExecutionExit()
-		}
-		applied := current()
-		network, release, err := networks.acquire()
-		if err != nil {
-			return skillFailure(call.InvocationID, "skill.install: outbound network is unavailable"), nil
-		}
-		defer release()
-		installer := skill.Installer{DataDir: applied.DataDir, Downloader: &transport.ResourceDownloader{
-			Network: network, Requester: ticketRequester{runtime: control.runtime, invocationID: call.InvocationID},
-		}}
-		result, _, err := installer.Install(ctx, json.RawMessage(call.Arguments))
-		if err != nil {
-			return skillFailure(call.InvocationID, err.Error()), nil
-		}
-		return daemonruntime.CapabilityResult{CallID: call.InvocationID, Details: result, Contents: []daemonruntime.ResultContent{{Type: "text", Text: string(result)}}}, nil
-	}
-}
-
-func skillFailure(callID, message string) daemonruntime.CapabilityResult {
-	return daemonruntime.CapabilityResult{CallID: callID, Error: true, Details: json.RawMessage(`{"code":"FAILED"}`), Contents: []daemonruntime.ResultContent{{Type: "text", Text: message}}}
 }
 
 type productionUpdateRunner struct {
@@ -467,4 +424,3 @@ func proxyPolicy(applied config.DaemonConfig) (*transport.ProxyPolicy, error) {
 var _ daemonruntime.ConnectionFactory = connectionFactory(nil)
 var _ daemonruntime.ResourceUploader = dynamicResourceUploader{}
 var _ transport.UploadControl = (*runtimeResourceControl)(nil)
-var _ skill.ResourceDownloader = (*transport.ResourceDownloader)(nil)

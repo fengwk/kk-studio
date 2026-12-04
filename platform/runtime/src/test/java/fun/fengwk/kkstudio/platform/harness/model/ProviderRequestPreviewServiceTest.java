@@ -202,7 +202,7 @@ class ProviderRequestPreviewServiceTest {
     EntryPath sessionTree = toolRoundPath();
     when(runtime.getSessionEntries(SESSION_ID)).thenReturn(sessionTree.entries());
     when(turnResolver.planHistorical(any(), any(), any()))
-        .thenReturn(new LiveTurnPlan.Planned(spec(), CONTEXT_WINDOW, List.of(), List.of()));
+        .thenReturn(new LiveTurnPlan.Planned(spec(), CONTEXT_WINDOW, List.of()));
     when(providerResolution.resolve(eq(ProviderType.OPENAI), any()))
         .thenAnswer(
             invocation ->
@@ -275,7 +275,6 @@ class ProviderRequestPreviewServiceTest {
                     8_192,
                     ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session")),
                 CONTEXT_WINDOW,
-                List.of(),
                 List.of()));
     when(providerResolution.resolve(eq(ProviderType.OPENAI), any()))
         .thenAnswer(
@@ -490,7 +489,7 @@ class ProviderRequestPreviewServiceTest {
                     new ThreadConstraints(COMPACTION_OUTPUT_BUDGET / 2, false))));
     when(runtime.getSessionEntries(CHILD_SESSION_ID)).thenReturn(childEntries());
     when(turnResolver.planHistorical(eq(CHILD_THREAD_ID), eq(SESSION_ID), any()))
-        .thenReturn(new LiveTurnPlan.Planned(groupSpec, CONTEXT_WINDOW, List.of(), List.of()));
+        .thenReturn(new LiveTurnPlan.Planned(groupSpec, CONTEXT_WINDOW, List.of()));
     when(providerResolution.resolve(eq(ProviderType.OPENAI), any()))
         .thenAnswer(
             invocation ->
@@ -528,7 +527,6 @@ class ProviderRequestPreviewServiceTest {
                     plannedOutputTokens,
                     ProviderCacheControl.session(PromptCacheRetention.SHORT, "child-session")),
                 CONTEXT_WINDOW,
-                List.of(),
                 List.of()));
     when(providerResolution.resolve(eq(ProviderType.OPENAI), any()))
         .thenAnswer(

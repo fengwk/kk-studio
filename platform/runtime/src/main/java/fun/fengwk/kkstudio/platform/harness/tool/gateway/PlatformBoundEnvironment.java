@@ -86,8 +86,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
             new EnvironmentCapabilityCall(
                 remoteExecutionId.toString(), request.call().argumentsJson()),
             request.timeout(),
-            expectedFile,
-            request.resourceDownload());
+            expectedFile);
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
         listener(terminal, progress, remoteExecutionId);

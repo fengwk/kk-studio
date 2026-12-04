@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 
 /**
- * 配置同步的八个可选配置集合。
+ * 配置同步的六个可选配置集合。
  *
  * <p>wire 值固定为小驼峰集合名；YAML 顶层键、inventory、导出选择与导入结果都用同一个值，前后端共享。
  */
@@ -14,9 +14,7 @@ public enum ConfigSyncKind {
   PROVIDERS("providers"),
   MODELS("models"),
   AGENTS("agents"),
-  SKILL_PACKAGES("skillPackages"),
   ENVIRONMENTS("environments"),
-  MCP_SERVERS("mcpServers"),
   SETTINGS("settings"),
   PLUGINS("plugins");
 

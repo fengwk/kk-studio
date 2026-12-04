@@ -2,7 +2,7 @@
 
 `kk-studio` 是面向可信用户部署的自托管 AI 工作台。你可以在浏览器中接入模型
 Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent 使用本机文件、命令、
-代码检索、LSP、Skill、MCP 和 Subagent。
+代码检索、LSP、Agent Skills 和 Subagent。
 
 最短使用链路：
 
@@ -19,9 +19,8 @@ Provider，定义 Agent，进行可恢复的流式对话，并按需让 Agent �
 | --- | --- |
 | Workspace 与 Agent | 成员共享目录和 Session/Canvas，可进行流式对话、创建历史分支、调用工具和恢复执行 |
 | Model Catalog | 分别管理 Provider、真实模型 ID、上下文限制、能力、Variant、价格与按顺序降级的模型组 |
-| Agent 能力组合 | 为 Agent 选择模型、系统提示词、Tools、Skills 和 Subagents；运行环境在 Thread 中选择 |
+| Agent 能力组合 | 为 Agent 选择模型、系统提示词、Tools、Agent Skills 名称和 Subagents；运行环境在 Thread 中选择 |
 | Environment | 通过独立 Daemon 在指定主机上执行文件读写、搜索、命令和 LSP 能力 |
-| MCP | 注册 Streamable HTTP MCP Server，发现其工具并作为 Agent 可选工具执行 |
 | Canvas | 用节点组织文本与媒体，通过资源引用和显式 Function 运行完成裁剪、生成或 ComfyUI 处理 |
 
 当前内置模型协议包括 OpenAI Chat Completions、OpenAI Responses、Anthropic
@@ -83,7 +82,7 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
      “目录默认参数”可为常见模型一键填入这些值。
 3. 打开 [Agent](http://localhost:8080/settings/agents)，新建 Agent。
    - 选择 Model，填写系统提示词。
-   - 第一次对话可以先不配置 Tools、Skills 或 Subagents。
+   - 第一次对话可以先不配置 Tools、Agent Skills 或 Subagents。
 4. 打开[设置 → 系统 → 工作空间](http://localhost:8080/settings/workspaces)，创建一个 Workspace，在成员管理中分配要使用它的账号。管理员要使用这个空间，也需要显式加入。
 5. 使用已分配的账号打开 Workspace，创建 Session，发送第一条消息开始对话。未设置空间默认 Agent 时，在草稿中为这次会话选择 Agent。
 
@@ -100,7 +99,7 @@ Catalog 将连接信息、模型能力和 Agent 行为分开管理：
 3. 创建后打开的弹窗或卡片上的**“安装 / 覆盖”**只选择目标操作系统（默认按当前浏览器平台预选），
    点击**“复制安装命令”**。命令携带 5 分钟内有效的一次性安装码，到目标主机执行后才会下载含凭据的
    脚本并部署；请勿分享该命令。
-4. Studio 的 Environment 页面显示 `READY` 后，为 Agent 选择需要的 Tools 或 Skills，并在工作区
+4. Studio 的 Environment 页面显示 `READY` 后，为 Agent 选择需要的 Tools 或 Agent Skills，并在工作区
    的 Thread 设置中选择这个 Environment。Environment 不绑定在 Agent 定义上。
 
 每张 Environment 卡片在主机上是一套独立安装，安装根固定为 `~/.kk-studio/environments/<environmentId>`

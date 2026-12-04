@@ -68,13 +68,6 @@ func TestProductionRuntimeEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stagingPath := filepath.Join(initial.DataDir, "skills", ".staging-interrupted")
-	if err := os.MkdirAll(stagingPath, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(stagingPath, "partial.zip"), []byte("partial"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	outputStore, err := coding.TextOutputStoreForDataDir(initial.DataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -146,9 +139,6 @@ func TestProductionRuntimeEndToEnd(t *testing.T) {
 	}
 	if ready.MessageType != protocol.MessageType_READY || ready.GetReady().GetDaemonVersion() != config.DaemonVersion {
 		t.Fatalf("first runtime response=%v; want READY", ready)
-	}
-	if _, err := os.Stat(stagingPath); !os.IsNotExist(err) {
-		t.Fatalf("startup skill staging path still exists: err=%v", err)
 	}
 	writeControlEnvelope(t, bodyWriter, &protocol.Envelope{
 		MessageType: protocol.MessageType_TEMPORARY_RESOURCE_POLICY, EnvironmentId: proto.String(e2eEnvironmentID),

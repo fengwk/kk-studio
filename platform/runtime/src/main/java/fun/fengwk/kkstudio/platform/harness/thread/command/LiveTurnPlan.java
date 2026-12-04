@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.harness.thread.command;
 
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
-import fun.fengwk.kkstudio.platform.harness.task.SkillPromptEntry;
 
 import java.util.List;
 import java.util.Objects;
@@ -11,8 +10,8 @@ import java.util.Objects;
  * {@link DatabaseTurnResolver} 的只读 live 规划结果。
  *
  * <p>正式 Turn 与 Debug 预览消费的是同一次规划：{@link Planned} 携带的 {@link ModelRequestSpec} 就是运行时冻结进
- * ModelInvocation 的那个 spec，候选 Tool / Skill 事实只是同一次解析的结构化投影，因此预览不可能与真实请求漂移。规划本身不写库、不做 CAS、不发
- * Package、不触发 sync。
+ * ModelInvocation 的那个 spec，候选 Tool 事实只是同一次解析的结构化投影，因此预览不可能与真实请求漂移。规划本身不写库、不做 CAS、不发 Package、不触发
+ * sync。
  *
  * <p>{@link Rejected} 只承载稳定 error code 与供运行期 {@code AssistantError} 使用的自由文本 detail；对外 Debug 投影只使用
  * code， 绝不回显 detail。基础设施与编程异常不经由本类型表达，它们照常向上传播。
@@ -20,11 +19,7 @@ import java.util.Objects;
 public sealed interface LiveTurnPlan permits LiveTurnPlan.Planned, LiveTurnPlan.Rejected {
 
   /** 规划成功：冻结请求加上仅供结构化投影的候选事实。 */
-  record Planned(
-      ModelRequestSpec spec,
-      int contextWindow,
-      List<CandidateTool> candidateTools,
-      List<PlannedSkill> skills)
+  record Planned(ModelRequestSpec spec, int contextWindow, List<CandidateTool> candidateTools)
       implements LiveTurnPlan {
 
     public Planned {
@@ -33,7 +28,6 @@ public sealed interface LiveTurnPlan permits LiveTurnPlan.Planned, LiveTurnPlan.
         throw new IllegalArgumentException("contextWindow must be positive");
       }
       candidateTools = List.copyOf(Objects.requireNonNull(candidateTools, "candidateTools"));
-      skills = List.copyOf(Objects.requireNonNull(skills, "skills"));
     }
   }
 
@@ -73,35 +67,6 @@ public sealed interface LiveTurnPlan permits LiveTurnPlan.Planned, LiveTurnPlan.
       inputSchemaJson = Objects.requireNonNull(inputSchemaJson, "inputSchemaJson");
       environmentSupport = Objects.requireNonNull(environmentSupport, "environmentSupport");
       provenance = Objects.requireNonNull(provenance, "provenance");
-    }
-  }
-
-  /**
-   * 一个 Agent 配置 Skill 的目录事实。
-   *
-   * @param packageName Skill 所属 Package 名
-   * @param name Package 内的 Skill 名
-   * @param description manifest 中的 Skill 描述
-   * @param packageVersion Package 当前发布版本或 Git commit SHA
-   * @param headCommit Package 最近检查到的 branch HEAD；从未成功检查时为 null
-   */
-  record PlannedSkill(
-      String packageName,
-      String name,
-      String description,
-      String packageVersion,
-      String headCommit) {
-
-    public PlannedSkill {
-      packageName = Objects.requireNonNull(packageName, "packageName");
-      name = Objects.requireNonNull(name, "name");
-      description = Objects.requireNonNull(description, "description");
-      packageVersion = Objects.requireNonNull(packageVersion, "packageVersion");
-    }
-
-    /** 仅供 Prompt 渲染的名称与描述。 */
-    public SkillPromptEntry promptEntry() {
-      return new SkillPromptEntry(name, description);
     }
   }
 }

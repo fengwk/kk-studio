@@ -27,14 +27,14 @@ class AgentPromptComposerTest {
   @Test
   void exposesOrderedNamedSections() {
     AgentPromptInput input =
-        input("Agent instructions.", environment(), List.of("read"), List.of(), List.of());
+        input("Agent instructions.", environment(), List.of("read"), List.of());
 
     assertEquals(
         List.of("agent", "environment", "harness", "paths"),
         List.copyOf(composer.composeSections(input).keySet()));
   }
 
-  /** 有环境且注入 read/edit/grep/bash：Environment 路径说明、环境事实、技能与子 Agent 全部出现。 */
+  /** 有环境且注入 read/edit/grep/bash：Environment 路径说明、环境事实与子 Agent 全部出现。 */
   @Test
   void rendersEnvironmentWithAllTools() {
     AgentPromptInput input =
@@ -42,7 +42,6 @@ class AgentPromptComposerTest {
             "You are a senior engineer.",
             environment(),
             List.of("read", "edit", "grep", "bash"),
-            List.of(skill("dev", "Development conventions.")),
             List.of(new SubagentBinding("explorer", "Read-only repository exploration.")));
 
     assertGolden("environment-all-tools.golden", input);
@@ -52,7 +51,7 @@ class AgentPromptComposerTest {
   @Test
   void rendersWithoutEnvironment() {
     AgentPromptInput input =
-        input(null, none(), List.of("read", "write", "grep", "bash"), List.of(), List.of());
+        input(null, none(), List.of("read", "write", "grep", "bash"), List.of());
 
     assertGolden("no-environment.golden", input);
   }
@@ -60,18 +59,17 @@ class AgentPromptComposerTest {
   /** 只读 Agent 不出现写入说明，且不注入与当前能力无关的 temp_dir。 */
   @Test
   void rendersReadOnlyAgentWithoutWriteInstructions() {
-    AgentPromptInput input =
-        input(null, environment(), List.of("read", "grep"), List.of(), List.of());
+    AgentPromptInput input = input(null, environment(), List.of("read", "grep"), List.of());
 
     String rendered = assertGolden("read-only.golden", input);
     assertFalse(rendered.contains("Keep them short and current"), rendered);
     assertFalse(rendered.contains("<temp_dir>"), rendered);
   }
 
-  /** 无工具 Agent（例如压缩）：只有 harness 段，不出现 paths/environment/skills/subagents。 */
+  /** 无工具 Agent（例如压缩）：只有 harness 段，不出现 paths/environment/subagents. */
   @Test
   void rendersOnlyHarnessForAgentWithoutTools() {
-    AgentPromptInput input = input(null, none(), List.of(), List.of(), List.of());
+    AgentPromptInput input = input(null, none(), List.of(), List.of());
 
     String rendered = assertGolden("no-tools.golden", input);
     assertEquals("[harness]", rendered.lines().findFirst().orElseThrow());
@@ -79,20 +77,17 @@ class AgentPromptComposerTest {
     assertFalse(rendered.contains("[environment]"), rendered);
   }
 
-  /** 技能只按配置顺序提供名称与描述，委派说明与清单出现。 */
+  /** 子代理委派说明与清单在未选择 Environment 时仍然出现。 */
   @Test
-  void rendersSkillsAndSubagentsWithoutEnvironment() {
+  void rendersSubagentsWithoutEnvironment() {
     AgentPromptInput input =
         input(
             null,
             none(),
             List.of("read"),
-            List.of(skill("dev", "Development conventions.")),
             List.of(new SubagentBinding("explorer", "Read-only repository exploration.")));
 
-    String rendered = assertGolden("skills-subagents.golden", input);
-    assertTrue(rendered.contains("<name>dev</name>"), rendered);
-    assertTrue(rendered.contains("<description>Development conventions.</description>"), rendered);
+    String rendered = assertGolden("subagents.golden", input);
     assertFalse(rendered.contains("<path>"), rendered);
     assertTrue(
         rendered.contains("The default `max_turns` is `" + DEFAULT_MAX_TURNS + "`."), rendered);
@@ -115,14 +110,12 @@ class AgentPromptComposerTest {
             null,
             environment,
             List.of("read"),
-            List.of(skill("a&b", "uses <angle> and \"quotes\" and 'apos'")),
             List.of(new SubagentBinding("x<y>", "desc & more")));
 
     String rendered = assertGolden("special-characters.golden", input);
     assertTrue(rendered.contains("<name>nas&lt;&amp;&gt;</name>"), rendered);
     assertTrue(rendered.contains("<user>dev&amp;user</user>"), rendered);
     assertTrue(rendered.contains("<home>/home/&lt;dev&gt;</home>"), rendered);
-    assertTrue(rendered.contains("<name>a&amp;b</name>"), rendered);
     assertTrue(rendered.contains("<name>x&lt;y&gt;</name>"), rendered);
   }
 
@@ -130,7 +123,7 @@ class AgentPromptComposerTest {
   @Test
   void rendersSubagentDescriptionFallbackFromTemplate() {
     AgentPromptInput input =
-        input(null, none(), List.of(), List.of(), List.of(new SubagentBinding("explorer", "  ")));
+        input(null, none(), List.of(), List.of(new SubagentBinding("explorer", "  ")));
 
     String rendered = renderSections(input);
 
@@ -144,7 +137,6 @@ class AgentPromptComposerTest {
         input(
             "Today is ${date}. Keep {{not_a_template}} and <&> as written.",
             none(),
-            List.of(),
             List.of(),
             List.of());
 
@@ -164,9 +156,8 @@ class AgentPromptComposerTest {
       String agentInstructions,
       CurrentEnvironmentContext environment,
       List<String> toolNames,
-      List<SkillPromptEntry> skills,
       List<SubagentBinding> subagents) {
-    return new AgentPromptInput(agentInstructions, environment, toolNames, skills, subagents);
+    return new AgentPromptInput(agentInstructions, environment, toolNames, subagents);
   }
 
   private static CurrentEnvironmentContext none() {
@@ -182,10 +173,6 @@ class AgentPromptComposerTest {
         "/home/dev",
         "/tmp",
         "Linux environment.");
-  }
-
-  private static SkillPromptEntry skill(String name, String description) {
-    return new SkillPromptEntry(name, description);
   }
 
   private String renderSections(AgentPromptInput input) {

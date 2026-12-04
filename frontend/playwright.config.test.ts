@@ -64,8 +64,8 @@ describe('playwright projects inventory', () => {
     'tool-card',
   ]
 
-  // 验证全部 9 套浏览器套件全部收敛为具名 project，无遗漏无重复
-  it('registers all 9 required projects without duplicates or omissions', () => {
+  // 验证全部浏览器套件收敛为具名 project，无遗漏无重复
+  it('registers all required projects without duplicates or omissions', () => {
     const projectNames = playwrightConfig.projects?.map((p) => p.name) ?? []
     expect(projectNames).toEqual(expectedProjects)
     expect(new Set(projectNames).size).toBe(expectedProjects.length)
@@ -271,7 +271,7 @@ describe('vite browser build contract', () => {
     expect(keys).toContain('resource-attachment-ide-harness')
     expect(keys).toContain('questionnaire-card-harness')
     expect(keys).toContain('canvas-editor-harness')
-    expect(keys.length).toBe(35)
+    expect(keys.length).toBe(34)
   })
 
   // 验证静态构建目标与 MPA 模式

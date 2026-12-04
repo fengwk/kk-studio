@@ -124,7 +124,7 @@ Workspace 授权隔离的是 Studio 内的数据，不是宿主操作系统。�
 
 **资源放置 ID 取自领域外键。** `workspace_resource.id` 是 `coalesce(session_id, canvas_id)` 的存储生成列和主键。写入只填 Session 或 Canvas 外键，保留两类外键及互斥约束。
 
-**Blob 的可用性由引用数决定。** `storage_blob.ref_count` 非空且非负：正数表示可用，0 表示待删除。新 Blob 从第一份引用开始；按 `(sha256, size_bytes)` 去重的部分唯一索引和 `ON CONFLICT` 使用同一谓词 `WHERE ref_count > 0`。retain、签名、消费、登记归档索引只接受正计数；release 原子递减，零计数不可复活。相同字节可以得到新 ID，不能覆盖旧 Blob 的媒体事实。保留持有边、提交后清扫、在途对象写入宽限及墓碑的 `next_attempt_at`、`retire_after`。引用计数对账只产出差异报告，不按报告自动删对象。见 [Blob 仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/persistence/StorageBlobRepository.java)和[回收入口](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageBlobManager.java)。
+**Blob 的可用性由引用数决定。** `storage_blob.ref_count` 非空且非负：正数表示可用，0 表示待删除。新 Blob 从第一份引用开始；按 `(sha256, size_bytes)` 去重的部分唯一索引和 `ON CONFLICT` 使用同一谓词 `WHERE ref_count > 0`。retain、签名、消费只接受正计数；release 原子递减，零计数不可复活。相同字节可以得到新 ID，不能覆盖旧 Blob 的媒体事实。保留持有边、提交后清扫、在途对象写入宽限及墓碑的 `next_attempt_at`、`retire_after`。引用计数对账只产出差异报告，不按报告自动删对象。见 [Blob 仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/persistence/StorageBlobRepository.java)和[回收入口](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageBlobManager.java)。
 
 **上传只声明 MIME，真实格式仍由服务端判断。** 前端声明缩放后实际上传文件的 MIME，不用源文件扩展名。原始和存储尺寸四列全空或全非空；有尺寸时，必须是合法图片 MIME，四个尺寸为正，并满足像素预算。浏览器直传图片须声明完整尺寸；服务端 staging 可没有尺寸，不能由 `image/png` 补造。完成上传和去重复用时，[上传校验](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadImageMetadata.java)仍核对声明与服务端事实，保留字节探针、长度、SHA、旋转、动画及 HEIC/HEIF 校验。
 
@@ -148,7 +148,7 @@ Storage 测试分别核对并发去重、零引用不可复活、墓碑清理，
 
 ## 空库切换与停止条件
 
-交付**只支持新的唯一 V1**：不搬旧 Workspace、旧定时任务或执行历史，不做旧 DTO/URL/WS/浏览器状态迁移，不用启动时回填成员，不让新旧应用混跑。新库先按生产 profile 初始化管理员，再由管理员创建空间、分配用户。全局配置如需复用，走[配置导入预检](operations/development-and-testing.md#配置导入与导出)；YAML 不是历史备份，不含分配、会话、画布、Blob 引用、上传渠道技能包和插件认证秘密。
+交付**只支持新的唯一 V1**：不搬旧 Workspace、旧定时任务或执行历史，不做旧 DTO/URL/WS/浏览器状态迁移，不用启动时回填成员，不让新旧应用混跑。新库先按生产 profile 初始化管理员，再由管理员创建空间、分配用户。全局配置如需复用，走[配置导入预检](operations/development-and-testing.md#配置导入与导出)；YAML 不是历史备份，不含分配、会话、画布、Blob 引用和插件认证秘密。
 
 实际切换需数据所有者另行批准。按[部署与恢复](operations/deployment.md#空库重建与恢复)确认维护窗口、停写并排空全部 Studio/Worker/Daemon，保存匹配版本的镜像、配置和数据库/S3 一致备份，隔离恢复验证后冻结旧环境。新环境不得因新库“零引用”清扫旧对象；不得修改旧 Flyway 校验和冒充迁移成功。唯一 Flyway owner 初始化独立空库，通过管理、授权、成员协作与拒绝路径验收后再开放流量。
 

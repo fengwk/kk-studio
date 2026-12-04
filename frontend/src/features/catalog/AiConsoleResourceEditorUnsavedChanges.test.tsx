@@ -21,7 +21,6 @@ vi.mock('@/shared/api/agent-service', () => ({
     listModels: vi.fn(),
     listAgents: vi.fn(),
     listTools: vi.fn(),
-    listSkillPackages: vi.fn(),
     createProvider: vi.fn(),
     updateProvider: vi.fn(),
     deleteProvider: vi.fn(),
@@ -46,7 +45,6 @@ function Harness() {
     models: true,
     agents: true,
     tools: true,
-    skills: true,
     environments: true,
   })
   const editor = controller.resourceEditorModal
@@ -162,7 +160,6 @@ describe('catalog resource editor unsaved changes', () => {
     vi.mocked(agentService.listModels).mockResolvedValue([model()])
     vi.mocked(agentService.listAgents).mockResolvedValue([agent()])
     vi.mocked(agentService.listTools).mockResolvedValue([])
-    vi.mocked(agentService.listSkillPackages).mockResolvedValue([])
     vi.mocked(agentService.createProvider).mockResolvedValue(provider())
   })
 

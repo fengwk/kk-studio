@@ -19,7 +19,7 @@ Environment 资源、daemon envelope scope、分支执行路由与 Harness Work 
 id / inputSchema / defaultTimeout
 ```
 
-目录按固定 canonical 顺序排列，共 12 项：
+目录按固定 canonical 顺序排列，共 11 项：
 
 | capabilityId | 默认超时 | `workdir` | 模型映射 |
 | --- | --- | --- | --- |
@@ -34,9 +34,8 @@ id / inputSchema / defaultTimeout
 | `lsp.goto-definition` | 3 分钟 | 无 | `lsp_goto_definition` |
 | `lsp.workspace-symbols` | 3 分钟 | 无 | `lsp_workspace_symbols` |
 | `lsp.java-decompile` | 3 分钟 | 无 | `lsp_java_decompile` |
-| `skill.install` | 5 分钟 | 无 | 内部技能安装 |
 
-`fs.edit.preview`、`fs.write.preview` 与 `skill.install` 只由内部调用，不映射为模型工具；其余 9 项由 Contributor 映射为模型工具。
+`fs.edit.preview` 与 `fs.write.preview` 只由内部调用，不映射为模型工具；其余 9 项由 Contributor 映射为模型工具。
 [`EnvironmentCapabilityIds`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityIds.java)
 固化标识；Contributor 的 visibility 决定模型选择面。
 
@@ -116,7 +115,6 @@ SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS / TEMPORARY_R
 INVOKE / STARTED / PROGRESS / COMPLETED / FAILED
 CANCEL / RECOVER / RECOVER_NOT_FOUND / CANCELLED / EXECUTION_EXITED / ERROR
 RESOURCE_UPLOAD_REQUEST / RESOURCE_UPLOAD_TICKET / RESOURCE_UPLOAD_COMMIT
-RESOURCE_DOWNLOAD_REQUEST / RESOURCE_DOWNLOAD_TICKET
 UPDATE / UPDATE_RESULT
 IDE_COMMAND / IDE_RESULT
 IDE_LEASE
@@ -208,7 +206,7 @@ runtimeStatus: {
 
 `configuration.appliedVersion` 缺失表示当前进程尚无可用配置；存在时 `proxyUrl` 缺失表示该版本明确直连。`error` 只携带最近一次应用失败的稳定规则与字段，不回显命令参数、token 或原始输入。版本更新状态与配置应用状态在增量变化时通过 `RUNTIME_STATUS` 或心跳载荷同步；无更新时 `update` 为 null。Server 仅在接受更高 revision 后替换缓存；同 revision 内容不同是协议错误，更低 revision 视为迟到快照忽略。
 
-`IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道；`IDE_LEASE` 承载 IDE 租约批量证明下发。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）与资源下载控制消息（`RESOURCE_DOWNLOAD_REQUEST`、`RESOURCE_DOWNLOAD_TICKET`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传与 GET 下载由 Daemon 直连对象存储。
+`IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道；`IDE_LEASE` 承载 IDE 租约批量证明下发。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
 
 ### 数据面环境隧道与多节点路由
 
@@ -389,10 +387,10 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 携带心跳超时（同时用作租约期限）、资源字节上限与临时资源 TTL/扫描间隔，以 supplier 注入并在每个判定点现读，因此宿主修改配置立即
 生效，核心不缓存配置；临时资源策略在同一连接的心跳通道按需推送 `TEMPORARY_RESOURCE_POLICY`，只对尚未回收的 workspace 生效。[`EnvironmentSessionListener`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentSessionListener.java)
 在每次 READY 后于锁外唤醒宿主；生产组合 listener 依次唤醒 Harness Work dispatcher、异步
-Skill Package 对账与远端退出对账，三者失败彼此隔离，也不回滚已经成立的 READY 会话。另一个 Daemon 实例在本节点接管某个 Environment 时，
+远端退出对账，失败彼此隔离，也不回滚已经成立的 READY 会话。另一个 Daemon 实例在本节点接管某个 Environment 时，
 连接服务关闭该 Environment 的旧会话，使旧连接上的全部隧道子流失败；绑定旧代际的 IDE ticket 与 cookie 在下一次使用时由
 [`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeGenerationState.java) 判定为 `REPLACED` 并返回 409。同一实例断线重连不触发该接管路径。
-生产组合 listener 的 READY、心跳与 Skill 状态宿主动作独立隔离失败；失败时以 WARN 记录 Environment ID、
+生产组合 listener 的 READY、心跳与宿主动作独立隔离失败；失败时以 WARN 记录 Environment ID、
 动作名与异常类型，不输出异常正文。租约断开与释放的数据库写入失败按未成功处理，同时记录操作与 Environment ID。
 
 持久化实现（连接注册、租约、上传行与对象存储）与 WebSocket 传输实现在 `platform-runtime` 与 `web` 模块完成适配；`platform-daemon-server` 只定义窄端口语义，不感知 SQL、bucket、对象 key 或 Spring。
@@ -413,7 +411,7 @@ Skill Package 对账与远端退出对账，三者失败彼此隔离，也不回
 测试守卫：
 
 - [`EnvironmentIdTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/EnvironmentIdTest.java) 与 [`EnvironmentCapabilityIdTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityIdTest.java)：身份与 capability id 的 canonical 解析与拒绝规则。
-- [`EnvironmentCapabilityCatalogTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalogTest.java)：12 项能力的固定顺序、workdir schema 边界与模型/内部能力映射。
+- [`EnvironmentCapabilityCatalogTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalogTest.java)：11 项能力的固定顺序、workdir schema 边界与模型/内部能力映射。
 - [`EnvironmentCapabilityContractTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityContractTest.java) 与 [`EnvironmentCapabilityTransportTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransportTest.java)：请求归一化与 timeout 原样传递、结果体积边界、发送异常分类、事件顺序与终态唯一。
 - [`ControlProtocolCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodecTest.java)：成帧大端长度、超限防爆（16 MiB 上限）、强类型 Protobuf 消息往返与各消息类型字段校验。
 - [`DaemonReadyMetadataCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodecTest.java)：宿主 metadata 只接受 `{daemonVersion, hostInfo}` wire 形状，未知字段、缺失字段与非法值都被拒绝。

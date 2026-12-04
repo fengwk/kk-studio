@@ -201,8 +201,7 @@ public final class ProviderRequestPreviewService {
           new LiveTurnPlan.Planned(
               applyConstraints(planned.spec(), constraints),
               planned.contextWindow(),
-              planned.candidateTools(),
-              planned.skills());
+              planned.candidateTools());
     }
     return planAndEncode(plan, requestPath, recordedAt, requestHeadEntryId);
   }

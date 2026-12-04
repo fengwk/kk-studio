@@ -4,43 +4,18 @@ import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageRepository;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
-import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.TreeSet;
 
-/**
- * 解析全局 Agent、Skill 与 MCP 工具引用。
- *
- * <p>写入事务的锁序固定为 Skill package {@code FOR SHARE}、MCP server {@code FOR SHARE}、Agent {@code FOR
- * UPDATE}。 引用集合先完整收集再按 canonical name 升序加锁，锁后重读存在性，不边锁边遍历。
- */
+/** Resolves Agent and subagent references. */
 @AllArgsConstructor
 @Component
 public final class AgentReferenceResolver {
 
   private static final String AGENT_RESOURCE = "agent";
-  private static final String SKILL_RESOURCE = "skill";
-  private static final String TOOL_RESOURCE = "agent_tool";
-  private static final ContributorId MCP_CONTRIBUTOR = McpToolCatalog.CONTRIBUTOR_ID;
 
   private final AgentRepository agentRepository;
-  private final SkillPackageRepository skillPackageRepository;
-  private final McpServerRepository mcpServerRepository;
-  private final RuntimeToolCatalogSource toolCatalogSource;
 
   Agent requireAgent(String name) {
     Agent definition = agentRepository.getByName(name);
@@ -56,116 +31,6 @@ public final class AgentReferenceResolver {
       throw DomainException.notFound(AGENT_RESOURCE);
     }
     return definition;
-  }
-
-  /**
-   * 在任何 Agent 行锁之前，按 canonical name 升序共享锁定被引用的 Skill package 与 MCP server，并重读全部引用。
-   *
-   * <p>锁前收集每个 package 的全部 Skill、每个 MCP server 的全部工具。父行锁按稳定顺序各取一次。锁后逐项重查：Skill 必须仍在
-   * manifest；每个工具必须再次由目录解析为 {@code platform.mcp}，且工具行仍属于锁前的 server。目录解析消失时 fail closed。
-   * builtin/plugin 只有在锁前已经解析到明确的非 MCP 贡献时才跳过，不按名字猜测。
-   */
-  void requireReferencedLifecycles(List<SkillRefDTO> skills, List<String> toolNames) {
-    Map<String, TreeSet<String>> skillNames = skillNames(skills);
-    // 一次租用包住完整引用重读：锁前后与选择面都来自同一份目录快照。
-    try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-      RuntimeToolCatalog toolCatalog = lease.catalog();
-      Map<String, TreeSet<String>> mcpServers = mcpServers(toolCatalog, toolNames);
-      for (String packageName : new TreeSet<>(skillNames.keySet())) {
-        SkillPackage locked = skillPackageRepository.lockPackageForShare(packageName);
-        for (String skillName : skillNames.get(packageName)) {
-          if (locked == null || locked.findSkill(skillName) == null) {
-            throw DomainException.validation(
-                SKILL_RESOURCE, "unknown agent skills: " + packageName + "/" + skillName);
-          }
-        }
-      }
-      for (String serverName : new TreeSet<>(mcpServers.keySet())) {
-        McpServer locked =
-            mcpServerRepository
-                .lockForShare(serverName)
-                .orElseThrow(
-                    () ->
-                        DomainException.validation(
-                            TOOL_RESOURCE,
-                            "unknown agent tool: " + mcpServers.get(serverName).first()));
-        for (String toolName : mcpServers.get(serverName)) {
-          ToolContribution contribution = toolCatalog.findTool(toolName).orElse(null);
-          McpTool tool =
-              mcpServerRepository
-                  .lockToolForShare(toolName)
-                  .filter(candidate -> serverName.equals(candidate.serverName()))
-                  .orElse(null);
-          if (contribution == null
-              || !MCP_CONTRIBUTOR.equals(contribution.id().contributorId())
-              || tool == null
-              || !serverName.equals(locked.name())) {
-            throw DomainException.validation(TOOL_RESOURCE, "unknown agent tool: " + toolName);
-          }
-        }
-      }
-    }
-  }
-
-  private Map<String, TreeSet<String>> skillNames(List<SkillRefDTO> skills) {
-    Map<String, TreeSet<String>> names = new LinkedHashMap<>();
-    if (skills == null || skills.isEmpty()) {
-      return names;
-    }
-    List<String> missing = new ArrayList<>();
-    Map<String, String> packagesBySkillName = new LinkedHashMap<>();
-    for (SkillRefDTO ref : skills) {
-      String identity = ref == null ? "null" : ref.getPackageName() + "/" + ref.getName();
-      SkillPackage pkg =
-          ref == null ? null : skillPackageRepository.getPackage(ref.getPackageName());
-      if (ref == null || pkg == null || pkg.findSkill(ref.getName()) == null) {
-        if (!missing.contains(identity)) {
-          missing.add(identity);
-        }
-        continue;
-      }
-      String previousPackage = packagesBySkillName.putIfAbsent(ref.getName(), ref.getPackageName());
-      if (previousPackage != null && !previousPackage.equals(ref.getPackageName())) {
-        throw DomainException.validation(
-            SKILL_RESOURCE,
-            "agent skill names must be unique: "
-                + ref.getName()
-                + " is configured from both "
-                + previousPackage
-                + " and "
-                + ref.getPackageName());
-      }
-      names.computeIfAbsent(ref.getPackageName(), ignored -> new TreeSet<>()).add(ref.getName());
-    }
-    if (!missing.isEmpty()) {
-      missing.sort(String::compareTo);
-      throw DomainException.validation(
-          SKILL_RESOURCE, "unknown agent skills: " + String.join(", ", missing));
-    }
-    return names;
-  }
-
-  private Map<String, TreeSet<String>> mcpServers(
-      RuntimeToolCatalog toolCatalog, List<String> toolNames) {
-    Map<String, TreeSet<String>> servers = new LinkedHashMap<>();
-    if (toolNames == null || toolNames.isEmpty()) {
-      return servers;
-    }
-    for (String toolName : toolNames) {
-      ToolContribution contribution = toolCatalog.findTool(toolName).orElse(null);
-      if (contribution == null) {
-        throw DomainException.validation(TOOL_RESOURCE, "unknown agent tool: " + toolName);
-      }
-      if (!MCP_CONTRIBUTOR.equals(contribution.id().contributorId())) {
-        continue;
-      }
-      McpTool tool = mcpServerRepository.getTool(toolName).orElse(null);
-      if (tool == null || tool.serverName() == null) {
-        throw DomainException.validation(TOOL_RESOURCE, "unknown agent tool: " + toolName);
-      }
-      servers.computeIfAbsent(tool.serverName(), ignored -> new TreeSet<>()).add(toolName);
-    }
-    return servers;
   }
 
   /**

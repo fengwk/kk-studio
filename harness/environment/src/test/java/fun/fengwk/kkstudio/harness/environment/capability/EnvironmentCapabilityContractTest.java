@@ -51,7 +51,7 @@ class EnvironmentCapabilityContractTest {
   @Test
   void requestContainsOnlyCapabilityExecutionFields() {
     assertArrayEquals(
-        new String[] {"descriptor", "call", "timeout", "expectedFile", "resourceDownload"},
+        new String[] {"descriptor", "call", "timeout", "expectedFile"},
         componentNames(EnvironmentCapabilityExecutionRequest.class.getRecordComponents()));
   }
 
@@ -149,7 +149,7 @@ class EnvironmentCapabilityContractTest {
                 new EnvironmentCapabilityCall("call-1", "{\"path\":\"/srv/a\"}"),
                 Duration.ofSeconds(-1)));
     assertEquals(
-        List.of("descriptor", "call", "timeout", "expectedFile", "resourceDownload"),
+        List.of("descriptor", "call", "timeout", "expectedFile"),
         Arrays.stream(EnvironmentCapabilityExecutionRequest.class.getRecordComponents())
             .map(RecordComponent::getName)
             .toList());

@@ -24,7 +24,7 @@ Guidelines:
 4. Verify tests and browser behaviors accurately.
 5. Respect git hygiene and never push without authorization.
 
-Long paragraph: The model request preview provides transparency into system prompt instructions, active tools configured for execution, local and platform skills injected into the turn context, and subagents available for delegation. Long lines must wrap properly across narrow columns without sacrificing content readability or breaking layout containment. No horizontal overflow is permitted. All tokens and descriptions remain completely accessible to the user.
+Long paragraph: The model request preview provides transparency into system prompt instructions, active tools configured for execution, host-resolved skill names configured for the Agent, and subagents available for delegation. Long lines must wrap properly across narrow columns without sacrificing content readability or breaking layout containment. No horizontal overflow is permitted. All tokens and descriptions remain completely accessible to the user.
 
 Additional section instructions:
 - Ensure all repository inspections are grounded in workspace files.
@@ -38,7 +38,7 @@ Additional section instructions:
 
 Extended Operational Rules:
 - Rule A1: Every turn context must retain complete deterministic state.
-- Rule A2: Request previews must show frozen model parameters including system prompt, active tools, local skills, platform skills, and subagents.
+- Rule A2: Request previews must show frozen model parameters including system prompt, active tools, configured skill names, and subagents.
 - Rule A3: Scroll ownership must belong to the respective column wrapper and never propagate as nested scroll traps.
 - Rule A4: The composer at the bottom must remain statically docked, fully accessible, and unobstructed by debug inspectors.
 - Rule A5: Keyboard navigation across tabs must implement WAI-ARIA roving tabindex (ArrowLeft, ArrowRight, Home, End).
@@ -92,26 +92,12 @@ function createDebugData(): ThreadModelRequestDebugData {
         provenance: 'builtin:eval',
       },
     ],
-    skills: [
-      {
-        packageName: 'dev-tools',
-        name: 'dev',
-        description: 'Standard software engineering development workflow and checks.',
-        promptXml: '<skill name="dev">Run dev workflows and quality gates.</skill>',
-      },
-      {
-        packageName: 'git-workspace',
-        name: 'git-workspace',
-        description: 'Worktree isolated development management.',
-        promptXml: '<skill name="git-workspace">Manage git worktrees safely.</skill>',
-      },
-    ],
     subagents: [
       {
         name: 'helper',
         description: 'Execution and verification helper',
         tools: ['read'],
-        skills: [{ packageName: 'dev-tools', name: 'dev' }],
+        skills: ['dev'],
         subagents: [],
         configuration: { tools: ['read'] },
       },

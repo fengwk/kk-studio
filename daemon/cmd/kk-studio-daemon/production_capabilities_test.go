@@ -35,7 +35,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 	}
 	for _, id := range []string{
 		"fs.read", "fs.write", "fs.write.preview", "fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep",
-		"process.exec", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile", "skill.install",
+		"process.exec", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile",
 	} {
 		if !registered[id] {
 			t.Fatalf("production capability registration is missing %s", id)
@@ -210,7 +210,6 @@ func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFix
 		"lsp.java-decompile": productionArguments(t, map[string]any{
 			"path": fixture.lspTarget, "target": "jdt://contents/java.base/java/lang/String.class",
 		}),
-		"skill.install": "{}",
 	}
 }
 
@@ -249,12 +248,6 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 			t.Errorf("close supervisor: %v", err)
 		}
 	})
-	networks := newNetworkRuntimeStore(networkForTest(t, ""))
-	t.Cleanup(func() {
-		if err := networks.close(); err != nil {
-			t.Errorf("close network runtime: %v", err)
-		}
-	})
 	facade := lsp.NewFacade(supervisor, lsp.PoolOptions{})
 	prepared, err := facade.Prepare(nil, nil)
 	if err != nil {
@@ -272,7 +265,7 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if bash != "" {
 		applied.BashExecutable = &bash
 	}
-	capabilities := productionCapabilities(facade, func() config.DaemonConfig { return applied }, networks, &runtimeResourceControl{})
+	capabilities := productionCapabilities(facade)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

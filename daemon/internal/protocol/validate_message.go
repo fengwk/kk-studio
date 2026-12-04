@@ -37,10 +37,6 @@ func validateMessage(e *Envelope) error {
 			return err
 		}
 		return uuid(x.ResourceUploadCommit.GetUploadId(), "resourceUploadCommit.uploadId")
-	case *Envelope_ResourceDownloadRequest:
-		return uuid(x.ResourceDownloadRequest.GetTransferId(), "resourceDownloadRequest.transferId")
-	case *Envelope_ResourceDownloadTicket:
-		return validateDownloadTicket(x.ResourceDownloadTicket)
 	case *Envelope_TemporaryResourcePolicy:
 		return validateTemporaryResourcePolicy(x.TemporaryResourcePolicy)
 	case *Envelope_Update:

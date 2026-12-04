@@ -7,7 +7,6 @@ import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
 
 import java.time.Instant;
 import java.util.List;
@@ -46,9 +45,6 @@ public class HarnessModelRequestDebugDTO {
   /** 本次请求进入模型工具面的 Tool，按 Agent 配置顺序。 */
   private List<ToolDTO> tools;
 
-  /** 本次请求的 Skill 元数据，按 Agent 配置顺序。 */
-  private List<SkillDTO> skills;
-
   /** 本次请求的 subagent allowlist。 */
   private List<SubagentDTO> subagents;
 
@@ -84,23 +80,6 @@ public class HarnessModelRequestDebugDTO {
     private String provenance;
   }
 
-  /** 单个 Skill 的配置事实与实际 Prompt 片段。 */
-  @Data
-  public static class SkillDTO {
-
-    /** Skill 所属 Package 名。 */
-    private String packageName;
-
-    /** Package 内的 Skill 名。 */
-    private String name;
-
-    /** manifest 中的 Skill 描述。 */
-    private String description;
-
-    /** 实际进入 systemInstruction 的 Skill XML 片段。 */
-    private String promptXml;
-  }
-
   /**
    * subagent allowlist 元素：binding 事实（name/description）与目标 Agent 当前配置声明（tools/skills/subagents）。
    *
@@ -119,8 +98,8 @@ public class HarnessModelRequestDebugDTO {
     /** 目标 Agent 配置声明的模型可见 tool name，按声明顺序。 */
     private List<String> tools;
 
-    /** 目标 Agent 配置声明的 Skill 引用，按声明顺序；只含 {@code (packageName, name)} 身份。 */
-    private List<SkillRefDTO> skills;
+    /** 目标 Agent 配置声明的技能名称，按声明顺序。 */
+    private List<String> skills;
 
     /** 目标 Agent 配置声明的 subagent 短名，按声明顺序；不递归展开。 */
     private List<String> subagents;

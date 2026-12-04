@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityI
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTransport;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
-import fun.fengwk.kkstudio.harness.environment.capability.ResourceDownload;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
@@ -476,10 +475,6 @@ public final class EnvironmentDaemonServer
     requireHeldLease(environmentId, leaseToken, descriptor.id().value());
 
     ActiveInvocation active = newActiveInvocation(environmentId, invocationId, listener, session);
-    ResourceDownload download = request.resourceDownload();
-    if (download != null) {
-      active.downloadTransfers.put(download.transferId(), download.blobId());
-    }
 
     DaemonOfferResult outcome;
     RuntimeException sendFailure = null;

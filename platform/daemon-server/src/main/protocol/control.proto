@@ -37,8 +37,8 @@ enum MessageType {
   IDE_RESULT = 22;
   IDE_LEASE = 23;
   ERROR = 24;
-  RESOURCE_DOWNLOAD_REQUEST = 25;
-  RESOURCE_DOWNLOAD_TICKET = 26;
+  reserved 25, 26;
+  reserved "RESOURCE_DOWNLOAD_REQUEST", "RESOURCE_DOWNLOAD_TICKET";
   ENVIRONMENT_CONFIG = 27;
   EXECUTION_EXIT_ACK = 28;
 }
@@ -135,11 +135,11 @@ message Envelope {
     IdeResult ide_result = 25;
     IdeLease ide_lease = 26;
     Error error = 27;
-    ResourceDownloadRequest resource_download_request = 28;
-    ResourceDownloadTicket resource_download_ticket = 29;
     EnvironmentConfig environment_config = 30;
     ExecutionExitAck execution_exit_ack = 31;
   }
+  reserved 28, 29;
+  reserved "resource_download_request", "resource_download_ticket";
 }
 
 // HTTP 426 升级拒绝的 protobuf 载荷；只携带 Studio 当前 Daemon 目标版本。
@@ -342,27 +342,6 @@ message PresignedPut {
   optional string url = 2;
   map<string, string> headers = 3;
   optional int64 expires_at_epoch_ms = 4;
-}
-
-message PresignedGet {
-  optional string method = 1;
-  optional string url = 2;
-  optional int64 expires_at_epoch_ms = 3;
-}
-
-// Daemon 凭 invocationId 与 transferId 申请资源下载；允许的归档由服务端 invocation 冻结记录决定。
-message ResourceDownloadRequest {
-  optional string transfer_id = 1;
-}
-
-// 服务端签发的下载票据：READY 携带预签名 GET 事实；FAILED 只携带去敏说明。
-message ResourceDownloadTicket {
-  optional string transfer_id = 1;
-  TicketState state = 2;
-  PresignedGet presigned_get = 3;
-  optional int64 size = 4;
-  optional string sha256 = 5;
-  optional string message = 6;
 }
 
 message ResourceUploadCommit {

@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@/styles.css'
 import { ResourceEditorModal } from '@/features/catalog/AiConsoleResourceEditorModal'
-import type { CapabilityDirectory } from '@/features/catalog/CapabilitySelectionPanels'
 import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
 import { emptyModelDraft } from '@/features/catalog/ai-model-draft-codec'
 import { createPricingDraftKey, emptyModelPricingDraft } from '@/features/catalog/model-pricing-draft'
@@ -13,7 +12,6 @@ import type { ModelDraft } from '@/features/catalog/ai-console-types'
 import type {
   AgentDTO,
   ProviderDTO,
-  SkillPackageSummaryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
@@ -40,26 +38,7 @@ const SAMPLE_PROVIDER: ProviderDTO = {
 /** 离线工具目录：两个 provider kind，验证分组标题与搜索都基于真实候选。 */
 const SAMPLE_TOOLS: ToolCatalogEntryDTO[] = [
   { name: 'read', description: 'Read workspace files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } },
-  { name: 'web_search', description: 'Search the public web', provider: { kind: 'MCP', id: 'search', name: 'Search MCP' } },
-]
-
-/** 离线技能包：一个包内两个技能，选中值键为 `packageName:name`。 */
-const SAMPLE_SKILLS: SkillPackageSummaryDTO[] = [
-  {
-    packageName: 'engineering',
-    description: null,
-    packageVersion: 'fixture',
-    publishedAt: 0,
-    skills: [
-      { name: 'review', description: 'Review code changes' },
-      { name: 'deploy', description: 'Ship to an environment' },
-    ],
-    source: 'GIT',
-    updateAvailable: false,
-    version: '1',
-    createdAt: 0,
-    updatedAt: 0,
-  },
+  { name: 'web_search', description: 'Search the public web', provider: { kind: 'PLUGIN', id: 'search', name: 'Search plugin' } },
 ]
 
 /** 离线子代理目录：来源是全局 Agent 定义。 */
@@ -108,8 +87,6 @@ interface HarnessScenario {
   kind: 'model' | 'agent'
   edit: boolean
   errors: SubmitErrors | null
-  /** 技能目录查询失败：面板必须呈现失败与重试，而不是「目录为空」。 */
-  skillsDirectoryError: boolean
 }
 
 /** 场景全部由查询串决定：默认单模型创建弹窗，`scenario=agent` 切到 Agent，`errors=` 注入提交错误。 */
@@ -120,7 +97,6 @@ function readScenario(): HarnessScenario {
     kind: params.get('scenario') === 'agent' ? 'agent' : 'model',
     edit: params.has('edit'),
     errors: ERROR_FIXTURES[errorKey] ?? null,
-    skillsDirectoryError: params.get('directories') === 'error',
   }
 }
 
@@ -128,7 +104,6 @@ function readScenario(): HarnessScenario {
 export function CatalogEditorHarness() {
   const [scenario] = useState<HarnessScenario>(readScenario)
   const [submissions, setSubmissions] = useState(0)
-  const [retries, setRetries] = useState(0)
   const [formError, setFormError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<ResourceFieldKey, string>>>({})
   const [modelDraft, setModelDraft] = useState<ModelDraft>(() => {
@@ -158,11 +133,6 @@ export function CatalogEditorHarness() {
   })
   const [agentDraft, setAgentDraft] = useState(() => emptyAgentDraft())
 
-  const readyDirectory: CapabilityDirectory = { status: 'ready', retry: () => undefined }
-  const skillsDirectory: CapabilityDirectory = scenario.skillsDirectoryError
-    ? { status: 'error', retry: () => setRetries((current) => current + 1) }
-    : readyDirectory
-
   /** 受控提交：只记录次数并注入本场景的错误，绝不发起真实请求或跳转。 */
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -176,7 +146,6 @@ export function CatalogEditorHarness() {
       <div
         data-testid="harness-state"
         data-submit-count={submissions}
-        data-retry-count={retries}
         hidden
       />
       <ResourceEditorModal
@@ -191,10 +160,9 @@ export function CatalogEditorHarness() {
         models={FIXTURE_MODELS}
         agents={SAMPLE_AGENTS}
         toolCatalog={SAMPLE_TOOLS}
-        skills={SAMPLE_SKILLS}
         capabilityDirectories={
           scenario.kind === 'agent'
-            ? { tools: readyDirectory, skills: skillsDirectory, subagents: readyDirectory }
+            ? { tools: { status: 'ready', retry: () => undefined }, subagents: { status: 'ready', retry: () => undefined } }
             : undefined
         }
         providerDraft={emptyProviderDraft()}

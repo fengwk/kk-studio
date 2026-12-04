@@ -56,38 +56,3 @@ func validatePresignedPut(p *PresignedPut) error {
 	}
 	return nil
 }
-
-func validateDownloadTicket(t *ResourceDownloadTicket) error {
-	if err := uuid(t.GetTransferId(), "downloadTicket.transferId"); err != nil {
-		return err
-	}
-	switch t.State {
-	case TicketState_TICKET_READY:
-		if t.Message != nil {
-			return invalid("READY download ticket must not declare a message")
-		}
-		if t.PresignedGet == nil {
-			return invalid("downloadTicket.presignedGet is required")
-		}
-		if t.PresignedGet.GetMethod() != "GET" {
-			return invalid("presignedGet.method must be GET")
-		}
-		if err := requireString(t.PresignedGet.Url, "presignedGet.url", true, 4096); err != nil {
-			return err
-		}
-		if t.PresignedGet.ExpiresAtEpochMs == nil || t.PresignedGet.GetExpiresAtEpochMs() <= 0 {
-			return invalid("presignedGet.expiresAtEpochMs must be positive")
-		}
-		if t.Size == nil || t.GetSize() < 0 || t.GetSize() > maxSafeInteger {
-			return invalid("downloadTicket.size must be non-negative")
-		}
-		return sha(t.GetSha256(), "downloadTicket.sha256")
-	case TicketState_TICKET_FAILED:
-		if t.PresignedGet != nil || t.Size != nil || t.Sha256 != nil {
-			return invalid("FAILED download ticket requires a message only")
-		}
-		return requireString(t.Message, "downloadTicket.message", true, 512)
-	default:
-		return invalid("downloadTicket.state is required")
-	}
-}

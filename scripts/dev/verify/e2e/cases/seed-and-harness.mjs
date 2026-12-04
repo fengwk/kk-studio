@@ -169,12 +169,11 @@ registerCase({
   id: 'catalog.internal_tools_hidden',
   level: 'L1',
   title: '内部 HOST Tool 不进入 Agent 可选目录',
-  docs: 'GET /api/platform/tools 只返回 SELECTABLE Tool；load_skill/task 由 skills/subagents 派生激活，不能直接写入 Agent config.tools；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
+  docs: 'GET /api/platform/tools 只返回 SELECTABLE Tool；task 由 subagents 派生激活，不能直接写入 Agent config.tools；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
   async run(ctx) {
     const tools = (await ctx.call('GET', '/api/platform/tools')).json
     assert(Array.isArray(tools), JSON.stringify(tools))
     const names = tools.map((tool) => String(tool.name))
-    assert(!names.includes('load_skill'), `load_skill must be internal: ${JSON.stringify(names)}`)
     assert(!names.includes('task'), `task must be internal: ${JSON.stringify(names)}`)
     for (const tool of tools) {
       assertExactFields(tool, ['name', 'description', 'environmentSupport', 'provider'], 'Tool catalog entry')

@@ -56,7 +56,6 @@ final class DaemonConnectionSession implements DaemonSession {
   private final ExecutionExitReceiptLookup exitReceiptLookup;
   private final DaemonInvocationTracker invocationTracker;
   private final DaemonTransferCoordinator transferCoordinator;
-  private final DaemonDownloadCoordinator downloadCoordinator = new DaemonDownloadCoordinator();
   private final DaemonIdeCoordinator ideCoordinator;
   private final DaemonUpdateCoordinator updateCoordinator;
   private final Consumer<DaemonConnectionSession> onClosed;
@@ -314,7 +313,6 @@ final class DaemonConnectionSession implements DaemonSession {
   public void receive(Envelope envelope) {
     Objects.requireNonNull(envelope, "envelope");
     DaemonTransferCoordinator.PreparedTransfer prepared = null;
-    DaemonDownloadCoordinator.PreparedDownload preparedDownload = null;
     List<Runnable> deferred = new ArrayList<>();
     RuntimeException protocolError = null;
     boolean backlogFull = false;
@@ -343,7 +341,6 @@ final class DaemonConnectionSession implements DaemonSession {
             case RECOVER_NOT_FOUND -> handleRecoverNotFound(envelope, deferred);
             case RESOURCE_UPLOAD_REQUEST -> prepared = prepareUploadReserve(envelope);
             case RESOURCE_UPLOAD_COMMIT -> prepared = prepareUploadCommit(envelope);
-            case RESOURCE_DOWNLOAD_REQUEST -> preparedDownload = prepareDownload(envelope);
             case UPDATE_RESULT -> {
               requireReady();
               updateCoordinator.handleUpdateResult(
@@ -378,18 +375,8 @@ final class DaemonConnectionSession implements DaemonSession {
       return;
     }
     drainCallbacks();
-    executePrepared(prepared, preparedDownload);
-  }
-
-  /** 锁外执行已准备好的传输：传输本身会做网络与存储 IO，不能占用接收锁。 */
-  private void executePrepared(
-      DaemonTransferCoordinator.PreparedTransfer prepared,
-      DaemonDownloadCoordinator.PreparedDownload preparedDownload) {
     if (prepared != null) {
       transferCoordinator.executeTransfer(prepared, ticketService, invocationTracker);
-    }
-    if (preparedDownload != null) {
-      downloadCoordinator.executeDownload(preparedDownload, ticketService, invocationTracker);
     }
   }
 
@@ -407,15 +394,6 @@ final class DaemonConnectionSession implements DaemonSession {
     ActiveInvocation active = requireRegisteredInvocation(envelope, "resource upload control");
     return transferCoordinator.prepareUploadCommit(
         this, active, envelope.getResourceUploadCommit());
-  }
-
-  /** 下载申请：归档由服务端冻结记录决定，因此只校验 invocation 归属。 */
-  private DaemonDownloadCoordinator.PreparedDownload prepareDownload(Envelope envelope) {
-    requireReady();
-    UUID invocationId = parseInvocationId(envelope);
-    ActiveInvocation active = invocationTracker.registeredInvocation(environmentId, invocationId);
-    return downloadCoordinator.prepare(
-        this, active, invocationId.toString(), envelope.getResourceDownloadRequest());
   }
 
   /** 控制消息必须由本连接已登记且仍活跃的 invocation 发出。 */

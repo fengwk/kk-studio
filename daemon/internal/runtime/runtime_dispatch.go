@@ -34,7 +34,7 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 			return r.sendBoundError(e.InvocationId, "UPDATE requires a READY bound connection")
 		}
 		return r.handleUpdate(ctx, e)
-	case protocol.MessageType_RESOURCE_UPLOAD_TICKET, protocol.MessageType_RESOURCE_DOWNLOAD_TICKET:
+	case protocol.MessageType_RESOURCE_UPLOAD_TICKET:
 		if !ready {
 			return errors.New("resource ticket requires a READY bound connection")
 		}

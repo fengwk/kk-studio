@@ -24,10 +24,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import java.util.List;
 import java.util.Objects;
 
-/**
- * 全局 Agent CRUD：字段与结构化执行配置规范化、Model / Skill / MCP / subagent 引用的有序加锁校验、(name, version) CAS
- * 与删除前的引用检查。
- */
+/** 全局 Agent CRUD：字段与结构化执行配置规范化、Model / subagent 引用的有序加锁校验、(name, version) CAS 与删除前的引用检查。 */
 @Service
 public class AgentService {
 
@@ -77,7 +74,6 @@ public class AgentService {
     builtinExecutionValidator.validateCatalog(definition.execution());
     AgentConfigDTO config = configCodec.decode(definition.configJson());
     validateConfig(config);
-    referenceResolver.requireReferencedLifecycles(config.getSkills(), config.getTools());
     referenceResolver.requireSubagentsForCreate(definition.name(), config.getSubagents());
     try {
       if (!repository.create(definition)) {
@@ -102,7 +98,6 @@ public class AgentService {
     builtinExecutionValidator.validateCatalog(definition.execution());
     AgentConfigDTO config = configCodec.decode(definition.configJson());
     validateConfig(config);
-    referenceResolver.requireReferencedLifecycles(config.getSkills(), config.getTools());
     Agent locked = referenceResolver.requireAgentAndSubagentsForUpdate(name, config.getSubagents());
     ensureExpectedVersion(locked, expected);
     if (!repository.updateByName(definition, expected)) {

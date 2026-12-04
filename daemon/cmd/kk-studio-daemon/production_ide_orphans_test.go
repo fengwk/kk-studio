@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"log/slog"
 	"os"
@@ -51,7 +50,7 @@ func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
 				t.Error(err)
 			}
 		}()
-		_, cleanup, err := prepareDataDirectory(context.Background(), cfg, &runErr)
+		_, cleanup, err := prepareDataDirectory(cfg, &runErr)
 		if cleanup != nil {
 			cleanup()
 		}
@@ -60,7 +59,7 @@ func TestPrepareDataDirectoryPreservesUnprovenIDEOrphans(t *testing.T) {
 		}
 	}()
 	logs.Reset()
-	_, cleanup, err := prepareDataDirectory(context.Background(), cfg, &runErr)
+	_, cleanup, err := prepareDataDirectory(cfg, &runErr)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +97,7 @@ func TestPrepareDataDirectoryQuietWithoutIDEOrphan(t *testing.T) {
 				}
 			}
 			var runErr error
-			_, cleanup, err := prepareDataDirectory(context.Background(), cfg, &runErr)
+			_, cleanup, err := prepareDataDirectory(cfg, &runErr)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -28,6 +29,12 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** Agent 定义全局唯一并引用当前模型名称；记录存续期间名称不可变，硬删除后可同名重建。 */
 public class AgentServiceTest extends PostgresSpringTestSupport {
@@ -183,6 +190,64 @@ public class AgentServiceTest extends PostgresSpringTestSupport {
     agentProviderService.deleteProvider(provider.getName(), provider.getVersion());
   }
 
+  /** 两个并发写使用相同版本时必须串行完成，一个更新成功，另一个返回版本冲突。 */
+  @Test
+  void concurrentUpdatesOfTheSameAgentDoNotDeadlock() throws Exception {
+    String suffix = Long.toString(System.nanoTime());
+    ProviderDTO provider = provider("agent-concurrent-provider-" + suffix);
+    ModelDTO model = model(provider.getName(), "agent-concurrent-model-" + suffix);
+    String name = "agent-concurrent-" + suffix;
+    AgentDTO created = agentService.createAgent(agent(model.getName(), name));
+    AgentUpdateDTO left = update(created, "left");
+    AgentUpdateDTO right = update(created, "right");
+
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    CountDownLatch ready = new CountDownLatch(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<AgentDTO> first =
+          executor.submit(
+              () -> {
+                ready.countDown();
+                await(start);
+                return agentService.updateAgent(name, left);
+              });
+      Future<AgentDTO> second =
+          executor.submit(
+              () -> {
+                ready.countDown();
+                await(start);
+                return agentService.updateAgent(name, right);
+              });
+      assertTrue(ready.await(5, TimeUnit.SECONDS));
+      start.countDown();
+      List<Object> results = List.of(outcome(first), outcome(second));
+      assertEquals(
+          1, results.stream().filter(AgentDTO.class::isInstance).count(), results::toString);
+      assertEquals(
+          1,
+          results.stream()
+              .filter(
+                  result ->
+                      result instanceof DomainException domain
+                          && domain.code() == DomainErrorCode.VERSION_CONFLICT)
+              .count(),
+          results::toString);
+    } finally {
+      start.countDown();
+      executor.shutdownNow();
+    }
+
+    AgentDTO persisted =
+        agentService.listAgents().stream()
+            .filter(candidate -> candidate.getName().equals(name))
+            .findFirst()
+            .orElseThrow();
+    agentService.deleteAgent(persisted.getName(), persisted.getVersion());
+    agentModelService.deleteModel(model.getName(), model.getVersion());
+    agentProviderService.deleteProvider(provider.getName(), provider.getVersion());
+  }
+
   @Test
   public void rejectsVariantOutsideTheSelectedModelConfiguration() {
     String suffix = Long.toString(System.nanoTime());
@@ -262,6 +327,35 @@ public class AgentServiceTest extends PostgresSpringTestSupport {
     dto.setName(name);
     executable(dto);
     return agentModelService.createModel(dto);
+  }
+
+  private static AgentUpdateDTO update(AgentDTO current, String description) {
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setDescription(description);
+    update.setSystemPrompt(current.getSystemPrompt());
+    update.setExecution(current.getExecution());
+    update.setConfig(current.getConfig());
+    update.setExpectedVersion(current.getVersion());
+    return update;
+  }
+
+  private static Object outcome(Future<?> future) throws Exception {
+    try {
+      return future.get(5, TimeUnit.SECONDS);
+    } catch (ExecutionException error) {
+      return error.getCause();
+    }
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(5, TimeUnit.SECONDS)) {
+        throw new AssertionError("timed out waiting for concurrent update");
+      }
+    } catch (InterruptedException error) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError(error);
+    }
   }
 
   private AgentCreateDTO agent(String model, String name) {

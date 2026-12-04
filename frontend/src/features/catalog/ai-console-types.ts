@@ -6,7 +6,6 @@ import type {
   HarnessExecutionSelectionDTO,
   PromptCacheRetention,
   ProviderType,
-  SkillRefDTO,
 } from '@/shared/api/generated/contracts'
 import type { ModelPricingDraft as PricingPlanDraft } from '@/features/catalog/model-pricing-draft'
 
@@ -105,7 +104,8 @@ export interface AgentDraft {
   /** 单 Model 的可选覆盖；组为空。 */
   variant: string
   tools: string[]
-  skills: SkillRefDTO[]
+  /** Skill names resolved by the execution host; Studio does not validate their existence. */
+  skills: string[]
   subagents: string[]
 }
 

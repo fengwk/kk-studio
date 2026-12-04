@@ -68,8 +68,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO;
-import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
-import fun.fengwk.kkstudio.platform.harness.task.SkillPromptEntry;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.harness.thread.command.LiveTurnPlan;
 
@@ -101,9 +99,6 @@ class ModelRequestDebugServiceTest {
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final EnvironmentId ENV_B =
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
-  private static final String CURRENT_COMMIT = "0123456789abcdef0123456789abcdef01234567";
-  private static final String ARTIFACT_SHA256 = "a".repeat(64);
-  private static final String LOCAL_PATH = "/data/skills/test-package/dev/SKILL.md";
 
   /** 草稿 model / environment：与 branch settings 不同，用来证明顶层字段只来自本次请求。 */
   private static final ModelSelection DRAFT_MODEL =
@@ -113,8 +108,7 @@ class ModelRequestDebugServiceTest {
 
   /** 目标 Agent 的持久化配置：subagents 里的 nested 只是声明，绝不递归解析。 */
   private static final String CODER_CONFIG_JSON =
-      "{\"tools\":[\"read\"],\"skills\":[{\"packageName\":\"pkg\",\"name\":\"sk\"}],"
-          + "\"subagents\":[\"nested\"]}";
+      "{\"tools\":[\"read\"],\"skills\":[\"sk\"],\"subagents\":[\"nested\"]}";
 
   /** required-nullable 字段在真实 NON_NULL 序列化配置下也必须显式发射；声明序由显式关闭字母序保持。 */
   private static final ObjectMapper JSON =
@@ -146,32 +140,6 @@ class ModelRequestDebugServiceTest {
   @BeforeEach
   void noFrozenInvocationByDefault() {
     when(builtinRequestQuery.findCurrent(THREAD_ID)).thenReturn(Optional.empty());
-  }
-
-  /** Skill 调试投影只含目录事实和必定进入 system prompt 的片段。 */
-  @Test
-  void projectsSkillPromptXmlWithoutInstallationDetails() throws Exception {
-    ThreadSnapshot snapshot = idleSnapshot();
-    when(runtime.getThreadHistory(THREAD_ID)).thenReturn(history(snapshot));
-    LiveTurnPlan.PlannedSkill hiddenSkill =
-        new LiveTurnPlan.PlannedSkill(
-            "test-package", "dev", "dev description", CURRENT_COMMIT, "observed-head");
-    when(turnResolver.planLiveWithSettings(
-            eq(THREAD_ID), eq(SESSION_ID), eq(snapshot.requireFullPath()), any()))
-        .thenReturn(successfulPlanWithSkills(List.of(hiddenSkill)));
-    stubCoderDefinition();
-
-    HarnessModelRequestDebugDTO debug =
-        service.getModelRequestDebug(THREAD_ID, DRAFT_MODEL, DRAFT_ENV);
-
-    HarnessModelRequestDebugDTO.SkillDTO skill = debug.getSkills().getFirst();
-    assertEquals("test-package", skill.getPackageName());
-    assertEquals("dev", skill.getName());
-    assertEquals(
-        "<name>dev</name>",
-        skill.getPromptXml().contains("<name>dev</name>") ? "<name>dev</name>" : "");
-    assertFalse(JSON.writeValueAsString(skill).contains("path"));
-    assertFalse(JSON.writeValueAsString(skill).contains("delivery"));
   }
 
   @Test
@@ -207,22 +175,12 @@ class ModelRequestDebugServiceTest {
     HarnessModelRequestDebugDTO.ToolDTO environmentTool = debug.getTools().get(1);
     assertEquals(EnvironmentSupport.REQUIRED, environmentTool.getEnvironmentSupport());
 
-    // Skill promptXml 复用 compose 的同一渲染入口，XML 不可能漂移。
-    HarnessModelRequestDebugDTO.SkillDTO skill = debug.getSkills().getFirst();
-    assertEquals("test-package", skill.getPackageName());
-    assertEquals("dev", skill.getName());
-    assertEquals(
-        AgentPromptComposer.skillFragment(new SkillPromptEntry("dev", "dev description")),
-        skill.getPromptXml());
-
     // subagent：binding 事实来自规划，配置声明按同名 definition 补齐且只陈述直接声明。
     HarnessModelRequestDebugDTO.SubagentDTO subagent = debug.getSubagents().getFirst();
     assertEquals("coder", subagent.getName());
     assertEquals("Codes solutions.", subagent.getDescription());
     assertEquals(List.of("read"), subagent.getTools());
-    assertEquals(1, subagent.getSkills().size());
-    assertEquals("pkg", subagent.getSkills().getFirst().getPackageName());
-    assertEquals("sk", subagent.getSkills().getFirst().getName());
+    assertEquals(List.of("sk"), subagent.getSkills());
     assertEquals(List.of("nested"), subagent.getSubagents());
     assertEquals(JsonValues.readTree(CODER_CONFIG_JSON), subagent.getConfiguration());
 
@@ -393,7 +351,6 @@ class ModelRequestDebugServiceTest {
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, debug.getPlanningError());
     assertEquals("", debug.getSystemInstruction());
     assertEquals(List.of(), debug.getTools());
-    assertEquals(List.of(), debug.getSkills());
     assertEquals(List.of(), debug.getSubagents());
     assertNull(debug.getCacheControl());
     assertNull(debug.getFrozenInvocation());
@@ -762,7 +719,7 @@ class ModelRequestDebugServiceTest {
         "assistant", BuiltinExecution.of(new ModelSelection("model", "default")), "env-b");
   }
 
-  /** 成功共享规划：工具按 Agent 配置顺序投影，并附 Skill、subagent 与 cache control 事实。 */
+  /** 成功共享规划：工具按 Agent 配置顺序投影，并附 subagent 与 cache control 事实。 */
   private static LiveTurnPlan.Planned successfulPlan() {
     return new LiveTurnPlan.Planned(
         requestSpec(),
@@ -779,17 +736,7 @@ class ModelRequestDebugServiceTest {
                 "Run a command.",
                 "{\"type\":\"object\"}",
                 EnvironmentSupport.REQUIRED,
-                "builtin:environment.bash")),
-        List.of(
-            new LiveTurnPlan.PlannedSkill(
-                "test-package", "dev", "dev description", CURRENT_COMMIT, "observed-head")));
-  }
-
-  private static LiveTurnPlan.Planned successfulPlanWithSkills(
-      List<LiveTurnPlan.PlannedSkill> skills) {
-    LiveTurnPlan.Planned base = successfulPlan();
-    return new LiveTurnPlan.Planned(
-        base.spec(), base.contextWindow(), base.candidateTools(), skills);
+                "builtin:environment.bash")));
   }
 
   private static ModelRequestSpec requestSpec() {

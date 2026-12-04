@@ -32,14 +32,13 @@ Web 和集成测试使用同一份 Flyway 资源。模块提供 SQL 与契约测
 | --- | --- | --- |
 | 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与有界对象删除墓碑；`ref_count` 是 Blob 唯一生命周期事实 | [Storage](platform.md#storageblob-与-resource) |
 | 2 平台内核存储 | `studio_user`、`login_session`；environment、environment_connection、cluster_node、system_setting；harness_session/entry/thread/thread_command/realtime_subscription/tool_invocation/execution_exit/thread_join/thread_stop_receipt；durable_work；session_blob_ref | [Environment](harness-environment.md)、[Harness Runtime](harness-runtime.md)、[Durable Work](work.md)、[Storage](platform.md#storageblob-与-resource) |
-| 3 平台 Driver 存储 | provider、model（MODEL/GROUP 共用名称空间）、model_group_cooldown、agent、skill_package、skill_package_git_source；plugin_configuration、plugin_credential、plugin_auth_attempt；mcp_server、mcp_tool；builtin_model_invocation | [Platform Catalog](platform.md#catalog)、[Plugin 配置存储](platform.md#plugin-配置存储)、[Platform MCP](platform.md#mcp-server-与运行时工具目录) |
+| 3 平台 Driver 存储 | provider、model（MODEL/GROUP 共用名称空间）、model_group_cooldown、agent；plugin_configuration、plugin_credential、plugin_auth_attempt；builtin_model_invocation | [Platform Catalog](platform.md#catalog)、[Plugin 配置存储](platform.md#plugin-配置存储) |
 | 4 产品 | Canvas：canvas_document/group/node/resource/function_run/function_resource_pin/command_dedup；Workspace：workspace、workspace_member、workspace_folder、workspace_resource、workspace_schedule、workspace_schedule_run | [Canvas](canvas.md)、[Workspace](workspace.md) |
 
 ```text
 storage_blob
   <-- storage_upload
   <-- session_blob_ref >-- harness_session
-  <-- skill_package
   <-- canvas_resource
 
 environment --0..1 environment_connection
@@ -100,7 +99,7 @@ V1 没有通用的“用户拥有资源”表。直接引用 `studio_user.id` �
 | 资源 | V1 中的身份和引用 | 不表示什么 |
 | --- | --- | --- |
 | Environment | `environment.id` 是卡片 UUID，`name` 全局唯一；`workspace.default_environment_id` 是可空外键。`environment_connection.owner_node_id` 是当前持有连接租约的服务节点。 | 默认环境不是授权；持有连接的节点不是拥有主机的用户。没有环境的个人 owner、共享范围或空间授权行。 |
-| Agent | `agent.name` 是全局主键。空间可引用默认 Agent，Session 的放置行固定 `agent_name`。Builtin 模型、工具、Skill 和子 Agent 的配置引用由应用解释。 | 引用 Agent 不代表空间拥有或能修改 Agent，也不授予 Provider 凭据。 |
+| Agent | `agent.name` 是全局主键。空间可引用默认 Agent，Session 的放置行固定 `agent_name`。Builtin 模型、工具、Agent Skills 名称和子 Agent 的配置由应用解释。 | 引用 Agent 不代表空间拥有或能修改 Agent，也不授予 Provider 凭据。 |
 | Model / Group | `model.name` 是单模型与模型组共用的主键。单模型以外键引用 `provider.name`；Variant 在单模型配置中，组成员在有序 JSON 中。 | 空间没有模型授权清单，也没有每人一套 Variant。 |
 | Provider | `provider.name` 标识一条全局连接，凭据属于这条连接。每次 [Model attempt](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/DatabaseProviderResolutionService.java) 按所选 Provider 读取当前凭据。 | 没有个人密钥绑定、付款人或扣费账本；历史用量和读取时估算的价格不能当作个人账单。 |
 
@@ -119,7 +118,7 @@ V1 没有通用的“用户拥有资源”表。直接引用 `studio_user.id` �
 实体 UUID 和业务版本由应用生成。复合外键保持 Entry 父链、Thread head、
 Run 区间和节点资源属于同一聚合；Workspace 成员以 `(workspace_id, user_id)` 唯一关联空间与账号，成员资格不由管理员角色推导；文件夹与资源的 position 唯一约束为 `DEFERRABLE INITIALLY DEFERRED`，允许同一事务调整顺序并在提交时检查唯一性。CHECK 约束防御形状，业务授权与转换由 service 决定。
 Agent、Environment 等目录名称的 canonical 化只在应用写入路径完成，数据库只兜底长度、首尾空白与 `/` 等形状约束。
-所有外键为即时校验，删除依赖由应用按明确顺序处理；MCP 工具随所属 server 级联删除，`mcp_tool.name` 由数据库约束前缀 `mcp_<server_name>_` 与规范化小写段格式。
+所有外键为即时校验，删除依赖由应用按明确顺序处理。
 
 `login_session.token_hash` 是 bearer token 的 SHA-256 摘要，明文不入库；会话属于 `studio_user`，账号删除时级联删除，账号禁用和会话过期由认证查询拒绝。Plugin 配置每个 pluginId 一行，`version` 为正并以 CAS 推进。`values_json` 是 text：
 数据库要求严格 JSON object、对象键唯一及最多 65,536 UTF-8 字节。应用按 Schema 校验并补默认值，

@@ -1,25 +1,18 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.mcpServer;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.mcpTool;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.providerAndModelYaml;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillPackage;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -30,8 +23,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
@@ -49,32 +40,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-/**
- * 测试意图：锁定 Planner 的依赖判定与外部准备——MCP 发现失败必须 skip 当前 MCP 及依赖 Agent、disabled MCP 保存配置且不发起发现、
- * 失效/不支持的同名条目从可用依赖池剔除（不能被既有同名绕过）、Skill re-import 只在 URL 不变且不丢被引用技能时进行、Git 错误不回显 URL、 Agent
- * 未满足依赖逐条给出明确原因、settings 缺依赖 skip。条目级静态校验（含 Skill 名称）已移入 Parser；这里用真实校验器 fixture 触发。
- */
+/** 测试意图：锁定 Planner 的模型、Agent、插件与 settings 依赖判定，包括未满足依赖的明确 skip、模型配置校验与插件 Agent 依赖处理。 */
 class ConfigSyncPlannerTest {
 
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
   private final ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
   private final ConfigSyncSnapshotReader snapshotReader = mock(ConfigSyncSnapshotReader.class);
-  private final ConfigSyncMcpDiscovery mcpDiscovery = mock(ConfigSyncMcpDiscovery.class);
-  private final McpServerRepository mcpServerRepository = mock(McpServerRepository.class);
   private final RuntimeToolCatalog toolCatalog = mock(RuntimeToolCatalog.class);
 
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
           snapshotReader,
-          mcpDiscovery,
-          mcpServerRepository,
           TestCatalogSources.singleLease(toolCatalog),
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           ConfigSyncFixtures.agentDependencies());
 
   private ConfigSyncSnapshot emptySnapshot() {
-    return snapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    return snapshot(List.of(), List.of(), List.of(), List.of());
   }
 
   private static final String PLUGIN_ID = "acme.plugin";
@@ -91,8 +74,6 @@ class ConfigSyncPlannerTest {
   private ConfigSyncPlanner pluginPlanner() {
     return new ConfigSyncPlanner(
         snapshotReader,
-        mcpDiscovery,
-        mcpServerRepository,
         TestCatalogSources.singleLease(toolCatalog),
         ConfigSyncFixtures.MODEL_CONFIG_PARSER,
         ConfigSyncFixtures.GROUP_CONFIG_CODEC,
@@ -216,207 +197,8 @@ class ConfigSyncPlannerTest {
   }
 
   @Test
-  void discoveryFailureSkipsMcpAndDependentAgents() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-    when(mcpDiscovery.discoverOrNull(any())).thenReturn(null);
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "mcpServers:\n"
-            + "  - name: mcp\n"
-            + "    url: https://mcp.example.com/mcp\n"
-            + "agents:\n"
-            + agent("a", "m", "      tools: [tool_x]\n      skills: []\n      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    assertFalse(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "mcp")));
-    assertFalse(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-    assertTrue(skipped(plan.skipped(), "mcpServers", "mcp"));
-    assertTrue(skipped(plan.skipped(), "agents", "a"));
-  }
-
-  @Test
-  void disabledMcpIsSavedWithoutDiscovery() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "mcpServers:\n"
-            + "  - name: mcp\n"
-            + "    url: https://mcp.example.com/mcp\n"
-            + "    enabled: false\n";
-    ConfigSyncPlan plan = plan(yamlText);
-
-    verify(mcpDiscovery, never()).discoverOrNull(any());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "mcp")));
-    ConfigSyncPlan.McpImport imported = plan.mcpServers().get(0);
-    assertNull(imported.discoveredTools());
-    assertEquals(Boolean.FALSE, imported.enabled());
-  }
-
-  @Test
-  void agentReferencingExistingToolOfDisabledMcpIsNotDropped() {
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(mcpServer("mcp", false)),
-                List.of(mcpTool("tool_x", "mcp"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of("tool_x"));
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "mcpServers:\n"
-            + "  - name: mcp\n"
-            + "    url: https://mcp.example.com/mcp\n"
-            + "    enabled: false\n"
-            + "agents:\n"
-            + agent("a", "m", "      tools: [tool_x]\n      skills: []\n      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    verify(mcpDiscovery, never()).discoverOrNull(any());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-  }
-
-  @Test
-  void invalidSkillPackageNameIsRejected() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        "skillPackages:\n"
-            + "  - packageName: bad/name\n"
-            + "    repositoryUrl: https://example.com/x.git\n"
-            + "    branch: main\n";
-    assertThrows(DomainException.class, () -> plan(yamlText));
-  }
-
-  @Test
-  void existingUploadPackageCannotBeReplacedByGitImport() {
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(ConfigSyncFixtures.uploadSkillPackage("pkg", "s")),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        "skillPackages:\n"
-            + "  - packageName: pkg\n"
-            + "    repositoryUrl: https://example.com/pkg.git\n"
-            + "    branch: main\n";
-    DomainException error = assertThrows(DomainException.class, () -> plan(yamlText));
-    assertTrue(
-        error.getMessage().contains("uploaded skill package cannot be replaced by a Git import"));
-  }
-
-  @Test
-  void existingSkillPackageWithSameRepositoryUrlIsPlanned() {
-    // 既有 Skill Package 的 repositoryUrl 不变时纳入计划，不访问 Git。
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(skillPackage("pkg", "s1", "s2")),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "skillPackages:\n"
-            + "  - packageName: pkg\n"
-            + "    repositoryUrl: https://example.com/pkg.git\n"
-            + "    branch: main\n"
-            + "agents:\n"
-            + agent(
-                "a",
-                "m",
-                "      tools: []\n      skills:\n        - packageName: pkg\n          name: s2\n"
-                    + "      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    assertEquals(1, plan.skillPackages().size());
-    ConfigSyncPlan.SkillImport importedSkill = plan.skillPackages().get(0);
-    assertEquals("pkg", importedSkill.packageName());
-    assertEquals("https://example.com/pkg.git", importedSkill.repositoryUrl());
-    assertEquals("main", importedSkill.branch());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-  }
-
-  @Test
-  void existingSkillPackageRepositoryUrlChangeIsRejected() {
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(skillPackage("pkg", "s")),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        "skillPackages:\n"
-            + "  - packageName: pkg\n"
-            + "    repositoryUrl: https://example.com/other.git\n"
-            + "    branch: main\n";
-    DomainException error = assertThrows(DomainException.class, () -> plan(yamlText));
-
-    assertFalse(error.getMessage().contains("other.git"));
-  }
-
-  @Test
-  void enabledMcpDiscoveryImportsDiscoveredToolsAndSatisfiesAgents() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-    when(mcpDiscovery.discoverOrNull(any())).thenReturn(List.of(mcpTool("tool_x", "mcp")));
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "mcpServers:\n"
-            + "  - name: mcp\n"
-            + "    url: https://mcp.example.com/mcp\n"
-            + "agents:\n"
-            + agent("a", "m", "      tools: [tool_x]\n      skills: []\n      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    assertEquals(1, plan.mcpServers().size());
-    assertEquals(1, plan.mcpServers().get(0).discoveredTools().size());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "mcp")));
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-  }
-
-  @Test
-  void invalidMcpServerConfigIsRejectedBeforeDiscovery() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText = "mcpServers:\n" + "  - name: mcp\n" + "    url: not-a-url\n";
-    assertThrows(DomainException.class, () -> plan(yamlText));
-    verify(mcpDiscovery, never()).discoverOrNull(any());
-  }
-
-  @Test
-  void agentUnresolvedDependenciesAreSkippedWithDistinctReasons() {
-    // 既有 provider/model/skill 使依赖可满足；每个 Agent 只留一个未满足依赖，验证原因定位准确。
+  void agentUnresolvedDependenciesAreSkippedAndSkillNamesDoNotRequireCatalogEntries() {
+    // 缺失模型与 subagent 仍会 skip；skill 名称不参与 Studio 侧依赖判定。
     when(snapshotReader.read())
         .thenReturn(
             snapshot(
@@ -427,23 +209,15 @@ class ConfigSyncPlannerTest {
                         "existing",
                         "m",
                         ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of()))),
-                List.of(skillPackage("pkg", "s1")),
-                List.of(),
-                List.of(),
                 List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     String yamlText =
         "agents:\n"
             + agent("missing_model", "x", agentConfigLines())
             + agent(
-                "missing_pkg",
+                "skills_without_catalog_entries",
                 "m",
-                "      tools: []\n      skills:\n        - packageName: ghost\n          name: s\n      subagents: []\n")
-            + agent(
-                "missing_skill",
-                "m",
-                "      tools: []\n      skills:\n        - packageName: pkg\n          name: nope\n      subagents: []\n")
+                "      tools: []\n      skills: [no-catalog-skill]\n      subagents: []\n")
             + agent(
                 "missing_sub", "m", "      tools: []\n      skills: []\n      subagents: [ghost]\n")
             + "environments:\n"
@@ -457,8 +231,9 @@ class ConfigSyncPlannerTest {
     ConfigSyncPlan plan = plan(yamlText);
 
     assertEquals("missing model: x", reason(plan.skipped(), "agents", "missing_model"));
-    assertEquals("missing skill package: ghost", reason(plan.skipped(), "agents", "missing_pkg"));
-    assertEquals("missing skill: pkg/nope", reason(plan.skipped(), "agents", "missing_skill"));
+    assertTrue(
+        plan.imported()
+            .contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "skills_without_catalog_entries")));
     assertEquals("missing subagent: ghost", reason(plan.skipped(), "agents", "missing_sub"));
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
   }
@@ -487,11 +262,7 @@ class ConfigSyncPlannerTest {
                     ConfigSyncFixtures.groupModel(
                         "inner", List.of(ConfigSyncFixtures.groupMember("m", "default")))),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     ConfigSyncPlan plan = plan("providers:\n  - name: p\n    providerType: openai\n");
 
@@ -504,33 +275,11 @@ class ConfigSyncPlannerTest {
     assertFalse(skipped(plan.skipped(), "models", "inner"));
   }
 
-  /** 嵌套 config 内 null skill 引用是结构错误，必须在计划阶段硬拒绝而不是当作依赖 skip。 */
-  @Test
-  void invalidSkillReferenceIsRejected() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "agents:\n"
-            + agent(
-                "a", "m", "      tools: []\n      skills:\n        - null\n      subagents: []\n");
-    assertThrows(DomainException.class, () -> plan(yamlText));
-  }
-
   @Test
   void unsupportedProviderPoisonsModelEvenWhenExistingSameNameProvider() {
     when(snapshotReader.read())
         .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+            snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
     String yamlText =
         "providers:\n"
@@ -550,64 +299,6 @@ class ConfigSyncPlannerTest {
   }
 
   @Test
-  void newSkillPackageInDocumentSatisfiesAgentDuringPlanning() {
-    // 文件中声明的 Skill Package 在计划期不访问 Git，但进入导入计划并满足引用它的 Agent。
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "skillPackages:\n"
-            + "  - packageName: pkg\n"
-            + "    repositoryUrl: https://example.com/pkg.git\n"
-            + "    branch: main\n"
-            + "agents:\n"
-            + agent(
-                "a",
-                "m",
-                "      tools: []\n      skills:\n        - packageName: pkg\n          name: s\n"
-                    + "      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    assertEquals(1, plan.skillPackages().size());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-  }
-
-  @Test
-  void skippedExistingMcpToolCannotBeBorrowedByAgentViaCatalog() {
-    // 既有 MCP 工具存在但本次 discovery 失败 skip 该 Server：引用其工具名的 Agent 必须 skip，
-    // 且不得回退到 RuntimeToolCatalog 兜底。
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(mcpServer("mcp", true)),
-                List.of(mcpTool("tool_x", "mcp"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-    when(mcpDiscovery.discoverOrNull(any())).thenReturn(null);
-
-    String yamlText =
-        PROVIDER_AND_MODEL
-            + "mcpServers:\n"
-            + "  - name: mcp\n"
-            + "    url: https://mcp.example.com/mcp\n"
-            + "agents:\n"
-            + agent("a", "m", "      tools: [tool_x]\n      skills: []\n      subagents: []\n");
-    ConfigSyncPlan plan = plan(yamlText);
-
-    assertTrue(skipped(plan.skipped(), "mcpServers", "mcp"));
-    assertEquals(
-        "unsupported or unknown agent tool: tool_x", reason(plan.skipped(), "agents", "a"));
-    assertFalse(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-    verify(toolCatalog, never()).findTool(anyString());
-  }
-
-  @Test
   void settingsUpdateCarriesSnapshotVersion() {
     when(snapshotReader.read())
         .thenReturn(
@@ -616,12 +307,8 @@ class ConfigSyncPlannerTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 ConfigSyncFixtures.settings(5L),
                 List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     ConfigSyncPlan plan =
         plan(ConfigSyncFixtures.settingsYaml(ConfigSyncFixtures.defaultSettings()));
@@ -634,7 +321,6 @@ class ConfigSyncPlannerTest {
   @Test
   void settingsInvalidFieldIsRejected() {
     when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     SystemSettingsSectionsDTO sections = ConfigSyncFixtures.defaultSettings();
     String yamlText =
@@ -644,39 +330,10 @@ class ConfigSyncPlannerTest {
   }
 
   @Test
-  void referencedMcpToolRemovalIsRejected() {
-    when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(mcpServer("mcp", true)),
-                List.of(mcpTool("tool_x", "mcp"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of("tool_x"));
-    McpTool replacement = mcpTool("tool_y", "mcp");
-    when(mcpDiscovery.discoverOrNull(any())).thenReturn(List.of(replacement));
-
-    String yamlText =
-        "mcpServers:\n" + "  - name: mcp\n" + "    url: https://mcp.example.com/mcp\n";
-    assertThrows(DomainException.class, () -> plan(yamlText));
-  }
-
-  @Test
   void toolCatalogIsUsedForBuiltinTools() {
     when(snapshotReader.read())
         .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+            snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
     when(toolCatalog.findTool("builtin")).thenReturn(Optional.empty());
 
     String yamlText =
@@ -694,15 +351,7 @@ class ConfigSyncPlannerTest {
   void agentVariantMustBeDeclaredByAvailableModel() {
     when(snapshotReader.read())
         .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+            snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
     Map<String, Object> unknown =
         document(
@@ -734,15 +383,7 @@ class ConfigSyncPlannerTest {
   void agentWithoutVariantIsNotDeclaredChecked() {
     when(snapshotReader.read())
         .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(model("p", "m")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+            snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
     AgentConfigDTO config = ConfigSyncFixtures.agentConfig(List.of(), List.of(), List.of());
     ConfigSyncPlan plan =
@@ -760,16 +401,7 @@ class ConfigSyncPlannerTest {
   @Test
   void modelIsWrittenBeforeGroupEvenWhenGroupAppearsFirstInFile() {
     when(snapshotReader.read())
-        .thenReturn(
-            snapshot(
-                List.of(provider("p")),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+        .thenReturn(snapshot(List.of(provider("p")), List.of(), List.of(), List.of()));
 
     Map<String, Object> model =
         ConfigSyncFixtures.mapOf(
@@ -832,11 +464,7 @@ class ConfigSyncPlannerTest {
                         "m",
                         ConfigSyncFixtures.modelConfigWithVariants(List.of("old"), "old"))),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of()));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     Map<String, Object> fileModel =
         ConfigSyncFixtures.mapOf(
@@ -909,12 +537,8 @@ class ConfigSyncPlannerTest {
                     ConfigSyncFixtures.agent(
                         "h3", "m", agentConfig(List.of(), List.of(), List.of()))),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     ConfigSyncPlan plan = pluginPlanner().plan(pluginParser().parse(pluginEntry("h3")));
 
@@ -935,13 +559,9 @@ class ConfigSyncPlannerTest {
                 List.of(model("p", "m")),
                 List.of(),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(
                         PLUGIN_ID, 7L, "{\"promptAgentName\":\"ghost\"}"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     ConfigSyncPlan plan = pluginPlanner().plan(pluginParser().parse(pluginEntry("ghost")));
 
@@ -961,12 +581,8 @@ class ConfigSyncPlannerTest {
                     ConfigSyncFixtures.agent(
                         "a", "m", agentConfig(List.of(), List.of(), List.of()))),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"a\"}"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     // 文件内同名 Agent 引用不存在的工具：它必须被跳过，且不能以旧快照同名 Agent 满足插件依赖。
     when(toolCatalog.findTool(anyString())).thenReturn(Optional.empty());
 
@@ -997,12 +613,8 @@ class ConfigSyncPlannerTest {
                 List.of(model("p", "m")),
                 List.of(),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
 
     DomainException error =
         assertThrows(
@@ -1023,16 +635,10 @@ class ConfigSyncPlannerTest {
                 List.of(model("p", "m")),
                 List.of(),
                 List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
                 List.of(ConfigSyncFixtures.pluginRow(PLUGIN_ID, 1L, "{}"))));
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     ConfigSyncPlanner failingPlanner =
         new ConfigSyncPlanner(
             snapshotReader,
-            mcpDiscovery,
-            mcpServerRepository,
             TestCatalogSources.singleLease(toolCatalog),
             ConfigSyncFixtures.MODEL_CONFIG_PARSER,
             ConfigSyncFixtures.GROUP_CONFIG_CODEC,

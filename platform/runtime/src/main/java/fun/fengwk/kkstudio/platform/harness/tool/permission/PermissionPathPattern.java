@@ -15,8 +15,7 @@ import java.util.Objects;
  * pattern 一样在 {@link #of(String)} 直接拒绝，绝不静默失效；持久化的安全子集（有效非否定 pattern）也经 {@link #validate(String)}
  * 复用同一事实语义。
  *
- * <p>{@link FastIgnoreRule} 只在 permission 评估路径上由本类直接使用：其它 permission 代码不得绕过本类构造 gitignore 规则；Git
- * 仓库操作自有独立的 JGit 使用方。
+ * <p>{@link FastIgnoreRule} 只在 permission 评估路径上由本类直接使用：其它 permission 代码不得绕过本类构造 gitignore 规则。
  */
 public final class PermissionPathPattern {
 

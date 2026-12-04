@@ -581,7 +581,7 @@ describe('ThreadEventView', () => {
                 name: 'Explorer',
                 description: 'Read-only exploration subagent',
                 tools: ['read'],
-                skills: [{ packageName: 'dev-tools', name: 'dev' }],
+                skills: ['dev'],
                 subagents: ['helper'],
                 configuration: { tools: ['read'] },
               },

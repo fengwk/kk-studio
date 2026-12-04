@@ -12,8 +12,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,20 +23,16 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.McpServerDiscoverDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncApplier;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan;
@@ -48,10 +42,8 @@ import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
-import fun.fengwk.kkstudio.web.controller.FakeStreamableHttpMcpServer;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
-import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,9 +54,8 @@ import java.util.UUID;
 /**
  * 配置同步 HTTP + 真实 backend 集成测试。
  *
- * <p>真实隔离 PostgreSQL（{@link ConfigSyncTestSupport} 的进程级 disposable 容器）、真实 JGit 本地 {@code file://}
- * 仓库与 loopback Mock MCP，全程不访问外网或付费服务。覆盖七类往返、依赖闭包与循环 Agent、凭据/{@code ${VAR}} 原值、exact commit 恢复、同名
- * upsert、完整六节 settings 校验、显式 {@code allowPartial} 部分导入、预检查零写入、skip、事务回滚与 {@code no-store}。
+ * <p>真实隔离 PostgreSQL（{@link ConfigSyncTestSupport} 的进程级 disposable 容器）。覆盖配置往返、依赖闭包与循环 Agent、凭据原值、同名
+ * upsert、完整 settings 校验、部分导入确认、预检查零写入、skip、事务回滚与 {@code no-store}。
  */
 @Import(WebStorageS3TestConfiguration.class)
 class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
@@ -73,39 +64,6 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private ConfigSyncPlanner planner;
   @Autowired private ConfigSyncApplier applier;
   @Autowired private JdbcTemplate jdbcTemplate;
-
-  private static final String DEV_SKILL_MD =
-      """
-      ---
-      name: dev
-      description: 开发者技能包含开发规范
-      ---
-      # dev content
-      """;
-
-  private static final String REVIEW_SKILL_MD =
-      """
-      ---
-      name: review
-      description: 评审技能
-      ---
-      # review content
-      """;
-
-  private FakeStreamableHttpMcpServer mcpServer;
-  private HttpServer failingMcpServer;
-
-  @AfterEach
-  void closeServers() {
-    if (mcpServer != null) {
-      mcpServer.close();
-      mcpServer = null;
-    }
-    if (failingMcpServer != null) {
-      failingMcpServer.stop(0);
-      failingMcpServer = null;
-    }
-  }
 
   // ---------------------------------------------------------------- HTTP contract
 
@@ -375,7 +333,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     importYaml(providerModelYaml(provider, model, original, PromptCacheRetention.LONG));
 
     DomainException rejected =
-        assertThrows(DomainException.class, () -> applier.apply(plan, List.of(), Set.of()));
+        assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
     assertTrue(rejected.getMessage().contains("LONG"));
     assertFalse(rejected.getMessage().contains(proxy));
     assertNull(findProvider(earlier));
@@ -550,49 +508,34 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         "/api/platform/providers/" + provider, findProvider(provider).path("version").asText());
   }
 
-  // ---------------------------------------------------------------- seven kinds round trip
+  // ---------------------------------------------------------------- resource round trip
 
-  /** 七类导出→删除→导入往返：可编辑事实、凭据、循环 Agent、Environment token、MCP 与 exact commit 都恢复。 */
+  /** 导出→删除→导入往返：可编辑资源、凭据、循环 Agent 与 Environment token 都恢复。 */
   @Test
-  void exportImportRoundTripRecreatesAllSevenKinds() throws Exception {
+  void exportImportRoundTripRecreatesConfiguredResources() throws Exception {
     String suffix = unique();
     String provider = "rt_provider_" + suffix;
     String model = "rt_model_" + suffix;
     String agentA = "rt_agent_a_" + suffix;
     String agentB = "rt_agent_b_" + suffix;
-    String pkg = "rt-pkg-" + suffix;
-    String mcpName = "rt_mcp_" + suffix;
     String envName = "rt_env_" + suffix;
-    String mcpTool = "mcp_" + mcpName + "_echo";
     String protocolOptions = "{\"temperature\":0.5,\"nested\":{\"x\":1}}";
-
-    GitFixture git = GitFixture.init("rt" + suffix, Map.of("dev/SKILL.md", DEV_SKILL_MD));
-    String commit1 = git.firstCommit();
-
-    mcpServer = new FakeStreamableHttpMcpServer();
-    mcpServer.addTool("echo", "Echo text", "{}");
 
     JsonNode providerDto = createProvider(provider, "roundtrip provider");
     JsonNode modelDto = createModel(provider, model, "1.25", protocolOptions);
-    JsonNode skillDto = createSkill(git, pkg, "roundtrip package");
-    JsonNode mcpDto =
-        createMcp(
-            mcpName, mcpServer.endpointUrl(), Map.of("Authorization", "Bearer literal-secret"));
-    JsonNode discoveredMcp = discover(mcpDto.path("name").asText(), "0");
     JsonNode envDto = createEnvironment(envName);
     String token = envDto.path("registrationToken").asText();
 
     // 先建 B 再无环 A，最后把 B 的 subagents 指向 A，形成互相引用的 Agent。
-    createAgent(agentB, model, List.of(mcpTool), List.of(skillRef(pkg, "dev")), List.of());
+    createAgent(agentB, model, List.of(), List.of("not-installed-skill"), List.of());
     JsonNode agentADto =
-        createAgent(
-            agentA, model, List.of(mcpTool), List.of(skillRef(pkg, "dev")), List.of(agentB));
+        createAgent(agentA, model, List.of(), List.of("not-installed-skill"), List.of(agentB));
     JsonNode agentBPage = findAgent(agentB);
     AgentUpdateDTO link = new AgentUpdateDTO();
     link.setDescription("agent " + agentB);
     link.setSystemPrompt("prompt " + agentB);
     link.setExecution(execution(model, "default"));
-    link.setConfig(agentConfig(List.of(mcpTool), List.of(skillRef(pkg, "dev")), List.of(agentA)));
+    link.setConfig(agentConfig(List.of(), List.of("not-installed-skill"), List.of(agentA)));
     link.setExpectedVersion(Long.parseLong(agentBPage.path("version").asText()));
     putData("/api/platform/agents/" + agentB, link);
 
@@ -602,17 +545,14 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             ref("models", model),
             ref("agents", agentA),
             ref("agents", agentB),
-            ref("skillPackages", pkg),
             ref("environments", envName),
-            ref("mcpServers", mcpName),
             ref("settings", "settings"));
     String yaml =
         postData("/api/platform/config-sync/export", exportRequest(selection))
             .path("yaml")
             .asText();
-    // 凭据与 MCP header 原值随导出；Environment 只导出凭证摘要。
+    // 凭据原值随导出；Environment 只导出凭证摘要。
     assertTrue(yaml.contains("sk-configsync-" + provider), "provider credential must be exported");
-    assertTrue(yaml.contains("Bearer literal-secret"), "MCP credential headers must be exported");
     assertTrue(
         yaml.contains(RegistrationTokens.hash(token)),
         "export must carry the environment registration token hash");
@@ -624,14 +564,12 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     unlinkA.setDescription("agent " + agentA);
     unlinkA.setSystemPrompt("prompt " + agentA);
     unlinkA.setExecution(execution(model, "default"));
-    unlinkA.setConfig(agentConfig(List.of(mcpTool), List.of(skillRef(pkg, "dev")), List.of()));
+    unlinkA.setConfig(agentConfig(List.of(), List.of("not-installed-skill"), List.of()));
     unlinkA.setExpectedVersion(Long.parseLong(agentADto.path("version").asText()));
     JsonNode unlinkedA = putData("/api/platform/agents/" + agentA, unlinkA);
     deleteOk("/api/platform/agents/" + agentB, findAgent(agentB).path("version").asText());
     deleteOk("/api/platform/agents/" + agentA, unlinkedA.path("version").asText());
     deleteOk("/api/platform/models/" + model, modelDto.path("version").asText());
-    deleteOk("/api/platform/skill-packages/" + pkg, skillDto.path("version").asText());
-    deleteOk("/api/platform/mcp-servers/" + mcpName, discoveredMcp.path("version").asText());
     deleteOk(
         "/api/platform/environments/" + envDto.path("id").asText(),
         envDto.path("version").asText());
@@ -649,9 +587,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(imported.contains("models/" + model), "model must be recreated: " + imported);
     assertTrue(imported.contains("agents/" + agentA));
     assertTrue(imported.contains("agents/" + agentB));
-    assertTrue(imported.contains("skillPackages/" + pkg));
     assertTrue(imported.contains("environments/" + envName));
-    assertTrue(imported.contains("mcpServers/" + mcpName));
     assertTrue(imported.contains("settings/settings"));
 
     // 模型可编辑事实与 protocolOptionsJson 原样恢复。
@@ -661,47 +597,37 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         protocolOptions,
         reModel.path("config").path("variants").get(0).path("protocolOptionsJson").asText());
 
-    // Agent 引用闭包（模型/技能/MCP 工具/循环 subagent）恢复。
+    // Agent skill 名称与循环 subagent 配置恢复。
     JsonNode reA = findAgent(agentA);
     assertEquals("builtin", reA.path("execution").path("driver").asText());
     assertEquals(model, reA.path("execution").path("settings").path("modelName").asText());
     assertEquals("default", reA.path("execution").path("settings").path("variant").asText());
-    assertEquals(List.of(mcpTool), listText(reA.path("config").path("tools")));
-    assertEquals(List.of("dev"), reA.path("config").path("skills").findValuesAsString("name"));
-    assertEquals(pkg, reA.path("config").path("skills").get(0).path("packageName").asText());
+    assertEquals(List.of(), listText(reA.path("config").path("tools")));
+    assertEquals(List.of("not-installed-skill"), listText(reA.path("config").path("skills")));
     assertEquals(List.of(agentB), listText(reA.path("config").path("subagents")));
     assertEquals(List.of(agentA), listText(findAgent(agentB).path("config").path("subagents")));
 
-    // Environment 与 MCP 恢复：重名保持身份语义，但数据库重建后必须生成新 UUID；token 原值保留。
+    // Environment 重建后获得新 UUID，token 原值保留。
     JsonNode reEnv = findEnvironment(envName);
     assertNotNull(reEnv, "environment must be recreated after import");
     assertFalse(
         envDto.path("id").asText().equals(reEnv.path("id").asText()),
         "re-created environment must receive a new UUID");
     assertEquals(RegistrationTokens.hash(token), storedTokenHash(reEnv.path("id").asText()));
-    JsonNode reMcp = getData("/api/platform/mcp-servers/" + mcpName);
-    assertEquals("AVAILABLE", reMcp.path("discoveryStatus").asText());
-    assertEquals(1, reMcp.path("toolCount").asInt());
-
-    // Skill exact commit 恢复。
-    JsonNode reSkill = getData("/api/platform/skill-packages/" + pkg);
-    assertEquals(commit1, reSkill.path("packageVersion").asText());
-    assertEquals(1, reSkill.path("skills").size());
-
     // 再次导出逐字段比对，而不是只证明同名条目存在或 imported 列表非空。
     String restoredYaml =
         postData("/api/platform/config-sync/export", exportRequest(selection))
             .path("yaml")
             .asText();
     assertEquals(
-        parseYaml(yaml), parseYaml(restoredYaml), "all seven kinds must preserve editable facts");
+        parseYaml(yaml),
+        parseYaml(restoredYaml),
+        "all portable categories must preserve editable facts");
   }
 
   // ---------------------------------------------------------------- closure / no reverse
 
-  /**
-   * 只选一个 Agent 导出：闭包补齐 Model/Provider/Skill/MCP/循环 Subagent，但不反向带入无关 Agent/Provider/Environment。
-   */
+  /** 只选一个 Agent 导出：闭包补齐 Model/Provider/循环 Subagent，但不反向带入无关 Agent/Provider/Environment。 */
   @Test
   void exportSelectionExpandsClosureWithoutReverseExpansion() throws Exception {
     String suffix = unique();
@@ -711,24 +637,13 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     String agentA = "cl_agent_a_" + suffix;
     String agentB = "cl_agent_b_" + suffix;
     String unrelatedAgent = "cl_agent_unrelated_" + suffix;
-    String pkg = "cl-pkg-" + suffix;
     String envName = "cl_env_" + suffix;
-    String mcpName = "cl_mcp_" + suffix;
-    String mcpTool = "mcp_" + mcpName + "_echo";
-
-    GitFixture git = GitFixture.init("cl" + suffix, Map.of("dev/SKILL.md", DEV_SKILL_MD));
-    mcpServer = new FakeStreamableHttpMcpServer();
-    mcpServer.addTool("echo", "Echo text", "{}");
-
     createProvider(provider, "closure provider");
     createProvider(otherProvider, "unrelated provider");
     createModel(provider, model, "1.25", "{}");
-    createSkill(git, pkg, "closure package");
-    JsonNode mcpDto = createMcp(mcpName, mcpServer.endpointUrl(), Map.of());
-    discover(mcpDto.path("name").asText(), "0");
     createEnvironment(envName);
-    createAgent(agentB, model, List.of(), List.of(skillRef(pkg, "dev")), List.of());
-    createAgent(agentA, model, List.of(mcpTool), List.of(skillRef(pkg, "dev")), List.of(agentB));
+    createAgent(agentB, model, List.of(), List.of("not-installed-skill"), List.of());
+    createAgent(agentA, model, List.of(), List.of("not-installed-skill"), List.of(agentB));
     createAgent(unrelatedAgent, model, List.of(), List.of(), List.of());
 
     String yaml =
@@ -737,7 +652,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             .asText();
     assertTrue(
         yaml.contains(agentA) && yaml.contains(agentB), "cyclic subagent closure must be included");
-    assertTrue(yaml.contains(pkg) && yaml.contains(mcpName) && yaml.contains(provider));
+    assertTrue(yaml.contains(provider));
     assertFalse(yaml.contains(unrelatedAgent), "unrelated agent must not be reverse-expanded");
     assertFalse(yaml.contains(otherProvider), "unrelated provider must not be reverse-expanded");
     assertFalse(yaml.contains(envName), "environment must not be auto-added for an agent");
@@ -756,42 +671,6 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         document.containsKey("agents")
             && document.containsKey("models")
             && document.containsKey("providers"));
-  }
-
-  // ---------------------------------------------------------------- git rebuild
-
-  /** Git 渠道只导出仓库事实；导入重新解析 branch HEAD 并重建归档，因此 branch 前进后导入的是新 HEAD。 */
-  @Test
-  void skillImportPublishesTheBranchHeadAfterTheBranchMoved() throws Exception {
-    String suffix = unique();
-    String pkg = "ec-pkg-" + suffix;
-    GitFixture git = GitFixture.init("ec" + suffix, Map.of("dev/SKILL.md", DEV_SKILL_MD));
-    String commit1 = git.firstCommit();
-    JsonNode skillDto = createSkill(git, pkg, "exact commit package");
-    assertEquals(commit1, skillDto.path("packageVersion").asText());
-
-    String yaml =
-        postData("/api/platform/config-sync/export", exportRequest(ref("skillPackages", pkg)))
-            .path("yaml")
-            .asText();
-    assertFalse(yaml.contains(commit1), "export must not pin a published commit");
-
-    // HEAD 前进到包含第二个 skill 的 commit。
-    String commit2 =
-        git.commit(Map.of("dev/SKILL.md", DEV_SKILL_MD, "review/SKILL.md", REVIEW_SKILL_MD));
-    assertFalse(commit2.equals(commit1));
-
-    deleteOk("/api/platform/skill-packages/" + pkg, skillDto.path("version").asText());
-    JsonNode importResult = importYaml(yaml);
-    assertTrue(
-        importResult.path("imported").findValuesAsString("name").contains(pkg),
-        "skill package must be imported");
-
-    JsonNode reSkill = getData("/api/platform/skill-packages/" + pkg);
-    assertEquals(
-        commit2, reSkill.path("packageVersion").asText(), "import must publish the branch HEAD");
-    assertEquals(2, reSkill.path("skills").size(), "manifest must come from the rebuilt archive");
-    assertEquals(List.of("dev", "review"), reSkill.path("skills").findValuesAsString("name"));
   }
 
   // ---------------------------------------------------------------- same-name upsert
@@ -916,7 +795,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     JsonNode concurrent = getData("/api/platform/settings");
 
     DomainException conflict =
-        assertThrows(DomainException.class, () -> applier.apply(plan, List.of(), Set.of()));
+        assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
     assertEquals(DomainErrorCode.VERSION_CONFLICT, conflict.code());
 
     assertNull(findProvider(name), "writes preceding the settings CAS must be rolled back");
@@ -1183,32 +1062,6 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         "unsupported provider protocol must be reported as skip, got: " + result);
   }
 
-  /** 公开发现 API 的错误分类变化不改变配置导入的条目跳过行为。 */
-  @Test
-  void mcpDiscoveryFailureIsReportedAsSkip() throws Exception {
-    failingMcpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-    failingMcpServer.createContext(
-        "/mcp",
-        exchange -> {
-          exchange.sendResponseHeaders(500, -1);
-          exchange.close();
-        });
-    failingMcpServer.start();
-    String url = "http://127.0.0.1:" + failingMcpServer.getAddress().getPort() + "/mcp";
-    String yaml =
-        "mcpServers:\n"
-            + "  - name: broken_mcp\n"
-            + "    url: "
-            + url
-            + "\n"
-            + "    enabled: true\n";
-    JsonNode result = importYaml(yaml, true);
-    assertTrue(
-        result.path("skipped").findValuesAsString("name").contains("broken_mcp"),
-        "MCP discovery failure must be reported as skip, got: " + result);
-    assertFalse(result.path("imported").findValuesAsString("name").contains("broken_mcp"));
-  }
-
   /** BigDecimal 定价必须保持原精度，不能经浮点丢位。 */
   @Test
   void modelPricingPrecisionSurvivesRoundTrip() throws Exception {
@@ -1292,11 +1145,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   }
 
   private JsonNode createAgent(
-      String name,
-      String model,
-      List<String> tools,
-      List<SkillRefDTO> skills,
-      List<String> subagents)
+      String name, String model, List<String> tools, List<String> skills, List<String> subagents)
       throws Exception {
     AgentCreateDTO dto = new AgentCreateDTO();
     dto.setName(name);
@@ -1305,37 +1154,6 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     dto.setExecution(execution(model, "default"));
     dto.setConfig(agentConfig(tools, skills, subagents));
     return postData("/api/platform/agents", dto);
-  }
-
-  private JsonNode createSkill(GitFixture git, String pkg, String description) throws Exception {
-    SkillPackageCreateDTO dto = new SkillPackageCreateDTO();
-    dto.setPackageName(pkg);
-    dto.setDescription(description);
-    dto.setRepositoryUrl(git.url());
-    dto.setBranch("main");
-    return postData("/api/platform/skill-packages", dto);
-  }
-
-  private JsonNode createMcp(String name, String url, Map<String, String> headers)
-      throws Exception {
-    // 请求侧 Long 是十进制字符串；headers 以一个 JSON 对象文本作为 SET 的秘密值提交
-    ObjectNode body = objectMapper.createObjectNode();
-    body.put("name", name);
-    body.put("url", url);
-    if (!headers.isEmpty()) {
-      ObjectNode secret = body.putObject("headers");
-      secret.put("operation", "SET");
-      secret.put("value", objectMapper.writeValueAsString(headers));
-    }
-    body.put("enabled", true);
-    body.put("timeoutMillis", "10000");
-    return postData("/api/platform/mcp-servers", body);
-  }
-
-  private JsonNode discover(String name, String expectedVersion) throws Exception {
-    McpServerDiscoverDTO discover = new McpServerDiscoverDTO();
-    discover.setExpectedVersion(Long.parseLong(expectedVersion));
-    return postData("/api/platform/mcp-servers/" + name + "/discover", discover);
   }
 
   private JsonNode createEnvironment(String name) throws Exception {

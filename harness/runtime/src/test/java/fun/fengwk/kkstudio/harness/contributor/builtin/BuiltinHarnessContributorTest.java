@@ -54,8 +54,7 @@ class BuiltinHarnessContributorTest {
   @Test
   void contributorDescriptorMatchesSpecification() {
     BuiltinHarnessContributor contributor =
-        new BuiltinHarnessContributor(
-            stubFileTools(), stubTool("task", ToolRequirements.none()), null);
+        new BuiltinHarnessContributor(stubFileTools(), stubTool("task", ToolRequirements.none()));
     ContributorDescriptor descriptor = contributor.descriptor();
 
     assertEquals(new ContributorId("builtin"), descriptor.id());
@@ -68,10 +67,9 @@ class BuiltinHarnessContributorTest {
   void nullConstructorArgumentsAreRejected() {
     assertThrows(
         NullPointerException.class,
-        () -> new BuiltinHarnessContributor(null, stubTool("task", ToolRequirements.none()), null));
+        () -> new BuiltinHarnessContributor(null, stubTool("task", ToolRequirements.none())));
     assertThrows(
-        NullPointerException.class,
-        () -> new BuiltinHarnessContributor(stubFileTools(), null, null));
+        NullPointerException.class, () -> new BuiltinHarnessContributor(stubFileTools(), null));
   }
 
   @Test
@@ -88,7 +86,7 @@ class BuiltinHarnessContributorTest {
         IllegalArgumentException.class,
         () ->
             new BuiltinHarnessContributor(
-                wrongFileTools, stubTool("task", ToolRequirements.none()), null));
+                wrongFileTools, stubTool("task", ToolRequirements.none())));
 
     // 文件工具数量不足同样被拒绝
     assertThrows(
@@ -96,29 +94,28 @@ class BuiltinHarnessContributorTest {
         () ->
             new BuiltinHarnessContributor(
                 List.of(stubTool("read", ToolRequirements.routed())),
-                stubTool("task", ToolRequirements.none()),
-                null));
+                stubTool("task", ToolRequirements.none())));
 
     // 传错 taskTool 名字
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new BuiltinHarnessContributor(
-                stubFileTools(), stubTool("other", ToolRequirements.none()), null));
+                stubFileTools(), stubTool("other", ToolRequirements.none())));
 
     // taskTool descriptor 为 null
     Tool nullDescTask = mock(Tool.class);
     when(nullDescTask.descriptor()).thenReturn(null);
     assertThrows(
         IllegalArgumentException.class,
-        () -> new BuiltinHarnessContributor(stubFileTools(), nullDescTask, null));
+        () -> new BuiltinHarnessContributor(stubFileTools(), nullDescTask));
   }
 
   @Test
   void catalogFreezesExactInventoryOf12ToolsAndAssociatedCapabilities() {
     List<Tool> fileTools = stubFileTools();
     Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task, null);
+    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task);
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
 
@@ -221,32 +218,17 @@ class BuiltinHarnessContributorTest {
   }
 
   /**
-   * 验证内置 contributor 的模型工具面恰好是 5 个文件工具加 4 个环境专用工具，不泄漏任何 MCP 身份。
+   * 验证内置 contributor 的模型工具面恰好是 5 个文件工具加 4 个环境专用工具。
    *
    * <p>文件工具按每次调用的路径在平台资源读取与 BoundEnvironment 之间路由。
    */
   @Test
   void builtinToolsAreExactlyTheFiveFileToolsPlusFourHostCapabilities() {
-    assertTrue(
-        EnvironmentCapabilityCatalog.descriptors().stream()
-            .noneMatch(descriptor -> descriptor.id().value().contains("mcp")));
-
     List<Tool> fileTools = stubFileTools();
     Tool task = stubTool("task", ToolRequirements.none());
-    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task, null);
+    BuiltinHarnessContributor contributor = new BuiltinHarnessContributor(fileTools, task);
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
-
-    // 1. 断言没有任何已注册工具名称或 rendererKey 泄漏 MCP 身份
-    for (ToolContribution tool : catalog.tools()) {
-      ToolDescriptor descriptor = tool.definition().descriptor();
-      assertFalse(
-          descriptor.name().toLowerCase().contains("mcp"),
-          "Registered tool name must not contain mcp: " + descriptor.name());
-      assertFalse(
-          descriptor.rendererKey().toLowerCase().contains("mcp"),
-          "Registered tool rendererKey must not contain mcp: " + descriptor.rendererKey());
-    }
 
     Set<EnvironmentCapabilityId> expectedHostCapabilityIds =
         Set.of(
@@ -328,12 +310,8 @@ class BuiltinHarnessContributorTest {
     assertFalse(descriptor.description().isBlank());
     assertFalse(descriptor.description().contains("workdir"));
     if ("read".equals(toolName)) {
-      // read 的模型提示词必须声明两种平台资源命名空间。
+      // read 的模型提示词必须声明平台共享文件资源。
       assertTrue(descriptor.description().contains("resource://files/<uuid>"));
-      assertTrue(
-          descriptor
-              .description()
-              .contains("resource://skills/<package>/<version>/<skill>/<relativePath>"));
     }
 
     assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
@@ -440,7 +418,7 @@ class BuiltinHarnessContributorTest {
         HarnessCatalog.from(
             List.of(
                 new BuiltinHarnessContributor(
-                    stubFileTools(), stubTool("task", ToolRequirements.none()), null)));
+                    stubFileTools(), stubTool("task", ToolRequirements.none()))));
 
     String description =
         catalog.findTool("bash").orElseThrow().definition().descriptor().description();

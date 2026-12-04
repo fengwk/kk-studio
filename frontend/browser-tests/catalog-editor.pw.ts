@@ -202,61 +202,29 @@ test('shows model sections in one column and reveals preset and pricing errors i
   expect(await page.evaluate(() => document.activeElement?.classList.contains('form-error-banner'))).toBe(true)
 })
 
-test('manages agent capabilities and keeps save visible on narrow dialogs', async ({ page }) => {
+test('edits free-form host skill names and keeps save visible on narrow dialogs', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent')
 
   const dialog = page.getByRole('dialog')
   const body = dialog.locator('.modal-body')
-  const panelOf = (legend: string) =>
-    dialog.locator('fieldset.capability-picker').filter({ has: page.locator('legend', { hasText: legend }) })
-  const skillsPanel = panelOf('技能')
+  const skills = dialog.getByRole('textbox', { name: '技能' })
 
   await expect(dialog.getByRole('heading', { name: '工具 / 技能 / 子 Agent' })).toBeVisible()
   await expect(dialog.locator('fieldset.capability-picker > legend')).toHaveText([
-    '工具 · 已选 0', '技能 · 已选 0', '子 Agent · 已选 0',
+    '工具 · 已选 0', '子 Agent · 已选 0',
   ])
+  await expect(skills).toHaveValue('')
   await expect(dialog.getByRole('navigation')).toHaveCount(0)
 
-  // 能力直接可搜索、可选择。
-  const search = skillsPanel.getByRole('searchbox', { name: '搜索技能' })
-  await expect(search).toBeVisible()
-  await expect(skillsPanel.locator('.capability-name')).toHaveText([
-    'engineering / review',
-    'engineering / deploy',
-  ])
-
-  // 搜索只在面板内过滤；回车不得提交表单。
-  await search.fill('deploy')
-  await expect(skillsPanel.locator('.capability-name')).toHaveText(['engineering / deploy'])
-  await search.press('Enter')
+  // Skill names are free-form host identifiers; the Studio does not fetch or validate a catalog.
+  await skills.fill('host-review\nlocal-workflow')
+  await expect(skills).toHaveValue('host-review\nlocal-workflow')
   await expectSubmitCount(page, 0)
-  await expect(dialog).toBeVisible()
-
-  await search.fill('review')
-  await skillsPanel.locator('label.ui-checkbox', { hasText: 'engineering / review' }).click()
-  await expect(skillsPanel.getByRole('checkbox', { name: /engineering \/ review/ })).toBeChecked()
-  await expect(skillsPanel.locator('label.ui-checkbox.is-selected')).toHaveCount(1)
-
-  // 「已选」筛选只看当前勾选项，「全部」恢复完整目录（搜索词先清空，只留筛选条件）。
-  await search.fill('')
-  await expect(skillsPanel.locator('.capability-name')).toHaveText([
-    'engineering / review',
-    'engineering / deploy',
-  ])
-  await skillsPanel.getByRole('button', { name: '已选', exact: true }).click()
-  await expect(skillsPanel.locator('.capability-name')).toHaveText(['engineering / review'])
-  await skillsPanel.getByRole('button', { name: '全部', exact: true }).click()
-  await expect(skillsPanel.locator('.capability-name')).toHaveText([
-    'engineering / review',
-    'engineering / deploy',
-  ])
-
-  await expect(skillsPanel.locator('legend')).toHaveText('技能 · 已选 1')
   await expectNoHorizontalOverflow(page, body)
   await page.screenshot({ path: '../reports/layout/catalog-editor-agent-390.png', fullPage: true })
 
-  // 保存按钮在窄屏页脚始终可见，提交走受控 fixture：只累加计数，不跳转。
+  // The narrow-screen save action submits arbitrary host-resolved names without a catalog lookup.
   const save = dialog.getByRole('button', { name: '创建' })
   await expect(save).toBeVisible()
   await expect(save).toBeEnabled()
@@ -265,22 +233,11 @@ test('manages agent capabilities and keeps save visible on narrow dialogs', asyn
   await save.click()
   await expectSubmitCount(page, 1)
   await expect(dialog).toBeVisible()
-  // 受控提交：既没有真实请求，也没有浏览器原生提交造成的页面跳转。
   expect(page.url()).toBe(urlBeforeSave)
 
-  // 目录查询失败时面板给出失败与重试，而不是伪装成「目录还没有技能」。
-  await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&directories=error')
-  await expect(skillsPanel.getByRole('alert')).toContainText('资源加载失败')
-  await expect(skillsPanel.getByText('目录还没有技能')).toHaveCount(0)
-  await skillsPanel.getByRole('button', { name: '重试' }).click()
-  await expect(harnessState(page)).toHaveAttribute('data-retry-count', '1')
-  await page.screenshot({ path: '../reports/layout/catalog-editor-agent-directory-error.png', fullPage: true })
-
-  // 英文界面的搜索和筛选标签仍正确本地化。
+  // English field labeling remains localized while names stay free-form.
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&locale=en-US')
-  const englishSkills = panelOf('Skills')
-  await expect(englishSkills.getByRole('searchbox', { name: 'Search skills' })).toBeVisible()
-  await expect(englishSkills.getByRole('button', { name: 'Selected', exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Skills' })).toBeVisible()
 })
 
 test('scrolls to and focuses an inline capability error on submit', async ({ page }) => {
@@ -288,9 +245,6 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await page.goto('/browser-tests/catalog-editor-harness.html?scenario=agent&errors=skills')
 
   const dialog = page.getByRole('dialog')
-  const skillsPanel = dialog
-    .locator('fieldset.capability-picker')
-    .filter({ has: page.locator('legend', { hasText: '技能' }) })
 
   await expect(dialog.locator('.field-error')).toHaveCount(0)
 
@@ -298,11 +252,13 @@ test('scrolls to and focuses an inline capability error on submit', async ({ pag
   await expectSubmitCount(page, 1)
 
   // 错误在下方能力区：提交后滚到可见并聚焦。
-  const skillError = skillsPanel.locator('.field-error')
+  const skillError = dialog.locator('.field-error').filter({
+    hasText: 'Skills 名称冲突，请检查勾选项',
+  })
   await expect(skillError).toHaveText('Skills 名称冲突，请检查勾选项')
   await expect(skillError).toBeVisible()
   await expect(skillError).toBeInViewport()
-  await expectFocusedInside(page, 'fieldset.capability-picker')
+  await expectFocusedInside(page, 'label.form-group')
   expect(await page.evaluate(() => document.activeElement?.classList.contains('field-error'))).toBe(true)
   // 与内联错误同文，不再重复弹出 banner。
   await expect(dialog.getByRole('alert')).toHaveCount(0)
