@@ -229,7 +229,11 @@ func TestProcessMergesOutputSpillsAndEmitsProgress(t *testing.T) {
 	var progress []runtime.CapabilityResult
 	confirmed := 0
 	workdir := filepath.Join(t.TempDir(), "working dir ' quote $ 中文")
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "call"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}, Progress: func(r runtime.CapabilityResult) error { progress = append(progress, r); return nil }, ConfirmExecutionExit: func() { confirmed++ }}, "printf output", workdir)
+	if err := os.Mkdir(workdir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	provider := testProvider(t)
+	result, err := provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "call"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}, Progress: func(r runtime.CapabilityResult) error { progress = append(progress, r); return nil }, ConfirmExecutionExit: func() { confirmed++ }}, "printf output", workdir)
 	wantArgs := []string{"-lc", `cd -- "$1" || exit 1; shift; printf output`, "bash", workdir}
 	if processSpec.Executable != "bash" || processSpec.Directory != workdir || !reflect.DeepEqual(processSpec.Args, wantArgs) {
 		t.Fatalf("process spec=%#v args=%#v", processSpec, processSpec.Args)
@@ -250,13 +254,9 @@ func TestProcessMergesOutputSpillsAndEmitsProgress(t *testing.T) {
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		t.Fatal(err)
 	}
-	captured, err := os.ReadFile(details.TextOutput.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	capturedText := string(captured)
-	if strings.ReplaceAll(capturedText, stderr, "") != output || strings.Count(capturedText, stderr) != 1 || len(captured) != len(output)+len(stderr) || details.TextOutput.TotalBytes != int64(len(output)+len(stderr)) || filepath.Ext(details.TextOutput.Path) != ".log" || details.Process.Outcome != "EXITED" || details.Process.ExitCode != 0 {
-		t.Fatalf("details=%s captured=%d", result.Details, len(captured))
+	capturedText := readManagedText(t, provider, workdir, details.TextOutput.Path)
+	if strings.ReplaceAll(capturedText, stderr, "") != output || strings.Count(capturedText, stderr) != 1 || len(capturedText) != len(output)+len(stderr) || details.TextOutput.TotalBytes != int64(len(output)+len(stderr)) || filepath.Ext(details.TextOutput.Path) != ".log" || details.Process.Outcome != "EXITED" || details.Process.ExitCode != 0 {
+		t.Fatalf("details=%s captured=%d", result.Details, len(capturedText))
 	}
 	if confirmed != 1 {
 		t.Fatalf("execution exit confirmations=%d want=1", confirmed)
@@ -282,7 +282,7 @@ func TestProcessMergesOutputSpillsAndEmitsProgress(t *testing.T) {
 func TestProcessUnknownExitStatusDoesNotAssumeZero(t *testing.T) {
 	dataDir := t.TempDir()
 	process := &fakeProcess{stdout: io.NopCloser(strings.NewReader("output")), stderr: io.NopCloser(strings.NewReader("")), wait: func(context.Context) (native.ProcessExit, error) { return native.ProcessExit{}, nil }}
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "unknown-exit"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "true", dataDir)
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "unknown-exit"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "true", dataDir)
 	if err != nil || result.Error || result.Contents[0].Text != "output" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -306,7 +306,7 @@ func TestProcessTimeoutTerminatesAndReportsTimeoutOutcome(t *testing.T) {
 	}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancel()
-	result, err := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "timeout", TimeoutMillis: 10}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "sleep 1", dataDir)
+	result, err := testProvider(t).executeProcess(ctx, runtime.CapabilityCall{InvocationID: "timeout", TimeoutMillis: 10}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "sleep 1", dataDir)
 	if err != nil || !result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -352,9 +352,10 @@ func TestProcessCancel(t *testing.T) {
 	}
 	confirmed := 0
 	dataDir, workdir := t.TempDir(), t.TempDir()
+	provider := testProvider(t)
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "run-cancel"}, runtime.CapabilityContext{
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "run-cancel"}, runtime.CapabilityContext{
 			Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}, ConfirmExecutionExit: func() { confirmed++ },
 		}, "sleep 10", workdir)
 		resultCh <- result
@@ -399,9 +400,10 @@ func TestProcessTerminateBeforeStart(t *testing.T) {
 	}}
 	confirmed := 0
 	dataDir, workdir := t.TempDir(), t.TempDir()
+	provider := testProvider(t)
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-cancel"}, runtime.CapabilityContext{
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-cancel"}, runtime.CapabilityContext{
 			Config: config.DaemonConfig{DataDir: dataDir}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 		}, "sleep 10", workdir)
 		resultCh <- result
@@ -444,11 +446,13 @@ func TestProcessTimeoutDuringStartConvergesLateHandle(t *testing.T) {
 		return process, nil
 	}}
 	confirmed := 0
+	provider := testProvider(t)
+	workdir, dataDir := t.TempDir(), t.TempDir()
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-timeout", TimeoutMillis: 5000}, runtime.CapabilityContext{
-			Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
-		}, "sleep 10", t.TempDir())
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-await-timeout", TimeoutMillis: 5000}, runtime.CapabilityContext{
+			Config: config.DaemonConfig{DataDir: dataDir}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
+		}, "sleep 10", workdir)
 		resultCh <- result
 	}()
 	startedCtx := <-startContext
@@ -484,9 +488,10 @@ func TestProcessAbortStartFailure(t *testing.T) {
 	}}
 	confirmed := 0
 	dataDir, workdir := t.TempDir(), t.TempDir()
+	provider := testProvider(t)
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "start-not-converged"}, runtime.CapabilityContext{
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-not-converged"}, runtime.CapabilityContext{
 			Config: config.DaemonConfig{DataDir: dataDir}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 		}, "sleep 10", workdir)
 		resultCh <- result
@@ -514,9 +519,10 @@ func TestProcessStartAwaitCancelledError(t *testing.T) {
 	}}
 	confirmed := 0
 	dataDir, workdir := t.TempDir(), t.TempDir()
+	provider := testProvider(t)
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "start-cancelled-error"}, runtime.CapabilityContext{
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "start-cancelled-error"}, runtime.CapabilityContext{
 			Config: config.DaemonConfig{DataDir: dataDir}, Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 		}, "sleep 10", workdir)
 		resultCh <- result
@@ -549,7 +555,7 @@ func TestProcessWorkdirRestoredAfterLoginProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	dataDir := t.TempDir()
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "profile-workdir", TimeoutMillis: 5000}, runtime.CapabilityContext{
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "profile-workdir", TimeoutMillis: 5000}, runtime.CapabilityContext{
 		Config: config.DaemonConfig{DataDir: dataDir, BashExecutable: &bash}, Processes: shellSupervisor{home: home},
 	}, "pwd", workdir)
 	if err != nil || result.Error || result.Contents[0].Text != workdir+"\n" {
@@ -566,7 +572,7 @@ func TestProcessAlreadyCancelledHasTerminalDetails(t *testing.T) {
 		started++
 		return nil, errors.New("unexpected start")
 	}}
-	result, err := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "cancel"}, runtime.CapabilityContext{Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ }}, "true", filepath.Clean(t.TempDir()))
+	result, err := testProvider(t).executeProcess(ctx, runtime.CapabilityCall{InvocationID: "cancel"}, runtime.CapabilityContext{Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ }}, "true", filepath.Clean(t.TempDir()))
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "[Operation cancelled by the caller.") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -597,7 +603,7 @@ func TestProcessDoesNotCreateTimeoutTimer(t *testing.T) {
 			return testProcessExit(0), nil
 		},
 	}
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "no-owned-timer", TimeoutMillis: 1}, runtime.CapabilityContext{
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "no-owned-timer", TimeoutMillis: 1}, runtime.CapabilityContext{
 		Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: fakeSupervisor{process},
 	}, "true", t.TempDir())
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, "done") || !strings.Contains(string(result.Details), `"outcome":"EXITED"`) {
@@ -615,7 +621,7 @@ func TestProcessPreTimeoutDoesNotStartSupervisor(t *testing.T) {
 	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancel()
 	confirmed := 0
-	result, err := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "pre-timeout", TimeoutMillis: 10}, runtime.CapabilityContext{
+	result, err := testProvider(t).executeProcess(ctx, runtime.CapabilityCall{InvocationID: "pre-timeout", TimeoutMillis: 10}, runtime.CapabilityContext{
 		Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 	}, "true", t.TempDir())
 	if err != nil || !result.Error || started != 0 || confirmed != 1 || !strings.Contains(string(result.Details), `"outcome":"TIMED_OUT"`) {
@@ -625,7 +631,7 @@ func TestProcessPreTimeoutDoesNotStartSupervisor(t *testing.T) {
 
 func TestProcessCapabilityRejectsMissingCommand(t *testing.T) {
 	call := runtime.CapabilityCall{InvocationID: "missing", Arguments: json.RawMessage(`{"command":" "}`)}
-	result, err := processCapability(context.Background(), call, runtime.CapabilityContext{})
+	result, err := Provider{}.processCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "command must be a non-empty string") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -642,7 +648,7 @@ func TestProcessCapabilityRejectsInvalidWorkdirBeforeStarting(t *testing.T) {
 		started++
 		return nil, errors.New("unexpected process start")
 	}}
-	result, err := processCapability(context.Background(), call, runtime.CapabilityContext{
+	result, err := Provider{}.processCapability(context.Background(), call, runtime.CapabilityContext{
 		Processes: supervisor, ConfirmExecutionExit: func() { confirmed++ },
 	})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "workdir does not exist:") || started != 0 || confirmed != 1 {
@@ -655,7 +661,8 @@ func TestProcessProgressFailureDoesNotStopOutputCapture(t *testing.T) {
 	output := strings.Repeat("progress-failure\n", 6000)
 	process := &fakeProcess{stdout: io.NopCloser(strings.NewReader(output)), stderr: io.NopCloser(strings.NewReader("")), wait: func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil }}
 	progressCalls := 0
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "progress-failure"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}, Progress: func(runtime.CapabilityResult) error {
+	provider := testProvider(t)
+	result, err := provider.executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "progress-failure"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}, Progress: func(runtime.CapabilityResult) error {
 		progressCalls++
 		return errors.New("progress transport unavailable")
 	}}, "printf output", dataDir)
@@ -670,9 +677,9 @@ func TestProcessProgressFailureDoesNotStopOutputCapture(t *testing.T) {
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		t.Fatal(err)
 	}
-	captured, err := os.ReadFile(details.TextOutput.Path)
-	if err != nil || string(captured) != output {
-		t.Fatalf("captured=%d want=%d err=%v", len(captured), len(output), err)
+	captured := readManagedText(t, provider, dataDir, details.TextOutput.Path)
+	if captured != output {
+		t.Fatalf("captured=%d want=%d", len(captured), len(output))
 	}
 	if progressCalls != 1 {
 		t.Fatalf("progress calls=%d want=1", progressCalls)
@@ -770,7 +777,7 @@ func TestProcessUTF8Boundary(t *testing.T) {
 func TestProcessConvergenceFailureDoesNotConfirmExecutionExit(t *testing.T) {
 	process := &fakeProcess{stdout: io.NopCloser(strings.NewReader("")), stderr: io.NopCloser(strings.NewReader("")), wait: func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil }, terminateErr: errors.New("scope still active")}
 	confirmed := 0
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "not-converged"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: fakeSupervisor{process}, ConfirmExecutionExit: func() { confirmed++ }}, "true", t.TempDir())
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "not-converged"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: fakeSupervisor{process}, ConfirmExecutionExit: func() { confirmed++ }}, "true", t.TempDir())
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "process scope did not converge; processes may still be running") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -786,7 +793,7 @@ func TestProcessReadErrorPreservesCapturedPrefix(t *testing.T) {
 		stderr: io.NopCloser(strings.NewReader("")),
 		wait:   func(context.Context) (native.ProcessExit, error) { return testProcessExit(0), nil },
 	}
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "read-error"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "true", dataDir)
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "read-error"}, runtime.CapabilityContext{Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process}}, "true", dataDir)
 	if err != nil || !result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -808,7 +815,7 @@ func TestProcessWaitClosedOutputStreamsAfterNaturalExit(t *testing.T) {
 			return testProcessExit(0), nil
 		},
 	}
-	result, err := ExecuteProcess(context.Background(), runtime.CapabilityCall{InvocationID: "wait-closed"}, runtime.CapabilityContext{
+	result, err := testProvider(t).executeProcess(context.Background(), runtime.CapabilityCall{InvocationID: "wait-closed"}, runtime.CapabilityContext{
 		Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process},
 	}, "true", dataDir)
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, "captured prefix") || strings.Contains(result.Contents[0].Text, "output stream failed while reading") {
@@ -826,11 +833,13 @@ func TestProcessCancellationToleratesPrematureStreamClose(t *testing.T) {
 		stderr: io.NopCloser(strings.NewReader("")),
 		wait:   func(ctx context.Context) (native.ProcessExit, error) { return native.ProcessExit{}, ctx.Err() },
 	}
+	provider := testProvider(t)
+	workdir, dataDir := t.TempDir(), t.TempDir()
 	resultCh := make(chan runtime.CapabilityResult, 1)
 	go func() {
-		result, _ := ExecuteProcess(ctx, runtime.CapabilityCall{InvocationID: "cancel-close"}, runtime.CapabilityContext{
-			Config: config.DaemonConfig{DataDir: t.TempDir()}, Processes: fakeSupervisor{process},
-		}, "sleep 10", t.TempDir())
+		result, _ := provider.executeProcess(ctx, runtime.CapabilityCall{InvocationID: "cancel-close"}, runtime.CapabilityContext{
+			Config: config.DaemonConfig{DataDir: dataDir}, Processes: fakeSupervisor{process},
+		}, "sleep 10", workdir)
 		resultCh <- result
 	}()
 	<-stdout.ready

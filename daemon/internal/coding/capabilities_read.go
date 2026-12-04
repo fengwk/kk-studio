@@ -18,11 +18,7 @@ import (
 // lspStatusFunc reports the language the optional fs.read header names for a file.
 type lspStatusFunc func(file string) (language string, available bool)
 
-func readCapability(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext) (runtime.CapabilityResult, error) {
-	return readCapabilityWithLSPStatus(ctx, call, capability, nil)
-}
-
-func readCapabilityWithLSPStatus(ctx context.Context, call runtime.CapabilityCall, capability runtime.CapabilityContext, lspStatus lspStatusFunc) (runtime.CapabilityResult, error) {
+func (p Provider) readCapability(ctx context.Context, call runtime.CapabilityCall, _ runtime.CapabilityContext) (runtime.CapabilityResult, error) {
 	args, err := decodeReadArguments(call)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
@@ -30,18 +26,16 @@ func readCapabilityWithLSPStatus(ctx context.Context, call runtime.CapabilityCal
 	if err := ctx.Err(); err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
+	release, err := p.acquireReadPath(args.Path)
+	if err != nil {
+		return errorResult(call.InvocationID, err), nil
+	}
+	defer release()
 	args.Path, err = resolveExistingPath(args.Path)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
 	}
-	if capability.Config.DataDir != "" {
-		store, err := TextOutputStoreForDataDir(capability.Config.DataDir)
-		if err != nil {
-			return errorResult(call.InvocationID, err), nil
-		}
-		release := store.Acquire(args.Path)
-		defer release()
-	}
+
 	info, err := os.Stat(args.Path)
 	if err != nil {
 		return errorResult(call.InvocationID, err), nil
@@ -52,7 +46,33 @@ func readCapabilityWithLSPStatus(ctx context.Context, call runtime.CapabilityCal
 	if !info.Mode().IsRegular() {
 		return errorResult(call.InvocationID, failRun("path is not a regular file", "INVALID_ARGUMENT")), nil
 	}
-	return readFile(ctx, call, args, info.Size(), lspStatus)
+	return readFile(ctx, call, args, info.Size(), p.LSPStatus)
+}
+
+// acquireReadPath checks both the original path (so a replaced managed file
+// cannot bypass the lease) and aliases that resolve to a managed file.
+func (p Provider) acquireReadPath(path string) (func(), error) {
+	if p.Temp == nil {
+		return func() {}, nil
+	}
+	release, err := p.Temp.AcquirePath(path)
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := resolveExistingPath(path)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	if resolved == filepath.Clean(path) {
+		return release, nil
+	}
+	aliasRelease, err := p.Temp.AcquirePath(resolved)
+	if err != nil {
+		release()
+		return nil, err
+	}
+	return func() { aliasRelease(); release() }, nil
 }
 
 // decodeReadArguments decodes the fs.read arguments and applies the defaults and range limits

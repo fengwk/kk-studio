@@ -53,7 +53,7 @@ func TestReadPastEOFReturnsEmptyRange(t *testing.T) {
 	if err := os.WriteFile(path, []byte("one\ntwo\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := readCapability(context.Background(), capabilityCall(t, "past-eof", map[string]any{"path": path, "offset": 5}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "past-eof", map[string]any{"path": path, "offset": 5}), runtime.CapabilityContext{})
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, "range: empty") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -69,7 +69,7 @@ func TestReadUTF16LECRLFWindow(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := readCapability(context.Background(), capabilityCall(t, "utf16-window", map[string]string{"path": path}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "utf16-window", map[string]string{"path": path}), runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -122,7 +122,7 @@ func TestReadTextIgnoresMediaExtension(t *testing.T) {
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := readCapability(context.Background(), capabilityCall(t, "text-movie", map[string]string{"path": path}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "text-movie", map[string]string{"path": path}), runtime.CapabilityContext{})
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, strings.TrimSuffix(source, "\n")) {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}

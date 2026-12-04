@@ -56,7 +56,7 @@ func TestProcessCapabilityRequiresValidWorkdir(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			result, err := processCapability(context.Background(), runtime.CapabilityCall{InvocationID: test.name, Arguments: arguments}, runtime.CapabilityContext{})
+			result, err := Provider{}.processCapability(context.Background(), runtime.CapabilityCall{InvocationID: test.name, Arguments: arguments}, runtime.CapabilityContext{})
 			if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, test.want) || !strings.Contains(string(result.Details), `"code":"`+test.wantCode+`"`) {
 				t.Fatalf("result=%#v err=%v", result, err)
 			}

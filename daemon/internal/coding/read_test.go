@@ -22,7 +22,7 @@ func TestReadTextHeaderFormatsRangeAndNewlineMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := runtime.CapabilityCall{InvocationID: "read", Arguments: arguments}
-	result, err := readCapability(context.Background(), call, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -39,7 +39,7 @@ func TestReadWindowArgumentsAreValidatedBeforeFilesystemAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := runtime.CapabilityCall{InvocationID: "invalid-window", Arguments: arguments}
-	result, err := readCapability(context.Background(), call, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "offset must be a positive integer") || strings.Contains(result.Contents[0].Text, "no such file") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -54,7 +54,7 @@ func TestReadCapabilityUsesBoundedTextWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := runtime.CapabilityCall{InvocationID: "bounded-read", Arguments: mustJSON(map[string]any{"path": path, "limit": 1})}
-	result, err := readCapability(context.Background(), call, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -71,17 +71,17 @@ func TestReadCapabilityOffsetBoundsAndDefaultLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	maxOffset := runtime.CapabilityCall{InvocationID: "max-offset", Arguments: mustJSON(map[string]any{"path": path, "offset": 2147483647})}
-	result, err := readCapability(context.Background(), maxOffset, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), maxOffset, runtime.CapabilityContext{})
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, "range: empty") {
 		t.Fatalf("max offset result=%#v err=%v", result, err)
 	}
 	tooLarge := runtime.CapabilityCall{InvocationID: "too-large-offset", Arguments: mustJSON(map[string]any{"path": path, "offset": 2147483648})}
-	result, err = readCapability(context.Background(), tooLarge, runtime.CapabilityContext{})
+	result, err = Provider{}.readCapability(context.Background(), tooLarge, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "offset must be a positive integer") {
 		t.Fatalf("too-large offset result=%#v err=%v", result, err)
 	}
 	defaultLimit := runtime.CapabilityCall{InvocationID: "default-limit", Arguments: mustJSON(map[string]any{"path": path})}
-	result, err = readCapability(context.Background(), defaultLimit, runtime.CapabilityContext{})
+	result, err = Provider{}.readCapability(context.Background(), defaultLimit, runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("default limit result=%#v err=%v", result, err)
 	}
@@ -104,10 +104,11 @@ func TestReadCapabilityUsesResolvedExistingPath(t *testing.T) {
 	}
 	var lspPath string
 	call := runtime.CapabilityCall{InvocationID: "resolved-read", Arguments: mustJSON(map[string]any{"path": alias})}
-	result, err := readCapabilityWithLSPStatus(context.Background(), call, runtime.CapabilityContext{}, func(path string) (string, bool) {
+	provider := Provider{LSPStatus: func(path string) (string, bool) {
 		lspPath = path
 		return "go", true
-	})
+	}}
+	result, err := provider.readCapability(context.Background(), call, runtime.CapabilityContext{})
 	if err != nil || result.Error {
 		t.Fatalf("read result=%#v err=%v", result, err)
 	}
@@ -125,7 +126,7 @@ func TestReadCapabilityChecksCancellationBeforeFilesystemAccess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	call := runtime.CapabilityCall{InvocationID: "cancelled-read", Arguments: mustJSON(map[string]any{"path": filepath.Join(t.TempDir(), "missing.txt")})}
-	result, err := readCapability(ctx, call, runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(ctx, call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "Operation cancelled.") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}

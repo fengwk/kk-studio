@@ -68,7 +68,7 @@ func TestGrepCancellationReturnsCancelledError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := grepCapability(ctx, runtime.CapabilityCall{InvocationID: "cancelled-grep", Arguments: arguments}, runtime.CapabilityContext{})
+	result, err := Provider{}.grepCapability(ctx, runtime.CapabilityCall{InvocationID: "cancelled-grep", Arguments: arguments}, runtime.CapabilityContext{})
 	if err != nil || !result.Error || len(result.Contents) != 1 || result.Contents[0].Text != "[Search cancelled; results are incomplete.]" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}

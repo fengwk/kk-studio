@@ -12,7 +12,31 @@ import (
 	"testing"
 
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
+
+func testProvider(t *testing.T) Provider {
+	t.Helper()
+	manager, err := temp.Open(t.TempDir(), "00000000-0000-4000-8000-000000000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Provider{Temp: manager}
+}
+
+func readManagedText(t *testing.T, provider Provider, cwd, path string) string {
+	t.Helper()
+	id := filepath.Base(filepath.Dir(path))
+	receipt, ok := provider.Temp.Lookup(id)
+	if !ok || filepath.Join(cwd, receipt.RelativePath) != path {
+		t.Fatalf("path %q is not a published entry in %q", path, cwd)
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
 
 func TestToErrorResultClassifiesStableFailures(t *testing.T) {
 	for _, test := range []struct {
@@ -240,4 +264,4 @@ func TestResolveWritable(t *testing.T) {
 	}
 }
 
-var _ runtime.CapabilityExecutor = readCapability
+var _ runtime.CapabilityExecutor = Provider{}.readCapability

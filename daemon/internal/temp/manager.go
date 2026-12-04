@@ -1,0 +1,276 @@
+// Package temp manages host-local temporary files for one Environment. Open one
+// Manager under the daemon's Environment data-directory lock and share it across callers.
+package temp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+)
+
+const (
+	Quota           int64 = 2 << 30
+	TTL                   = 72 * time.Hour
+	CleanupInterval       = 30 * time.Minute
+)
+
+var (
+	ErrQuota        = errors.New("temp: Environment quota exceeded")
+	ErrExpired      = errors.New("temp: entry expired")
+	ErrNotPublished = errors.New("temp: entry is not published")
+)
+
+// Receipt describes a published file. RelativePath is relative to the working
+// directory supplied when reserving the entry. SHA256 is lowercase hex.
+type Receipt struct {
+	EntryID      string    `json:"entryId"`
+	RelativePath string    `json:"relativePath"`
+	Size         int64     `json:"size"`
+	SHA256       string    `json:"sha256"`
+	PublishedAt  time.Time `json:"publishedAt"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+}
+
+type entry struct {
+	ID        string
+	CWD       string
+	Name      string
+	Receipt   *Receipt // durable intent before linking; durable receipt after linking
+	Published bool
+	charge    int64
+	writing   bool
+	holds     int
+}
+
+// Manager serializes quota, publication, leases and eviction across all cwd values.
+type Manager struct {
+	mu                    sync.Mutex
+	environment, manifest string
+	entries               map[string]*entry
+	byPath                map[string]*entry
+	used                  int64
+	now                   func() time.Time
+}
+
+// Open loads the Environment manifest and reconciles any interrupted publication.
+func Open(dataDir, environment string) (*Manager, error) {
+	if !filepath.IsAbs(dataDir) || !uuid.Canonical(environment) {
+		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
+	}
+	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
+		entries: make(map[string]*entry), byPath: make(map[string]*entry)}
+	if err := m.load(); err != nil {
+		return nil, err
+	}
+	return m, nil
+}
+
+// Reserve creates a new entry with size bytes reserved before creating its .part.
+// It accepts a single ordinary file name, not a path. The caller must close the
+// writer to release an unpublished reservation.
+func (m *Manager) Reserve(cwd, name string, size int64) (*Writer, error) {
+	if !filepath.IsAbs(cwd) || !validName(name) || size < 0 {
+		return nil, errors.New("temp: absolute cwd, plain file name and non-negative size are required")
+	}
+	cwd, err := filepath.EvalSymlinks(filepath.Clean(cwd))
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	parent, err := m.openEnvironment(cwd, true)
+	if err != nil {
+		return nil, fmt.Errorf("temp: prepare workspace: %w", err)
+	}
+	defer parent.Close()
+	if err := writable(parent); err != nil {
+		return nil, err
+	}
+	if err := m.makeSpace(size); err != nil {
+		return nil, err
+	}
+	e := &entry{ID: uuid.New(), CWD: cwd, Name: name, charge: size, writing: true}
+	if err := parent.Mkdir(e.ID, 0700); err != nil {
+		return nil, err
+	}
+	if err := m.save(e); err != nil {
+		return nil, errors.Join(err, parent.Remove(e.ID))
+	}
+	m.entries[e.ID] = e
+	m.byPath[m.path(e)] = e
+	m.used += size
+	root, _, err := openDirectory(parent, e.ID, false)
+	if err != nil {
+		return nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
+	}
+	defer root.Close()
+	file, err := root.OpenFile(e.Name+".part", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
+	}
+	return &Writer{manager: m, entry: e, file: file}, nil
+}
+
+func (m *Manager) path(e *entry) string { return filepath.Join(e.CWD, m.relative(e.ID, e.Name)) }
+
+// Lookup returns the durable receipt of a published entry still in the manifest.
+// A false result means there is no confirmed publication for the ID.
+func (m *Manager) Lookup(id string) (Receipt, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e := m.entries[id]; e != nil && e.Published {
+		return *e.Receipt, true
+	}
+	return Receipt{}, false
+}
+
+// AcquireRead pins a published, unexpired entry. Release is idempotent.
+func (m *Manager) AcquireRead(id string) (release func(), err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.acquire(m.entries[id], true)
+}
+
+// HoldExecution pins a published entry for the lifetime of an execution scope.
+// Unlike a new read, an execution hold may protect an already-expired entry
+// that has not been removed. The caller releases only after execution exits.
+func (m *Manager) HoldExecution(id string) (release func(), err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.acquire(m.entries[id], false)
+}
+
+// AcquirePath pins a known published file for a path-based host read. It returns
+// a no-op release for unrelated paths; paths belonging to pending entries fail.
+func (m *Manager) AcquirePath(path string) (func(), error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	path = filepath.Clean(path)
+	e := m.byPath[path]
+	if e == nil {
+		if final, part := strings.CutSuffix(path, ".part"); part && m.byPath[final] != nil {
+			return nil, ErrNotPublished
+		}
+		return func() {}, nil
+	}
+	return m.acquire(e, true)
+}
+
+// WorkspaceForPath reports the original cwd for a managed output path.
+func (m *Manager) WorkspaceForPath(path string) (string, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if e := m.byPath[filepath.Clean(path)]; e != nil {
+		return e.CWD, true
+	}
+	return "", false
+}
+
+func (m *Manager) acquire(e *entry, read bool) (func(), error) {
+	if e == nil || !e.Published {
+		return nil, ErrNotPublished
+	}
+	if read && !m.now().Before(e.Receipt.ExpiresAt) {
+		return nil, ErrExpired
+	}
+	root, err := m.openEntry(e)
+	if err != nil {
+		return nil, err
+	}
+	_, err = regular(root, e.Name)
+	root.Close()
+	if err != nil {
+		return nil, err
+	}
+	e.holds++
+	return sync.OnceFunc(func() { m.mu.Lock(); e.holds--; m.mu.Unlock() }), nil
+}
+
+// RunCleanup performs host-local cleanup at startup and every thirty minutes,
+// including while disconnected from Studio. The caller owns its lifetime.
+func (m *Manager) RunCleanup(ctx context.Context) {
+	ticker := time.NewTicker(CleanupInterval)
+	defer ticker.Stop()
+	for {
+		if err := m.Sweep(); err != nil {
+			slog.Error("Temp cleanup failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// Sweep removes abandoned writes and expired entries, never active entries.
+func (m *Manager) Sweep() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.sweep(0)
+}
+
+func (m *Manager) makeSpace(needed int64) error {
+	if needed > Quota {
+		return ErrQuota
+	}
+	if needed <= Quota-m.used {
+		return nil
+	}
+	err := m.sweep(needed)
+	if needed > Quota-m.used {
+		return errors.Join(ErrQuota, err)
+	}
+	if err != nil {
+		slog.Warn("Some Temp entries could not be evicted", "error", err)
+	}
+	return nil
+}
+
+func (m *Manager) sweep(needed int64) error {
+	var candidates []*entry
+	var err error
+	for _, e := range m.entries {
+		if e.writing || e.holds != 0 {
+			continue
+		}
+		if reconcileErr := m.reconcile(e); reconcileErr != nil {
+			err = errors.Join(err, reconcileErr)
+			continue
+		}
+		candidates = append(candidates, e)
+	}
+	now := m.now()
+	sort.Slice(candidates, func(i, j int) bool {
+		a, b := candidates[i], candidates[j]
+		if a.Published != b.Published {
+			return !a.Published
+		}
+		if a.Published {
+			aExpired, bExpired := !now.Before(a.Receipt.ExpiresAt), !now.Before(b.Receipt.ExpiresAt)
+			if aExpired != bExpired {
+				return aExpired
+			}
+			if !a.Receipt.PublishedAt.Equal(b.Receipt.PublishedAt) {
+				return a.Receipt.PublishedAt.Before(b.Receipt.PublishedAt)
+			}
+		}
+		return a.ID < b.ID
+	})
+	for _, e := range candidates {
+		if e.Published && now.Before(e.Receipt.ExpiresAt) && (needed == 0 || needed <= Quota-m.used) {
+			break
+		}
+		err = errors.Join(err, m.remove(e))
+	}
+	return err
+}

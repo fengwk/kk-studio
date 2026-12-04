@@ -75,20 +75,6 @@ func TestProductionRuntimeEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(stagingPath, "partial.zip"), []byte("partial"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	outputStore, err := coding.TextOutputStoreForDataDir(initial.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	expiredWorkspace := filepath.Join(outputStore.Root(), "123e4567-e89b-42d3-a456-426614174010")
-	if err := os.MkdirAll(expiredWorkspace, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(expiredWorkspace, "created-at"), []byte("1"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(expiredWorkspace, "result.log"), []byte("expired"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	file := filepath.Join(directory, "sample.txt")
 	if err := os.WriteFile(file, []byte("needle original\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -149,30 +135,6 @@ func TestProductionRuntimeEndToEnd(t *testing.T) {
 	}
 	if _, err := os.Stat(stagingPath); !os.IsNotExist(err) {
 		t.Fatalf("startup skill staging path still exists: err=%v", err)
-	}
-	writeControlEnvelope(t, bodyWriter, &protocol.Envelope{
-		MessageType: protocol.MessageType_TEMPORARY_RESOURCE_POLICY, EnvironmentId: proto.String(e2eEnvironmentID),
-		Payload: &protocol.Envelope_TemporaryResourcePolicy{TemporaryResourcePolicy: &protocol.TemporaryResourcePolicy{
-			TemporaryResourceTtlSeconds: proto.Int64(1), TemporaryResourceCleanupIntervalSeconds: proto.Int64(1),
-		}},
-	})
-	resourceSweepDeadline := time.NewTimer(5 * time.Second)
-	resourceSweepTicker := time.NewTicker(10 * time.Millisecond)
-	defer resourceSweepDeadline.Stop()
-	defer resourceSweepTicker.Stop()
-	for {
-		_, statErr := os.Stat(expiredWorkspace)
-		if os.IsNotExist(statErr) {
-			break
-		}
-		if statErr != nil {
-			t.Fatalf("inspect expired temporary resource: %v", statErr)
-		}
-		select {
-		case <-resourceSweepTicker.C:
-		case <-resourceSweepDeadline.C:
-			t.Fatal("production runtime did not sweep expired temporary resources")
-		}
 	}
 
 	const missingInvocation = "123e4567-e89b-42d3-a456-426614174006"

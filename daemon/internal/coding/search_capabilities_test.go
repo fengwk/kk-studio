@@ -27,8 +27,8 @@ func TestSearchTimeoutEmptyResultsAreNonError(t *testing.T) {
 		args     map[string]any
 		empty    string
 	}{
-		{name: "find", executor: findCapability, args: map[string]any{"path": root, "glob": "*.zzz", "limit": 10}, empty: "No files matched the glob"},
-		{name: "grep", executor: grepCapability, args: map[string]any{"path": root, "pattern": "zzz", "literal": true, "limit": 10}, empty: "No matches found"},
+		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "glob": "*.zzz", "limit": 10}, empty: "No files matched the glob"},
+		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "zzz", "literal": true, "limit": 10}, empty: "No matches found"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			arguments, err := json.Marshal(test.args)
@@ -68,7 +68,7 @@ func TestSearchCancellationReturnsCancelledError(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := runtime.CapabilityCall{InvocationID: "cancel", Arguments: arguments}
-	result, err := findCapability(ctx, call, runtime.CapabilityContext{})
+	result, err := Provider{}.findCapability(ctx, call, runtime.CapabilityContext{})
 	if err != nil || !result.Error || len(result.Contents) != 1 || result.Contents[0].Text != "[Search cancelled; results are incomplete.]" {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -95,8 +95,8 @@ func TestSearchLimitNoticeContainsOnlyFirstNResults(t *testing.T) {
 		args     map[string]any
 		want     string
 	}{
-		{name: "find", executor: findCapability, args: map[string]any{"path": root, "glob": "*.txt", "limit": 1}, want: "[1 results limit reached. Refine the pattern or raise limit.]"},
-		{name: "grep", executor: grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached. Refine the pattern or raise limit.]"},
+		{name: "find", executor: Provider{}.findCapability, args: map[string]any{"path": root, "glob": "*.txt", "limit": 1}, want: "[1 results limit reached. Refine the pattern or raise limit.]"},
+		{name: "grep", executor: Provider{}.grepCapability, args: map[string]any{"path": root, "pattern": "x", "literal": true, "limit": 2}, want: "[2 matches limit reached. Refine the pattern or raise limit.]"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			arguments, err := json.Marshal(test.args)
@@ -135,7 +135,7 @@ func TestInvalidSearchRegexIsInputRejection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := grepCapability(context.Background(), runtime.CapabilityCall{InvocationID: "invalid-regex", Arguments: arguments}, runtime.CapabilityContext{})
+	result, err := Provider{}.grepCapability(context.Background(), runtime.CapabilityCall{InvocationID: "invalid-regex", Arguments: arguments}, runtime.CapabilityContext{})
 	if err != nil || !result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -162,7 +162,7 @@ func TestExtendedRegexModeDiagnosticIsModelVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := grepCapability(context.Background(), runtime.CapabilityCall{InvocationID: "extended-regex", Arguments: arguments}, runtime.CapabilityContext{})
+	result, err := Provider{}.grepCapability(context.Background(), runtime.CapabilityCall{InvocationID: "extended-regex", Arguments: arguments}, runtime.CapabilityContext{})
 	if err != nil || !result.Error {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -310,7 +310,7 @@ func TestGrepGlobAndDirectFileBehavior(t *testing.T) {
 
 // Skipped paths are summarized without failing the result.
 func TestFormatSearchSkippedPathSummary(t *testing.T) {
-	dataDir := t.TempDir()
+	cwd := t.TempDir()
 	for _, tc := range []struct {
 		name    string
 		skipped []string
@@ -320,7 +320,7 @@ func TestFormatSearchSkippedPathSummary(t *testing.T) {
 		{"truncated", []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"}, "[11 path(s) could not be searched: a, b, c, d, e, f, g, h, i, j, ...]"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result := formatSearchResult(runtime.CapabilityCall{InvocationID: tc.name}, dataDir, search.SearchOutcome{Skipped: tc.skipped}, 10, "No matches found", "matches")
+			result := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: tc.name}, cwd, search.SearchOutcome{Skipped: tc.skipped}, 10, "No matches found", "matches")
 			if result.Error || result.Contents[0].Text != tc.want {
 				t.Fatalf("result=%#v want text=%q", result, tc.want)
 			}
@@ -328,14 +328,15 @@ func TestFormatSearchSkippedPathSummary(t *testing.T) {
 	}
 }
 
-func TestLargeSearchResultUsesDurableOutput(t *testing.T) {
-	dataDir := t.TempDir()
+func TestLargeSearchResultUsesManagedOutput(t *testing.T) {
+	provider := testProvider(t)
+	cwd := t.TempDir()
 	lines := make([]string, inlineOutputLines+1)
 	for i := range lines {
 		lines[i] = "path.txt:1:match"
 	}
 	text := strings.Join(lines, "\n")
-	result := formatSearchResult(runtime.CapabilityCall{InvocationID: "large"}, dataDir, search.SearchOutcome{Results: lines}, 5000, "No matches found", "matches")
+	result := provider.formatSearchResult(runtime.CapabilityCall{InvocationID: "large"}, cwd, search.SearchOutcome{Results: lines}, 5000, "No matches found", "matches")
 	if result.Error || !strings.Contains(result.Contents[0].Text, "[Full output:") {
 		t.Fatalf("result=%#v", result)
 	}
@@ -347,27 +348,36 @@ func TestLargeSearchResultUsesDurableOutput(t *testing.T) {
 	if err := json.Unmarshal(result.Details, &details); err != nil {
 		t.Fatal(err)
 	}
-	full, err := os.ReadFile(details.TextOutput.Path)
-	if err != nil {
-		t.Fatal(err)
+	path := details.TextOutput.Path
+	if full := readManagedText(t, provider, cwd, path); full != text {
+		t.Fatalf("managed bytes=%d want=%d", len(full), len(text))
 	}
-	if string(full) != text {
-		t.Fatalf("stored bytes=%d want=%d", len(full), len(text))
+	for _, tc := range []struct {
+		id   string
+		args map[string]any
+	}{
+		{"fs.read", map[string]any{"path": path, "offset": 2001, "limit": 1}},
+		{"fs.grep", map[string]any{"path": path, "pattern": "match", "limit": 1}},
+	} {
+		result := invokeCoding(t, provider, tc.id, tc.args, nil)
+		if result.Error || !strings.Contains(result.Contents[0].Text, lines[0]) {
+			t.Fatalf("%s could not read managed output: %#v", tc.id, result)
+		}
 	}
 }
 
 // Empty search results explain ignored paths, but matches stay uncluttered.
 func TestEmptySearchResultIgnoreHint(t *testing.T) {
-	dataDir := t.TempDir()
+	cwd := t.TempDir()
 	outcome := search.SearchOutcome{IgnoreSkipped: []string{"/repo/.env"}, IgnoreSkippedCount: 1}
-	result := formatSearchResult(runtime.CapabilityCall{InvocationID: "empty"}, dataDir, outcome, 10, "No matches found", "matches")
+	result := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "empty"}, cwd, outcome, 10, "No matches found", "matches")
 	want := "No matches found\n[No matches. Not searched because of ignore rules: /repo/.env]"
 	if result.Error || result.Contents[0].Text != want {
 		t.Fatalf("text=%q want=%q", result.Contents[0].Text, want)
 	}
 
 	outcome.Results = []string{"a.txt:1:match"}
-	result = formatSearchResult(runtime.CapabilityCall{InvocationID: "match"}, dataDir, outcome, 10, "No matches found", "matches")
+	result = Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "match"}, cwd, outcome, 10, "No matches found", "matches")
 	if result.Error || result.Contents[0].Text != "a.txt:1:match" {
 		t.Fatalf("non-empty result has ignore hint: %q", result.Contents[0].Text)
 	}

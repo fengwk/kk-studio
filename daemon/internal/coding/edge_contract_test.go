@@ -62,7 +62,7 @@ func TestReadNoLSPHeader(t *testing.T) {
 // Limit values above 2000 are rejected before opening even a missing path.
 func TestReadRejectsOversizeLimitBeforeFilesystemAccess(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "missing.txt")
-	result, err := readCapability(context.Background(), capabilityCall(t, "oversize-limit", map[string]any{"path": missing, "limit": 2001}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "oversize-limit", map[string]any{"path": missing, "limit": 2001}), runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "limit must be a positive integer no greater than 2000") || strings.Contains(result.Contents[0].Text, "path does not exist") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -74,7 +74,7 @@ func TestReadColumnOffsetProjection(t *testing.T) {
 	if err := os.WriteFile(path, []byte("abcdef"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	result, err := readCapability(context.Background(), capabilityCall(t, "column-offset", map[string]any{"path": path, "column_offset": 3}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "column-offset", map[string]any{"path": path, "column_offset": 3}), runtime.CapabilityContext{})
 	if err != nil || result.Error || !strings.Contains(result.Contents[0].Text, "range: 1:3-1:6") || !strings.Contains(result.Contents[0].Text, "1|cdef") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -92,12 +92,12 @@ func TestDirectoryPagination(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	page, err := readCapability(context.Background(), capabilityCall(t, "page", map[string]any{"path": listing, "offset": 2, "limit": 2}), runtime.CapabilityContext{})
+	page, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "page", map[string]any{"path": listing, "offset": 2, "limit": 2}), runtime.CapabilityContext{})
 	want := fmt.Sprintf("path: %s\nkind: directory\n\nf2.txt\nf3.txt\n\n[Showing entries 2-3 of 5. Re-run read with offset=4 to continue.]", filepath.ToSlash(resolvedTestPath(t, listing)))
 	if err != nil || page.Error || page.Contents[0].Text != want {
 		t.Fatalf("page=%#v err=%v want=%q", page, err, want)
 	}
-	beyond, err := readCapability(context.Background(), capabilityCall(t, "beyond", map[string]any{"path": listing, "offset": 10}), runtime.CapabilityContext{})
+	beyond, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "beyond", map[string]any{"path": listing, "offset": 10}), runtime.CapabilityContext{})
 	want = fmt.Sprintf("path: %s\nkind: directory\n\n[Showing 0 entries of 5.]", filepath.ToSlash(resolvedTestPath(t, listing)))
 	if err != nil || beyond.Error || beyond.Contents[0].Text != want {
 		t.Fatalf("beyond=%#v err=%v want=%q", beyond, err, want)
@@ -144,7 +144,7 @@ func TestReadRejectsNonRegularFile(t *testing.T) {
 	if _, err := os.Stat(path); err != nil {
 		t.Skipf("character device unavailable: %v", err)
 	}
-	result, err := readCapability(context.Background(), capabilityCall(t, "device", map[string]string{"path": path}), runtime.CapabilityContext{})
+	result, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "device", map[string]string{"path": path}), runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "path is not a regular file") || !strings.Contains(string(result.Details), `"code":"INVALID_ARGUMENT"`) {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -269,36 +269,5 @@ func TestGrepGlobWithSubdirectory(t *testing.T) {
 	result := invokeCoding(t, Provider{}, "fs.grep", map[string]any{"path": root, "pattern": "needle", "literal": true, "glob": "sub/*.ts"}, nil)
 	if result.Error || result.Contents[0].Text != "sub/keep.ts:1:needle" {
 		t.Fatalf("result=%#v", result)
-	}
-}
-
-// A final note is appended without clearing the failed result state.
-func TestOutputFinishRetainsFailedState(t *testing.T) {
-	store, err := OpenTextOutputStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	spool, err := NewOutputSpool(store, "failed", defaultCaptureBudget)
-	if err != nil {
-		t.Fatal(err)
-	}
-	spool.Write([]byte("partial output"))
-	result := spool.Finish(true, "[Command failed.]")
-	if !result.Error || result.Contents[0].Text != "partial output\n[Command failed.]" {
-		t.Fatalf("result=%#v", result)
-	}
-	if err := spool.Close(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Publishing a path with a non-staging suffix returns the stable error.
-func TestPublishRejectsNonStagingSuffix(t *testing.T) {
-	store, err := OpenTextOutputStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.Publish(filepath.Join(store.Root(), "output.log")); err == nil || err.Error() != "staging file must end with .part" {
-		t.Fatalf("publish error=%v", err)
 	}
 }
