@@ -1,6 +1,6 @@
 # 共享 Workspace 与数据库精简
 
-**系统管理员分配空间，成员使用空间；业务资源只归属一个空间，未提交的上传仍属于上传者。** 分配给第二个人，是让他访问同一份对话和画布，不是复制数据。移除第一个人，是撤销他的访问和未来的自动运行，不是删除他的贡献。
+**系统管理员分配空间，成员使用空间；放入目录的 Session 和 Canvas 各自只归属一个空间，未消费的用户上传仍属于上传者。** 分配给第二个人，是让他访问同一份对话和画布，不是复制数据。移除第一个人，是撤销他的访问和未来的自动运行，不是删除他的贡献。
 
 本文说明当前代码中的成员访问、定时执行、存储约束和空库切换路径。所有 Studio 节点共用一份 PostgreSQL Schema。账号仍只有 `ADMIN` / `USER` 两种角色，空间不另设 owner、访客、读写等级或资源 ACL。表结构以[唯一 V1 基线](../schema/src/main/resources/db/migration/V1__schema.sql)为准；现有部署切换前须按下文验证备份并获得授权。
 
@@ -18,6 +18,15 @@
 例如管理员 M 建立 W，分配给 A、B：M 能看 W 的名称、默认配置和成员，但不能打开 W 的目录树；A 的消息由 B 在同一 Thread 中看到。M 只有**显式**把自己分配给 W，才和其他成员一样获得访问权。这是防止隐式越权的边界，不是对能自行授权的系统管理员的物理隔离。
 
 空间可以没有成员，一个用户也可以没有空间。创建账号、首次登录和创建空间都不隐式分配成员。归档是整理列表，不是撤权：归档空间仍保留成员、内容、待办和定时任务，已分配成员可显式打开。允许归档最后一个活跃空间。停用账号撤销登录、暂停相关任务；不删除该账号的分配。重新启用后可以按现有分配登录使用，但任务不自动恢复。
+
+## 从登录到使用执行资源
+
+1. **拿到账号不等于拿到工作台。** 管理员在[账号管理](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/http/StudioAccountController.java)建号，没有普通用户自助注册入口。登录后[首页](../frontend/src/app/WorkspaceRoute.tsx)从“我的空间”选最近使用的活跃空间，没有分配则显示空态。它不创建个人空间；管理员也必须被分配才有空间正文。
+2. **空间提供内容，目录提供能力。** 成员在空间目录发出首条消息，[创建服务](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceSessions.java)在同一事务建立 Session、根 Thread 和放置关系。可以选全局 Agent、模型和 Environment，不指定时使用相应的空间或 Agent 默认值。Agent 必须有效；Environment 可空，不使用宿主能力时不必安装 Daemon。其他成员随后可以读写这份会话，不会因此获得全局目录的管理权。
+3. **连接一台主机涉及三种身份。** 当前只有管理员能建 Environment 卡片、签发安装码和轮换注册凭据。能操作目标主机的人在自己的操作系统账号下安装；此后 [Daemon](operations/environment-daemon.md)以卡片身份连接，不使用人的 Studio 登录会话。[Environment 摘要](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/http/EnvironmentSummaryController.java)来自全局列表，未按用户或空间过滤。IDE 另验当前登录用户、浏览器使用意图和视图绑定；这保护的是视图，不是个人环境所有权。
+4. **使用模型不等于掌握密钥。** 成员看到[Agent 和模型摘要](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/http/CatalogSummaryController.java)，不直接配置 Provider。Builtin 在每个回合解析当前模型或组；模型请求使用实际 Provider 连接的凭据。定时任务按自动执行人或当次手动操作者授权，但这个身份不决定要使用哪一把 Provider 密钥。
+
+直接引用用户的五个外键及其区别见 [Schema：账号关联与资源归属](modules/schema.md#账号关联与资源归属)。
 
 ## 最终数据模型
 

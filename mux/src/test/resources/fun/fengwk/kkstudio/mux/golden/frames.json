@@ -1,0 +1,263 @@
+{
+  "profile": "kk-studio-mux/1",
+  "maxDataPayload": 16384,
+  "frames": [
+    {
+      "name": "data-hello",
+      "type": "DATA",
+      "flags": 0,
+      "priority": 2,
+      "streamId": 1,
+      "payloadHex": "68656c6c6f",
+      "recordHex": "001101000002000000010000000568656c6c6f"
+    },
+    {
+      "name": "open-events",
+      "type": "OPEN",
+      "flags": 0,
+      "priority": 1,
+      "streamId": 1,
+      "payloadHex": "066576656e74737b7d",
+      "recordHex": "0015010100010000000100000009066576656e74737b7d",
+      "note": "payload = u8 nameLength | name | params"
+    },
+    {
+      "name": "open-control-no-params",
+      "type": "OPEN",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 1,
+      "payloadHex": "07636f6e74726f6c",
+      "recordHex": "001401010000000000010000000807636f6e74726f6c"
+    },
+    {
+      "name": "open-ack-empty",
+      "type": "OPEN_ACK",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 1,
+      "payloadHex": "",
+      "recordHex": "000c010200000000000100000000"
+    },
+    {
+      "name": "fin",
+      "type": "FIN",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 2,
+      "payloadHex": "",
+      "recordHex": "000c010300000000000200000000"
+    },
+    {
+      "name": "rst-cancel",
+      "type": "RST",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 3,
+      "payloadHex": "00000006627965",
+      "recordHex": "001301040000000000030000000700000006627965",
+      "note": "payload = u32 code | UTF-8 reason"
+    },
+    {
+      "name": "window-update-stream",
+      "type": "WINDOW_UPDATE",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 1,
+      "payloadHex": "00040000",
+      "recordHex": "001001050000000000010000000400040000"
+    },
+    {
+      "name": "window-update-connection",
+      "type": "WINDOW_UPDATE",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "00100000",
+      "recordHex": "001001050000000000000000000400100000"
+    },
+    {
+      "name": "ping",
+      "type": "PING",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "0102030405060708",
+      "recordHex": "00140106000000000000000000080102030405060708"
+    },
+    {
+      "name": "ping-ack",
+      "type": "PING",
+      "flags": 1,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "0102030405060708",
+      "recordHex": "00140106010000000000000000080102030405060708"
+    },
+    {
+      "name": "goaway",
+      "type": "GOAWAY",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "0000000500000000",
+      "recordHex": "00140107000000000000000000080000000500000000",
+      "note": "payload = u32 lastPeerStreamId | u32 code | UTF-8 reason"
+    },
+    {
+      "name": "auth",
+      "type": "AUTH",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "7b7d",
+      "recordHex": "000e0108000000000000000000027b7d"
+    },
+    {
+      "name": "auth-ack-empty",
+      "type": "AUTH_ACK",
+      "flags": 0,
+      "priority": 0,
+      "streamId": 0,
+      "payloadHex": "",
+      "recordHex": "000c010900000000000000000000"
+    }
+  ],
+  "largeFrames": [
+    {
+      "name": "data-max",
+      "type": "DATA",
+      "flags": 0,
+      "priority": 2,
+      "streamId": 4,
+      "payloadRepeat": {
+        "byteHex": "ab",
+        "count": 16384
+      },
+      "recordPrefixHex": "400c010000020000000400004000"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "bad-version",
+      "recordHex": "000c020300000000000200000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "unknown-type",
+      "recordHex": "000c010a00000000000000000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "length-mismatch",
+      "recordHex": "000d01030000000000020000000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "data-on-stream-0",
+      "recordHex": "000d010000020000000000000001ff",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "data-empty",
+      "recordHex": "000c010000020000000100000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "flags-on-data",
+      "recordHex": "001101000102000000010000000568656c6c6f",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "priority-on-fin",
+      "recordHex": "000c010300010000000200000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "priority-out-of-range",
+      "recordHex": "000d010000030000000100000001ff",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "window-update-zero",
+      "recordHex": "001001050000000000010000000400000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "window-update-high-bit",
+      "recordHex": "001001050000000000010000000480000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "ping-wrong-size",
+      "recordHex": "001001060000000000000000000401020304",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "ping-on-stream",
+      "recordHex": "00140106000000000001000000080102030405060708",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "open-on-stream-0",
+      "recordHex": "0013010100010000000000000007066576656e7473",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "open-name-overflow",
+      "recordHex": "000f010100010000000100000003096576",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "open-empty-name",
+      "recordHex": "000d01010001000000010000000100",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "open-non-ascii-name",
+      "recordHex": "000f01010001000000010000000302c3a9",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "fin-with-payload",
+      "recordHex": "000d01030000000000020000000100",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "rst-short",
+      "recordHex": "000e0104000000000003000000020000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "goaway-short",
+      "recordHex": "001001070000000000000000000400000005",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "goaway-on-stream",
+      "recordHex": "00140107000000000001000000080000000500000000",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "auth-on-stream",
+      "recordHex": "000e0108000000000001000000027b7d",
+      "error": "PROTOCOL_ERROR"
+    },
+    {
+      "name": "reason-too-long",
+      "recordHex": "0111010400000000000300000105000000066161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+      "error": "PROTOCOL_ERROR"
+    }
+  ],
+  "largeInvalid": [
+    {
+      "name": "data-too-large",
+      "recordPrefixHex": "400d010000020000000100004001",
+      "payloadRepeat": {
+        "byteHex": "ab",
+        "count": 16385
+      },
+      "error": "PROTOCOL_ERROR"
+    }
+  ]
+}

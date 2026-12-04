@@ -26,6 +26,8 @@ Web 和集成测试使用同一份 Flyway 资源。模块提供 SQL 与契约测
 
 ## 数据区域与维护入口
 
+按 V1 的 `CREATE TABLE` 计，基线共 **46 张表**：共享存储 4 张，平台内核 17 张，目录、插件与 Driver 存储 12 张，产品 13 张（Canvas 7 张、Workspace 6 张）。这是数据库表数，不含索引、测试夹具或 Flyway 自己的历史表。
+
 | V1 分段 | 表与事实 | 语义事实源 |
 | --- | --- | --- |
 | 1 共享基础 | storage_blob、storage_upload、storage_image_model_view、storage_object_cleanup：全局内容寻址、上传契约、图片档位模型视图与有界对象删除墓碑；`ref_count` 是 Blob 唯一生命周期事实 | [Storage](platform.md#storageblob-与-resource) |
@@ -40,7 +42,7 @@ storage_blob
   <-- skill_package
   <-- canvas_resource
 
-environment --< environment_connection
+environment --0..1 environment_connection
 cluster_node
 system_setting
 
@@ -50,7 +52,7 @@ harness_session
   |       +--< harness_thread_command
   |       +--< harness_thread_join
   |       +--< harness_thread_stop_receipt >-- harness_entry
-  |       +--< harness_execution_exit >-- environment
+  |       +--< harness_execution_exit（REMOTE 记录环境身份，不设到 environment 的外键）
   |       +--< harness_tool_invocation
   |       +--< builtin_model_invocation >-- harness_entry
   +--< session_blob_ref
@@ -63,10 +65,9 @@ canvas_document
   |                   +--< canvas_function_resource_pin >-- canvas_resource
   +--< canvas_command_dedup
 
-workspace --< workspace_member >-- studio_user
-workspace --< workspace_folder
-workspace --< workspace_resource >-- harness_session
-workspace_resource >-- canvas_document
+studio_user --< workspace_member >-- workspace
+workspace --< workspace_folder --< workspace_resource
+                                     +-- harness_session 或 canvas_document（二选一且唯一放置）
 workspace --< workspace_schedule --< workspace_schedule_run
 workspace_schedule --? durable_work('SCHEDULE', schedule_id)
 
@@ -80,9 +81,34 @@ Canvas Resource 与 pin 使用同画布外键，Run 保存 requestId，调度与
 Platform Driver 分段声明 `builtin_model_invocation`；`durable_work.target_type` 只校验
 `^[A-Z][A-Z0-9_]{0,15}$` 的格式，不枚举各模块的类型常量。
 
+## 账号关联与资源归属
+
+V1 没有通用的“用户拥有资源”表。直接引用 `studio_user.id` 的外键一共五处，回答的是五个不同的问题：
+
+| 外键字段 | 这条关系能证明什么 |
+| --- | --- |
+| `login_session.user_id` | 这次浏览器登录属于谁；它不是存放对话的 `harness_session`。 |
+| `workspace_member.user_id` | 谁可以进入该 Workspace；与 `workspace_id` 组成主键，不表示谁拥有空间。 |
+| `storage_upload.owner_user_id` | 谁能完成、取消或消费这次上传；受信服务端暂存时可为空，不表示谁拥有最终 Blob。 |
+| `workspace_schedule.run_as_user_id` | 自动触发时以谁的身份提交；移除成员后身份保留，但其启用任务会暂停。 |
+| `workspace_schedule_run.actor_user_id` | 本次采用的账号身份。自动到点由调度器触发，记规则当时的 `run_as_user_id`；手动「立即运行」记点击者。它不是触发来源，也不证明已提交或完成执行。 |
+
+`workspace_resource` 是**内容放置**，不是用户授权表。它通过同空间的目录外键放置一个 Session 或一份 Canvas；Thread 的空间从 Session 推导。空间绑定的是同一份内容，而不是每人一份副本。上传被消费后，读取附件看当前成员资格和 Session/Canvas 的 Blob 持有关系，不看原上传者。系统插件后台根是[单独判定的例外](../workspace-membership.md#一条授权路径覆盖所有资源)。
+
+环境和模型是**运行时使用的资源**，并未放置在空间目录：
+
+| 资源 | V1 中的身份和引用 | 不表示什么 |
+| --- | --- | --- |
+| Environment | `environment.id` 是卡片 UUID，`name` 全局唯一；`workspace.default_environment_id` 是可空外键。`environment_connection.owner_node_id` 是当前持有连接租约的服务节点。 | 默认环境不是授权；持有连接的节点不是拥有主机的用户。没有环境的个人 owner、共享范围或空间授权行。 |
+| Agent | `agent.name` 是全局主键。空间可引用默认 Agent，Session 的放置行固定 `agent_name`。Builtin 模型、工具、Skill 和子 Agent 的配置引用由应用解释。 | 引用 Agent 不代表空间拥有或能修改 Agent，也不授予 Provider 凭据。 |
+| Model / Group | `model.name` 是单模型与模型组共用的主键。单模型以外键引用 `provider.name`；Variant 在单模型配置中，组成员在有序 JSON 中。 | 空间没有模型授权清单，也没有每人一套 Variant。 |
+| Provider | `provider.name` 标识一条全局连接，凭据属于这条连接。每次 [Model attempt](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/DatabaseProviderResolutionService.java) 按所选 Provider 读取当前凭据。 | 没有个人密钥绑定、付款人或扣费账本；历史用量和读取时估算的价格不能当作个人账单。 |
+
+因此，成员、放置、持有、执行人和目录引用都有各自清晰的约束。现有表足以表达“管理员配置一套全局目录、用户共享空间内容”，但**无法表达“这是我的环境，只有我和指定空间能用”**。要改变使用范围，不能只在列表上过滤或将默认值解释为授权。[成员使用路径](../workspace-membership.md#从登录到使用执行资源)说明这些区别在产品中如何体现。
+
 ## 类型与命名
 
-- 主键、外键和业务 ID 使用 `uuid`。通用创建/更新时间列命名为 `created_at` / `updated_at`，连接心跳使用
+- 账号、空间、环境、Session、Thread 和 Canvas 等实体使用 `uuid`。Provider、Model、Agent 等目录对象以名称为主键；成员、持有边和 Work 等关系使用与其语义相符的复合键。通用创建/更新时间列命名为 `created_at` / `updated_at`，连接心跳使用
   `last_seen_at`；业务时点列（如 `expires_at`、`registered_at`、`abandoned_at`）保留语义名。所有时间列均为 `timestamptz(3)`。
 - 乐观锁统一 `bigint version`；`plugin_configuration.version` 与 `plugin_auth_attempt.config_version` 是配置 CAS 的同一代次。
 - 租约令牌统一 `uuid`：`durable_work.lease_token`、`plugin_credential.refresh_lease_token`、`harness_execution_exit.owner_lease_token`、`storage_upload.cleanup_token`。

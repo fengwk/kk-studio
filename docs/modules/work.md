@@ -20,7 +20,7 @@ reschedule(claim, delay) -> 释放租约，下一次处理推迟 delay；有新 
 
 ## 唤醒
 
-请求、完成时保留行、重排与显式释放都会在同一事务内，当行已到期（`available_at <= clock_timestamp()`）时向通道 `durable_work` 发送 payload 为 target type 的 `NOTIFY`；仍持有租约时到达的新 wake 同样发送，不被租约吞掉。组合根只在这一个通道上接收 Work 唤醒，按 payload 唤醒负责该类型的 dispatcher；连接断开重连后，组合根主动唤醒全部类型的 dispatcher 触发补读。通知只降低延迟，通知丢失由各 dispatcher 的周期轮询兜底恢复。
+请求、完成时保留行、重排与显式释放都会在同一事务内，当行已到期（`available_at <= clock_timestamp()`）时向通道 `durable_work` 发送 payload 为 target type 的 `NOTIFY`；仍持有租约时到达的新 wake 同样发送，不被租约吞掉。分发契约是按 payload 唤醒该类型的 dispatcher，LISTEN 重连则唤醒全部调度器补读。当前 [Web 接线](../../web/src/main/java/fun/fengwk/kkstudio/web/events/ApplicationEventConfiguration.java)漏了 `SCHEDULE`：该通知被分给 Harness，重连也没有唤醒 Schedule；[Schedule 调度器](../../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleDispatcher.java)仍以一秒间隔扫描到期 Work。通知只降低延迟，不保存任务；预先写入的未来 due 在到点时不会额外发送通知。
 
 ## 使用方
 

@@ -28,6 +28,7 @@ const moduleDocuments = [
   'harness-model.md',
   'harness-runtime.md',
   'ide.md',
+  'mux.md',
   'platform.md',
   'platform-plugin-api.md',
   'plugins.md',
@@ -40,6 +41,9 @@ const moduleDocuments = [
 const documentPaths = [
   'docs/README.md',
   'docs/system-design.md',
+  'docs/architecture-boundaries.md',
+  'docs/architecture-refactor.md',
+  'docs/architecture-refactor-execution.md',
   'docs/workspace-design.md',
   'docs/workspace-harness.md',
   'docs/workspace-interactions.md',

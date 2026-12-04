@@ -11,6 +11,7 @@
 | 把本机文件、命令和 LSP 提供给 Agent | [Environment Daemon 安装与运行](operations/environment-daemon.md) |
 | 核对 Environment、Daemon、工作区、IDE 与会话恢复状态 | [Harness Environment](modules/harness-environment.md) 与 [IDE](modules/ide.md) |
 | 修改源码并选择合适的检查 | [开发与测试](operations/development-and-testing.md) |
+| 判断跨模块改动会影响哪些行为 | [架构边界核查](architecture-boundaries.md) |
 | 修改页面或共享 UI，保持紧凑与一致 | [Frontend：视觉与交互语言](modules/frontend.md#视觉与交互语言) |
 | 理解 Harness 的架构、库表、模型字段、执行与接口 | [Harness](workspace-harness.md) |
 | 理解工作区的产品概念和模型 | [产品设计与模型映射](workspace-design.md) |
@@ -27,6 +28,8 @@
 | 理解一次请求如何执行和恢复 | [系统设计](system-design.md) |
 | 使用 Canvas 资源与 Function | [Canvas](modules/canvas.md) |
 | 核对数据库关系、约束与基线 | [Schema](modules/schema.md)及 [`V1__schema.sql`](../schema/src/main/resources/db/migration/V1__schema.sql) |
+| 判断用户被分配了什么、谁可以使用环境和模型 | [账号关联与资源归属](modules/schema.md#账号关联与资源归属)与 [成员使用路径](workspace-membership.md#从登录到使用执行资源) |
+| 评审 Agent 工作站整体重构（目标设计） | [整体架构重构方案](architecture-refactor.md)、[完整重构执行计划：并行分工、验收与发布](architecture-refactor-execution.md) |
 | 报告安全漏洞 | [Security Policy](../SECURITY.md) |
 
 ## 按代码区域理解系统
@@ -60,6 +63,7 @@
 | [Plugins](modules/plugins.md) | 内置的 ComfyUI、Media、MiniMax Mavis 和 OpenCLI 插件如何配置、认证与提供能力？ |
 | [Schema](modules/schema.md) | 唯一 Flyway baseline、表关系、seed 与数据库约束是什么？ |
 | [Durable Work](modules/work.md) | 后台调度如何共用一张 mailbox 表、数据库时钟租约与唤醒通道？ |
+| [Mux 线协议](modules/mux.md) | 浏览器、Studio 与 Daemon 的长连接如何定界、加密、多路复用和流控？ |
 
 ### 应用
 
