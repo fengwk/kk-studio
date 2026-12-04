@@ -1,49 +1,41 @@
 -- PostgreSQL e2e seed.
 --
--- Deterministic replacement: seed-owned catalog rows and system settings are
--- synchronized to the exact definitions in this file on every repeatable
--- migration run. FK dependency order is preserved by cleaning dependent agents
--- and models before updating providers.
+-- Seed-owned catalog rows are synchronized by stable IDs on every repeatable run.
 -- base_url and credential are intentionally null; real values are injected via
 -- environment when the e2e process actually authenticates.
 -- This file must never contain real secrets.
 
-delete from agent where name = 'default-assistant';
-delete from model where provider_name in (
-    'minimax', 'openai', 'xai', 'deepseek', 'google', 'anthropic', 'zai', 'minimax-anthropic'
-);
-delete from provider where name in (
-    'minimax', 'openai', 'xai', 'deepseek', 'google', 'anthropic', 'zai', 'minimax-anthropic'
-);
+-- Ensure this profile can run independently, before inserting account-owned rows.
+insert into studio_user (id, username, password_hash, role)
+values (
+    '00000000-0000-0000-0000-000000000001',
+    'kkstudio',
+    '{pbkdf2}473d0449576a25f739f57765f5b5d4ddd346ec503ad602aeab8da49810d4c61f460d54a08e070b1552a60ccab0285830',
+    'ADMIN'
+)
+on conflict (id) do nothing;
 
 insert into provider (
-    name, description, provider_type, base_url, credential, config,
+    id, owner_user_id, name, description, provider_type, base_url, credential, config,
     created_at, updated_at, version
 ) values
-    ('minimax', 'MiniMax (OpenAI Responses).', 'openai_responses', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('openai', 'OpenAI (OpenAI Responses).', 'openai_responses', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('xai', 'xAI / Grok (OpenAI Responses).', 'openai_responses', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('deepseek', 'DeepSeek (OpenAI Chat Completions).', 'openai', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('google', 'Google Gemini.', 'google', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('anthropic', 'Anthropic.', 'anthropic', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('zai', 'ZAI (OpenAI Chat Completions).', 'openai', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0),
-    ('minimax-anthropic', 'MiniMax (Anthropic).', 'anthropic', null, null,
-     '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}',
-     current_timestamp, current_timestamp, 0);
+    (md5('kkstudio:e2e:provider:minimax')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax', 'MiniMax (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:openai')::uuid, '00000000-0000-0000-0000-000000000001', 'openai', 'OpenAI (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:xai')::uuid, '00000000-0000-0000-0000-000000000001', 'xai', 'xAI / Grok (OpenAI Responses).', 'openai_responses', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:deepseek')::uuid, '00000000-0000-0000-0000-000000000001', 'deepseek', 'DeepSeek (OpenAI Chat Completions).', 'openai', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:google')::uuid, '00000000-0000-0000-0000-000000000001', 'google', 'Google Gemini.', 'google', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'anthropic', 'Anthropic.', 'anthropic', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:zai')::uuid, '00000000-0000-0000-0000-000000000001', 'zai', 'ZAI (OpenAI Chat Completions).', 'openai', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0),
+    (md5('kkstudio:e2e:provider:minimax-anthropic')::uuid, '00000000-0000-0000-0000-000000000001', 'minimax-anthropic', 'MiniMax (Anthropic).', 'anthropic', null, null, '{"modelCallTimeoutMillis":1800000,"modelCallIdleTimeoutMillis":120000}', current_timestamp, current_timestamp, 0)
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    description = excluded.description,
+    provider_type = excluded.provider_type,
+    base_url = excluded.base_url,
+    credential = excluded.credential,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 -- Effective Pi 0.82.1 model snapshot, with three target paid-real models reconciled
 -- to Pi 0.85.1 (gemini-3.8-flash, MiniMax-M3, deepseek-v4.1-flash).
@@ -82,13 +74,15 @@ with model_seed (
     ('zai', 'glm-5.2', 'glm-5.2', 'GLM-5.2', 200000, 128000, '["TEXT"]'::jsonb, 'max', '[{"id":"off","reasoningEffort":"off","promptCacheRetention":"NONE"},{"id":"low","reasoningEffort":"low","promptCacheRetention":"NONE"},{"id":"medium","reasoningEffort":"medium","promptCacheRetention":"NONE"},{"id":"high","reasoningEffort":"high","promptCacheRetention":"NONE"},{"id":"max","reasoningEffort":"high","promptCacheRetention":"NONE"}]'::jsonb, 0, 0, 0, 0, 0)
 )
 insert into model (
-    name, kind, provider_name, model_id, description, config,
+    id, owner_user_id, name, kind, provider_id, model_id, description, config,
     created_at, updated_at, version
 )
 select
+    md5('kkstudio:e2e:model:' || name)::uuid,
+    '00000000-0000-0000-0000-000000000001',
     name,
     'MODEL',
-    provider_name,
+    (select id from provider where owner_user_id = '00000000-0000-0000-0000-000000000001' and name = provider_name),
     model_id,
     description,
     jsonb_build_object(
@@ -119,18 +113,38 @@ select
     current_timestamp,
     current_timestamp,
     0
-from model_seed;
+from model_seed
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    kind = excluded.kind,
+    provider_id = excluded.provider_id,
+    model_id = excluded.model_id,
+    description = excluded.description,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 insert into agent (
-    name, description, system_prompt, execution, config,
+    id, owner_user_id, name, description, driver, default_model_id, system_prompt, config,
     created_at, updated_at, version
 ) values (
-    'default-assistant', 'Default e2e assistant.',
+    md5('kkstudio:agent:default-assistant')::uuid,
+    '00000000-0000-0000-0000-000000000001',
+    'default-assistant', 'Default e2e assistant.', 'builtin',
+    md5('kkstudio:e2e:model:MiniMax-M2.7')::uuid,
     '你是 kk-studio 的本地开发助手。',
-    '{"driver":"builtin","settings":{"modelName":"MiniMax-M2.7","variant":"high"}}',
-    '{"tools":[],"skills":[],"subagents":[]}',
+    '{"tools":[],"skills":[],"variant":"high"}',
     current_timestamp, current_timestamp, 0
-);
+)
+on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
+    name = excluded.name,
+    description = excluded.description,
+    driver = excluded.driver,
+    default_model_id = excluded.default_model_id,
+    system_prompt = excluded.system_prompt,
+    config = excluded.config,
+    updated_at = current_timestamp;
 
 -- -----------------------------------------------------------------------------
 -- Disposable e2e Environments.
@@ -138,14 +152,15 @@ insert into agent (
 -- host (tool-e2e), reliability (docker-reliability), and distributed (distributed-a / distributed-b).
 -- Repeatable migration must be re-runnable without deleting existing environments with FK/lease.
 insert into environment (
-    id, name, note, registration_token_hash, daemon_config, created_at, updated_at, version
+    id, owner_user_id, name, note, registration_token_hash, daemon_config, created_at, updated_at, version
 ) values
-    ('11111111-1111-1111-1111-111111111111'::uuid, 'tool-e2e', null, encode(sha256('e2e-token-host-tool'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    ('22222222-2222-2222-2222-222222222222'::uuid, 'docker-reliability', null, encode(sha256('e2e-token-reliability'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    ('33333333-3333-3333-3333-333333333333'::uuid, 'distributed-a', null, encode(sha256('e2e-token-dist-a'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    ('44444444-4444-4444-4444-444444444444'::uuid, 'distributed-b', null, encode(sha256('e2e-token-dist-b'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
-    ('55555555-5555-5555-5555-555555555555'::uuid, 'distributed-c', null, encode(sha256('e2e-token-dist-c'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0)
+    ('11111111-1111-1111-1111-111111111111'::uuid, '00000000-0000-0000-0000-000000000001', 'tool-e2e', null, encode(sha256('e2e-token-host-tool'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
+    ('22222222-2222-2222-2222-222222222222'::uuid, '00000000-0000-0000-0000-000000000001', 'docker-reliability', null, encode(sha256('e2e-token-reliability'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
+    ('33333333-3333-3333-3333-333333333333'::uuid, '00000000-0000-0000-0000-000000000001', 'distributed-a', null, encode(sha256('e2e-token-dist-a'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
+    ('44444444-4444-4444-4444-444444444444'::uuid, '00000000-0000-0000-0000-000000000001', 'distributed-b', null, encode(sha256('e2e-token-dist-b'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0),
+    ('55555555-5555-5555-5555-555555555555'::uuid, '00000000-0000-0000-0000-000000000001', 'distributed-c', null, encode(sha256('e2e-token-dist-c'::bytea), 'hex'), '{"studioUrl":"http://127.0.0.1:8080","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, current_timestamp, current_timestamp, 0)
 on conflict (id) do update set
+    owner_user_id = excluded.owner_user_id,
     name = excluded.name,
     note = excluded.note,
     registration_token_hash = excluded.registration_token_hash,
