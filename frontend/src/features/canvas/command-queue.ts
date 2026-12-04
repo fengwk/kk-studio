@@ -1,4 +1,5 @@
 import { ApiError } from '@/shared/api/client'
+import { createUuid } from '@/shared/lib/uuid'
 import {
   getCanvas,
   postCanvasCommands,
@@ -121,7 +122,7 @@ export class CanvasCommandQueue {
     this.snapshot = options.initialSnapshot
     this.apply = options.apply ?? postCanvasCommands
     this.refetch = options.refetch ?? getCanvas
-    this.createCommandId = options.createCommandId ?? (() => crypto.randomUUID())
+    this.createCommandId = options.createCommandId ?? createUuid
     this.onSnapshot = options.onSnapshot
     this.userId = options.userId
     this.editingSessionId = options.editingSessionId ?? getEditingSessionId()

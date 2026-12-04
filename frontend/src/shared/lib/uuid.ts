@@ -1,6 +1,7 @@
 /**
  * RFC4122 v4 UUID：优先使用 `crypto.randomUUID`；不可用时用
  * `crypto.getRandomValues` 生成同样规范的 UUID（版本 4、变体 10xx）。
+ * `getRandomValues` 在不安全上下文中也可用，因此支持局域网 HTTP 页面。
  * 所有本地生成的 part/command/stop/decision id 都必须是规范 UUID。
  */
 export function createUuid(): string {

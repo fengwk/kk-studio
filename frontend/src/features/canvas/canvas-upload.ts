@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { canvasFileDescriptor } from '@/features/canvas/canvas-file'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { readOriginalImageMetadata } from '@/shared/lib/image-metadata'
 import { translate } from '@/shared/i18n'
 import {
@@ -146,7 +146,7 @@ export function useCanvasUploadPipeline(options: CanvasUploadPipelineOptions): C
       try {
         await executeCommands([{
           type: 'CREATE_NODE',
-          nodeId: crypto.randomUUID(),
+          nodeId: createUuid(),
           name: alias,
           transform: nextTransform(),
           resources: [{
