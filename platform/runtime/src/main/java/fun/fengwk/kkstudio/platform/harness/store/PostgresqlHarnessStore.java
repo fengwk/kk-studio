@@ -7,6 +7,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import javax.sql.DataSource;
@@ -35,6 +36,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
   private final TransactionTemplate transactions;
   private final TransactionTemplate snapshots;
   private final Supplier<UUID> idGenerator;
+  private final NotificationBus notificationBus;
   private final Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage>
       driverWorkFactory;
   private final Object transactionSource = new Object();
@@ -49,7 +51,8 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
       Supplier<UUID> idGenerator,
-      Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory) {
+      Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory,
+      NotificationBus notificationBus) {
     DataSource requiredDataSource = Objects.requireNonNull(dataSource, "dataSource");
     this.jdbc = new JdbcTemplate(requiredDataSource);
     this.lockLedgerKey = new LockLedgerKey(requiredDataSource);
@@ -64,6 +67,7 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
     this.snapshots.setReadOnly(true);
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.driverWorkFactory = Objects.requireNonNull(driverWorkFactory, "driverWorkFactory");
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
   /** 取得本 Store 事务内的 Driver 视图，同时校验同源、线程和生命周期。 */
@@ -149,7 +153,12 @@ public abstract class PostgresqlHarnessStore implements HarnessStore {
                 }
                 PostgresqlHarnessTransaction transaction =
                     new PostgresqlHarnessTransaction(
-                        jdbc, idGenerator, transactionSource, driverWorkFactory, lockLedger);
+                        jdbc,
+                        idGenerator,
+                        transactionSource,
+                        driverWorkFactory,
+                        lockLedger,
+                        notificationBus);
                 try {
                   T value = callback.apply(transaction);
                   transaction.rethrowDatabaseFailure();

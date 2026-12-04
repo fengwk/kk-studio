@@ -1,11 +1,10 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.realtime;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
@@ -33,12 +32,10 @@ public final class HarnessStreamCatchupService {
   /** 跨节点流式追帧的专用 PostgreSQL notification channel。 */
   public static final String CHANNEL = "harness_stream_catchup";
 
-  static final String NOTIFY_SQL = "select pg_notify(?, ?)";
-
   private final HarnessRuntime runtime;
   private final ModelCheckpointRequester checkpointRequester;
   private final ClusterNodePresence clusterNodePresence;
-  private final JdbcTemplate jdbcTemplate;
+  private final NotificationBus notificationBus;
   private final UUID originNodeId;
   private final HarnessStreamCatchupNotificationCodec notificationCodec;
   private final ResourceAccess resourceAccess;
@@ -48,7 +45,7 @@ public final class HarnessStreamCatchupService {
       HarnessRuntime runtime,
       ModelCheckpointRequester checkpointRequester,
       ClusterNodePresence clusterNodePresence,
-      JdbcTemplate jdbcTemplate,
+      NotificationBus notificationBus,
       UUID originNodeId,
       HarnessStreamCatchupNotificationCodec notificationCodec,
       ResourceAccess resourceAccess,
@@ -56,7 +53,7 @@ public final class HarnessStreamCatchupService {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.checkpointRequester = Objects.requireNonNull(checkpointRequester, "checkpointRequester");
     this.clusterNodePresence = Objects.requireNonNull(clusterNodePresence, "clusterNodePresence");
-    this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate");
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
     this.originNodeId = Objects.requireNonNull(originNodeId, "originNodeId");
     this.notificationCodec = Objects.requireNonNull(notificationCodec, "notificationCodec");
     this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
@@ -129,13 +126,6 @@ public final class HarnessStreamCatchupService {
         notificationCodec.encode(
             new HarnessStreamCatchupNotificationCodec.Envelope(
                 originNodeId, threadId, invocationId, attempt));
-    PreparedStatementCallback<Void> notify =
-        statement -> {
-          statement.setString(1, CHANNEL);
-          statement.setString(2, payload);
-          statement.execute();
-          return null;
-        };
-    jdbcTemplate.execute(NOTIFY_SQL, notify);
+    notificationBus.publish(CHANNEL, payload);
   }
 }

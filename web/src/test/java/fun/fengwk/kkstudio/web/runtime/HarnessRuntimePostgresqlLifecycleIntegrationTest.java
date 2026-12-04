@@ -24,8 +24,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.web.WebTestApplication;
-import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoop;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -38,7 +38,7 @@ import java.util.function.BooleanSupplier;
 /**
  * Web 组合根的 worker 生命周期集成测试（Testcontainers PostgreSQL，{@code workers-enabled=true}）。
  *
- * <p>上下文启动时注册 dispatcher periodic poll 与应用共享 PostgreSQL notification loop。测试分别验证 Work NOTIFY
+ * <p>上下文启动时注册 dispatcher periodic poll 与应用共享 PostgreSQL notification bus。测试分别验证 Work NOTIFY
  * 立即唤醒以及无通知时 periodic poll 兜底，最终都经 dispatcher drain -&gt; claim -&gt; ThreadProcessor quiescent
  * complete 删除 work 行。
  */
@@ -86,9 +86,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
 
   @Autowired private HarnessWorkDispatcher harnessWorkDispatcher;
 
-  @Autowired
-  @Qualifier("postgresqlNotificationLoop")
-  private PostgresqlNotificationLoop postgresqlNotificationLoop;
+  @Autowired private PostgresNotificationBus notificationBus;
 
   @Autowired private JdbcTemplate jdbc;
 
@@ -104,7 +102,7 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
   @Order(1)
   void lifecycleStartsWorkersAndDueWorkIsProcessedToCompletion() throws Exception {
     assertTrue(harnessRuntimeLifecycle.isRunning(), "lifecycle must be running");
-    assertTrue(postgresqlNotificationLoop.isRunning(), "notification loop must be running");
+    assertTrue(notificationBus.isRunning(), "notification bus must be running");
 
     seedDueThreadWork();
     jdbc.execute("select pg_notify('durable_work', 'THREAD')");
@@ -129,14 +127,14 @@ class HarnessRuntimePostgresqlLifecycleIntegrationTest {
 
   @Test
   @Order(3)
-  void lifecycleStopStopsDispatcherButKeepsApplicationNotificationLoopRunning() {
+  void lifecycleStopStopsDispatcherButKeepsApplicationNotificationBusRunning() {
     assertTrue(harnessRuntimeLifecycle.isRunning());
-    assertTrue(postgresqlNotificationLoop.isRunning());
+    assertTrue(notificationBus.isRunning());
 
     harnessRuntimeLifecycle.stop();
 
     assertFalse(harnessRuntimeLifecycle.isRunning());
-    assertTrue(postgresqlNotificationLoop.isRunning());
+    assertTrue(notificationBus.isRunning());
     assertNotNull(harnessWorkDispatcher, "dispatcher bean stays available after stop");
     harnessRuntimeLifecycle.stop();
   }

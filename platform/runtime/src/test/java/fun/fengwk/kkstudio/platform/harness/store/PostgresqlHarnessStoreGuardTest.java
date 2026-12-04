@@ -68,7 +68,11 @@ class PostgresqlHarnessStoreGuardTest {
   }
 
   private static PostgresqlBuiltinHarnessStore newStore() {
+    var dataSource = new DriverManagerDataSource();
     return new PostgresqlBuiltinHarnessStore(
-        new DriverManagerDataSource(), NOOP_TRANSACTIONS, () -> UUID.randomUUID());
+        dataSource,
+        NOOP_TRANSACTIONS,
+        UUID::randomUUID,
+        PostgresqlHarnessStoreFixture.notificationBus(dataSource));
   }
 }

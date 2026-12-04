@@ -77,9 +77,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.UnaryOperator;
 
 /**
- * 事务内 Harness 失效通知的 PostgreSQL 集成验证：走真实生产写入口，断言提交后才投递的内建 {@code pg_notify}。
+ * 事务内 Harness 失效通知的 PostgreSQL 集成验证：走真实生产写入口，断言提交后才投递。
  *
- * <p>通知由 {@code PostgresqlHarnessTransaction} 在真实写事务内发布；每条断言都只能由生产写路径自己发布的通知满足。
+ * <p>通知经 {@code NotificationBus} 加入真实写事务；每条断言都只能由生产写路径自己发布的通知满足。
  */
 class PostgresqlHarnessTransactionNotificationTest {
 

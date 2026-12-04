@@ -41,9 +41,9 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStore;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.WebTestApplication;
-import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoop;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -131,13 +131,7 @@ class HarnessRuntimeConfigurationTest {
   @Autowired private RuntimeToolCatalogSource runtimeToolCatalogSource;
   @Autowired private ApplicationContext applicationContext;
 
-  @Autowired
-  @Qualifier("postgresqlNotificationLoop")
-  private PostgresqlNotificationLoop postgresqlNotificationLoop;
-
-  @Autowired
-  @Qualifier("realtimeNotificationLoop")
-  private PostgresqlNotificationLoop realtimeNotificationLoop;
+  @Autowired private PostgresNotificationBus notificationBus;
 
   @Autowired private EnvironmentSessionListener environmentSessionListener;
 
@@ -187,7 +181,7 @@ class HarnessRuntimeConfigurationTest {
     assertEquals(Duration.ofMillis(250), harnessDispatcherProperties.getRejectionDelay());
     assertEquals(3, harnessDispatcherProperties.getWorker().getConcurrency());
     assertEquals(5, harnessDispatcherProperties.getWorker().getQueueCapacity());
-    assertNotNull(postgresqlNotificationLoop);
+    assertNotNull(notificationBus);
     assertNotNull(environmentSessionListener);
     assertEquals(
         new InvocationRetryPolicy(
@@ -204,11 +198,8 @@ class HarnessRuntimeConfigurationTest {
     assertNotNull(harnessRuntime, "control/query plane must stay available");
     assertFalse(harnessRuntimeLifecycle.isRunning());
     assertTrue(
-        postgresqlNotificationLoop.isRunning(),
-        "application notification loop remains active for Thread/Canvas when workers are disabled");
-    assertTrue(
-        realtimeNotificationLoop.isRunning(),
-        "dedicated realtime LISTEN loop must start independently of workers");
+        notificationBus.isRunning(),
+        "application notification bus remains active independently of workers");
   }
 
   /**

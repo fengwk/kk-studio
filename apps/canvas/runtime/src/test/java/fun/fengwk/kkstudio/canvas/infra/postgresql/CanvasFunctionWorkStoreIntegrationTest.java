@@ -45,6 +45,7 @@ import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobResourceMaterializer;
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.sql.Connection;
@@ -98,7 +99,10 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     }
     DurableWorkStore queue =
         new DurableWorkStore(
-            "CANVAS_RUN", JdbcClient.create(jdbc), transactions.getTransactionManager());
+            "CANVAS_RUN",
+            JdbcClient.create(jdbc),
+            transactions.getTransactionManager(),
+            context.getBean(NotificationBus.class));
     queue.request(invalid, Duration.ZERO);
     jdbc.update(
         "update durable_work set available_at = statement_timestamp() - interval '1 day' where target_id = ?",
@@ -120,7 +124,10 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     DurableWorkStore queue =
         spy(
             new DurableWorkStore(
-                "CANVAS_RUN", JdbcClient.create(jdbc), transactions.getTransactionManager()));
+                "CANVAS_RUN",
+                JdbcClient.create(jdbc),
+                transactions.getTransactionManager(),
+                context.getBean(NotificationBus.class)));
     CanvasFunctionRunJdbcStore observedRuns =
         spy(AopTestUtils.<CanvasFunctionRunJdbcStore>getUltimateTargetObject(runJdbcStore));
     doAnswer(
@@ -180,7 +187,10 @@ class CanvasFunctionWorkStoreIntegrationTest extends PostgresCanvasInfraTestSupp
     DurableWorkStore queue =
         spy(
             new DurableWorkStore(
-                "CANVAS_RUN", JdbcClient.create(jdbc), transactions.getTransactionManager()));
+                "CANVAS_RUN",
+                JdbcClient.create(jdbc),
+                transactions.getTransactionManager(),
+                context.getBean(NotificationBus.class)));
     CountDownLatch claimed = new CountDownLatch(1);
     CountDownLatch resume = new CountDownLatch(1);
     UUID ownerA = UUID.randomUUID();

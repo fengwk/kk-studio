@@ -18,8 +18,10 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.PGConnection;
 import org.postgresql.PGNotification;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.Baseline;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
@@ -30,16 +32,14 @@ import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarne
 
 import javax.sql.DataSource;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 class PostgresqlWorkNotificationTest {
 
@@ -205,7 +205,8 @@ class PostgresqlWorkNotificationTest {
                 failing.transaction(
                     tx -> {
                       try {
-                        tx.work().reschedule(claim, Duration.ofSeconds(1));
+                        // Only immediately due reschedules publish a wake hint.
+                        tx.work().reschedule(claim, Duration.ZERO);
                       } catch (DataAccessException error) {
                         caught.set(error);
                       }
@@ -263,52 +264,31 @@ class PostgresqlWorkNotificationTest {
   }
 
   private static HarnessStore notifyFailingStore() {
-    DataSource failingDataSource =
-        interceptNotifyPreparation(PostgresqlHarnessStoreFixture.dataSource());
+    DataSource dataSource = PostgresqlHarnessStoreFixture.dataSource();
+    DataAccessException failure =
+        new DataAccessResourceFailureException("injected notification publish failure");
+    NotificationBus notificationBus =
+        new NotificationBus() {
+          @Override
+          public void publish(String topic, String payload) {
+            throw failure;
+          }
+
+          @Override
+          public void publishAll(String topic, List<String> payloads) {
+            throw failure;
+          }
+
+          @Override
+          public void subscribe(String topic, Consumer<String> onMessage, Runnable onResync) {
+            throw new UnsupportedOperationException();
+          }
+        };
     return new PostgresqlBuiltinHarnessStore(
-        failingDataSource,
-        new DataSourceTransactionManager(failingDataSource),
-        PostgresqlHarnessStoreFixture.idGenerator());
-  }
-
-  private static DataSource interceptNotifyPreparation(DataSource delegate) {
-    return (DataSource)
-        Proxy.newProxyInstance(
-            DataSource.class.getClassLoader(),
-            new Class<?>[] {DataSource.class},
-            (proxy, method, arguments) -> {
-              Object result = invoke(delegate, method, arguments);
-              if (method.getName().equals("getConnection")
-                  && result instanceof Connection connection) {
-                return interceptNotifyPreparation(connection);
-              }
-              return result;
-            });
-  }
-
-  private static Connection interceptNotifyPreparation(Connection delegate) {
-    return (Connection)
-        Proxy.newProxyInstance(
-            Connection.class.getClassLoader(),
-            new Class<?>[] {Connection.class},
-            (proxy, method, arguments) -> {
-              if (method.getName().equals("prepareStatement")
-                  && arguments != null
-                  && arguments.length > 0
-                  && arguments[0] instanceof String sql
-                  && sql.contains("pg_notify")) {
-                throw new SQLException("injected pg_notify preparation failure");
-              }
-              return invoke(delegate, method, arguments);
-            });
-  }
-
-  private static Object invoke(Object target, Method method, Object[] arguments) throws Throwable {
-    try {
-      return method.invoke(target, arguments);
-    } catch (InvocationTargetException error) {
-      throw error.getCause();
-    }
+        dataSource,
+        new DataSourceTransactionManager(dataSource),
+        PostgresqlHarnessStoreFixture.idGenerator(),
+        notificationBus);
   }
 
   private static void assertNotification(PGConnection connection) throws Exception {

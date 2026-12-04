@@ -1,24 +1,23 @@
 package fun.fengwk.kkstudio.web.events;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
-import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStore;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.builtin.realtime.HarnessStreamCatchupService;
-import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapper;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.http.PublicExecutionTreeQuery;
@@ -28,23 +27,19 @@ import fun.fengwk.kkstudio.platform.harness.realtime.PostgresqlRealtimeEventSour
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRefreshTrigger;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationHandler;
-import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoop;
-import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
-import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 import fun.fengwk.kkstudio.workspace.WorkspaceTreeService;
 
 import javax.sql.DataSource;
 
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
@@ -76,154 +71,94 @@ public class ApplicationEventConfiguration {
     };
   }
 
-  /** 全应用共享一个专用 PostgreSQL connection，固定监听全部低延迟通知 channel。 */
   @Bean(destroyMethod = "close")
-  public PostgresqlNotificationLoop postgresqlNotificationLoop(
-      DataSource dataSource,
-      HarnessWorkDispatcher dispatcher,
-      @Qualifier("canvasFunctionDispatcher")
-          BoundedWorkDispatcher<ClaimedRun> canvasFunctionDispatcher,
+  public PostgresNotificationBus notificationBus(
+      DataSource dataSource, SystemSettingsSnapshot settings) {
+    return new PostgresNotificationBus(
+        dataSource,
+        () -> Duration.ofMillis(settings.get().advanced().postgresqlWorkNotificationPollMillis()),
+        () -> Duration.ofMillis(settings.get().advanced().postgresqlWorkReconnectBackoffMillis()));
+  }
+
+  /** 注册跨节点事件订阅，监听连接由 NotificationBus 的生命周期统一管理。 */
+  @Bean
+  public SmartInitializingSingleton applicationNotificationSubscriptions(
+      NotificationBus bus,
       HarnessChangeNotifications harnessNotifications,
       CanvasVersionNotifications canvasVersionNotifications,
       SystemSettingsChangeHandler systemSettingsChangeHandler,
       EnvironmentChangeNotifications environmentChangeNotifications,
-      PostgresqlNotificationHandler pluginCatalogNotificationHandler,
-      SystemSettingsSnapshot systemSettingsSnapshot,
+      PluginCatalogRefreshTrigger pluginCatalog,
       ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
       WorkspaceNotifications workspace,
-      WorkspaceThreadEventPublisher workspaceThreadEvents) {
-    HarnessNotificationBinding threadVersions = harnessNotifications.threadVersionsNotification();
-    HarnessNotificationBinding threadSnapshots = harnessNotifications.threadSnapshotsNotification();
-    HarnessNotificationBinding executionTree = harnessNotifications.executionTreeNotification();
-    HarnessNotificationBinding interactions = harnessNotifications.interactionsNotification();
-    return new PostgresqlNotificationLoop(
-        dataSource,
-        List.of(
-            // Durable Work 唤醒：payload 是就绪行的 target type，只唤醒负责该类型的调度器；调度器通过 FOR UPDATE SKIP
-            // LOCKED
-            // 并发抢占。重连后无法得知漏掉了哪些类型，全部唤醒一次。
-            new PostgresqlNotificationHandler(
-                DurableWorkStore.CHANNEL,
-                targetType ->
-                    durableWorkDispatcher(targetType, dispatcher, canvasFunctionDispatcher).run(),
-                () -> {
-                  dispatcher.wake();
-                  canvasFunctionDispatcher.wake();
-                }),
-            // Thread version 仍供平台内部等待者使用；浏览器快照推送订阅 threadSnapshots 通道。
-            new PostgresqlNotificationHandler(
-                threadVersions.channel(),
-                threadVersions.onNotification(),
-                threadVersions.onResync()),
-            new PostgresqlNotificationHandler(
-                threadSnapshots.channel(),
-                payload -> {
-                  threadSnapshots.onNotification().accept(payload);
-                  workspaceThreadEvents.onNotification(payload);
-                },
-                threadSnapshots.onResync()),
-            new PostgresqlNotificationHandler(
-                WorkspaceNotifications.WORKSPACE_CHANNEL,
-                workspace::onNotification,
-                workspaceThreadEvents::resync),
-            new PostgresqlNotificationHandler(
-                WorkspaceNotifications.WORKSPACES_CHANNEL,
-                workspace::onWorkspacesNotification,
-                workspace::resyncWorkspaces),
-            // 画布版本失效：Canvas 拥有 canvas_revision 通道、payload 协议与 revision fan-out；Web 只建立 LISTEN
-            // 并把信号转发给浏览器事件通道以触发图谱更新
-            new PostgresqlNotificationHandler(
-                CanvasVersionNotifications.CHANNEL,
-                canvasVersionNotifications::onNotification,
-                canvasVersionNotifications::broadcastResync),
-            // 系统设置同步：集群任一节点修改全局设置提交后，广播通知所有节点原子回读最新快照
-            new PostgresqlNotificationHandler(
-                SystemSettingsChangeHandler.CHANNEL,
-                payload -> {
-                  systemSettingsChangeHandler.onNotification(payload);
-                  daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-                },
-                () -> {
-                  systemSettingsChangeHandler.onResync();
-                  daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-                }),
-            // 执行树失效：Thread 写事务内由写入口把 payload 聚合为真实执行根 id，浏览器回读该根的树
-            new PostgresqlNotificationHandler(
-                executionTree.channel(), executionTree.onNotification(), executionTree.onResync()),
-            // 待处理交互失效：ToolInvocation 进出审批/人工输入等待后提交，payload 是真实执行根 id
-            new PostgresqlNotificationHandler(
-                interactions.channel(), interactions.onNotification(), interactions.onResync()),
-            // 环境连接变更：payload 是环境 id，不是执行根；环境精准失效，交互全量对账。
-            new PostgresqlNotificationHandler(
-                EnvironmentChangeNotifications.CHANNEL,
-                payload -> {
-                  environmentChangeNotifications.onNotification(payload);
-                  interactions.onResync().run();
-                },
-                () -> {
-                  environmentChangeNotifications.broadcastResync();
-                  interactions.onResync().run();
-                }),
-            // Plugin 目录变更：集群任一节点提交配置后广播提示其它节点立即回读权威目录；payload 只作提示、不能作为可信状态，
-            // 建连/重连时同样 resync，通知丢失由周期对账追平
-            pluginCatalogNotificationHandler),
-        () ->
-            Duration.ofMillis(
-                systemSettingsSnapshot.get().advanced().postgresqlWorkNotificationPollMillis()),
-        () ->
-            Duration.ofMillis(
-                systemSettingsSnapshot.get().advanced().postgresqlWorkReconnectBackoffMillis()));
-  }
-
-  /** 流式增量使用独立 LISTEN 连接：realtime 的高频小帧与 durable work / 失效提示互不阻塞，重连也只 resync 实时订阅。 */
-  @Bean(destroyMethod = "close")
-  public PostgresqlNotificationLoop realtimeNotificationLoop(
-      DataSource dataSource,
+      WorkspaceThreadEventPublisher workspaceThreadEvents,
       RealtimeBus realtimeBus,
-      HarnessStreamCatchupService streamCatchupService,
-      SystemSettingsSnapshot systemSettingsSnapshot) {
-    return createRealtimeNotificationLoop(
-        dataSource,
-        realtimeBus,
-        streamCatchupService,
-        () ->
-            Duration.ofMillis(
-                systemSettingsSnapshot.get().advanced().postgresqlWorkNotificationPollMillis()),
-        () ->
-            Duration.ofMillis(
-                systemSettingsSnapshot.get().advanced().postgresqlWorkReconnectBackoffMillis()));
+      HarnessStreamCatchupService streamCatchupService) {
+    return () -> {
+      HarnessNotificationBinding threadVersions = harnessNotifications.threadVersionsNotification();
+      HarnessNotificationBinding threadSnapshots =
+          harnessNotifications.threadSnapshotsNotification();
+      HarnessNotificationBinding executionTree = harnessNotifications.executionTreeNotification();
+      HarnessNotificationBinding interactions = harnessNotifications.interactionsNotification();
+      bus.subscribe(
+          threadVersions.channel(), threadVersions.onNotification(), threadVersions.onResync());
+      bus.subscribe(
+          threadSnapshots.channel(),
+          payload -> {
+            threadSnapshots.onNotification().accept(payload);
+            workspaceThreadEvents.onNotification(payload);
+          },
+          threadSnapshots.onResync());
+      bus.subscribe(
+          executionTree.channel(), executionTree.onNotification(), executionTree.onResync());
+      bus.subscribe(interactions.channel(), interactions.onNotification(), interactions.onResync());
+      bus.subscribe(
+          WorkspaceNotifications.WORKSPACE_CHANNEL,
+          workspace::onNotification,
+          workspaceThreadEvents::resync);
+      bus.subscribe(
+          WorkspaceNotifications.WORKSPACES_CHANNEL,
+          workspace::onWorkspacesNotification,
+          workspace::resyncWorkspaces);
+      bus.subscribe(
+          CanvasVersionNotifications.CHANNEL,
+          canvasVersionNotifications::onNotification,
+          canvasVersionNotifications::broadcastResync);
+      bus.subscribe(
+          SystemSettingsChangeHandler.CHANNEL,
+          payload -> {
+            systemSettingsChangeHandler.onNotification(payload);
+            daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
+          },
+          () -> {
+            systemSettingsChangeHandler.onResync();
+            daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
+          });
+      // 环境 id 不能定位执行根，所以环境变更需要全量对账待处理交互。
+      bus.subscribe(
+          EnvironmentChangeNotifications.CHANNEL,
+          payload -> {
+            environmentChangeNotifications.onNotification(payload);
+            interactions.onResync().run();
+          },
+          environmentChangeNotifications::broadcastResync);
+      bus.subscribe(
+          PluginConfigurationRepository.CHANNEL,
+          ignored -> pluginCatalog.requestRefresh(),
+          pluginCatalog::requestRefresh);
+      subscribeRealtime(bus, realtimeBus, streamCatchupService);
+    };
   }
 
-  static PostgresqlNotificationLoop createRealtimeNotificationLoop(
-      DataSource dataSource,
+  static void subscribeRealtime(
+      NotificationBus bus,
       RealtimeBus realtimeBus,
-      HarnessStreamCatchupService streamCatchupService,
-      Supplier<Duration> notificationPollIntervalProvider,
-      Supplier<Duration> reconnectBackoffProvider) {
-    return new PostgresqlNotificationLoop(
-        dataSource,
-        List.of(
-            new PostgresqlNotificationHandler(
-                PostgresqlRealtimeEventSource.CHANNEL,
-                realtimeBus::onNotification,
-                realtimeBus::onResync),
-            // 跨节点流式追帧：每条通知只让接收节点对 active owner 做一次 attempt fence。重连不重放历史追帧，
-            // 也不回查 head；没有 active owner 时下一次真实请求或 checkpoint 自然收敛。
-            new PostgresqlNotificationHandler(
-                HarnessStreamCatchupService.CHANNEL,
-                streamCatchupService::onNotification,
-                () -> {})),
-        notificationPollIntervalProvider,
-        reconnectBackoffProvider);
-  }
-
-  @Bean
-  public PostgresqlNotificationHandler pluginCatalogNotificationHandler(
-      PluginCatalogRefreshTrigger trigger) {
-    return new PostgresqlNotificationHandler(
-        PluginConfigurationRepository.CHANNEL,
-        ignored -> trigger.requestRefresh(),
-        trigger::requestRefresh);
+      HarnessStreamCatchupService streamCatchupService) {
+    bus.subscribe(
+        PostgresqlRealtimeEventSource.CHANNEL, realtimeBus::onNotification, realtimeBus::onResync);
+    // 追帧请求只唤醒当前 active owner；重连不重放历史请求。
+    bus.subscribe(
+        HarnessStreamCatchupService.CHANNEL, streamCatchupService::onNotification, () -> {});
   }
 
   @Bean(destroyMethod = "close")
@@ -321,15 +256,5 @@ public class ApplicationEventConfiguration {
   public ScheduledExecutorService applicationEventHeartbeatScheduler() {
     return Executors.newSingleThreadScheduledExecutor(
         Thread.ofPlatform().name("application-event-heartbeat").daemon(true).factory());
-  }
-
-  private static Runnable durableWorkDispatcher(
-      String targetType,
-      HarnessWorkDispatcher harnessDispatcher,
-      BoundedWorkDispatcher<ClaimedRun> canvasFunctionDispatcher) {
-    return switch (targetType) {
-      case CanvasFunctionWorkStore.TARGET_TYPE -> canvasFunctionDispatcher::wake;
-      default -> harnessDispatcher::wake;
-    };
   }
 }

@@ -9,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -33,6 +34,8 @@ import java.util.UUID;
 
 @Service
 public class WorkspaceSchedules {
+  static final String WORK_TYPE = "SCHEDULE";
+
   private final ScheduleRepository repository;
   private final StudioUserLock users;
   private final WorkspaceService spaces;
@@ -72,13 +75,14 @@ public class WorkspaceSchedules {
       WorkspaceService spaces,
       ScheduleTargets targets,
       JdbcClient jdbc,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      NotificationBus notificationBus) {
     this.repository = repository;
     this.users = users;
     this.spaces = spaces;
     this.targets = targets;
     this.jdbc = jdbc;
-    this.work = new DurableWorkStore("SCHEDULE", jdbc, transactions);
+    this.work = new DurableWorkStore(WORK_TYPE, jdbc, transactions, notificationBus);
     this.triggerTransaction = new TransactionTemplate(transactions);
     this.triggerTransaction.setPropagationBehavior(Propagation.REQUIRES_NEW.value());
   }

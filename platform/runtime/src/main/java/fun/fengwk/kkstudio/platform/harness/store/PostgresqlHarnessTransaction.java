@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -120,21 +121,15 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
 
   private final PostgresqlHarnessLocks locks;
   private final PostgresqlDriverWorkStorage driverWorkStorage;
-
-  PostgresqlHarnessTransaction(
-      JdbcTemplate jdbc,
-      Supplier<UUID> idGenerator,
-      Object storeToken,
-      Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory) {
-    this(jdbc, idGenerator, storeToken, driverWorkFactory, null);
-  }
+  private final NotificationBus notificationBus;
 
   PostgresqlHarnessTransaction(
       JdbcTemplate jdbc,
       Supplier<UUID> idGenerator,
       Object storeToken,
       Function<PostgresqlHarnessTransaction, PostgresqlDriverWorkStorage> driverWorkFactory,
-      PostgresqlHarnessLocks sharedLocks) {
+      PostgresqlHarnessLocks sharedLocks,
+      NotificationBus notificationBus) {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
     this.idGenerator = Objects.requireNonNull(idGenerator, "idGenerator");
     this.storeToken = Objects.requireNonNull(storeToken, "storeToken");
@@ -142,6 +137,7 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     this.locks.bind(this);
     this.driverWorkStorage =
         Objects.requireNonNull(driverWorkFactory.apply(this), "driverWorkStorage");
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
   /** 校验 typed view 来自当前 Store、仍在本回调生命周期内且由 owner thread 使用。 */
@@ -258,21 +254,12 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
         rootThreadId == null ? "" : rootThreadId.toString());
   }
 
-  /**
-   * 在同一自管理事务连接上执行内建 {@code pg_notify}；PostgreSQL 仅在提交时投递，回滚不投递。
-   *
-   * <p>底层故障经 {@link #queryOne} 记录为事务首个故障并原样抛出（poisoning），绝不吞掉发布失败后继续提交。
-   */
+  /** 发布加入当前 JDBC 事务的 Harness 失效通知；提交后投递，回滚不投递。 */
   void notifyChannel(String channel, String payload) {
-    boolean sent =
-        queryOne(
-                "select pg_notify(?, ?) as ignored, true as sent",
-                (resultSet, rowNumber) -> resultSet.getBoolean("sent"),
-                channel,
-                payload)
-            .orElseThrow(() -> new IllegalStateException("pg_notify returned no row"));
-    if (!sent) {
-      throw new IllegalStateException("pg_notify did not confirm execution");
+    try {
+      notificationBus.publish(channel, payload);
+    } catch (RuntimeException failure) {
+      throw remember(failure);
     }
   }
 

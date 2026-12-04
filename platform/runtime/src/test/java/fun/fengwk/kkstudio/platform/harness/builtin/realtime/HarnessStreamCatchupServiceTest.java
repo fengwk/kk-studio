@@ -25,14 +25,13 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementCallback;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionOperations;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -53,7 +52,6 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
-import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -79,7 +77,7 @@ class HarnessStreamCatchupServiceTest {
   private HarnessRuntime runtime;
   private ModelCheckpointRequester modelProcessor;
   private ClusterNodePresence clusterNodePresence;
-  private JdbcTemplate jdbcTemplate;
+  private NotificationBus notificationBus;
   private ResourceAccess resourceAccess;
   private boolean inAdmissionTransaction;
   private ThreadSnapshot snapshot;
@@ -92,7 +90,7 @@ class HarnessStreamCatchupServiceTest {
     runtime = mock(HarnessRuntime.class);
     modelProcessor = mock(ModelCheckpointRequester.class);
     clusterNodePresence = mock(ClusterNodePresence.class);
-    jdbcTemplate = mock(JdbcTemplate.class);
+    notificationBus = mock(NotificationBus.class);
     resourceAccess = mock(ResourceAccess.class);
     inAdmissionTransaction = false;
     doAnswer(
@@ -120,7 +118,7 @@ class HarnessStreamCatchupServiceTest {
             runtime,
             modelProcessor,
             clusterNodePresence,
-            jdbcTemplate,
+            notificationBus,
             LOCAL,
             codec,
             resourceAccess,
@@ -144,7 +142,7 @@ class HarnessStreamCatchupServiceTest {
         assertThrows(
             DomainException.class, () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, 0));
     assertEquals(DomainErrorCode.VALIDATION, error.code());
-    verifyNoInteractions(runtime, modelProcessor, clusterNodePresence, jdbcTemplate);
+    verifyNoInteractions(runtime, modelProcessor, clusterNodePresence, notificationBus);
   }
 
   @Test
@@ -155,7 +153,7 @@ class HarnessStreamCatchupServiceTest {
         DomainException.class, () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT));
 
     verify(runtime, never()).getThreadSnapshot(THREAD);
-    verifyNoInteractions(modelProcessor, clusterNodePresence, jdbcTemplate);
+    verifyNoInteractions(modelProcessor, clusterNodePresence, notificationBus);
   }
 
   @Test
@@ -171,7 +169,7 @@ class HarnessStreamCatchupServiceTest {
 
     verify(modelProcessor).requestCheckpoint(INVOCATION, ATTEMPT);
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -182,14 +180,13 @@ class HarnessStreamCatchupServiceTest {
     service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT);
 
     HarnessStreamCatchupNotificationCodec.Envelope envelope =
-        capturePublishedEnvelope(jdbcTemplate, codec);
+        capturePublishedEnvelope(notificationBus, codec);
     assertEquals(LOCAL, envelope.originNodeId());
     assertEquals(THREAD, envelope.threadId());
     assertEquals(INVOCATION, envelope.invocationId());
     assertEquals(ATTEMPT, envelope.attempt());
     verify(clusterNodePresence, times(1)).hasOtherActiveNodes();
-    verify(jdbcTemplate, times(1))
-        .execute(eq(HarnessStreamCatchupService.NOTIFY_SQL), any(PreparedStatementCallback.class));
+    verify(notificationBus, times(1)).publish(eq(HarnessStreamCatchupService.CHANNEL), any());
   }
 
   @Test
@@ -200,7 +197,7 @@ class HarnessStreamCatchupServiceTest {
     service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT);
 
     verify(clusterNodePresence).hasOtherActiveNodes();
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -212,7 +209,7 @@ class HarnessStreamCatchupServiceTest {
 
     verifyNoInteractions(modelProcessor);
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   /** 跨 Thread 的 generation 必须由 ThreadSnapshot 的 ownership 约束拒绝，不能靠 catch-up 服务在运行时猜测归属。 */
@@ -275,7 +272,7 @@ class HarnessStreamCatchupServiceTest {
 
     verifyNoInteractions(modelProcessor);
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -291,7 +288,7 @@ class HarnessStreamCatchupServiceTest {
 
     verifyNoInteractions(modelProcessor);
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -306,7 +303,7 @@ class HarnessStreamCatchupServiceTest {
     verify(modelProcessor).requestCheckpoint(INVOCATION, ATTEMPT);
     verify(runtime, never()).getThreadSnapshot(any());
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -321,7 +318,7 @@ class HarnessStreamCatchupServiceTest {
     verifyNoInteractions(modelProcessor);
     verifyNoInteractions(runtime);
     verifyNoInteractions(clusterNodePresence);
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
@@ -351,16 +348,16 @@ class HarnessStreamCatchupServiceTest {
         DataAccessResourceFailureException.class,
         () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT));
 
-    verifyNoInteractions(jdbcTemplate);
+    verifyNoInteractions(notificationBus);
   }
 
   @Test
   void notifyFailurePropagatesInsteadOfPretendingAccepted() {
     when(modelProcessor.requestCheckpoint(INVOCATION, ATTEMPT)).thenReturn(false);
     when(clusterNodePresence.hasOtherActiveNodes()).thenReturn(true);
-    doThrow(new DataAccessResourceFailureException("notify failed"))
-        .when(jdbcTemplate)
-        .execute(eq(HarnessStreamCatchupService.NOTIFY_SQL), any(PreparedStatementCallback.class));
+    doThrow(new DataAccessResourceFailureException("publish failed"))
+        .when(notificationBus)
+        .publish(eq(HarnessStreamCatchupService.CHANNEL), any());
 
     assertThrows(
         DataAccessResourceFailureException.class,
@@ -380,17 +377,9 @@ class HarnessStreamCatchupServiceTest {
   }
 
   private static HarnessStreamCatchupNotificationCodec.Envelope capturePublishedEnvelope(
-      JdbcTemplate jdbcTemplate, HarnessStreamCatchupNotificationCodec codec) throws Exception {
-    @SuppressWarnings("unchecked")
-    ArgumentCaptor<PreparedStatementCallback<Void>> callback =
-        ArgumentCaptor.forClass(PreparedStatementCallback.class);
-    verify(jdbcTemplate).execute(eq(HarnessStreamCatchupService.NOTIFY_SQL), callback.capture());
-    PreparedStatement statement = mock(PreparedStatement.class);
-    callback.getValue().doInPreparedStatement(statement);
+      NotificationBus notificationBus, HarnessStreamCatchupNotificationCodec codec) {
     ArgumentCaptor<String> payload = ArgumentCaptor.forClass(String.class);
-    verify(statement).setString(1, HarnessStreamCatchupService.CHANNEL);
-    verify(statement).setString(eq(2), payload.capture());
-    verify(statement).execute();
+    verify(notificationBus).publish(eq(HarnessStreamCatchupService.CHANNEL), payload.capture());
     return codec.decode(payload.getValue());
   }
 }

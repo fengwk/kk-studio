@@ -228,7 +228,8 @@ final class PostgresqlWorkStore implements WorkStore {
 
   private DurableWorkStore store(WorkTargetType targetType) {
     Objects.requireNonNull(targetType, "targetType");
-    return stores.computeIfAbsent(targetType, type -> new DurableWorkStore(type.value(), jdbc));
+    return stores.computeIfAbsent(
+        targetType, type -> new DurableWorkStore(type.value(), jdbc, tx::notifyChannel));
   }
 
   private void requireWorkOwnerLocked(WorkTarget target) {

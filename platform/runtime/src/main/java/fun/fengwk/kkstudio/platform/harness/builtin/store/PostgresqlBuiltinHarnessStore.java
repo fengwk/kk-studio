@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.harness.builtin.store;
 
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessStore;
@@ -18,8 +19,14 @@ public final class PostgresqlBuiltinHarnessStore extends PostgresqlHarnessStore
   public PostgresqlBuiltinHarnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      Supplier<UUID> idGenerator) {
-    super(dataSource, transactionManager, idGenerator, PostgresqlModelTransaction::new);
+      Supplier<UUID> idGenerator,
+      NotificationBus notificationBus) {
+    super(
+        dataSource,
+        transactionManager,
+        idGenerator,
+        PostgresqlModelTransaction::new,
+        notificationBus);
   }
 
   @Override
