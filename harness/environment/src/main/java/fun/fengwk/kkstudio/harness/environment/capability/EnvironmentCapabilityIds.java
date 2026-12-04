@@ -30,6 +30,8 @@ public final class EnvironmentCapabilityIds {
       new EnvironmentCapabilityId("lsp.java-decompile");
   public static final EnvironmentCapabilityId SKILL_INSTALL =
       new EnvironmentCapabilityId("skill.install");
+  public static final EnvironmentCapabilityId AGENT_CONTEXT =
+      new EnvironmentCapabilityId("agent.context");
 
   private EnvironmentCapabilityIds() {}
 }

@@ -36,7 +36,7 @@ type arguments struct {
 	IgnoreCase   bool   `json:"ignore_case"`
 }
 
-// Provider supplies the filesystem and in-process search capability handlers.
+// Provider supplies local coding capability handlers.
 type Provider struct {
 	// LSPStatus reports the available language for the optional fs.read header.
 	LSPStatus func(file string) (language string, available bool)
@@ -49,7 +49,9 @@ func (p Provider) Capabilities() map[string]runtime.CapabilityExecutor {
 			return readCapabilityWithLSPStatus(ctx, call, capability, p.LSPStatus)
 		}
 	}
+	agentContext := &agentContextReader{}
 	handlers := map[string]runtime.CapabilityExecutor{
+		"agent.context":    agentContext.execute,
 		"fs.read":          read,
 		"fs.write":         writeCapability,
 		"fs.write.preview": previewWriteCapability,

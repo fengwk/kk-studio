@@ -41,7 +41,8 @@ class EnvironmentCapabilityCatalogTest {
             EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
             EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
             EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.SKILL_INSTALL);
+            EnvironmentCapabilityIds.SKILL_INSTALL,
+            EnvironmentCapabilityIds.AGENT_CONTEXT);
 
     assertEquals(
         List.of(
@@ -56,7 +57,8 @@ class EnvironmentCapabilityCatalogTest {
             "lsp.goto-definition",
             "lsp.workspace-symbols",
             "lsp.java-decompile",
-            "skill.install"),
+            "skill.install",
+            "agent.context"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
         expected,
@@ -137,6 +139,11 @@ class EnvironmentCapabilityCatalogTest {
     assertEquals(
         Set.of("command", "workdir"),
         EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC)
+            .inputSchema()
+            .required());
+    assertEquals(
+        Set.of("cwd", "skillNames"),
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT)
             .inputSchema()
             .required());
     List<EnvironmentCapabilityId> fileAndLspCapabilities =

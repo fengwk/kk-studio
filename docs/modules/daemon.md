@@ -26,6 +26,21 @@ Studio 是卡片配置的权威，本地 JSON 是最后接受配置的缓存。�
 
 Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`internal/lsp`](../../daemon/internal/lsp/) 与 [`internal/skill`](../../daemon/internal/skill/)。文件读写与编辑、查找与检索、命令执行及 LSP 查询均在 Daemon 侧执行。检索由 Go 实现，不依赖外部 ripgrep。文件写入与编辑在提交前先计算完整 review；review 超出传输预算时整次调用在写入前被拒绝，不会留下已改文件却无法送达审批内容的状态。命令执行在进入原生监管器或输出存储之前失败时报告未执行事实，已进入执行后的失败才声明副作用可能发生。能力 Schema 的源是 harness 的 Java classpath 资源，`internal/capability/schemas` 是生成副本；同步脚本比较去掉尾部空白后的文本，Java 一致性测试再按字节校验。完整模型可见说明见 [内置工具](builtin-tools.md)。
 
+### Agent 上下文
+
+`agent.context` 按调用传入的绝对 `cwd` 读取宿主上下文，不执行技能或安装器。技能来自
+`~/.agents/skills/*/SKILL.md` 和 `<cwd>/.agents/skills/*/SKILL.md`，使用 YAML front matter 的
+`name` 与 `description`；同名时项目技能优先。每个技能根最多扫描 512 项、读取 128 个技能，每个技能文件最多
+64 KiB。技能根内只允许不越界的相对符号链接。Daemon 每次调用重新检查文件和目录，只按文件内容缓存解析后的技能元数据；
+修改、替换或删除源文件在下次调用生效。
+
+规则按全局、项目顺序返回，连同各自的绝对来源路径：全局默认 `~/.agents/AGENTS.md`，可由调用传入的
+`builtinAgentsMdPath` 覆盖；项目为 `<cwd>/AGENTS.md`。每个规则文件最多 32 KiB。不存在的默认文件无需创建；
+显式配置的文件必须存在。读取失败、无效文件或超限返回错误，不返回部分上下文。请求和结果字段见
+[原子能力目录](harness-environment.md#原子能力目录)。
+
+### 命令执行环境
+
 命令使用配置的 Bash 以非交互登录 shell 执行；Daemon 只用自身 PATH 解析该 Bash，并在启动与每次应用配置时
 运行登录 shell 采样一次登录环境。LSP 可执行文件发现、`read` header 的 `lsp:` 支持判定与语言服务器启动都用
 这份登录环境，查找不回退到 Daemon 环境；语言服务器子进程的环境是 Daemon 进程环境叠加采样变量。启动时采样
