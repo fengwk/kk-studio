@@ -611,7 +611,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | `agent_subagent` | `PK(agent_id, subagent_id)`；两端以 `(owner_user_id, …)` 引用 `agent(owner_user_id, id)`；不能引用自身 |
 | `environment` | `id`、`owner_user_id`、`name`、`note`、`daemon_config`（含 `mcpServers`、`builtinAgentsMdPath`、`localAgent`、`proxyUrl` 等）、`registration_token_hash`、`bind_code_hash`/`bind_code_expires_at`、`archived_at`、`version`；`UNIQUE(owner_user_id, name_key)`、`UNIQUE(owner_user_id, id)`；被会话或定时目标引用时只能归档（断开连接、作废令牌、删除共享行），清除引用后才能删除 |
 | `environment_connection` | `daemon_public_key` 与实例/路由代次同一次登记，基于连接租约原子更新；只有 READY 的当前实例可供路由 |
-| `system_setting` | 新增 `mux_static_key`（不经设置 API 读写）；新增设置项 `mux.stunUrls`（预留给 WebRTC） |
+| `system_setting` | 新增 `mux_static_key`（不经设置 API 读写）；新增设置项 `mux.stunUrls`：默认 Cloudflare 公共 STUN，空列表表示不使用公网 STUN；只在建立或重建 WebRTC 连接时读取，不打断健康连接 |
 | `plugin_*` | 加入 `owner_user_id`，主键扩展为 `(owner_user_id, plugin_id)`（认证尝试同理） |
 | `harness_thread_command` | 新增 `submitted_by`，记录命令意图、目标身份与接受回执；命令类型删除 `SET_ENVIRONMENT` |
 | `storage_upload` 与 `storage_blob` | 按类型区分 Temp 回执与正式 Blob 上传；Temp 绑定上传者、目标范围、受管条目标识和期限，无 `blob_id`，在发送接受事务消费。正式上传只有经内容校验或当前有效持有证明才进 READY。Blob 保持按摘要/大小去重，删除 Skill `archive_index`，不增加 Blob 全局 owner |
