@@ -18,6 +18,11 @@ source repositories. Direct modules include:
 - `google.golang.org/protobuf` — BSD 3-Clause
 - `fengwk/code-server` and its bundled Node.js — MIT
 
+The LocalAgent bridge bundle includes `@botiverse/oar` 0.144.0 (Open Agent Runtime,
+Copyright 2026 Botiverse, Apache-2.0) and JavaScript dependencies locked in
+`localagent-bridge/package-lock.json`. The bundle retains supplied license and notice
+files for bundled packages. OAR's brand artwork is not included.
+
 Apache License 2.0 components are covered by the accompanying `LICENSE`.
 
 Source repositories:
@@ -26,3 +31,4 @@ Source repositories:
 - managed code-server: `https://github.com/fengwk/code-server`
 - upstream code-server: `https://github.com/coder/code-server`
 - Node.js: `https://github.com/nodejs/node`
+- OAR: `https://github.com/botiverse/oar`

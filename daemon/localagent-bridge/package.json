@@ -1,0 +1,12 @@
+{
+  "name": "kk-studio-localagent-bridge",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node build.mjs --test && node --test bridge.test.mjs"
+  },
+  "dependencies": { "@botiverse/oar": "0.144.0", "cross-spawn": "7.1.2" },
+  "devDependencies": { "esbuild": "0.28.1" }
+}
