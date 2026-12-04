@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 
 import java.util.List;
@@ -49,11 +48,6 @@ class PluginTest {
   private static final class EmptyInstance implements PluginInstance {
 
     private boolean closed;
-
-    @Override
-    public List<HarnessContributor> harnessContributors() {
-      return List.of();
-    }
 
     @Override
     public <T> List<T> contributions(Class<T> type) {
@@ -102,7 +96,6 @@ class PluginTest {
     EmptyInstance instance =
         (EmptyInstance) plugin.configure(new PluginConfig(0, SCHEMA.defaultsJson()), context);
 
-    assertTrue(instance.harnessContributors().isEmpty());
     assertTrue(instance.contributions(Object.class).isEmpty());
     assertFalse(instance.closed);
     instance.close();

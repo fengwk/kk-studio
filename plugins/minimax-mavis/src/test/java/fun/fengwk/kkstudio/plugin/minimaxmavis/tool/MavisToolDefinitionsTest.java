@@ -10,7 +10,6 @@ import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
-import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisCapability;
 
 import java.io.IOException;
@@ -28,8 +27,7 @@ import java.util.Set;
 /**
  * 15 项 Tool 静态资源的加载与严格校验。
  *
- * <p>schema 是模型可见契约，必须能通过 Harness 的严格 codec 与构造约束，并与能力枚举一一对应（不多不少）；同时逐项锁定 required 字段与 canonical
- * 编码稳定性，避免后续维护悄悄放宽 schema 或改变 Prompt Cache 前缀。
+ * <p>schema 是 PluginTool 的模型可见契约，必须通过严格 codec 与构造约束，并与能力枚举一一对应；同时锁定 required 字段与 canonical 编码稳定性。
  */
 class MavisToolDefinitionsTest {
 
@@ -68,7 +66,7 @@ class MavisToolDefinitionsTest {
       MavisToolDefinition definition = MavisToolDefinitions.load(capability);
       assertEquals(capability, definition.capability());
       assertEquals(capability.toolName(), definition.name());
-      assertTrue(ToolDescriptor.isValidName(definition.name()));
+      assertTrue(definition.name().matches("mavis_[a-z0-9_]+"));
       assertFalse(definition.description().isBlank());
       assertFalse(definition.inputSchema().additionalProperties());
     }

@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -157,6 +156,7 @@ class PluginManagementServiceTest {
     assertEquals(2L, staticPlugin.getAppliedVersion());
     assertNull(staticPlugin.getApplicationError());
     assertTrue(staticPlugin.isConnectionCheckSupported());
+    assertEquals(List.of(), staticPlugin.getPluginToolNames());
     assertEquals(List.of("static.render"), staticPlugin.getCanvasFunctionNames());
 
     PluginDTO deepLink = service.getPlugin(DEEPLINK_ID);
@@ -435,11 +435,6 @@ class PluginManagementServiceTest {
     @Override
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       return new PluginInstance() {
-        @Override
-        public List<HarnessContributor> harnessContributors() {
-          return List.of();
-        }
-
         @Override
         public <T> List<T> contributions(Class<T> type) {
           return PluginInstance.contributionsOf(type, List.of(new FakeFunction("static.render")));

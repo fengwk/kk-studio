@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.pluginhost.testing;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 
@@ -27,11 +26,6 @@ public final class TestPluginFixtures {
   /** 不贡献任何能力的实例；close 无资源可释放。 */
   public static PluginInstance emptyInstance() {
     return new PluginInstance() {
-      @Override
-      public List<HarnessContributor> harnessContributors() {
-        return List.of();
-      }
-
       @Override
       public <T> List<T> contributions(Class<T> type) {
         return List.of();

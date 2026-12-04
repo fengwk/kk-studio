@@ -2,7 +2,7 @@
 
 [`plugins`](../../plugins/pom.xml) 聚合一组基于平台插件 SPI（见 [Platform Plugin API](platform-plugin-api.md)）实现的独立扩展。
 各个插件以独立 Maven 模块构建，由 [`web/pom.xml`](../../web/pom.xml) 的 runtime dependency 决定发行物中包含的集合。
-插件在安装期声明身份、受控配置与认证契约，在运行期装配实例，并按需向 Harness Runtime（Agent 工具）和 Canvas（图形节点函数）两域提供能力。
+插件在安装期声明身份、受控配置与认证契约，在运行期装配实例，并可提供独立插件工具及 Canvas（图形节点函数）等产品域能力。插件工具不通过 Harness Contributor 注册，也不进入 Harness 模型工具目录。
 
 平台整体的插件发现、持久化与生命周期管理见 [Platform](platform.md#构建期-plugin)。
 
@@ -13,18 +13,15 @@
 - **身份声明**：`descriptor()` 返回全局唯一的 `PluginDescriptor(id, name, version)`。
 - **受控配置 Schema**：`configurationSchema()` 声明强类型普通配置（`valuesSchema`）、初始默认值 JSON（`defaultsJson`）与受保护秘密定义（`secrets`）。管理 API 的 `valuesJson` 是 JSON 文本字符串；宿主校验、补默认值后保存并返回规范文本，数值逐值保真，不保证原始排版或数字 token。`valuesSchema` 和 `defaults` 作为 JSON 节点返回。秘密绝不以明文回读或导出，管理面仅投影每个秘密字段的 `{description, configured}`。
 - **认证规范**：`authenticationSpec()` 声明插件的认证模式，支持 `None`（无认证）、`StaticKey`（静态 API Key / Token，支持声明变更时失效认证代际的上下文关联字段）和 `DeepLink`（OAuth 风格的两阶段认证，支持区域候选）。
-- **实例装配**：`configure(config, context)` 根据数据库中经 CAS 校验的当前配置与只读凭据端口装配 `PluginInstance`。实例暴露两类贡献：
-  - `harnessContributors()`：向 Harness Runtime 贡献 Agent 外部工具（`HarnessContributor`）；
-  - `contributions(Class<T>)`：按类型交出产品域贡献，Canvas 读取 `contributions(CanvasFunctionAdapter.class)` 得到图形节点执行适配器。
-  两类贡献都在 configure 期冻结、互不依赖，均可为空列表；插件都依赖 platform-plugin-api 与 harness-runtime，贡献产品域能力的插件另外依赖对应产品 SPI（Canvas 为 `kk-studio-canvas-spi`）。
+- **实例装配**：`configure(config, context)` 根据数据库中经 CAS 校验的当前配置与只读凭据端口装配 `PluginInstance`。实例通过 `contributions(Class<T>)` 按类型提供 configure 期冻结的能力：独立插件工具通过 `contributions(PluginTool.class)` 返回；Canvas 读取 `contributions(CanvasFunctionAdapter.class)` 得到图形节点执行适配器。各类贡献互不依赖，均可为空列表；插件依赖 platform-plugin-api 与 Common，贡献产品域能力的插件另外依赖对应产品 SPI（Canvas 为 `kk-studio-canvas-spi`）。
 
 当前发行物包含四个内置插件：
 
-| 插件 ID | 插件名称 | 认证模式 | Harness Contributor | Canvas Function Adapter | 领域职责 |
+| 插件 ID | 插件名称 | 认证模式 | PluginTool | Canvas Function Adapter | 领域职责 |
 | --- | --- | --- | --- | --- | --- |
 | `comfyui` | ComfyUI | StaticKey | 无 | 有 | 驱动 ComfyUI 工作流，提供基于 MiniMax H3 的视频生成节点 |
 | `media` | Media | None | 无 | 有 | 提供本地图像裁剪（image.crop）Canvas Function，固定输出 PNG |
-| `minimax-mavis` | MiniMax Mavis | DeepLink | 有（15 个模型工具） | 无 | MiniMax Mavis 网关工具集（搜索、多模态理解、语音与媒体生成） |
+| `minimax-mavis` | MiniMax Mavis | DeepLink | 有（15 个独立工具） | 无 | MiniMax Mavis 网关工具集（搜索、多模态理解、语音与媒体生成） |
 | `opencli` | OpenCLI | StaticKey | 无 | 有（2 个图形适配器） | 桥接 OpenCLI Hub，提供 ChatGPT 图像生成与即梦视频生成节点 |
 
 ---
@@ -62,7 +59,7 @@
 
 ## MiniMax Mavis 插件
 
-[`plugins/minimax-mavis`](../../plugins/minimax-mavis/pom.xml) 接入 MiniMax Mavis 私有网关，为 Harness Agent 提供全套多模态感知与生成工具。
+[`plugins/minimax-mavis`](../../plugins/minimax-mavis/pom.xml) 接入 MiniMax Mavis 私有网关，通过独立 `PluginTool` 提供多模态感知与生成工具；这些工具由插件宿主按插件 ID 列出和执行，不进入 Harness 模型工具目录。
 
 - **类与包**：[`fun.fengwk.kkstudio.plugin.minimaxmavis`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/)，安装定义为 [`MiniMaxMavisPlugin`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisPlugin.java)，自动配置为 [`MiniMaxMavisAutoConfiguration`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisAutoConfiguration.java)。
 - **认证契约**：`DeepLink` 认证，固定候选区域为 `CN`（中国大陆）与 `EN`（国际区）。
@@ -70,9 +67,9 @@
   - Complete 阶段接收回调，以 capability catalog 验证 callback token 并换取凭据持久化，未验签 JWT claim 仅约束本地期限；
   - 自动续期：实现 [`PluginCredentialRefresher`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginCredentialRefresher.java)，由 [`MiniMaxMavisCredentialRefresher`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisCredentialRefresher.java) 在凭据即将过期且租约有效时自动向网关续期。
 - **配置项**：`enabled`（布尔值，默认 `true`）；受控配置 Schema 仅有此开关，传输超时与固定 CN/EN origin 由内部常量定义，静态工具 Schema 保持稳定并在调用期解析当前 endpoint。
-- **执行边界**：生成类工具标记为 `NON_IDEMPOTENT`，不确定结果保留失败而停止自动重放；批量调用部分成功时逐项表达结果。
-- **Harness Contributor 工具集**：
-  由 [`MiniMaxMavisHarnessContributor`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisHarnessContributor.java) 注册 15 项模型工具（能力标识为 kebab-case，面向模型的工具名均统一冠以 `mavis_` 前缀并使用下划线）：
+- **执行边界**：调用在访问凭据、解析资源和请求网关前，先归一化参数并按静态输入 Schema 校验。生成类调用可能产生外部副作用；工具自行将断连或超时等不确定结果保留为失败，不自动重放；批量调用部分成功时逐项表达结果。
+- **PluginTool 工具集**：
+  由 [`MiniMaxMavisInstance`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisInstance.java) 通过 `contributions(PluginTool.class)` 贡献 15 项独立工具（能力标识为 kebab-case；工具名称与描述来自静态定义，不代表模型工具面）：
   - **搜索与提取**：
     - `mavis_web_search`（能力 `web-search`）：公共互联网网页搜索；
     - `mavis_extract_web`（能力 `extract-web`）：网页全文正文与结构化提取；
@@ -127,7 +124,7 @@
 - **MiniMax Mavis**：[`plugins/minimax-mavis/src/test/java`](../../plugins/minimax-mavis/src/test/java/fun/fengwk/kkstudio/plugin/minimaxmavis/)
   - [`MiniMaxMavisPluginTest.java`](../../plugins/minimax-mavis/src/test/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisPluginTest.java)：DeepLink 声明与区域参数；
   - [`MiniMaxMavisCredentialRefresherTest.java`](../../plugins/minimax-mavis/src/test/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisCredentialRefresherTest.java)：凭据自动续期逻辑；
-  - [`tool/MiniMaxMavisToolContractTest.java`](../../plugins/minimax-mavis/src/test/java/fun/fengwk/kkstudio/plugin/minimaxmavis/tool/MiniMaxMavisToolContractTest.java)：15 个模型工具的 Schema 与契约边界。
+  - [`tool/MavisToolDefinitionsTest.java`](../../plugins/minimax-mavis/src/test/java/fun/fengwk/kkstudio/plugin/minimaxmavis/tool/MavisToolDefinitionsTest.java)：独立工具的名称与 Schema 定义。
 - **OpenCLI**：[`plugins/opencli/src/test/java`](../../plugins/opencli/src/test/java/fun/fengwk/kkstudio/plugin/opencli/)
   - [`OpenCliPluginTest.java`](../../plugins/opencli/src/test/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliPluginTest.java)：Schema 校验、secrets 声明与实例配置；
   - [`OpenCliCanvasFunctionAdaptersTest.java`](../../plugins/opencli/src/test/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliCanvasFunctionAdaptersTest.java)：GPT Image 与 Seedance 两个 Canvas 适配器的参数映射与执行模拟。

@@ -35,7 +35,7 @@ const deepLinkPlugin: PluginDTO = {
   },
   appliedVersion: '1',
   connectionCheckSupported: false,
-  harnessToolNames: ['search_tool'],
+  pluginToolNames: ['search_tool'],
   canvasFunctionNames: ['draw_func'],
   applicationError: null,
 }
@@ -73,7 +73,7 @@ const staticKeyPlugin: PluginDTO = {
   },
   appliedVersion: '2',
   connectionCheckSupported: false,
-  harnessToolNames: ['static_tool'],
+  pluginToolNames: ['static_tool'],
   canvasFunctionNames: [],
   applicationError: null,
 }
@@ -106,7 +106,7 @@ const noAuthPlugin: PluginDTO = {
   },
   appliedVersion: null,
   connectionCheckSupported: false,
-  harnessToolNames: [],
+  pluginToolNames: [],
   canvasFunctionNames: [],
   applicationError: 'configuration is saved but this node has not applied it yet',
 }
@@ -144,7 +144,7 @@ const checkPlugin: PluginDTO = {
   },
   appliedVersion: '3',
   connectionCheckSupported: true,
-  harnessToolNames: [],
+  pluginToolNames: [],
   canvasFunctionNames: [],
   applicationError: null,
 }

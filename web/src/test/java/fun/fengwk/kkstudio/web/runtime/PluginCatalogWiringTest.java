@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
 
 import java.net.ProxySelector;
@@ -178,13 +179,11 @@ class PluginCatalogWiringTest {
               assertTrue(context.getBean(PluginCatalogRefresher.class).isRunning());
               assertNull(runtime.applicationError());
 
+              var tools = context.getBean(PluginToolService.class).list("minimax-mavis");
+              assertEquals(15, tools.size());
               try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
-                assertEquals(
-                    15, lease.snapshot().harnessCatalog().tools().size(), "Mavis tools are frozen");
-                assertTrue(
-                    lease.snapshot().harnessCatalog().descriptors().stream()
-                        .anyMatch(d -> d.id().equals(new ContributorId("minimax-mavis"))));
+                assertTrue(lease.snapshot().harnessCatalog().tools().isEmpty());
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
               }
@@ -251,11 +250,6 @@ class PluginCatalogWiringTest {
     @Override
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       return new PluginInstance() {
-        @Override
-        public List<HarnessContributor> harnessContributors() {
-          return List.of();
-        }
-
         @Override
         public <T> List<T> contributions(Class<T> type) {
           return List.of();

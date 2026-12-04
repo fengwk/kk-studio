@@ -149,7 +149,6 @@ class ComfyuiPluginTest {
         plugin.configure(
             pluginConfig(false, ComfyuiWorkflowFixtures.h3WorkflowsArray()), context());
     assertEquals(List.of(), instance.contributions(CanvasFunctionAdapter.class));
-    assertEquals(List.of(), instance.harnessContributors());
     instance.close();
     instance.close();
   }
@@ -170,7 +169,6 @@ class ComfyuiPluginTest {
         plugin.configure(new PluginConfig(1L, JsonValues.write(defaults)), context);
 
     assertEquals(List.of(), instance.contributions(CanvasFunctionAdapter.class));
-    assertEquals(List.of(), instance.harnessContributors());
     instance.close();
   }
 
@@ -198,7 +196,6 @@ class ComfyuiPluginTest {
   void enabledConfigurationWithNoWorkflowsContributesNothing() {
     PluginInstance instance = plugin.configure(pluginConfig(true, "[]"), context());
     assertEquals(List.of(), instance.contributions(CanvasFunctionAdapter.class));
-    assertEquals(List.of(), instance.harnessContributors());
     instance.close();
   }
 
@@ -217,7 +214,6 @@ class ComfyuiPluginTest {
         List.of("direct-flow"), adapters.get(0).functions().stream().map(f -> f.name()).toList());
     assertTrue(adapters.get(0).enabled());
     assertNull(adapters.get(0).unavailableReason());
-    assertEquals(List.of(), instance.harnessContributors());
     instance.close();
   }
 
@@ -255,7 +251,6 @@ class ComfyuiPluginTest {
         List.of(H3WorkflowBuilder.WORKFLOW_ID),
         adapters.get(0).functions().stream().map(f -> f.name()).toList());
     assertTrue(adapters.get(0).enabled());
-    assertEquals(List.of(), instance.harnessContributors());
     instance.close();
     instance.close();
   }

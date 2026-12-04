@@ -65,8 +65,7 @@ class PluginRuntimeToolCatalogSourceTest {
   private static final String PLUGIN_ID = "plugin.demo";
   private static final long CONFIG_REVISION = 2L;
 
-  private static final ContributorId PLUGIN_CONTRIBUTOR_ID =
-      new ContributorId("plugin.contributor.demo");
+  private static final ContributorId HOST_CONTRIBUTOR_ID = new ContributorId("app.host.tools");
   private static final ContributorId BUILTIN_CONTRIBUTOR_ID = new ContributorId("builtin.system");
 
   private static final UUID ENV_UUID_1 = UUID.fromString("22222222-2222-2222-2222-222222222222");
@@ -80,7 +79,7 @@ class PluginRuntimeToolCatalogSourceTest {
   private PluginCatalogSnapshot currentSnapshot;
   private HarnessCatalog currentHarnessCatalog;
 
-  private ToolContribution pluginTool;
+  private ToolContribution hostTool;
   private ToolContribution builtinTool;
 
   @BeforeEach
@@ -107,9 +106,9 @@ class PluginRuntimeToolCatalogSourceTest {
 
     when(currentSnapshot.configuredPlugins()).thenReturn(List.of(configuredPlugin));
 
-    pluginTool =
+    hostTool =
         createContribution(
-            PLUGIN_CONTRIBUTOR_ID,
+            HOST_CONTRIBUTOR_ID,
             "echo-tool",
             "echo-tool",
             "Echo description",
@@ -125,14 +124,14 @@ class PluginRuntimeToolCatalogSourceTest {
             ToolVisibility.SELECTABLE,
             ToolRequirements.none());
 
-    when(currentHarnessCatalog.tools()).thenReturn(List.of(pluginTool, builtinTool));
-    when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(pluginTool, builtinTool));
+    when(currentHarnessCatalog.tools()).thenReturn(List.of(hostTool, builtinTool));
+    when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(hostTool, builtinTool));
     // 生产 Lease 会读取快照冻结的 contributor provider；这里提供与setUp中两个 contributor 一致的映射。
     when(currentSnapshot.providers())
         .thenReturn(
             Map.of(
-                PLUGIN_CONTRIBUTOR_ID,
-                new ToolProviderDTO(ToolProviderKind.PLUGIN, PLUGIN_ID, "Demo Plugin"),
+                HOST_CONTRIBUTOR_ID,
+                new ToolProviderDTO(ToolProviderKind.APP, "app.host.tools", "Host Tools"),
                 BUILTIN_CONTRIBUTOR_ID,
                 new ToolProviderDTO(
                     ToolProviderKind.APP, BUILTIN_CONTRIBUTOR_ID.value(), "Test Host")));
@@ -207,8 +206,8 @@ class PluginRuntimeToolCatalogSourceTest {
             ToolVisibility.INTERNAL,
             ToolRequirements.none());
 
-    when(currentHarnessCatalog.tools()).thenReturn(List.of(pluginTool, internalHarness));
-    when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(pluginTool));
+    when(currentHarnessCatalog.tools()).thenReturn(List.of(hostTool, internalHarness));
+    when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(hostTool));
 
     ToolContribution mcpSelectable =
         createContribution(
@@ -238,13 +237,13 @@ class PluginRuntimeToolCatalogSourceTest {
 
     List<SelectableTool> selectables = catalog.selectableTools();
     assertEquals(2, selectables.size());
-    assertTrue(selectables.stream().anyMatch(s -> s.contribution() == pluginTool));
+    assertTrue(selectables.stream().anyMatch(s -> s.contribution() == hostTool));
     assertTrue(selectables.stream().anyMatch(s -> s.contribution() == mcpSelectable));
-    // 选择面上的 MCP 工具带 MCP provider，Harness 工具带快照冻结的 PLUGIN provider。
+    // 选择面上的 MCP 工具带 MCP provider，宿主 Harness 工具带快照冻结的 APP provider。
     assertEquals(
-        new ToolProviderDTO(ToolProviderKind.PLUGIN, PLUGIN_ID, "Demo Plugin"),
+        new ToolProviderDTO(ToolProviderKind.APP, "app.host.tools", "Host Tools"),
         selectables.stream()
-            .filter(s -> s.contribution() == pluginTool)
+            .filter(s -> s.contribution() == hostTool)
             .findFirst()
             .orElseThrow()
             .provider());
@@ -258,9 +257,9 @@ class PluginRuntimeToolCatalogSourceTest {
     assertFalse(selectables.stream().anyMatch(s -> s.contribution() == internalHarness));
     assertFalse(selectables.stream().anyMatch(s -> s.contribution() == mcpPlannableOnly));
 
-    Optional<ToolContribution> foundPlugin = catalog.findTool("echo-tool");
-    assertTrue(foundPlugin.isPresent());
-    assertSame(pluginTool, foundPlugin.get());
+    Optional<ToolContribution> foundHost = catalog.findTool("echo-tool");
+    assertTrue(foundHost.isPresent());
+    assertSame(hostTool, foundHost.get());
 
     Optional<ToolContribution> foundInternal = catalog.findTool("harness-internal");
     assertTrue(foundInternal.isPresent());
@@ -386,21 +385,21 @@ class PluginRuntimeToolCatalogSourceTest {
   // =========================================================================
 
   @Test
-  void require_success_forPluginTool() {
-    // 意图：验证当 binding 的各项要素与插件工具完全一致时成功返回对应 ToolContribution
+  void require_success_forHostTool() {
+    // 意图：验证当 binding 的各项要素与宿主工具完全一致时成功返回对应 ToolContribution
     PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
         new ToolBinding(
-            pluginTool.definition(),
-            new ContributorBinding("plugin.contributor.demo", "echo-tool"),
+            hostTool.definition(),
+            new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
             null);
 
     ToolContribution matched = lease.require(binding);
-    assertSame(pluginTool, matched);
+    assertSame(hostTool, matched);
   }
 
   @Test
@@ -435,7 +434,7 @@ class PluginRuntimeToolCatalogSourceTest {
     ToolBinding binding =
         new ToolBinding(
             missingDefinition,
-            new ContributorBinding("plugin.contributor.demo", "missing-tool"),
+            new ContributorBinding("app.host.tools", "missing-tool"),
             EnvironmentSupport.NONE,
             null,
             null);
@@ -460,7 +459,7 @@ class PluginRuntimeToolCatalogSourceTest {
     ToolBinding binding =
         new ToolBinding(
             driftedDefinition,
-            new ContributorBinding("plugin.contributor.demo", "echo-tool"),
+            new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
             null);
@@ -479,7 +478,7 @@ class PluginRuntimeToolCatalogSourceTest {
 
     ToolBinding binding =
         new ToolBinding(
-            pluginTool.definition(),
+            hostTool.definition(),
             new ContributorBinding("other.contributor", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
@@ -499,8 +498,8 @@ class PluginRuntimeToolCatalogSourceTest {
 
     ToolBinding binding =
         new ToolBinding(
-            pluginTool.definition(),
-            new ContributorBinding("plugin.contributor.demo", "other-local"),
+            hostTool.definition(),
+            new ContributorBinding("app.host.tools", "other-local"),
             EnvironmentSupport.NONE,
             null,
             null);
@@ -517,11 +516,11 @@ class PluginRuntimeToolCatalogSourceTest {
     PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
-    // 目录中的 pluginTool 的 requirements 是 NONE，而 binding 声明 OPTIONAL
+    // 目录中的 hostTool 的 requirements 是 NONE，而 binding 声明 OPTIONAL
     ToolBinding binding =
         new ToolBinding(
-            pluginTool.definition(),
-            new ContributorBinding("plugin.contributor.demo", "echo-tool"),
+            hostTool.definition(),
+            new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.ROUTED,
             null,
             null);
@@ -577,8 +576,8 @@ class PluginRuntimeToolCatalogSourceTest {
 
     ToolBinding binding =
         new ToolBinding(
-            pluginTool.definition(),
-            new ContributorBinding("plugin.contributor.demo", "echo-tool"),
+            hostTool.definition(),
+            new ContributorBinding("app.host.tools", "echo-tool"),
             EnvironmentSupport.NONE,
             null,
             null);

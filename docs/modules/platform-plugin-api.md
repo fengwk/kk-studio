@@ -1,8 +1,8 @@
 # Platform Plugin API
 
-`platform-plugin-api` 是插件看到的全部宿主契约：安装身份、配置与认证声明、配置后的运行实例，以及实例对外提供能力的方式。实例直接声明 Harness Contributor（见 [Harness Runtime](harness-runtime.md#contributor-与目录)），其它产品域能力按类型读取——当前唯一的产品域是 [Canvas](canvas.md#canvas-function-spi) 的 Function adapter，其 SPI 与类型由 Canvas 模块拥有。实例通过作用域上下文使用宿主凭据与资源端口。[Platform](platform.md) 负责宿主实现，[Web](web.md) 负责完整应用装配。
+`platform-plugin-api` 是插件看到的全部宿主契约：安装身份、配置与认证声明、配置后的运行实例，以及实例对外提供能力的方式。实例通过 `contributions(Class<T>)` 按类型提供能力：独立的 `PluginTool` 由本模块定义；产品域能力则由对应产品模块定义，目前 Canvas 提供 Function adapter。插件工具不属于 Harness Contributor，也不经 Harness 模型工具目录暴露。实例通过作用域上下文使用宿主凭据与资源端口。[Platform](platform.md) 负责宿主实现，[Web](web.md) 负责完整应用装配。
 
-模块只依赖 [Common](common.md)、[Harness Runtime](harness-runtime.md) 的 Contributor / Tool 契约与 Jackson 3 值模型（见 [`pom.xml`](../../platform/plugin-api/pom.xml)），不依赖 Canvas 或任何其它应用模块。插件源码只能 import 本模块、Contributor / Tool 契约、产品 SPI 与 Common；这条边界与模块依赖方向一起由仓库检查 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验。
+模块只依赖 [Common](common.md) 与 Jackson 3 值模型（见 [`pom.xml`](../../platform/plugin-api/pom.xml)），不依赖 Harness Runtime、Canvas 或任何其它应用模块。插件源码可依赖本模块、Common 与实际使用的产品 SPI（例如 Canvas）；这条边界与模块依赖方向一起由仓库检查 [`check.mjs`](../../scripts/dev/verify/repository/check.mjs) 校验。
 
 ## 公共辅助
 
@@ -12,13 +12,19 @@
 
 [`Plugin`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/Plugin.java) 是安装期定义，由插件 JAR 的 auto-configuration 注册。它声明唯一 [`PluginDescriptor`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginDescriptor.java)（pluginId、展示名、代码版本）、配置 Schema、认证形态，并通过 `configure(config, context)` 构建 [`PluginInstance`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginInstance.java)。
 
-实例通过 `harnessContributors()` 返回冻结的 Harness Contributor 列表，通过 `contributions(Class<T>)` 返回指定产品域能力的冻结列表；两份列表都可为空，读取结果不可变。产品域能力类型属于产品模块（当前只有 Canvas 的 `CanvasFunctionAdapter`），平台只按自己拥有的类型读取，从不解释产品语义。实例只关闭自己创建的资源，不关闭注入的共享客户端或宿主端口。插件贡献不另注册为 Spring bean，因此一个定义只产生一份配置实例和能力来源。Mavis 的 enabled 配置控制是否贡献工具，启用实例保留完整工具集合。
+实例通过 `contributions(Class<T>)` 返回指定类型能力的冻结列表；未贡献该类型时为空，读取结果不可变。产品域能力类型属于产品模块（当前只有 Canvas 的 `CanvasFunctionAdapter`），平台只按自己拥有的类型读取，从不解释产品语义。插件工具由 `contributions(PluginTool.class)` 取得，并保持 configure 期声明顺序。实例只关闭自己创建的资源，不关闭注入的共享客户端或宿主端口。插件贡献不另注册为 Spring bean，因此一个定义只产生一份配置实例和能力来源。
 
 [`PluginRegistry`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginRegistry.java) 是当前 classpath 的安装目录：构造期按 `pluginId` 升序冻结全部 `Plugin`，重复身份即启动失败；目录构造完成后不可变，没有运行时安装或刷新入口。
 
+## 独立插件工具
+
+[`PluginTool`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginTool.java) 是不依赖 Harness 的同步工具契约。插件实例通过 `contributions(PluginTool.class)` 返回 configure 期冻结的工具列表；工具名在同一插件内唯一。`PluginTool.Definition(name, description, inputSchema)` 声明名称、描述与通用 `InputSchema`。执行接收 `Request(operationId, argumentsJson, sessionId)`：`operationId` 关联操作资源，`argumentsJson` 是 JSON 文本，宿主提供可信 Session UUID 或 null。`execute` 同步返回 `Result(contents, error, detailsJson)`，预期调用失败通过 `error` 结果表达；调用也可以抛出 `InterruptedException` 响应中断。
+
+宿主通过 [PluginToolService](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/service/PluginToolService.java) 按 plugin ID 列出或执行工具。执行只在当前配置快照的租用期间调用该插件的实例，不跨插件搜索或自动重试。未安装或无工具的插件列出空列表；执行找不到该插件工具时抛出 `NoSuchElementException`。
+
 ## 产品域能力
 
-除 Harness 之外的能力都在产品模块里定义，实例只负责按类型交出 configure 期冻结的那一份列表：`contributions(CanvasFunctionAdapter.class)`
+产品域能力由产品模块定义，实例只负责按类型交出 configure 期冻结的列表：`contributions(CanvasFunctionAdapter.class)`
 给出本实例的 Canvas Function adapter。哪些能力被接受、如何合并成产品目录、目录校验失败时如何回滚，都由该产品模块决定；平台只把当前快照与已配置插件透传给产品模块，
 自身既不 import 也不解释产品类型。Canvas 侧的 SPI 契约、目录冻结与投影见 [Canvas](canvas.md#canvas-function-spi)。
 

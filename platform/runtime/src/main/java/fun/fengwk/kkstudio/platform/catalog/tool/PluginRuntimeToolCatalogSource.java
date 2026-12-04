@@ -112,7 +112,7 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
    *
    * <p>{@link #selectableTools()} 与 {@link #findTool(String)} 出自同一冻结索引，绝不二次读库；MCP 的全部 plannable
    * 行都进入 findTool 索引，因此被禁用/发现失败的 server 下已持久化定义仍然可在 planning 期解析，调用期可用性仍由执行边界 fail closed。
-   * 选择面按快照冻结的 contributor provider（BUILTIN/APP/PLUGIN）与 MCP provider 标注来源。
+   * 选择面按快照冻结的 contributor provider（BUILTIN/APP）与 MCP provider 标注来源。
    */
   static final class FrozenRuntimeToolCatalog implements RuntimeToolCatalog {
 

@@ -14,7 +14,6 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -132,11 +131,6 @@ class PluginCatalogProxyOrderingTest {
     public PluginInstance configure(PluginConfig config, PluginContext context) {
       observedProxy.set(ProxySelector.getDefault());
       return new PluginInstance() {
-        @Override
-        public List<HarnessContributor> harnessContributors() {
-          return List.of();
-        }
-
         @Override
         public <T> List<T> contributions(Class<T> type) {
           return List.of();

@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.schema.InputSchema;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 
 import java.util.List;
 import java.util.Map;
@@ -46,11 +45,6 @@ class PluginRegistryTest {
       @Override
       public PluginInstance configure(PluginConfig config, PluginContext context) {
         return new PluginInstance() {
-          @Override
-          public List<HarnessContributor> harnessContributors() {
-            return List.of();
-          }
-
           @Override
           public <T> List<T> contributions(Class<T> type) {
             return List.of();

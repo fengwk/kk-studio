@@ -14,14 +14,15 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 
 import java.time.Duration;
 import java.util.List;
 
 /**
- * 两域能力的唯一组合根：{@link PluginCatalogRuntime} 拥有当前 Plugin 目录快照。
+ * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有当前 Plugin 目录快照。
  *
- * <p>快照按数据库中的当前配置构建，容器只持有安装定义与真正内置的贡献。平台只冻结 Harness 目录；Canvas 目录作为产品目录投影在每次快照构建时冻结一次，{@link
+ * <p>快照按数据库中的当前配置构建，容器只持有安装定义与真正内置的贡献。插件工具与宿主 Harness 目录分开冻结；Canvas 目录作为产品目录投影在每次快照构建时冻结一次，{@link
  * PluginCanvasFunctionCatalogSource} 与插件管理面的函数名投影读取同一份已冻结视图，{@link PluginCatalogRefresher}
  * 把通知、提交唤醒与周期对账合并成一次回读。
  */
@@ -51,6 +52,11 @@ public class PluginCatalogConfiguration {
         contextFactory::create,
         contributors.orderedStream().toList(),
         snapshot -> PluginCanvasFunctionCatalog.from(snapshot, builtinAdapters));
+  }
+
+  @Bean
+  public PluginToolService pluginToolService(PluginCatalogRuntime runtime) {
+    return new PluginToolService(runtime);
   }
 
   @Bean

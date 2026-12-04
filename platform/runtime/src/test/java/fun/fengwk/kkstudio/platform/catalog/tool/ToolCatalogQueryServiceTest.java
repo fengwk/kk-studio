@@ -41,7 +41,7 @@ import java.util.Set;
 
 /**
  * {@link ToolCatalogQueryService} 单元测试： 验证对 {@link RuntimeToolCatalog} 的委托并正确映射为 {@link
- * ToolCatalogEntryDTO}，含四类 provider（BUILTIN/APP/PLUGIN/MCP）。
+ * ToolCatalogEntryDTO}，含三类 provider（BUILTIN/APP/MCP）。
  */
 class ToolCatalogQueryServiceTest {
 
@@ -77,13 +77,12 @@ class ToolCatalogQueryServiceTest {
         new ToolProviderDTO(ToolProviderKind.MCP, "github", "GitHub"), dtos.get(1).getProvider());
   }
 
-  /** 选择面 provider 按目录冻结的 contributor 来源填写：BUILTIN/APP/PLUGIN 来自 Harness 目录，MCP 来自服务名。 */
+  /** 选择面 provider 按目录冻结的 contributor 来源填写：BUILTIN/APP 来自 Harness 目录，MCP 来自服务名。 */
   @Test
-  void listToolsExposesAllFourProviderKindsFromTheFrozenCatalog() {
-    // 意图：四类 provider 在真实冻结目录（生产 FrozenRuntimeToolCatalog）上各出现一次，DTO 忠实透传
+  void listToolsExposesAllThreeProviderKindsFromTheFrozenCatalog() {
+    // 意图：三类 provider 在真实冻结目录（生产 FrozenRuntimeToolCatalog）上各出现一次，DTO 忠实透传
     HarnessCatalog harnessCatalog =
-        HarnessCatalog.from(
-            List.of(builtinContributor(), hostContributor("project.app"), pluginContributor()));
+        HarnessCatalog.from(List.of(builtinContributor(), hostContributor("project.app")));
     McpToolCatalog mcpCatalog = mcpCatalogWithOneSelectableTool();
 
     TestRuntimeToolCatalogSource source =
@@ -91,9 +90,7 @@ class ToolCatalogQueryServiceTest {
             harnessCatalog,
             Map.of(
                 new ContributorId("project.app"),
-                new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project"),
-                new ContributorId("demo.plugin"),
-                new ToolProviderDTO(ToolProviderKind.PLUGIN, "demo.plugin", "Demo Plugin")),
+                new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project")),
             mcpCatalog);
     ToolCatalogQueryService service = new ToolCatalogQueryService(source);
 
@@ -108,9 +105,6 @@ class ToolCatalogQueryServiceTest {
     assertEquals(
         new ToolProviderDTO(ToolProviderKind.APP, "project.app", "Project"),
         byName.get("app_tool").getProvider());
-    assertEquals(
-        new ToolProviderDTO(ToolProviderKind.PLUGIN, "demo.plugin", "Demo Plugin"),
-        byName.get("plugin_tool").getProvider());
     assertEquals(
         new ToolProviderDTO(ToolProviderKind.MCP, "github", "github"),
         byName.get("mcp_github_list_repos").getProvider());
@@ -145,18 +139,6 @@ class ToolCatalogQueryServiceTest {
         registrar ->
             registrar.registerTool(
                 "app.tool", selectable("app_tool", "app tool"), ToolVisibility.SELECTABLE, 0));
-  }
-
-  private static HarnessContributor pluginContributor() {
-    return HarnessContributor.of(
-        new ContributorDescriptor(
-            new ContributorId("demo.plugin"), "plugin contrib", "1", Set.of()),
-        registrar ->
-            registrar.registerTool(
-                "plugin.tool",
-                selectable("plugin_tool", "plugin tool"),
-                ToolVisibility.SELECTABLE,
-                0));
   }
 
   private static McpToolCatalog mcpCatalogWithOneSelectableTool() {

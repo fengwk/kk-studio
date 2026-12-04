@@ -85,7 +85,6 @@ class OpenCliPluginTest {
     PluginInstance instance = plugin.configure(config, context);
 
     assertNotNull(instance);
-    assertTrue(instance.harnessContributors().isEmpty());
     assertEquals(2, instance.contributions(CanvasFunctionAdapter.class).size());
 
     // 严密断言：configure 过程绝对不读取或解析凭据（零出网、零解析）

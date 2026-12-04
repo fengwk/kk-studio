@@ -402,7 +402,7 @@ const moduleDependencies = {
   'harness/model': ['common'],
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
-  'platform/plugin-api': ['common', 'harness-runtime'],
+  'platform/plugin-api': ['common'],
   'platform/daemon-server': ['common', 'harness-environment'],
   'platform/runtime': [
     'common',
@@ -424,10 +424,10 @@ const moduleDependencies = {
   ],
   'apps/workspace': ['common', 'harness-runtime', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
-  'plugins/comfyui': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/media': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/minimax-mavis': ['common', 'harness-runtime', 'platform-plugin-api'],
-  'plugins/opencli': ['common', 'canvas-spi', 'harness-runtime', 'platform-plugin-api'],
+  'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
+  'plugins/minimax-mavis': ['common', 'platform-plugin-api'],
+  'plugins/opencli': ['common', 'canvas-spi', 'platform-plugin-api'],
   web: null,
 }
 

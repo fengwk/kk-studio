@@ -199,8 +199,8 @@ class PluginHttpWireContractTest {
             "applicationError")) {
       assertFalse(none.has(omitted), omitted + " must be omitted when null");
     }
-    assertTrue(none.get("harnessToolNames").isArray());
-    assertEquals(0, none.get("harnessToolNames").size());
+    assertTrue(none.get("pluginToolNames").isArray());
+    assertEquals(0, none.get("pluginToolNames").size());
     assertTrue(none.get("canvasFunctionNames").isArray());
     assertEquals(0, none.get("canvasFunctionNames").size());
   }
@@ -636,7 +636,7 @@ class PluginHttpWireContractTest {
     PluginDTO dto = basePlugin("alpha-static", "Alpha Static", "2.4.1");
     dto.setAuthKind(new PluginAuthKindDTO.StaticKey(SECRET_FIELD));
     dto.setStatus(PluginCredentialStatus.CONNECTED);
-    dto.setHarnessToolNames(List.of("alpha-static-tool"));
+    dto.setPluginToolNames(List.of("alpha-static-tool"));
     dto.setCanvasFunctionNames(List.of("alpha-static-fn"));
     dto.setConfiguration(
         configuration(
@@ -659,7 +659,7 @@ class PluginHttpWireContractTest {
     dto.setAuthKind(new PluginAuthKindDTO.StaticKey(SECRET_FIELD));
     dto.setStatus(PluginCredentialStatus.REAUTH_REQUIRED);
     dto.setLastRefreshError("provider rejected the stored static key");
-    dto.setHarnessToolNames(List.of("alpha-static-reauth-tool"));
+    dto.setPluginToolNames(List.of("alpha-static-reauth-tool"));
     dto.setCanvasFunctionNames(List.of());
     dto.setConfiguration(
         configuration(
@@ -685,7 +685,7 @@ class PluginHttpWireContractTest {
     dto.setExpiresAt(DEEP_PENDING_EXPIRES_AT);
     dto.setNextRefreshAt(DEEP_PENDING_NEXT_REFRESH_AT);
     dto.setLastRefreshedAt(DEEP_PENDING_LAST_REFRESHED_AT);
-    dto.setHarnessToolNames(List.of("beta-deep-pending-tool"));
+    dto.setPluginToolNames(List.of("beta-deep-pending-tool"));
     dto.setCanvasFunctionNames(List.of("beta-deep-pending-fn"));
     dto.setConfiguration(
         configuration(
@@ -713,7 +713,7 @@ class PluginHttpWireContractTest {
     dto.setExpiresAt(DEEP_CONNECTED_EXPIRES_AT);
     dto.setNextRefreshAt(DEEP_CONNECTED_NEXT_REFRESH_AT);
     dto.setLastRefreshedAt(DEEP_CONNECTED_LAST_REFRESHED_AT);
-    dto.setHarnessToolNames(List.of("beta-deep-connected-tool", "beta-deep-connected-extra"));
+    dto.setPluginToolNames(List.of("beta-deep-connected-tool", "beta-deep-connected-extra"));
     dto.setCanvasFunctionNames(List.of("beta-deep-connected-fn"));
     dto.setConfiguration(configuration(8L, PROBE_VALUES_JSON, true));
     dto.setConnectionCheckSupported(true);
@@ -738,7 +738,7 @@ class PluginHttpWireContractTest {
     dto.setPluginId(pluginId);
     dto.setName(name);
     dto.setPluginVersion(version);
-    dto.setHarnessToolNames(List.of());
+    dto.setPluginToolNames(List.of());
     dto.setCanvasFunctionNames(List.of());
     return dto;
   }

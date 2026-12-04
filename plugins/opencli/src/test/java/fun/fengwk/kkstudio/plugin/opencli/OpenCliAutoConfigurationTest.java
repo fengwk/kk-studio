@@ -11,7 +11,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 
 import java.io.IOException;
@@ -43,12 +42,11 @@ class OpenCliAutoConfigurationTest {
           Plugin plugin = context.getBean(Plugin.class);
           assertEquals(OpenCliPlugin.PLUGIN_ID, plugin.descriptor().pluginId());
 
-          // 不发布 client、adapter 或 contributor 为宿主内置 Bean
+          // 不发布 client 或 adapter 为宿主内置 Bean
           assertThat(context).doesNotHaveBean(OpenCliHubClient.class);
           assertThat(context).doesNotHaveBean(GptImage2CanvasFunctionAdapter.class);
           assertThat(context).doesNotHaveBean(SeedanceCanvasFunctionAdapter.class);
           assertThat(context.getBeansOfType(CanvasFunctionAdapter.class)).isEmpty();
-          assertThat(context.getBeansOfType(HarnessContributor.class)).isEmpty();
         });
   }
 

@@ -85,7 +85,7 @@ const workflowPlugin: PluginDTO = {
   },
   appliedVersion: '4',
   connectionCheckSupported: false,
-  harnessToolNames: [],
+  pluginToolNames: [],
   canvasFunctionNames: [],
   applicationError: null,
 }

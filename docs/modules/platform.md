@@ -636,15 +636,16 @@ SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在
 选中的 Plugin JAR 由 [`web/pom.xml`](../../web/pom.xml) 的 runtime dependency 进入发行物，
 通过 `AutoConfiguration.imports` 创建 bean。`PluginRegistry` 冻结唯一 pluginId；
 `Plugin` 声明身份、配置 Schema 与认证协议，`configure` 产出持有资源的
-`PluginInstance`：Harness 贡献由 `harnessContributors()` 直接声明，其它产品域贡献按类型读取
-（`contributions(CanvasFunctionAdapter.class)`），可以都为空。
+`PluginInstance`：通过 `contributions(PluginTool.class)` 提供插件工具，按类型读取产品域贡献
+（例如 `contributions(CanvasFunctionAdapter.class)`）；各类型都可以为空。
 安装集合随发行物构建确定；`Plugin`、安装目录以及凭据与资源端口的纯契约见
 [Platform Plugin API](platform-plugin-api.md)。
 
-`PluginCatalogSnapshot` 逐个配置实例，合并内置 Harness 贡献，并在返回前验证完整 Harness 目录；
-平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
-在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、Harness 贡献或产品目录校验失败时
-先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供 Harness 与产品目录。
+`PluginCatalogSnapshot` 逐个配置实例，分别冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；
+插件工具名只要求在所属插件内唯一，不并入 Harness 目录。宿主 Harness 目录只由宿主注册的 Harness Contributor 构建，
+插件工具与 Builtin 工具保持独立，不互相注入。平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
+在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、贡献或产品目录校验失败时
+先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供宿主 Harness 与产品目录。
 
 ### Plugin 配置存储
 
@@ -664,7 +665,7 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 [`PluginCatalogRuntime`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogRuntime.java)
 持有本节点当前快照。刷新回读全部配置，配置版本有变化时构建新快照并原子替换；构建失败保留旧快照，
 并暴露固定的 `applicationError`。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，
-因此在途调用继续使用自己租到的实例完成。Web 合并通知、重连提示与每 5 秒的回读。
+因此在途调用继续使用自己租到的实例完成。`PluginToolService.list(pluginId)` 在一次快照租用内按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(pluginId, toolName, request)` 只在该插件内查找并同步执行，找不到时抛 `NoSuchElementException`。租用覆盖整个调用，因此替换快照不会提前关闭正在执行的实例；服务不跨插件搜索或自动重试。管理面 `pluginToolNames` 从同一应用快照投影该插件的工具名称。Web 合并通知、重连提示与每 5 秒的回读。
 管理面投影以配置投影的 `version` 报告数据库中的 desired 版本，并单独报告本节点快照的 `appliedVersion`；
 二者不一致时附带应用说明。`PUT` 配置在保存成功但本节点尚未应用时返回 202，已应用时返回 200，两者都带 no-store；
 数据库提交提示不代表所有节点已经应用。
@@ -677,11 +678,10 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 
 在 [`plugins`](../../plugins/pom.xml) 下创建独立模块，并在根
 [`pom.xml`](../../pom.xml) 管理版本。实现安装定义与配置实例，Schema 是普通值和默认值的唯一来源；
-用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期，工具在 Runtime 提供的执行线程上阻塞执行；
-网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
-工具按 [Contributor 契约](harness-runtime.md#contributor-与目录) 注册，
-声明真实 side effect、timeout 和 EnvironmentSupport。最后在 Web 中选择 runtime 依赖，
-验证 bean 装配、工具 schema、去敏、失败/取消/超时与资源预算。
+用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期。独立工具实现 `PluginTool`，并在
+`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
+产品域扩展按对应产品 SPI 实现，例如 Canvas Function adapter。最后在 Web 中选择 runtime 依赖，
+验证 bean 装配、工具 Schema、去敏、失败/中断与资源预算。
 
 管理协议为 `/api/platform/plugins` 的列表/详情、配置写入、连接检查与认证操作。
 配置 Schema 与安全秘密投影由插件声明派生；每个秘密字段只投影 `{description, configured}`，绝不回读明文。
