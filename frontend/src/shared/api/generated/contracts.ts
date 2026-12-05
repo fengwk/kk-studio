@@ -2525,6 +2525,7 @@ export interface StorageUploadReserveRequestDTO {
   mediaType: string
   sizeBytes: string
   sha256: string
+  reuseUploadId?: string | null
   originalWidth?: number | null
   originalHeight?: number | null
   storedWidth?: number | null

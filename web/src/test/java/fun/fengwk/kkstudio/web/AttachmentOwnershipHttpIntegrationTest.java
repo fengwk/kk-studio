@@ -1,13 +1,17 @@
 package fun.fengwk.kkstudio.web;
 
+import static java.util.stream.Collectors.toUnmodifiableSet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,8 +39,10 @@ import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** HTTP attachment-ownership contracts backed by PostgreSQL Testcontainers and in-memory S3. */
@@ -66,6 +72,7 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
 
   @BeforeEach
   void setUp() throws Exception {
+    s3.clear();
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
     administrator =
         login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD);
@@ -159,6 +166,56 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
     deleteWithOrigin(uploadPath(disposable.id()), alice).andExpect(status().isNoContent());
   }
 
+  @Test
+  void dedupRequiresAnOwnedReadyUploadProofOrVerifiedBytes() throws Exception {
+    Upload source = complete(alice, upload(alice, "source.txt"));
+    String blobId = source.blobId();
+    JsonNode reuse = reserve(alice, "alice-copy.txt", source.id());
+    assertEquals("READY", reuse.path("type").asText());
+    assertEquals(blobId, reuse.path("blobId").asText());
+    assertNotEquals(source.id(), reuse.path("id").asText());
+    assertEquals(2, blobRefCount(blobId));
+
+    // Digest/length alone, a Blob ID, and Alice's actual upload ID all fail to prove Bob's holding.
+    String bobPending = pendingId(reserve(bob, "same-bytes.txt", null));
+    pendingId(reserve(bob, "bare-blob-id.txt", blobId));
+    String wrongPending = pendingId(reserve(bob, "foreign-proof.txt", source.id()));
+    byte[] wrongBytes = CONTENT.clone();
+    wrongBytes[0] ^= 1;
+    putBytes(wrongPending, wrongBytes);
+    postJson(uploadPath(wrongPending) + "/complete", bob, "")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.reason").value("STORAGE_VERIFICATION"));
+    assertEquals(2, blobRefCount(blobId));
+
+    String aliceSpace = createSpace("Alice", "attach-owner-a");
+    String aliceFolder = rootFolder(alice, aliceSpace);
+    String aliceSession =
+        createSession(alice, aliceSpace, aliceFolder, attachmentMessage(aliceFolder, source.id()));
+    // Alice's consumed upload no longer proves a current holding even though the Blob remains live.
+    pendingId(reserve(alice, "consumed-proof.txt", source.id()));
+    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
+
+    // Bob gets an independent, consumable upload only after submitting the matching bytes.
+    putBytes(bobPending, CONTENT);
+    Upload bobUpload = complete(bob, new Upload(bobPending, null));
+    assertEquals(blobId, bobUpload.blobId());
+    assertEquals(1, count("select count(*) from storage_blob"));
+    String originalKey = StorageObjectKeys.blobOriginal(UUID.fromString(blobId));
+    assertEquals(
+        Set.of(originalKey),
+        s3.keys().stream().filter(key -> key.startsWith("blobs/")).collect(toUnmodifiableSet()));
+    assertEquals(3, blobRefCount(blobId));
+
+    String bobSpace = createSpace("Bob", "attach-owner-b");
+    String bobFolder = rootFolder(bob, bobSpace);
+    String bobSession =
+        createSession(bob, bobSpace, bobFolder, attachmentMessage(bobFolder, bobUpload.id()));
+    assertEquals(3, blobRefCount(blobId));
+    signSession(bob, bobSession, blobId, "download-url").andExpect(status().isOk());
+    signSession(bob, aliceSession, blobId, "download-url").andExpect(status().isNotFound());
+  }
+
   private void assertCanvasOwnership(
       Cookie owner,
       Cookie other,
@@ -215,10 +272,10 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .andExpect(status().isNotFound());
   }
 
-  private Upload upload(Cookie user, String filename) throws Exception {
+  private JsonNode reserve(Cookie user, String filename, String reuseUploadId) throws Exception {
     String sha = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(CONTENT));
-    String body =
-        mapper.writeValueAsString(
+    Map<String, String> request =
+        new HashMap<>(
             Map.of(
                 "filename",
                 filename,
@@ -228,24 +285,33 @@ class AttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                 Integer.toString(CONTENT.length),
                 "sha256",
                 sha));
-    JsonNode reserved =
-        json(
-            postJson("/api/platform/storage/uploads", user, body)
-                .andExpect(status().isCreated())
-                .andReturn());
-    String id = reserved.get("id").asText();
-    if ("READY".equals(reserved.path("type").asText())) {
-      return new Upload(id, reserved.get("blobId").asText());
+    if (reuseUploadId != null) {
+      request.put("reuseUploadId", reuseUploadId);
     }
-    assertEquals("PENDING", reserved.path("type").asText());
-    s3.putDirect(StorageObjectKeys.uploadOriginal(UUID.fromString(id)), CONTENT, "text/plain");
+    return json(
+        postJson("/api/platform/storage/uploads", user, mapper.writeValueAsString(request))
+            .andExpect(status().isCreated())
+            .andReturn());
+  }
+
+  private static String pendingId(JsonNode reservation) {
+    assertEquals("PENDING", reservation.path("type").asText());
+    assertTrue(reservation.path("presignedPut").isObject());
+    assertFalse(reservation.has("blobId"));
+    return reservation.get("id").asText();
+  }
+
+  private void putBytes(String id, byte[] bytes) {
+    s3.putDirect(StorageObjectKeys.uploadOriginal(UUID.fromString(id)), bytes, "text/plain");
+  }
+
+  private Upload upload(Cookie user, String filename) throws Exception {
+    String id = pendingId(reserve(user, filename, null));
+    putBytes(id, CONTENT);
     return new Upload(id, null);
   }
 
   private Upload complete(Cookie user, Upload pending) throws Exception {
-    if (pending.blobId() != null) {
-      return pending;
-    }
     JsonNode ready =
         json(
             postJson(uploadPath(pending.id()) + "/complete", user, "")
