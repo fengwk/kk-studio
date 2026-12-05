@@ -98,7 +98,7 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
             turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
                 ? new Execution(remoteExecutionId, turnId)
                 : null,
-            imageInputTier);
+            EnvironmentCapabilityIds.FS_READ.equals(capability.id()) ? imageInputTier : null);
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
         listener(terminal, progress, remoteExecutionId);

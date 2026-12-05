@@ -18,7 +18,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.IntentRevision;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseView;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -119,7 +119,11 @@ final class EventFrameCodec {
   record IdeUseFrame(IdeBrowserUse use) implements ClientFrame {}
 
   record RelayTicketFrame(
-      UUID requestId, UUID environmentId, String publicKey, UUID chatSpaceId, FileIntent file)
+      UUID requestId,
+      UUID environmentId,
+      String publicKey,
+      UUID chatSpaceId,
+      BrowserFileIntent file)
       implements ClientFrame {}
 
   record RelayRtcOffer(String ticketRef, String offer) implements ClientFrame {}
@@ -215,7 +219,7 @@ final class EventFrameCodec {
           null,
           key,
           space,
-          new FileIntent(null, null, null, null, relayUuid(node, "receiptId")));
+          new BrowserFileIntent(null, null, null, null, relayUuid(node, "receiptId")));
     }
     if (!"upload".equals(mode)) {
       throw new IllegalArgumentException("Invalid relay ticket mode");
@@ -231,14 +235,14 @@ final class EventFrameCodec {
             "environmentId",
             "cwd",
             "operationId"),
-        Set.of("sessionId", "createRequestHash"),
+        Set.of("sessionId", "createKey"),
         "frame");
     var file =
-        new FileIntent(
+        new BrowserFileIntent(
             relayUuid(node, "operationId"),
             requiredText(node, "cwd", "frame"),
             node.has("sessionId") ? relayUuid(node, "sessionId") : null,
-            node.has("createRequestHash") ? requiredText(node, "createRequestHash", "frame") : null,
+            node.has("createKey") ? relayUuid(node, "createKey") : null,
             null);
     return new RelayTicketFrame(request, relayUuid(node, "environmentId"), key, space, file);
   }

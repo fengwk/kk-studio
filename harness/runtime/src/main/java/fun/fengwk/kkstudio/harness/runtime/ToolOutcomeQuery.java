@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
@@ -43,13 +44,20 @@ public final class ToolOutcomeQuery {
     Objects.requireNonNull(invocationId, "invocationId");
     ToolInvocation invocation = tx.tools().find(invocationId).orElse(null);
     if (invocation != null) {
-      if (!invocation.status().isTerminal()
-          || !invocation.threadId().equals(thread.id())
-          || !turnStartOwnedBy(tx, invocation.turnStartEntryId(), thread.id())) {
+      if (!invocation.status().isTerminal() || !invocation.threadId().equals(thread.id())) {
         return Optional.empty();
       }
+      TurnStartPayload start = turnStartOwnedBy(tx, invocation.turnStartEntryId(), thread.id());
+      if (start == null) {
+        return Optional.empty();
+      }
+      ImageInputTier imageInputTier =
+          start.capabilities() == null
+              ? ImageInputTier.P1080
+              : start.capabilities().imageInputTier();
       return Optional.of(
-          fromPayload(thread.id(), PAYLOAD_MAPPER.toolResultPayload(invocation), null));
+          fromPayload(
+              thread.id(), PAYLOAD_MAPPER.toolResultPayload(invocation, imageInputTier), null));
     }
     return tx.entries()
         .findToolResultByInvocationId(thread.sessionId(), invocationId)
@@ -57,7 +65,7 @@ public final class ToolOutcomeQuery {
   }
 
   /** Invocation 的 turn start 必须真实由目标 Thread 发起，而不是依赖任何 Model 行反查。 */
-  private static boolean turnStartOwnedBy(
+  private static TurnStartPayload turnStartOwnedBy(
       HarnessStore.Transaction tx, UUID turnStartEntryId, UUID threadId) {
     EntryPath path;
     try {
@@ -67,7 +75,9 @@ public final class ToolOutcomeQuery {
           "tool invocation " + turnStartEntryId + " lost its turn start path", broken);
     }
     return path.head().payload() instanceof TurnStartPayload start
-        && start.ownerThreadId().equals(threadId);
+            && start.ownerThreadId().equals(threadId)
+        ? start
+        : null;
   }
 
   private static Optional<ToolOutcomeView> findMaterialized(

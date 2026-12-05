@@ -1,4 +1,4 @@
-import { computeScaledDimensions } from '@/shared/lib/image-scaler'
+const MAX_DECODED_PIXELS = 40_000_000
 
 /** 原文件字节对应的图片事实：四个尺寸相同，因为这里不缩放。 */
 export interface OriginalImageMetadata {
@@ -18,7 +18,13 @@ export async function readOriginalImageMetadata(file: File): Promise<OriginalIma
   }
   const bitmap = await createImageBitmap(file)
   try {
-    const { width, height } = computeScaledDimensions(bitmap.width, bitmap.height, 'ORIGINAL')
+    const { width, height } = bitmap
+    if (!Number.isInteger(width) || !Number.isInteger(height) || width <= 0 || height <= 0) {
+      throw new Error('Image dimensions must be positive integers')
+    }
+    if (width * height > MAX_DECODED_PIXELS) {
+      throw new Error(`image of ${width}x${height} pixels exceeds the decodable pixel budget ${MAX_DECODED_PIXELS}`)
+    }
     return {
       originalWidth: width,
       originalHeight: height,

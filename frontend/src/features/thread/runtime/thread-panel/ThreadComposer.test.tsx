@@ -3,6 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/shared/lib/image-metadata', () => ({
+  readOriginalImageMetadata: vi.fn(async () => ({
+    originalWidth: 640,
+    originalHeight: 480,
+    storedWidth: 640,
+    storedHeight: 480,
+  })),
+}))
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
@@ -10,21 +18,12 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
     request: vi.fn((route: string, options?: { query?: { modelName?: string } }) => {
       if (route === 'GET /api/platform/settings/image-input') {
         const maxImagesPerRequest = options?.query?.modelName === 'limited-test' ? 1 : 20
-        return Promise.resolve({ imageTier: '1080P', maxImagesPerRequest })
+        return Promise.resolve({ maxImagesPerRequest })
       }
       return actual.request(route as never, {} as never)
     }),
   }
 })
-vi.mock('@/shared/lib/image-scaler', () => ({
-  scaleImageFile: vi.fn(async (file: File) => ({
-    file,
-    originalWidth: 1,
-    originalHeight: 1,
-    storedWidth: 1,
-    storedHeight: 1,
-  })),
-}))
 import {
   ThreadComposer,
 } from '@/features/thread/runtime/thread-panel/ThreadComposer'
@@ -2242,10 +2241,10 @@ describe('ThreadComposer attachment pills', () => {
       mediaType: 'image/png',
       sizeBytes: '64',
       sha256: 'a'.repeat(64),
-      originalWidth: 1,
-      originalHeight: 1,
-      storedWidth: 1,
-      storedHeight: 1,
+      originalWidth: 640,
+      originalHeight: 480,
+      storedWidth: 640,
+      storedHeight: 480,
     })
     // PENDING = 必须直传后 complete；句柄在 complete 后保持不变。
     expect(uploadFile).toHaveBeenCalledTimes(1)
@@ -2685,8 +2684,8 @@ describe('ThreadComposer attachment pills', () => {
     expect(screen.queryByText(warning)).not.toBeInTheDocument()
   })
 
-  it('uses the system image tier, offers all three tiers, and keeps a manual choice in payload and draft', async () => {
-    // 空库系统档位为 1080P；手动选择写入 DOM pill、payload 与草稿，非图片不带档位。
+  it('offers server image tiers and keeps an explicit choice in payload and draft', async () => {
+    // 未指定档位时由服务端使用系统默认；手动选择写入 DOM pill、payload 与草稿，非图片不带档位。
     const user = userEvent.setup()
     const { service } = fakeStorage()
     let submittedPayload: ComposerPart[] = []
@@ -2723,10 +2722,10 @@ describe('ThreadComposer attachment pills', () => {
     // 只有图片有档位选择下拉框（doc.pdf 没有）
     const tierTriggers = screen.getAllByRole('button', { name: /图片清晰度/ })
     expect(tierTriggers).toHaveLength(1)
-    expect(tierTriggers[0]).toHaveAttribute('data-value', '1080P')
+    expect(tierTriggers[0]).toHaveAttribute('data-value', '')
 
     const imgPill = document.querySelector('.composer-pill[data-filename="shot.png"]')
-    expect(imgPill?.getAttribute('data-image-tier')).toBe('1080P')
+    expect(imgPill?.getAttribute('data-image-tier')).toBeNull()
 
     await user.click(tierTriggers[0]!)
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['720P', '1080P', '原图'])

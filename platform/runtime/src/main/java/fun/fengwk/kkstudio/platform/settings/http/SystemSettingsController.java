@@ -41,7 +41,7 @@ public class SystemSettingsController {
         ImageCountLimit.effectiveLimit(
             storageMedia.maxImagesPerRequest(),
             modelName == null ? null : modelImageCountLimitResolver.resolveForModel(modelName));
-    return new ImageInputSettingsDTO(storageMedia.imageTier().wireName(), maxImagesPerRequest);
+    return new ImageInputSettingsDTO(maxImagesPerRequest);
   }
 
   @GetMapping("/schema")

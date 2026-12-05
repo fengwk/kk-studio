@@ -29,18 +29,18 @@ function visibleText(text: string | null): string {
   return (text ?? '').replace(/\u200B/g, '')
 }
 
-/** 1x1 PNG：图片上传会先由浏览器解码再按输入档位缩放，非法字节会让整颗 pill 回滚。 */
+/** 1x1 PNG fixture for composer attachment regression cases. */
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
 )
 
 async function openHarness(page: Page) {
-  // 图片档位与单次图片预算来自系统窄端点；基座不连后端，先给出可读的默认配置。
+  // 图片数量预算来自系统窄端点；基座不连后端，先给出可读的默认值。
   await page.route('**/api/platform/settings/image-input*', (route) => route.fulfill({
     status: 200,
     contentType: 'application/json',
-    body: JSON.stringify({ imageTier: '1080P', maxImagesPerRequest: 20 }),
+    body: JSON.stringify({ maxImagesPerRequest: 20 }),
   }))
   await page.goto('/browser-tests/composer-editor-harness.html')
   await expect(page.locator('[data-testid="root-pane"] .composer-editor')).toBeVisible()
@@ -52,12 +52,7 @@ test.describe('ComposerEditor real contenteditable regression', () => {
     await openHarness(page)
   })
 
-  test('uploads a browser-scaled JPEG and reports dimensions matching the stored bytes', async ({ page }) => {
-    await page.route('**/api/platform/settings/image-input*', (route) => route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ imageTier: '720P', maxImagesPerRequest: 20 }),
-    }))
+  test('uploads original JPEG bytes without browser resizing', async ({ page }) => {
     const jpegDataUrl = await page.evaluate(async () => {
       const canvas = document.createElement('canvas')
       canvas.width = 2000
@@ -94,17 +89,20 @@ test.describe('ComposerEditor real contenteditable regression', () => {
       return {
         dimensions,
         mediaType: uploaded.type,
+        bytes: Array.from(new Uint8Array(await uploaded.arrayBuffer())),
         request: window.imageUploadTestResult.request,
       }
     })
-    expect(result.dimensions).toEqual({ width: 640, height: 1280 })
+    expect(result.dimensions).toEqual({ width: 1000, height: 2000 })
     expect(result.mediaType).toBe('image/jpeg')
+    expect(result.bytes).toEqual(jpegDataUrl)
     expect(result.request).toMatchObject({
       mediaType: 'image/jpeg',
+      sizeBytes: String(jpegDataUrl.length),
       originalWidth: 1000,
       originalHeight: 2000,
-      storedWidth: 640,
-      storedHeight: 1280,
+      storedWidth: 1000,
+      storedHeight: 2000,
     })
     expect(result.request).not.toHaveProperty('format')
   })

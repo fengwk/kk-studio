@@ -8,31 +8,27 @@ import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel
 import { TempFileError } from '@/platform/mux/tempFile'
 import { loadUnknownUploads, persistPendingUnknownUpload } from '@/features/thread/composer/composer-draft'
 import { createWorkerHasher } from '@/shared/lib/upload-file'
-import { scaleImageFile } from '@/shared/lib/image-scaler'
 import type { TempAttachmentUpload } from './temp-attachments'
+vi.mock('@/shared/lib/image-metadata', () => ({
+  readOriginalImageMetadata: vi.fn(async () => ({
+    originalWidth: 2000,
+    originalHeight: 1000,
+    storedWidth: 2000,
+    storedHeight: 1000,
+  })),
+}))
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
     ...actual,
     request: vi.fn((route: string) => {
       if (route === 'GET /api/platform/settings/image-input') {
-        // 模拟管理员仍选用 720P 的已有部署，而不是写死跟随空库种子。
-        return Promise.resolve({ imageTier: '720P', maxImagesPerRequest: 20 })
+        return Promise.resolve({ maxImagesPerRequest: 20 })
       }
       return actual.request(route as never, {} as never)
     }),
   }
 })
-vi.mock('@/shared/lib/image-scaler', () => ({
-  scaleImageFile: vi.fn(async (file: File) => ({
-    file,
-    originalWidth: 1,
-    originalHeight: 1,
-    storedWidth: 1,
-    storedHeight: 1,
-  })),
-}))
-
 import {
   isAmbiguousUploadOutcome,
   useAttachmentUploads,
@@ -108,67 +104,73 @@ describe('Attachment uploads lifecycle & safety', () => {
     ])
   })
 
-  it('uploads scaled image bytes with consistent image facts and resizes tier changes from the source file', async () => {
-    const service = createFakeStorageService()
+  it('persists the same original image dimensions in its reservation and unknown-upload identity', async () => {
+    const service = createFakeStorageService({
+      completeUpload: vi.fn().mockRejectedValue(new TypeError('network interrupted')),
+    })
     const source = new File(['source-image'], 'photo.webp', { type: 'image/webp' })
-    // 缩放后文件保留原名，但 wire 的 MIME 必须来自实际上传的文件。
-    const storedFiles = [
-      new File(['720P-bytes'], source.name, { type: 'image/png' }),
-      new File(['1080P-bytes'], source.name, { type: 'image/png' }),
-    ]
-    vi.mocked(scaleImageFile)
-      .mockResolvedValueOnce({
-        file: storedFiles[0], originalWidth: 2000, originalHeight: 1000,
-        storedWidth: 1280, storedHeight: 640,
-      })
-      .mockResolvedValueOnce({
-        file: storedFiles[1], originalWidth: 2000, originalHeight: 1000,
-        storedWidth: 1920, storedHeight: 960,
-      })
+    const scope = 'thread:image-metadata'
     const { result } = renderHook(() => useAttachmentUploads({
       storageService: service,
       hashFile: async () => 'same-source-hash',
+      scope,
+    }))
+
+    let localId = ''
+    act(() => { localId = result.current.addFiles([source])[0]!.localId })
+    await vi.waitFor(() => expect(result.current.uploads[0]?.status).toBe('complete_unknown'))
+
+    const reservation = vi.mocked(service.reserveUpload).mock.calls[0]?.[0]
+    const pending = loadUnknownUploads(scope)[0]
+    expect(reservation).toMatchObject({
+      originalWidth: 2000,
+      originalHeight: 1000,
+      storedWidth: 2000,
+      storedHeight: 1000,
+    })
+    expect(pending).toMatchObject({
+      localId,
+      originalWidth: reservation?.originalWidth,
+      originalHeight: reservation?.originalHeight,
+      storedWidth: reservation?.storedWidth,
+      storedHeight: reservation?.storedHeight,
+    })
+  })
+
+  it('uploads original image bytes and changes image tier without re-uploading', async () => {
+    const service = createFakeStorageService()
+    const source = new File(['source-image'], 'photo.webp', { type: 'image/webp' })
+    const hashFile = vi.fn(async () => 'same-source-hash')
+    const { result } = renderHook(() => useAttachmentUploads({
+      storageService: service,
+      hashFile,
     }))
 
     act(() => result.current.addFiles([source, new File(['doc'], 'note.txt', { type: 'text/plain' })]))
     await vi.waitFor(() => expect(result.current.uploads.every((upload) => upload.status === 'ready')).toBe(true))
     const imageUpload = result.current.uploads.find((upload) => upload.filename === source.name)!
     const localId = imageUpload.localId
-    const firstImageRequest = vi.mocked(service.reserveUpload).mock.calls
+    const imageRequest = vi.mocked(service.reserveUpload).mock.calls
       .map(([request]) => request)
       .find((request) => request.filename === source.name)
-    const documentRequest = vi.mocked(service.reserveUpload).mock.calls
-      .map(([request]) => request)
-      .find((request) => request.mediaType === 'text/plain')
-    expect(firstImageRequest).toEqual({
+    expect(imageRequest).toEqual({
       filename: source.name,
-      mediaType: 'image/png',
+      mediaType: source.type,
       sha256: 'same-source-hash',
       originalWidth: 2000,
       originalHeight: 1000,
-      storedWidth: 1280,
-      storedHeight: 640,
-      sizeBytes: String(storedFiles[0]!.size),
+      storedWidth: 2000,
+      storedHeight: 1000,
+      sizeBytes: String(source.size),
     })
-    expect(documentRequest).toEqual({
-      filename: 'note.txt',
-      mediaType: 'text/plain',
-      sizeBytes: '3',
-      sha256: 'same-source-hash',
-      originalWidth: null,
-      originalHeight: null,
-      storedWidth: null,
-      storedHeight: null,
-    })
-    expect(scaleImageFile).toHaveBeenNthCalledWith(1, source, '720P')
-    expect(service.uploadFile).toHaveBeenCalledWith(expect.anything(), storedFiles[0], expect.anything())
+    expect(hashFile).toHaveBeenCalledWith(source, expect.anything())
+    expect(service.uploadFile).toHaveBeenCalledWith(expect.anything(), source, expect.anything())
 
     act(() => result.current.updateImageTier(localId, '1080P'))
-    await vi.waitFor(() => expect(result.current.uploads[0]?.status).toBe('ready'))
-    expect(scaleImageFile).toHaveBeenNthCalledWith(2, source, '1080P')
-    expect(service.reserveUpload).toHaveBeenCalledTimes(3)
-    expect(service.deleteUpload).toHaveBeenCalledWith('res-1')
-    expect(service.uploadFile).toHaveBeenLastCalledWith(expect.anything(), storedFiles[1], expect.anything())
+    expect(result.current.uploads.find((upload) => upload.localId === localId)?.imageTier).toBe('1080P')
+    expect(service.reserveUpload).toHaveBeenCalledTimes(2)
+    expect(service.deleteUpload).not.toHaveBeenCalled()
+    expect(service.uploadFile).toHaveBeenCalledTimes(2)
   })
 
   describe('H06: Worker hashing error handling & abort', () => {

@@ -67,11 +67,15 @@ public record EnvironmentCapabilityExecutionRequest(
     if (execution != null && !EnvironmentCapabilityIds.PROCESS_EXEC.equals(descriptor.id())) {
       throw new IllegalArgumentException("execution is only valid for process.exec");
     }
-    if (imageInputTier != null
-        && !imageInputTier.equals("720P")
-        && !imageInputTier.equals("1080P")
-        && !imageInputTier.equals("ORIGINAL")) {
-      throw new IllegalArgumentException("imageInputTier must be 720P, 1080P, or ORIGINAL");
+    if (imageInputTier != null) {
+      if (!EnvironmentCapabilityIds.FS_READ.equals(descriptor.id())) {
+        throw new IllegalArgumentException("imageInputTier is only valid for fs.read");
+      }
+      if (!imageInputTier.equals("720P")
+          && !imageInputTier.equals("1080P")
+          && !imageInputTier.equals("ORIGINAL")) {
+        throw new IllegalArgumentException("imageInputTier must be 720P, 1080P, or ORIGINAL");
+      }
     }
     if (expectedFile != null) {
       boolean edit = EnvironmentCapabilityIds.FS_EDIT.equals(descriptor.id());

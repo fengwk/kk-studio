@@ -274,7 +274,7 @@ export class ApplicationEventManager {
     if (!isCanonicalUuid(intent.chatSpaceId) || (intent.mode === 'read'
       ? !isCanonicalUuid(intent.receiptId)
       : !isCanonicalUuid(intent.environmentId) || !isCanonicalUuid(intent.operationId) ||
-        (intent.sessionId !== undefined ? !isCanonicalUuid(intent.sessionId) : !/^[0-9a-f]{64}$/.test(intent.createRequestHash)))) {
+        (intent.sessionId !== undefined ? !isCanonicalUuid(intent.sessionId) : !isCanonicalUuid(intent.createKey)))) {
       return Promise.reject(new TempFileError('INVALID_METADATA'))
     }
     if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {

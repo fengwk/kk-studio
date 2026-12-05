@@ -18,8 +18,8 @@ export class TempFileError extends Error {
 export type TempFileIntent = { chatSpaceId: string } & (
   | { mode: 'read'; receiptId: string }
   | ({ mode: 'upload'; environmentId: string; cwd: string; operationId: string } & (
-      | { sessionId: string; createRequestHash?: never }
-      | { createRequestHash: string; sessionId?: never }
+      | { sessionId: string; createKey?: never }
+      | { createKey: string; sessionId?: never }
     ))
 )
 

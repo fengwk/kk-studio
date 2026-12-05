@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import tools.jackson.databind.JsonNode;
@@ -63,9 +64,12 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.updatedAt").exists());
   }
 
-  /** The narrow Composer view must follow administrator changes, not the seed values. */
+  /**
+   * Use a fresh snapshot: the database fixture resets between tests but a shared snapshot does not.
+   */
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.BEFORE_METHOD)
   @Test
-  public void imageInputSettingsExposeOnlySnapshotTierAndEffectiveImageLimit() throws Exception {
+  public void imageInputSettingsExposeOnlyEffectiveImageLimit() throws Exception {
     String body =
         bodyFromGet(
             update -> {
@@ -92,8 +96,7 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
                   .andReturn()
                   .getResponse()
                   .getContentAsString());
-      assertEquals(2, imageInput.size());
-      assertEquals("720P", imageInput.path("imageTier").asText());
+      assertEquals(1, imageInput.size());
       assertEquals(8, imageInput.path("maxImagesPerRequest").asInt());
     }
   }

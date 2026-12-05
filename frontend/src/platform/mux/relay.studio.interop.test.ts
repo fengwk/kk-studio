@@ -72,7 +72,10 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     await expect(manager.openRelay({ ...upload, cwd: cwd + '-mismatch' })).rejects.toMatchObject({ status: 'DENIED' })
     const encoder = new TextEncoder()
     const decoder = new TextDecoder()
-    const newSession = { mode: 'upload', chatSpaceId, environmentId, cwd, operationId, createRequestHash: '2a'.repeat(32) } as const
+    const newSession = {
+      mode: 'upload', chatSpaceId, environmentId, cwd, operationId,
+      createKey: '88888888-8888-4888-8888-888888888888',
+    } as const
     await expect(relay(newSession, inner => queryTempUpload(inner, operationId)))
       .rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
     await relay(upload, async inner => {
@@ -95,6 +98,12 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     await expect(relay(upload, inner => queryTempUpload(inner, operationId)))
       .rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
 
+    const draftFile = new File(['draft bytes'], 'draft.txt', { type: 'text/plain' })
+    const draftReceipt = await relay(newSession, inner => uploadTempFile(inner, operationId, draftFile))
+    expect(await relay(newSession, inner => queryTempUpload(inner, operationId))).toBe(draftReceipt)
+    await expect(relay({ ...newSession, createKey: '99999999-9999-4999-9999-999999999999' },
+      inner => queryTempUpload(inner, operationId))).rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
+
     const payload = encoder.encode('studio-typescript-go-temp\n'.repeat(16_384))
     const file = new File([payload], 'attachment.txt', { type: 'text/plain' })
     const progress: number[] = []
@@ -111,7 +120,7 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHAS
     const chunks: Buffer[] = []
     await relay(read, inner => readTempFile(inner, chunk => { chunks.push(Buffer.from(chunk)) }))
     expect(Buffer.concat(chunks)).toEqual(Buffer.from(payload))
-    writeFileSync(required('KK_TEMP_INTEROP_RECEIPT_FILE'), receipt)
+    writeFileSync(required('KK_TEMP_INTEROP_RECEIPT_FILE'), `${receipt}\n${draftReceipt}`)
   } finally {
     unsub()
     manager.disconnect()

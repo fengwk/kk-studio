@@ -181,6 +181,36 @@ describe('DraftPaneRenderer', () => {
     )
   })
 
+  it('replays the first-send key with the uploaded Temp receipt and target Environment', async () => {
+    const body = {
+      folderId: 'folder-1', agentName: 'agent-default', environmentId: 'env-1',
+      message: [{ type: 'TEMP_ATTACHMENT', receiptId: '22222222-2222-4222-8222-222222222222' }],
+      modelSelection: null, yoloEnabled: false,
+    }
+    sessionStorage.setItem(sendStorageKey, JSON.stringify({ key: draftId, body, rejected: false }))
+    const snapshot = createdThreadSnapshot('sess-temp', 'thread-temp')
+    mockedRequest.mockImplementation((async (endpoint: string) => {
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
+      if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') {
+        return { sessionId: 'sess-temp', threadId: 'thread-temp', commandId: 'cmd-temp', treeVersion: '1' }
+      }
+      if (endpoint === 'GET /api/harness/threads/{threadId}') return snapshot
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as unknown as typeof request)
+
+    const { replace } = renderDraftPane()
+    await userEvent.setup().click(await screen.findByRole('button', { name: '重试' }))
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'thread-temp' }))
+    expect(mockedRequest).toHaveBeenCalledWith(
+      'POST /api/workspaces/{workspaceId}/sessions',
+      { path: { workspaceId: 'space-1' }, body },
+      { idempotencyKey: draftId },
+    )
+  })
+
   it('restores the editable draft independently of the first-send record and isolates across users', async () => {
     mockedRequest.mockResolvedValue([])
     localStorage.setItem(`kk-studio.composer-draft:workspace-draft:${JSON.stringify(['u1', 'space-1', draftId])}`, JSON.stringify({

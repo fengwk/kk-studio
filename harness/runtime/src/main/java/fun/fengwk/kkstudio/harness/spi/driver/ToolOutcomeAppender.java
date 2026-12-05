@@ -47,10 +47,15 @@ public final class ToolOutcomeAppender {
 
   private static ImageInputTier frozenImageTier(
       HarnessStore.Transaction tx, ToolInvocation invocation) {
-    Entry start = tx.entries().find(invocation.turnStartEntryId()).orElse(null);
-    return start != null && start.payload() instanceof TurnStartPayload turn
-        ? turn.capabilities().imageInputTier()
-        : ImageInputTier.P1080;
+    Entry entry = tx.entries().find(invocation.turnStartEntryId()).orElseThrow();
+    if (!(entry.payload() instanceof TurnStartPayload start)
+        || !start.ownerThreadId().equals(invocation.threadId())) {
+      throw new IllegalStateException(
+          "tool invocation has no matching turn start: " + invocation.id());
+    }
+    return start.capabilities() == null
+        ? ImageInputTier.P1080
+        : start.capabilities().imageInputTier();
   }
 
   /** append 操作的返回值：包含追加后最新的 head entry id。 */

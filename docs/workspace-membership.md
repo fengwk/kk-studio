@@ -128,7 +128,7 @@ Workspace 授权隔离的是 Studio 内的数据，不是宿主操作系统。�
 
 **Blob 的可用性由引用数决定。** `storage_blob.ref_count` 非空且非负：正数表示可用，0 表示待删除。新 Blob 从第一份引用开始；按 `(sha256, size_bytes)` 去重的部分唯一索引和 `ON CONFLICT` 使用同一谓词 `WHERE ref_count > 0`。retain、签名、消费只接受正计数；release 原子递减，零计数不可复活。相同字节可以得到新 ID，不能覆盖旧 Blob 的媒体事实。保留持有边、提交后清扫、在途对象写入宽限及墓碑的 `next_attempt_at`、`retire_after`。引用计数对账只产出差异报告，不按报告自动删对象。见 [Blob 仓储](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/persistence/StorageBlobRepository.java)和[回收入口](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageBlobManager.java)。
 
-**上传只声明 MIME，真实格式仍由服务端判断。** 前端声明缩放后实际上传文件的 MIME，不用源文件扩展名。原始和存储尺寸四列全空或全非空；有尺寸时，必须是合法图片 MIME，四个尺寸为正，并满足像素预算。浏览器直传图片须声明完整尺寸；服务端 staging 可没有尺寸，不能由 `image/png` 补造。完成上传和去重复用时，[上传校验](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadImageMetadata.java)仍核对声明与服务端事实，保留字节探针、长度、SHA、旋转、动画及 HEIC/HEIF 校验。
+**上传只声明 MIME，真实格式仍由服务端判断。** 前端声明原始上传文件的 MIME，不用源文件扩展名；图片只读取浏览器解码后的方向校正尺寸，不改变原件字节。原始和存储尺寸四列全空或全非空；有尺寸时，必须是合法图片 MIME，四个尺寸为正，并满足像素预算。浏览器直传图片须声明完整尺寸；服务端 staging 可没有尺寸，不能由 `image/png` 补造。完成上传和去重复用时，[上传校验](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/StorageUploadImageMetadata.java)仍核对声明与服务端事实，保留字节探针、长度、SHA、旋转、动画及 HEIC/HEIF 校验。
 
 保留支撑正确性的结构：`workspace_resource` 与 `session_blob_ref` 是放置和持有关系，不是计数副本；`root_thread_id` 用于执行树锁和批量读取，不换为热路径递归。Join、Stop 回执和 Execution Exit 分别回答交付、重复请求和物理退出；Invocation 的恢复现场与历史 Entry 的生命期不同。Canvas 的冻结计划、INPUT/OUTPUT pins、首次接受 revision 和 UNKNOWN 现场继续保留。插件普通配置、凭据和认证尝试分开；连接、节点与实时订阅的租约也各自独立。集群过期记录维护见[多节点生命周期设计](workspace-implementation.md#postgresql-控制记录的有界清理)，不是删表或级联删除业务历史。
 

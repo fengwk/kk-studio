@@ -1717,7 +1717,6 @@ export interface IdeOpenAdmissionResult {
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.ImageInputSettingsDTO */
 export interface ImageInputSettingsDTO {
-  imageTier: string
   maxImagesPerRequest: number
 }
 

@@ -3,8 +3,8 @@ import type { ApplicationEventManager } from '@/shared/app-events/manager'
 
 type UploadIntent = Extract<TempFileIntent, { mode: 'upload' }>
 type UploadTarget = Pick<UploadIntent, 'chatSpaceId' | 'environmentId' | 'cwd'> & (
-  | { sessionId: string; createRequestHash?: never }
-  | { createRequestHash: string; sessionId?: never }
+  | { sessionId: string; createKey?: never }
+  | { createKey: string; sessionId?: never }
 )
 export type TempAttachmentUpload = (
   operationId: string, file: File, onProgress: (fraction: number) => void, signal: AbortSignal, reconcile: boolean,
