@@ -2,13 +2,18 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
@@ -32,6 +37,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityC
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
@@ -44,9 +50,13 @@ import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.web.environment.DaemonBinary;
 
@@ -63,7 +73,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 
 /**
  * Exercises scoped env.exec through the production CLI, native process.exec, Studio, and Daemons.
@@ -75,6 +87,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
 
   @LocalServerPort private int port;
   @Autowired private EnvironmentDaemonServer daemonServer;
+  @MockitoSpyBean private RelayConnections relayConnections;
   @Autowired private HarnessStore store;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ChatSpaceService chatSpaces;
@@ -121,7 +134,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
       claimToolWork(seed, fixtureSource.id().value());
       registerExecution(seed, fixtureSource.id().value());
 
-      EnvironmentCapabilityResult execution =
+      CapabilityOutcome execution =
           invokeProcessExec(
               fixtureSource.id(),
               binary,
@@ -131,13 +144,14 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed,
               "printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
       assertTrue(execution.error(), "the remote exit status must make process.exec fail");
-      String output = ((TextResultContent) execution.contents().getFirst()).text();
+      execution.assertCapabilityFailure();
+      String output = execution.text();
       assertTrue(output.contains("target-stdout"), output);
       assertTrue(output.contains("target-stderr"), output);
       assertTrue(output.contains("7"), output);
       assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
 
-      EnvironmentCapabilityResult success =
+      CapabilityOutcome success =
           invokeProcessExec(
               fixtureSource.id(),
               binary,
@@ -147,18 +161,66 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed,
               "printf 'target-success\\n'");
       assertFalse(success.error(), "a zero remote exit status must succeed");
-      assertTrue(
-          ((TextResultContent) success.contents().getFirst()).text().contains("target-success"));
-      long acknowledgedCount =
-          store.readSnapshot(
-              tx ->
-                  tx.exits().loadRemote(seed.invocationId(), 1).stream()
-                      .filter(fact -> fixtureTarget.id().equals(fact.environmentId()))
-                      .filter(fact -> fact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED)
-                      .count());
-      assertEquals(2L, acknowledgedCount);
+      assertTrue(success.text().contains("target-success"));
+      assertEquals(2L, acknowledgedRemoteCount(seed, fixtureTarget.id()));
 
-      EnvironmentCapabilityResult denied =
+      var relayOpens = new ConcurrentLinkedQueue<RelayOpen>();
+      doAnswer(
+              call -> {
+                Daemon daemon = call.getArgument(0);
+                byte[] parameters = call.getArgument(1);
+                MuxStream stream = (MuxStream) call.callRealMethod();
+                JsonNode metadata = mapper.readTree(parameters);
+                if (fixtureTarget.id().value().equals(daemon.environmentId())
+                    && "EXEC".equals(metadata.path("operation").asText())) {
+                  JsonNode scope = metadata.path("execGrant");
+                  relayOpens.add(
+                      new RelayOpen(
+                          stream,
+                          scope.path("operationId").asText(),
+                          scope.path("statusOnly").asBoolean()));
+                }
+                return stream;
+              })
+          .when(relayConnections)
+          .open(any(Daemon.class), any(byte[].class));
+
+      Path marker = targetWorkdir.resolve("exec-accepted.marker");
+      CompletableFuture<CapabilityOutcome> cut =
+          invokeProcessExecAsync(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              targetWorkdir,
+              seed,
+              "printf 'accepted\\n' >> "
+                  + shellQuote(marker.toAbsolutePath().toString())
+                  + "; sleep 30; exit 23");
+      awaitMarker(marker);
+      RelayOpen start = awaitRelayOpen(relayOpens, relay -> !relay.statusOnly());
+      assertFalse(start.operationId().isBlank(), "EXEC start must carry an operationId");
+      start.stream().reset(MuxException.CANCEL, "controlled integration-test relay cut");
+
+      CapabilityOutcome cutResult = cut.get(30, TimeUnit.SECONDS);
+      assertTrue(cutResult.error(), "a terminated remote process has no known exit code");
+      cutResult.assertCapabilityFailure();
+      assertTrue(cutResult.text().contains("command outcome is unknown"), cutResult.text());
+      assertEquals(List.of("accepted"), Files.readAllLines(marker));
+      var status = awaitRelayOpen(relayOpens, RelayOpen::statusOnly);
+      assertEquals(start.operationId(), status.operationId());
+      assertEquals(
+          1,
+          relayOpens.stream().filter(relay -> !relay.statusOnly()).count(),
+          "the CLI must not retry EXEC start after relay loss");
+      assertTrue(
+          relayOpens.stream()
+              .filter(RelayOpen::statusOnly)
+              .allMatch(relay -> start.operationId().equals(relay.operationId())));
+      assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
+      assertEquals(3L, acknowledgedRemoteCount(seed, fixtureTarget.id()));
+
+      CapabilityOutcome denied =
           invokeProcessExec(
               fixtureSource.id(),
               binary,
@@ -168,8 +230,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed,
               "printf 'must-not-run\\n'");
       assertTrue(denied.error(), "Studio must reject a target outside the source channel access");
-      assertFalse(
-          ((TextResultContent) denied.contents().getFirst()).text().contains("must-not-run"));
+      denied.assertCapabilityFailure();
+      assertFalse(denied.text().contains("must-not-run"));
       assertFalse(
           hasAcknowledgedRemote(seed, crossSpaceTarget.id()),
           "an inaccessible target must never report a remote execution exit");
@@ -184,7 +246,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         1, ThreadExecutionControl.STOPPED, tx.now()));
             return null;
           });
-      EnvironmentCapabilityResult inactive =
+      CapabilityOutcome inactive =
           invokeProcessExec(
               fixtureSource.id(),
               binary,
@@ -194,10 +256,8 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
               seed,
               "printf 'inactive-must-not-run\\n'");
       assertTrue(inactive.error(), "a stopped source execution must no longer be authorized");
-      assertFalse(
-          ((TextResultContent) inactive.contents().getFirst())
-              .text()
-              .contains("inactive-must-not-run"));
+      inactive.assertCapabilityFailure();
+      assertFalse(inactive.text().contains("inactive-must-not-run"));
       assertEquals(
           remoteCountBeforeInactive,
           remoteFactCount(seed),
@@ -416,7 +476,20 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
         });
   }
 
-  private EnvironmentCapabilityResult invokeProcessExec(
+  private CapabilityOutcome invokeProcessExec(
+      EnvironmentId source,
+      Path binary,
+      Path sourceWorkdir,
+      EnvironmentId target,
+      Path workdir,
+      Seed seed,
+      String command)
+      throws Exception {
+    return invokeProcessExecAsync(source, binary, sourceWorkdir, target, workdir, seed, command)
+        .get(100, TimeUnit.SECONDS);
+  }
+
+  private CompletableFuture<CapabilityOutcome> invokeProcessExecAsync(
       EnvironmentId source,
       Path binary,
       Path sourceWorkdir,
@@ -445,25 +518,75 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                         sourceWorkdir.toAbsolutePath().toString()))),
             Duration.ofSeconds(90),
             execution);
-    var done = new CompletableFuture<EnvironmentCapabilityResult>();
+    var done = new CompletableFuture<CapabilityOutcome>();
     daemonServer.invoke(
         source,
         request,
         new EnvironmentCapabilityExecutionListener() {
           @Override
           public void onComplete(EnvironmentCapabilityResult result) {
-            done.complete(result);
+            done.complete(new CapabilityOutcome(result, null));
           }
 
           @Override
           public void onError(Throwable error) {
-            done.completeExceptionally(error);
+            done.complete(new CapabilityOutcome(null, error));
           }
 
           @Override
           public void onExitConfirmed() {}
         });
-    return done.get(100, TimeUnit.SECONDS);
+    return done;
+  }
+
+  private void awaitMarker(Path marker) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (System.nanoTime() < deadline && !Files.isRegularFile(marker)) {
+      Thread.sleep(20);
+    }
+    assertTrue(Files.isRegularFile(marker), "remote command was not accepted before the timeout");
+  }
+
+  private RelayOpen awaitRelayOpen(
+      ConcurrentLinkedQueue<RelayOpen> opens, Predicate<RelayOpen> predicate) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (System.nanoTime() < deadline) {
+      for (RelayOpen open : opens) {
+        if (predicate.test(open)) {
+          return open;
+        }
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("expected EXEC relay open was not observed before the timeout");
+  }
+
+  private long acknowledgedRemoteCount(Seed seed, EnvironmentId environment) {
+    return store.readSnapshot(
+        tx ->
+            tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                .filter(fact -> environment.equals(fact.environmentId()))
+                .filter(fact -> fact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED)
+                .count());
+  }
+
+  private record RelayOpen(MuxStream stream, String operationId, boolean statusOnly) {}
+
+  private record CapabilityOutcome(EnvironmentCapabilityResult result, Throwable failure) {
+    boolean error() {
+      return failure != null || result.error();
+    }
+
+    String text() {
+      if (failure != null) {
+        return failure.getMessage();
+      }
+      return ((TextResultContent) result.contents().getFirst()).text();
+    }
+
+    void assertCapabilityFailure() {
+      assertInstanceOf(EnvironmentCapabilityFailedException.class, failure);
+    }
   }
 
   private ToolBinding shellBinding(UUID environment) {
@@ -497,8 +620,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
     return store.readSnapshot(tx -> tx.exits().loadRemote(seed.invocationId(), 1).size());
   }
 
-  private void assertRemoteExit(
-      Seed seed, EnvironmentId environment, ExecutionExitState expected) {
+  private void assertRemoteExit(Seed seed, EnvironmentId environment, ExecutionExitState expected) {
     boolean recorded =
         store.readSnapshot(
             tx ->
