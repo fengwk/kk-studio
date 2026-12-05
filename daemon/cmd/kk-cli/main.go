@@ -56,6 +56,10 @@ func main() {
 	})
 	stop()
 	if err != nil {
+		var remoteErr *remoteExitError
+		if errors.As(err, &remoteErr) {
+			os.Exit(int(remoteErr.code))
+		}
 		var cliErr *toolcli.CLIError
 		if errors.As(err, &cliErr) {
 			fmt.Fprintln(os.Stdout, string(cliErr.JSON()))
@@ -146,6 +150,9 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 			return store.Check(operands[0])
 		}
 		return startDaemon(ctx, store, operands[0], distribution)
+	}
+	if op == executionipc.EnvExec {
+		return runEnvExec(ctx, operands, out, os.Stderr)
 	}
 	if !validOperands(op, operands) {
 		return invalid

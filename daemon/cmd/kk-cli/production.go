@@ -121,7 +121,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	}
 	resourceControl.runtime = core
 	if r.executionForwarder != nil {
-		r.executionForwarder.attach(executionTools(core.ForwardExecution, mcpServers, temporaryResources, initial.DataDir))
+		r.executionForwarder.attach(executionTools(core.ForwardExecution, mcpServers, temporaryResources, initial.DataDir), daemonExec(core))
 	}
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
@@ -233,6 +233,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		return nil, nil, productionFailure("daemon host facts are unavailable", err)
 	}
 	environmentConfig := assembly.environmentConfig
+	execTarget := transport.NewExecTarget(assembly.processes)
 	registered := false // The runtime serializes connection attempts.
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 		applied := environmentConfig.Current()
@@ -241,6 +242,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 			Applied: applied, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
 			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
+			Exec: execTarget,
 		})
 		if err != nil {
 			if registered && errors.Is(err, daemonruntime.ErrRegistrationRejected) {

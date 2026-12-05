@@ -35,6 +35,7 @@ type DialConfig struct {
 	Resolver               ViewResolver
 	Temp                   *temp.Manager
 	LocalTurns             *localagent.Service
+	Exec                   *ExecTarget
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
@@ -114,7 +115,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		resolver: c.Resolver, ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
-		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16),
+		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16), exec: c.Exec,
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
 	}
 	go connection.acceptPeerStreams()
@@ -189,6 +190,7 @@ type ControlConnection struct {
 	localKey       noise.DHKey
 	localTurns     *localagent.Service
 	localTurnCalls chan struct{}
+	exec           *ExecTarget
 	temporary      *temp.Manager
 	publications   sync.Map // request ID -> chan string, scoped to this control connection
 }
@@ -312,7 +314,7 @@ func (c *ControlConnection) acceptPeerStreams() {
 			} else if stream.Type() == "agent-turn" && stream.Priority() == 1 && c.localTurns != nil {
 				go serveAgentTurn(c.ctx, stream, c.localTurns)
 			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
-				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile)
+				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c.exec)
 			} else {
 				_ = stream.Reset(mux.RefusedStream)
 			}

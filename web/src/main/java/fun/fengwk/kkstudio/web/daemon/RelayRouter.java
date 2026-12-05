@@ -155,7 +155,8 @@ public final class RelayRouter {
                 grant.expiresAt(),
                 grant.userId(),
                 grant.spaceId(),
-                grant.file()));
+                grant.file(),
+                grant.execScope()));
     var environment = new EnvironmentId(target.environmentId());
     ClusterOwnerRoute route = nodes.route(environment).orElse(null);
     for (int attempt = 0; attempt < 2 && route != null; attempt++) {

@@ -23,6 +23,17 @@ type executionCall struct {
 	result     chan executionResult
 }
 
+// ReadyConnection returns the current transport for an execution-scoped side stream.
+// Callers must handle a disconnect after this snapshot.
+func (r *Runtime) ReadyConnection() Connection {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.connection == nil || !r.ready {
+		return nil
+	}
+	return r.connection.connection
+}
+
 // ForwardExecution sends one non-replayable execution-scoped CLI call over the active control generation.
 func (r *Runtime) ForwardExecution(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 	if identity.ExecutionID == "" || identity.TurnID == "" || request.Operation == "" {

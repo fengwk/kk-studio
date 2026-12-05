@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 
@@ -46,15 +47,37 @@ class RelayTicketsTest {
     var daemon = new Daemon(id(), id(), id(), KEY);
     var stale = new Daemon(daemon.environmentId(), daemon.instanceId(), id(), KEY);
     var source = new DaemonSource(daemon, id());
-    var ticket = tickets.issue(source, id(), id(), KEY, target, Operation.EXEC, null);
+    var scope = new ExecScope(source.executionId(), id(), id(), "/repo", false, 20_000);
+    var ticket = tickets.issueExec(source, id(), id(), KEY, target, scope);
     assertNotEquals(ticket.ticket(), ticket.ticketRef());
     assertNull(
         tickets.reserve(ticket.ticketRef(), target.environmentId(), new DaemonSource(stale, null)));
     assertNull(tickets.reserve(ticket.ticketRef(), id(), source));
-    assertEquals(
-        Operation.EXEC,
-        tickets.reserve(ticket.ticketRef(), target.environmentId(), source).operation());
+    var reserved = tickets.reserve(ticket.ticketRef(), target.environmentId(), source);
+    assertEquals(Operation.EXEC, reserved.operation());
+    assertEquals(scope, reserved.execScope());
     assertNull(tickets.reserve(ticket.ticketRef(), target.environmentId(), source));
+  }
+
+  @Test
+  void daemonExecRequiresExplicitScope() {
+    var daemon = new Daemon(id(), id(), id(), KEY);
+    var source = new DaemonSource(daemon, id());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> tickets.issue(source, id(), id(), KEY, target, Operation.EXEC, null));
+    assertThrows(
+        NullPointerException.class, () -> tickets.issueExec(source, id(), id(), KEY, target, null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            tickets.issueExec(
+                source,
+                id(),
+                id(),
+                KEY,
+                target,
+                new ExecScope(id(), id(), id(), "/repo", false, 20_000)));
   }
 
   @Test

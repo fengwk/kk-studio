@@ -74,7 +74,7 @@ func TestBindDoesNotExposeCredentials(t *testing.T) {
 func TestExecutionCommands(t *testing.T) {
 	registry := new(executionipc.Registry)
 	id := executionipc.Identity{ExecutionID: "execution", TurnID: "turn"}
-	handle, err := registry.Issue(id, executionipc.EnvExec, executionipc.MCPList)
+	handle, err := registry.Issue(id, executionipc.SpaceInspect, executionipc.MCPList)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestExecutionCommands(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var out bytes.Buffer
-	args := []string{"env", "exec", "--env", "target", "--workdir", "/src", "--", "printf", "--help"}
+	args := []string{"space", "inspect", "--cursor", "3"}
 	if err := run(ctx, args, &out, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestExecutionCommands(t *testing.T) {
 	default:
 		t.Fatal("execution command did not reach the handler")
 	}
-	if got.Operation != executionipc.EnvExec || !reflect.DeepEqual(got.Args, args[2:]) || out.String() != "{\"status\":\"ok\"}\n" {
+	if got.Operation != executionipc.SpaceInspect || !reflect.DeepEqual(got.Args, args[2:]) || out.String() != "{\"status\":\"ok\"}\n" {
 		t.Fatal("execution operation, operands, or output changed")
 	}
 	if err := run(ctx, []string{"mcp", "list"}, &out, nil); err == nil {

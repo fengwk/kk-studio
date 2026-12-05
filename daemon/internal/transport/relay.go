@@ -34,12 +34,28 @@ type relayOpen struct {
 }
 
 type relayRequest struct {
-	TicketRef string      `json:"ticketRef"`
-	SourceKey string      `json:"sourceKey"`
-	Target    relayTarget `json:"target"`
-	Operation string      `json:"operation"`
-	ExpiresAt int64       `json:"expiresAt"`
-	File      *relayFile  `json:"file"`
+	TicketRef string          `json:"ticketRef"`
+	SourceKey string          `json:"sourceKey"`
+	Target    relayTarget     `json:"target"`
+	Operation string          `json:"operation"`
+	ExpiresAt int64           `json:"expiresAt"`
+	File      *relayFile      `json:"file"`
+	ExecGrant *relayExecGrant `json:"execGrant"`
+}
+
+type relayExecGrant struct {
+	ExecutionID string `json:"executionId"`
+	TurnID      string `json:"turnId"`
+	OperationID string `json:"operationId"`
+	Workdir     string `json:"workdir"`
+	StatusOnly  bool   `json:"statusOnly"`
+	StartBefore int64  `json:"startBefore"`
+}
+
+func (g *relayExecGrant) valid() bool {
+	return g != nil && uuid.Canonical(g.ExecutionID) && uuid.Canonical(g.TurnID) &&
+		uuid.Canonical(g.OperationID) && (g.StatusOnly && g.Workdir == "" && g.StartBefore == 0 ||
+		!g.StatusOnly && g.Workdir != "" && g.StartBefore > 0)
 }
 
 type relayTarget struct {
@@ -110,7 +126,7 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 	return inner, nil
 }
 
-func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest)) {
+func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest), execTarget *ExecTarget) {
 	var request relayRequest
 	params := stream.Params()
 	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
@@ -119,6 +135,8 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		!uuid.Canonical(request.Target.Generation) || request.Target.EnvironmentID != environmentID ||
 		request.Target.InstanceID != instanceID || request.Target.Generation != generation ||
 		request.Operation != "FILE" && request.Operation != "EXEC" ||
+		request.Operation == "EXEC" && (request.File != nil || !request.ExecGrant.valid()) ||
+		request.Operation == "FILE" && request.ExecGrant != nil ||
 		request.ExpiresAt <= time.Now().UnixMilli() {
 		_ = stream.Reset(mux.Unauthorized)
 		return
@@ -161,9 +179,12 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		}
 		if request.Operation == "FILE" && innerStream.Type() == "file" {
 			go serveFile(innerCtx, innerStream, request)
-		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" {
-			// T3 supplies the exec application protocol. No commands are run by this transport.
-			_ = innerStream.Reset(mux.UnsupportedStreamType)
+		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" && execTarget != nil {
+			g := request.ExecGrant
+			go execTarget.serve(innerCtx, innerStream, execGrant{
+				executionID: g.ExecutionID, turnID: g.TurnID, operationID: g.OperationID,
+				workdir: g.Workdir, statusOnly: g.StatusOnly, startBefore: time.UnixMilli(g.StartBefore),
+			})
 		} else {
 			_ = innerStream.Reset(mux.Unauthorized)
 		}

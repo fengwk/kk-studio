@@ -11,6 +11,23 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// ValidateExecStart checks the wire budget before Studio registers the operation.
+// The target, not the source OS, checks the workdir's path semantics.
+func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
+	if start == nil || len(start.Argv) == 0 || start.Argv[0] == "" || !uuid.Canonical(operationID) {
+		return errExecWire
+	}
+	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Start{Start: start}}
+	if proto.Size(open) > execMaxOpen {
+		return errExecWire
+	}
+	_, err := proto.Marshal(open)
+	if err != nil {
+		return errExecWire
+	}
+	return nil
+}
+
 // StartExec sends one start over a session authenticated with a Studio exec start
 // grant. An error is not exit evidence. Obtain a status grant and query the same
 // operation ID; never call StartExec again to recover a result.
