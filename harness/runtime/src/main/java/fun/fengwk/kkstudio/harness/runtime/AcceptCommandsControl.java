@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.session.Session;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -30,10 +29,8 @@ import java.util.UUID;
 /**
  * HarnessRuntime 内部的同步 acceptCommands 控制面。
  *
- * <p>编排命令接受（NEW_ROOT_SESSION / THREAD 两条路径），向 Store 写入 Session / ROOT / Thread / Commands /
- * Work。批量形状、cursor 与执行配置校验委托给 {@link AcceptCommandsValidation}，initial creation replay 与 ordered
- * replay 委托给 {@link AcceptCommandsReplay}。Session 与 ROOT Thread 的初始名称在创建事务内由首条 user-like 文本派生（缺省回退到
- * id 前缀）；后期改名走独立的 rename 控制面。
+ * <p>在既有 Thread 上接受 Commands 并登记 Work。校验与有序重放分别由 {@link AcceptCommandsValidation} 和 {@link
+ * AcceptCommandsReplay} 负责。
  */
 final class AcceptCommandsControl {
 
@@ -49,66 +46,7 @@ final class AcceptCommandsControl {
     Objects.requireNonNull(command, "command");
     Objects.requireNonNull(preflight, "preflight");
     List<NewThreadCommand> commands = command.commands();
-    return switch (command.target()) {
-      case AcceptCommandsTarget.NewRootSession target -> acceptNewRootSession(
-          target, commands, command.submittedBy(), preflight);
-      case AcceptCommandsTarget.Thread target -> acceptOnThread(
-          target, commands, command.submittedBy(), preflight);
-    };
-  }
-
-  /**
-   * NEW_ROOT_SESSION：在树锁内以调用方给定的根开关创建用户发起的独立执行根 Thread；从 root settings 初始化 Session 与 ROOT Entry。
-   * 根开关只初始化该根自身，不来自任何既有执行树。带票据的任务创建走 {@link AgentSpawner}。
-   */
-  private AcceptedCommands acceptNewRootSession(
-      AcceptCommandsTarget.NewRootSession target,
-      List<NewThreadCommand> commands,
-      UUID submittedBy,
-      AcceptancePreflight preflight) {
-    AcceptCommandsValidation.validateBatchShape(target, commands);
-    AcceptCommandsValidation.validateExecutionCommandsOnNewRoot(
-        driverRegistry, target.rootSettings(), commands);
-    return store.transaction(
-        tx -> {
-          ThreadTreeLocking.LockedAncestors locked =
-              ThreadTreeLocking.lockTreeAndAncestors(tx, target.threadId(), false, null);
-          String creationRequestHash =
-              ThreadCreationRequestHash.forNewSession(
-                  target.sessionId(),
-                  target.threadId(),
-                  target.rootSettings(),
-                  null,
-                  target.yoloEnabled(),
-                  ThreadKind.USER,
-                  ThreadConstraints.NONE,
-                  commands);
-          ThreadState existing = locked.threads.get(target.threadId());
-          if (existing != null) {
-            return AcceptCommandsReplay.replayInitial(
-                tx,
-                target.sessionId(),
-                target.threadId(),
-                existing,
-                commands,
-                creationRequestHash,
-                submittedBy);
-          }
-          return ThreadCreations.createSessionWithThread(
-              tx,
-              target.sessionId(),
-              target.threadId(),
-              null,
-              target.threadId(),
-              target.rootSettings(),
-              target.yoloEnabled(),
-              ThreadKind.USER,
-              ThreadConstraints.NONE,
-              creationRequestHash,
-              commands,
-              submittedBy,
-              preflight);
-        });
+    return acceptOnThread(command.target(), commands, command.submittedBy(), preflight);
   }
 
   private AcceptedCommands acceptOnThread(
@@ -170,7 +108,7 @@ final class AcceptCommandsControl {
           "thread " + thread.id() + " is stopped and its exit or child joins are not converged");
     }
     AcceptCommandsValidation.validateThreadBatchAdmission(target, thread, cursorFreeBatch);
-    AcceptCommandsValidation.validateBatchShape(target, commands, false);
+    AcceptCommandsValidation.validateBatchShape("Thread", commands, false);
     BranchSettings currentSettings = tx.entries().loadBranchSettings(thread.headEntryId());
     AcceptCommandsValidation.validateExecutionCommandsOnThread(
         currentSettings, commands, driverRegistry);

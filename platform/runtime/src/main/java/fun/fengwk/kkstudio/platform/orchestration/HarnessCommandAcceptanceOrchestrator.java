@@ -7,16 +7,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -29,7 +23,6 @@ import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,7 +40,6 @@ public class HarnessCommandAcceptanceOrchestrator {
   private final StorageUploadService uploadService;
   private final TempUploadReceiptService tempReceipts;
   private final SessionBlobRefManager refManager;
-  private final ModelImageCountLimitResolver modelImageCountLimitResolver;
   private final UserMessageContentPreparer contentPreparer;
 
   public HarnessCommandAcceptanceOrchestrator(
@@ -56,14 +48,11 @@ public class HarnessCommandAcceptanceOrchestrator {
       SessionBlobRefManager refManager,
       StorageBlobManager blobManager,
       SystemSettingsSnapshot settingsSnapshot,
-      ModelImageCountLimitResolver modelImageCountLimitResolver,
       TempUploadReceiptService tempReceipts) {
     this.runtimes = Objects.requireNonNull(runtimes, "runtimes");
     this.tempReceipts = tempReceipts;
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.refManager = Objects.requireNonNull(refManager, "refManager");
-    this.modelImageCountLimitResolver =
-        Objects.requireNonNull(modelImageCountLimitResolver, "modelImageCountLimitResolver");
     this.contentPreparer =
         new UserMessageContentPreparer(
             this.refManager,
@@ -91,29 +80,6 @@ public class HarnessCommandAcceptanceOrchestrator {
           environmentId,
           cwd);
     }
-  }
-
-  /**
-   * 接受既有 Thread 的通用命令批：target 由调用方从 path 与精确 cursor 组合。
-   *
-   * <p>Runtime 从 Thread 解析 Session，preflight 在同一事务内完成 USER_MESSAGE 附件物化与 RESOURCE 的 Session
-   * 校验；本服务不改写目标 Thread 的所属事实。
-   */
-  @Transactional
-  public AcceptedCommands acceptOnThread(UUID userId, AcceptCommandsCommand command) {
-    Objects.requireNonNull(command, "command");
-    if (!(command.target() instanceof AcceptCommandsTarget.Thread)) {
-      throw new IllegalArgumentException("thread command acceptance requires a THREAD target");
-    }
-    HarnessRuntime runtime = requireRuntime();
-    AcceptancePreflight preflight =
-        (session, commands, copiedEntries, branchSettings) ->
-            prepareUserContents(
-                userId,
-                session.id(),
-                TempMessageAttachments.consume(tempReceipts, commands, () -> null),
-                branchSettings);
-    return runtime.acceptCommands(command.withSubmitter(userId), preflight);
   }
 
   /** Joins the product transaction; placement is inserted through the hook under pre-held locks. */
@@ -288,26 +254,6 @@ public class HarnessCommandAcceptanceOrchestrator {
             null,
             placement.environmentId(),
             placement.cwd());
-  }
-
-  /**
-   * 准备 USER_MESSAGE 内容：瞬时 ATTACHMENT(uploadId) 物化为 durable RESOURCE，已有 RESOURCE 校验 Session
-   * ownership；保持 idempotencyKey/requestHash 不变。转换核心与只读请求预览共用 {@link UserMessageContentPreparer}，两者仅
-   * READY upload 的取得方式不同。
-   */
-  private List<NewThreadCommand> prepareUserContents(
-      UUID userId, UUID sessionId, List<NewThreadCommand> commands, BranchSettings branchSettings) {
-    if (commands.stream()
-        .noneMatch(command -> command.payload() instanceof UserMessageCommandPayload)) {
-      return contentPreparer.prepare(userId, sessionId, commands, null);
-    }
-    for (NewThreadCommand command : commands) {
-      if (command.payload() instanceof SetExecutionCommandPayload setExecution) {
-        branchSettings = branchSettings.withExecution(setExecution.execution());
-      }
-    }
-    Integer protocolMaxImages = modelImageCountLimitResolver.resolve(branchSettings);
-    return contentPreparer.prepare(userId, sessionId, commands, protocolMaxImages);
   }
 
   /**

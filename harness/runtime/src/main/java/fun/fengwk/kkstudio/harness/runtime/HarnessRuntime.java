@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.EntryCleanup;
-import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
@@ -142,32 +141,8 @@ public final class HarnessRuntime {
   }
 
   /**
-   * 单个写原语原子接受一批 Commands 及其 Work：sealed {@link AcceptCommandsTarget} 定位 + ordered Commands。
-   *
-   * <p><b>NEW_SESSION</b>：调用方预分配 {@code sessionId}/{@code threadId}，在同一事务内插入 Session + ROOT +
-   * Thread（version 0 / nextCommandSequence 1）+ preflight + Commands（sequence 从 1 起）+ THREAD Work，最后
-   * version/next sequence 原子推进；任一步失败整个回滚。以 client threadId 做初始创建 replay：命中现有 Thread 后先按 immutable
-   * sessionId KEY SHARE Session、再锁 Thread 复核（禁止混合 unlocked snapshot）；同 creation request hash + 同
-   * Session 精确重放（返回现有接受事实，不写任何行），不同 hash 冲突为 {@link HarnessConflictReason#THREAD_ID_REUSED}。
-   *
-   * <p><b>NEW_THREAD</b>：<b>KEY SHARE</b> 锁既有 Session（不串行化同 Session 的 sibling 初始创建）、验证 start Entry
-   * 属于该 Session、预分配 {@code threadId}，插入 Thread + preflight + Commands + Work；不复制 Entry（新 Thread
-   * head 直接指向 start Entry）。初始创建 replay 语义与 NEW_SESSION 相同。
-   *
-   * <p>初始创建的 Session / Thread 名称由服务端派生（不来自请求）：Session 名称取初始 user-like 消息的首个非空文本内容（前 40 个 Unicode
-   * 码点），无文本时回退为 {@code session-} + Session UUID 前 8 位；ROOT Thread 恒为 {@code main}；从 Entry 分支的新
-   * Thread 名称恒为 {@code branch-} + Thread UUID 前 8 位。名称不参与 creation request hash，后续 rename 不改变该
-   * hash。
-   *
-   * <p><b>THREAD</b>：先读 immutable {@code thread.sessionId} 并 KEY SHARE Session，再锁 Thread 复核；exact
-   * ordered replay 查找必须先于任何 cursor/preflight admission。全新 batch 要求精确的 expected head + next sequence
-   * cursor（否则 STALE_COMMAND_CURSOR），同事务调用 {@code preflight}（仅新 batch），预留连续 sequence 并请求 THREAD
-   * Work。
-   *
-   * <p>命令 batch 的 shape admission 对所有 target 一致：允许一条 SET_EXECUTION 配置前缀且必须位于消息之前，整体必须以<b>恰一条</b>
-   * user-like 输入结尾（USER_MESSAGE、USER 角色的 CUSTOM_MESSAGE）。运行时注入的 reminder 也是 USER
-   * CUSTOM_MESSAGE，同样计入 user-like，因此 {@code [reminder, USER]} 是两条 user-like 而被拒。非法 batch 是请求校验错误，抛
-   * {@link DomainException}。
+   * 在既有 Thread 上原子接受内部 Commands 并登记 Work。精确有序重放先于 cursor 校验和 preflight；全新请求在同一事务执行 preflight、预留连续
+   * sequence 并请求 THREAD Work。游标要求见 {@link AcceptCommandsTarget.Thread}。
    */
   public AcceptedCommands acceptCommands(
       AcceptCommandsCommand command, AcceptancePreflight preflight) {

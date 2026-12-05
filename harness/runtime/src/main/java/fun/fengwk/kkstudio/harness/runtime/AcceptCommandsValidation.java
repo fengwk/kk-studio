@@ -42,16 +42,6 @@ final class AcceptCommandsValidation {
         "startEntry", "start entry " + startEntry.id() + " is not a legal fork boundary");
   }
 
-  /** 创建型 target 的 batch shape：允许固定顺序的 SET_* 前缀，并必须以恰一条 user-like 输入结尾。 */
-  static void validateBatchShape(AcceptCommandsTarget target, List<NewThreadCommand> commands) {
-    validateBatchShape(target, commands, true);
-  }
-
-  static void validateBatchShape(
-      AcceptCommandsTarget target, List<NewThreadCommand> commands, boolean requireUserLike) {
-    validateBatchShape(target.getClass().getSimpleName(), commands, requireUserLike);
-  }
-
   /**
    * 与 target 无关的 batch shape 校验：统一 spawn 在写入任何行之前复用同一组规则，避免复制第二套或伪造 accept target。
    *

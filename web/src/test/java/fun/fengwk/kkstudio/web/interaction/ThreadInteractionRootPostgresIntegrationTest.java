@@ -1126,10 +1126,17 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
 
   private UUID acceptRoot(String prompt) {
     UUID threadId = UUID.randomUUID();
+    runtime.createSession(
+        UUID.randomUUID(),
+        threadId,
+        prompt,
+        SETTINGS,
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
     runtime.acceptCommands(
         new AcceptCommandsCommand(
-            new AcceptCommandsTarget.NewRootSession(UUID.randomUUID(), threadId, SETTINGS, false),
-            List.of(promptCommand(prompt))),
+            new AcceptCommandsTarget.Thread(threadId), List.of(promptCommand(prompt))),
         AcceptancePreflight.IDENTITY);
     return threadId;
   }

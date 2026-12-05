@@ -94,7 +94,6 @@ class ModelImageCountLimitResolverTest {
   @Test
   void legacyNameOnlyBoundariesDoNotPerformCatalogLookups() {
     assertNull(resolver.resolveForModel("vision-model"));
-    assertNull(resolver.resolve((BranchSettings) null));
     verifyNoMoreInteractions(providers);
   }
 

@@ -22,7 +22,7 @@ title: 从外部请求到执行事实
   - 执行后端 {ext}: Model Provider, Environment Daemon
 ```
 
-**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换为回合提交或内部 Java 命令。ChatSpace 产品流程在创建 Session 时登记资源放置与附件，并调用 [`HarnessRuntime`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 在同一事务接受首条命令。既有 Thread 的用户输入通过 Harness turn API 提交，不再暴露 command-batch HTTP 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
+**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换为回合提交或内部 Java 命令。ChatSpace 产品流程调用 [`HarnessRuntime.createSession`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 创建 Session 与执行根，并以可选的 `OpeningTurn` 在同一事务接受首轮输入；资源放置和附件也在该事务内处理。既有 Thread 的用户输入通过 Harness turn API 提交，不再暴露 command-batch HTTP 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -392,11 +392,11 @@ sequenceDiagram
   T-->>C: 返回已提交事实
 ```
 
-### 接受命令：创建 Session 并入队
+### 创建 Session 与接受首轮
 
-`acceptCommands` 在一个事务中创建 `Session S`、`ROOT E0`、`Thread T`（`main`，head=`E0`）；插入 `Command (T, 1)`，把 `next_command_sequence` 从 1 推到 2，登记 `Work (THREAD, T)`。此时输入水位为 0，用户消息保存在 `QUEUED` Command 中。归属、附件、命令和唤醒可在同一物理事务提交或回滚。
+ChatSpace 产品流程通过 `HarnessRuntime.createSession` 在一个事务中创建 `Session`、`ROOT` 与 `main` Thread，并登记资源放置。传入 `OpeningTurn` 时，Runtime 在同一事务接受首轮 Start、冻结回合身份并登记 Work；不传时只创建空 Session，不生成命令。放置、首轮输入及附件准入一并提交或回滚。E2E 的 Session 创建响应以 `initialCommandId` 表示此差异：带 `contents` 时为 UUID，空 Session 时为 `null`。
 
-既有 Thread 在执行树锁内向队列尾部分配序号并唤醒。单条纯用户消息省略游标，可在运行中排队；其它批次同时匹配 `expectedHeadEntryId` 与 `expectedNextCommandSequence`。Runtime 先核对幂等键、请求内容及批次顺序，精确重放返回原回执与序号，其余复用请求返回冲突。新建身份还以 `threadId` 和 `creation_request_hash` 核对重放。实现入口：[AcceptCommandsControl](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/AcceptCommandsControl.java#L52)。
+`acceptCommands` 不再承担产品 Session 创建或首轮输入。它是内部有序命令入口，用于既有 Thread 的内部批次；在执行树锁内分配序号并唤醒。单条纯 `USER_MESSAGE` 省略游标并按邮箱尾部入队，其它批次必须同时匹配 `expectedHeadEntryId` 与 `expectedNextCommandSequence`。Runtime 先核对幂等键、请求内容及批次顺序，精确重放返回原回执与序号，其余复用请求返回冲突。创建新 Session/首轮使用 `createSession` 与 `OpeningTurn`；实现入口：[AcceptCommandsControl](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/AcceptCommandsControl.java#L52)。
 
 ### THREAD 规划：应用命令、冻结请求、登记 MODEL Work
 
@@ -499,10 +499,10 @@ Join 准入（需要时）→ 执行树（按根排序）→ Session → Thread
 
 `createIdleBranch` 只接受源公开根 Thread 可见路径中的 `TURN_END`。它在同一 Session 创建无父的 `USER` 根，在 Session 行锁下检查重名。空闲分支直接指向切点，不增加 `FORK` Entry：它只共享原历史，保持真实回合末尾为 head，继承历史设置而不继承原执行的续作义务。`createIdleFork` 复制到新 Session 的独立历史，首条 Thread 为 `main`，由 Platform 在同一事务为复制的资源建立持有边。两个入口都不接受命令或请求 Work。用相同的源 Thread、切点、目标 ID 和规范化名称重放时返回目标 Thread 的当前状态，不再次复制历史或保留资源；同一目标 ID 用于其他请求时拒绝为 `THREAD_ID_REUSED`。
 
-带输入的创建批次由命令接受入口处理：
+带首轮输入的执行根通过创建入口接受 `OpeningTurn`，不再使用创建型命令批次：
 
-- **同 Session 分支**：从合法切点追加 `FORK`，新 Thread 以这条 `FORK` 为 head 成为独立执行根，共享切点以前的历史前缀。
-- **跨 Session 复制**：验证切点在源执行根当前路径上，复制截止到该切点的有效上下文，产生新 Entry ID、重写内部坐标，并保留完整的有效压缩回合及所需 Blob 引用。目标 Session 从独立的执行状态开始。分支和复制的创建批次都以一条任务输入结尾。
+- **同 Session 分支**：校验预期 head 与合法切点，从切点追加 `FORK`，创建独立执行根，并在同一事务接受首轮输入。
+- **跨 Session 复制**：验证切点在源执行根当前路径上，复制截止到该切点的有效上下文，产生新 Entry ID、重写内部坐标，并保留完整的有效压缩回合及所需 Blob 引用。目标 Session 与执行根以空闲状态创建，后续输入由 ChatSpace 的 Session / turn 流程接受。
 
 ### 压缩
 
@@ -571,7 +571,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 | 边界 | 入口与职责 |
 | --- | --- |
-| **调用者 → Runtime** | [HarnessRuntime](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java)：`acceptCommands`、`spawn`；`stop`、`compactThread`、`setThreadYolo`、改名、`abandonExecution`、`decideToolApproval`、`submitToolInput`、`deleteSessions`；读取 Session/Entry、`getThreadSnapshot(s)`、`getThreadTree`、交互、Join 回执。控制操作返回的是已接受或已提交事实。 |
+| **调用者 → Runtime** | [HarnessRuntime](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java)：产品创建使用 `createSession` / `OpeningTurn`，既有 Thread 输入使用 `submitTurn`；内部使用 `acceptCommands` / `spawn`；另有 `stop`、`compactThread`、`setThreadYolo`、改名、`abandonExecution`、`decideToolApproval`、`submitToolInput`、`deleteSessions`；读取 Session/Entry、`getThreadSnapshot(s)`、`getThreadTree`、交互、Join 回执。控制操作返回的是已接受或已提交事实。 |
 | **Runtime → 存储** | [HarnessStore](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/store/HarnessStore.java) 提供一个事务句柄和 Session、Entry、Thread、Command、Tool、Work、Join、Stop、Exit 的类型化事务操作。`AcceptancePreflight` 允许调用方在接受事务内物化和验证输入。 |
 | **Runtime → Driver** | [AgentDriver](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/AgentDriver.java)：`validateSettings`、`capabilities`、`resolveTurn`、`Accepted.install`、`readState/lockState`、`applyResponse`、`completeToolBatch`、`stop` 与删除钩子；`works()` 注册 Driver 自己的 Worker。规划和落库钩子使用现有事务，Provider 请求由 Work 处理器在事务外执行。 |
 | **执行层 → Gateway** | [ToolGateway](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/ToolGateway.java) 负责权限 preflight、准入与远端挂接；[ModelGateway](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/ModelGateway.java) 负责模型准入与调用。请求交给哪个后端、连接和并发配额由平台实现。 |
@@ -580,7 +580,7 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 ### HTTP
 
-以下路径相对于 `/api/harness`，以现有 Controller 为准。身份使用 canonical UUID；`expectedVersion`、`expectedNextCommandSequence` 等 JSON 中的 64 位整数用规范十进制字符串。`202` 返回已提交的接受或控制回执；模型结果通过快照读取。格式校验、资源缺失与业务冲突分别用 `400`、`404`、`409`。调用方按 `reason` 区分业务冲突，再从读接口获取当前事实。
+以下路径相对于 `/api/harness`，以现有 Controller 为准。身份使用 canonical UUID；`expectedVersion` 等 JSON 中的 64 位整数用规范十进制字符串。turn submission 返回 `200` 接受回执；异步控制操作按各自契约返回已提交回执；模型结果通过快照读取。格式校验、资源缺失与业务冲突分别用 `400`、`404`、`409`。调用方按 `reason` 区分业务冲突，再从读接口获取当前事实。
 
 | 方法与路径 | 输入 → 输出 |
 | --- | --- |
@@ -601,15 +601,22 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 
 
-例如对已有 Thread 发送一条文本消息，请求体如下。重放沿用相同的 `idempotencyKey` 和内容。单条 `USER_MESSAGE` 批次省略两个游标：
+对已有 Thread 发起新回合时，Start 请求携带预期 head 与 Agent；Append 请求则指向活动回合。两者都通过 `POST /threads/{threadId}/turns` 提交，并在 `Idempotency-Key` 请求头携带 UUID；重放使用相同键和请求内容。
 
 ```json
 {
-  "commands": [{
-    "type": "USER_MESSAGE",
-    "idempotencyKey": "9d431904-f432-49d9-841e-06be300a7cd7",
-    "contents": [{"type": "TEXT", "text": "总结这个文件"}]
-  }]
+  "expectedHeadEntryId": "6c9b1b5d-7b0b-4bd3-a4b9-627ee85b3349",
+  "agentId": "0c004d15-2d35-43d3-98ea-056d279fc414",
+  "contents": [{"type": "TEXT", "text": "总结这个文件"}]
+}
+```
+
+活动回合中的追加输入使用另一种互斥形状：
+
+```json
+{
+  "turnId": "9d431904-f432-49d9-841e-06be300a7cd7",
+  "contents": [{"type": "TEXT", "text": "再检查一下"}]
 }
 ```
 

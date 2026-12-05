@@ -6,7 +6,6 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimitsPresets;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
@@ -30,11 +29,7 @@ public class ModelImageCountLimitResolver {
     this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
   }
 
-  /**
-   * Resolves the limit from the model identity frozen into the accepted turn. Legacy branch
-   * settings contain only a mutable logical name, so they intentionally receive no
-   * protocol-specific limit.
-   */
+  /** Resolves the limit from the model identity frozen into the accepted turn. */
   public Integer resolve(TurnIdentity identity) {
     Objects.requireNonNull(identity, "identity");
     return resolve(identity.agent());
@@ -88,11 +83,6 @@ public class ModelImageCountLimitResolver {
    * perform Catalog lookups and return no protocol-specific limit.
    */
   public Integer resolveForModel(String modelName) {
-    return null;
-  }
-
-  /** Legacy branch settings carry names only and intentionally have no protocol-specific limit. */
-  public Integer resolve(BranchSettings branchSettings) {
     return null;
   }
 

@@ -1,49 +1,19 @@
 package fun.fengwk.kkstudio.harness.api;
 
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * 单次 {@code acceptCommands} 的 sealed target：NEW_ROOT_SESSION（新建 Session + ROOT + 独立执行根 Thread）与
- * THREAD（在既有 Thread 上继续接受 Commands）。本批 Commands 由 {@link AcceptCommandsCommand#commands()}
- * 携带，target 只负责定位 / 初始创建语义；Session 与 ROOT Thread 的名称由 Runtime 在创建时按 Commands 内容派生。
- *
- * <p>NEW_ROOT_SESSION 的 {@code sessionId} / {@code threadId} 由调用方预分配（initial creation replay 以
- * client threadId 为查找键）；THREAD 使用 exact 的 head / next-sequence cursor 期望。
- *
- * <p>YOLO 输入只出现在执行根 target：{@link NewRootSession} 携带调用方给定的根开关。带票据的子代理与任务创建走 {@link SpawnRequest}
- * 描述的创建路径，不经 {@code acceptCommands}。
- */
-public sealed interface AcceptCommandsTarget {
+/** 既有 Thread 的内部命令接受定位。 */
+public final class AcceptCommandsTarget {
 
-  /**
-   * 新建 Session + 独立执行根 Thread：调用方预分配 {@code sessionId} / {@code threadId}，携带 root settings 与根 YOLO
-   * 初始开关。
-   */
-  record NewRootSession(
-      UUID sessionId, UUID threadId, BranchSettings rootSettings, boolean yoloEnabled)
-      implements AcceptCommandsTarget {
+  private AcceptCommandsTarget() {}
 
-    public NewRootSession {
-      Objects.requireNonNull(sessionId, "sessionId");
-      Objects.requireNonNull(threadId, "threadId");
-      Objects.requireNonNull(rootSettings, "rootSettings");
-    }
-  }
-
-  /**
-   * 在既有 Session 的合法 fork 边界 {@code startEntryId}（ROOT 或已闭合 {@code TURN_END}）下独立 fork 新执行根；不复制 前缀
-   * Entry，Thread head 指向切点之后新追加的 FORK Entry。分支显示名由调用方显式给出并经 {@link Names#normalize} 规范，是创建请求身份的一部分。
-   */
   /**
    * 在既有 Thread 上继续接受 Commands。单条纯 USER_MESSAGE 批次必须省略 head / next-command-sequence
    * cursor，按当前邮箱尾部入队； 其余批次（SET_* 混合、纯设置、内部 spawn continuation）必须给出精确 cursor。两个 cursor
    * 字段必须同时给出或同时省略。
    */
-  record Thread(UUID threadId, UUID expectedHeadEntryId, Long expectedNextCommandSequence)
-      implements AcceptCommandsTarget {
+  public record Thread(UUID threadId, UUID expectedHeadEntryId, Long expectedNextCommandSequence) {
 
     public Thread {
       Objects.requireNonNull(threadId, "threadId");

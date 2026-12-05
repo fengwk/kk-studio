@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
@@ -502,16 +501,27 @@ class PostgresqlJoinAcceptanceRollbackTest {
   }
 
   @Test
-  void concurrentIdenticalRootNewSessionReplayBlocksOnTreeLockWithoutDuplicateRows()
+  void concurrentIdenticalRootThreadBatchReplayBlocksOnTreeLockWithoutDuplicateRows()
       throws Exception {
-    // 测试意图：两个完全相同的 NEW_SESSION(根，无父) 请求并发到达时，第二个阻塞在新建 Thread 自身的树锁上；
-    // 第一个提交后第二个 exact replay，不重复插入 Session/Entry/Thread/Command/Join/Work。
+    // 测试意图：两个完全相同的根 Thread 内部 batch 并发到达时，第二个阻塞在执行树锁上；
+    // 第一个提交后第二个 exact replay，不重复插入 Command/Join/Work。
     UUID sessionId = TestIds.id(6000);
     UUID threadId = TestIds.id(6001);
     UUID commandKey = TestIds.id(6002);
     UUID joinInvocationId = TestIds.id(6003);
 
-    AcceptCommandsCommand request = newRootSession(sessionId, threadId, commandKey, "root task");
+    runtime.createSession(
+        sessionId,
+        threadId,
+        "root task",
+        branchSettings(),
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
+    UUID rootEntryId =
+        store.transaction(tx -> tx.threads().find(threadId).orElseThrow().headEntryId());
+    AcceptCommandsTarget.Thread target = new AcceptCommandsTarget.Thread(threadId, rootEntryId, 1);
+    List<NewThreadCommand> batch = rootThreadBatch(commandKey, "root task");
     Ticket ticket = Ticket.task(joinInvocationId, null, null, HASH, "test-agent", 5, 3, 3, 3);
 
     CountDownLatch tx1HoldingTreeLock = new CountDownLatch(1);
@@ -524,7 +534,8 @@ class PostgresqlJoinAcceptanceRollbackTest {
               () ->
                   SpawnTestSupport.acceptAndJoin(
                       runtime,
-                      request,
+                      target,
+                      batch,
                       ticket,
                       (current, commands, copiedEntries, branchSettings) -> {
                         tx1HoldingTreeLock.countDown();
@@ -538,7 +549,7 @@ class PostgresqlJoinAcceptanceRollbackTest {
               () -> {
                 tx2Started.countDown();
                 return SpawnTestSupport.acceptAndJoin(
-                    runtime, request, ticket, AcceptancePreflight.IDENTITY);
+                    runtime, target, batch, ticket, AcceptancePreflight.IDENTITY);
               });
       assertTrue(tx2Started.await(10, TimeUnit.SECONDS));
       assertThrows(
@@ -559,13 +570,9 @@ class PostgresqlJoinAcceptanceRollbackTest {
     assertSingleRow("durable_work", "target_id", threadId);
   }
 
-  private static AcceptCommandsCommand newRootSession(
-      UUID sessionId, UUID threadId, UUID commandKey, String prompt) {
-    return new AcceptCommandsCommand(
-        new AcceptCommandsTarget.NewRootSession(sessionId, threadId, branchSettings(), false),
-        List.of(
-            new NewThreadCommand(
-                new UserMessageCommandPayload(AgentMessage.user(prompt)), commandKey)));
+  private static List<NewThreadCommand> rootThreadBatch(UUID commandKey, String prompt) {
+    return List.of(
+        new NewThreadCommand(new UserMessageCommandPayload(AgentMessage.user(prompt)), commandKey));
   }
 
   private static Child newSession(

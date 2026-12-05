@@ -2,23 +2,20 @@ package fun.fengwk.kkstudio.harness.runtime;
 
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.settings;
-import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 
 import java.time.Clock;
 import java.time.ZoneOffset;
-import java.util.List;
+import java.util.UUID;
 
-/** 当前创建 API 的 Session 与 Thread 名称规则。 */
+/** Session 与 Thread 名称规则。 */
 class HarnessNamesTest {
 
   private InMemoryHarnessStore store;
@@ -31,17 +28,20 @@ class HarnessNamesTest {
   }
 
   @Test
-  void rootSessionNameComesFromInitialUserText() {
-    var accepted =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.NewRootSession(
-                    TestIds.id(101), TestIds.id(102), settings(), false),
-                List.of(userMessageCommand(TestIds.id(1), "  first  message\ncontinued "))),
-            AcceptancePreflight.IDENTITY);
+  void createSessionUsesNormalizedCallerNameAndMainThreadName() {
+    UUID sessionId = TestIds.id(101);
+    UUID threadId = TestIds.id(102);
+    runtime.createSession(
+        sessionId,
+        threadId,
+        "  first  message\ncontinued ",
+        settings(),
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
 
-    assertEquals("first message continued", accepted.session().name());
-    assertEquals("main", accepted.thread().name());
+    assertEquals("first message continued", runtime.getSession(sessionId).name());
+    assertEquals("main", runtime.listThreadsBySession(sessionId).getFirst().name());
   }
 
   @Test

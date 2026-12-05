@@ -120,8 +120,7 @@ LangChain4j 约束。各模块的契约与实现细节见[文档导航](README.m
 `/ide/{environmentId}/{viewId}/`，节点间接口使用 `/internal`。完整的公开路由及其请求、
 响应类型由生成的 [`ApiRoutes`](../frontend/src/shared/api/generated/contracts.ts) 定义。
 
-JSON 成功响应直接返回结果。常规读取和更新返回 200；平台目录创建用 201、无内容删除用 204，Harness 命令批受理用 202。
-ChatSpace 创建与目录操作按各自契约返回资源及新 `treeVersion`。下载、HTML 与字节流按各自的传输格式返回。
+JSON 成功响应直接返回结果。常规读取和更新返回 200；平台目录创建用 201、无内容删除用 204。既有 Thread 的 Harness turn submission 返回 200 接受回执；新 Session 与可选首轮输入由 ChatSpace 创建流程原子接受。ChatSpace 创建与目录操作按各自契约返回资源及新 `treeVersion`。下载、HTML 与字节流按各自的传输格式返回。
 
 - `Instant` 以 epoch 毫秒整数读写，领域时间字段统一命名为 `createdAt`、`updatedAt`、`occurredAt` 等。
   64 位整数字段在请求与响应中均为规范非负十进制字符串，DTO 使用 `Long` / `long`，由 HTTP 边界统一解析；
@@ -190,9 +189,7 @@ Canvas 命令冲突包含 `conflicts`。响应不包含内部 `resource`。
 `spi.store` 只供引擎消费、平台的引擎存储适配包实现、`web` 装配；平台业务服务、产品与插件只使用其余公开面与
 `contributor.api`、`tool`，不绕过引擎读写引擎状态。
 
-`HarnessRuntime` 是同步命令与控制入口：接受命令与 spawn，停止与放弃执行，提交工具输入与审批决定，
-设置 YOLO，重命名 Thread 与 Session，手动压缩，读取 Session、Thread 快照、执行树、历史与命令回执，列出待处理
-交互、环境等待候选与可执行环境，读取 Join。工具终态结果由 `ToolOutcomeQuery` 查询。
+`HarnessRuntime` 是同步命令与控制入口：`createSession` 以可选 `OpeningTurn` 创建新 Session 并原子接受首轮，`submitTurn` 接受既有 Thread 的 Start/Append；内部 `acceptCommands` 承担既有 Thread 有序命令批次，`spawn` 承担委派与系统任务。门面还提供停止与放弃执行、工具输入与审批、YOLO、重命名、手动压缩、Session/Thread 快照、执行树、历史与命令回执，列出待处理交互、环境等待候选与可执行环境，并读取 Join。工具终态结果由 `ToolOutcomeQuery` 查询。
 
 删除会话是 `deleteSessions(sessionIds, deleteRelations, releaseRefs)`：调用方必须持有产品 owner 锁，两个回调
 与删除加入同一物理事务，线程树、命令、调用、Join、执行退出与产品关系一起收敛。
@@ -416,8 +413,8 @@ Daemon 自身的请求，`null` 表示明确直连。Daemon 不读环境变量�
 ## 一次请求的执行链
 
 ```text
-产品（ChatSpace 创建入口 / 已有 Thread 续写） ──▶ HarnessRuntime
-  ──▶ 短事务：Session / Thread / Command CAS，命令邮箱 + THREAD Work
+产品（ChatSpace createSession + 可选 OpeningTurn / 已有 Thread turn submission） ──▶ HarnessRuntime
+  ──▶ 短事务：Session / ROOT / Thread 与首轮输入原子提交，或 Start/Append 入队并登记 THREAD Work
   ──▶ Worker claim
   ──▶ ThreadProcessor 选择下一项 durable action
   ──▶ TurnResolver（平台）解析 Agent、环境、技能、工具与 system prompt
@@ -426,8 +423,7 @@ Daemon 自身的请求，`null` 表示明确直连。Daemon 不读环境变量�
   ──▶ 围栏写回 checkpoint 或终态 ──▶ Thread Snapshot 推送
 ```
 
-- ChatSpace 创建阶段在空间边界校验归属并接受首条命令；续写阶段校验 Thread 与目标，物化附件，冻结本回合设置。Session 拥有 append-only Entry Tree，Thread 保存 head、
-  命令 cursor、控制状态与单调 version，命令邮箱与 Work 在同一事务登记。
+- ChatSpace 新建阶段在空间边界校验归属，并调用 `createSession` 创建 Session、ROOT、Thread 与资源放置；有首条输入时以 `OpeningTurn` 同事务接受，不走内部命令批次。续写阶段校验 Thread 与目标，物化附件并冻结本回合设置，使用 Start/Append turn submission。Session 拥有 append-only Entry Tree，Thread 保存 head、命令 cursor、控制状态与单调 version，邮箱与 Work 在同一事务登记。
 - system prompt 由平台在回合解析时组装：Agent 正文、当前环境、已配置技能的名称与描述及 task/subagent 说明按实际注入的工具与
   目录快照生成，模板由 `PromptRenderer` 以严格 section 渲染；未注入的内容不出现，日期等易变信息不进入固定文案。
 - 流式输出在当前 execution 内有界聚合并推送有损 delta；checkpoint、重试与终态在短事务中复验 attempt 与 Work

@@ -112,12 +112,22 @@ class PostgresqlCommandSubmitterTest {
     assertEquals(1, preflightCalls.get());
   }
 
-  /** Initial Session creation also persists the Actor and checks it on replay. */
+  /**
+   * Existing-thread batch replay preserves the original submitter after an empty-root bootstrap.
+   */
   @Test
-  void newRootAcceptsAndReplaysOnlyForOriginalSubmitter() {
-    var target =
-        new AcceptCommandsTarget.NewRootSession(
-            new UUID(3, 1), new UUID(3, 2), branchSettings(), false);
+  void internalBatchAcceptsAndReplaysOnlyForOriginalSubmitter() {
+    UUID sessionId = new UUID(3, 1);
+    UUID threadId = new UUID(3, 2);
+    runtime.createSession(
+        sessionId,
+        threadId,
+        "initial session",
+        branchSettings(),
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
+    var target = new AcceptCommandsTarget.Thread(threadId);
     var command = submit(target, "initial message", ACTOR);
     var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
     var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
@@ -386,7 +396,7 @@ class PostgresqlCommandSubmitterTest {
   }
 
   private static AcceptCommandsCommand submit(
-      AcceptCommandsTarget target, String text, UUID actor) {
+      AcceptCommandsTarget.Thread target, String text, UUID actor) {
     var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
     return new AcceptCommandsCommand(
         target, List.of(new NewThreadCommand(new UserMessageCommandPayload(message), KEY)), actor);

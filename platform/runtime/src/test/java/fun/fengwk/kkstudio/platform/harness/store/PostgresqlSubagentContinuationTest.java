@@ -119,12 +119,19 @@ class PostgresqlSubagentContinuationTest {
   }
 
   private Delegation runningChild() {
+    UUID parentThreadId = UUID.randomUUID();
+    runtime.createSession(
+        UUID.randomUUID(),
+        parentThreadId,
+        "parent task",
+        branchSettings(),
+        null,
+        ignored -> {},
+        AcceptancePreflight.IDENTITY);
     AcceptedCommands parent =
         runtime.acceptCommands(
             new AcceptCommandsCommand(
-                new AcceptCommandsTarget.NewRootSession(
-                    UUID.randomUUID(), UUID.randomUUID(), branchSettings(), false),
-                List.of(prompt("parent task"))),
+                new AcceptCommandsTarget.Thread(parentThreadId), List.of(prompt("parent task"))),
             AcceptancePreflight.IDENTITY);
     processNext(parent.thread().id());
     finishModel(parent.thread().id(), "parent final");

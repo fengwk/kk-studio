@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.harness.runtime.store.testing;
 
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
@@ -121,36 +120,24 @@ public final class SpawnTestSupport {
     return acceptAndJoin(runtime, source, defaultSettings(), ticket, preflight);
   }
 
-  /** 根 ticket（NewRootSession）或续用既有 Thread（Thread target）。 */
+  /** Accepts a ticketed batch on an existing Thread. */
   public static AcceptedCommands acceptAndJoin(
       HarnessRuntime runtime,
-      AcceptCommandsCommand source,
+      AcceptCommandsTarget.Thread source,
+      List<NewThreadCommand> commands,
       Ticket ticket,
       AcceptancePreflight preflight) {
-    return switch (source.target()) {
-      case AcceptCommandsTarget.NewRootSession root -> runtime.spawn(
-          request(
-              root.threadId(),
-              root.sessionId(),
-              root.rootSettings(),
-              source.commands(),
-              null,
-              root.yoloEnabled(),
-              ticket),
-          preflight);
-      case AcceptCommandsTarget.Thread thread -> runtime.spawn(
-          request(
-              thread.threadId(),
-              null,
-              defaultSettings(),
-              source.commands(),
-              new SpawnRequest.Continuation(
-                  thread.expectedHeadEntryId(), thread.expectedNextCommandSequence()),
-              false,
-              ticket),
-          preflight);
-      default -> throw new IllegalArgumentException("unsupported source " + source.target());
-    };
+    return runtime.spawn(
+        request(
+            source.threadId(),
+            null,
+            defaultSettings(),
+            commands,
+            new SpawnRequest.Continuation(
+                source.expectedHeadEntryId(), source.expectedNextCommandSequence()),
+            false,
+            ticket),
+        preflight);
   }
 
   public static SpawnRequest request(

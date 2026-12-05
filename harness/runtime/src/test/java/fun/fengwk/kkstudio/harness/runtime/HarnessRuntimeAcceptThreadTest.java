@@ -573,11 +573,8 @@ class HarnessRuntimeAcceptThreadTest {
             () ->
                 SpawnTestSupport.acceptAndJoin(
                     runtime,
-                    thread(
-                        baseline.threadId(),
-                        baseline.rootEntryId(),
-                        1,
-                        List.of(setExecutionCommand(TestIds.id(1)))),
+                    new AcceptCommandsTarget.Thread(baseline.threadId(), baseline.rootEntryId(), 1),
+                    List.of(setExecutionCommand(TestIds.id(1))),
                     join,
                     AcceptancePreflight.IDENTITY));
     assertTrue(error.getMessage().contains("batches must end with exactly one user-like input"));
