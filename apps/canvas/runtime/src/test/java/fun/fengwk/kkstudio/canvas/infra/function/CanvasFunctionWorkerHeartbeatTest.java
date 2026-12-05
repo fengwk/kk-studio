@@ -117,6 +117,36 @@ class CanvasFunctionWorkerHeartbeatTest {
     }
   }
 
+  /** 原 Actor 插件不可用时，已提交的持久化任务只能收敛为 UNKNOWN，不能重提或执行。 */
+  @Test
+  void resumedSubmittedRunWithUnavailableActorPluginConvergesToUnknown() throws Exception {
+    Fixture fixture = new Fixture(CanvasFunctionSubmitState.SUBMITTED, "test.plugin");
+    when(fixture.workStore.renew(any(), any())).thenReturn(true);
+    doThrow(new IllegalStateException("persisted Actor plugin is unavailable"))
+        .when(fixture.catalogSource)
+        .acquire(fixture.claim.run().actorUserId(), fixture.frozen.binding().pluginId());
+
+    try {
+      fixture.worker.run(fixture.claim);
+      verify(fixture.catalogSource)
+          .acquire(fixture.claim.run().actorUserId(), fixture.frozen.binding().pluginId());
+      verify(fixture.transactions)
+          .markUnknown(
+              fixture.claim.nodeId(),
+              fixture.claim.requestId(),
+              fixture.claim.leaseToken(),
+              "Original Canvas Function plugin configuration is unavailable; verify the external result manually");
+      verify(fixture.adapter, never()).submit(any(), any());
+      verify(fixture.adapter, never()).execute(any(), any());
+      verify(fixture.transactions, never()).beginSubmit(any(), any());
+      verify(fixture.transactions, never()).confirmSubmitted(any(), any());
+      verify(fixture.transactions, never()).failIfRunning(any(), any(), any(), any());
+      verify(fixture.transactions, never()).completeSuccess(any(), any(), any());
+    } finally {
+      fixture.close();
+    }
+  }
+
   /** adapter 抛出 CanvasFunctionUnknownException 时 Worker 收敛为 UNKNOWN。 */
   @Test
   void adapterUnknownExceptionConvergesToUnknownStatus() throws Exception {
@@ -460,8 +490,12 @@ class CanvasFunctionWorkerHeartbeatTest {
     private final PluginCanvasFunctionCatalogSource catalogSource;
     private final CanvasFunctionWorker worker;
 
-    @SuppressWarnings("unchecked")
     private Fixture(CanvasFunctionSubmitState submitState) {
+      this(submitState, null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Fixture(CanvasFunctionSubmitState submitState, String pluginId) {
       definition =
           CanvasFunctionDefinition.of(
               "test.function",
@@ -481,6 +515,7 @@ class CanvasFunctionWorkerHeartbeatTest {
           new CanvasFunctionRun(
               UUID.randomUUID(),
               UUID.randomUUID(),
+              UUID.randomUUID(),
               CanvasFunctionRunStatus.RUNNING,
               1,
               "QUEUED",
@@ -494,8 +529,12 @@ class CanvasFunctionWorkerHeartbeatTest {
               new WorkClaim(run.nodeId(), 1L, UUID.randomUUID(), Instant.EPOCH.plusSeconds(30)));
       when(runRepository.findByNodeId(run.nodeId())).thenReturn(Optional.of(run));
       when(runRepository.ownsRunningRequest(any(), any(), any(), any())).thenReturn(true);
+      when(transactions.actorEligible(any(), any())).thenReturn(true);
 
-      CanvasFunctionBinding binding = new CanvasFunctionBinding(definition);
+      CanvasFunctionBinding binding =
+          pluginId == null
+              ? new CanvasFunctionBinding(definition)
+              : new CanvasFunctionBinding(definition, pluginId, 1, "0".repeat(64));
       frozen =
           new CanvasFunctionFrozenRun(
               UUID.randomUUID(),

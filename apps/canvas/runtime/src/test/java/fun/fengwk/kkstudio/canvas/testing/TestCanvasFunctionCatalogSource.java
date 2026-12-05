@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.canvas.testing;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -34,6 +35,8 @@ public final class TestCanvasFunctionCatalogSource {
     replace(catalog);
     when(source.acquire()).thenAnswer(invocation -> acquire(null));
     when(source.acquire(any(UUID.class)))
+        .thenAnswer(invocation -> acquire(invocation.getArgument(0)));
+    when(source.acquire(any(UUID.class), nullable(String.class)))
         .thenAnswer(invocation -> acquire(invocation.getArgument(0)));
   }
 
@@ -77,6 +80,12 @@ public final class TestCanvasFunctionCatalogSource {
               }
               return catalog;
             });
+    when(lease.bind(any()))
+        .thenAnswer(
+            invocation -> {
+              lease.catalog();
+              return bind(invocation.getArgument(0));
+            });
     when(lease.require(any()))
         .thenAnswer(invocation -> require(lease.catalog(), invocation.getArgument(0)));
     doAnswer(
@@ -92,15 +101,20 @@ public final class TestCanvasFunctionCatalogSource {
     return lease;
   }
 
-  /** 与生产租用一致：函数已移除或定义已变化时拒绝，绝不退回当前同名函数。 */
+  /** 测试目录中的函数不属于用户插件，binding 与内置函数一样只冻结定义。 */
+  private static CanvasFunctionBinding bind(CanvasFunctionCatalog.RegisteredFunction registered) {
+    return new CanvasFunctionBinding(registered.function());
+  }
+
+  /** 与生产租用一致：函数已移除或 binding 已变化时拒绝，绝不退回当前同名函数。 */
   private static CanvasFunctionCatalog.RegisteredFunction require(
       CanvasFunctionCatalog catalog, CanvasFunctionBinding binding) {
     CanvasFunctionCatalog.RegisteredFunction registered =
         catalog
             .find(binding.definition().name())
             .orElseThrow(() -> new IllegalStateException("function is no longer available"));
-    if (!registered.function().equals(binding.definition())) {
-      throw new IllegalStateException("function definition changed");
+    if (!bind(registered).equals(binding)) {
+      throw new IllegalStateException("function binding changed");
     }
     return registered;
   }

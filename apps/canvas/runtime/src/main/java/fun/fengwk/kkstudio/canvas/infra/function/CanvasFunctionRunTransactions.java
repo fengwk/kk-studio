@@ -58,6 +58,9 @@ import java.util.UUID;
 @Component
 public class CanvasFunctionRunTransactions {
 
+  private static final String ACTOR_REVOKED =
+      "Function Run actor no longer has access to this Canvas";
+
   /** 目录版本围栏失败的唯一消息：客户端应刷新目录，而不是重试或退回当前同名定义。 */
   private static final String CATALOG_CHANGED_MESSAGE =
       "Canvas Function catalog changed; refresh the directory before starting this function";
@@ -124,7 +127,8 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(nodeId, "nodeId");
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
-    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
+    UUID actorUserId = Objects.requireNonNull(principal.userId(), "actorUserId");
+    chatSpaceAccess.lockVisiblePlacement(actorUserId, ItemKind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     NodeRecord node =
         canvasStore
@@ -136,6 +140,9 @@ public class CanvasFunctionRunTransactions {
     CanvasFunctionRun existing = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
     // 精确 requestId 重放优先于版本校验：即使 expectedVersion 已过时也返回已接受结果，不再取租用、pin 或提交。
     if (existing != null && existing.requestId().equals(validatedRequestId)) {
+      if (!actorUserId.equals(existing.actorUserId())) {
+        throw CanvasFunctionRunErrors.conflict("requestId belongs to another FunctionRun actor");
+      }
       return new CanvasFunctionStartResult(existing, false);
     }
     if (existing != null
@@ -146,8 +153,8 @@ public class CanvasFunctionRunTransactions {
           "another requestId is already active or awaiting verification for this node");
     }
     CanvasFunctionFrozenRun frozen =
-        freeze(canvasId, node, validatedRequestId, expectedVersion, principal.userId());
-    CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, frozen);
+        freeze(canvasId, node, validatedRequestId, expectedVersion, actorUserId);
+    CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, actorUserId, frozen);
     if (existing != null) {
       resourceLifecycle.releaseRunPins(canvasId, nodeId, existing.requestId());
     }
@@ -183,7 +190,7 @@ public class CanvasFunctionRunTransactions {
             .catalog()
             .find(node.function().name())
             .orElseThrow(() -> CanvasFunctionRunErrors.conflict(CATALOG_CHANGED_MESSAGE));
-    CanvasFunctionBinding binding = new CanvasFunctionBinding(registered.function());
+    CanvasFunctionBinding binding = lease.bind(registered);
     CanvasFunctionDefinition definition = binding.definition();
     requireExpectedFingerprint(definition, expectedVersion);
     registered.requireAvailable();
@@ -247,11 +254,12 @@ public class CanvasFunctionRunTransactions {
 
   /** READY 行：冻结计划决定 stage 与 stateJson，attempt 从 0 开始。 */
   private CanvasFunctionRun readyRun(
-      UUID nodeId, UUID validatedRequestId, CanvasFunctionFrozenRun frozen) {
+      UUID nodeId, UUID validatedRequestId, UUID actorUserId, CanvasFunctionFrozenRun frozen) {
     Instant now = clock.instant();
     return new CanvasFunctionRun(
         nodeId,
         validatedRequestId,
+        actorUserId,
         CanvasFunctionRunStatus.READY,
         0,
         frozen.stage(),
@@ -296,6 +304,7 @@ public class CanvasFunctionRunTransactions {
     if (!current.requestId().equals(validatedRequestId)) {
       throw CanvasFunctionRunErrors.conflict("requestId does not match the current FunctionRun");
     }
+    requireRunActor(current, principal);
     if (current.status() == CanvasFunctionRunStatus.UNKNOWN) {
       throw CanvasFunctionRunErrors.conflict("UNKNOWN FunctionRun must be resolved, not cancelled");
     }
@@ -304,18 +313,15 @@ public class CanvasFunctionRunTransactions {
       return current;
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
-    CanvasFunctionFrozenRun cancelled =
-        stateCodec.transition(frozen, frozen.submitState(), "CANCELLED", frozen.adapterState());
-    CanvasFunctionRun terminal =
-        persistence.terminal(current, CanvasFunctionRunStatus.CANCELLED, cancelled, null);
-    if (!runRepository.cancelActive(terminal)) {
-      throw CanvasFunctionRunErrors.conflict("FunctionRun changed while cancelling");
+    if (frozen.submitState() == CanvasFunctionSubmitState.SUBMITTING) {
+      return stopActive(
+          document,
+          current,
+          frozen,
+          CanvasFunctionRunStatus.UNKNOWN,
+          "external submission outcome is unknown; manual verification required");
     }
-    // 先释放 pin（含物化后的 OUTPUT pin）再回收无 owner 目标行，满足 pin→resource 的删除限制。
-    resourceLifecycle.releaseRunPins(canvasId, nodeId, current.requestId());
-    resourceLifecycle.discardUnownedTargets(canvasId, frozen.outputResourceIds());
-    persistence.bumpVersion(document);
-    return terminal;
+    return stopActive(document, current, frozen, CanvasFunctionRunStatus.CANCELLED, null);
   }
 
   /**
@@ -353,6 +359,7 @@ public class CanvasFunctionRunTransactions {
     if (current.status() != CanvasFunctionRunStatus.UNKNOWN) {
       throw CanvasFunctionRunErrors.conflict("only an UNKNOWN FunctionRun can be resolved");
     }
+    requireRunActor(current, principal);
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
     return switch (resolution) {
       case RESUME -> resumeUnknown(document, current, frozen);
@@ -382,6 +389,7 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(leaseToken, "leaseToken");
     Objects.requireNonNull(stage, "stage");
     Objects.requireNonNull(adapterState, "adapterState");
+    lockActorAccess(canvasId, nodeId, requestId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     persistence.requireLiveFunctionNode(canvasId, nodeId);
     CanvasFunctionRun current = persistence.requireClaim(nodeId, requestId, leaseToken);
@@ -437,6 +445,7 @@ public class CanvasFunctionRunTransactions {
       throw new IllegalArgumentException(
           "adapter result must equal the frozen output plan, in order");
     }
+    lockActorAccess(frozen.canvasId(), frozen.nodeId(), frozen.requestId());
     CanvasDocument document = persistence.requireDocumentForUpdate(frozen.canvasId());
     NodeRecord node = canvasStore.lockNode(frozen.canvasId(), frozen.nodeId()).orElse(null);
     if (node == null || node.function() == null) {
@@ -482,6 +491,10 @@ public class CanvasFunctionRunTransactions {
       return false;
     }
     CanvasFunctionFrozenRun frozen = persistence.decode(current);
+    if (!actorEligible(frozen.canvasId(), current.actorUserId())) {
+      stopRevoked(document, current, frozen);
+      return true;
+    }
     CanvasFunctionFrozenRun failed =
         stateCodec.transition(frozen, frozen.submitState(), "FAILED", frozen.adapterState());
     CanvasFunctionRun terminal =
@@ -501,6 +514,7 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(run, "run");
     Objects.requireNonNull(leaseToken, "leaseToken");
     Objects.requireNonNull(nextState, "nextState");
+    lockActorAccess(run.canvasId(), run.nodeId(), run.requestId());
     CanvasDocument document = persistence.requireDocumentForUpdate(run.canvasId());
     persistence.requireLiveFunctionNode(run.canvasId(), run.nodeId());
     CanvasFunctionRun current = persistence.requireClaim(run.nodeId(), run.requestId(), leaseToken);
@@ -520,6 +534,83 @@ public class CanvasFunctionRunTransactions {
     return next;
   }
 
+  private static void requireRunActor(CanvasFunctionRun run, StudioPrincipal principal) {
+    if (!run.actorUserId().equals(principal.userId())) {
+      throw CanvasFunctionRunErrors.conflict("only the FunctionRun actor can change its execution");
+    }
+  }
+
+  /** 权威回读：通知只是提示，不能替代恢复和轮询时的资格检查。 */
+  public boolean actorEligible(UUID canvasId, UUID actorUserId) {
+    return chatSpaceAccess.visiblePlacement(actorUserId, ItemKind.CANVAS, canvasId).isPresent();
+  }
+
+  /** 在提交意图、检查点和交付事务内按 P2b 锁序先锁资格，再锁 Canvas。 */
+  private void lockActorAccess(UUID canvasId, UUID nodeId, UUID requestId) {
+    CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElse(null);
+    if (observed == null || !requestId.equals(observed.requestId())) {
+      throw new CanvasFunctionInternalCancellation("FunctionRun was replaced");
+    }
+    try {
+      chatSpaceAccess.lockVisiblePlacement(observed.actorUserId(), ItemKind.CANVAS, canvasId);
+    } catch (DomainException denied) {
+      throw new CanvasFunctionInternalCancellation(ACTOR_REVOKED);
+    }
+  }
+
+  /** 系统停止不生成用户 principal，也不调用外部插件；重复提示和过期 requestId 无效。 */
+  @Transactional
+  public void stopIfRevoked(UUID canvasId, UUID nodeId, UUID requestId) {
+    CanvasFunctionRun observed = runRepository.findByNodeId(nodeId).orElse(null);
+    if (!activeRequest(observed, requestId) || actorEligible(canvasId, observed.actorUserId())) {
+      return;
+    }
+    CanvasDocument document = canvasStore.lockDocument(canvasId).orElse(null);
+    if (document == null || !persistence.functionNodePresent(canvasId, nodeId)) {
+      return;
+    }
+    CanvasFunctionRun current = runRepository.findByNodeIdForUpdate(nodeId).orElse(null);
+    if (activeRequest(current, requestId) && !actorEligible(canvasId, current.actorUserId())) {
+      stopRevoked(document, current, persistence.decode(current));
+    }
+  }
+
+  private static boolean activeRequest(CanvasFunctionRun run, UUID requestId) {
+    return run != null
+        && run.requestId().equals(requestId)
+        && (run.status() == CanvasFunctionRunStatus.READY
+            || run.status() == CanvasFunctionRunStatus.RUNNING);
+  }
+
+  private CanvasFunctionRun stopRevoked(
+      CanvasDocument document, CanvasFunctionRun current, CanvasFunctionFrozenRun frozen) {
+    CanvasFunctionRunStatus status =
+        frozen.submitState() == CanvasFunctionSubmitState.PENDING
+            ? CanvasFunctionRunStatus.FAILED
+            : CanvasFunctionRunStatus.UNKNOWN;
+    return stopActive(document, current, frozen, status, ACTOR_REVOKED);
+  }
+
+  private CanvasFunctionRun stopActive(
+      CanvasDocument document,
+      CanvasFunctionRun current,
+      CanvasFunctionFrozenRun frozen,
+      CanvasFunctionRunStatus status,
+      String reason) {
+    CanvasFunctionFrozenRun stopped =
+        stateCodec.transition(frozen, frozen.submitState(), status.name(), frozen.adapterState());
+    CanvasFunctionRun result = persistence.terminal(current, status, stopped, reason);
+    if (!runRepository.stopActive(result)) {
+      throw new IllegalStateException("FunctionRun stop CAS failed after row lock");
+    }
+    if (status != CanvasFunctionRunStatus.UNKNOWN) {
+      resourceLifecycle.releaseRunPins(document.id(), current.nodeId(), current.requestId());
+      resourceLifecycle.discardUnownedTargets(document.id(), frozen.outputResourceIds());
+    }
+    persistence.bumpVersion(document);
+    return result;
+  }
+
   private CanvasFunctionRun resumeUnknown(
       CanvasDocument document, CanvasFunctionRun current, CanvasFunctionFrozenRun frozen) {
     CanvasFunctionFrozenRun resumed =
@@ -530,6 +621,7 @@ public class CanvasFunctionRunTransactions {
         new CanvasFunctionRun(
             current.nodeId(),
             current.requestId(),
+            current.actorUserId(),
             CanvasFunctionRunStatus.READY,
             current.attempt(),
             resumed.stage(),

@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.storage.StorageObjectKeys;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
@@ -44,9 +43,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-/** Real PostgreSQL acceptance for Canvas writes under Workspace membership revocation. */
+/** Real PostgreSQL acceptance for Canvas writes under ChatSpace membership revocation. */
 @Import(WebStorageS3TestConfiguration.class)
-class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSupport {
+class CanvasChatSpaceMembershipHttpIntegrationTest extends WebPostgresTestSupport {
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(25);
   private static final long LOCK_WAIT_TIMEOUT_SECONDS = 10;
 
@@ -58,18 +57,19 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
   @Autowired private S3StorageService s3Storage;
 
   /**
-   * The command takes the member lock before waiting on the Canvas document; it wins the race, then
-   * removal commits and both fresh and idempotent replays are denied without writes.
+   * The command takes the actor's account and ChatSpace membership locks before waiting on the
+   * Canvas document; removal then commits, and fresh commands and idempotent replays are denied.
    */
   @Test
   @Timeout(value = 40, unit = TimeUnit.SECONDS)
   void canvasMemberLockPrecedesDocumentLockAndRevocationDeniesNewAndRepeatedCommands()
       throws Exception {
     HttpClient client = HttpClient.newHttpClient();
+    User owner = createUser("canvas-race-owner");
     User member = createUser("canvas-race-member");
-    Workspace workspace = createWorkspace(client);
-    addMember(client, workspace.id, member.id);
-    String canvasId = createCanvas(client, workspace);
+    ChatSpace space = createSpace(client, owner);
+    addMember(client, space.id, owner, member.id);
+    String canvasId = createCanvas(client, space, owner);
 
     String firstKey = UUID.randomUUID().toString();
     String firstCommand = createTextNodeCommand(firstKey, UUID.randomUUID(), "committed");
@@ -122,7 +122,7 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
                       member));
       awaitCanvasCommandBlockedByDocument(blockerPid);
 
-      removal = requests.submit(() -> removeMember(client, workspace.id, member.id));
+      removal = requests.submit(() -> removeMember(client, space.id, owner, member.id));
       awaitRemovalBlockedBehindCanvasCommand(blockerPid);
       blocker.commit();
 
@@ -131,7 +131,7 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
       assertStatus(commandResponse, 200);
       HttpResponse<String> removalResponse =
           removal.get(REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-      assertStatus(removalResponse, 204);
+      assertStatus(removalResponse, 200);
     } finally {
       if (removal != null && !removal.isDone()) {
         removal.cancel(true);
@@ -146,9 +146,9 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
     assertEquals(
         0,
         jdbc.queryForObject(
-            "select count(*) from workspace_member where workspace_id = ? and user_id = ?",
+            "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
             Integer.class,
-            UUID.fromString(workspace.id),
+            UUID.fromString(space.id),
             member.id));
     assertDeniedCommand(
         send(client, "POST", canvasPath(canvasId) + "/commands", newCommand, newKey, member));
@@ -166,18 +166,19 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
   }
 
   /**
-   * A workspace member cannot consume another member's unconsumed READY upload or move its Blob
+   * A ChatSpace member cannot consume another member's unconsumed READY upload or move its Blob
    * ref.
    */
   @Test
-  void anotherWorkspaceMemberCannotConsumeReadyUpload() throws Exception {
+  void anotherChatSpaceMemberCannotConsumeReadyUpload() throws Exception {
     HttpClient client = HttpClient.newHttpClient();
+    User owner = createUser("canvas-upload-space-owner");
     User uploader = createUser("canvas-upload-owner");
     User otherMember = createUser("canvas-upload-other");
-    Workspace workspace = createWorkspace(client);
-    addMember(client, workspace.id, uploader.id);
-    addMember(client, workspace.id, otherMember.id);
-    String canvasId = createCanvas(client, workspace);
+    ChatSpace space = createSpace(client, owner);
+    addMember(client, space.id, owner, uploader.id);
+    addMember(client, space.id, owner, otherMember.id);
+    String canvasId = createCanvas(client, space, owner);
 
     byte[] content = "private canvas upload".getBytes(StandardCharsets.UTF_8);
     String sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(content));
@@ -241,66 +242,49 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
     return new User(created.id(), accounts.login(username, password).token());
   }
 
-  private Workspace createWorkspace(HttpClient client) throws Exception {
-    JsonNode workspace =
+  private ChatSpace createSpace(HttpClient client, User owner) throws Exception {
+    JsonNode space =
         json(
             send(
                 client,
                 "POST",
-                "/api/admin/workspaces",
-                """
-                {"title":"Canvas membership","rootFolderName":"Root","defaultAgentName":"default-assistant"}
-                """,
+                "/api/chat-spaces",
+                "{\"title\":\"Canvas membership\"}",
                 UUID.randomUUID().toString(),
-                null));
-    String workspaceId = workspace.path("id").asText();
-    UUID adminId =
-        accounts
-            .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
-            .user()
-            .id();
-    addMember(client, workspaceId, adminId);
-    return new Workspace(workspaceId);
+                owner));
+    return new ChatSpace(space.path("id").asText());
   }
 
-  private void addMember(HttpClient client, String workspaceId, UUID userId) throws Exception {
+  private void addMember(HttpClient client, String spaceId, User owner, UUID userId)
+      throws Exception {
     HttpResponse<String> response =
         send(
             client,
             "PUT",
-            "/api/admin/workspaces/" + workspaceId + "/members/" + userId,
-            null,
-            null,
-            null);
-    assertStatus(response, 204);
+            "/api/chat-spaces/" + spaceId + "/members/" + userId,
+            "{\"role\":\"MEMBER\"}",
+            UUID.randomUUID().toString(),
+            owner);
+    assertStatus(response, 200);
   }
 
-  private HttpResponse<String> removeMember(HttpClient client, String workspaceId, UUID userId)
-      throws Exception {
+  private HttpResponse<String> removeMember(
+      HttpClient client, String spaceId, User owner, UUID userId) throws Exception {
     return send(
-        client,
-        "DELETE",
-        "/api/admin/workspaces/" + workspaceId + "/members/" + userId,
-        null,
-        null,
-        null);
+        client, "DELETE", "/api/chat-spaces/" + spaceId + "/members/" + userId, null, null, owner);
   }
 
-  private String createCanvas(HttpClient client, Workspace workspace) throws Exception {
-    JsonNode tree =
-        json(send(client, "GET", "/api/workspaces/" + workspace.id + "/tree", null, null, null));
-    String folderId = tree.at("/folders/0/id").asText();
+  private String createCanvas(HttpClient client, ChatSpace space, User owner) throws Exception {
     JsonNode canvas =
         json(
             send(
                 client,
                 "POST",
-                "/api/workspaces/" + workspace.id + "/canvases",
-                "{\"folderId\":\"%s\",\"title\":\"Canvas\",\"expectedTreeVersion\":\"0\"}"
-                    .formatted(folderId),
+                "/api/chat-spaces/" + space.id + "/canvases",
+                "{\"groupId\":null,\"title\":\"Canvas\",\"expectedTreeVersion\":\"0\"}",
                 UUID.randomUUID().toString(),
-                null));
-    return canvas.path("id").asText();
+                owner));
+    return canvas.path("canvasId").asText();
   }
 
   private HttpResponse<String> send(
@@ -310,9 +294,7 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
     HttpRequest.Builder request =
         HttpRequest.newBuilder(uri)
             .timeout(REQUEST_TIMEOUT)
-            .header(
-                "Cookie",
-                user == null ? adminCookieHeader() : StudioBrowserSession.COOKIE + "=" + user.token)
+            .header("Cookie", StudioBrowserSession.COOKIE + "=" + user.token)
             .header("Origin", "http://localhost:" + port);
     if (body != null) {
       request.header("Content-Type", "application/json");
@@ -409,7 +391,7 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
         where removal.datname = current_database()
           and removal.state = 'active'
           and removal.wait_event_type = 'Lock'
-          and removal.query ilike '%delete from workspace_member%'
+          and removal.query ilike '%chat_space%for update%'
           and exists (
             select 1
             from pg_stat_activity command
@@ -445,5 +427,5 @@ class CanvasWorkspaceMembershipHttpIntegrationTest extends WebPostgresTestSuppor
 
   private record User(UUID id, String token) {}
 
-  private record Workspace(String id) {}
+  private record ChatSpace(String id) {}
 }

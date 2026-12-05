@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.canvas.infra.platform;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionBinding;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
+import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.util.Objects;
@@ -33,11 +34,21 @@ public final class PluginCanvasFunctionCatalogSource {
     return new SnapshotLease(runtime.acquire(Objects.requireNonNull(ownerUserId, "ownerUserId")));
   }
 
+  /** 执行只租用冻结的插件；内置函数也必须有 Actor，但不需要用户插件实例。 */
+  public Lease acquire(UUID actorUserId, String pluginId) {
+    Objects.requireNonNull(actorUserId, "actorUserId");
+    return new SnapshotLease(
+        pluginId == null ? runtime.acquire() : runtime.acquire(actorUserId, pluginId));
+  }
+
   /** 一次目录租用；{@link #close()} 不抛受检异常。 */
   public interface Lease extends AutoCloseable {
 
     /** 本次租用的目录。 */
     CanvasFunctionCatalog catalog();
+
+    /** 冻结该注册项的插件归属和配置代次。 */
+    CanvasFunctionBinding bind(CanvasFunctionCatalog.RegisteredFunction registered);
 
     /**
      * 取回与绑定定义一致的注册项。
@@ -66,6 +77,23 @@ public final class PluginCanvasFunctionCatalogSource {
     }
 
     @Override
+    public CanvasFunctionBinding bind(CanvasFunctionCatalog.RegisteredFunction registered) {
+      requireOpen();
+      var snapshot = lease.snapshot();
+      var catalog = PluginCanvasFunctionCatalog.of(snapshot);
+      for (var plugin : snapshot.configuredPlugins()) {
+        String pluginId = plugin.descriptor().pluginId();
+        if (catalog.functionNames(pluginId).contains(registered.function().name())) {
+          var config = plugin.config();
+          // 第一份保存配置可能与默认配置同版本：仅对普通配置值取指纹，不保存凭据。
+          return new CanvasFunctionBinding(
+              registered.function(), pluginId, config.revision(), Sha256.hex(config.valuesJson()));
+        }
+      }
+      return new CanvasFunctionBinding(registered.function());
+    }
+
+    @Override
     public CanvasFunctionCatalog.RegisteredFunction require(CanvasFunctionBinding binding) {
       Objects.requireNonNull(binding, "binding");
       CanvasFunctionCatalog.RegisteredFunction registered =
@@ -73,8 +101,8 @@ public final class PluginCanvasFunctionCatalogSource {
               .find(binding.definition().name())
               .orElseThrow(
                   () -> new IllegalStateException("Canvas Function is no longer available"));
-      if (!registered.function().equals(binding.definition())) {
-        throw new IllegalStateException("Canvas Function definition changed");
+      if (!bind(registered).equals(binding)) {
+        throw new IllegalStateException("Canvas Function binding changed");
       }
       return registered;
     }

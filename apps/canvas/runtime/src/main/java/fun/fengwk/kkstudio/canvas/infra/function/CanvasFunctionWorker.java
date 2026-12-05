@@ -68,15 +68,20 @@ public class CanvasFunctionWorker {
 
   public void run(ClaimedRun claim) {
     AtomicBoolean ownershipLost = new AtomicBoolean();
-    long heartbeatMillis = properties.getHeartbeatIntervalMillis();
-    ScheduledFuture<?> heartbeat =
-        heartbeatScheduler.scheduleWithFixedDelay(
-            () -> renew(claim, ownershipLost),
-            heartbeatMillis,
-            heartbeatMillis,
-            TimeUnit.MILLISECONDS);
+    ScheduledFuture<?> heartbeat = null;
     try {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(claim.run().stateJson());
+      UUID canvasId = frozen.canvasId();
+      if (!checkActor(claim, canvasId)) {
+        return;
+      }
+      long heartbeatMillis = properties.getHeartbeatIntervalMillis();
+      heartbeat =
+          heartbeatScheduler.scheduleWithFixedDelay(
+              () -> renew(claim, canvasId, ownershipLost),
+              heartbeatMillis,
+              heartbeatMillis,
+              TimeUnit.MILLISECONDS);
       if (frozen.submitState() == CanvasFunctionSubmitState.SUBMITTING) {
         // 提交意图已持久化但结果不明：绝不重新提交，退出自动调度等待人工核查。
         markUnknownIfOwned(claim, ownershipLost, AMBIGUOUS_SUBMISSION);
@@ -92,6 +97,8 @@ public class CanvasFunctionWorker {
     } catch (CanvasFunctionNotSubmittedException notSubmitted) {
       failIfOwned(claim, ownershipLost, "External task was not created");
     } catch (CanvasFunctionInternalCancellation cancellation) {
+      var frozen = stateCodec.decode(claim.run().stateJson());
+      transactions.stopIfRevoked(frozen.canvasId(), claim.nodeId(), claim.requestId());
       log.debug(
           "Canvas Function worker stopped after CAS cancellation nodeId={} requestId={}",
           claim.nodeId(),
@@ -106,35 +113,39 @@ public class CanvasFunctionWorker {
           error.getClass().getSimpleName());
       failIfOwned(claim, ownershipLost, PUBLIC_FAILURE);
     } finally {
-      heartbeat.cancel(false);
+      if (heartbeat != null) {
+        heartbeat.cancel(false);
+      }
     }
   }
 
   /**
    * 在当前目录租用中执行，租用持有整个 submit/query/checkpoint/complete 期间。
    *
-   * <p>尚未提交的 Run 要求函数定义与冻结定义一致，否则失败、不发出外部请求；已提交的 Run 只需同名函数仍存在，用于继续查询外部任务结果，绝不重新提交。
+   * <p>只使用持久化 Actor 的原插件配置。尚未提交的 Run 还要求完整定义一致；已提交的 Run 只查询原任务，绝不重新提交。
    */
   private void execute(
       ClaimedRun claim, AtomicBoolean ownershipLost, CanvasFunctionFrozenRun frozen) {
-    // Canvas Run persistence does not yet store its initiating actor (K2 owns that migration).
-    // Host-only acquisition keeps builtin functions available and fails closed for user plugins.
-    try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire()) {
+    try (PluginCanvasFunctionCatalogSource.Lease lease = acquire(claim, frozen)) {
       CanvasFunctionCatalog.RegisteredFunction registered =
           frozen.submitted()
               ? lease
                   .catalog()
                   .find(frozen.binding().definition().name())
-                  .orElseThrow(
-                      () ->
-                          new CanvasFunctionUnknownException(
-                              "Canvas Function was removed after submission; verify the external"
-                                  + " result manually"))
+                  .filter(entry -> frozen.binding().samePluginConfiguration(lease.bind(entry)))
+                  .orElseThrow(CanvasFunctionWorker::originalPluginUnavailable)
               : requireUnchanged(lease, claim, ownershipLost, frozen);
       if (registered == null) {
         return;
       }
-      registered.requireAvailable();
+      try {
+        registered.requireAvailable();
+      } catch (RuntimeException unavailable) {
+        if (frozen.submitted()) {
+          throw originalPluginUnavailable();
+        }
+        throw unavailable;
+      }
       CanvasFunctionExecutionContextImpl context =
           new CanvasFunctionExecutionContextImpl(
               runRepository, transactions, blobAccess, materializers, claim, ownershipLost, frozen);
@@ -145,10 +156,7 @@ public class CanvasFunctionWorker {
         current = submitAndConfirm(registered, context, current, claim, ownershipLost);
         context.replace(current);
       }
-      if (!runRepository.ownsRunningRequest(
-          current.canvasId(), claim.nodeId(), claim.requestId(), claim.leaseToken())) {
-        throw new CanvasFunctionInternalCancellation("Canvas Function lease was lost");
-      }
+      requireRunningAccess(claim, current.canvasId(), ownershipLost);
       List<UUID> result = List.copyOf(registered.adapter().execute(context, current));
       requireOwnership(ownershipLost);
       if (!result.equals(current.outputResourceIds())) {
@@ -169,6 +177,7 @@ public class CanvasFunctionWorker {
       ClaimedRun claim,
       AtomicBoolean ownershipLost) {
     try {
+      requireRunningAccess(claim, submitting.canvasId(), ownershipLost);
       registered.adapter().submit(context, submitting);
       requireOwnership(ownershipLost);
       return transactions.confirmSubmitted(context.currentRun(), claim.leaseToken());
@@ -228,12 +237,47 @@ public class CanvasFunctionWorker {
     }
   }
 
-  private void renew(ClaimedRun claim, AtomicBoolean ownershipLost) {
+  private void requireRunningAccess(ClaimedRun claim, UUID canvasId, AtomicBoolean ownershipLost) {
+    requireOwnership(ownershipLost);
+    if (!runRepository.ownsRunningRequest(
+            canvasId, claim.nodeId(), claim.requestId(), claim.leaseToken())
+        || !checkActor(claim, canvasId)) {
+      throw new CanvasFunctionInternalCancellation("Canvas Function can no longer run");
+    }
+  }
+
+  private boolean checkActor(ClaimedRun claim, UUID canvasId) {
+    if (transactions.actorEligible(canvasId, claim.run().actorUserId())) {
+      return true;
+    }
+    transactions.stopIfRevoked(canvasId, claim.nodeId(), claim.requestId());
+    return false;
+  }
+
+  private PluginCanvasFunctionCatalogSource.Lease acquire(
+      ClaimedRun claim, CanvasFunctionFrozenRun frozen) {
+    try {
+      return catalogSource.acquire(claim.run().actorUserId(), frozen.binding().pluginId());
+    } catch (RuntimeException unavailable) {
+      if (frozen.submitted()) {
+        throw originalPluginUnavailable();
+      }
+      throw unavailable;
+    }
+  }
+
+  private static CanvasFunctionUnknownException originalPluginUnavailable() {
+    return new CanvasFunctionUnknownException(
+        "Original Canvas Function plugin configuration is unavailable; verify the external result manually");
+  }
+
+  private void renew(ClaimedRun claim, UUID canvasId, AtomicBoolean ownershipLost) {
     if (ownershipLost.get()) {
       return;
     }
     try {
-      if (!workStore.renew(claim, Duration.ofMillis(properties.getLeaseDurationMillis()))) {
+      if (!checkActor(claim, canvasId)
+          || !workStore.renew(claim, Duration.ofMillis(properties.getLeaseDurationMillis()))) {
         ownershipLost.set(true);
       }
     } catch (RuntimeException error) {

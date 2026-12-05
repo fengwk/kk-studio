@@ -92,6 +92,7 @@ final class CanvasFunctionRunPersistence {
     return new CanvasFunctionRun(
         current.nodeId(),
         current.requestId(),
+        current.actorUserId(),
         status,
         current.attempt(),
         frozen.stage(),
@@ -108,6 +109,7 @@ final class CanvasFunctionRunPersistence {
         new CanvasFunctionRun(
             current.nodeId(),
             current.requestId(),
+            current.actorUserId(),
             CanvasFunctionRunStatus.RUNNING,
             current.attempt(),
             next.stage(),

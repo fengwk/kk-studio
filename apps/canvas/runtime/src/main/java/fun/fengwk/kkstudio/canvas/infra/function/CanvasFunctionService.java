@@ -81,10 +81,15 @@ public class CanvasFunctionService {
   private void bestEffortAdapterCancel(CanvasFunctionRun run) {
     try {
       CanvasFunctionFrozenRun frozen = stateCodec.decode(run.stateJson());
-      try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire()) {
+      if (!transactions.actorEligible(frozen.canvasId(), run.actorUserId())) {
+        return;
+      }
+      try (PluginCanvasFunctionCatalogSource.Lease lease =
+          catalogSource.acquire(run.actorUserId(), frozen.binding().pluginId())) {
         lease
             .catalog()
             .find(frozen.binding().definition().name())
+            .filter(entry -> frozen.binding().samePluginConfiguration(lease.bind(entry)))
             .ifPresent(registered -> registered.adapter().cancel(frozen));
       }
     } catch (RuntimeException error) {

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.canvas.infra.function;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -226,6 +227,7 @@ class CanvasFunctionServiceTest {
         new CanvasFunctionRun(
             NODE,
             REQUEST,
+            PRINCIPAL.userId(),
             CanvasFunctionRunStatus.FAILED,
             1,
             "FAILED",
@@ -256,6 +258,7 @@ class CanvasFunctionServiceTest {
     return new CanvasFunctionRun(
         NODE,
         REQUEST,
+        PRINCIPAL.userId(),
         status,
         status == CanvasFunctionRunStatus.READY ? 0 : 1,
         status.name(),
@@ -296,6 +299,7 @@ class CanvasFunctionServiceTest {
     }
 
     private Fixture(PluginCanvasFunctionCatalogSource catalogSource) {
+      when(transactions.actorEligible(any(), eq(PRINCIPAL.userId()))).thenReturn(true);
       service =
           new CanvasFunctionService(
               canvasStore, runRepository, transactions, catalogSource, stateCodec);

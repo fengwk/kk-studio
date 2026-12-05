@@ -151,7 +151,7 @@ Adapter 两阶段执行：`submit` 提交外部异步任务并返回初始状态
 
 管理面不需要解释 Canvas 类型：平台把「快照 + 已配置插件」交给注册为 `PluginFunctionNamesProjection` 的投影，Canvas 从已冻结视图按 adapter 归属返回函数名，因此插件详情里的 `canvasFunctionNames` 来自该用户已租用的目录视图。
 
-`GET /api/canvas/functions` 与 Function Run 启动使用已认证主体的 user ID 获取插件目录；启动时以该 actor 的插件配置解析函数并执行定义版本校验和 preflight。当前 Run 持久化不保存发起者身份，Worker 也不会从持久状态恢复 actor；因此发现与启动时的 actor 作用域不构成对后续异步执行仍使用该 actor 插件配置的保证。
+`GET /api/canvas/functions` 与 Function Run 启动使用已认证用户的插件目录。接受事务先锁定账号、成员资格与 Canvas 放置，再把发起用户写入 `canvas_function_run.actor_user_id`，并在冻结计划中记录插件 ID、配置修订及普通配置指纹，不保存凭据。后台执行和恢复按持久化的 `(actor_user_id, plugin_id)` 租用插件；取消钩子使用同一绑定。内置函数也需要 Actor，仅不需要插件实例。
 
 ## Function Run
 
@@ -165,10 +165,10 @@ Canvas 负责 Run 的状态、调度、资源保护与人工决议；能力契�
 
 ### 启动
 
-[`CanvasFunctionRunTransactions.start`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionRunTransactions.java) 的锁序固定为 document → node → run：
+[`CanvasFunctionRunTransactions.start`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionRunTransactions.java) 先锁定使用资格，再按 document → node → run 加锁：
 
 ```text
-同 requestId（canonical lowercase UUID）：返回既有 Run（精确重放优先于版本与目录校验）
+同 Actor、同 requestId（canonical lowercase UUID）：返回既有 Run（精确重放优先于版本与目录校验）
 现有 Run 为 READY/RUNNING 或待核实的 UNKNOWN 且 requestId 不同：conflict
 租用目录 -> 按名找函数（已移除即 conflict）-> 比较完整定义指纹与 expectedVersion
 -> 严格解码 args -> 冻结引用 manifest（节点存在、index 在范围内且是 blob）与媒体事实
@@ -188,22 +188,26 @@ Canvas 负责 Run 的状态、调度、资源保护与人工决议；能力契�
 
 1. 从 state 解码冻结计划，不查询当前目录；
 2. `submitState == SUBMITTING` 说明提交意图已持久化但进程崩溃，结果不明，转 `UNKNOWN` 并保留 pin 与目标资源，绝不重新提交；
-3. 租用当前目录：尚未提交的 Run 要求同名定义与冻结定义完全一致，已提交的 Run 只要求同名函数仍存在；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`。在提交确认窗口内，适配器只有明确确认外部任务未创建才可抛出 `CanvasFunctionNotSubmittedException`，由 Runtime 按租约围栏写入 `FAILED`；其他业务异常收敛为 `UNKNOWN`，保留 pin 与目标资源，防止结果不明的调用退回自动重试；
+3. 租用持久化 Actor 的原插件配置代次：尚未提交的 Run 还要求完整定义一致；已提交的 Run 若原实例配置不可用，转为 `UNKNOWN` 等待核查；先持久化 `SUBMITTING`，再调用 adapter `submit`，确认后持久化 `SUBMITTED`。在提交确认窗口内，适配器只有明确确认外部任务未创建才可抛出 `CanvasFunctionNotSubmittedException`，由 Runtime 按租约围栏写入 `FAILED`；其他业务异常收敛为 `UNKNOWN`，保留 pin 与目标资源，防止结果不明的调用退回自动重试；
 4. 调用 `execute` 查询并物化预分配槽位，返回值必须恰好是冻结的目标 id，然后 `completeSuccess`。
 
-heartbeat 按固定间隔续租，不触碰业务事实；续租失败即停止后续写入。尚未进入 `SUBMITTING` 或已完成 `SUBMITTED` 确认后，普通异常使 Run 进入 `FAILED`，`CanvasFunctionUnknownException` 使 Run 进入 `UNKNOWN`；终态写回遇到租约失权时作为 no-op 静默退出。外部计算（HTTP、轮询、媒体处理）永远在数据库事务之外。
+heartbeat 按固定间隔复核 Actor 资格并续租；失权或续租失败即停止后续写入。尚未进入 `SUBMITTING` 或已完成 `SUBMITTED` 确认后，普通异常使 Run 进入 `FAILED`，`CanvasFunctionUnknownException` 使 Run 进入 `UNKNOWN`；终态写回遇到租约失权时作为 no-op 静默退出。外部计算（HTTP、轮询、媒体处理）永远在数据库事务之外。
 
 - **成功**要求输出计划的每个槽位都已物化且与槽位一一对应：媒体槽位是同画布、无 owner、有 blob 且 MIME 与 kind 匹配的资源，`TEXT` 槽位只有文本；随后整组替换节点当前资源，Run 置为 `SUCCEEDED` 并释放 pin。绝不发布半成品数组。
-- **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；取消来自客户端，CAS 只要求 Run 活跃，不需要租约。
-- **人工决议**由 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；明确未创建或外部任务明确失败则置为 `FAILED`，无法确认或暂时无法取回结果时可回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
+- **失败与取消**先写终态，再释放 pin，最后丢弃无 owner 的计划输出；用户取消要求当前 Actor 仍可访问 Canvas，不需要租约。提交意图已落库但还未确认时，取消转为 `UNKNOWN`，不释放核查所需的 pin。
+- **人工决议**由仍有 Canvas 访问资格的原 Actor 发起，交给 [`CanvasFunctionService`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/function/CanvasFunctionService.java) 接收：必须给出核对说明，[`CanvasFunctionUnknownResolution`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/CanvasFunctionUnknownResolution.java) 的 `RESUME` 把 Run 还回 `READY`（保留 adapter checkpoint，进入 `SUBMITTED`，只查询原任务而不重新提交；明确未创建或外部任务明确失败则置为 `FAILED`，无法确认或暂时无法取回结果时可回到 `UNKNOWN`），`FAILED` / `CANCELLED` 释放 pin 与未挂接输出。取消与 `resolve(CANCELLED)` 在事务完成后 best-effort 调用 adapter 的 `cancel`。UNKNOWN 的取消与删除要求先完成核实；租约围栏防止旧 Worker 发布结果，外部是否执行由查询或人工核查确认，取消请求的接受与外部取消成功分别判断。
 
 同一槽位重复物化返回既有 Resource 行，不新增行、不重复 pin，因此部分物化后崩溃的 Run 恢复后只补齐缺失槽位。
+
+### 撤权
+
+Canvas 订阅 `chat_space_access` 的移除成员与停用账号通知，并在监听重连时复核活跃 Run。恢复、heartbeat 和 adapter 轮询不依赖通知必达；提交意图、检查点及最终结果交付还在写入事务中锁定当前资格。系统确认撤权后停止 Run、删除 `CANVAS_RUN` Work 并推进 revision，不构造用户身份或调用其插件取消钩子。尚未提交的 Run 明确失败；已经写入提交意图或提交确认的 Run 保持 `UNKNOWN`、保留 pin 供原操作核查，禁止自动重新提交。系统停止不保证已经发出的外部请求物理取消。Canvas revision 提示通过 `NotificationBus` 与事务一并发布。
 
 ## 宿主适配
 
 依赖平台能力的适配集中在 [`platform`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/) 包，由 [`CanvasPlatformAutoConfiguration`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasPlatformAutoConfiguration.java) 与 Canvas 运行时分开装配，因此 Canvas 模块测试可以只加载运行时本身：
 
-- [`PluginCanvasFunctionCatalogSource`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalogSource.java) 是 Canvas Function 目录的唯一生产实现：每次租用当前插件快照，并读取其中已冻结的 [`PluginCanvasFunctionCatalog`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalog.java) 目录；租用期间 adapter 只随快照一起退役。它的嵌套 `Lease` 就是执行路径的资源约定：`catalog` 读取冻结目录，`require(binding)` 要求定义完全一致，`close` 幂等释放快照租用。Web 组合根以插件运行时构造它。
+- [`PluginCanvasFunctionCatalogSource`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalogSource.java) 是 Canvas Function 目录的唯一生产实现：每次租用当前插件快照，并读取其中已冻结的 [`PluginCanvasFunctionCatalog`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalog.java) 目录；租用期间 adapter 只随快照一起退役。它的嵌套 `Lease` 就是执行路径的资源约定：`catalog` 读取冻结目录，`require(binding)` 要求定义及插件配置绑定完全一致，`close` 幂等释放快照租用。Web 组合根以插件运行时构造它。
 - 同一个冻结视图也服务管理面：Web 把 `PluginCanvasFunctionCatalog::functionNames` 注册为平台的 `PluginFunctionNamesProjection`，插件详情只从目录投影名称。
 - [`PlatformCanvasFunctionBlobAccess`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PlatformCanvasFunctionBlobAccess.java) 提供媒体事实、原件流与短期 URL。
 - [`CanvasBlobResourceMaterializer`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasBlobResourceMaterializer.java) 物化输出：媒体写入全局 Blob，TEXT 内联在 Resource 行。媒体 `stage` 前后各一个短事务，按 document → run 加锁并复验当前 RUNNING owner 与数据库时钟下的租约；读流与对象存储暂存不持有数据库锁；后置事务插入无 owner Resource、写 OUTPUT pin 并转移上传引用。Worker 通过可选 provider 获取该具体组件，创建 Function 执行上下文时要求它存在。Resource 删除时经 [`CanvasBlobReleaser`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/CanvasBlobReleaser.java) 在同一事务释放 Blob 引用。媒体探针与预览属于平台存储（见 [Platform](platform.md#storageblob-与-resource)）。
