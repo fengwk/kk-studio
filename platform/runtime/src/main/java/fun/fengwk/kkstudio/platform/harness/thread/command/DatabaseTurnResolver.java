@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemContext;
-import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
@@ -24,6 +23,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.TurnResolveTransientException;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionModelProvider;
@@ -201,12 +201,12 @@ public final class DatabaseTurnResolver implements TurnResolver {
       UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
     TurnIdentity identity = requiredIdentity(path);
     JsonNode parameters = parameters(identity);
-    requirePrivateHistoryOwner(path, identity, parameters.path("model"));
     AgentTurnContext context =
         contextResolver.resolve(threadId, rootSessionId, path, identity, parameters);
     SelectionSnapshot resolved =
         selectionResolver.resolveFrozen(identity.agent().ownerId(), parameters.path("model"));
     MemberRuntime first = resolved.members().getFirst();
+    EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
 
     for (MemberRuntime member : resolved.members()) {
       if (!context.toolBindings().isEmpty() && !member.parsed().tools()) {
@@ -219,9 +219,9 @@ public final class DatabaseTurnResolver implements TurnResolver {
     int contextWindow = resolved.contextWindow();
     List<String> requestSystemMessages =
         TurnSystemMessageProjector.project(
-            path, context, first.providerType(), resolved.descriptor());
+            requestPath, context, first.providerType(), resolved.descriptor());
     long estimatedInputTokens =
-        requestTokenEstimator.estimateRequestTokens(path, requestSystemMessages);
+        requestTokenEstimator.estimateRequestTokens(requestPath, requestSystemMessages);
     // 组内每个成员都必须容纳这次请求：输出预算取所有成员可提供预算的最小值。
     int outputTokens =
         resolved.members().stream()
@@ -268,7 +268,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
     Objects.requireNonNull(preparation, "preparation");
     TurnIdentity identity = requiredIdentity(path);
     JsonNode model = parameters(identity).path("model");
-    requirePrivateHistoryOwner(path, identity, model);
     BranchSettings conversationSettings = identity.agent().settings();
     SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
     for (MemberRuntime member : resolved.members()) {
@@ -304,18 +303,18 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private Result resolveCompactionBranch(EntryPath path) {
     TurnIdentity identity = requiredIdentity(path);
     JsonNode model = parameters(identity).path("model");
-    requirePrivateHistoryOwner(path, identity, model);
     SelectionSnapshot resolved = selectionResolver.resolveFrozen(identity.agent().ownerId(), model);
     for (MemberRuntime member : resolved.members()) {
       requireReasoningSupport(member);
     }
+    EntryPath requestPath = VisibleHistory.forExecution(path, resolved.group() != null);
     SystemContext inherited =
-        path.systemContext()
-            .orElseThrow(
-                () -> TurnRejection.of("compaction branch has no inherited SYSTEM baseline"));
+        requestPath
+            .systemContext()
+            .orElseGet(() -> new SystemContext(Map.of(), List.of(), List.of()));
     String systemInstruction = inherited.systemInstruction();
     long estimatedInputTokens =
-        requestTokenEstimator.estimateRequestTokens(path, List.of(systemInstruction));
+        requestTokenEstimator.estimateRequestTokens(requestPath, List.of(systemInstruction));
     int outputTokens =
         resolved.members().stream()
             .mapToInt(
@@ -361,27 +360,6 @@ public final class DatabaseTurnResolver implements TurnResolver {
       throw TurnRejection.of("frozen Builtin Agent identity is unavailable for this turn");
     }
     return start.identity();
-  }
-
-  /**
-   * The legacy Builtin materializer can replay private SYSTEM entries. Reject mixed-identity paths
-   * until it projects shareable history separately.
-   */
-  private static void requirePrivateHistoryOwner(
-      EntryPath path, TurnIdentity current, JsonNode model) {
-    TurnIdentity historical = null;
-    for (Entry entry : path.entries()) {
-      if (entry.payload() instanceof TurnStartPayload start) {
-        historical = start.identity();
-      } else if (entry.payload() instanceof SystemPayload
-          && (historical == null
-              || !current.actorId().equals(historical.actorId())
-              || !current.agent().agentId().equals(historical.agent().agentId())
-              || !current.agent().ownerId().equals(historical.agent().ownerId())
-              || !model.equals(parameters(historical).path("model")))) {
-        throw TurnRejection.of("private model history belongs to another execution identity");
-      }
-    }
   }
 
   private static JsonNode parameters(TurnIdentity identity) {

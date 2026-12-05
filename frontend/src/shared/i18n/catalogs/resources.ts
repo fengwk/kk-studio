@@ -793,6 +793,8 @@ export const resourcesCatalog = {
     'en-US': 'Model {{name}} will be deleted.',
     'zh-CN': '将删除模型 {{name}}。',
   },
+  'ai.catalog.card.sharedSpaces': { 'en-US': 'Shared spaces', 'zh-CN': '已共享空间数' },
+  'ai.catalog.action.restore': { 'en-US': 'Restore', 'zh-CN': '恢复' },
   'ai.catalog.archiveAgentTitle': {
     'en-US': 'Archive Agent: {{name}}',
     'zh-CN': '归档 Agent：{{name}}',

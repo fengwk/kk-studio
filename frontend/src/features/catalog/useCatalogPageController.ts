@@ -1,4 +1,7 @@
 import { useDeferredValue, useMemo, useState } from 'react'
+import { agentService } from '@/shared/api/agent-service'
+import { queryKeys } from '@/shared/lib/query-keys'
+import { useInvalidateMutation } from '@/shared/lib/useInvalidateMutation'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import {
   filterAgents,
@@ -46,6 +49,10 @@ export function useCatalogPageController(scope: CatalogPageScope) {
   const resourceQueryEnabled = resourceQueryEnabledByScope[scope]
   const resourceController = useAiConsoleResourceController(resourceQueryEnabled)
   const { queries, resources, deletePending, editorActions, deleteResource } = resourceController
+  const restoreAgent = useInvalidateMutation({
+    mutationFn: (agent: AgentDTO) => agentService.restoreAgent(agent.id, agent.version),
+    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['workspace-agent-summaries']],
+  })
   /** 页面级加载/失败只由当前作用域的主列表决定；附属目录失败由对应面板就地降级。 */
   const primaryQuery = queryByScope(scope, queries)
   const agents = useMemo(
@@ -63,7 +70,7 @@ export function useCatalogPageController(scope: CatalogPageScope) {
   const resourceModalOpen = Boolean(resourceController.resourceEditorModal.modal)
   const rawMutationError = resourceModalOpen
     ? null
-    : resourceController.resourceMutationError
+    : resourceController.resourceMutationError || (scope === 'agents' ? restoreAgent.error : null)
   const mutationError = useMemo(
     () => {
       void locale
@@ -85,6 +92,8 @@ export function useCatalogPageController(scope: CatalogPageScope) {
       agents,
       models: resources.models,
       deletePending: deletePending.agent,
+      restorePending: restoreAgent.isPending,
+      onRestore: (agent: AgentDTO) => restoreAgent.mutate(agent),
       onCreate: editorActions.createAgent,
       onEdit: (agent: AgentDTO) => editorActions.editAgent(agent.name),
       onDelete: (agent: AgentDTO) =>

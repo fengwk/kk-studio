@@ -828,6 +828,22 @@ public final class HarnessRuntime {
         });
   }
 
+  /** Reads an immutable prefix, rejecting an Entry from a different Session before loading it. */
+  public EntryPath getSessionEntryPath(UUID sessionId, UUID entryId) {
+    Objects.requireNonNull(sessionId, "sessionId");
+    Objects.requireNonNull(entryId, "entryId");
+    return store.transaction(
+        tx -> {
+          if (tx.entries()
+              .find(entryId)
+              .filter(entry -> entry.sessionId().equals(sessionId))
+              .isEmpty()) {
+            throw DomainException.notFound("entry", "entry does not exist in the session");
+          }
+          return tx.entries().loadPath(entryId);
+        });
+  }
+
   /** 读取 Session 的全部不可变 Entry（含非当前 head 路径上的历史分支）；Session 不存在抛 NotFound。 */
   public List<Entry> getSessionEntries(UUID sessionId) {
     Objects.requireNonNull(sessionId, "sessionId");

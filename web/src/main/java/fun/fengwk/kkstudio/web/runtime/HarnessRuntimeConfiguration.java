@@ -26,8 +26,6 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -39,10 +37,8 @@ import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmiss
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
-import fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
-import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
@@ -178,26 +174,14 @@ public class HarnessRuntimeConfiguration {
     return new HarnessChangeNotifications(runtime::getObject);
   }
 
-  /** 结构化 Model Request Debug 只读服务：依赖完整 Runtime，因此只在 Web 组合根创建。 */
   @Bean
-  public ModelRequestDebugService modelRequestDebugService(
-      HarnessRuntime runtime,
-      DatabaseTurnResolver turnResolver,
-      AgentRepository agentRepository,
-      AgentConfigCodec agentConfigCodec,
-      BuiltinRequestQuery builtinRequestQuery,
-      Clock clock) {
-    return new ModelRequestDebugService(
-        runtime, turnResolver, agentRepository, agentConfigCodec, builtinRequestQuery, clock);
+  public ModelRequestDebugService modelRequestDebugService(HarnessRuntime runtime, Clock clock) {
+    return new ModelRequestDebugService(runtime, clock);
   }
 
-  /** 历史模型输出请求重建：与正式发送共用同一 resolver、materializer、Provider 解析与协议编码，只在完整 Runtime 装配后创建。 */
   @Bean
-  public ProviderRequestPreviewService providerRequestPreviewService(
-      HarnessRuntime runtime,
-      DatabaseTurnResolver turnResolver,
-      DatabaseProviderResolutionService providerResolution) {
-    return new ProviderRequestPreviewService(runtime, turnResolver, providerResolution);
+  public ProviderRequestPreviewService providerRequestPreviewService(HarnessRuntime runtime) {
+    return new ProviderRequestPreviewService(runtime);
   }
 
   /** fail-fast 单线程 drain executor：串行执行 drain，拒绝时同步抛错。 */

@@ -59,6 +59,7 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     createdAt: 0,
     updatedAt: 0,
     ...overrides,
+    sharedSpaceCount: overrides.sharedSpaceCount ?? 0,
   }
 }
 

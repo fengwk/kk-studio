@@ -98,24 +98,30 @@ describe('SettingsPage general tab', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '保存' })).toBeDisabled())
     expect(screen.queryByText('有未保存的更改')).not.toBeInTheDocument()
   })
-  // 后端网络保持 schema 顺序，同步紧随高级，不替换现有服务端设置。
-  it('renders every top-level settings tab with Sync after Advanced', async () => {
+  // Personal Sync is available to every account, while system settings stay in their own admin group.
+  it('renders personal settings before the separate admin System Settings group', async () => {
     renderSettings()
     await tabByName('后端网络')
     expect(within(screen.getByRole('navigation')).getAllByRole('link').map((link) => link.textContent)).toEqual([
-      '偏好', 'Agent', '模型', '提供商', '环境', '插件',
-      '常规', '用户', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
+      '偏好', 'Agent', '模型', '提供商', '环境', '插件', '同步',
+      '常规', '用户', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级',
     ])
   })
 
   // Navigation follows the account role without treating the UI as an authorization boundary.
   it('shows personal navigation and first-use links without loading system settings for a regular user', async () => {
+    const user = userEvent.setup()
     renderSettings('USER', '/settings/users')
     const nav = within(screen.getByRole('navigation'))
-    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['偏好', 'Agent', '模型', '提供商', '环境', '插件'])
+    expect(nav.getAllByRole('link').map((link) => link.textContent)).toEqual(['偏好', 'Agent', '模型', '提供商', '环境', '插件', '同步'])
     expect(await screen.findByRole('heading', { name: '配置你的第一个 Agent' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '新建提供商' })).toHaveAttribute('href', '/settings/providers')
     expect(screen.getByRole('link', { name: '新建 Agent' })).toHaveAttribute('href', '/settings/agents')
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.getSchema).not.toHaveBeenCalled()
+    await user.click(await tabByName('同步'))
+    expect(await screen.findByRole('button', { name: '导入' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '导出' })).toBeInTheDocument()
     expect(mocks.get).not.toHaveBeenCalled()
     expect(mocks.getSchema).not.toHaveBeenCalled()
   })
@@ -155,105 +161,37 @@ it('activates a category from the keyboard and keeps focus on its link', async (
 })
 
 describe('settings sync tab', () => {
-  it('offers only import/export and never saves the current settings draft', async () => {
+  it('uses the personal config sync API without reloading system settings', async () => {
     const user = userEvent.setup()
-    renderSettings()
+    syncMocks.checkImport.mockResolvedValue({
+      created: [{ kind: 'providers', name: 'openai' }],
+      conflicts: [],
+      skipped: [],
+      credentialsRequired: [],
+    })
+    syncMocks.importConfig.mockResolvedValue({
+      imported: [{ kind: 'providers', name: 'openai' }],
+      skipped: [],
+      credentialsRequired: [],
+    })
+    const { container } = renderSettings('USER')
     await user.click(await tabByName('同步'))
 
-    expect(screen.getByRole('button', { name: '导入' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '导出' })).toBeInTheDocument()
-    // 同步只走 /api/platform/config-sync，不触发 system settings 的 CAS 保存。
+    expect(await screen.findByRole('button', { name: '导入' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '导出' })).toBeInTheDocument()
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.getSchema).not.toHaveBeenCalled()
+    const fileInput = container.querySelector('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    const yaml = 'format: kk-studio-user-config-v1\nproviders: [{name: openai, providerType: openai}]\n'
+    await user.upload(fileInput as HTMLInputElement, new File([yaml], 'kk.yaml'))
+    const dialog = await screen.findByRole('dialog', { name: '导入配置' })
+    await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
+    expect(await within(dialog).findByText('已导入')).toBeInTheDocument()
+    expect(syncMocks.checkImport).toHaveBeenCalledWith(yaml)
+    expect(syncMocks.importConfig).toHaveBeenCalledWith(yaml, false, false, [])
+    expect(mocks.get).not.toHaveBeenCalled()
+    expect(mocks.getSchema).not.toHaveBeenCalled()
     expect(mocks.update).not.toHaveBeenCalled()
-  })
-
-  // 导入后服务端已有新值：明确的「重新加载设置」必须重捕快照，否则保存仍带导入前的版本。
-  it('recaptures the draft snapshot when reloading settings after an import', async () => {
-    const user = userEvent.setup()
-    const imported = makeSettingsDto({ version: '1' })
-    imported.aiRuntime.retryBaseDelayMillis = '7000'
-    syncMocks.checkImport.mockResolvedValue({
-      created: [{ kind: 'settings', name: 'settings' }],
-      updated: [],
-      skipped: [],
-      pluginCredentialResets: [],
-    })
-    syncMocks.importConfig.mockResolvedValue({
-      imported: [{ kind: 'settings', name: 'settings' }],
-      skipped: [],
-    })
-    const { container } = renderSettings()
-
-    // 先留下一份未保存 draft（与导入前的权威不同）。
-    await user.click(await tabByName('AI 运行时'))
-    const delay = await screen.findByLabelText('基础延迟（毫秒）')
-    await user.clear(delay)
-    await user.type(delay, '3000')
-    expect(screen.getByText('有未保存的更改')).toBeInTheDocument()
-
-    // 导入期间服务端换成导入后的权威值。
-    mocks.get.mockResolvedValue(imported)
-    await user.click(await tabByName('同步'))
-    const fileInput = container.querySelector('input[type="file"]')
-    expect(fileInput).not.toBeNull()
-    await user.upload(fileInput as HTMLInputElement, new File(['a: 1'], 'kk.yaml'))
-    const dialog = await screen.findByRole('dialog', { name: '导入配置' })
-    await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
-    await within(dialog).findByText('重新加载设置')
-
-    await user.click(within(dialog).getByRole('button', { name: '重新加载设置' }))
-
-    // draft 以导入后的权威重建，脏状态清除，显示服务端新值。
-    await user.click(await tabByName('AI 运行时'))
-    await waitFor(() => expect(screen.getByLabelText('基础延迟（毫秒）')).toHaveValue('7000'))
-    expect(screen.getByText('所有更改已保存')).toBeInTheDocument()
-
-    // 下一次保存携带重新加载后捕获的版本，而不是导入前的 0。
-    const reloaded = screen.getByLabelText('基础延迟（毫秒）')
-    await user.clear(reloaded)
-    await user.type(reloaded, '8000')
-    mocks.update.mockImplementation(async (update) => ({ ...imported, ...update, version: '2' }))
-    await user.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
-    expect((mocks.update.mock.calls[0]![0] as { expectedVersion: string }).expectedVersion).toBe('1')
-  })
-
-  // 导入后自动重新加载失败：错误必须出现在触发它的弹窗里，且不丢草稿与原版本。
-  it('reports a reload failure inside the import modal and keeps the draft untouched', async () => {
-    const user = userEvent.setup()
-    syncMocks.checkImport.mockResolvedValue({
-      created: [{ kind: 'settings', name: 'settings' }],
-      updated: [],
-      skipped: [],
-      pluginCredentialResets: [],
-    })
-    syncMocks.importConfig.mockResolvedValue({
-      imported: [{ kind: 'settings', name: 'settings' }],
-      skipped: [],
-    })
-    const { container } = renderSettings()
-
-    // 初次加载已成功；导入后的重新加载 GET 失败。
-    mocks.get.mockRejectedValue(new Error('offline'))
-    await user.click(await tabByName('同步'))
-    const fileInput = container.querySelector('input[type="file"]')
-    expect(fileInput).not.toBeNull()
-    await user.upload(fileInput as HTMLInputElement, new File(['a: 1'], 'kk.yaml'))
-    const dialog = await screen.findByRole('dialog', { name: '导入配置' })
-    await user.click(within(dialog).getByRole('button', { name: '确认导入' }))
-
-    // 失败就地呈现在弹窗错误条里，而不是只能去服务端设置页才能看到。
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('设置加载失败。')
-
-    // draft 与 baseVersion 保持导入前的状态：页面仍无未保存更改，保存仍用版本 0。
-    await user.click(await tabByName('AI 运行时'))
-    const delay = await screen.findByLabelText('基础延迟（毫秒）')
-    expect(delay).toHaveValue('2000')
-    expect(screen.getByText('所有更改已保存')).toBeInTheDocument()
-    await user.clear(delay)
-    await user.type(delay, '4000')
-    mocks.update.mockImplementation(async (update) => ({ ...makeSettingsDto(), ...update, version: '1' }))
-    await user.click(screen.getByRole('button', { name: '保存' }))
-    await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1))
-    expect((mocks.update.mock.calls[0]![0] as { expectedVersion: string }).expectedVersion).toBe('0')
   })
 })
