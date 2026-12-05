@@ -133,6 +133,10 @@ registerCase({
     const original = before.aiRuntime.retryBaseDelayMillis
     const changed = original === '2501' ? '2502' : '2501'
     const originalNetwork = structuredClone(before.backendNetwork)
+    assert(
+      Array.isArray(originalNetwork.allowedPrivateDestinations),
+      'backendNetwork.allowedPrivateDestinations must be an array',
+    )
     const originalRetryCodes = before.aiRuntime.modelHttpRetryStatusCodes.slice()
     // 选择一份与当前默认不同的合法名单，确保 CAS roundtrip 真正证明持久化。
     const changedRetryCodes = JSON.stringify(originalRetryCodes) === JSON.stringify([429, 503])
@@ -143,7 +147,11 @@ registerCase({
       update.aiRuntime.retryBaseDelayMillis = changed
       update.aiRuntime.modelHttpRetryStatusCodes = changedRetryCodes
       // 仅保存重启生效配置，不连接代理、不更改运行期客户端。
-      update.backendNetwork = { proxyUrl: 'http://proxy.example.test:3128', noProxyHosts: '' }
+      update.backendNetwork = {
+        ...update.backendNetwork,
+        proxyUrl: 'http://proxy.example.test:3128',
+        noProxyHosts: '',
+      }
       const { json } = await ctx.call('PUT', '/api/platform/settings', update)
       const saved = json
       assertDecimalVersion(saved.version, 'saved system settings version')
@@ -166,6 +174,11 @@ registerCase({
         assert(
           JSON.stringify(actual.mux) === JSON.stringify(update.mux),
           'mux.stunUrls did not roundtrip unchanged',
+        )
+        assert(
+          JSON.stringify(actual.backendNetwork.allowedPrivateDestinations) ===
+            JSON.stringify(originalNetwork.allowedPrivateDestinations),
+          'backendNetwork.allowedPrivateDestinations did not roundtrip unchanged',
         )
       }
       // 非法 URL / 凭据 / 缺 section 都不得推进版本或改变已保存代理。
@@ -198,7 +211,9 @@ registerCase({
       assert(
         afterInvalid.version === saved.version &&
           afterInvalid.backendNetwork.proxyUrl === saved.backendNetwork.proxyUrl &&
-          afterInvalid.backendNetwork.noProxyHosts === saved.backendNetwork.noProxyHosts,
+          afterInvalid.backendNetwork.noProxyHosts === saved.backendNetwork.noProxyHosts &&
+          JSON.stringify(afterInvalid.backendNetwork.allowedPrivateDestinations) ===
+            JSON.stringify(originalNetwork.allowedPrivateDestinations),
         'invalid backendNetwork update must leave persisted settings unchanged',
       )
       // 重试名单严格整数形状：非数组/小数/字符串/越界/重复/null 元素一律 400，且不推进版本、不改已保存名单。
@@ -262,7 +277,9 @@ registerCase({
           JSON.stringify(latest.aiRuntime.modelHttpRetryStatusCodes) ===
             JSON.stringify(originalRetryCodes) &&
           (latest.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts
+          latest.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
+          JSON.stringify(latest.backendNetwork.allowedPrivateDestinations) ===
+            JSON.stringify(originalNetwork.allowedPrivateDestinations)
         ) {
           break
         }
@@ -301,7 +318,9 @@ registerCase({
       )
       assert(
         (restored.backendNetwork.proxyUrl ?? null) === (originalNetwork.proxyUrl ?? null) &&
-          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts,
+          restored.backendNetwork.noProxyHosts === originalNetwork.noProxyHosts &&
+          JSON.stringify(restored.backendNetwork.allowedPrivateDestinations) ===
+            JSON.stringify(originalNetwork.allowedPrivateDestinations),
         'SystemSettings backendNetwork restore retries exhausted',
       )
     }

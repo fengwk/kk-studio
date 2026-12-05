@@ -180,7 +180,7 @@ registerCase({
     assert(!Object.hasOwn(created, 'registrationToken'), 'environment create must not return a registration token')
     let version = String(created.version)
     const environmentPath = `/api/platform/environments/${encodeURIComponent(environmentId)}`
-    const origin = new URL(created.daemonConfig.studioUrl).origin
+    const origin = new URL(ctx.baseUrl).origin
 
     try {
       const issuedAt = Date.now()

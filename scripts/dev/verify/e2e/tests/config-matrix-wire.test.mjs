@@ -116,6 +116,7 @@ test('Model pricing fixture uses current rules and date plans, and distinguishes
 test('agent matrix consumes resource and list bodies for setup and cleanup', async () => {
   // A direct list must discover leftover agents, and each DELETE uses the returned version.
   const deletes = []
+  const modelId = '00000000-0000-4000-8000-000000000001'
   const ctx = {
     vars: {},
     writeArtifact: () => {},
@@ -125,10 +126,14 @@ test('agent matrix consumes resource and list bodies for setup and cleanup', asy
       }
       if (method === 'POST' && path === '/api/platform/models') {
         assert.equal(body.providerName, 'provider')
-        return { status: 201, json: { name: 'model', version: '2' } }
+        return { status: 201, json: { id: modelId, name: 'model', version: '2' } }
       }
       if (method === 'POST' && path === '/api/platform/agents') {
-        return { status: 201, json: { name: body.name, config: body.config, version: '3' } }
+        const { name, driver, defaultModelId, variant, tools, skills, subagentIds } = body
+        assert.equal(defaultModelId, modelId)
+        assert.deepEqual(body.launchArgs, [])
+        assert.ok(!('config' in body) && !('execution' in body))
+        return { status: 201, json: { name, driver, defaultModelId, variant, tools, skills, subagentIds, version: '3' } }
       }
       if (method === 'GET' && path === '/api/platform/agents') {
         return { status: 200, json: [{ name: 'ag-leftover', version: '4' }] }

@@ -147,6 +147,7 @@ test('environment install case verifies binding codes and credential-free OS scr
   const secrets = []
   const card = { id: ENVIRONMENT_ID, name: 'fixture', note: null, daemonConfig: daemonConfigFixture(), version }
   const ctx = {
+    baseUrl: 'https://studio-context.example.test:18443/some/path',
     writeArtifact(name, content) { secrets.push({ name, content: String(content) }) },
     async call(method, path, body) {
       calls.push({ method, path, body })
@@ -183,7 +184,7 @@ test('environment install case verifies binding codes and credential-free OS scr
         const os = url.searchParams.get('os')
         if (!os || !['linux', 'windows', 'macos'].includes(os)) throw problemError(400, 'validation', 'invalid os', path)
         return {
-          json: `kk-cli daemon bind --studio ${new URL(savedConfig.studioUrl).origin} --env ${ENVIRONMENT_ID}\n`,
+          json: `kk-cli daemon bind --studio ${new URL(ctx.baseUrl).origin} --env ${ENVIRONMENT_ID}\n`,
           headers: scriptHeaders(),
         }
       }

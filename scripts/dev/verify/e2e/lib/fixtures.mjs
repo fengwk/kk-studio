@@ -454,23 +454,29 @@ export function modelConfigMatrix() {
 }
 
 /**
- * Agent definition config 校验矩阵。
+ * Agent create DTO 校验矩阵：字段与错误来自当前扁平 Agent API 契约。
  */
 export function agentConfigMatrix() {
   return [
     {
       id: 'valid.empty_lists',
       ok: true,
-      title: '空 tools/skills/subagents',
+      title: '空 tools/skills/subagentIds',
       build: () => ({
         tools: [],
         skills: [],
-        subagents: [],
+        subagentIds: [],
       }),
       assertCreated: (agent) => {
-        if (Object.keys(agent.config ?? {}).sort().join(',') !== 'skills,subagents,tools') {
-          throw new Error(`unexpected agent config shape: ${JSON.stringify(agent)}`)
-        }
+        assert(
+          Array.isArray(agent.tools)
+            && agent.tools.length === 0
+            && Array.isArray(agent.skills)
+            && agent.skills.length === 0
+            && Array.isArray(agent.subagentIds)
+            && agent.subagentIds.length === 0,
+          `unexpected Agent flat config shape: ${JSON.stringify(agent)}`,
+        )
       },
     },
     {
@@ -478,11 +484,10 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /tools.*required/i,
+      messageIncludes: /tools is required/,
       title: 'tools 必填',
       build: () => ({
-        skills: [],
-        subagents: [],
+        tools: undefined,
       }),
     },
     {
@@ -490,11 +495,10 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /skills.*required/i,
+      messageIncludes: /skills is required/,
       title: 'skills 必填',
       build: () => ({
-        tools: [],
-        subagents: [],
+        skills: undefined,
       }),
     },
     {
@@ -502,11 +506,10 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /subagents.*required/i,
-      title: 'subagents 必填',
+      messageIncludes: /subagentIds is required/,
+      title: 'subagentIds 必填',
       build: () => ({
-        tools: [],
-        skills: [],
+        subagentIds: undefined,
       }),
     },
     {
@@ -518,8 +521,6 @@ export function agentConfigMatrix() {
       title: '未知 tool name',
       build: () => ({
         tools: ['definitely_not_a_real_tool'],
-        skills: [],
-        subagents: [],
       }),
     },
     {
@@ -527,13 +528,11 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /duplicate|skill/i,
+      messageIncludes: /agent config skills must not contain duplicates: dev/,
       title: 'Agent Skills 名称重复',
-      // Agent config stores skill names directly and rejects duplicates.
+      // Current DTO accepts skills as ordered, unique skill names.
       build: () => ({
-        tools: [],
         skills: ['dev', 'dev'],
-        subagents: [],
       }),
     },
     {
@@ -541,25 +540,24 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /duplicate|subagent/i,
-      title: 'subagents 重复',
+      messageIncludes: /subagentIds must not contain duplicates/,
+      title: 'subagentIds 重复',
       build: () => ({
-        tools: [],
-        skills: [],
-        subagents: ['missing-agent', 'missing-agent'],
+        subagentIds: [
+          '00000000-0000-4000-8000-000000000001',
+          '00000000-0000-4000-8000-000000000001',
+        ],
       }),
     },
     {
       id: 'invalid.unknown_subagent',
       ok: false,
-      expectStatus: 404,
-      expectCode: 'not_found',
-      messageIncludes: /agent.*not found|not found/i,
-      title: '未知 subagent 引用',
+      expectStatus: 400,
+      expectCode: 'validation',
+      messageIncludes: /model or active subagent reference is unavailable/,
+      title: '未知 subagent UUID 引用',
       build: () => ({
-        tools: [],
-        skills: [],
-        subagents: ['definitely-not-a-real-agent'],
+        subagentIds: ['00000000-0000-4000-8000-000000000002'],
       }),
     },
     {
@@ -567,12 +565,9 @@ export function agentConfigMatrix() {
       ok: false,
       expectStatus: 400,
       expectCode: 'validation',
-      messageIncludes: /config\.unexpected is not allowed/,
-      title: '未知字段 rejected',
+      messageIncludes: /unexpected is not allowed/,
+      title: '未知顶层字段拒绝',
       build: () => ({
-        tools: [],
-        skills: [],
-        subagents: [],
         unexpected: true,
       }),
     },

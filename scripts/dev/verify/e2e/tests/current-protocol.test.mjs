@@ -165,11 +165,17 @@ test('tool.read_turn uses the explicit model after the fixture daemon is ready',
   }), (error) => error === stopBeforeExecution)
 })
 
-test('holder-scoped attachment cases are registered in the default L1 matrix', () => {
-  for (const id of ['session.attachment_sign_and_stream', 'canvas.storage_upload_contract']) {
+test('only cases creating a session require a READY Environment for the attachment and debug contracts', () => {
+  for (const [id, requires] of [
+    ['session.attachment_missing_session', []],
+    ['canvas.storage_upload_contract', []],
+    ['thread.model_request_debug_missing_thread', []],
+    ['session.attachment_sign_and_stream', ['tools']],
+    ['thread.model_request_debug_draft_settings', ['tools']],
+  ]) {
     const entry = getCase(id)
     assert.equal(entry.level, 'L1')
-    assert.equal(entry.requires.size, 0)
+    assert.deepEqual([...entry.requires], requires)
   }
 })
 

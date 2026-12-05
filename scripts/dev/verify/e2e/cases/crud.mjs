@@ -1,5 +1,6 @@
 import { assert, assertExactFields, expectHttpError, listResults, cid } from '../lib/http.mjs'
 import { baseModelConfig, encodePathTail, providerCreateBody, providerUpdateBody } from '../lib/fixtures.mjs'
+import { canonicalUuid } from '../lib/harness.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
 export const cases = []
@@ -105,12 +106,12 @@ registerCase({
   id: 'crud.agent.invalid_name',
   level: 'L1',
   title: 'Agent 非法 name 拒绝',
-  docs: 'POST /api/platform/agents name 空白或包含 / => 400',
+  docs: 'POST /api/platform/agents 使用当前扁平字段：driver/defaultModelId/variant/tools/skills/subagentIds；name 空白或包含 / => 400',
   async run(ctx) {
     const model = await firstModel(ctx)
     for (const [name, messageIncludes] of [
-      ['  ', /name|blank/i],
-      ['agent/name', /name must not contain/i],
+      ['  ', /invalid agent name/i],
+      ['agent/name', /invalid agent name/i],
     ]) {
       await expectHttpError(
         () =>
@@ -118,8 +119,13 @@ registerCase({
             name,
             description: 'd',
             systemPrompt: 's',
-            execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: model.config.defaultVariant } },
-            config: { tools: [], skills: [], subagents: [] },
+            driver: 'builtin',
+            defaultModelId: model.id,
+            variant: model.config.defaultVariant,
+            tools: [],
+            skills: [],
+            subagentIds: [],
+            launchArgs: [],
           }),
         { status: 400, code: 'validation', messageIncludes },
       )
@@ -131,7 +137,7 @@ registerCase({
   id: 'crud.agent.invalid_variant',
   level: 'L1',
   title: 'Agent 不存在的 Variant 拒绝',
-  docs: 'POST /api/platform/agents variant 不属于所选 Model => 400',
+  docs: 'POST /api/platform/agents 使用当前扁平字段；variant 不属于 defaultModelId 指定的 Model => 400',
   async run(ctx) {
     const model = await firstModel(ctx)
     await expectHttpError(
@@ -140,8 +146,13 @@ registerCase({
           name: `e2e-invalid-variant-${cid().slice(0, 8)}`,
           description: 'd',
           systemPrompt: 's',
-          execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: '__missing_variant__' } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin',
+          defaultModelId: model.id,
+          variant: '__missing_variant__',
+          tools: [],
+          skills: [],
+          subagentIds: [],
+          launchArgs: [],
         }),
       { status: 400, code: 'validation', messageIncludes: /variant/i },
     )
@@ -152,11 +163,12 @@ registerCase({
   id: 'crud.provider.lifecycle',
   level: 'L1',
   title: 'Provider name identity 创建/更新/硬删除/同名重建',
-  docs: '记录存续期间 name 不可修改；PUT 仅更新 editable properties；DELETE 带 expectedVersion 硬删除后同名可重建，version 从 0 重新开始且读取到新数据',
+  docs: 'Provider 返回 canonical UUID id，存续期间 name 与 id 不变；PUT 仅更新 editable properties；DELETE 带 expectedVersion 硬删除后同名可重建，新记录 id 不同且 version 从 0 重新开始并读取到新数据',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const created = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
-    assert(created?.name && !('id' in created), JSON.stringify(created))
+    assert(created?.name, JSON.stringify(created))
+    canonicalUuid(created.id, 'Provider.id')
     const listed = listResults(
       (await ctx.call('GET', '/api/platform/providers')).json,
     )
@@ -177,6 +189,7 @@ registerCase({
         )
       ).json
     assert(updated.name === created.name, JSON.stringify(updated))
+    assert(canonicalUuid(updated.id, 'updated Provider.id') === created.id, JSON.stringify(updated))
     assert(updated.baseUrl === 'https://example.com/v2', JSON.stringify(updated))
     assert(updated.credential?.configured === true, 'empty credential should keep configured')
     await deleteProvider(ctx, updated)
@@ -194,6 +207,8 @@ registerCase({
         })
       ).json
     assert(recreated.name === created.name, JSON.stringify(recreated))
+    canonicalUuid(recreated.id, 'recreated Provider.id')
+    assert(recreated.id !== created.id, 'recreated Provider must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(
       recreated.baseUrl === 'https://example.com/v3'
@@ -215,7 +230,7 @@ registerCase({
   id: 'crud.model.lifecycle',
   level: 'L1',
   title: 'Model 全局逻辑名 identity 创建/更新/硬删除/同名重建',
-  docs: 'path 以全局逻辑名定位；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且 version 从 0 开始；Provider 最后删除',
+  docs: 'path 以全局逻辑名定位；Model 返回 canonical UUID id，更新保持 id 不变；PUT 不改 providerName；protocolOptionsJson 在创建/读取/更新时保留数值文本；DELETE 后同名可重建且新 id 不同、version 从 0 开始；Provider 最后删除',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const provider = (await ctx.call('POST', '/api/platform/providers', providerCreateBody(suffix))).json
@@ -236,9 +251,10 @@ registerCase({
         })
       ).json
     assert(
-      model?.providerName === provider.name && model.name === name && !('id' in model),
+      model?.providerName === provider.name && model.name === name,
       JSON.stringify(model),
     )
+    canonicalUuid(model.id, 'Model.id')
     assert(model.config.variants[0].protocolOptionsJson === originalOptions, 'created options changed')
     const listed = await findModel(ctx, name)
     assert(listed?.config.variants[0].protocolOptionsJson === originalOptions, 'listed options changed')
@@ -263,6 +279,7 @@ registerCase({
         })
       ).json
     assert(updated.providerName === provider.name && updated.name === name, JSON.stringify(updated))
+    assert(canonicalUuid(updated.id, 'updated Model.id') === model.id, JSON.stringify(updated))
     assert(updated.config.defaultVariant === 'fast', JSON.stringify(updated.config))
     assert(updated.config.variants[0].protocolOptionsJson === updatedOptions, 'updated options changed')
     const relisted = await findModel(ctx, name)
@@ -285,6 +302,8 @@ registerCase({
       recreated.providerName === provider.name && recreated.name === name,
       JSON.stringify(recreated),
     )
+    canonicalUuid(recreated.id, 'recreated Model.id')
+    assert(recreated.id !== model.id, 'recreated Model must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(recreated.description === 'recreated', JSON.stringify(recreated))
     assert(
@@ -301,7 +320,7 @@ registerCase({
   id: 'crud.model_group.lifecycle',
   level: 'L1',
   title: 'Model Group 创建/更新/硬删除 roundtrip',
-  docs: 'GROUP 与 MODEL 共用全局逻辑名：创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
+  docs: 'GROUP 与 MODEL 共用全局逻辑名：GROUP 返回 canonical UUID id 且 PUT 更新保持 id 不变；创建有序 Fill First 成员、fallbackStatusCodes 与 cooldownSeconds；读取只暴露 group 与派生能力摘要（无组级 pricing/variants/defaultVariant）；PUT 可重排成员并清空状态码/冷却为 0；DELETE 后列表不再包含该组',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     let provider = null
@@ -357,9 +376,10 @@ registerCase({
           && group.group.cooldownSeconds === 30,
         JSON.stringify(group),
       )
+      canonicalUuid(group.id, 'Model Group.id')
       assertExactFields(
         group,
-        ['name', 'type', 'description', 'config', 'group', 'version', 'createdAt', 'updatedAt'],
+        ['id', 'name', 'type', 'description', 'config', 'group', 'version', 'createdAt', 'updatedAt'],
         'ModelDTO(GROUP)',
       )
       assert(
@@ -388,6 +408,7 @@ registerCase({
             expectedVersion: group.version,
           })
         ).json
+      assert(canonicalUuid(updated.id, 'updated Model Group.id') === group.id, JSON.stringify(updated))
       assert(
         updated.description === 'updated group'
           && updated.group?.members?.[0]?.modelName === models[1].name
@@ -419,7 +440,7 @@ registerCase({
   id: 'crud.agent.lifecycle',
   level: 'L1',
   title: 'Agent name identity 创建/更新/硬删除/同名重建',
-  docs: '记录存续期间 name 不可修改；PUT 可更新 default model/prompt/variant/config；DELETE 硬删除后同名可重建，version 从 0 重新开始且读取到新数据',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds；返回 canonical UUID id，PUT 保持 id 稳定；记录存续期间 name 不可修改；PUT 可更新 default model/prompt/variant 与列表字段；DELETE 硬删除后同名可重建，新记录 id 不同、version 从 0 重新开始且读取到新数据',
   async run(ctx) {
     const [model, updatedModel] = await firstTwoModels(ctx)
     const name = `e2e-agent-${cid().slice(0, 8)}`
@@ -428,26 +449,38 @@ registerCase({
           name,
           description: 'create',
           systemPrompt: 'you are e2e',
-          execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: model.config.defaultVariant } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin',
+          defaultModelId: model.id,
+          variant: model.config.defaultVariant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
+          launchArgs: [],
         })
       ).json
-    assert(agent?.name === name && agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName === modelRef(model) && !('id' in agent), JSON.stringify(agent))
+    assert(agent?.name === name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agent))
+    canonicalUuid(agent.id, 'Agent.id')
     const updated = (
         await ctx.call('PUT', `/api/platform/agents/${encodeURIComponent(name)}`, {
           description: 'updated',
           systemPrompt: 'updated prompt',
-          execution: { driver: 'builtin', settings: { modelName: modelRef(updatedModel), variant: updatedModel.config.defaultVariant } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin',
+          defaultModelId: updatedModel.id,
+          variant: updatedModel.config.defaultVariant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
+          launchArgs: [],
           expectedVersion: agent.version,
         })
       ).json
     assert(
-      updated.name === name && updated.execution?.driver === 'builtin' && updated.execution.settings?.modelName === modelRef(updatedModel),
+      updated.name === name && updated.driver === 'builtin' && updated.defaultModelId === updatedModel.id,
       JSON.stringify(updated),
     )
+    assert(canonicalUuid(updated.id, 'updated Agent.id') === agent.id, JSON.stringify(updated))
     assert(updated.systemPrompt === 'updated prompt', JSON.stringify(updated))
-    assert(Object.keys(updated.config ?? {}).sort().join(',') === 'skills,subagents,tools', JSON.stringify(updated))
+    assert(updated.tools.length === 0 && updated.skills.length === 0 && updated.subagentIds.length === 0, JSON.stringify(updated))
     await ctx.call(
       'DELETE',
       `/api/platform/agents/${encodeURIComponent(name)}?expectedVersion=${encodeURIComponent(updated.version)}`,
@@ -463,11 +496,18 @@ registerCase({
           name,
           description: 'recreated',
           systemPrompt: 'recreated prompt',
-          execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: model.config.defaultVariant } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin',
+          defaultModelId: model.id,
+          variant: model.config.defaultVariant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
+          launchArgs: [],
         })
       ).json
-    assert(recreated.name === name && recreated.execution?.driver === 'builtin' && recreated.execution.settings?.modelName === modelRef(model), JSON.stringify(recreated))
+    assert(recreated.name === name && recreated.driver === 'builtin' && recreated.defaultModelId === model.id, JSON.stringify(recreated))
+    canonicalUuid(recreated.id, 'recreated Agent.id')
+    assert(recreated.id !== agent.id, 'recreated Agent must have a new id')
     assert(String(recreated.version) === '0', JSON.stringify(recreated))
     assert(recreated.systemPrompt === 'recreated prompt', JSON.stringify(recreated))
     const relisted = listResults(
@@ -485,23 +525,34 @@ registerCase({
   id: 'crud.agent.archive_restore',
   level: 'L1',
   title: '个人 Agent 归档与恢复',
-  docs: '恢复按 UUID 和字符串 version 校验；过期版本返回 409，成功恢复保持 UUID、推进版本并返回 sharedSpaceCount；不依赖模型或宿主',
+  docs: 'Local Agent 使用扁平 driver/runtime/tools/skills/subagentIds/launchArgs 字段；POST /api/platform/agents/{name}/archive 带 expectedVersion 归档，按 UUID 和字符串 version 恢复；过期版本返回 version_conflict，成功恢复保持 UUID、推进版本并返回 sharedSpaceCount；不依赖模型或宿主',
   async run(ctx) {
     const base = '/api/platform/agents'
     const name = `e2e-restore-${cid().slice(0, 8)}`
-    const path = `${base}/${name}`
-    const { json: agent } = await ctx.call('POST', base, { name, driver: 'local', runtime: 'pi' })
+    const path = `${base}/${encodeURIComponent(name)}`
+    const { json: agent } = await ctx.call('POST', base, {
+      name,
+      driver: 'local',
+      runtime: 'pi',
+      tools: [],
+      skills: [],
+      subagentIds: [],
+      launchArgs: [],
+    })
+    canonicalUuid(agent.id, 'Local Agent.id')
     try {
-      await ctx.call('POST', `${path}/archive?expectedVersion=${agent.version}`)
+      await ctx.call('POST', `${path}/archive?expectedVersion=${encodeURIComponent(agent.version)}`)
       const agents = listResults((await ctx.call('GET', base)).json)
       const archived = agents.find((item) => item.id === agent.id)
       assert(archived?.archived === true, 'Agent must be archived')
+      assert(canonicalUuid(archived.id, 'archived Local Agent.id') === agent.id, JSON.stringify(archived))
+      assert(BigInt(archived.version) === BigInt(agent.version) + 1n, 'archive must advance the version')
       const restore = `${base}/${encodeURIComponent(agent.id)}/restore`
       await expectHttpError(() => ctx.call('POST', restore, { version: agent.version }), {
         status: 409, code: 'version_conflict',
       })
       const { json: restored } = await ctx.call('POST', restore, { version: archived.version })
-      assert(restored.id === agent.id && restored.archived === false, 'restore must reactivate the same Agent')
+      assert(canonicalUuid(restored.id, 'restored Local Agent.id') === agent.id && restored.archived === false, 'restore must reactivate the same Agent')
       assert(BigInt(restored.version) === BigInt(archived.version) + 1n, 'restore must advance the version')
       assert(restored.sharedSpaceCount === 0, 'unshared Agent must have zero shared spaces')
     } finally {
@@ -514,8 +565,8 @@ registerCase({
 registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
-  title: 'Agent subagents 名称引用与删除保护',
-  docs: '创建 parent.subagents=[child] 后 child DELETE => 409；PUT parent 移除引用后 child 可硬删除；公开 config 始终完整返回 tools/skills/subagents',
+  title: 'Agent subagent UUID 引用与删除保护',
+  docs: 'Agent 使用扁平 driver/defaultModelId/variant/tools/skills/subagentIds 字段；subagentIds 请求使用 child UUID，读回 UUID 且可映射至 child.name；创建 parent 引用 child 后 child DELETE => 409 in_use；PUT parent 移除引用后 child 可硬删除',
   async run(ctx) {
     const model = await firstModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -527,39 +578,54 @@ registerCase({
             name: `e2e-child-${suffix}`,
             description: 'subagent child',
             systemPrompt: 'return a concise report',
-            execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: model.config.defaultVariant } },
-            config: { tools: [], skills: [], subagents: [] },
+            driver: 'builtin',
+            defaultModelId: model.id,
+            variant: model.config.defaultVariant,
+            tools: [],
+            skills: [],
+            subagentIds: [],
+            launchArgs: [],
           })
         ).json
+      canonicalUuid(child.id, 'child Agent.id')
+      const agentsByName = listResults((await ctx.call('GET', '/api/platform/agents')).json)
+      const childIdByName = new Map(agentsByName.map((agent) => [agent.name, agent.id]))
+      const childId = canonicalUuid(childIdByName.get(child.name), `Agent UUID for ${child.name}`)
+      assert(childId === child.id, 'catalog name-to-UUID mapping must preserve child identity')
       parent = (
           await ctx.call('POST', '/api/platform/agents', {
             name: `e2e-parent-${suffix}`,
             description: 'subagent parent',
             systemPrompt: 'delegate when needed',
-            execution: { driver: 'builtin', settings: { modelName: modelRef(model), variant: model.config.defaultVariant } },
-            config: {
-              tools: [],
-              skills: [],
-              subagents: [child.name],
-            },
+            driver: 'builtin',
+            defaultModelId: model.id,
+            variant: model.config.defaultVariant,
+            tools: [],
+            skills: [],
+            subagentIds: [childId],
+            launchArgs: [],
           })
         ).json
       assert(
-        Array.isArray(parent.config?.tools)
-          && parent.config.tools.length === 0
-          && Array.isArray(parent.config?.skills)
-          && parent.config.skills.length === 0
-          && JSON.stringify(parent.config?.subagents) === JSON.stringify([child.name])
-          && Object.keys(parent.config).sort().join(',') === 'skills,subagents,tools',
+        canonicalUuid(parent.id, 'parent Agent.id')
+          && parent.driver === 'builtin'
+          && parent.defaultModelId === model.id
+          && Array.isArray(parent.tools)
+          && parent.tools.length === 0
+          && Array.isArray(parent.skills)
+          && parent.skills.length === 0
+          && JSON.stringify(parent.subagentIds) === JSON.stringify([childId]),
         JSON.stringify(parent),
       )
+      const listedChild = agentsByName.find((candidate) => candidate.id === parent.subagentIds[0])
+      assert(listedChild?.name === child.name, 'subagent UUID must resolve to the child Agent name')
       await expectHttpError(
         () =>
           ctx.call(
             'DELETE',
             `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
           ),
-        { status: 409, code: 'in_use', messageIncludes: /in use|subagent|referenc/i },
+        { status: 409, code: 'in_use', messageIncludes: /referenced by another Agent as a subagent/i },
       )
       parent = (
           await ctx.call(
@@ -568,16 +634,18 @@ registerCase({
             {
               description: parent.description,
               systemPrompt: parent.systemPrompt,
-              execution: parent.execution,
-              config: {
-                tools: [],
-                skills: [],
-                subagents: [],
-              },
+              driver: parent.driver,
+              defaultModelId: parent.defaultModelId,
+              variant: parent.variant,
+              tools: parent.tools,
+              skills: parent.skills,
+              subagentIds: [],
+              launchArgs: parent.launchArgs,
               expectedVersion: parent.version,
             },
           )
         ).json
+      assert(parent.subagentIds.length === 0, JSON.stringify(parent))
       await ctx.call(
         'DELETE',
         `/api/platform/agents/${encodeURIComponent(child.name)}?expectedVersion=${encodeURIComponent(child.version)}`,
@@ -729,10 +797,6 @@ async function findModel(ctx, name) {
     (await ctx.call('GET', '/api/platform/models')).json,
   )
   return models.find((model) => model.name === name)
-}
-
-function modelRef(model) {
-  return model.name
 }
 
 function modelPath(name) {

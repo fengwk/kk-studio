@@ -18,6 +18,7 @@ const registerCase = createCaseAdder(cases)
 let sharedProviderName = null
 let sharedProviderExpectedVersion = null
 let sharedModelRefForAgent = null
+let sharedModelIdForAgent = null
 let sharedModelVersionForAgent = null
 
 registerCase({
@@ -153,9 +154,12 @@ registerCase({
       config: baseModelConfig(),
     })
     const model = mCreate
+    assert(model?.id, `agent matrix model id missing: ${JSON.stringify(model)}`)
     sharedModelRefForAgent = model.name
+    sharedModelIdForAgent = String(model.id)
     sharedModelVersionForAgent = String(model.version)
     ctx.vars.agentMatrixModel = sharedModelRefForAgent
+    ctx.vars.agentMatrixModelId = sharedModelIdForAgent
   },
 })
 
@@ -171,14 +175,29 @@ for (const row of agentConfigMatrix()) {
         name: `ag-${row.id}-${cid().slice(0, 4)}`,
         description: row.title,
         systemPrompt: 'e2e',
-        execution: { driver: 'builtin', settings: { modelName: sharedModelRefForAgent, variant: 'default' } },
-        config: row.build(),
+        driver: 'builtin',
+        defaultModelId: sharedModelIdForAgent,
+        variant: 'default',
+        tools: [],
+        skills: [],
+        subagentIds: [],
+        launchArgs: [],
+        ...row.build(),
       }
       if (row.ok) {
         const { status, json } = await ctx.call('POST', '/api/platform/agents', body)
         assert([200, 201].includes(status), `status ${status} ${JSON.stringify(json)}`)
         const agent = json
         assert(agent?.name, JSON.stringify(json))
+        assert(
+          agent.driver === 'builtin'
+            && String(agent.defaultModelId) === sharedModelIdForAgent
+            && agent.variant === 'default'
+            && Array.isArray(agent.tools)
+            && Array.isArray(agent.skills)
+            && Array.isArray(agent.subagentIds),
+          `created Agent must round-trip flat builtin fields: ${JSON.stringify(agent)}`,
+        )
         if (typeof row.assertCreated === 'function') row.assertCreated(agent)
         ctx.writeArtifact(`agent-${row.id}.json`, JSON.stringify(agent, null, 2))
         await ctx.call(
@@ -229,6 +248,7 @@ registerCase({
         `/api/platform/models/${encodePathTail(sharedModelRefForAgent)}?expectedVersion=${encodeURIComponent(sharedModelVersionForAgent)}`,
       )
       sharedModelRefForAgent = null
+      sharedModelIdForAgent = null
       sharedModelVersionForAgent = null
     }
     if (ctx.vars.agentMatrixProviderName) {
