@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.EntryCleanup;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.RenameSessionCommand;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
@@ -225,6 +227,56 @@ public final class HarnessRuntime {
           AgentSpawner.lockForSpawn(tx, request);
           return AgentSpawner.spawn(tx, request, preflight, driverRegistry);
         });
+  }
+
+  /**
+   * Creates the Session and its execution root in the caller's transaction. The placement hook
+   * inserts the already-authorized product row after the Session FK exists, before first input
+   * preflight. Neither hook runs on replay. No head CAS is needed for the new root.
+   */
+  public Optional<TurnReceipt> createSession(
+      UUID sessionId,
+      UUID threadId,
+      String sessionName,
+      BranchSettings initialSettings,
+      OpeningTurn firstTurn,
+      Consumer<UUID> insertPlacement,
+      AcceptancePreflight preflight) {
+    return store.transaction(
+        tx ->
+            NewExecutionRoots.createSession(
+                tx,
+                sessionId,
+                threadId,
+                sessionName,
+                initialSettings,
+                firstTurn,
+                insertPlacement,
+                preflight,
+                driverRegistry));
+  }
+
+  /** Creates a same-session execution root at the specified cut and accepts its first turn. */
+  public TurnReceipt createExecutionBranch(
+      UUID sourceThreadId,
+      UUID expectedHeadEntryId,
+      UUID turnEndEntryId,
+      UUID threadId,
+      String threadName,
+      OpeningTurn firstTurn,
+      AcceptancePreflight preflight) {
+    return store.transaction(
+        tx ->
+            NewExecutionRoots.createBranch(
+                tx,
+                sourceThreadId,
+                expectedHeadEntryId,
+                turnEndEntryId,
+                threadId,
+                threadName,
+                firstTurn,
+                preflight,
+                driverRegistry));
   }
 
   /** 验证 source Thread 当前路径上的回合结束切点是否可用于分支。 */

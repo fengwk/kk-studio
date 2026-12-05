@@ -252,7 +252,7 @@ final class ThreadCreations {
     return fork;
   }
 
-  private static ThreadState insertIdleRoot(
+  static ThreadState insertIdleRoot(
       HarnessStore.Transaction tx,
       UUID sessionId,
       UUID threadId,
@@ -323,8 +323,7 @@ final class ThreadCreations {
     return source;
   }
 
-  private static Entry requireTurnEndCut(
-      HarnessStore.Transaction tx, ThreadState source, UUID cutId) {
+  static Entry requireTurnEndCut(HarnessStore.Transaction tx, ThreadState source, UUID cutId) {
     return tx.entries()
         .find(cutId)
         .filter(
