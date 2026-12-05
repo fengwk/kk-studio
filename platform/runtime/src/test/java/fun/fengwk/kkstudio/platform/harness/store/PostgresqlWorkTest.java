@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -176,14 +177,19 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
         jdbc.update(
             """
             insert into environment_connection (
-                environment_id, owner_node_id, lease_token, status, ready_metadata, last_seen_at, lease_until
+                environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                daemon_public_key, status, ready_metadata, last_seen_at, lease_until
             ) values (
-                ?, gen_random_uuid(), gen_random_uuid(), 'READY', '{}'::jsonb,
+                ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+                decode(repeat('01', 32), 'hex'), 'READY', '{}'::jsonb,
                 statement_timestamp(), statement_timestamp() + interval '1 hour'
             )
             on conflict (environment_id) do update
             set owner_node_id = excluded.owner_node_id,
                 lease_token = excluded.lease_token,
+                daemon_instance_id = excluded.daemon_instance_id,
+                route_generation = excluded.route_generation,
+                daemon_public_key = excluded.daemon_public_key,
                 status = excluded.status,
                 ready_metadata = excluded.ready_metadata,
                 last_seen_at = excluded.last_seen_at,
@@ -213,7 +219,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     HarnessStore store = createStore();
     UUID node = UUID.randomUUID();
     EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    seedEnvironmentConnection(jdbc, env, "daemon-1", node, "READY");
+    seedEnvironmentConnection(jdbc, env, node, "READY");
 
     SeededTool seeded = seedTool(store);
     WorkTarget toolTarget = new WorkTarget(WorkTargetType.TOOL, seeded.toolId());
@@ -258,32 +264,16 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     // node1: env-stale (READY, expired lease)
     // node1: env-connecting (CONNECTING, fresh lease)
     seedEnvironmentConnection(
-        jdbc,
-        EnvironmentId.parse("11111111-1111-1111-1111-111111111111"),
-        "daemon-1",
-        node1,
-        "READY");
+        jdbc, EnvironmentId.parse("11111111-1111-1111-1111-111111111111"), node1, "READY");
     seedEnvironmentConnection(
-        jdbc,
-        EnvironmentId.parse("22222222-2222-2222-2222-222222222222"),
-        "daemon-2",
-        node2,
-        "READY");
+        jdbc, EnvironmentId.parse("22222222-2222-2222-2222-222222222222"), node2, "READY");
     seedEnvironmentConnection(
-        jdbc,
-        EnvironmentId.parse("33333333-3333-3333-3333-333333333333"),
-        "daemon-stale",
-        node1,
-        "READY");
+        jdbc, EnvironmentId.parse("33333333-3333-3333-3333-333333333333"), node1, "READY");
     jdbc.update(
         "update environment_connection set last_seen_at = statement_timestamp() - interval '20 seconds', lease_until = statement_timestamp() - interval '10 seconds' where environment_id = ?",
         UUID.fromString("33333333-3333-3333-3333-333333333333"));
     seedEnvironmentConnection(
-        jdbc,
-        EnvironmentId.parse("44444444-4444-4444-4444-444444444444"),
-        "daemon-conn",
-        node1,
-        "CONNECTING");
+        jdbc, EnvironmentId.parse("44444444-4444-4444-4444-444444444444"), node1, "CONNECTING");
 
     // 播种 5 个 Tool Work
     SeededTool toolSeed1 = seedTool(store);
@@ -541,7 +531,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
     EnvironmentId env = EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
-    seedEnvironmentConnection(jdbc, env, "daemon-1", node1, "READY");
+    seedEnvironmentConnection(jdbc, env, node1, "READY");
 
     SeededTool seededTool = seedTool(store);
     UUID toolId = seededTool.toolId();
@@ -565,7 +555,7 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
     assertEquals(leaseToken1, claim.leaseToken());
 
     // 守护进程在排空期间重新连接到 node2
-    seedEnvironmentConnection(jdbc, env, "daemon-2", node2, "READY");
+    seedEnvironmentConnection(jdbc, env, node2, "READY");
 
     // 未 release 前 node2 无法抢占
     assertTrue(
@@ -593,28 +583,37 @@ class PostgresqlWorkTest extends HarnessStoreWorkContract {
   }
 
   private static void seedEnvironment(JdbcTemplate jdbc, EnvironmentId env) {
+    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, name, note, registration_token_hash, daemon_config, version)
-        values (?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
+        insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
+        values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{"studioUrl":"https://studio.example.com","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, 0)
         on conflict (id) do nothing
         """,
         env.value(),
+        ownerId,
         "env-" + env.value().toString().substring(0, 8),
         "token-" + env.value());
   }
 
   /** 按 V1 environment_connection 表形状播种一条 daemon 连接路由，供 claim affinity 断言使用。 */
   private static void seedEnvironmentConnection(
-      JdbcTemplate jdbc, EnvironmentId env, String daemonId, UUID node, String status) {
+      JdbcTemplate jdbc, EnvironmentId env, UUID node, String status) {
     seedEnvironment(jdbc, env);
     jdbc.update(
         """
-        insert into environment_connection (environment_id, owner_node_id, lease_token, status, ready_metadata, last_seen_at, lease_until)
-        values (?, ?, gen_random_uuid(), ?, ?::jsonb, statement_timestamp(), statement_timestamp() + interval '60 seconds')
+        insert into environment_connection
+            (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+             daemon_public_key, status, ready_metadata, last_seen_at, lease_until)
+        values (?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+            decode(repeat('01', 32), 'hex'), ?, ?::jsonb, statement_timestamp(),
+            statement_timestamp() + interval '60 seconds')
         on conflict (environment_id) do update
         set owner_node_id = excluded.owner_node_id,
+            daemon_instance_id = excluded.daemon_instance_id,
+            route_generation = excluded.route_generation,
+            daemon_public_key = excluded.daemon_public_key,
             status = excluded.status,
             ready_metadata = excluded.ready_metadata,
             last_seen_at = excluded.last_seen_at,

@@ -14,6 +14,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionTestSupport;
@@ -433,20 +434,22 @@ class ClusterLeaseReapPostgresIntegrationTest extends PostgresSchemaSupport {
   }
 
   private void seedEnvironmentConnection(UUID owner, long secondsFromNow) {
+    UUID ownerUserId = EnvironmentTestFixtures.insertOwner(jdbcTemplate);
     jdbc.sql(
             """
-        insert into environment (id, name, note, registration_token_hash, daemon_config, version)
-        values (?, 'lease-test-environment', 'retained', repeat('a', 64),
+        insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
+        values (?, ?, 'lease-test-environment', 'retained', repeat('a', 64),
             '{"studioUrl":"https://studio.example.com"}'::jsonb, 0)
         """)
-        .param(ENVIRONMENT_ID)
+        .params(ENVIRONMENT_ID, ownerUserId)
         .update();
     jdbc.sql(
             """
         insert into environment_connection
-            (environment_id, owner_node_id, lease_token, status, ready_metadata,
-             recent_events, last_seen_at, lease_until)
-        values (?, ?, ?, 'READY', '{"host":"retained"}'::jsonb, '[{"event":"retained"}]'::jsonb,
+            (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+             daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until)
+        values (?, ?, ?, gen_random_uuid(), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
+            'READY', '{"host":"retained"}'::jsonb, '[{"event":"retained"}]'::jsonb,
             statement_timestamp() + (? * interval '1 second') - interval '1 minute',
             statement_timestamp() + (? * interval '1 second'))
         """)

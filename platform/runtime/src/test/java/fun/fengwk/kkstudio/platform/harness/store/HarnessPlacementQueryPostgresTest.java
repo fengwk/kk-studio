@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 
@@ -123,12 +124,14 @@ class HarnessPlacementQueryPostgresTest {
 
   private UUID environment(int index) {
     UUID id = new UUID(0L, index);
+    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, name, registration_token_hash, daemon_config)
-        values (?, ?, ?, '{}'::jsonb)
+        insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)
+        values (?, ?, ?, ?, '{}'::jsonb)
         """,
         id,
+        ownerId,
         "environment-" + index,
         Integer.toString(index).repeat(64));
     return id;

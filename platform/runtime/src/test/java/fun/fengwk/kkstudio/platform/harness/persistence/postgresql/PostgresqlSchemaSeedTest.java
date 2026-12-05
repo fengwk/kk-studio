@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.persistence.postgresql;
 
 import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.applyCanvasTestDatabase;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -29,7 +28,6 @@ import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.ArrayList;
@@ -101,19 +99,16 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       assertE2eSeedContent(conn);
       assertRepeatableMigrationRecorded(conn, "e2e seed");
     }
-    // Catalog 标识就是名称；任何 seed 行都不会消耗业务序列。
-    // 后续插入必须不会与确定性 seed id 冲突。
-    assertDoesNotThrow(
-        () -> {
-          try (Connection conn = newConnection();
-              PreparedStatement ps =
-                  conn.prepareStatement(
-                      "insert into provider (name, provider_type, config) values (?,"
-                          + " 'openai', '{}'::jsonb)")) {
-            ps.setString(1, "post-seed-provider");
-            ps.executeUpdate();
-          }
-        });
+    // 播种后，同一用户仍能用新 UUID 创建自己的 Provider。
+    try (Connection conn = newConnection();
+        Statement st = conn.createStatement()) {
+      assertEquals(
+          1,
+          st.executeUpdate(
+              "insert into provider (id, owner_user_id, name, provider_type, config)"
+                  + " select gen_random_uuid(), id, 'post-seed-provider', 'openai', '{}'::jsonb"
+                  + " from studio_user where username = 'kkstudio'"));
+    }
   }
 
   @Test
@@ -153,22 +148,28 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
             "claude-fable-5-dd-3M-xaMiniM",
             singleString(
                 st,
-                "select model_id from model"
-                    + " where provider_name = 'minimax-anthropic' and name = 'MiniMax-M3'"),
+                "select m.model_id from model m"
+                    + " join provider p on p.owner_user_id = m.owner_user_id"
+                    + " and p.id = m.provider_id"
+                    + " where p.name = 'minimax-anthropic' and m.name = 'MiniMax-M3'"),
             "minimax-anthropic/MiniMax-M3 must carry its real upstream wire model identity");
         assertEquals(
             "minimax/MiniMax-M3-Responses,minimax-anthropic/MiniMax-M3",
             singleString(
                 st,
-                "select string_agg(provider_name || '/' || name, ',' order by provider_name, name)"
-                    + " from model where name <> model_id"),
+                "select string_agg(p.name || '/' || m.name, ',' order by p.name, m.name)"
+                    + " from model m join provider p on p.owner_user_id = m.owner_user_id"
+                    + " and p.id = m.provider_id where m.name <> m.model_id"),
             "only the two MiniMax rows may differ between logical name and wire modelId");
 
         JsonNode geminiVariants =
             OBJECT_MAPPER.readTree(
                 singleString(
                     st,
-                    "select (config->'variants')::text from model where provider_name = 'google' and name = 'gemini-3.8-flash'"));
+                    "select (m.config->'variants')::text from model m"
+                        + " join provider p on p.owner_user_id = m.owner_user_id"
+                        + " and p.id = m.provider_id"
+                        + " where p.name = 'google' and m.name = 'gemini-3.8-flash'"));
         JsonNode minimalVariant = null;
         for (JsonNode v : geminiVariants) {
           if ("minimal".equals(v.path("id").asText())) {
@@ -286,12 +287,9 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
     }
   }
 
-  /**
-   * 验证当 repeatable migration 文件 checksum 发生变化时，Flyway 能够真实重跑该 repeatable migration 并记录第二次 成功执行历史，同时
-   * seed 的确定性 replacement 能够将被人为篡改的数据（包括多余行和被修改的属性）彻底收敛恢复为 SQL 最新期望值。
-   */
+  /** 验证 checksum 变化后 Flyway 重跑 seed、恢复 seed 管理的行，同时保留用户新增的模型。 */
   @Test
-  void repeatableMigrationReplaysAndConvergesOnChecksumChange() throws Exception {
+  void repeatableMigrationRestoresSeedRowsAndPreservesUserRows() throws Exception {
     Path tempDir = Files.createTempDirectory("flyway-repeatable-replay-test");
     try {
       Path migrationDir = Files.createDirectories(tempDir.resolve("migration"));
@@ -324,7 +322,7 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
             1L);
         assertFixtureSeedPresent(conn);
 
-        // 2. 人为篡改 seed-owned 数据：修改属性并插入陈旧/多余行
+        // 2. 人为篡改 seed 管理的行，并为同一 Provider 插入测试用户模型。
         try (Statement st = conn.createStatement()) {
           st.executeUpdate("update provider set credential = 'tampered-key' where name = 'stub'");
           st.executeUpdate(
@@ -332,16 +330,17 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                   + " 'default-assistant'");
           st.executeUpdate(
               "insert into model"
-                  + " (name, kind, provider_name, model_id, description, config) "
-                  + "values ('extraneous-stub-model', 'MODEL', 'stub', 'stub-wire-extra',"
-                  + " 'extraneous', '{}'::jsonb)");
+                  + " (id, owner_user_id, name, kind, provider_id, model_id, description, config) "
+                  + "values (md5('kkstudio:test:user-stub-model')::uuid,"
+                  + " '00000000-0000-0000-0000-000000000001', 'user-stub-model', 'MODEL',"
+                  + " md5('kkstudio:fixture:provider:stub')::uuid, 'stub-wire-extra',"
+                  + " 'user model', '{}'::jsonb)");
         }
         assertSingleLong(
             conn,
             "select count(*) from provider where name = 'stub' and credential ="
                 + " 'tampered-key'",
             1L);
-        assertSingleLong(conn, "select count(*) from model where provider_name = 'stub'", 2L);
 
         // 3. 修改 R__fixture_seed.sql 内容，触发 checksum 变化
         String updatedRDevContent =
@@ -358,9 +357,17 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                 + " 'fixture seed' and success = true",
             2L);
 
-        // 6. 断言 seed 数据被确定性收敛恢复：tampered 属性恢复，多余的 extraneous model 被清除
+        // 6. seed 管理的行恢复，用户模型不被删除。
         assertFixtureSeedPresent(conn);
-        assertSingleLong(conn, "select count(*) from model where provider_name = 'stub'", 1L);
+        try (Statement st = conn.createStatement()) {
+          assertEquals(
+              "You are the local acceptance stub assistant for kk-studio.",
+              singleString(st, "select system_prompt from agent where name = 'default-assistant'"));
+        }
+        assertSingleLong(
+            conn,
+            "select count(*) from model where id = md5('kkstudio:test:user-stub-model')::uuid",
+            1L);
       }
     } finally {
       deleteRecursively(tempDir);
@@ -437,23 +444,15 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
     assertSingleCount(conn, "agent", 1L);
     try (Statement st = conn.createStatement()) {
       assertEquals(
-          "MiniMax-M2.7:high",
+          "minimax:MiniMax-M2.7:MODEL:high",
           singleString(
               st,
-              "select (a.execution -> 'settings' ->> 'modelName') || ':'"
-                  + " || (a.execution -> 'settings' ->> 'variant')"
+              "select p.name || ':' || m.name || ':' || m.kind || ':' || (a.config ->> 'variant')"
                   + " from agent a"
-                  + " where a.name = 'default-assistant' and a.execution ->> 'driver' = 'builtin'"),
-          "the default E2E agent must remain bound to the global model name MiniMax-M2.7");
-      assertEquals(
-          "minimax:MODEL",
-          singleString(
-              st,
-              "select m.provider_name || ':' || m.kind"
-                  + " from agent a"
-                  + " join model m on m.name = a.execution -> 'settings' ->> 'modelName'"
-                  + " where a.name = 'default-assistant'"),
-          "the default E2E agent model must resolve to the minimax MODEL row");
+                  + " join model m on m.owner_user_id = a.owner_user_id and m.id = a.default_model_id"
+                  + " join provider p on p.owner_user_id = m.owner_user_id and p.id = m.provider_id"
+                  + " where a.name = 'default-assistant' and a.driver = 'builtin'"),
+          "the default E2E agent must use its owner's minimax MODEL with the high variant");
     }
     assertPiModelCatalog(conn);
   }
@@ -485,9 +484,10 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
                       + "'modelId', m.model_id,"
                       + "'description', m.description,"
                       + "'config', m.config"
-                      + ") order by m.provider_name, m.name)::text"
+                      + ") order by p.name, m.name)::text"
                       + " from model m"
-                      + " join provider p on p.name = m.provider_name"
+                      + " join provider p on p.owner_user_id = m.owner_user_id"
+                      + " and p.id = m.provider_id"
                       + " where m.kind = 'MODEL'"));
       assertEquals(
           canonicalModels(expected),
@@ -530,8 +530,10 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(provider_name || '/' || name || '|' || version,"
-                  + " ';' order by provider_name, name) from model"));
+              "select string_agg(p.name || '/' || m.name || '|' || m.version,"
+                  + " ';' order by p.name, m.name) from model m"
+                  + " join provider p on p.owner_user_id = m.owner_user_id"
+                  + " and p.id = m.provider_id"));
       sb.append('|');
       sb.append(
           singleString(
@@ -572,9 +574,11 @@ class PostgresqlSchemaSeedTest extends PostgresSchemaSupport {
       sb.append(
           singleString(
               st,
-              "select string_agg(provider_name || '/' || name || '|' || coalesce(description, '')"
-                  + " || '|' || config::text || '|' || version,"
-                  + " ';' order by provider_name, name) from model"));
+              "select string_agg(p.name || '/' || m.name || '|' || coalesce(m.description, '')"
+                  + " || '|' || m.config::text || '|' || m.version,"
+                  + " ';' order by p.name, m.name) from model m"
+                  + " join provider p on p.owner_user_id = m.owner_user_id"
+                  + " and p.id = m.provider_id"));
       sb.append('|');
       sb.append(
           singleString(

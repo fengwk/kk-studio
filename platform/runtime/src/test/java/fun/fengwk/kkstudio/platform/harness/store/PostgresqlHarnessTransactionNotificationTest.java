@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 
 import javax.sql.DataSource;
@@ -858,22 +859,31 @@ class PostgresqlHarnessTransactionNotificationTest {
 
   private static void seedEnvironmentConnection(
       JdbcTemplate jdbc, EnvironmentId environment, UUID node) {
+    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
         """
-        insert into environment (id, name, note, registration_token_hash, daemon_config, version)
-        values (?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
+        insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)
+        values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),
             '{"studioUrl":"https://studio.example.com","bashExecutable":null,"lsp":null,"proxyUrl":null}'::jsonb, 0)
         on conflict (id) do nothing
         """,
         environment.value(),
+        ownerId,
         "env-" + environment.value().toString().substring(0, 8),
         "token-" + environment.value());
     jdbc.update(
         """
-        insert into environment_connection (environment_id, owner_node_id, lease_token, status, ready_metadata, last_seen_at, lease_until)
-        values (?, ?, gen_random_uuid(), 'READY', '{}'::jsonb, statement_timestamp(), statement_timestamp() + interval '60 seconds')
+        insert into environment_connection
+            (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+             daemon_public_key, status, ready_metadata, last_seen_at, lease_until)
+        values (?, ?, gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+            decode(repeat('01', 32), 'hex'), 'READY', '{}'::jsonb, statement_timestamp(),
+            statement_timestamp() + interval '60 seconds')
         on conflict (environment_id) do update
         set owner_node_id = excluded.owner_node_id,
+            daemon_instance_id = excluded.daemon_instance_id,
+            route_generation = excluded.route_generation,
+            daemon_public_key = excluded.daemon_public_key,
             status = excluded.status,
             ready_metadata = excluded.ready_metadata,
             last_seen_at = excluded.last_seen_at,

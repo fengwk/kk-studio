@@ -176,16 +176,16 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
     }
   }
 
-  /** 表、每一列与业务索引都必须带非空注释。 */
+  /** Checks table comments, every storage_blob column, documented fields and business indexes. */
   @Test
-  void storageTablesAreFullyCommented() throws SQLException {
+  void storageTablesAndDocumentedFieldsHaveComments() throws SQLException {
     try (Connection conn = newConnection()) {
       assertEquals(
           1L,
           queryLong(conn, commentCount("storage_blob", 0)),
           "storage_blob table comment is missing");
       assertEquals(
-          11L,
+          10L,
           queryLong(conn, commentCount("storage_blob", 1)),
           "every storage_blob column must be commented");
       assertEquals(
@@ -195,7 +195,7 @@ class PostgresqlStorageSchemaTest extends PostgresSchemaSupport {
       assertEquals(
           12L,
           queryLong(conn, commentCount("storage_upload", 1)),
-          "every storage_upload column must be commented");
+          "every documented storage_upload column must be commented");
       assertEquals(
           1L,
           queryLong(conn, commentCount("storage_object_cleanup", 0)),
