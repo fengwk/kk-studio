@@ -15,6 +15,7 @@
 //   {"event":"stage","stage":"<safe fixed name>"}
 //   {"event":"workbench-ready"}
 //   {"event":"editor-ready"}
+//   {"event":"active-editor-restored","iteration":<n>}
 //   {"event":"dirty-ready","cookie":"<session-cookie>"}
 //   {"event":"terminal-success"}
 //   {"event":"websocket-duplex","sent":<n>,"received":<n>,"viewFrames":true}
@@ -552,6 +553,33 @@ async function run(config, lines) {
     }
 
     emit({ event: 'workbench-ready' })
+
+    if (config.scenario === 'active-editor-reload') {
+      page.on('dialog', (dialog) => { void dialog.accept() })
+      const viewPath = `/ide/${config.environmentId}/${config.viewId}/`
+      for (let iteration = 1; iteration <= 20; iteration++) {
+        const next = await lines.next()
+        if (next.done || JSON.parse(next.value).continue !== true) throw namedError('ProtocolError')
+        const name = iteration % 2 === 1 ? 'editable.txt' : 'alternate.txt'
+        const row = page.locator('.explorer-folders-view').getByText(name, { exact: true })
+        const active = page.locator('.tab[aria-selected="true"]').filter({ hasText: name })
+        stage(`activate-editor-${iteration}`)
+        await row.dblclick({ timeout: WORKBENCH_TIMEOUT })
+        await active.waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+        // Alternate files and reload immediately: the previous layout cannot satisfy the assertion.
+        stage(`reload-active-editor-${iteration}`)
+        const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT })
+        if (!response?.ok() || new URL(response.url()).pathname !== viewPath) {
+          throw namedError('GatewayReloadFailed')
+        }
+        await active.waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
+        emit({ event: 'active-editor-restored', iteration })
+      }
+      await browser.close()
+      browser = null
+      emit({ event: 'done' })
+      return
+    }
 
     if (config.scenario === 'attachment') {
       stage('attachment-editor')
