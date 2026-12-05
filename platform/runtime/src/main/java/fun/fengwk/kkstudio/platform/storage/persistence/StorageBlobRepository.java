@@ -175,7 +175,8 @@ public class StorageBlobRepository {
             """
             select b.id from storage_blob b
             where b.ref_count = 0
-              and not exists (select 1 from storage_upload u where u.blob_id = b.id)
+              and not exists (select 1 from storage_upload u
+                              where u.upload_kind = 'BLOB' and u.blob_id = b.id)
             order by b.updated_at limit :limit
             """)
         .param("limit", limit)

@@ -1,0 +1,297 @@
+package fun.fengwk.kkstudio.platform.storage;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
+import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+
+class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport {
+  private static final String SHA256 = "a".repeat(64);
+  private static final String CREATE_HASH = "b".repeat(64);
+  private static final String CWD = "/work/chat";
+
+  @Autowired private TempUploadReceiptService service;
+  @Autowired private TempUploadReceiptRepository receipts;
+  @Autowired private StorageUploadRepository blobUploads;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private PlatformTransactionManager transactionManager;
+  // Exercise the port's access decision without loading the downstream ChatSpace composition root.
+  @MockitoBean private ChatSpaceAccess access;
+  @MockitoBean private StorageMaintenance maintenance;
+
+  private final UUID owner = UUID.randomUUID();
+  private final UUID space = UUID.randomUUID();
+  private final UUID env = UUID.randomUUID();
+  private final UUID session = UUID.randomUUID();
+  private TransactionTemplate tx;
+
+  @BeforeEach
+  void createTarget() {
+    tx = new TransactionTemplate(transactionManager);
+    jdbc.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'uploader', 'x', 'USER')",
+        owner);
+    jdbc.update("insert into chat_space(id, title) values (?, 'Target')", space);
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'target', '{}'::jsonb)",
+        env,
+        owner);
+    jdbc.update(
+        "insert into harness_session(id, name, created_at) values (?, 'Target session', now())",
+        session);
+    jdbc.update(
+        """
+        insert into chat_space_item(chat_space_id, position, harness_session_id, created_by_user_id, environment_id, cwd)
+        values (?, 0, ?, ?, ?, ?)
+        """,
+        space,
+        session,
+        owner,
+        env,
+        CWD);
+  }
+
+  @Test
+  void sameEntryRegistrationWaitsForTheWinnerAndConflictingFactsDoNotOverwrite() throws Exception {
+    Registration input = publication(existingSession());
+    UUID id = input.managedEntryId();
+    assertEquals(
+        id, whileWinnerUncommitted(() -> service.register(input), () -> service.register(input)));
+    assertEquals(id, service.register(input));
+    var changed =
+        new Registration(
+            input.binding(),
+            id,
+            input.filename(),
+            input.mediaType(),
+            input.sizeBytes() + 1,
+            input.sha256(),
+            input.expiresAt());
+    assertEquals(
+        "TEMP_RECEIPT_CONFLICT",
+        assertThrows(DomainException.class, () -> service.register(changed)).reason());
+    assertEquals(input, receipts.find(id).orElseThrow().registration());
+  }
+
+  @Test
+  void allSendBindingsAreCheckedBeforeMutatingTheReceipt() {
+    Binding target = existingSession();
+    UUID id = service.register(publication(target));
+    for (Binding mismatch :
+        List.of(
+            new Binding(UUID.randomUUID(), space, session, null, env, CWD),
+            new Binding(owner, UUID.randomUUID(), session, null, env, CWD),
+            new Binding(owner, space, UUID.randomUUID(), null, env, CWD),
+            new Binding(owner, space, null, CREATE_HASH, env, CWD),
+            new Binding(owner, space, session, null, UUID.randomUUID(), CWD),
+            new Binding(owner, space, session, null, env, "/another/cwd"))) {
+      assertReason("TEMP_RECEIPT_BINDING_MISMATCH", id, mismatch);
+      assertFalse(receipts.find(id).orElseThrow().consumed());
+    }
+    Reference reference = consume(id, target);
+    assertEquals(".kk-studio/temp/" + env + "/" + id + "/notes.txt", reference.relativePath());
+    assertEquals(CWD, reference.cwd());
+    assertTrue(receipts.find(id).orElseThrow().consumed());
+  }
+
+  @Test
+  void newSessionUsesTheCreationHashAndConsumptionRollsBackWithSend() {
+    Binding target = new Binding(owner, space, null, CREATE_HASH, env, CWD);
+    UUID id = service.register(publication(target));
+    assertReason(
+        "TEMP_RECEIPT_BINDING_MISMATCH", id, new Binding(owner, space, null, SHA256, env, CWD));
+    assertThrows(IllegalTransactionStateException.class, () -> service.consume(id, target));
+    tx.executeWithoutResult(
+        status -> {
+          assertEquals(id, service.consume(id, target).managedEntryId());
+          status.setRollbackOnly();
+        });
+    assertFalse(receipts.find(id).orElseThrow().consumed());
+    assertEquals(id, consume(id, target).managedEntryId());
+    assertReason("TEMP_RECEIPT_CONSUMED", id, target);
+  }
+
+  @Test
+  void concurrentConsumptionWaitsForTheWinnerAndOnlyOneCommits() throws Exception {
+    Binding target = existingSession();
+    UUID id = service.register(publication(target));
+    String rivalReason =
+        whileWinnerUncommitted(
+            () -> assertEquals(id, service.consume(id, target).managedEntryId()),
+            () -> assertThrows(DomainException.class, () -> consume(id, target)).reason());
+    assertEquals("TEMP_RECEIPT_CONSUMED", rivalReason);
+    assertTrue(receipts.find(id).orElseThrow().consumed());
+    assertEquals(0, jdbc.queryForObject("select count(*) from storage_blob", Integer.class));
+    assertEquals(
+        0, jdbc.queryForObject("select count(*) from storage_object_cleanup", Integer.class));
+  }
+
+  @Test
+  void readChecksCurrentEnvironmentAccessAndExpiryEvenAfterConsumption() {
+    UUID id = service.register(publication(existingSession()));
+    UUID reader = UUID.randomUUID();
+    assertEquals(
+        "TEMP_RECEIPT_READ_FORBIDDEN",
+        assertThrows(
+                DomainException.class, () -> service.authorizeRead(reader, UUID.randomUUID(), id))
+            .reason());
+    verifyNoInteractions(access);
+    when(access.canUseEnv(reader, env, space)).thenReturn(true, false);
+    assertEquals(consume(id, existingSession()), service.authorizeRead(reader, space, id));
+    assertEquals(
+        "TEMP_RECEIPT_READ_FORBIDDEN",
+        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+            .reason());
+    expire(id);
+    assertUnavailableForRead(reader, id);
+    assertEquals(1, receipts.deleteExpiredBatch());
+    assertUnavailableForRead(reader, id);
+  }
+
+  @Test
+  void cleanupUsesTempExpiryAndBlobWorkflowNeverSeesTheReceipt() {
+    Binding target = existingSession();
+    UUID live = service.register(publication(target));
+    UUID used = service.register(publication(target));
+    UUID expired = service.register(publication(target));
+    consume(used, target);
+    expire(expired);
+    assertReason("TEMP_RECEIPT_UNAVAILABLE", expired, target);
+    assertFalse(receipts.find(expired).orElseThrow().consumed());
+    UUID blobUpload = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into storage_upload(id, candidate_blob_id, filename, declared_media_type, declared_size, declared_sha256)
+        values (?, ?, 'blob.txt', 'text/plain', 1, ?)
+        """,
+        blobUpload,
+        UUID.randomUUID(),
+        SHA256);
+    assertReason("TEMP_RECEIPT_UNAVAILABLE", blobUpload, target);
+
+    Instant now = Instant.now();
+    UUID token = UUID.randomUUID();
+    assertEquals(
+        List.of(blobUpload), blobUploads.listCleanupCandidateIds(16, now, now.plusSeconds(60)));
+    assertNull(blobUploads.getById(live));
+    tx.executeWithoutResult(
+        status -> {
+          assertNull(blobUploads.getByIdForUpdate(live));
+          assertNull(blobUploads.getOwnedByIdForUpdate(live, owner));
+          assertFalse(blobUploads.recordPresignedPutExpiry(live, now.plusSeconds(60)));
+          assertFalse(blobUploads.markCleanupRequested(live, now));
+          assertFalse(blobUploads.setBlobIdIfNull(live, UUID.randomUUID(), now.minusSeconds(60)));
+          assertNull(blobUploads.claimById(live, now, now.plusSeconds(60), token));
+          assertFalse(blobUploads.finalizePending(live, token));
+        });
+    assertEquals(1, receipts.deleteExpiredBatch());
+    assertTrue(receipts.find(expired).isEmpty());
+    assertFalse(receipts.find(live).orElseThrow().consumed());
+    assertTrue(receipts.find(used).orElseThrow().consumed());
+    assertEquals(blobUpload, blobUploads.getById(blobUpload).getId());
+  }
+
+  private Binding existingSession() {
+    return new Binding(owner, space, session, null, env, CWD);
+  }
+
+  private static Registration publication(Binding target) {
+    return new Registration(
+        target,
+        UUID.randomUUID(),
+        "notes.txt",
+        "text/plain",
+        14,
+        SHA256,
+        Instant.now().plus(Duration.ofHours(1)));
+  }
+
+  private Reference consume(UUID id, Binding target) {
+    return tx.execute(status -> service.consume(id, target));
+  }
+
+  private void expire(UUID id) {
+    jdbc.update(
+        """
+        update storage_upload set created_at = now() - interval '2 hours',
+            consumed_at = case when consumed_at is not null then now() - interval '90 minutes' end,
+            expires_at = now() - interval '1 hour' where id = ?
+        """,
+        id);
+  }
+
+  private void assertReason(String reason, UUID id, Binding target) {
+    assertEquals(reason, assertThrows(DomainException.class, () -> consume(id, target)).reason());
+  }
+
+  private void assertUnavailableForRead(UUID reader, UUID id) {
+    assertEquals(
+        "TEMP_RECEIPT_UNAVAILABLE",
+        assertThrows(DomainException.class, () -> service.authorizeRead(reader, space, id))
+            .reason());
+  }
+
+  // Observe a real PostgreSQL lock wait before allowing the winner to commit; no timing race
+  // decides the test.
+  private <T> T whileWinnerUncommitted(Runnable winner, Supplier<T> rival) throws Exception {
+    var executor = Executors.newSingleThreadExecutor();
+    try {
+      var result =
+          tx.execute(
+              status -> {
+                int pid = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                winner.run();
+                var pending = executor.submit(rival::get);
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                while (!pending.isDone() && System.nanoTime() < deadline) {
+                  if (jdbc.queryForObject(
+                      "select exists (select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid)))",
+                      Boolean.class,
+                      pid)) {
+                    return pending;
+                  }
+                  try {
+                    Thread.sleep(20);
+                  } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
+                  }
+                }
+                throw new AssertionError("rival did not wait on the winner's transaction");
+              });
+      return result.get(10, TimeUnit.SECONDS);
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+}

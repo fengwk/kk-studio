@@ -64,7 +64,7 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
 | [orchestration](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration) | 通用执行编排：命令接受、空闲分支与复制、Session 深删除；资源归属与授权由 Workspace 的 `ResourceOwnership` 和 Platform `ResourceAccess` 协作 |
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
-| [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | 上传、Blob owner 引用、S3、媒体探针与预览、耐久对象清理 |
+| [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | Temp 上传回执、正式 Blob 上传与持有、S3、媒体探针与预览、耐久对象清理 |
 | [environment](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) | Environment CRUD、注册令牌、路由租约与宿主信息 |
 | [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与共享 [`ClusterHttpTransport`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)；短 HTTP 请求用于 IDE 元数据、Environment 运行态与实时 payload 回拉 |
 | [pluginhost](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost) | 插件宿主：PluginProperties、安全管理面、凭据存储/刷新与资源传输实现；纯 SPI 契约在 [Platform Plugin API](platform-plugin-api.md)，与宿主包名隔离 |
@@ -447,6 +447,22 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 [`HarnessResourceConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/configuration/HarnessResourceConfiguration.java)
 在 Harness 边界装配 Provider 与 Tool history 的资源物化器，消费全局 Storage 服务；
 Storage 不 import Harness，存储设施与执行资源边界各自装配。
+
+### 宿主 Temp 上传回执
+
+[`TempUploadReceiptService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/TempUploadReceiptService.java)
+只接受受信发布处理方登记，经验证的受管条目 UUID 同时是回执 ID。`TEMP` 行记录上传者、空间、已有会话 ID 或新建请求摘要（二选一）、
+Environment、cwd、实际文件元数据以及宿主给出的期限。回执行保留期间，同一条目重报相同事实返回同一 ID；事实不同时拒绝覆盖。
+
+发送接受事务用 Actor 和实际发送目标逐项复核绑定，再锁定消费有效回执。未通过校验不写行；已消费回执不能再消费。消费返回由 Storage 推导的
+cwd 相对路径 `.kk-studio/temp/{environmentId}/{managedEntryId}/{filename}` 及受管引用，不创建 Blob，也不访问 S3。
+读取授权按绑定的空间和 Environment 检查 `ChatSpaceAccess.canUseEnv`，不沿用上传或发送时的授权。授权结果供宿主按条目 ID 申请读取租约；
+宿主负责实际文件是否仍在，Studio 回执不是文件存活证明。
+
+维护循环按 `expires_at` 分批删除到期 `TEMP` 行，无论是否消费；删除不改写已提交消息。`BLOB` 查询与清理只处理正式上传行，
+仍使用原有的上传 TTL 和对象清理流程。
+
+### 正式 Blob 上传与持有
 
 `storage_blob.ref_count` 是 Blob 生命周期的唯一事实：正数表示可用，零表示待删除；不另存状态字段。
 正引用的 Blob 按 `(sha256, size_bytes)` 去重，upload、Session 与 Canvas 的持有边共同贡献引用计数。

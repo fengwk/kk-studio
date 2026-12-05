@@ -1,0 +1,108 @@
+package fun.fengwk.kkstudio.platform.storage.service.model;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+/** Immutable host publication facts, send binding, and the managed reference used by callers. */
+public record TempUploadReceipt(Registration registration, boolean consumed) {
+  private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
+
+  /** For consumption, the caller constructs this independently from the Actor and send target. */
+  public record Binding(
+      UUID userId,
+      UUID chatSpaceId,
+      UUID harnessSessionId,
+      String createRequestHash,
+      UUID environmentId,
+      String cwd) {
+    public Binding {
+      Objects.requireNonNull(userId, "userId");
+      Objects.requireNonNull(chatSpaceId, "chatSpaceId");
+      Objects.requireNonNull(environmentId, "environmentId");
+      if ((harnessSessionId == null) == (createRequestHash == null)) {
+        throw new IllegalArgumentException(
+            "exactly one session ID or create request hash is required");
+      }
+      if (createRequestHash != null) {
+        requireHash(createRequestHash);
+      }
+      requireText(cwd, Integer.MAX_VALUE, "cwd");
+    }
+  }
+
+  public record Registration(
+      Binding binding,
+      UUID managedEntryId,
+      String filename,
+      String mediaType,
+      long sizeBytes,
+      String sha256,
+      Instant expiresAt) {
+    public Registration {
+      Objects.requireNonNull(binding, "binding");
+      Objects.requireNonNull(managedEntryId, "managedEntryId");
+      requireText(filename, 512, "filename");
+      if (filename.endsWith(".")
+          || filename.endsWith(" ")
+          || filename.equals(".gitignore")
+          || filename.toLowerCase(Locale.ROOT).endsWith(".part")
+          || filename.indexOf('/') >= 0
+          || filename.indexOf('\\') >= 0
+          || filename.indexOf(':') >= 0) {
+        throw new IllegalArgumentException("filename must name a published managed entry");
+      }
+      requireText(mediaType, 256, "mediaType");
+      if (sizeBytes < 0) {
+        throw new IllegalArgumentException("sizeBytes must be nonnegative");
+      }
+      requireHash(sha256);
+      // V1 stores millisecond timestamps; never extend the deadline supplied by the host.
+      expiresAt = Objects.requireNonNull(expiresAt, "expiresAt").truncatedTo(ChronoUnit.MILLIS);
+    }
+
+    public Reference reference() {
+      String relativePath =
+          ".kk-studio/temp/" + binding.environmentId() + "/" + managedEntryId + "/" + filename;
+      return new Reference(
+          managedEntryId,
+          binding.environmentId(),
+          binding.cwd(),
+          relativePath,
+          filename,
+          mediaType,
+          sizeBytes,
+          sha256,
+          expiresAt);
+    }
+  }
+
+  public record Reference(
+      UUID managedEntryId,
+      UUID environmentId,
+      String cwd,
+      String relativePath,
+      String filename,
+      String mediaType,
+      long sizeBytes,
+      String sha256,
+      Instant expiresAt) {}
+
+  private static void requireHash(String value) {
+    if (value == null || !SHA256.matcher(value).matches()) {
+      throw new IllegalArgumentException("expected a lowercase SHA-256 digest");
+    }
+  }
+
+  private static void requireText(String value, int maxLength, String field) {
+    if (value == null
+        || value.isBlank()
+        || value.indexOf('\0') >= 0
+        || value.codePointCount(0, value.length()) > maxLength) {
+      throw new IllegalArgumentException("invalid " + field);
+    }
+  }
+}
