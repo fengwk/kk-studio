@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { UserMessageBlock } from '@/features/thread/runtime/thread-panel/messages/UserMessageBlock'
 import { ResourceBlobUrlContext } from '@/features/thread/runtime/thread-panel/messages/ResourceBlobUrlContext'
+
+import { TempAttachmentContext } from './TempAttachmentChip'
+import type { ApplicationEventManager } from '@/shared/app-events/manager'
+import { TempFileError } from '@/platform/mux/tempFile'
 
 const text = (value: string) => ({ type: 'text' as const, text: value })
 const image = (name: string) => ({ type: 'resource' as const, blobId: name, name, mediaType: 'image/png' })
@@ -95,6 +99,21 @@ describe('UserMessageBlock ordered contents', () => {
     expect(blocks[0]).toHaveTextContent('前')
     expect(blocks[1]).toHaveTextContent('[gone.png]')
     expect(blocks[2]).toHaveTextContent('后')
+  })
+
+  it('reads the historical attachment by receipt and marks expired bytes unavailable', async () => {
+    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const openRelay = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
+    const events = { openRelay } as unknown as ApplicationEventManager
+    render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events }}>
+      <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.png', relativePath: '.kk-studio/temp/a/draft.png' }])} />
+    </TempAttachmentContext.Provider>)
+    const download = screen.getByRole('button', { name: /draft\.png/ })
+    fireEvent.click(download)
+    expect(openRelay).toHaveBeenCalledWith({ mode: 'read', receiptId, chatSpaceId: 'space' })
+    expect(await screen.findByText('资源不可用')).toBeInTheDocument()
+    expect(download).toBeDisabled()
+    expect(screen.queryByRole('img')).not.toBeInTheDocument()
   })
 
   // 无资源的纯文本展示模型无需构造内容数组，空文本不制造空块。

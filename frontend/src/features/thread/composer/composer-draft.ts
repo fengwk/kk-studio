@@ -68,7 +68,7 @@ export function clearSentComposerDraft(
   if (!scope) {
     return
   }
-  const sent = message.filter((part) => part.type !== 'ATTACHMENT').map((part) => (
+  const sent = message.filter((part) => part.type === 'TEXT' || part.type === 'RESOURCE').map((part) => (
     part.type === 'TEXT'
       ? { type: 'TEXT', text: part.text }
       : { type: 'RESOURCE', blobId: part.blobId, name: part.name, ...(part.imageTier ? { imageTier: part.imageTier } : {}) }

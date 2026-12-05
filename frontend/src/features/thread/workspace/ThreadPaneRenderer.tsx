@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
@@ -22,6 +22,8 @@ import {
   type ThreadCommand,
 } from '@/features/thread/runtime/thread-panel/thread-commands'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
+import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
+import { bindTempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
@@ -43,7 +45,12 @@ type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 const emptyEnvironments: EnvironmentSummaryDTO[] = []
 
 export function ThreadPaneRenderer(props: Props) {
-  return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
+  const events = useApplicationEvents()
+  const chatSpaceId = props.space.id
+  const access = useMemo(() => ({ events, chatSpaceId }), [events, chatSpaceId])
+  return <TempAttachmentContext.Provider value={access}>
+    <LoadedPane key={`${chatSpaceId}:${props.target.threadId}`} {...props} />
+  </TempAttachmentContext.Provider>
 }
 
 function LoadedPane(props: Props) {
@@ -109,6 +116,18 @@ function RootPane({
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
+  const placement = useQuery({
+    queryKey: [...workspaceKeys.tree(space.id), 'temp-placement'],
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/tree', { path: { spaceId: space.id } }, { signal }),
+    select: snapshot => snapshot.items?.find(item => item.harnessSessionId === sessionId) ?? null,
+    enabled: sessionId != null,
+  }).data
+  const tempUpload = useMemo(() => {
+    if (!sessionId || !placement?.environmentId || !placement.cwd) return null
+    return bindTempAttachmentUpload(applicationEvents, {
+      chatSpaceId: space.id, sessionId, environmentId: placement.environmentId, cwd: placement.cwd,
+    })
+  }, [applicationEvents, placement, sessionId, space.id])
   const { controller, draft, settingsStatus, selectModel, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
@@ -269,7 +288,8 @@ function RootPane({
                   pending: controller.pending,
                   disabled: composerDisabled,
                   focusOnEscape: active,
-                  scope: JSON.stringify([user?.id ?? '', threadId]),
+                  scope: JSON.stringify([user?.id ?? '', threadId, placement?.environmentId, placement?.cwd]),
+                  tempUpload,
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
