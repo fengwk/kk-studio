@@ -12,45 +12,17 @@ export const chatCatalog = {
   },
   'ai.runtime.draft.agent': { 'en-US': 'Session Agent', 'zh-CN': '会话 Agent' },
   'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
-  'ai.runtime.draft.agentSettings': { 'en-US': 'Agent settings', 'zh-CN': 'Agent 设置' },
-  'ai.runtime.draft.sendUnknown': {
-    'en-US': 'The send result is unknown. Retry to recover the original session.',
-    'zh-CN': '未收到发送结果。重试以继续原会话。',
-  },
-  'ai.runtime.draft.sendConflict': {
-    'en-US': 'This draft was already used to send a different message. Your message was not sent. Send again to start a new session.',
-    'zh-CN': '此草稿已用于发送另一条消息。你的消息未发送，再次发送可创建新会话。',
-  },
-  'ai.runtime.draft.invalidFolder': {
-    'en-US': 'This folder is no longer available. Choose another folder to send your message.',
-    'zh-CN': '此目录已不可用。请选择其他目录后再发送。',
-  },
-  'ai.runtime.draft.environmentDefault': { 'en-US': 'Space default', 'zh-CN': '空间默认' },
-  'ai.chat.noAgents': {
-    'en-US': 'No Agents available',
-    'zh-CN': '暂无可用 Agent',
-  },
   'ai.chat.history.liveUpdatesStopped': {
     'en-US': 'Live updates stopped. This thread may be out of date. Reload to reconnect.',
     'zh-CN': '实时更新已停止，此 Thread 的内容可能已过期。请重新加载页面以恢复连接。',
   },
-  'ai.runtime.branch.branchName': { 'en-US': 'Branch name', 'zh-CN': '分支名称' },
   'ai.runtime.branch.sessionName': { 'en-US': 'Session name', 'zh-CN': '会话名称' },
   'ai.runtime.branch.continueWithoutDraft': { 'en-US': 'Switch this pane to the new thread without carrying over unsent input.', 'zh-CN': '在当前窗格打开新 Thread，不带入未发送内容。' },
   'ai.runtime.branch.create': { 'en-US': 'Create', 'zh-CN': '创建' },
-  'ai.runtime.branch.suggestedTitle': { 'en-US': 'Branch {{number}}', 'zh-CN': '分支 {{number}}' },
   'ai.runtime.branch.suggestedFork': { 'en-US': '{{title}} · Fork', 'zh-CN': '{{title}} · 分叉' },
-  'ai.chat.branch.fromHere': {
-    'en-US': 'Branch from here',
-    'zh-CN': '从此处分支',
-  },
   'ai.chat.branch.forkSession': {
     'en-US': 'Fork to new session',
     'zh-CN': '从此处新建会话',
-  },
-  'ai.chat.branch.nameConflict': {
-    'en-US': 'This Session already has a thread or draft with this name. Choose another name.',
-    'zh-CN': '此会话已有同名 Thread 或草稿，请换一个名称。',
   },
   'ai.runtime.composer.placeholder': {
     'en-US': 'Enter a task (/ for commands)',
