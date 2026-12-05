@@ -24,9 +24,12 @@ const (
 )
 
 var (
-	ErrQuota        = errors.New("temp: Environment quota exceeded")
-	ErrExpired      = errors.New("temp: entry expired")
-	ErrNotPublished = errors.New("temp: entry is not published")
+	ErrQuota          = errors.New("temp: Environment quota exceeded")
+	ErrExpired        = errors.New("temp: entry expired")
+	ErrNotPublished   = errors.New("temp: entry is not published")
+	ErrUploadBusy     = errors.New("temp: upload is in progress")
+	ErrUploadConflict = errors.New("temp: upload metadata differs")
+	ErrRemoved        = errors.New("temp: entry was removed")
 )
 
 // Receipt describes a published file. RelativePath is relative to the working
@@ -46,6 +49,8 @@ type entry struct {
 	Name      string
 	Receipt   *Receipt // durable intent before linking; durable receipt after linking
 	Published bool
+	Upload    *Upload
+	Removed   bool // Upload tombstone: never reuse the operation after eviction.
 	charge    int64
 	writing   bool
 	holds     int
@@ -57,6 +62,7 @@ type Manager struct {
 	environment, manifest string
 	entries               map[string]*entry
 	byPath                map[string]*entry
+	uploads               map[string]*entry
 	used                  int64
 	now                   func() time.Time
 }
@@ -67,7 +73,7 @@ func Open(dataDir, environment string) (*Manager, error) {
 		return nil, errors.New("temp: absolute data directory and canonical Environment ID are required")
 	}
 	m := &Manager{environment: environment, manifest: filepath.Join(dataDir, "temp-manifest"), now: time.Now,
-		entries: make(map[string]*entry), byPath: make(map[string]*entry)}
+		entries: make(map[string]*entry), byPath: make(map[string]*entry), uploads: make(map[string]*entry)}
 	if err := m.load(); err != nil {
 		return nil, err
 	}
@@ -78,46 +84,68 @@ func Open(dataDir, environment string) (*Manager, error) {
 // It accepts a single ordinary file name, not a path. The caller must close the
 // writer to release an unpublished reservation.
 func (m *Manager) Reserve(cwd, name string, size int64) (*Writer, error) {
+	w, _, err := m.reserve(cwd, name, size, nil)
+	return w, err
+}
+
+func (m *Manager) reserve(cwd, name string, size int64, upload *Upload) (*Writer, *Receipt, error) {
 	if !filepath.IsAbs(cwd) || !validName(name) || size < 0 {
-		return nil, errors.New("temp: absolute cwd, plain file name and non-negative size are required")
-	}
-	cwd, err := filepath.EvalSymlinks(filepath.Clean(cwd))
-	if err != nil {
-		return nil, err
+		return nil, nil, errors.New("temp: absolute cwd, plain file name and non-negative size are required")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if upload != nil {
+		if e := m.uploads[upload.Key]; e != nil {
+			if *e.Upload != *upload || e.Name != name {
+				return nil, nil, ErrUploadConflict
+			}
+			receipt, err := m.uploadReceipt(e)
+			if !errors.Is(err, ErrNotPublished) {
+				return nil, receipt, err
+			}
+			if err := m.remove(e); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	cwd, err := filepath.EvalSymlinks(filepath.Clean(cwd))
+	if err != nil {
+		return nil, nil, err
+	}
 	parent, err := m.openEnvironment(cwd, true)
 	if err != nil {
-		return nil, fmt.Errorf("temp: prepare workspace: %w", err)
+		return nil, nil, fmt.Errorf("temp: prepare workspace: %w", err)
 	}
 	defer parent.Close()
 	if err := writable(parent); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := m.makeSpace(size); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	e := &entry{ID: uuid.New(), CWD: cwd, Name: name, charge: size, writing: true}
+	e := &entry{ID: uuid.New(), CWD: cwd, Name: name, charge: size, writing: true, Upload: upload}
 	if err := parent.Mkdir(e.ID, 0700); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := m.save(e); err != nil {
-		return nil, errors.Join(err, parent.Remove(e.ID))
+		return nil, nil, errors.Join(err, parent.Remove(e.ID))
+	}
+	if upload != nil {
+		m.uploads[upload.Key] = e
 	}
 	m.entries[e.ID] = e
 	m.byPath[m.path(e)] = e
 	m.used += size
 	root, _, err := openDirectory(parent, e.ID, false)
 	if err != nil {
-		return nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
+		return nil, nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
 	}
 	defer root.Close()
 	file, err := root.OpenFile(e.Name+".part", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
-		return nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
+		return nil, nil, errors.Join(err, parent.Remove(e.ID), m.forget(e))
 	}
-	return &Writer{manager: m, entry: e, file: file}, nil
+	return &Writer{manager: m, entry: e, file: file}, nil, nil
 }
 
 func (m *Manager) path(e *entry) string { return filepath.Join(e.CWD, m.relative(e.ID, e.Name)) }
@@ -127,7 +155,7 @@ func (m *Manager) path(e *entry) string { return filepath.Join(e.CWD, m.relative
 func (m *Manager) Lookup(id string) (Receipt, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if e := m.entries[id]; e != nil && e.Published {
+	if e := m.entries[id]; e != nil && e.Published && !e.Removed {
 		return *e.Receipt, true
 	}
 	return Receipt{}, false
@@ -176,23 +204,39 @@ func (m *Manager) WorkspaceForPath(path string) (string, bool) {
 }
 
 func (m *Manager) acquire(e *entry, read bool) (func(), error) {
+	root, _, err := m.available(e, read)
+	if err != nil {
+		return nil, err
+	}
+	root.Close()
+	return m.hold(e), nil
+}
+
+func (m *Manager) available(e *entry, read bool) (*os.Root, os.FileInfo, error) {
 	if e == nil || !e.Published {
-		return nil, ErrNotPublished
+		return nil, nil, ErrNotPublished
 	}
 	if read && !m.now().Before(e.Receipt.ExpiresAt) {
-		return nil, ErrExpired
+		return nil, nil, ErrExpired
+	}
+	if e.Removed {
+		return nil, nil, ErrRemoved
 	}
 	root, err := m.openEntry(e)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	_, err = regular(root, e.Name)
-	root.Close()
+	info, err := regular(root, e.Name)
 	if err != nil {
-		return nil, err
+		root.Close()
+		return nil, nil, err
 	}
+	return root, info, nil
+}
+
+func (m *Manager) hold(e *entry) func() {
 	e.holds++
-	return sync.OnceFunc(func() { m.mu.Lock(); e.holds--; m.mu.Unlock() }), nil
+	return sync.OnceFunc(func() { m.mu.Lock(); e.holds--; m.mu.Unlock() })
 }
 
 // RunCleanup performs host-local cleanup at startup and every thirty minutes,
@@ -240,7 +284,7 @@ func (m *Manager) sweep(needed int64) error {
 	var candidates []*entry
 	var err error
 	for _, e := range m.entries {
-		if e.writing || e.holds != 0 {
+		if e.Removed || e.writing || e.holds != 0 {
 			continue
 		}
 		if reconcileErr := m.reconcile(e); reconcileErr != nil {
