@@ -10,7 +10,7 @@ import type {
   WorkspaceTreeDTO,
 } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import type { PaneTarget } from './pane-target'
 import { workspaceKeys } from './queries'
 import {
@@ -723,7 +723,7 @@ describe('WorkspaceSchedules', () => {
   })
 
   it('refreshes schedules and expanded first history page on workspace schedules WebSocket events', async () => {
-    const ws = new FakeWebSocketHarness()
+    const ws = new FakeApplicationEventChannelHarness()
     let phase = 1
     const schedule: ScheduleDTO = {
       id: schedule1Id,
@@ -768,14 +768,14 @@ describe('WorkspaceSchedules', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     render(
       <QueryClientProvider client={queryClient}>
-        <ApplicationEventProvider socketFactory={ws.factory}>
+        <ApplicationEventProvider channelFactory={ws.factory}>
           <RealtimeProbe space={sampleSpace} tree={sampleTree} open={vi.fn()} report={vi.fn()} />
         </ApplicationEventProvider>
       </QueryClientProvider>,
     )
 
-    await waitFor(() => expect(ws.sockets.length).toBe(1))
-    const socket = ws.sockets[0]!
+    await waitFor(() => expect(ws.channels.length).toBe(1))
+    const socket = ws.channels[0]!
     act(() => {
       socket.open()
       socket.emitServer({

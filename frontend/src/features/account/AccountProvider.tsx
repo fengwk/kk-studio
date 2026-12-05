@@ -4,6 +4,7 @@ import { ApiError, request } from '@/shared/api/client'
 import { sessionExpiry } from '@/shared/api/session-expiry'
 import type { StudioAccountDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
+import type { ApplicationEventChannelFactory } from '@/shared/app-events/channel'
 import { useI18n } from '@/shared/i18n'
 import { Button } from '@/shared/ui/controls/Button'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
@@ -21,7 +22,7 @@ function readAccount(signal?: AbortSignal) {
   return request('GET /api/auth/me', {}, { signal })
 }
 
-export function AccountProvider({ children }: PropsWithChildren) {
+export function AccountProvider({ children, channelFactory }: PropsWithChildren<{ channelFactory?: ApplicationEventChannelFactory }>) {
   const cache = useQueryClient()
   const [session, setSession] = useState<Session>({ kind: 'loading' })
   const [attempt, setAttempt] = useState(0)
@@ -101,7 +102,7 @@ export function AccountProvider({ children }: PropsWithChildren) {
   </main>
 
   return <AccountContext.Provider value={{ user, expired, refresh, signOut }}>
-    <ApplicationEventProvider enabled={!expired}>
+    <ApplicationEventProvider enabled={!expired} channelFactory={channelFactory}>
       <div className="account-content" inert={expired}>{children}</div>
       {expired && <Dialog pending onClose={() => undefined} ariaLabel={t('account.sessionExpired')} initialFocusSelector="[name=password]" className="account-relogin">
         <SignInForm reloginUsername={user.username} signIn={signIn} />

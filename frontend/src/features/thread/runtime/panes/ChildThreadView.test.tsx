@@ -10,7 +10,7 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import { extractQueuedCustomMessages } from '@/features/thread/runtime/state/queued-custom-messages'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { setLocale } from '@/shared/i18n'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
@@ -122,10 +122,10 @@ function createMockProjection(snapshot: HarnessThreadSnapshotDTO): ThreadProject
 
 describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
   let queryClient: QueryClient
-  let sockets: FakeWebSocketHarness
+  let sockets: FakeApplicationEventChannelHarness
 
   beforeEach(() => {
-    sockets = new FakeWebSocketHarness()
+    sockets = new FakeApplicationEventChannelHarness()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     act(() => setLocale('zh-CN'))
   })
@@ -139,7 +139,7 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <MemoryRouter>
           {children}
         </MemoryRouter>
@@ -323,10 +323,10 @@ describe('ChildThreadView 只读子观察面板 QUEUED CUSTOM_MESSAGE', () => {
 
 describe('子线程只读环境展示', () => {
   let queryClient: QueryClient
-  let sockets: FakeWebSocketHarness
+  let sockets: FakeApplicationEventChannelHarness
 
   beforeEach(() => {
-    sockets = new FakeWebSocketHarness()
+    sockets = new FakeApplicationEventChannelHarness()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     act(() => setLocale('zh-CN'))
   })
@@ -340,7 +340,7 @@ describe('子线程只读环境展示', () => {
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <MemoryRouter>
           {children}
         </MemoryRouter>

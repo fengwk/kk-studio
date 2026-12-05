@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture'
+import { routeApplicationEvents } from './application-events-mux'
 import type { ScheduleDTO, SchedulePatchDTO, ScheduleRunDTO, ScheduleTargetDTO, ScheduleTriggerDTO } from '../src/shared/api/generated/contracts'
 
 const path = '/browser-tests/workspace-shell-harness.html'
@@ -150,20 +151,9 @@ async function setupSchedulesHarness(page: Page, dropFirstRunResponse?: Promise<
   let conflictNextPatch = false
   let nextSeq = 300
 
-  await page.routeWebSocket('**/ws/events', socket => {
-    sendWsEvent = frame => socket.send(JSON.stringify(frame))
-    socket.send(JSON.stringify({
-      type: 'connected',
-      eventNodeId: id(20),
-      connectionId: id(21),
-      heartbeatIntervalMillis: '60000',
-    }))
-    socket.onMessage(raw => {
-      const frame = JSON.parse(String(raw))
-      if (frame.type === 'subscribe') {
-        socket.send(JSON.stringify({ type: 'subscribed', resource: frame.resource, cursor: '0' }))
-      }
-    })
+  await routeApplicationEvents(page, (frame, send) => {
+    sendWsEvent = send
+    if (frame.type === 'subscribe') send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
   })
 
   await page.route('**/api/**', route => {

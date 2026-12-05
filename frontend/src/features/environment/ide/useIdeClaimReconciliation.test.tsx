@@ -4,7 +4,7 @@ import type { PropsWithChildren } from 'react'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { ApiError } from '@/shared/api/client'
 import type { EnvironmentIdeViewDTO, EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import type { TabStorage } from '@/shared/lib/tab-storage'
 import {
   ideSessionStorageKey,
@@ -60,7 +60,7 @@ function makeEnvMap(): Map<string, EnvironmentSummaryDTO> {
 }
 
 function connectSocket(
-  harness: FakeWebSocketHarness,
+  harness: FakeApplicationEventChannelHarness,
   eventNodeId = NODE_A,
   connectionId = CONN_A,
   { autoAck = true }: { autoAck?: boolean } = {},
@@ -73,35 +73,23 @@ function connectSocket(
     connectionId,
     heartbeatIntervalMillis: '20000',
   })
-  const origSend = socket.send.bind(socket)
-  socket.send = (raw: string) => {
-    origSend(raw)
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    if (parsed.type !== 'ide-use') {
-      return
-    }
-    ideUseFrames.push(parsed)
-    if (!autoAck) {
-      return
-    }
-    const views = (parsed.views as Array<Record<string, unknown>>) ?? []
-    const intents = views
-      .filter((item) => typeof item.action === 'string')
+  socket.onSend = (message) => {
+    if (message.type !== 'ide-use') return
+    ideUseFrames.push(message as unknown as Record<string, unknown>)
+    if (!autoAck) return
+    const intents = message.views
+      .filter((item) => 'action' in item)
       .map((item) => ({
-        viewId: String(item.viewId),
-        claimId: String(item.claimId),
-        intentRevision: String(parsed.revision),
+        viewId: item.viewId,
+        claimId: item.claimId,
+        intentRevision: message.revision,
       }))
-    socket.emitServer({
-      type: 'ide-use-accepted',
-      revision: String(parsed.revision),
-      intents,
-    })
+    socket.emitServer({ type: 'ide-use-accepted', revision: message.revision, intents })
   }
   return { socket, ideUseFrames }
 }
 
-function autoAckSocket(harness: FakeWebSocketHarness, eventNodeId = NODE_A, connectionId = CONN_A) {
+function autoAckSocket(harness: FakeApplicationEventChannelHarness, eventNodeId = NODE_A, connectionId = CONN_A) {
   return connectSocket(harness, eventNodeId, connectionId, { autoAck: true })
 }
 
@@ -135,7 +123,7 @@ function setupHook(
   storage = new MemoryStorage(),
   extraOptions: Partial<Parameters<typeof useIdeClaimReconciliation>[0]> = {},
 ) {
-  const harness = new FakeWebSocketHarness()
+  const harness = new FakeApplicationEventChannelHarness()
   const initial = initializeIdeSession(USER, storage)
   const session: IdeBrowserSessionState = {
     browserSessionId: initial.browserSessionId,
@@ -144,7 +132,7 @@ function setupHook(
   }
   const envMap = makeEnvMap()
   const wrapper = ({ children }: PropsWithChildren) => (
-    <ApplicationEventProvider url="ws://test/ws/events" socketFactory={harness.factory}>
+    <ApplicationEventProvider url="ws://test/ws/client" channelFactory={harness.factory}>
       {children}
     </ApplicationEventProvider>
   )
@@ -239,20 +227,16 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
       connectionId: CONN_A,
       heartbeatIntervalMillis: '20000',
     })
-    const origSend = socket.send.bind(socket)
-    socket.send = (raw: string) => {
-      origSend(raw)
-      const parsed = JSON.parse(raw) as Record<string, unknown>
-      if (parsed.type === 'ide-use') {
-        const view = (parsed.views as Array<Record<string, unknown>>)[0]!
-        // Write fails right when persisting intentRevision after ACK.
-        storage.failWrites = true
-        socket.emitServer({
-          type: 'ide-use-accepted',
-          revision: String(parsed.revision),
-          intents: [{ viewId: String(view.viewId), claimId: String(view.claimId), intentRevision: String(parsed.revision) }],
-        })
-      }
+    socket.onSend = (message) => {
+      if (message.type !== 'ide-use') return
+      const view = message.views[0]!
+      // Write fails right when persisting intentRevision after ACK.
+      storage.failWrites = true
+      socket.emitServer({
+        type: 'ide-use-accepted',
+        revision: message.revision,
+        intents: [{ viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision }],
+      })
     }
 
     act(() => {

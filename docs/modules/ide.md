@@ -78,7 +78,7 @@ OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, v
 
 ### 开窗与使用证明
 
-浏览器先保存不可变的待确认操作，再通过 `/ws/events` 发送完整 `ide-use`：`{browserSessionId, revision, views}`。每项带 `environmentId`、`viewId`、`claimId`；待绑定项还带下表中的 `action` 与对应输入，已绑定项改带 `bindingEpoch`。`ide-use-accepted` 确认 `revision`，并在 `intents` 中返回各意图的 `viewId`、`claimId`、`intentRevision`。浏览器持久化该意图序号后才发 PUT；首屏只等待一次 ACK 和一次 PUT，无前置 GET。绑定后的使用证明在后台提交，不阻塞 iframe 加载。
+浏览器先保存不可变的待确认操作，再通过 `/ws/client` 的 Mux `events` 流发送完整 `ide-use`：`{browserSessionId, revision, views}`。每项带 `environmentId`、`viewId`、`claimId`；待绑定项还带下表中的 `action` 与对应输入，已绑定项改带 `bindingEpoch`。`ide-use-accepted` 确认 `revision`，并在 `intents` 中返回各意图的 `viewId`、`claimId`、`intentRevision`。浏览器持久化该意图序号后才发 PUT；首屏只等待一次 ACK 和一次 PUT，无前置 GET。绑定后的使用证明在后台提交，不阻塞 iframe 加载。
 
 未持久化 `intentRevision` 时还没发 PUT；换连接或跨刷新恢复保留原 `action`、`viewId`、`claimId` 与目标输入，仅更新 `eventNodeId` / `connectionId` 重新登记 ACK。已持久化 `intentRevision`（含送 PUT 前写盘失败在内存保留的围栏）时跨连接只读 `recover`；已有 `recover` 即使尚未持久化新连接 ACK 也保留原操作标识，不降级。
 

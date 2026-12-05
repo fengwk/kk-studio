@@ -7,7 +7,7 @@ import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActive
 import { ThreadNavigationContext } from '@/features/thread/runtime/panes/thread-navigation-context'
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { setLocale } from '@/shared/i18n'
 
 vi.mock('@/shared/api/harness-service', () => ({
@@ -52,13 +52,13 @@ function TreeHarness({ rootId, currentThreadId }: { rootId: string; currentThrea
 
 function renderTree(rootId: string, currentThreadId?: string, onOpenThread = vi.fn()) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   return {
     queryClient,
     sockets,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <ThreadNavigationContext.Provider value={onOpenThread}>
             <TreeHarness rootId={rootId} currentThreadId={currentThreadId} />
           </ThreadNavigationContext.Provider>
@@ -229,10 +229,10 @@ describe('ActiveThreadTree', () => {
     ])
     const observe = vi.fn()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     render(
       <QueryClientProvider client={queryClient}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <ThreadNavigationContext.Provider value={observe}>
             <TreeHarness rootId={ROOT_ID} currentThreadId={WORKER_ID} />
           </ThreadNavigationContext.Provider>
@@ -353,7 +353,7 @@ describe('ActiveThreadTree', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000)
       })
-      expect(sockets.sockets).toHaveLength(2)
+      expect(sockets.channels).toHaveLength(2)
       // openLatest() 已经完成 open：重连后管理器必须重新订阅同一执行根。
       const reconnected = sockets.openLatest()
       await flushApplicationEvents()
@@ -427,10 +427,10 @@ describe('ActiveThreadTree', () => {
       treeNode(WORKER_ID, ROOT_ID, true, 'worker'),
     ])
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const { unmount } = render(
       <QueryClientProvider client={queryClient}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <ThreadNavigationContext.Provider value={vi.fn()}>
             <RefcountHarness rootId={ROOT_ID} />
           </ThreadNavigationContext.Provider>

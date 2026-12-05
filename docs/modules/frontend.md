@@ -71,8 +71,9 @@ Java long 游标保持字符串，版本比较使用长度与字典序，保留�
 
 ## Snapshot、realtime 与恢复
 
-Thread/Canvas 先读取 Snapshot，再订阅 `/ws/events`。
-浏览器只有一个应用事件 WebSocket，连接与订阅由应用级 manager 按资源引用计数管理：
+Thread/Canvas 先读取 Snapshot，再订阅应用事件。浏览器通过同源 `/ws/client` 建立明文 Mux，打开优先级 1、空参数的 `events` 流。
+流内每条 UTF-8 JSON 消息使用 u32 大端字节长度定界，可从多个 Mux `DATA` 块重组。事件流重置或承载断开后，浏览器重新建立会话并对账。
+浏览器只有一个此类 WebSocket，连接与订阅由应用级 manager 按资源引用计数管理：
 同一资源无论多少消费者只有一条 wire 订阅；共享订阅在当前物理连接完成 `subscribed` 确认后，后加入同一资源的监听者立即收到当前游标的首次 `onSubscribed` 回调（`thread-tree` 同时触发一次 `refresh` 拉取最新快照），重连后自动重发全部订阅，恢复在线或回到前台立即重试。
 连接建立后服务端先发 `connected` 帧，manager 用它给出本次物理连接的 `eventNodeId` 与 `connectionId`；
 每次重连都是新身份，需要绑定到连接的 IDE 视图必须按新身份重新登记，旧身份不续用。

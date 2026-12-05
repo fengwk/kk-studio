@@ -4,13 +4,13 @@ package fun.fengwk.kkstudio.web.events;
  * 浏览器事件通道的软策略配置。
  *
  * <p>由 {@link ApplicationEventConfiguration} 从当前 SystemSettings.Advanced 快照构造：queueCapacity 对应
- * {@code applicationEventQueueCapacity}（既是每连接发送队列帧容量，也是 Hub 单订阅/建立期缓冲上限），maxBytes 对应 {@code
+ * {@code applicationEventQueueCapacity}（既是每流发送队列消息容量，也是 Hub 单订阅/建立期缓冲上限），maxBytes 对应 {@code
  * applicationEventMaxBytes}，sendTimeoutMillis 对应 {@code applicationEventSendTimeoutMillis}，
  * heartbeatIntervalMillis 对应 {@code applicationEventHeartbeatIntervalMillis}。每条连接使用其建立时的配置快照。
  *
- * @param queueCapacity 每连接发送队列的帧容量（>0）
- * @param maxBytes 每连接待发 UTF-8 字节上限（>0）
- * @param sendTimeoutMillis AsyncRemote 单次发送超时（>0）
+ * @param queueCapacity 每条 events 流的发送队列容量（>0）
+ * @param maxBytes 每条消息及每流待发的 UTF-8 正文上限（>0）
+ * @param sendTimeoutMillis 事件消息写入或 WebSocket 承载写入的超时（>0）
  * @param heartbeatIntervalMillis server 端 heartbeat 间隔（>0）
  */
 public record ApplicationEventSettings(

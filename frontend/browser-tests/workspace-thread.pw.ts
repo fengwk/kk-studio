@@ -1,5 +1,6 @@
 import type { BrowserContext } from '@playwright/test'
 import { expect, test, type Page } from './fixture'
+import { routeApplicationEvents } from './application-events-mux'
 
 const harness = '/browser-tests/workspace-thread-harness.html'
 const spaceId = '10000000-0000-4000-8000-000000000001'
@@ -44,7 +45,7 @@ async function serve(target: Page | BrowserContext, { agents = true, admin = fal
   const creations = new Map<string, { body: string | null; result: { sessionId: string; threadId: string; commandId: string; treeVersion: string } }>()
   const messages = new Map<string, string>()
   let rejectedFirstSession = false
-  await target.routeWebSocket('**/ws/events', () => {})
+  await routeApplicationEvents(target)
   await target.route('**/api/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname

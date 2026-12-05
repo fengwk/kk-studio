@@ -1,6 +1,7 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
 import { test, expect } from './fixture'
+import { createApplicationEventsMuxPeer } from './application-events-mux'
 
 const harness = '/browser-tests/account-settings-harness.html'
 const admin = { id: '1', username: 'kkstudio', role: 'ADMIN', enabled: true, createdAt: 0, profile: {} }
@@ -12,7 +13,10 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
   let writes = 0
   const sockets: WebSocketRoute[] = []
   await page.addInitScript(() => localStorage.setItem('kk-studio.locale', 'zh-CN'))
-  await page.routeWebSocket('**/ws/events', (socket) => sockets.push(socket))
+  await page.routeWebSocket('**/ws/client', (socket) => {
+    sockets.push(socket)
+    createApplicationEventsMuxPeer(socket)
+  })
   await page.route('**/api/**', async (route) => {
     const req = route.request()
     const path = new URL(req.url()).pathname

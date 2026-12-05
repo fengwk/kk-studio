@@ -626,7 +626,7 @@ Builtin 单独提供三条查询或追帧接口：
 
 ### WebSocket 与对账
 
-`/ws/events` 的 Harness 资源是 `thread`、`thread-tree`、`interactions`。`subscribe` 先建立订阅，`subscribed` 确认在事件之前。`thread` 可带 `afterEntryId`，首帧和刷新返回权威快照；`thread-tree` 在确认前经 Platform 的公开执行树查询拒绝内部目标，确认后推轻量节点；`interactions` 推失效提示，列表按 HTTP 分页重读。`refresh` 请求已订阅的 `thread` 或 `thread-tree` 快照。
+`/ws/client` 上 Mux `events` 流的 Harness 资源是 `thread`、`thread-tree`、`interactions`。`subscribe` 先建立订阅，`subscribed` 确认在事件之前。`thread` 可带 `afterEntryId`，首帧和刷新返回权威快照；`thread-tree` 在确认前经 Platform 的公开执行树查询拒绝内部目标，确认后推轻量节点；`interactions` 推失效提示，列表按 HTTP 分页重读。`refresh` 请求已订阅的 `thread` 或 `thread-tree` 快照。
 
 流式 `realtime` 包含模型 delta/checkpoint 和工具 partial，按调用身份、attempt 与流序号关联。checkpoint 在同一 Thread version 内推进。快照超出单帧限制时发送 `snapshot-ref`，客户端经 HTTP 回读；重连、收到 `resync` 或发现流缺口时，以已提交快照为基准重新对账。完整协议在 [事件编解码器](../web/src/main/java/fun/fengwk/kkstudio/web/events/EventFrameCodec.java) 与 [事件通道](modules/web.md)。
 

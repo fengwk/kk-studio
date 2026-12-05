@@ -1,6 +1,7 @@
 /** 共享 HTTP / 断言工具（Node 原生 fetch，无第三方依赖）。 */
 
 import { loginE2eStudio, sessionCookie } from '../../../../../deploy/reliability/e2e-studio-login.mjs'
+import { MuxEventSocket } from './mux-websocket.mjs'
 
 /** Java long 上界：wire 上的 canonical 版本游标只能是这个范围内的非负十进制文本。 */
 const LONG_MAX = 9223372036854775807n
@@ -70,11 +71,11 @@ export function studioAuthHeaders(baseUrl) {
   return { Cookie: cookie, Origin: origin }
 }
 
-export function openStudioWebSocket(baseUrl, requestPath = '/ws/events', headers = studioAuthHeaders(baseUrl)) {
+export function openStudioWebSocket(baseUrl, requestPath = '/ws/client', headers = studioAuthHeaders(baseUrl)) {
   const url = new URL(requestPath, baseUrl)
   assert(url.origin === new URL(baseUrl).origin, 'WebSocket path must stay on Studio')
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
-  return new WebSocket(url, { headers })
+  return new MuxEventSocket(new WebSocket(url, { headers }))
 }
 
 export function createHttpClient({ baseUrl, origin = new URL(baseUrl).origin }) {

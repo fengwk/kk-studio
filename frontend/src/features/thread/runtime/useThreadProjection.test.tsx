@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useThreadProjection } from './useThreadProjection'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
@@ -47,11 +47,11 @@ function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands
 }
 
 describe('useThreadProjection queuedCustomMessages derivation', () => {
-  let sockets: FakeWebSocketHarness
+  let sockets: FakeApplicationEventChannelHarness
   let client: QueryClient
 
   beforeEach(() => {
-    sockets = new FakeWebSocketHarness()
+    sockets = new FakeApplicationEventChannelHarness()
     client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
   vi.spyOn(agentService, 'listModels').mockResolvedValue([])
@@ -65,7 +65,7 @@ describe('useThreadProjection queuedCustomMessages derivation', () => {
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         {children}
       </ApplicationEventProvider>
     </QueryClientProvider>

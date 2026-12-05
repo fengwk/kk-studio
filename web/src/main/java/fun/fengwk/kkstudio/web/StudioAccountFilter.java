@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.io.IOException;
 import java.util.Set;
@@ -63,7 +64,7 @@ public class StudioAccountFilter extends OncePerRequestFilter {
     if (api) {
       response.setHeader("Cache-Control", "no-store");
     }
-    boolean socket = path.equals("/ws/events");
+    boolean socket = path.equals(ClientWebSocketHandler.PATH);
     boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
     boolean login = "POST".equals(request.getMethod()) && path.equals("/api/auth/login");
     if ((!api && !socket && !under(path, "/ide"))

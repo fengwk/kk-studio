@@ -5,24 +5,24 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InteractionDTO, InteractionInput, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { useInteractionsController } from './useInteractionsController'
 
 describe('useInteractionsController', () => {
   let queryClient: QueryClient
-  let sockets: FakeWebSocketHarness
+  let sockets: FakeApplicationEventChannelHarness
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         {children}
       </ApplicationEventProvider>
     </QueryClientProvider>
   )
 
   beforeEach(() => {
-    sockets = new FakeWebSocketHarness()
+    sockets = new FakeApplicationEventChannelHarness()
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -612,7 +612,7 @@ describe('useInteractionsController', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000)
       })
-      expect(sockets.sockets).toHaveLength(2)
+      expect(sockets.channels).toHaveLength(2)
       // openLatest() 已经完成 open：重连后重新订阅，服务端 ack 触发一次权威回读。
       const reconnected = sockets.openLatest()
       act(() => {

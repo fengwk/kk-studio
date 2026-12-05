@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { WorkspaceThreadDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { FakeWebSocketHarness, type FakeWebSocket } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness, type FakeApplicationEventChannel } from '@/test-support/fake-event-channel'
 import { workspaceKeys } from './queries'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { workspaceTreeQuery } from './workspace-tree-query'
@@ -27,13 +27,13 @@ const threads = (tree: WorkspaceTreeDTO) => tree.folders[0].children[0].resource
 const json = (tree: WorkspaceTreeDTO) => new Response(JSON.stringify(tree), { headers: { 'Content-Type': 'application/json' } })
 const tick = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
-function emitThread(socket: FakeWebSocket, thread: WorkspaceThreadDTO, version = treeVersion) {
+function emitThread(socket: FakeApplicationEventChannel, thread: WorkspaceThreadDTO, version = treeVersion) {
   socket.emitServer({ type: 'event', resource, name: 'threads', data: { change: 'threads', treeVersion: version, thread } })
 }
 
 async function setup(paneThreads: WorkspaceThreadDTO[] = []) {
   vi.useFakeTimers()
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const get = vi.fn(async () => json(snapshot))
   vi.stubGlobal('fetch', get)
@@ -56,7 +56,7 @@ async function setup(paneThreads: WorkspaceThreadDTO[] = []) {
     return null
   }
   render(<QueryClientProvider client={query}>
-    <ApplicationEventProvider socketFactory={sockets.factory}>
+    <ApplicationEventProvider channelFactory={sockets.factory}>
       <Workspace />
       {paneThreads.map(({ id }) => <PaneSnapshot key={id} threadId={id} />)}
     </ApplicationEventProvider>
@@ -65,7 +65,7 @@ async function setup(paneThreads: WorkspaceThreadDTO[] = []) {
     const socket = sockets.latest!
     act(() => {
       socket.open()
-      socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(8 + sockets.sockets.length), heartbeatIntervalMillis: '60000' })
+      socket.emitServer({ type: 'connected', eventNodeId: id(8), connectionId: id(8 + sockets.channels.length), heartbeatIntervalMillis: '60000' })
       expect(socket.sentMessages()).toEqual([{ type: 'subscribe', resource }])
       socket.emitServer({ type: 'subscribed', resource, cursor: '0' })
     })
@@ -148,7 +148,7 @@ it('joins a local topology refresh, then fully reconciles updates missed while d
   get.mockResolvedValueOnce(json({ ...next, folders: [next.folders[0]] }))
   act(() => socket.closeWith())
   await tick(500)
-  expect(sockets.sockets).toHaveLength(2)
+  expect(sockets.channels).toHaveLength(2)
   await connect()
   expect(tree().folders).toHaveLength(1)
   expect(get).toHaveBeenCalledTimes(2)

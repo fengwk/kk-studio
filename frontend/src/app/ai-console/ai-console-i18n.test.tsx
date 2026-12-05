@@ -12,7 +12,7 @@ import { emptyProviderDraft } from '@/features/catalog/ai-provider-draft-codec'
 import { environmentService } from '@/features/environment/environment-service'
 import { setLocale } from '@/shared/i18n'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 vi.mock('@/features/environment/environment-service', () => ({
   environmentService: {
@@ -34,9 +34,9 @@ afterEach(() => {
 
 function renderWithWorkbench(ui: ReactNode, path: string) {
   // 部分受测页面（如 EnvironmentsPage）依赖唯一应用事件连接：统一注入替身 WebSocket 并保持同一 Provider 契约。
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   return render(
-    <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+    <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
       <MemoryRouter initialEntries={[`/${path}`]}>{ui}</MemoryRouter>
     </ApplicationEventProvider>,
   )

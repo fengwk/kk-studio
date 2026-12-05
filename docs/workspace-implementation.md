@@ -32,7 +32,7 @@ Workspace 负责组织用户的空间和执行历史；受管 IDE 把已授权�
 | `apps/ide` · `ide.dto` | 公开控制 API 契约 | 前后端生成契约 |
 | `platform/runtime` · `platform.cluster` | 通用节点设施 | 节点注册、有效 owner 路由、TLS、HMAC、有限响应的内部 HTTP 调用 |
 | `platform/runtime` · `platform.harness.realtime` | 实时传输 | 订阅租约、PG 通知、短期 payload 缓冲与跨节点回拉 |
-| `web` · `web.events` | 浏览器事件连接接入 | `/ws/events`；认证、帧解码、订阅与应用服务调用 |
+| `web` · `web.events` | 浏览器事件连接接入 | `/ws/client` 明文 Mux `events` 流；认证、消息定界、订阅与应用服务调用 |
 | `web` · `web.environment` / `cluster` | Environment 管理入口 | 运行快照、受管 Daemon 更新，以及对应内部接口 |
 | `web` · `web.daemon` | Daemon 连接接入 | `/ws/daemon` 的准入、升级与 listener |
 | [platform/daemon-server](../platform/daemon-server) | Studio 端宿主通信 | Daemon 会话、owner/lease 围栏、控制协议、复用数据隧道 |
@@ -204,7 +204,7 @@ Environment 的[窗口清单](modules/ide.md#管理-api)按需读取当前账号
 
 ## 实时事件：只更新发生变化的行
 
-每个标签页保持一条 `/ws/events`，按资源复用订阅。Workspace 目录树与 Thread 执行树是不同查询，不能因为一个 Thread 更新而让所有已打开 pane 重读。
+每个标签页保持一条 `/ws/client` Mux 连接，并在 `events` 流上按资源复用订阅。Workspace 目录树与 Thread 执行树是不同查询，不能因为一个 Thread 更新而让所有已打开 pane 重读。
 
 - 普通 Thread 状态变化投递公开执行根的完整单行摘要；私有子执行映射到公开根，不泄露内部根。
 - 目录版本相同且目标行存在时可跨多个 Thread 版本应用摘要；不要求 +1 连续版本。

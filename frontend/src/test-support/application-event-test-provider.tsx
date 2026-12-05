@@ -1,12 +1,12 @@
 import { useState, type PropsWithChildren } from 'react'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 /** Supplies the real application-event manager while keeping tests off the network. */
 export function ApplicationEventTestProvider({ children }: PropsWithChildren) {
-  const [sockets] = useState(() => new FakeWebSocketHarness())
+  const [sockets] = useState(() => new FakeApplicationEventChannelHarness())
   return (
-    <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+    <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
       {children}
     </ApplicationEventProvider>
   )

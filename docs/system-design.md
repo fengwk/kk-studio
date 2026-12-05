@@ -95,7 +95,7 @@ L1          │ common │◀───│ work │    │ schema │
 Maven 之外的连接：
 
 ```text
-frontend ──REST 与 /ws/events WebSocket──▶ web
+frontend ──REST 与 /ws/client 明文 Mux WebSocket──▶ web
 daemon/kk-studio-daemon ──每台主机一条 WSS，承载 HTTP/2 的控制流与 IDE 数据流──▶ platform/daemon-server
 daemon/kk-studio-daemon ──托管──▶ code-server（发行版包含受管 IDE 运行时）
 ```
@@ -116,7 +116,7 @@ LangChain4j 约束。各模块的契约与实现细节见[文档导航](README.m
 `/api` 后的业务域表达资源归属：`/api/platform` 是目录、环境、设置与存储等平台资源；
 `/api/harness` 提供执行事实与控制，`/api/harness/builtin` 是内置 Driver 的接口；
 `/api/admin/workspaces` 管理空间配置和成员，`/api/workspaces` 提供成员的空间列表与空间内操作；`/api/canvas` 提供画布快照、命令与 Function Run，画布创建和删除走空间接口；`/api/ide` 管理 IDE 视图。
-浏览器事件与 Daemon 连接分别使用 `/ws/events`、`/ws/daemon`，IDE 数据面使用
+浏览器 Mux 事件连接与 Daemon 连接分别使用 `/ws/client`、`/ws/daemon`，IDE 数据面使用
 `/ide/{environmentId}/{viewId}/`，节点间接口使用 `/internal`。完整的公开路由及其请求、
 响应类型由生成的 [`ApiRoutes`](../frontend/src/shared/api/generated/contracts.ts) 定义。
 
@@ -129,7 +129,7 @@ Workspace 创建用 200，目录结构删除用 200 返回新的 `treeVersion`�
 - 结构由运行时决定的自由格式 JSON 使用 JSON 节点；多形态 DTO 使用 `type` 区分各变体。
   Harness 的 `execution.settings`、Canvas 的 Function `args` / `argsSchema` 与 Canvas Function 的 `data`
   都是节点，必须保留原始文本的内容按对应字段契约传输。Harness Entry 的 `payload` 使用持久历史编码，
-  `/ws/events` 的 realtime 事件由 realtime codec 编码，二者的时间都是毫秒精度 ISO-8601 文本，不套用 DTO 的时间规则。
+  `/ws/client` 的 `events` 流内 realtime 事件由 realtime codec 编码，二者的时间都是毫秒精度 ISO-8601 文本，不套用 DTO 的时间规则。
 - 有界配置集合直接返回数组；无界集合通过 `cursor`、`limit` 读取，响应提供
   `{items, nextCursor}`，末页的 `nextCursor` 为 null。按资源语义返回的树形聚合直接使用数组。
 - 需要乐观并发控制的资源响应 `version`，写入请求提供 `expectedVersion`；DELETE 放在查询参数中，
@@ -351,7 +351,7 @@ WebSocket 隧道）、浏览器会话与使用身份、跨节点路由，以及 
 
 跨节点由 `cluster_node` 注册、单跳内部认证与路由租约协调：节点滚动发布时先停止认领与本地执行准入，按物理句柄在
 同一个总 deadline（默认 `60s + 30s`）内排空本机执行，向 Daemon 发送 GOAWAY 并释放路由租约、移交可 reattach 的
-远端工具，最后反注册；无法证明退出时保留退出日志与目录锁到 JVM 退出。`/ws/events` 的跨节点载荷与 IDE 集群接口
+远端工具，最后反注册；无法证明退出时保留退出日志与目录锁到 JVM 退出。`/ws/client` 的事件跨节点载荷与 IDE 集群接口
 走内部路径。内部路径强制使用经证书校验的 HTTPS，配置的 internal origin 不是 https 时启动失败，登记的非 https
 origin 不产生路由；HMAC 只负责节点身份与防重放，正文完整性与机密性由 TLS 承担，见
 [Platform](modules/platform.md#跨节点内部认证)。

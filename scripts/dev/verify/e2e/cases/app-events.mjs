@@ -7,10 +7,10 @@ const registerCase = createCaseAdder(cases)
 registerCase({
   id: 'events.heartbeat_keepalive',
   level: 'L1',
-  title: '应用事件 WebSocket 周期 heartbeat 保活',
-  docs: '通过工作区 WebSocket contract 连接 /ws/events，不建立资源订阅；验证 connected 身份与 heartbeatIntervalMillis，再等待严格 heartbeat 帧且连接保持打开',
+  title: '应用事件 Mux 流周期 heartbeat 保活',
+  docs: '通过 /ws/client 建立明文 Mux events 流，不建立资源订阅；验证 connected 身份与 heartbeatIntervalMillis，再等待严格 heartbeat 帧且连接保持打开',
   async run(ctx) {
-    const socket = ctx.openWebSocket('/ws/events')
+    const socket = ctx.openWebSocket('/ws/client')
     const startedAt = Date.now()
     try {
       const frame = await waitForHeartbeat(socket, 25_000)

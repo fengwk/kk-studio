@@ -41,7 +41,7 @@ TARGET_FQCNS=(
   fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoopPostgresqlIntegrationTest
   fun.fengwk.kkstudio.platform.daemon.transport.DaemonControlStreamTest
   fun.fengwk.kkstudio.web.events.ApplicationEventHubTest
-  fun.fengwk.kkstudio.web.events.ApplicationEventWebSocketHandlerTest
+  fun.fengwk.kkstudio.web.events.ClientWebSocketHandlerTest
   fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionWorkStoreIntegrationTest
   fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRuntimeConfigurationTest
   fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionExecutionContextImplTest

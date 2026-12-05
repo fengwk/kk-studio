@@ -6,24 +6,22 @@ import org.springframework.web.socket.config.annotation.WebSocketConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry;
 import org.springframework.web.socket.server.HandshakeInterceptor;
 
-/** 浏览器事件通道的 WebSocket 传输注册（{@code /ws/events}）。 */
+/** 浏览器明文 Mux 承载（{@code /ws/client}）。 */
 @Configuration(proxyBeanMethods = false)
 @EnableWebSocket
-public class ApplicationEventWebSocketConfiguration implements WebSocketConfigurer {
+public class ClientWebSocketConfiguration implements WebSocketConfigurer {
 
-  private final ApplicationEventWebSocketHandler handler;
+  private final ClientWebSocketHandler handler;
   private final HandshakeInterceptor interceptor;
 
-  public ApplicationEventWebSocketConfiguration(
-      ApplicationEventWebSocketHandler handler, HandshakeInterceptor interceptor) {
+  public ClientWebSocketConfiguration(
+      ClientWebSocketHandler handler, HandshakeInterceptor interceptor) {
     this.handler = handler;
     this.interceptor = interceptor;
   }
 
   @Override
   public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-    registry
-        .addHandler(handler, ApplicationEventWebSocketHandler.PATH)
-        .addInterceptors(interceptor);
+    registry.addHandler(handler, ClientWebSocketHandler.PATH).addInterceptors(interceptor);
   }
 }

@@ -240,11 +240,13 @@ invocation 归属与 attempt，再让本地 active owner 立即提交 checkpoint
 该 channel 与 `harness_realtime` 共用独立 realtime LISTEN 连接。接收节点只对本地 active owner 执行
 attempt fence，不回广播、不回查 head；连接重连不重放追帧提示。数据库查询/发布失败直接向上传播为 5xx。
 
-`/ws/events` 是唯一的浏览器事件通道。帧不携带协议版本，每类帧均采用严格字段集。
-连接建立后的第一帧是 `connected`，携带本次物理连接的 `eventNodeId` 与 `connectionId`；每次重连都是新身份，
-浏览器据此把 IDE 视图绑定到当前连接，而不是沿用旧代际。
-服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证。登录失效时发送 `NOT_AUTHENTICATED`，
-立即释放连接的订阅与 IDE 使用证明，并以 4001 关闭。连接的登录与现有订阅权限仍按周期复核，不依赖客户端发帧；心跳与周期复核按连接隔离运行时异常，鉴权或权限复核异常按安全失败立即撤销该连接的订阅与 IDE 使用证明并以 1011 关闭，不影响同节点定时任务与其他连接。
+浏览器用 LoginSession Cookie 和精确同源校验升级 `/ws/client`，其二进制消息承载[明文 Mux](mux.md)。
+服务端只接受 `events` 流，其他类型以 `UNSUPPORTED_STREAM_TYPE` 拒绝。浏览器以优先级 1、空参数开流。
+流内每条消息由 u32 大端长度与等长的 UTF-8 JSON 正文组成，可跨多个 `DATA` 帧；正文采用严格字段集，长度不超过 `applicationEventMaxBytes`。
+第一条消息是 `connected`，携带本次事件流的 `eventNodeId` 与 `connectionId`；每次重连都是新身份，
+浏览器据此重新登记 IDE 使用证明。Mux 负责承载保活，事件流仍发送应用 `heartbeat` 以报告事件通道进度。
+服务端在处理 `subscribe`、`refresh`、`ide-use` 前重新认证，也定期复核登录和现有订阅权限。
+登录失效时立即释放订阅与 IDE 使用证明，发送 `NOT_AUTHENTICATED` 并结束事件流；复核异常按同样的方式停止投递，不影响其他连接。
 按 ID 订阅 `thread`、`canvas`、`thread-tree` 或 `workspace`；`interactions`、`environments` 和 `workspaces` 订阅帧不带 `id`。Thread `version` 与 Canvas `revision` 提供耐久游标。`workspaces` 绑定当前登录用户，不接受客户端 `userId`，仅发 `{name:'changed',data:{change:'workspaces'}}`，不携带游标、空间 ID、标题或成员名单。
 
 执行树订阅准入与 HTTP 共用 Platform 公开执行树查询；内部目标在 `subscribed` 之前被拒绝。订阅后由共享 root publisher 推送完整快照。客户端可发送严格控制帧 `{type:'refresh',resource:{kind:'thread-tree',id}}`，`refresh` 支持当前连接已订阅的 Thread 和执行树，不创建订阅。类型不支持或未订阅时分别返回 `INVALID_REFRESH_RESOURCE` 或 `RESOURCE_NOT_SUBSCRIBED`；目标订阅失权时移除该订阅并返回资源级 `RESOURCE_NOT_FOUND`。每个本地订阅登记后都会请求强制快照，因此共享 root 的第二个订阅者也能立即初始化。`snapshot` 携带完整 `{nodes:[HarnessThreadTreeNodeDTO]}`，不带伪造 Thread.version cursor。执行树变化按 root 共用一个异步在途投影，变化期间只标记 dirty 并在完成后补一次尾随投影；内容未变不重复发送。投影在线程池中查询，不阻塞 PostgreSQL listener；队列有界，退订释放投影。投影或投递失败发送资源级 `TREE_SNAPSHOT_FAILED`，不触发自动 resync 重试；下一次真实变化、重连或用户显式 refresh 才重试。
@@ -268,7 +270,7 @@ Environment 的连接状态不做推送：Environment 的 `status` / `statusExpi
 `{type:'snapshot-ref',resource:{kind:'thread',id},version:'7'}`，顶层 `version` 是实际 DTO 版本的规范十进制字符串；
 执行树发 `{type:'snapshot-ref',resource:{kind:'thread-tree',id}}`，不含 version。成功入队或同一 Thread
 订阅已提示相同版本都算逻辑交付，客户端据此回读权威 HTTP 数据。正常快照入队或退订清除去重状态。
-单帧超限不暂停订阅、不关闭 socket；发送队列帧数或累计字节超限仍以 `BACKPRESSURE` 和 1013 关闭。
+单帧超限不暂停订阅、不关闭流；发送积压按下文的队列规则处理。
 
 IDE 使用证明走同一条通道：客户端发送 `ide-use`，携带 `browserSessionId`、同一连接内单调递增的 `revision`
 与 `views[]`；已绑定项带 `bindingEpoch`，待绑定项带 `create`、`resume` 或 `recover` 的冻结意图，不能用于续租。
@@ -279,8 +281,9 @@ recover 意图以 `originalClaimId`、`originalEventNodeId`、`originalConnectio
 `revision` 只是同一连接内的 usage 序号，不是 Daemon 的视图快照 revision；一个连接被接受后 `browserSessionId` 固定。该身份与当前
 `eventNodeId` / `connectionId` 只证明当前页面连接的使用意图，不是绕过认证的授权凭据。结果未知时同一物理连接重放原 claim 的相同 PUT 只走已有许可的 `REPLAY`，不会再次发 OPEN；连接换代后必须登记新的 recover 意图，recover 只读确认原连接的提交结果，再显式 resume。详见 [IDE 开窗与使用证明](ide.md#开窗与使用证明)。
 
-AsyncTextSender 每连接一个 in-flight frame，frame 数和 UTF-8 字节预算包含在途帧，
-完成回调驱动下一帧。锁内转移队列，网络发送在锁外；失败关闭入队围栏并清理订阅。
+每条 `events` 流使用独立 FIFO。`applicationEventQueueCapacity` 限制排队与在途消息总数，`applicationEventMaxBytes` 同时限制其 UTF-8 正文总量（不计长度前缀）。
+等待 Mux 写入的单条消息受 `applicationEventSendTimeoutMillis` 限制；队列溢出或写入超时以 `BACKPRESSURE` 重置该流并清理订阅，不主动关闭承载。
+浏览器随后重连并重新订阅、对账。若物理 WebSocket 自身无法写入，承载超时关闭，随之释放全部流。
 
 Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical event 放入短期有界内存，
 `GET /internal/events/payloads/{payloadId}` 供其它节点按 `cluster_node` 有效租约与内部 HMAC 认证回拉。

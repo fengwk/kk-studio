@@ -148,7 +148,7 @@ registerCase({
         && /^(0|[1-9][0-9]*)$/.test(String(workspaceTreeResponse.json.treeVersion)),
       `invalid workspace tree baseline: ${JSON.stringify(workspaceTreeResponse.json)}`)
       const workspaceTreeVersion = String(workspaceTreeResponse.json.treeVersion)
-      socket = ctx.openWebSocket('/ws/events')
+      socket = ctx.openWebSocket('/ws/client')
       socketListener = (event) => {
         try {
           socketFrames.push(JSON.parse(String(event.data)))

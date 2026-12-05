@@ -7,7 +7,7 @@ import { interactionService } from '@/shared/api/interaction-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import { ToolMessageBlock } from '@/features/thread/runtime/thread-panel/messages/ToolMessageBlock'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { visibleApprovalInvocationIds } from './approval-review-context'
 import { RootInteractionsProvider } from './root-interactions'
 
@@ -63,18 +63,18 @@ function approvalInteraction(invocationId: string): InteractionDTO {
 
 describe('执行根 pane 的审批卡审查位', () => {
   let queryClient: QueryClient
-  let sockets: FakeWebSocketHarness
+  let sockets: FakeApplicationEventChannelHarness
 
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         {children}
       </ApplicationEventProvider>
     </QueryClientProvider>
   )
 
   beforeEach(() => {
-    sockets = new FakeWebSocketHarness()
+    sockets = new FakeApplicationEventChannelHarness()
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     vi.restoreAllMocks()
   })

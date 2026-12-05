@@ -3,6 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
 import { baseModelConfig, environmentCreateBody } from '../lib/fixtures.mjs'
+import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 import {
   acceptCommandBatch,
   assertRootYoloEnabled,
@@ -1818,25 +1819,28 @@ function waitForThreadFrame(page, threadId, onSnapshot, timeoutMs) {
       }
     }
     const onWebSocket = (socket) => {
-      if (new URL(socket.url()).pathname !== '/ws/events') return
+      if (new URL(socket.url()).pathname !== '/ws/client') return
       let subscribed = false
+      const decoder = new MuxApplicationEventDecoder()
       const onFrame = (event) => {
-        let message
+        let messages
         try {
-          message = JSON.parse(String(event.payload))
+          messages = decoder.push(event.payload)
         } catch {
           return
         }
-        if (message?.resource?.kind !== 'thread' || message.resource.id !== threadId) return
-        if (message.type === 'subscribed') {
-          subscribed = true
-          if (!onSnapshot) finish()
-        } else if (onSnapshot && subscribed && message.type === 'event' && message.name === 'snapshot') {
-          try {
-            onSnapshot(message.data)
-            finish()
-          } catch (error) {
-            finish(error)
+        for (const message of messages) {
+          if (message?.resource?.kind !== 'thread' || message.resource.id !== threadId) continue
+          if (message.type === 'subscribed') {
+            subscribed = true
+            if (!onSnapshot) finish()
+          } else if (onSnapshot && subscribed && message.type === 'event' && message.name === 'snapshot') {
+            try {
+              onSnapshot(message.data)
+              finish()
+            } catch (error) {
+              finish(error)
+            }
           }
         }
       }

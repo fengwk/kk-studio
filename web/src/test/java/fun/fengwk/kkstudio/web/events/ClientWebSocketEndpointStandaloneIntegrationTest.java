@@ -1,0 +1,282 @@
+package fun.fengwk.kkstudio.web.events;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.canvas.http.CanvasHttpAutoConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.CanvasInfraAutoConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration;
+import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
+import fun.fengwk.kkstudio.ide.IdeAutoConfiguration;
+import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
+import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
+import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
+import fun.fengwk.kkstudio.plugin.opencli.OpenCliAutoConfiguration;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
+import fun.fengwk.kkstudio.web.StudioAccountFilter;
+import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
+import fun.fengwk.kkstudio.workspace.WorkspaceAutoConfiguration;
+import fun.fengwk.kkstudio.workspace.WorkspaceService;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.WebSocket;
+import java.net.http.WebSocketHandshakeException;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+
+/** Exercises the real Jetty endpoint without booting the database-backed application fixture. */
+class ClientWebSocketEndpointStandaloneIntegrationTest {
+
+  private static final String TOKEN = "standalone-test-session";
+  private static final StudioPrincipal PRINCIPAL =
+      new StudioPrincipal(
+          UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"), "test", StudioRole.ADMIN);
+  private static final ObjectMapper MAPPER = JsonMapper.builder().build();
+
+  private static ServletWebServerApplicationContext context;
+  private static int port;
+  private static ApplicationEventHub hub;
+
+  @BeforeAll
+  static void startJetty() {
+    context =
+        (ServletWebServerApplicationContext)
+            SpringApplication.run(TestApplication.class, "--server.port=0");
+    port = context.getWebServer().getPort();
+    hub = context.getBean(ApplicationEventHub.class);
+  }
+
+  @AfterAll
+  static void stopJetty() {
+    if (context != null) {
+      context.close();
+    }
+  }
+
+  @Test
+  void authenticatedMuxSubscriptionStreamsSignalAndRejectsUnsupportedStreamWithoutClosingCarrier()
+      throws Exception {
+    AtomicReference<ApplicationEventHub.Sink> sink = new AtomicReference<>();
+    ApplicationEventHub.Subscription subscription = mock(ApplicationEventHub.Subscription.class);
+    when(subscription.cursor()).thenReturn(0L);
+    doAnswer(
+            invocation -> {
+              sink.set(invocation.getArgument(1));
+              return subscription;
+            })
+        .when(hub)
+        .subscribe(any(), any(), any());
+
+    try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
+      assertEquals("connected", MAPPER.readTree(socket.nextText()).path("type").asText());
+      socket
+          .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}", true)
+          .get(10, TimeUnit.SECONDS);
+      JsonNode ack = MAPPER.readTree(socket.nextText());
+      assertEquals("subscribed", ack.path("type").asText());
+      assertEquals("0", ack.path("cursor").asText());
+      assertTrue(sink.get() != null, "valid subscription must reach the event hub");
+
+      UUID rootThreadId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+      sink.get().accept(new ApplicationEventHub.Signal.InteractionsChanged(rootThreadId));
+      JsonNode event = MAPPER.readTree(socket.nextText());
+      assertEquals("event", event.path("type").asText());
+      assertEquals("changed", event.path("name").asText());
+      assertEquals(rootThreadId.toString(), event.path("data").path("rootThreadId").asText());
+
+      MuxException unsupported =
+          assertThrows(
+              MuxException.class, () -> socket.openStream("unsupported").awaitAcknowledgment());
+      assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, unsupported.code());
+      socket.openStream("events").awaitAcknowledgment();
+    }
+  }
+
+  @Test
+  void unauthenticatedAndCrossOriginHandshakeAreRejected() throws Exception {
+    HttpClient client = HttpClient.newHttpClient();
+    URI endpoint = endpoint();
+    assertHandshakeRejected(client, endpoint, null, origin(), 401);
+    assertHandshakeRejected(client, endpoint, TOKEN, "http://localhost:" + port, 403);
+  }
+
+  @Test
+  void malformedLengthEndsEventsStreamButKeepsMuxCarrierAlive() throws Exception {
+    try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
+      socket.sendRawEventBytes(new byte[] {(byte) 0xff, (byte) 0xff, (byte) 0xff, (byte) 0xff});
+      assertTrue(
+          socket.awaitEventsEnd(10, TimeUnit.SECONDS),
+          "an invalid unsigned event length must terminate only the events stream");
+      MuxException unsupported =
+          assertThrows(
+              MuxException.class, () -> socket.openStream("unsupported").awaitAcknowledgment());
+      assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, unsupported.code());
+    }
+  }
+
+  @Test
+  void revokedLoginDeliversTerminalJsonBeforeFin() throws Exception {
+    StudioAccountService accounts = context.getBean(StudioAccountService.class);
+    try (MuxWebSocketTestClient socket = connect(TOKEN, origin())) {
+      assertEquals("connected", MAPPER.readTree(socket.nextText()).path("type").asText());
+      when(accounts.authenticate(TOKEN)).thenReturn(Optional.empty());
+      socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
+      assertEquals("NOT_AUTHENTICATED", MAPPER.readTree(socket.nextText()).path("code").asText());
+      assertTrue(socket.awaitEventsEnd(10, TimeUnit.SECONDS));
+    } finally {
+      when(accounts.authenticate(TOKEN)).thenReturn(Optional.of(PRINCIPAL));
+    }
+  }
+
+  private MuxWebSocketTestClient connect(String token, String origin) throws Exception {
+    return MuxWebSocketTestClient.connect(
+        HttpClient.newHttpClient(),
+        endpoint(),
+        token == null ? null : "studio_session=" + token,
+        origin);
+  }
+
+  private URI endpoint() {
+    return URI.create("ws://127.0.0.1:" + port + ClientWebSocketHandler.PATH);
+  }
+
+  private String origin() {
+    return "http://127.0.0.1:" + port;
+  }
+
+  private static void assertHandshakeRejected(
+      HttpClient client, URI endpoint, String token, String origin, int status) throws Exception {
+    var builder = client.newWebSocketBuilder().header("Origin", origin);
+    if (token != null) {
+      builder.header("Cookie", "studio_session=" + token);
+    }
+    var rejected =
+        assertThrows(
+            ExecutionException.class,
+            () ->
+                builder
+                    .buildAsync(endpoint, new WebSocket.Listener() {})
+                    .get(10, TimeUnit.SECONDS));
+    assertEquals(
+        status, ((WebSocketHandshakeException) rejected.getCause()).getResponse().statusCode());
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  @EnableAutoConfiguration(
+      exclude = {
+        DataSourceAutoConfiguration.class,
+        FlywayAutoConfiguration.class,
+        PlatformAutoConfiguration.class,
+        IdeAutoConfiguration.class,
+        WorkspaceAutoConfiguration.class,
+        CanvasHttpAutoConfiguration.class,
+        CanvasInfraAutoConfiguration.class,
+        CanvasPlatformAutoConfiguration.class,
+        ComfyuiAutoConfiguration.class,
+        MediaAutoConfiguration.class,
+        MiniMaxMavisAutoConfiguration.class,
+        OpenCliAutoConfiguration.class
+      })
+  @Import({
+    ClientWebSocketConfiguration.class,
+    ClientWebSocketHandler.class,
+    StudioAccountFilter.class,
+    StudioAccountHandshakeInterceptor.class,
+    ProblemAdvice.class
+  })
+  static class TestApplication {
+
+    @Bean
+    StudioAccountService accounts() {
+      StudioAccountService accounts = mock(StudioAccountService.class);
+      when(accounts.authenticate(TOKEN)).thenReturn(Optional.of(PRINCIPAL));
+      return accounts;
+    }
+
+    @Bean
+    MessageService messages() {
+      return mock(MessageService.class);
+    }
+
+    @Bean
+    ApplicationEventHub eventHub() {
+      ApplicationEventHub hub = mock(ApplicationEventHub.class);
+      when(hub.subscribeWorkspaceRemovals(any(), any())).thenReturn(() -> {});
+      return hub;
+    }
+
+    @Bean
+    EventFrameCodec eventFrameCodec() {
+      return new EventFrameCodec(new RealtimeEventJsonCodec(), JsonMapper.builder().build());
+    }
+
+    @Bean
+    @Qualifier("nodeInstanceId")
+    UUID nodeInstanceId() {
+      return UUID.fromString("cccccccc-cccc-cccc-cccc-cccccccccccc");
+    }
+
+    @Bean
+    IdeBrowserUseRegistry browserUseRegistry() {
+      return new IdeBrowserUseRegistry();
+    }
+
+    @Bean(name = "applicationEventHeartbeatScheduler", destroyMethod = "shutdownNow")
+    ScheduledExecutorService heartbeatScheduler() {
+      return new ScheduledThreadPoolExecutor(1);
+    }
+
+    @Bean
+    Supplier<ApplicationEventSettings> applicationEventSettingsProvider() {
+      return () -> new ApplicationEventSettings(16, 1024 * 1024, 10_000, 20_000);
+    }
+
+    @Bean
+    ResourceAccess resourceAccess() {
+      ResourceAccess access = mock(ResourceAccess.class);
+      when(access.allowInteractionRoot(any(), any())).thenReturn(true);
+      return access;
+    }
+
+    @Bean
+    WorkspaceService workspaceService() {
+      return mock(WorkspaceService.class);
+    }
+  }
+}

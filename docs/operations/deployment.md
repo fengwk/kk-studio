@@ -245,7 +245,7 @@ Studio 的登录与资源授权由应用处理。向局域网或公网暴露前�
 | --- | --- | --- |
 | UI 与 REST API | 全部路径，含 SPA 深层路径 | 透传到 App `8080`；App 自行返回 `index.html` fallback |
 | Environment Daemon gateway | `/ws/daemon` | 透传 WebSocket；承载 Daemon 准入、控制流与环境隧道数据面 |
-| 浏览器 Application Event WebSocket | `/ws/events` | 透传 WebSocket；断线后客户端靠 REST snapshot 重新同步，并以新连接身份登记 IDE 使用证明 |
+| 浏览器 Mux WebSocket | `/ws/client` | 透传 WebSocket；`events` 流承载应用事件，断线后客户端靠 REST snapshot 重新同步，并以新连接身份登记 IDE 使用证明 |
 | 同源 IDE 数据面与固定入口 | `/ide/{environmentId}/{viewId}/` | 透传 HTTP 与 WebSocket upgrade；保持 view route base 与 Host/Origin 转发 |
 
 按路径单独放行 WebSocket 的代理只需放行 `/ws/` 与 `/ide/`；其余 `/api/`、`/actuator/`
@@ -256,7 +256,7 @@ Studio 的登录与资源授权由应用处理。向局域网或公网暴露前�
 
 预签名 URL 与 WebSocket 是部署时最容易出错的两处：前者要求浏览器可访问实际预签名地址（若配置了
 `KK_STUDIO_STORAGE_S3_PUBLIC_ENDPOINT` 则使用该 origin，缺省时回退到 `KK_STUDIO_STORAGE_S3_ENDPOINT`）；后者要求终止浏览器侧 WebSocket
-（`/ws/events` 与 IDE 视图）的代理层启用 `permessage-deflate` 压缩扩展，而 Daemon 与 Studio 之间的
+（`/ws/client` 与 IDE 视图）的代理层启用 `permessage-deflate` 压缩扩展，而 Daemon 与 Studio 之间的
 WSS 传输不协商压缩扩展（见 [Environment Daemon 安装与运行](environment-daemon.md)）。
 
 ## 隔离栈与可靠性栈

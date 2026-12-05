@@ -3,8 +3,8 @@ import { createContext, useContext, useEffect, useState, type PropsWithChildren 
 import {
   createApplicationEventUrl,
   type ApplicationEventConnectionState,
-  type ApplicationEventSocketFactory,
 } from '@/shared/app-events/connection'
+import type { ApplicationEventChannelFactory } from '@/shared/app-events/channel'
 import { ApplicationEventManager } from '@/shared/app-events/manager'
 
 const ApplicationEventContext = createContext<ApplicationEventManager | null>(null)
@@ -14,7 +14,7 @@ interface ApplicationEventProviderProps {
   /** 测试注入；默认使用生产 URL 与原生 WebSocket。 */
   enabled?: boolean
   url?: string
-  socketFactory?: ApplicationEventSocketFactory
+  channelFactory?: ApplicationEventChannelFactory
 }
 
 /**
@@ -25,13 +25,13 @@ export function ApplicationEventProvider({
   children,
   enabled = true,
   url,
-  socketFactory,
+  channelFactory,
 }: ApplicationEventProviderProps) {
   const [manager] = useState(
     () =>
       new ApplicationEventManager({
         url: url ?? createApplicationEventUrl(),
-        socketFactory,
+        channelFactory,
       }),
   )
   useEffect(() => {

@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -93,7 +94,7 @@ class StudioAccountFilterTest {
   @Test
   void leavesIdeAndWebSocketCachePolicyToTheirHandlers() throws Exception {
     authorizeAdmin();
-    for (String path : new String[] {"/ide/workbench.js", "/ws/events"}) {
+    for (String path : new String[] {"/ide/workbench.js", ClientWebSocketHandler.PATH}) {
       var request = new MockHttpServletRequest("GET", path);
       request.addHeader("Origin", "http://localhost");
       var response = new MockHttpServletResponse();

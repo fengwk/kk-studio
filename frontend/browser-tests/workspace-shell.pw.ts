@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixture'
+import { routeApplicationEvents } from './application-events-mux'
 
 const path = '/browser-tests/workspace-shell-harness.html'
 const id = (suffix: number) => `10000000-0000-4000-8000-${String(suffix).padStart(12, '0')}`
@@ -112,13 +113,9 @@ async function setup(page: Page, initialOptions?: {
   let sendWsEvent: ((frame: unknown) => void) | undefined
   let nextFolderSeq = 10
 
-  await page.routeWebSocket('**/ws/events', socket => {
-    sendWsEvent = frame => socket.send(JSON.stringify(frame))
-    socket.send(JSON.stringify({ type: 'connected', eventNodeId: id(20), connectionId: id(21), heartbeatIntervalMillis: '60000' }))
-    socket.onMessage(raw => {
-      const frame = JSON.parse(String(raw))
-      if (frame.type === 'subscribe') socket.send(JSON.stringify({ type: 'subscribed', resource: frame.resource, cursor: '0' }))
-    })
+  await routeApplicationEvents(page, (frame, send) => {
+    sendWsEvent = send
+    if (frame.type === 'subscribe') send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
   })
 
   await page.route('**/api/**', route => {

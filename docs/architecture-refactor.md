@@ -142,7 +142,7 @@ flowchart TD
 | [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
 | [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
 | [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |
-| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | `/ws/events` 并入 `/ws/client` |
+| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | 应用事件走 `/ws/client` 的 `events` 流 |
 | [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件 | 见 §7；复用 [internal/native](../daemon/internal/native/)、[internal/ide](../daemon/internal/ide/)、[internal/runtime/journal.go](../daemon/internal/runtime/journal.go)；删除 `h2xconnect` |
 
 Catalog 在同一物理事务内通过所属领域的窄仓储操作目录与冷却，不强转 Harness 事务类型，不解释产品外键名。Work 客户端在调用方事务中通过 `work` API 登记或删除调度项，不直接写队列表。IDE 只依赖平台的视图与使用授权，不依赖 ChatSpace 实现；`mux` 不解释角色或业务命令。

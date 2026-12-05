@@ -6,7 +6,7 @@ import { EnvironmentsPage } from '@/features/environment/EnvironmentsPage'
 import { environmentService } from '@/features/environment/environment-service'
 import { ApiError } from '@/shared/api/client'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { queryKeys } from '@/shared/lib/query-keys'
 import type {
   EnvironmentDTO,
@@ -37,10 +37,10 @@ type TestUser = ReturnType<typeof userEvent.setup>
 
 function renderPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <EnvironmentsPage />
       </ApplicationEventProvider>
     </QueryClientProvider>,

@@ -14,7 +14,7 @@ import {
  * - PUT  /api/harness/threads/{id}/yolo；POST /api/harness/threads/{id}/stop
  * - PUT  /api/harness/threads/{id}/tool-invocations/{toolInvocationId}/approval
  * - GET  /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request：历史请求预览
- * - WS   /ws/events：应用级 Thread/Canvas 事件订阅
+ * - WS   /ws/client：明文 Mux events 流承载应用级 Thread/Canvas 事件订阅
  * - GET  /api/platform/environments：只读 Environment 注册表
  * - /api/workspaces：工作区及 Session、branch、fork 创建；创建请求使用 canonical UUID Idempotency-Key。
  *
@@ -940,7 +940,7 @@ async function waitForModelDeltaAfterEventSubscribed(
 
   const deadline = Date.now() + timeoutMs
   const controller = new AbortController()
-  const socket = ctx.openWebSocket('/ws/events')
+  const socket = ctx.openWebSocket('/ws/client')
   try {
     await waitForSocketOpen(socket, deadline, controller.signal)
     socket.send(JSON.stringify({

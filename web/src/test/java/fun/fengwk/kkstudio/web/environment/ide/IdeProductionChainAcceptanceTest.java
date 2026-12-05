@@ -15,7 +15,6 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
-import okio.ByteString;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -41,8 +40,10 @@ import fun.fengwk.kkstudio.ide.view.IdeViewService;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.web.storage.StorageUploadTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
@@ -51,6 +52,8 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
+import java.net.URI;
+import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,14 +66,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -83,7 +84,7 @@ import java.util.concurrent.TimeoutException;
  * <p><b>覆盖范围：</b>
  *
  * <ul>
- *   <li><b>浏览器入口用例</b>：走真实浏览器协议——事件通道 {@code /ws/events} 登记打开意图、REST {@code
+ *   <li><b>浏览器入口用例</b>：走真实浏览器协议——事件通道 {@code /ws/client} 登记打开意图、REST {@code
  *       /api/ide/environments/{id}/views} 领取视图、一次性 bootstrap 票据换 view 级 cookie、view 基址取 workbench
  *       HTML、静态/worker 资源、浏览器 WebSocket 升级。
  *   <li><b>生命周期用例</b>：REST 关闭；resume 换代后旧 cookie/旧 epoch 失效；两个受管视图共用同一 code-server 实例、 各自持有独立
@@ -244,7 +245,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void servesRealManagedCodeServerViewsThroughTheProductionDataPlane() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID firstView = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
@@ -359,7 +360,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void servesAZeroRootManagedViewWithoutAnyDirectory() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -465,7 +466,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -639,7 +640,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void closesTheManagedViewThroughTheRestApi() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -673,7 +674,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void resumeIssuesANewBindingAndInvalidatesTheOldEpoch() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
@@ -727,7 +728,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void invalidatesTheOldBindingAfterTheManagedCodeServerCrashes() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
@@ -798,7 +799,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         workspace.resolve("editable.txt"), "initial text in workspace\n", StandardCharsets.UTF_8);
 
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -904,7 +905,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Path dirOne = Files.createDirectory(daemon.workspaceDirectory().resolve("native-one"));
     Path dirTwo = Files.createDirectory(daemon.workspaceDirectory().resolve("native-two"));
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewOne = UUID.randomUUID();
       UUID viewTwo = UUID.randomUUID();
@@ -1003,7 +1004,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     Files.writeString(workspace.resolve(".vscode/settings.json"), "{\"files.autoSave\":\"off\"}\n");
 
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -1121,7 +1122,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   void newEventChannelTakesOverTheOldEpochWhileTheOldWebSocketStaysLive() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel oldEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel oldEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity oldIdentity = oldEvents.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID oldClaim = UUID.randomUUID();
@@ -1158,7 +1159,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           2L,
           List.of(new IntentView(environmentId, viewId, oldClaim, firstEpoch)));
 
-      try (EventChannel newEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+      try (EventChannel newEvents =
+          connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
         EventIdentity newIdentity = newEvents.awaitConnected();
         UUID newClaim = UUID.randomUUID();
         long discoveryStart = System.nanoTime();
@@ -1268,7 +1270,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         StandardCharsets.UTF_8);
 
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel oldEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel oldEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity oldIdentity = oldEvents.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID firstClaim = UUID.randomUUID();
@@ -1313,7 +1315,8 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
           browserSessionId,
           2L,
           List.of(new IntentView(environmentId, viewId, firstClaim, firstEpoch)));
-      try (EventChannel newEvents = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+      try (EventChannel newEvents =
+          connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
         EventIdentity newIdentity = newEvents.awaitConnected();
         UUID newClaim = UUID.randomUUID();
         JsonNode discovered =
@@ -1395,7 +1398,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     UUID secondClaim = UUID.randomUUID();
     UUID resumeClaim = UUID.randomUUID();
     List<Map<String, Object>> timings = new ArrayList<>();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       long started = System.nanoTime();
       events.registerUsage(
@@ -1507,7 +1510,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       assertEquals(1, timing.path("intentAckCount").asInt(), "each scenario must await one ACK");
       assertEquals(1, timing.path("putCount").asInt(), "each scenario must execute one PUT");
       assertEquals(
-          1, timing.path("eventsSocketCount").asInt(), "SPA flow must keep one /ws/events socket");
+          1, timing.path("eventsSocketCount").asInt(), "SPA flow must keep one /ws/client socket");
       assertEquals(
           1,
           timing.path("documentLoadCount").asInt(),
@@ -1674,7 +1677,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
 
     UUID browserSessionId = UUID.randomUUID();
-    try (EventChannel events = EventChannel.connect(browser, webSocketUrl("/ws/events"))) {
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
       EventIdentity identity = events.awaitConnected();
       UUID viewId = UUID.randomUUID();
       UUID claimId = UUID.randomUUID();
@@ -1824,6 +1827,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     return "ws://127.0.0.1:" + port + path;
   }
 
+  private EventChannel connectEventChannel(String url) throws Exception {
+    return EventChannel.connect(HttpClient.newHttpClient(), url, adminCookieHeader(), baseUrl());
+  }
+
   private static String suffix() {
     return UUID.randomUUID().toString().replace("-", "").substring(0, 12);
   }
@@ -1967,7 +1974,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       UUID originalClaim,
       String daemonInstance,
       long bindingEpoch)
-      throws IOException, InterruptedException {
+      throws Exception {
     UUID recoverClaim = UUID.randomUUID();
     var intent =
         new IdeOpenIntent.Recover(
@@ -2541,42 +2548,18 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private static final class EventChannel implements AutoCloseable {
-    private final BlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
-    private WebSocket socket;
+    private final JsonMapper mapper = JsonMapper.builder().build();
+    private MuxWebSocketTestClient socket;
     private EventIdentity identity;
 
-    private EventChannel() {}
-
-    static EventChannel connect(OkHttpClient client, String url) throws IOException {
+    static EventChannel connect(HttpClient client, String url, String cookie, String origin)
+        throws Exception {
       EventChannel channel = new EventChannel();
-      channel.socket =
-          client.newWebSocket(
-              new Request.Builder().url(url).build(),
-              new WebSocketListener() {
-                @Override
-                public void onMessage(WebSocket webSocket, String text) {
-                  channel.frames.add(JsonMapper.builder().build().readTree(text));
-                }
-
-                @Override
-                public void onMessage(WebSocket webSocket, ByteString bytes) {
-                  channel.frames.add(JsonMapper.builder().build().readTree(bytes.utf8()));
-                }
-
-                @Override
-                public void onFailure(WebSocket webSocket, Throwable error, Response response) {
-                  channel.frames.add(
-                      JsonMapper.builder()
-                          .build()
-                          .createObjectNode()
-                          .put("type", "failure")
-                          .put("message", error.getClass().getSimpleName()));
-                }
-              });
+      channel.socket = MuxWebSocketTestClient.connect(client, URI.create(url), cookie, origin);
       return channel;
     }
 
-    EventIdentity awaitConnected() throws InterruptedException {
+    EventIdentity awaitConnected() throws Exception {
       JsonNode frame = awaitFrame();
       assertEquals("connected", frame.path("type").asText(), "the first event frame must connect");
       identity =
@@ -2586,7 +2569,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
 
     void registerUsage(UUID browserSessionId, long revision, List<IntentView> views)
-        throws InterruptedException {
+        throws Exception {
       assertNotNull(identity, "the physical event connection must be established before usage");
       IntentRevisions.clear(identity);
       StringBuilder builder = new StringBuilder();
@@ -2628,7 +2611,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
         builder.append('}');
       }
       builder.append("]}");
-      assertTrue(socket.send(builder.toString()), "the ide-use frame must be sent");
+      socket.sendText(builder.toString());
       JsonNode ack = awaitUsageAck();
       assertEquals(
           "ide-use-accepted",
@@ -2653,27 +2636,24 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       }
     }
 
-    private JsonNode awaitUsageAck() throws InterruptedException {
+    private JsonNode awaitUsageAck() throws Exception {
       long deadline = System.nanoTime() + FRAME_TIMEOUT.toNanos();
       JsonNode frame;
       do {
         long remaining = deadline - System.nanoTime();
         assertTrue(remaining > 0, "the event channel produced no ide-use acknowledgement");
-        frame = frames.poll(remaining, TimeUnit.NANOSECONDS);
-        assertNotNull(frame, "the event channel produced no ide-use acknowledgement");
+        frame = mapper.readTree(socket.nextText());
       } while ("heartbeat".equals(frame.path("type").asText()));
       return frame;
     }
 
-    private JsonNode awaitFrame() throws InterruptedException {
-      JsonNode frame = frames.poll(FRAME_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
-      assertNotNull(frame, "the event channel produced no frame within " + FRAME_TIMEOUT);
-      return frame;
+    private JsonNode awaitFrame() throws Exception {
+      return mapper.readTree(socket.nextText());
     }
 
     @Override
-    public void close() {
-      socket.close(1000, "acceptance complete");
+    public void close() throws Exception {
+      socket.close();
     }
   }
 

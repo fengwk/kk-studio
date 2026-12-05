@@ -119,26 +119,3 @@ export async function isInside(inner: Locator, outer: Locator): Promise<boolean>
     && innerBox.y + innerBox.height <= outerBox.y + outerBox.height + 0.5
   )
 }
-
-/** 离线应用事件通道：只完成 connected/subscribed 握手，不启动后端。 */
-export async function routeApplicationEvents(page: Page): Promise<void> {
-  await page.routeWebSocket('**/ws/events', (socket) => {
-    let connected = false
-    socket.onMessage((raw) => {
-      if (!connected) {
-        connected = true
-        socket.send(JSON.stringify({
-          type: 'connected',
-          eventNodeId: 'b0000000-0000-4000-8000-000000000001',
-          connectionId: 'b0000000-0000-4000-8000-000000000002',
-          // connected 帧必须携带服务端 heartbeat 间隔，否则客户端判定畸形且永不确认订阅。
-          heartbeatIntervalMillis: '20000',
-        }))
-      }
-      const message = JSON.parse(String(raw)) as { type: string; resource?: unknown }
-      if (message.type === 'subscribe') {
-        socket.send(JSON.stringify({ type: 'subscribed', resource: message.resource, cursor: '0' }))
-      }
-    })
-  })
-}
