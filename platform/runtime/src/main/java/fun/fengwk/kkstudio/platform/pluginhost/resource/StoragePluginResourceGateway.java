@@ -35,13 +35,15 @@ public final class StoragePluginResourceGateway implements PluginResourceGateway
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
-      PluginProperties properties, OutboundDestinationResolver destinationResolver) {
+      PluginProperties properties,
+      OutboundDestinationResolver destinationResolver) {
     this(
         sessionBlobRefManager,
         storageBlobManager,
         storageUploadService,
         properties,
-        new HttpRemoteMediaTransport(properties.getResource().getConnectTimeout(), destinationResolver));
+        new HttpRemoteMediaTransport(
+            properties.getResource().getConnectTimeout(), destinationResolver));
   }
 
   /** 测试用装配：传输可替换，使安全规则无需真实网络即可验证。 */

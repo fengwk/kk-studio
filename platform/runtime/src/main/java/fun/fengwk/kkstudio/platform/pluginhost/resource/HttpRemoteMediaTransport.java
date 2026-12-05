@@ -16,13 +16,14 @@ import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InterruptedIOException;
 import java.net.ProxySelector;
 import java.net.URI;
 import java.nio.file.Files;
@@ -34,13 +35,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * HTTP 媒体传输的生产实现：远端下载与预签名上传共享同一出站策略与连接路由。
  *
  * <ul>
- *   <li>GET 与预签名 PUT 均使用 Apache HttpClient5，由共享 {@link OutboundDestinationResolver} 对实际 DNS 答案统一执行部署出站策略；直连和
- *       HTTP 代理 CONNECT 都固定到已校验 IP，TLS/HTTP 名称保留原域名。代理自身使用普通系统 DNS。自动重定向与重试均禁用，文件上传保持流式。
+ *   <li>GET 与预签名 PUT 均使用 Apache HttpClient5，由共享 {@link OutboundDestinationResolver} 对实际 DNS
+ *       答案统一执行部署出站策略；直连和 HTTP 代理 CONNECT 都固定到已校验 IP，TLS/HTTP 名称保留原域名。代理自身使用普通系统
+ *       DNS。自动重定向与重试均禁用，文件上传保持流式。
  * </ul>
  */
 final class HttpRemoteMediaTransport implements RemoteMediaTransport {
@@ -81,6 +87,7 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
             .setRoutePlanner(new PinnedMediaRoutePlanner(destinationResolver, proxySelector))
             .disableRedirectHandling()
             .disableAutomaticRetries()
+            .disableCookieManagement()
             .build();
   }
 
@@ -129,6 +136,15 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
 
   @Override
   public int put(URI uri, Map<String, String> headers, Path file, Duration timeout) {
+    try {
+      OutboundDestinationPolicy.validateUri(uri);
+    } catch (IllegalArgumentException error) {
+      throw new PluginResourceUnavailableException("presigned media upload destination is invalid");
+    }
+    if (Thread.currentThread().isInterrupted()) {
+      throw new PluginResourceUnavailableException(
+          "presigned media upload was interrupted", new InterruptedException());
+    }
     HttpPut request = new HttpPut(uri);
     request.setConfig(
         RequestConfig.custom()
@@ -146,33 +162,51 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
         request.setHeader(header.getKey(), header.getValue());
       }
     }
+    // Apache classic uses blocking IO. Keep the PUT cancellable even when its caller is a platform
+    // thread.
+    var upload = new FutureTask<>(() -> executePut(uri, request, file));
+    Thread.startVirtualThread(upload);
+    try {
+      return upload.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+    } catch (InterruptedException error) {
+      request.cancel();
+      upload.cancel(true);
+      Thread.currentThread().interrupt();
+      throw new PluginResourceUnavailableException("presigned media upload was interrupted", error);
+    } catch (TimeoutException error) {
+      request.cancel();
+      upload.cancel(true);
+      throw new PluginResourceUnavailableException("presigned media upload timed out");
+    } catch (ExecutionException error) {
+      if (error.getCause() instanceof PluginResourceUnavailableException unavailable) {
+        throw unavailable;
+      }
+      if (error.getCause() instanceof Error fatal) {
+        throw fatal;
+      }
+      throw new PluginResourceUnavailableException("presigned media upload failed");
+    }
+  }
+
+  private int executePut(URI uri, HttpPut request, Path file) {
     try (InputStream body = Files.newInputStream(file)) {
       request.setEntity(new InputStreamEntity(body, Files.size(file), null));
-      try (CloseableHttpResponse response = downloadClient.execute(request)) {
+      CloseableHttpResponse response = downloadClient.execute(request);
+      try {
         validateRedirectLocation(uri, response);
         return response.getCode();
+      } finally {
+        response.close(CloseMode.IMMEDIATE);
       }
     } catch (IOException error) {
       if (error instanceof FileNotFoundException || error instanceof NoSuchFileException) {
         throw new PluginResourceUnavailableException("staged media temp file disappeared", error);
       }
-      if (error instanceof InterruptedIOException || Thread.currentThread().isInterrupted()) {
-        Thread.currentThread().interrupt();
-        throw new PluginResourceUnavailableException(
-            "presigned media upload was interrupted", new InterruptedException());
-      }
-      throw new PluginResourceUnavailableException("presigned media upload failed", error);
-    } catch (RuntimeException error) {
-      if (error instanceof PluginResourceUnavailableException unavailable) {
-        throw unavailable;
-      }
-      throw new PluginResourceUnavailableException("presigned media upload failed", error);
+      throw new PluginResourceUnavailableException("presigned media upload failed");
     }
   }
 
-  /**
-   * 关闭下载与上传共用的客户端与连接池。
-   */
+  /** 关闭下载与上传共用的客户端与连接池。 */
   @Override
   public void close() throws IOException {
     downloadClient.close();
@@ -181,30 +215,19 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
   private static void closeResponse(CloseableHttpResponse response, Throwable failure) {
     try {
       response.close(CloseMode.IMMEDIATE);
-    } catch (IOException closeFailure) {
+    } catch (RuntimeException closeFailure) {
       failure.addSuppressed(closeFailure);
     }
   }
 
   private void validateRedirectLocation(URI source, CloseableHttpResponse response) {
-    int status = response.getCode();
-    if (status < 300 || status >= 400) {
-      return;
-    }
     Header location = response.getFirstHeader("Location");
-    if (location == null || location.getValue() == null) {
-      return;
-    }
     try {
-      URI target = source.resolve(location.getValue());
-      destinationResolver.resolve(target);
-    } catch (IOException | RuntimeException error) {
-      try {
-        response.close(CloseMode.IMMEDIATE);
-      } catch (IOException closeFailure) {
-        error.addSuppressed(closeFailure);
-      }
-      throw new PluginResourceUnavailableException("remote media redirect destination is not allowed", error);
+      destinationResolver.validateRedirect(
+          source, response.getCode(), location == null ? null : location.getValue());
+    } catch (DestinationException error) {
+      throw new PluginResourceUnavailableException(
+          "remote media redirect destination is not allowed", error);
     }
   }
 

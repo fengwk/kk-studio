@@ -58,7 +58,8 @@ public final class ConfigSyncOutboundValidation {
           try {
             pluginHttpClient.validate(uri);
           } catch (PluginHttpClient.DestinationException error) {
-            throw DomainException.validation(RESOURCE, "plugin destination is not allowed");
+            throw DomainException.validation(
+                RESOURCE, plugin.pluginId() + ": " + error.getMessage());
           }
         }
       }

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -22,11 +23,11 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.ServerSocket;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.ServerSocket;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -50,7 +51,23 @@ class MavisHttpTransportTest {
   private HttpServer server;
   private String origin;
 
-  /** 生产构造捕获已经安装的系统 selector，不可解析的 API 域名必须由本地 HTTP 代理接收。 */
+  /** Policy rejection is distinct from an upstream response and must not be retried. */
+  @Test
+  void reportsSafePolicyRejectionFromHostClient() throws Exception {
+    var client = mock(PluginHttpClient.class);
+    when(client.send(any(HttpRequest.class), any(Duration.class)))
+        .thenThrow(
+            new PluginHttpClient.DestinationException("Outbound destination is not allowed"));
+    var request = new MavisHttpRequest("GET", origin, Map.of(), null, TIMEOUT);
+    var denied =
+        assertThrows(
+            MavisTransportException.class, () -> new MavisHttpTransport(client).send(request));
+    assertTrue(denied.getMessage().contains("Outbound destination is not allowed"));
+    verify(client).send(any(HttpRequest.class), any(Duration.class));
+    assertTrue(recorded.isEmpty());
+  }
+
+  /** JDK test fixture uses the installed selector to send to a local proxy. */
   @Test
   void usesTheInstalledSystemProxy() {
     ProxySelector previous = ProxySelector.getDefault();

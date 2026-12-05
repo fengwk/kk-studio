@@ -17,6 +17,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
+import java.net.SocketAddress;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.util.List;
@@ -55,12 +56,11 @@ class PinnedMediaRoutePlannerTest {
         new ProxySelector() {
           @Override
           public List<Proxy> select(URI uri) {
-            return List.of(
-                new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("localhost", 1080)));
+            return List.of(new Proxy(Proxy.Type.SOCKS, new InetSocketAddress("localhost", 1080)));
           }
 
           @Override
-          public void connectFailed(URI uri, java.net.SocketAddress address, IOException error) {}
+          public void connectFailed(URI uri, SocketAddress address, IOException error) {}
         };
     PinnedMediaRoutePlanner planner = new PinnedMediaRoutePlanner(resolver, selector);
     assertThrows(

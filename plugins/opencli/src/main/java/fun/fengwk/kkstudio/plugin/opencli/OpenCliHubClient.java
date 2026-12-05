@@ -16,11 +16,8 @@ import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -50,97 +47,23 @@ public class OpenCliHubClient implements AutoCloseable {
 
   private final OpenCliSettings settings;
   private final ObjectMapper mapper;
-  private final HttpClient ownedTestClient;
   private final OpenCliHubTransport transport;
   private final AtomicBoolean closed = new AtomicBoolean();
-
-  /** Test-only constructor retaining isolated JDK client behavior for controlled transport tests. */
-  OpenCliHubClient(
-      OpenCliSettings settings, ObjectMapper mapper, PluginCredentialAccess credentials) {
-    this(
-        settings,
-        mapper,
-        credentials,
-        createTestHttpClient(settings),
-        true);
-  }
-
-  /** Test-only JDK client seam; production instances always receive the policy-enforcing client. */
-  OpenCliHubClient(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      HttpClient httpClient) {
-    this(settings, mapper, credentials, httpClient, false);
-  }
 
   OpenCliHubClient(
       OpenCliSettings settings,
       ObjectMapper mapper,
       PluginCredentialAccess credentials,
       PluginHttpClient httpClient) {
-    this(settings, mapper, credentials, httpClient, null);
-  }
-
-  private OpenCliHubClient(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      HttpClient testHttpClient,
-      boolean ownedTestClient) {
-    this(
-        settings,
-        mapper,
-        credentials,
-        adaptTestHttpClient(testHttpClient),
-        ownedTestClient ? testHttpClient : null);
-  }
-
-  private OpenCliHubClient(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      PluginHttpClient httpClient,
-      HttpClient ownedTestClient) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.mapper = PluginHttpSupport.strictJson(mapper);
     Objects.requireNonNull(httpClient, "httpClient");
-    this.ownedTestClient = ownedTestClient;
     this.transport = new OpenCliHubTransport(this.mapper, credentials, httpClient, settings);
-  }
-
-  private static HttpClient createTestHttpClient(OpenCliSettings settings) {
-    return HttpClient.newBuilder()
-        .proxy(ProxySelector.getDefault())
-        .connectTimeout(
-            Duration.ofMillis(Objects.requireNonNull(settings, "settings").connectTimeoutMillis()))
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build();
-  }
-
-  private static PluginHttpClient adaptTestHttpClient(HttpClient testHttpClient) {
-    Objects.requireNonNull(testHttpClient, "httpClient");
-    return new PluginHttpClient() {
-      @Override
-      public Response send(HttpRequest request, Duration connectTimeout)
-          throws IOException, InterruptedException {
-        HttpResponse<InputStream> response =
-            testHttpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        return new Response(response.statusCode(), response.headers(), response.body());
-      }
-
-      @Override
-      public void validate(URI destination) {}
-    };
   }
 
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) {
-      if (ownedTestClient != null) {
-        ownedTestClient.close();
-      }
-    }
+    closed.set(true);
   }
 
   /** 以定长 multipart 流上传资源，并校验 Hub 返回的虚拟资源路径。 */
@@ -284,7 +207,7 @@ public class OpenCliHubClient implements AutoCloseable {
         transport.resolveResourceUri(firstText(resource.downloadUrl(), resource.contentUrl()));
     OpenCliHubTransport.Response result =
         transport.send(HttpRequest.newBuilder(uri).GET(), requestTimeout());
-    HttpResponse<InputStream> response = result.response();
+    PluginHttpClient.Response response = result.response();
     DeadlineResponseBody body = result.body();
     try {
       long contentLength;
@@ -371,6 +294,9 @@ public class OpenCliHubClient implements AutoCloseable {
   }
 
   private void requireEnabled() {
+    if (closed.get()) {
+      throw new OpenCliHubException(Kind.DISABLED, "OpenCLI Hub client is closed");
+    }
     if (!settings.enabled()) {
       throw new OpenCliHubException(Kind.DISABLED, "OpenCLI Hub integration is disabled");
     }

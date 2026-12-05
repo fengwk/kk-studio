@@ -23,10 +23,10 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
-import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisCapability;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisClient;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisHttpRequest;
@@ -815,6 +815,7 @@ class MiniMaxMavisToolFailureTest {
     private FakeTransport() {
       super(mock(PluginHttpClient.class));
     }
+
     private final List<MavisHttpRequest> requests = Collections.synchronizedList(new ArrayList<>());
     private String catalogResponse = CATALOG;
     private int catalogStatus = 200;

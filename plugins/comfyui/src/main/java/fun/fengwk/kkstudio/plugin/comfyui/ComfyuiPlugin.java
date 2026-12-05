@@ -97,8 +97,7 @@ public final class ComfyuiPlugin implements Plugin {
       try {
         httpClient.validate(ComfyuiHttpTransport.normalizedOrigin(settings.baseUrl()));
       } catch (PluginHttpClient.DestinationException error) {
-        throw new IllegalArgumentException(
-            "ComfyUI baseUrl rejected by outbound policy: " + error.getMessage());
+        throw new PluginHttpClient.DestinationConfigurationException("ComfyUI", error);
       }
     }
     return ComfyuiInstance.create(settings, mapper, httpClient, context);

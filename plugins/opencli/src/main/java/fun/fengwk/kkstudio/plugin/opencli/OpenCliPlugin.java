@@ -159,8 +159,7 @@ public final class OpenCliPlugin implements Plugin {
       try {
         httpClient.validate(origin);
       } catch (PluginHttpClient.DestinationException exception) {
-        throw new IllegalArgumentException(
-            "OpenCLI baseUrl rejected by outbound policy: " + exception.getMessage());
+        throw new PluginHttpClient.DestinationConfigurationException("OpenCLI", exception);
       }
     }
     return OpenCliInstance.create(settings, mapper, httpClient, context);

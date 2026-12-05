@@ -36,7 +36,6 @@ public class MavisHttpTransport {
     }
     long deadline = System.nanoTime() + request.timeout().toNanos();
     try {
-      client.validate(httpRequest.uri());
       PluginHttpClient.Response response = client.send(httpRequest, CONNECT_TIMEOUT);
       try (InputStream body = new DeadlineResponseBody(response.body(), deadline)) {
         if (PluginHttpSupport.isAuthRejected(response.statusCode())) {

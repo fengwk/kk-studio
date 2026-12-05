@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.settings;
 
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 
@@ -11,8 +10,9 @@ import java.net.UnknownHostException;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-/** One policy decision over an entire DNS answer. Callers must connect using the returned address. */
-@Component
+/**
+ * One policy decision over an entire DNS answer. Callers must connect using the returned address.
+ */
 public final class OutboundDestinationResolver {
 
   private final Supplier<OutboundDestinationPolicy> policy;
@@ -21,7 +21,9 @@ public final class OutboundDestinationResolver {
   @Autowired
   public OutboundDestinationResolver(SystemSettingsSnapshot settings) {
     this(
-        () -> new OutboundDestinationPolicy(settings.get().backendNetwork().allowedPrivateDestinations()),
+        () ->
+            new OutboundDestinationPolicy(
+                settings.get().backendNetwork().allowedPrivateDestinations()),
         InetAddress::getAllByName);
   }
 
@@ -52,7 +54,8 @@ public final class OutboundDestinationResolver {
   }
 
   /** Checks a redirect target without following it or transferring any request headers or body. */
-  public void validateRedirect(URI source, int status, String location) throws DestinationException {
+  public void validateRedirect(URI source, int status, String location)
+      throws DestinationException {
     if (status >= 300 && status < 400 && location != null) {
       try {
         resolve(source.resolve(location));

@@ -8,9 +8,9 @@ import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.protocol.HttpContext;
 
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
@@ -45,20 +45,14 @@ final class PinnedMediaRoutePlanner implements HttpRoutePlanner {
         URI.create(
             target.getSchemeName()
                 + "://"
-                + (host.indexOf(':') >= 0 ? "[" + host + "]" : host)
+                + (host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host)
                 + ":"
                 + port);
     try {
-      // The shared resolver validates every answer; use one address from that same result for routing.
-      InetAddress[] addresses = destinationResolver.resolve(destination);
-      if (addresses == null || addresses.length == 0) {
-        throw new PluginResourceUnavailableException("remote media host cannot be resolved");
-      }
-      address = addresses[0];
-    } catch (IOException | RuntimeException error) {
-      if (error instanceof PluginResourceUnavailableException unavailable) {
-        throw unavailable;
-      }
+      // The shared resolver validates every answer; use one address from that same result for
+      // routing.
+      address = destinationResolver.resolve(destination)[0];
+    } catch (DestinationException error) {
       throw new PluginResourceUnavailableException("remote media host cannot be resolved", error);
     }
     HttpHost name = new HttpHost(target.getSchemeName(), target.getHostName(), port);

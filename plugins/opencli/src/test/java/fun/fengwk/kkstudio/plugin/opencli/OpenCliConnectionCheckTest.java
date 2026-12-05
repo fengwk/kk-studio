@@ -17,6 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.Authentication;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheckResult.BrowserSession;
@@ -81,7 +83,7 @@ class OpenCliConnectionCheckTest {
   void disabledIntegrationReportsNotCheckedWithoutTouchingTheHub() throws IOException {
     HttpServer server = startDatedServer(200, envelope("[]"), DATES_PATH);
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":false,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
@@ -219,7 +221,7 @@ class OpenCliConnectionCheckTest {
               }
             });
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings(
                 "{\"enabled\":true,\"baseUrl\":\""
                     + baseUrl(server)
@@ -242,7 +244,7 @@ class OpenCliConnectionCheckTest {
       freePort = socket.getLocalPort();
     }
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"http://127.0.0.1:" + freePort + "\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
@@ -273,7 +275,7 @@ class OpenCliConnectionCheckTest {
           }
         };
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             unavailable,
@@ -318,27 +320,26 @@ class OpenCliConnectionCheckTest {
 
   /** 测试意图：策略拒绝在检查边界保留去敏原因，而不是静默降级为没有说明的未知状态。 */
   @Test
-  void destinationPolicyFailurePreservesSanitizedReasonForManagementErrorPath() {
+  void destinationPolicyFailurePreservesSanitizedReasonForManagementErrorPath() throws Exception {
     PluginHttpClient httpClient = mock(PluginHttpClient.class);
     PluginHttpClient.DestinationException policyFailure =
         mock(PluginHttpClient.DestinationException.class);
     when(policyFailure.getMessage()).thenReturn("private destination denied");
     doThrow(policyFailure).when(httpClient).send(any(HttpRequest.class), any(Duration.class));
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"https://hub.example\"}"),
             JsonMapper.builder().build(),
             validCredentialAccess(),
             httpClient);
 
-    OpenCliHubException observed =
-        assertThrows(
-            OpenCliHubException.class, () -> new OpenCliConnectionCheck(client).check());
+    DomainException observed =
+        assertThrows(DomainException.class, () -> new OpenCliConnectionCheck(client).check());
 
     assertEquals(
         "OpenCLI Hub destination rejected by outbound policy: private destination denied",
         observed.getMessage());
-    assertEquals(Kind.DESTINATION_REJECTED, observed.kind());
+    assertEquals(DomainErrorCode.VALIDATION, observed.code());
     verify(httpClient).send(any(HttpRequest.class), eq(Duration.ofMillis(5_000)));
   }
 
@@ -371,7 +372,7 @@ class OpenCliConnectionCheckTest {
           }
         };
     OpenCliHubClient client =
-        new OpenCliHubClient(
+        OpenCliHubClientTestFixture.client(
             settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
             JsonMapper.builder().build(),
             failing,
@@ -403,7 +404,7 @@ class OpenCliConnectionCheckTest {
   }
 
   private OpenCliHubClient clientFor(HttpServer server) {
-    return new OpenCliHubClient(
+    return OpenCliHubClientTestFixture.client(
         settings("{\"enabled\":true,\"baseUrl\":\"" + baseUrl(server) + "\"}"),
         JsonMapper.builder().build(),
         validCredentialAccess(),

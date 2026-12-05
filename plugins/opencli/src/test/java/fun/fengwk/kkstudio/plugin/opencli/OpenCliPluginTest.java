@@ -122,7 +122,7 @@ class OpenCliPluginTest {
   }
 
   @Test
-  void enabledOriginIsValidatedAfterNormalization() {
+  void enabledOriginIsValidatedAfterNormalization() throws Exception {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
         new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
@@ -150,7 +150,7 @@ class OpenCliPluginTest {
   }
 
   @Test
-  void policyValidationFailureIsSafeIllegalArgumentException() {
+  void policyValidationFailureIsSafeIllegalArgumentException() throws Exception {
     PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     PluginContext context =
         new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
@@ -163,7 +163,8 @@ class OpenCliPluginTest {
 
     assertThatThrownBy(() -> plugin.configure(config, context))
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("OpenCLI baseUrl rejected by outbound policy: private destination is not allowed")
+        .hasMessage(
+            "OpenCLI baseUrl rejected by outbound policy: private destination is not allowed")
         .hasNoCause();
   }
 

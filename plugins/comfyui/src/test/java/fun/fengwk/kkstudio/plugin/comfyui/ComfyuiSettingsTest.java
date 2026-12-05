@@ -41,7 +41,9 @@ class ComfyuiSettingsTest {
         () -> ComfyuiSettings.parse(config("authMode", "\"DIGEST\"")));
   }
 
-  /** Connection shape and timeout values stay bounded, with polling below the overall wait limit. */
+  /**
+   * Connection shape and timeout values stay bounded, with polling below the overall wait limit.
+   */
   @Test
   void parseEnforcesTheBoundedTimeoutBudgets() {
     assertThrows(
@@ -84,7 +86,10 @@ class ComfyuiSettingsTest {
                 config(config("pollIntervalMillis", "2001"), "maxWaitMillis", "2000")));
   }
 
-  /** URI shape and workflow definitions are checked regardless of enabled state; policy runs at configure time only when enabled. */
+  /**
+   * URI shape and workflow definitions are checked regardless of enabled state; policy runs at
+   * configure time only when enabled.
+   */
   @Test
   void disabledConfigurationsValidateEveryOrdinaryFieldPurely() {
     // URI shape errors are configuration errors independent of destination policy.

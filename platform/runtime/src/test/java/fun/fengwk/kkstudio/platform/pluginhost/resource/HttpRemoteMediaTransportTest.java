@@ -138,11 +138,7 @@ class HttpRemoteMediaTransportTest {
         SequencedHostResolver resolver = new SequencedHostResolver();
         resolver.enqueue(MEDIA_HOST, addresses);
         try (HttpRemoteMediaTransport transport =
-            new HttpRemoteMediaTransport(
-                TIMEOUT,
-                testResolver(resolver, false),
-                null,
-                selector)) {
+            new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, false), null, selector)) {
           PluginResourceUnavailableException failure =
               assertThrows(
                   PluginResourceUnavailableException.class,
@@ -211,10 +207,7 @@ class HttpRemoteMediaTransportTest {
     try (LocalConnectProxy proxy = new LocalConnectProxy();
         HttpRemoteMediaTransport transport =
             new HttpRemoteMediaTransport(
-                TIMEOUT,
-                testResolver(resolver, true),
-                null,
-                proxy.selector())) {
+                TIMEOUT, testResolver(resolver, true), null, proxy.selector())) {
       int port = server.getAddress().getPort();
       assertEquals(
           200,
@@ -245,9 +238,7 @@ class HttpRemoteMediaTransportTest {
     resolver.enqueue(MEDIA_HOST, List.of(loopback));
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(resolver, true),
-            new DefaultClientTlsStrategy(tls));
+            TIMEOUT, testResolver(resolver, true), new DefaultClientTlsStrategy(tls));
     try {
       URI uri =
           URI.create("https://" + MEDIA_HOST + ":" + server.getAddress().getPort() + "/media");
@@ -279,8 +270,7 @@ class HttpRemoteMediaTransportTest {
     resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
     resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName("169.254.169.254")));
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
     try {
       URI uri = URI.create("http://" + MEDIA_HOST + ":" + server.getAddress().getPort() + "/media");
 
@@ -307,8 +297,7 @@ class HttpRemoteMediaTransportTest {
     SequencedHostResolver resolver = new SequencedHostResolver();
     resolver.enqueue("private.example.com", List.of(InetAddress.getByName("10.0.0.1")));
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, false));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, false));
     try {
       PluginResourceUnavailableException failure =
           assertThrows(
@@ -323,8 +312,7 @@ class HttpRemoteMediaTransportTest {
 
   /**
    * URL 里直接写 IPv4 字面量私网地址时同样必须过地址准入：HttpClient5 从请求 URI 推导出的 {@code HttpHost} 不带已解析地址（{@code
-   * getAddress()} 为 null），字面量也会走共享目的地解析器。这里服务器真实可达，一旦字面量被绕过准入就会拿到
-   * 200，因此同时断言服务器没有收到请求。
+   * getAddress()} 为 null），字面量也会走共享目的地解析器。这里服务器真实可达，一旦字面量被绕过准入就会拿到 200，因此同时断言服务器没有收到请求。
    */
   @Test
   void getRejectsLoopbackIpv4LiteralBeforeConnecting() throws Exception {
@@ -387,8 +375,7 @@ class HttpRemoteMediaTransportTest {
   @Test
   void getConvergesUnresolvableHostToUnavailable() throws IOException {
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     try {
       PluginResourceUnavailableException failure =
           assertThrows(
@@ -411,9 +398,7 @@ class HttpRemoteMediaTransportTest {
     resolver.enqueue("localhost", List.of(InetAddress.getByName(LOOPBACK)));
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(resolver, true),
-            new DefaultClientTlsStrategy(tls));
+            TIMEOUT, testResolver(resolver, true), new DefaultClientTlsStrategy(tls));
     try {
       URI uri = URI.create("https://localhost:" + server.getAddress().getPort() + "/media");
 
@@ -456,8 +441,7 @@ class HttpRemoteMediaTransportTest {
     SequencedHostResolver resolver = new SequencedHostResolver();
     resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
     try {
       URI uri =
           URI.create("http://" + MEDIA_HOST + ":" + redirector.getAddress().getPort() + "/media");
@@ -490,7 +474,8 @@ class HttpRemoteMediaTransportTest {
     HttpRemoteMediaTransport transport =
         new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
     try {
-      URI uri = URI.create("http://" + MEDIA_HOST + ":" + redirector.getAddress().getPort() + "/media");
+      URI uri =
+          URI.create("http://" + MEDIA_HOST + ":" + redirector.getAddress().getPort() + "/media");
       PluginResourceUnavailableException failure =
           assertThrows(PluginResourceUnavailableException.class, () -> transport.get(uri, TIMEOUT));
       assertTrue(failure.getMessage().contains("redirect destination is not allowed"));
@@ -511,8 +496,7 @@ class HttpRemoteMediaTransportTest {
     SequencedHostResolver resolver = new SequencedHostResolver();
     resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
     try {
       URI uri = URI.create("http://" + MEDIA_HOST + ":" + closedPort + "/media");
 
@@ -561,9 +545,7 @@ class HttpRemoteMediaTransportTest {
     headers.put("Host", "attacker.example.com");
     headers.put("Content-Length", "1");
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     try {
       URI uri = URI.create("http://" + LOOPBACK + ":" + server.getAddress().getPort() + "/upload");
 
@@ -595,9 +577,7 @@ class HttpRemoteMediaTransportTest {
     Path file = tempDir.resolve("payload.bin");
     Files.write(file, new byte[] {1, 2, 3});
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     try {
       URI uri = URI.create("http://" + LOOPBACK + ":" + server.getAddress().getPort() + "/upload");
 
@@ -612,9 +592,7 @@ class HttpRemoteMediaTransportTest {
   @Test
   void putConvergesMissingStagedFileToUnavailable() throws IOException {
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     try {
       PluginResourceUnavailableException failure =
           assertThrows(
@@ -642,9 +620,7 @@ class HttpRemoteMediaTransportTest {
     Path file = tempDir.resolve("payload.bin");
     Files.write(file, new byte[] {1, 2, 3});
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     try {
       URI uri = URI.create("http://" + LOOPBACK + ":" + closedPort + "/upload");
 
@@ -676,9 +652,7 @@ class HttpRemoteMediaTransportTest {
     Path file = tempDir.resolve("payload.bin");
     Files.write(file, new byte[] {1, 2, 3});
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     URI uri = URI.create("http://" + LOOPBACK + ":" + server.getAddress().getPort() + "/upload");
     AtomicReference<Throwable> outcome = new AtomicReference<>();
     AtomicBoolean interruptedAtReturn = new AtomicBoolean();
@@ -728,9 +702,7 @@ class HttpRemoteMediaTransportTest {
   @Test
   void closeReleasesTheDownloadClient() throws IOException {
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     transport.close();
 
     assertThrows(
@@ -742,9 +714,7 @@ class HttpRemoteMediaTransportTest {
   @Test
   void closeIsIdempotent() throws IOException {
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT,
-            testResolver(new SequencedHostResolver(), true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(new SequencedHostResolver(), true));
     transport.close();
 
     assertDoesNotThrow(transport::close);
@@ -772,8 +742,7 @@ class HttpRemoteMediaTransportTest {
     SequencedHostResolver resolver = new SequencedHostResolver();
     resolver.enqueue(MEDIA_HOST, List.of(InetAddress.getByName(LOOPBACK)));
     HttpRemoteMediaTransport transport =
-        new HttpRemoteMediaTransport(
-            TIMEOUT, testResolver(resolver, true));
+        new HttpRemoteMediaTransport(TIMEOUT, testResolver(resolver, true));
     try {
       RemoteMediaTransport.MediaResponse response =
           transport.get(
@@ -875,9 +844,10 @@ class HttpRemoteMediaTransportTest {
     return new OutboundDestinationResolver(
         () -> new OutboundDestinationPolicy(allowlist),
         host -> {
-          String literal = host.startsWith("[") && host.endsWith("]")
-              ? host.substring(1, host.length() - 1)
-              : host;
+          String literal =
+              host.startsWith("[") && host.endsWith("]")
+                  ? host.substring(1, host.length() - 1)
+                  : host;
           if (literal.indexOf(':') >= 0 || literal.matches("[0-9.]+")) {
             return new InetAddress[] {InetAddress.getByName(literal)};
           }
@@ -888,8 +858,7 @@ class HttpRemoteMediaTransportTest {
   /** 生产装配：系统解析 + 只放行公网地址；用于验证 URL 字面量私网地址同样被地址准入拒绝。 */
   private static HttpRemoteMediaTransport productionTransport() {
     return new HttpRemoteMediaTransport(
-        TIMEOUT,
-        testResolver(host -> List.of(InetAddress.getAllByName(host)), false));
+        TIMEOUT, testResolver(host -> List.of(InetAddress.getAllByName(host)), false));
   }
 
   private static HttpServer startPlainServer(HttpHandler handler) throws IOException {

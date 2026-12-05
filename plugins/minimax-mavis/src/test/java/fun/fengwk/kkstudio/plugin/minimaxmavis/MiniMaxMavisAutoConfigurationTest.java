@@ -123,5 +123,4 @@ class MiniMaxMavisAutoConfigurationTest {
           "AutoConfiguration.imports must declare MiniMaxMavisAutoConfiguration exactly");
     }
   }
-
 }

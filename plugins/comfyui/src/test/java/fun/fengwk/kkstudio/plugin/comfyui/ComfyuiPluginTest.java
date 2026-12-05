@@ -241,9 +241,9 @@ class ComfyuiPluginTest {
                 config, context(Optional.empty(), Optional.of(mock(PluginPromptResources.class)))));
   }
 
-  /** 绑定 Prompt 端口后 H3 预置装配出唯一 adapter；实例 close 幂等且自有客户端被释放。 */
+  /** 绑定 Prompt 端口后 H3 预置装配出唯一 adapter；实例关闭不释放注入的宿主客户端。 */
   @Test
-  void enabledH3WorkflowWithPromptPortsAssemblesOneOwnedAdapter() {
+  void enabledH3WorkflowWithPromptPortsAssemblesOneAdapter() {
     PluginConfig config = pluginConfig(true, ComfyuiWorkflowFixtures.h3WorkflowsArray());
     PluginInstance instance =
         plugin.configure(
@@ -262,18 +262,22 @@ class ComfyuiPluginTest {
     instance.close();
   }
 
-  /** Enabling validates only the normalized origin; disabled configurations do not consult policy. */
+  /**
+   * Enabling validates only the normalized origin; disabled configurations do not consult policy.
+   */
   @Test
-  void enabledConfigurationValidatesNormalizedOriginAndDisabledConfigurationDoesNot() {
+  void enabledConfigurationValidatesNormalizedOriginAndDisabledConfigurationDoesNot()
+      throws Exception {
     plugin.configure(pluginConfig(false, "[]"), context()).close();
     verify(httpClient, never()).validate(any(URI.class));
 
     ObjectNode settings =
-        (ObjectNode) JsonValues.readTree(
-            ComfyuiWorkflowFixtures.settingsJson(
-                true,
-                ComfyuiWorkflowFixtures.singleWorkflowArray(
-                    ComfyuiWorkflowFixtures.directWorkflow("origin-check"))));
+        (ObjectNode)
+            JsonValues.readTree(
+                ComfyuiWorkflowFixtures.settingsJson(
+                    true,
+                    ComfyuiWorkflowFixtures.singleWorkflowArray(
+                        ComfyuiWorkflowFixtures.directWorkflow("origin-check"))));
     settings.put("baseUrl", "HTTP://ComfyUI.Example:8188/");
     plugin.configure(new PluginConfig(2L, JsonValues.write(settings)), context()).close();
     verify(httpClient).validate(URI.create("http://comfyui.example:8188"));
@@ -281,7 +285,7 @@ class ComfyuiPluginTest {
 
   /** A destination policy failure is safe and has no raw cause or untrusted URL in the message. */
   @Test
-  void enabledConfigurationWrapsDestinationFailureWithoutCause() {
+  void enabledConfigurationWrapsDestinationFailureWithoutCause() throws Exception {
     PluginHttpClient.DestinationException policyFailure =
         mock(PluginHttpClient.DestinationException.class);
     when(policyFailure.getMessage()).thenReturn("destination blocked");

@@ -403,7 +403,7 @@ Backend 的运行网络策略在 **系统设置 → 网络**（`backendNetwork`�
 
 `proxyUrl` 配置一个无认证 HTTP 代理地址 `http://host:port`；HTTPS 请求通过 CONNECT。地址留空即强制直连，不继承宿主环境变量。保存后新发起的 Backend HTTP 请求使用新设置，无需重启；在途请求和响应流继续完成。不支持 SOCKS、代理认证或 TLS 到代理；代理失败不会自动改为直连。`noProxyHosts` 是独立的路由绕过规则，用逗号分隔，支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR，例如 `localhost,127.*,::1,192.168.0.0/16,minio,*.internal`；CIDR 只按目标 URL 中的数值 IP 逐位匹配，不为域名解析 DNS。
 
-ComfyUI、OpenCLI 与 Mavis API 当前使用 HTTP 并直连，以保持到已校验 IP 的 pinning；不能将 `noProxyHosts` 当作目的地授权。Media staging 的远端 GET 与预签名 Storage PUT 使用 IP-pinned HTTP CONNECT，Storage 域名/IP 同样须获 allowlist 准入；部署需允许这些实际目标。多节点代理地址必须对每个节点可达，容器里的 `127.0.0.1` 不是宿主机。相关 HTTP 请求不自动跟随重定向，目标只做策略校验，不联系或转发凭据。
+Provider、ComfyUI、OpenCLI 与 Mavis API 需要直连；设置代理时，为这些目标配置 `noProxyHosts`。绕过代理不等于放行私网目的地。Media staging 的远端 GET 与预签名 Storage PUT 可直连，也可经固定到已校验 IP 的 HTTP CONNECT 隧道；私网 Storage 同样需要管理员放行。多节点代理地址必须对每个节点可达，容器里的 `127.0.0.1` 不是宿主机。相关 HTTP 请求不自动跟随重定向，目标只做策略校验，不联系或转发凭据。
 
 Daemon 的运行代理不来自该设置：每张卡片使用自己的 `daemonConfig.proxyUrl`，`null` 表示明确直连；
 Bash、LSP、code-server 与 IDE 终端保留宿主真实代理环境，不被卡片代理改写。安装/覆盖下载继承执行时的

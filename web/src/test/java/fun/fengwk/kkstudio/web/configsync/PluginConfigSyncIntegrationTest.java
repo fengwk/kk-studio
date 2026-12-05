@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
@@ -147,28 +150,42 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   }
 
   /** Enabled plugin destinations are checked by the outbound policy and saved only when allowed. */
-  @Test
-  void enabledPluginDestinationMustBeAllowedBeforeImportAndSave() throws Exception {
-    String pluginId = "opencli";
+  @ParameterizedTest
+  @ValueSource(strings = {"comfyui", "opencli"})
+  void enabledPluginDestinationMustBeAllowedBeforeImportAndSave(String pluginId) throws Exception {
     String defaults =
         getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText();
     ObjectNode values = (ObjectNode) objectMapper.readTree(defaults);
     values.put("baseUrl", "http://127.0.0.1:8899");
     values.put("enabled", true);
+    if (pluginId.equals("comfyui")) {
+      values.putArray("workflows"); // No Prompt Agent dependency in this destination-only test.
+    }
     String yaml = pluginYaml(pluginId, values);
 
-    installedPluginValues();
-    ConfigSyncSnapshot before = snapshotReader.read(testAdminUserId());
-    long initialVersion = pluginRow(before, pluginId).version();
+    var denied =
+        perform(
+            put("/api/me/plugins/" + pluginId + "/configuration")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("expectedVersion", "1", "valuesJson", values.toString()))),
+            400);
+    assertTrue(
+        data(denied).path("detail").asText().contains("baseUrl rejected by outbound policy"));
     for (String operation : List.of("check-import", "import")) {
-      perform(
-          post("/api/me/config-sync/" + operation)
-              .contentType(MediaType.APPLICATION_JSON)
-              .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
-          400);
+      var rejected =
+          perform(
+              post("/api/me/config-sync/" + operation)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))),
+              400);
+      assertTrue(
+          data(rejected).path("detail").asText().contains("Outbound destination is not allowed"));
     }
-    assertEquals(
-        initialVersion, pluginRow(snapshotReader.read(testAdminUserId()), pluginId).version());
+    assertTrue(
+        snapshotReader.read(testAdminUserId()).plugins().stream()
+            .noneMatch(row -> row.pluginId().equals(pluginId)));
 
     SystemSettings settings = systemSettingsSnapshot.get();
     SystemSettings.BackendNetwork backendNetwork = settings.backendNetwork();
@@ -194,7 +211,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
       ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
       PluginConfigurationRow saved = pluginRow(after, pluginId);
-      assertEquals(initialVersion + 1L, saved.version());
+      assertEquals(2L, saved.version());
       assertEquals(values.toString(), saved.valuesJson());
     } finally {
       systemSettingsSnapshot.replace(settings);
@@ -208,9 +225,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     ObjectNode values =
         (ObjectNode)
             objectMapper.readTree(
-                getData("/api/me/plugins/" + pluginId)
-                    .at("/configuration/valuesJson")
-                    .asText());
+                getData("/api/me/plugins/" + pluginId).at("/configuration/valuesJson").asText());
     values.put("enabled", true);
     values.remove("baseUrl");
 
