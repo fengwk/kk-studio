@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderDescriptor;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderRequest;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
@@ -20,9 +21,9 @@ import java.util.Optional;
 /**
  * 按当前 {@code provider} 行解析每次 Model attempt 的 Provider。
  *
- * <p>每次 {@link #resolve} 都按 {@code request.model().providerName()} 读取最新一行，并在创建 adapter 前校验
- * providerType 等于 invocation 冻结值。endpoint、credential 与 timeout 配置按 attempt-time 当前值生效，删除后确定性 not
- * found。
+ * <p>每次 {@link #resolve} 都从冻结的 owner/provider UUID 读取最新 Provider 行，并在创建 adapter 前校验 providerType 等于
+ * invocation 冻结值。endpoint、credential 与 timeout 配置按 attempt-time 当前值生效，删除后确定性 not found。Provider 与
+ * Model owner 不一致时拒绝解析。
  *
  * <p>持久 request 中已有的 cache control（retention 与 session key）在规划期冻结，执行期原样沿用，不按当前 {@code
  * provider.configJson} 重新规范化；具体到各协议的 cache 参数映射由 Adapter 完成。
@@ -53,11 +54,22 @@ public final class DatabaseProviderResolutionService implements ProviderResoluti
   public ResolvedExecution resolve(ProviderType frozenType, ProviderRequest request) {
     Objects.requireNonNull(frozenType, "frozenType");
     Objects.requireNonNull(request, "request");
-    String providerName = request.model().providerName();
-    Provider provider = providerRepository.getByName(providerName);
-    if (provider == null) {
-      throw new IllegalArgumentException("provider not found: " + providerName);
+    FrozenModelIdentity providerIdentity =
+        FrozenModelIdentity.decode(request.model().providerName());
+    FrozenModelIdentity modelIdentity = FrozenModelIdentity.decode(request.model().modelName());
+    if (!providerIdentity.ownerUserId().equals(modelIdentity.ownerUserId())) {
+      throw new IllegalArgumentException("provider and model owners do not match");
     }
+    Provider provider =
+        providerRepository.getById(providerIdentity.ownerUserId(), providerIdentity.assetId());
+    if (provider == null) {
+      throw new IllegalArgumentException("provider not found");
+    }
+    if (!providerIdentity.ownerUserId().equals(provider.ownerUserId())
+        || !providerIdentity.assetId().equals(provider.id())) {
+      throw new IllegalArgumentException("provider identity does not match frozen identity");
+    }
+    String providerName = provider.name();
     ProviderType providerType = provider.providerType();
     if (providerType == null) {
       throw new IllegalArgumentException("provider type must not be null");

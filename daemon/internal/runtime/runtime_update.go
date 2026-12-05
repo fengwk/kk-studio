@@ -8,7 +8,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
-	"github.com/fengwk/kk-studio/daemon/internal/uuid"
 )
 
 func (r *Runtime) handleUpdate(ctx context.Context, envelope *protocol.Envelope) error {
@@ -67,70 +66,6 @@ func (r *Runtime) handleUpdate(ctx context.Context, envelope *protocol.Envelope)
 	}
 }
 
-// beginManagedUpdate starts the managed update a 426 handshake rejection demands and reports whether
-// the daemon may keep running. It reuses the admission bookkeeping, runner, receipts and shutdown
-// cancellation of a server-sent UPDATE, but the operation id is generated locally because no UPDATE
-// frame exists. An update that is already active or already prepared keeps the daemon alive; only a
-// rejection the daemon cannot act on, or an update that never prepared, stops it.
-func (r *Runtime) beginManagedUpdate(ctx context.Context, targetVersion string) bool {
-	runner := r.options.Update
-	if targetVersion == "" || runner == nil || !runner.Configured() {
-		if r.options.ReportError != nil {
-			r.options.ReportError(errProtocolUpgradeRequired)
-		}
-		return false
-	}
-	// A 426 rejection carries no UPDATE envelope, so the operation id is minted locally.
-	command := update.Command{OperationID: uuid.New(), TargetVersion: targetVersion}
-	r.mu.RLock()
-	configuration := cloneDaemonConfig(r.config)
-	r.mu.RUnlock()
-	// A rejection-driven upgrade asks the runner to stop in-flight work instead of rejecting it as busy.
-	r.admissionMu.Lock()
-	// A failed upgrade may have cancelled Run while this attempt was waiting for admission.
-	if ctx.Err() != nil {
-		r.admissionMu.Unlock()
-		return false
-	}
-	decision, err := r.updateOps.Decide(command, r.options.DaemonVersion, true, "")
-	if err != nil {
-		r.admissionMu.Unlock()
-		if r.options.ReportError != nil {
-			r.options.ReportError(err)
-		}
-		return false
-	}
-	if decision.Action != update.ActionAdmit {
-		// The target is already installed, the same target is already being handled, or the daemon is
-		// busy. None of those is a reason to stop: no update is started twice.
-		r.admissionMu.Unlock()
-		return true
-	}
-	updateCtx, cancel := context.WithCancel(ctx)
-	r.updateMu.Lock()
-	r.updateCancel = cancel
-	r.updateMu.Unlock()
-	if err := r.status.BeginUpdate(command.TargetVersion); err != nil {
-		cancel()
-		_, _ = r.updateOps.Complete(command.OperationID, update.PhaseFailed, "managed update failed")
-		r.admissionMu.Unlock()
-		if r.options.ReportError != nil {
-			r.options.ReportError(err)
-		}
-		return false
-	}
-	r.admissionMu.Unlock()
-	_ = r.sendStatus()
-	_ = r.sendUpdateReceipt(*decision.Receipt)
-	r.wg.Add(1)
-	go r.executeUpgradeUpdate(updateCtx, cancel, command, configuration)
-	return true
-}
-
-func (r *Runtime) executeUpgradeUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
-	r.runUpdate(ctx, cancel, command, configuration, func() { r.stopRun(errProtocolUpgradeRequired) })
-}
-
 func (r *Runtime) updateBusyReason() string {
 	r.callsMu.Lock()
 	protected := len(r.calls) > 0
@@ -148,37 +83,28 @@ func (r *Runtime) updateBusyReason() string {
 }
 
 func (r *Runtime) executeUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
-	r.runUpdate(ctx, cancel, command, configuration, nil)
+	r.runUpdate(ctx, cancel, command, configuration)
 }
 
-// runUpdate drives one admitted update and publishes its receipts. A 426 update stops Run via
-// onUnprepared before failure cleanup can reopen admission. Explicit UPDATE leaves Run active.
-func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig, onUnprepared func()) {
+// runUpdate drives one admitted server-sent UPDATE and publishes its receipts.
+func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, command update.Command, configuration config.DaemonConfig) {
 	defer r.wg.Done()
 	defer cancel()
-	if onUnprepared == nil {
-		onUnprepared = func() {}
-	}
-	failUnprepared := func(message string) {
-		onUnprepared()
-		r.failUpdate(command.OperationID, message)
-	}
+	failUpdate := func(message string) { r.failUpdate(command.OperationID, message) }
 	runner := r.options.Update
 	if runner == nil {
-		failUnprepared("managed update is not configured")
+		failUpdate("managed update is not configured")
 		return
 	}
 	if err := runner.StopForUpdate(ctx); err != nil {
 		if ctx.Err() != nil {
-			// A cancelled stop still ends a 426 upgrade, but does not publish FAILED.
-			onUnprepared()
 			return
 		}
 		message := "capability execution failed"
 		if !errors.Is(err, context.Canceled) && strings.TrimSpace(err.Error()) != "" {
 			message = safeUpdateError(err)
 		}
-		failUnprepared(message)
+		failUpdate(message)
 		return
 	}
 	outcome, err := runner.HandleUpdate(ctx, command, configuration, func(progress update.Progress) {
@@ -188,12 +114,11 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 		return
 	}
 	if err != nil || outcome.Phase != update.PhasePrepared {
-		failUnprepared(updateFailureMessage(outcome, err))
+		failUpdate(updateFailureMessage(outcome, err))
 		return
 	}
 	receipt, ok := r.updateOps.Complete(command.OperationID, update.PhasePrepared, outcome.Message)
 	if !ok {
-		onUnprepared()
 		return
 	}
 	var stopWatching func()
@@ -222,7 +147,6 @@ func (r *Runtime) runUpdate(ctx context.Context, cancel context.CancelFunc, comm
 		if stopWatching != nil {
 			stopWatching()
 		}
-		onUnprepared()
 		return
 	}
 	r.updateCancel = nil

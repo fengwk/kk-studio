@@ -1,0 +1,352 @@
+package fun.fengwk.kkstudio.platform.harness.store;
+
+import static fun.fengwk.kkstudio.harness.builtin.runtime.store.testing.BuiltinTestTransactions.builtinRegistry;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedThreadBaseline;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
+import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
+import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessorConfig;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class PostgresqlCommandSubmitterTest {
+
+  private static final UUID ACTOR = new UUID(1, 1);
+  private static final UUID OTHER_ACTOR = new UUID(1, 2);
+  private static final UUID KEY = new UUID(2, 1);
+
+  private HarnessStore store;
+  private HarnessRuntime runtime;
+
+  @BeforeEach
+  void setUp() {
+    store = PostgresqlHarnessStoreFixture.resetAndCreate();
+    var jdbc = new JdbcTemplate(PostgresqlHarnessStoreFixture.dataSource());
+    jdbc.update(
+        """
+        insert into studio_user (id, username, password_hash, role)
+        values (?, 'actor', 'x', 'USER'), (?, 'other-actor', 'x', 'USER')
+        """,
+        ACTOR,
+        OTHER_ACTOR);
+    runtime =
+        new HarnessRuntime(
+            store,
+            builtinRegistry(store, (threadId, sessionId, path, prep) -> null),
+            () -> new CompactionConfig(20_000));
+  }
+
+  /**
+   * Concurrent retries run preflight only once and read the same accepted command from PostgreSQL.
+   */
+  @Test
+  void concurrentRetriesReplayOneAcceptanceAndRejectMismatchedActorOrDigest() throws Exception {
+    var target = new AcceptCommandsTarget.Thread(seedThreadBaseline(store).threadId());
+    var command = submit(target, "message", ACTOR);
+    var preflightCalls = new AtomicInteger();
+    AcceptancePreflight preflight =
+        (session, commands, entries, settings) -> {
+          preflightCalls.incrementAndGet();
+          return commands;
+        };
+    var ready = new CyclicBarrier(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first =
+          executor.submit(
+              () -> {
+                ready.await(10, TimeUnit.SECONDS);
+                return runtime.acceptCommands(command, preflight);
+              });
+      var second =
+          executor.submit(
+              () -> {
+                ready.await(10, TimeUnit.SECONDS);
+                return runtime.acceptCommands(command, preflight);
+              });
+      AcceptedCommands a = first.get(10, TimeUnit.SECONDS);
+      AcceptedCommands b = second.get(10, TimeUnit.SECONDS);
+      assertTrue(a.replayed() ^ b.replayed());
+      assertEquals(a.acceptedCommands(), b.acceptedCommands());
+      assertEquals(ACTOR, b.acceptedCommands().getFirst().submittedBy());
+    }
+    assertReplayConflict(submit(target, "changed message", ACTOR), preflight);
+    assertReplayConflict(submit(target, "message", OTHER_ACTOR), preflight);
+    assertEquals(1, preflightCalls.get());
+  }
+
+  /** Initial Session creation also persists the Actor and checks it on replay. */
+  @Test
+  void newRootAcceptsAndReplaysOnlyForOriginalSubmitter() {
+    var target =
+        new AcceptCommandsTarget.NewRootSession(
+            new UUID(3, 1), new UUID(3, 2), branchSettings(), false);
+    var command = submit(target, "initial message", ACTOR);
+    var accepted = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
+    var replay = runtime.acceptCommands(command, AcceptancePreflight.IDENTITY);
+    assertTrue(replay.replayed());
+    assertEquals(accepted.acceptedCommands(), replay.acceptedCommands());
+    assertEquals(ACTOR, replay.acceptedCommands().getFirst().submittedBy());
+    assertReplayConflict(
+        submit(target, "initial message", OTHER_ACTOR), AcceptancePreflight.IDENTITY);
+  }
+
+  /** Real root locks serialize two distinct requests; replay skips preflight and CAS. */
+  @Test
+  void sameIdleHeadAllowsOnlyOneNewStart() throws Exception {
+    var root = seedThreadBaseline(store);
+    var a = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first");
+    var b = start(root.threadId(), root.rootEntryId(), ACTOR, new UUID(2, 2), "second");
+    var ready = new CyclicBarrier(2);
+    try (var executor = Executors.newFixedThreadPool(2)) {
+      var first = executor.submit(() -> compete(a, ready));
+      var second = executor.submit(() -> compete(b, ready));
+      TurnReceipt firstReceipt = first.get(10, TimeUnit.SECONDS);
+      TurnReceipt secondReceipt = second.get(10, TimeUnit.SECONDS);
+      assertTrue((firstReceipt == null) ^ (secondReceipt == null));
+      var winner = firstReceipt != null ? firstReceipt : secondReceipt;
+      assertEquals(
+          winner,
+          runtime.submitTurn(
+              firstReceipt != null ? a : b,
+              (session, commands, entries, settings) -> {
+                throw new AssertionError("replay must not prepare");
+              }));
+      assertEquals(1, queued(root.threadId()).size());
+      assertEquals(
+          "IDEMPOTENCY_KEY_REUSED",
+          assertThrows(
+                  DomainException.class,
+                  () ->
+                      runtime.submitTurn(
+                          start(
+                              root.threadId(),
+                              root.rootEntryId(),
+                              OTHER_ACTOR,
+                              firstReceipt != null ? a.idempotencyKey() : b.idempotencyKey(),
+                              firstReceipt != null ? "first" : "second"),
+                          AcceptancePreflight.IDENTITY))
+              .reason());
+    }
+  }
+
+  /** Appending before the first worker runs never merges the message into the opening turn. */
+  @Test
+  void persistsFrozenIdentityAndDefersAppendToNextTurn() {
+    var root = seedThreadBaseline(store);
+    var start = start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "opening");
+    var opened = runtime.submitTurn(start, AcceptancePreflight.IDENTITY);
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () -> runtime.setTurnYolo(root.threadId(), opened.turnId(), OTHER_ACTOR, true))
+            .reason());
+    assertTrue(runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, true).yoloEnabled());
+    var append =
+        new TurnCommand.Append(
+            root.threadId(), ACTOR, new UUID(2, 2), opened.turnId(), message("next"));
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            root.threadId(),
+                            OTHER_ACTOR,
+                            append.idempotencyKey(),
+                            opened.turnId(),
+                            append.message()),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    assertEquals(
+        "IDEMPOTENCY_KEY_REUSED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        new TurnCommand.Append(
+                            root.threadId(), ACTOR, KEY, opened.turnId(), start.message()),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+    var appended = runtime.submitTurn(append, AcceptancePreflight.IDENTITY);
+    var initial =
+        assertInstanceOf(
+            UserMessageCommandPayload.class, queued(root.threadId()).getFirst().payload());
+    assertEquals(
+        new TurnIdentity(
+            opened.turnId(),
+            ACTOR,
+            start.agent(),
+            start.placement(),
+            start.authorizationSource(),
+            root.rootEntryId()),
+        initial.identity());
+
+    processOneTurn();
+    assertEquals(1, queued(root.threadId()).size());
+    var path =
+        store.transaction(
+            tx ->
+                tx.entries()
+                    .loadPath(tx.threads().find(root.threadId()).orElseThrow().headEntryId()));
+    var persisted =
+        path.entries().stream()
+            .map(entry -> entry.payload())
+            .filter(TurnStartPayload.class::isInstance)
+            .map(TurnStartPayload.class::cast)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(initial.identity(), persisted.identity());
+    assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
+    assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
+    assertEquals(
+        "TURN_HEAD_CHANGED",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.submitTurn(
+                        start(
+                            root.threadId(),
+                            root.rootEntryId(),
+                            ACTOR,
+                            new UUID(2, 3),
+                            "stale head"),
+                        AcceptancePreflight.IDENTITY))
+            .reason());
+
+    processOneTurn();
+    assertTrue(queued(root.threadId()).isEmpty());
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () -> runtime.setTurnYolo(root.threadId(), opened.turnId(), ACTOR, false))
+            .reason());
+    var settled = store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow());
+    assertTrue(settled.yoloEnabled());
+    assertTrue(runtime.findActiveTurn(root.threadId()).isEmpty());
+    var branch =
+        runtime.createIdleBranch(root.threadId(), settled.headEntryId(), new UUID(3, 3), "sibling");
+    runtime.submitTurn(
+        start(root.threadId(), settled.headEntryId(), OTHER_ACTOR, new UUID(2, 3), "handoff"),
+        AcceptancePreflight.IDENTITY);
+    assertFalse(
+        store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow()).yoloEnabled());
+    var otherRoot =
+        runtime.submitTurn(
+            start(branch.id(), branch.headEntryId(), ACTOR, KEY, "independent root"),
+            AcceptancePreflight.IDENTITY);
+    assertEquals(root.sessionId(), otherRoot.sessionId());
+    assertEquals(1, queued(branch.id()).size());
+  }
+
+  private void processOneTurn() {
+    var registry =
+        builtinRegistry(
+            store,
+            (threadId, sessionId, path, prep) ->
+                new TurnResolver.Rejected(
+                    new AssistantError("TEST_REJECTION", "test terminal outcome")));
+    var processor =
+        new ThreadProcessor(
+            store,
+            registry,
+            new ThreadProcessorConfig(
+                () -> Duration.ofSeconds(5), () -> new CompactionConfig(20_000)));
+    var claim =
+        store
+            .transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(WorkTargetType.THREAD, new UUID(5, 1), Duration.ofSeconds(30)))
+            .orElseThrow();
+    processor.process(claim);
+  }
+
+  private List<ThreadCommand> queued(UUID threadId) {
+    return store.transaction(tx -> tx.commands().listQueued(threadId));
+  }
+
+  private TurnReceipt compete(TurnCommand.Start command, CyclicBarrier ready) throws Exception {
+    ready.await(10, TimeUnit.SECONDS);
+    try {
+      return runtime.submitTurn(command, AcceptancePreflight.IDENTITY);
+    } catch (DomainException conflict) {
+      assertEquals("TURN_BUSY", conflict.reason());
+      return null;
+    }
+  }
+
+  private static TurnCommand.Start start(
+      UUID threadId, UUID head, UUID actor, UUID key, String text) {
+    var agent =
+        new TurnIdentity.AgentSnapshot(
+            new UUID(4, 1), ACTOR, "3", "builtin", branchSettings(), "{}");
+    return new TurnCommand.Start(
+        threadId,
+        actor,
+        key,
+        head,
+        agent.agentId(),
+        null,
+        message(text),
+        agent,
+        new TurnIdentity.Placement(new UUID(4, 2), "/test"),
+        "test-grant");
+  }
+
+  private static AgentMessage message(String text) {
+    return new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
+  }
+
+  private void assertReplayConflict(AcceptCommandsCommand command, AcceptancePreflight preflight) {
+    var conflict =
+        assertThrows(DomainException.class, () -> runtime.acceptCommands(command, preflight));
+    assertEquals(HarnessConflictReason.IDEMPOTENCY_KEY_REUSED.name(), conflict.reason());
+  }
+
+  private static AcceptCommandsCommand submit(
+      AcceptCommandsTarget target, String text, UUID actor) {
+    var message = new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
+    return new AcceptCommandsCommand(
+        target, List.of(new NewThreadCommand(new UserMessageCommandPayload(message), KEY)), actor);
+  }
+}

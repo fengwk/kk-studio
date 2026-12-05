@@ -24,6 +24,7 @@ import tools.jackson.databind.cfg.JsonNodeFeature;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
@@ -33,12 +34,14 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -53,9 +56,18 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
 
   @Autowired protected MockMvc mockMvc;
   @Autowired protected ObjectMapper objectMapper;
+  @Autowired private StudioAccountService configSyncAccountService;
 
   /** 插件凭据不参与配置同步；停用无关后台刷新，避免重建测试 Schema 时与后台查询竞争。 */
   @MockitoBean private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
+
+  /** Authenticated owner UUID used by direct Config Sync test calls. */
+  protected final UUID testAdminUserId() {
+    return configSyncAccountService
+        .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+        .user()
+        .id();
+  }
 
   /** 发起请求并断言指定 HTTP 状态，返回原始结果。 */
   protected MvcResult perform(MockHttpServletRequestBuilder builder, int expectedStatus)

@@ -410,14 +410,14 @@ Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
 全局弹窗贡献只从上下文读取控制器，不复制状态。
 Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。
-卡片提供安装或覆盖、管理、编辑与删除。“管理”直接展示宿主、能力、配置与最近事件，并提供更新、卸载和轮换 Token。
+卡片提供安装或覆盖、管理、编辑、归档与删除。“管理”直接展示宿主、能力、配置与最近事件，并提供更新和卸载。
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
 创建/编辑复用同一表单：名称仅创建时可改，备注、Studio 地址、Bash、LSP 与代理都属于卡片配置；保存整体提交
-`{expectedVersion, note, daemonConfig}`，已安装的 Daemon 热应用，不要求重装。安装弹窗只选择目标 OS 并签发
-一次性安装码，生成安装/卸载命令并复制到剪贴板；下载安装脚本时服务端轮换注册凭证，安装码随即失效；
-卸载命令只按卡片与目标 OS 生成，不需要安装码或注册凭证。前端不读取长期注册凭据，保存只写配置、不代表已部署。
+`{expectedVersion, note, daemonConfig}`，已安装的 Daemon 热应用，不要求重装。安装弹窗选择目标 OS 并签发
+五分钟有效的一次性绑定码；安装指引只打印 `kk-cli daemon bind --studio <origin> --env <uuid>`，下载不传递
+绑定码或注册凭据。卸载命令只按卡片与目标 OS 生成，不需要绑定码或注册凭证。前端不读取长期注册凭据，保存只写配置、不代表已连接。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。
 管理面按 Environment 读取当前运行快照 `{daemonVersion, update, configuration}`：没有本代 owner 快照时服务端返回
@@ -492,8 +492,8 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 ### Plugin 设置
 
 `/settings/plugins` 挂载
-[`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用 `/api/platform/plugins`。
-卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要。
+[`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用唯一管理路由 `/api/me/plugins`。GET 与配置/认证响应禁止缓存；接口按当前登录用户隔离，ADMIN 与 USER 都只管理自己的配置。
+卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要；缺少配置行时读取 Schema 默认值，不因此创建持久配置。
 认证 contract 当前为 DEEP_LINK：选 region、打开官方链接、粘贴 callback、提交后清空 password 输入、
 重新读取安全状态。callback 不写浏览器 storage，同一请求保持单次提交。
 弹窗随 Plugin 身份重新挂载，关闭或换插件后迟到的认证与保存结果不写回新实例。

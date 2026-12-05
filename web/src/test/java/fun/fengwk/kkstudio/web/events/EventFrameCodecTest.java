@@ -47,6 +47,11 @@ class EventFrameCodecTest {
       new ResourceKey(ResourceKind.ENVIRONMENTS, null);
   private static final ResourceKey WORKSPACE_KEY = new ResourceKey(ResourceKind.WORKSPACE, THREAD);
   private static final ResourceKey WORKSPACES_KEY = new ResourceKey(ResourceKind.WORKSPACES, null);
+  private static final UUID CHAT_SPACE = UUID.fromString("77777777-7777-7777-7777-777777777777");
+  private static final ResourceKey CHAT_SPACE_KEY =
+      new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
+  private static final ResourceKey CHAT_SPACES_KEY =
+      new ResourceKey(ResourceKind.CHAT_SPACES, null);
   private static final EventFrameCodec CODEC = newCodec();
   private static final UUID ENVIRONMENT = UUID.fromString("33333333-3333-3333-3333-333333333333");
   private static final UUID DOCUMENT = UUID.fromString("44444444-4444-4444-4444-444444444444");
@@ -57,6 +62,37 @@ class EventFrameCodecTest {
     JsonMapper.Builder builder = JsonMapper.builder();
     new StrictJacksonConfiguration().httpJsonCustomizer().customize(builder);
     return new EventFrameCodec(new RealtimeEventJsonCodec(), builder.build());
+  }
+
+  @Test
+  void chatSpaceResourcesAndChangedFramesUseEmptyData() {
+    assertEquals(
+        new EventFrameCodec.SubscriptionFrame(
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACE_KEY),
+        CODEC.decode(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+                + CHAT_SPACE
+                + "\"}}"));
+    assertEquals(
+        new EventFrameCodec.SubscriptionFrame(
+            EventFrameCodec.SubscriptionType.SUBSCRIBE, CHAT_SPACES_KEY),
+        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}"));
+    assertEquals(
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+            + CHAT_SPACE
+            + "\"},\"name\":\"changed\",\"data\":{}}",
+        CODEC.event(CHAT_SPACE_KEY, new Signal.ChatSpaceChanged()));
+    assertEquals(
+        "{\"type\":\"event\",\"resource\":{\"kind\":\"chat-spaces\"},\"name\":\"changed\",\"data\":{}}",
+        CODEC.event(
+            new ResourceKey(ResourceKind.CHAT_SPACES, CHAT_SPACE), new Signal.ChatSpacesChanged()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\",\"id\":\""
+                    + CHAT_SPACE
+                    + "\"}}"));
   }
 
   @Test
@@ -133,14 +169,7 @@ class EventFrameCodecTest {
                     + "\"}}"));
     assertThrows(
         IllegalArgumentException.class,
-        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-spaces\"}}"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            CODEC.decode(
-                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
-                    + THREAD
-                    + "\"}}"));
+        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\"}}"));
     assertThrows(
         IllegalArgumentException.class,
         () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\"}}"));

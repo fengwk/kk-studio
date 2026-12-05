@@ -10,6 +10,10 @@ A Provider stores its protocol type, endpoint, credential and configuration. Pub
 
 An Agent stores its driver and driver-specific settings. Builtin Agents use a role prompt, a default Model or Group, optional variant, tools, and skills. Subagent references are owner-scoped rows in `agent_subagent`. Local Agents use `runtime` and optional `model`, `effort`, `nativeAgent`, and literal `launchArgs`; only Claude accepts `nativeAgent`, and pi does not accept launch arguments. Archived Agents remain visible to their owner but are unavailable for selection. The shared Agent projection consists only of `id`, `name`, `description`, `driver`, and `runtime`. See the [Catalog schema](../../schema/src/main/resources/db/migration/V1__schema.sql) and the Platform module's [Catalog behavior](platform.md#catalog) for constraints and mutation rules.
 
+## Accepted turn snapshots
+
+The Catalog adapter for `HarnessTurnInputs.AgentSnapshotResolver` captures an active Agent by UUID after the caller authorizes its use. The snapshot carries owner, version, driver settings, and ordered model/variant facts. A Builtin request uses the frozen Provider UUID and protocol; the gateway reads credentials separately by that UUID and the frozen owner, not by Actor or display name. Agent archive invokes `ProductAccessRevocation.archiveAsset` in the archive transaction before taking Agent row locks.
+
 ## HTTP and projections
 
 The REST controllers pass the current `StudioPrincipal.userId()` to owner-scoped services. The API resource is not a global catalog: listing or mutating one user's entries does not select another owner's records.

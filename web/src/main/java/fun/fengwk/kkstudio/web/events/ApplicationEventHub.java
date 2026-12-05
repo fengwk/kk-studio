@@ -51,6 +51,8 @@ final class ApplicationEventHub implements AutoCloseable {
     THREAD_TREE,
     WORKSPACE,
     WORKSPACES,
+    CHAT_SPACE,
+    CHAT_SPACES,
     INTERACTIONS,
     ENVIRONMENTS
   }
@@ -61,7 +63,10 @@ final class ApplicationEventHub implements AutoCloseable {
       if (requiresId(kind) && id == null) {
         throw new NullPointerException("id");
       }
-      if (!requiresId(kind) && kind != ResourceKind.WORKSPACES && id != null) {
+      if (!requiresId(kind)
+          && kind != ResourceKind.WORKSPACES
+          && kind != ResourceKind.CHAT_SPACES
+          && id != null) {
         throw new IllegalArgumentException("global resource must not have an id");
       }
     }
@@ -70,7 +75,8 @@ final class ApplicationEventHub implements AutoCloseable {
       return kind == ResourceKind.THREAD
           || kind == ResourceKind.CANVAS
           || kind == ResourceKind.THREAD_TREE
-          || kind == ResourceKind.WORKSPACE;
+          || kind == ResourceKind.WORKSPACE
+          || kind == ResourceKind.CHAT_SPACE;
     }
   }
 
@@ -86,6 +92,8 @@ final class ApplicationEventHub implements AutoCloseable {
           Signal.EnvironmentChanged,
           Signal.WorkspaceChanged,
           Signal.WorkspacesChanged,
+          Signal.ChatSpaceChanged,
+          Signal.ChatSpacesChanged,
           Signal.Resync {
     record Version(String version) implements Signal {}
 
@@ -118,6 +126,10 @@ final class ApplicationEventHub implements AutoCloseable {
     record WorkspaceChanged(WorkspaceNotifications.Change change) implements Signal {}
 
     record WorkspacesChanged() implements Signal {}
+
+    record ChatSpaceChanged() implements Signal {}
+
+    record ChatSpacesChanged() implements Signal {}
 
     record Resync() implements Signal {}
   }
@@ -153,6 +165,7 @@ final class ApplicationEventHub implements AutoCloseable {
   private final Consumer<UUID> threadValidator;
   private final Consumer<UUID> threadTreeValidator;
   private final WorkspaceNotifications workspaceNotifications;
+  private final ChatSpaceNotifications chatSpaceNotifications;
   private final Map<ResourceKey, ApplicationEventResourceState> resources =
       new ConcurrentHashMap<>();
 
@@ -229,7 +242,8 @@ final class ApplicationEventHub implements AutoCloseable {
         threadSnapshotPublisher,
         threadValidator,
         threadTreeValidator,
-        new WorkspaceNotifications());
+        new WorkspaceNotifications(),
+        new ChatSpaceNotifications());
   }
 
   ApplicationEventHub(
@@ -256,6 +270,35 @@ final class ApplicationEventHub implements AutoCloseable {
         threadValidator,
         threadTreeValidator,
         workspaceNotifications,
+        new ChatSpaceNotifications());
+  }
+
+  ApplicationEventHub(
+      HarnessChangeSubscriptions harnessChanges,
+      RealtimeEventSource realtimeSource,
+      RealtimeSubscriptionService realtimeSubscriptions,
+      CanvasVersionEventSource canvasVersionSource,
+      NotificationInvalidationSource environmentChangeSource,
+      IntSupplier maxBufferedSignals,
+      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
+      ThreadSnapshotPublisher threadSnapshotPublisher,
+      Consumer<UUID> threadValidator,
+      Consumer<UUID> threadTreeValidator,
+      WorkspaceNotifications workspaceNotifications,
+      ChatSpaceNotifications chatSpaceNotifications) {
+    this(
+        harnessChanges,
+        realtimeSource,
+        realtimeSubscriptions,
+        canvasVersionSource,
+        environmentChangeSource,
+        maxBufferedSignals,
+        threadTreeSnapshotPublisher,
+        threadSnapshotPublisher,
+        threadValidator,
+        threadTreeValidator,
+        workspaceNotifications,
+        chatSpaceNotifications,
         realtimeSubscriptions::unregister);
   }
 
@@ -272,8 +315,39 @@ final class ApplicationEventHub implements AutoCloseable {
       Consumer<UUID> threadTreeValidator,
       WorkspaceNotifications workspaceNotifications,
       Consumer<UUID> releaseRealtimeLease) {
+    this(
+        harnessChanges,
+        realtimeSource,
+        realtimeSubscriptions,
+        canvasVersionSource,
+        environmentChangeSource,
+        maxBufferedSignals,
+        threadTreeSnapshotPublisher,
+        threadSnapshotPublisher,
+        threadValidator,
+        threadTreeValidator,
+        workspaceNotifications,
+        new ChatSpaceNotifications(),
+        releaseRealtimeLease);
+  }
+
+  ApplicationEventHub(
+      HarnessChangeSubscriptions harnessChanges,
+      RealtimeEventSource realtimeSource,
+      RealtimeSubscriptionService realtimeSubscriptions,
+      CanvasVersionEventSource canvasVersionSource,
+      NotificationInvalidationSource environmentChangeSource,
+      IntSupplier maxBufferedSignals,
+      ThreadTreeSnapshotPublisher threadTreeSnapshotPublisher,
+      ThreadSnapshotPublisher threadSnapshotPublisher,
+      Consumer<UUID> threadValidator,
+      Consumer<UUID> threadTreeValidator,
+      WorkspaceNotifications workspaceNotifications,
+      ChatSpaceNotifications chatSpaceNotifications,
+      Consumer<UUID> releaseRealtimeLease) {
     this.releaseRealtimeLease = Objects.requireNonNull(releaseRealtimeLease);
     this.workspaceNotifications = Objects.requireNonNull(workspaceNotifications);
+    this.chatSpaceNotifications = Objects.requireNonNull(chatSpaceNotifications);
     this.harnessChanges = Objects.requireNonNull(harnessChanges, "harnessChanges");
     this.realtimeSource = Objects.requireNonNull(realtimeSource, "realtimeSource");
     this.realtimeSubscriptions =
@@ -411,6 +485,28 @@ final class ApplicationEventHub implements AutoCloseable {
     return true;
   }
 
+  boolean requestChatSpaceRefresh(ResourceKey resource) {
+    Signal signal;
+    if (resource.kind() == ResourceKind.CHAT_SPACE) {
+      signal = new Signal.ChatSpaceChanged();
+    } else if (resource.kind() == ResourceKind.CHAT_SPACES) {
+      signal = new Signal.ChatSpacesChanged();
+    } else {
+      return false;
+    }
+    ApplicationEventResourceState state = resources.get(resource);
+    if (state == null) {
+      return false;
+    }
+    synchronized (state) {
+      if (state.retired || state.subscribers.isEmpty()) {
+        return false;
+      }
+    }
+    fanout(state, signal);
+    return true;
+  }
+
   boolean requestThreadTreeSnapshot(ResourceKey resource) {
     if (resource.kind() != ResourceKind.THREAD_TREE) {
       return false;
@@ -515,6 +611,12 @@ final class ApplicationEventHub implements AutoCloseable {
                       change instanceof WorkspaceNotifications.Resync
                           ? new Signal.Resync()
                           : new Signal.WorkspaceChanged(change)));
+      case CHAT_SPACE -> state.invalidationRelease =
+          chatSpaceNotifications.subscribeSpace(
+              state.key.id(), event -> fanout(state, chatSpaceSignal(event, false)));
+      case CHAT_SPACES -> state.invalidationRelease =
+          chatSpaceNotifications.subscribeLists(
+              event -> fanout(state, chatSpaceSignal(event, true)));
       case INTERACTIONS -> {
         HarnessChangeSubscription subscription =
             harnessChanges
@@ -539,6 +641,13 @@ final class ApplicationEventHub implements AutoCloseable {
     for (ThreadSnapshotPublisher.Handle handle : handles) {
       handle.request(false);
     }
+  }
+
+  private static Signal chatSpaceSignal(NotificationInvalidationSource.Event event, boolean list) {
+    if (event instanceof NotificationInvalidationSource.Event.Resync) {
+      return new Signal.Resync();
+    }
+    return list ? new Signal.ChatSpacesChanged() : new Signal.ChatSpaceChanged();
   }
 
   /** 执行树按资源自带根 id 定点失效，事件本身不携带额外坐标。 */

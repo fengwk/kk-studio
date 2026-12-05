@@ -73,10 +73,13 @@ function PluginConnection({
     setAuthAttemptId(null)
 
     try {
-      const data = await request('POST /api/platform/plugins/{pluginId}/auth/prepare', {
-        path: { pluginId: plugin.pluginId },
-        body: { region: selectedRegion },
-      })
+      const data = await request(
+        'POST /api/me/plugins/{pluginId}/auth/prepare',
+        {
+          path: { pluginId: plugin.pluginId },
+          body: { region: selectedRegion },
+        },
+      )
       if (!mountedRef.current) return
       setAuthAttemptId(data.authAttemptId)
       if (data.loginUrl) {
@@ -117,7 +120,7 @@ function PluginConnection({
     setCallbackUrl('')
 
     try {
-      await request('POST /api/platform/plugins/{pluginId}/auth/complete', {
+      await request('POST /api/me/plugins/{pluginId}/auth/complete', {
         path: { pluginId: plugin.pluginId },
         body: { authAttemptId: currentAttemptId, callbackUrl: trimmed },
       })

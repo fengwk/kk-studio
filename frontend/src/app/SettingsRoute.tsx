@@ -30,7 +30,6 @@ import './SettingsRoute.css'
 const harness = [
   ['models', 'settings.sections.models', ModelsPage],
   ['providers', 'settings.sections.providers', ProvidersPage],
-  ['environments', 'settings.sections.environments', EnvironmentsPage],
 ] as const
 
 export function SettingsRoute({ reloadPage = () => window.location.reload() }: { reloadPage?: () => void } = {}) {
@@ -47,17 +46,18 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const leave = () => navigate(backTo, { replace: true })
   const { requestClose, confirmation } = useUnsavedChangesConfirmation(editor.dirty, editor.saving, leave)
   const groups = [
-    { title: t('settings.groups.interface'), options: [
-      { value: 'preferences', label: t('settings.sections.preferences') },
-      ...(user ? [{ value: 'agents', label: t('settings.sections.agents') }] : []),
+    { title: t('settings.groups.interface'), options: [{ value: 'preferences', label: t('settings.sections.preferences') }] },
+    { title: t('settings.groups.harness'), options: [
+      { value: 'agents', label: t('settings.sections.agents') },
+      ...harness.map(([value, key]) => ({ value, label: t(key) })),
+      { value: 'environments', label: t('settings.sections.environments') },
+      { value: 'plugins', label: t('settings.tabs.plugins') },
     ] },
     ...(admin ? [
-      { title: t('settings.groups.harness'), options: harness.map(([value, key]) => ({ value, label: t(key) })) },
       { title: t('settings.groups.system'), options: [
         { value: 'general', label: t('settings.tabs.general') },
         { value: 'users', label: t('settings.sections.users') },
         { value: 'workspaces', label: t('settings.sections.workspaces') },
-        { value: 'plugins', label: t('settings.tabs.plugins') },
         ...serverSections.map((item) => ({ value: item.key, label: item.key === 'environment' ? t('settings.sections.environmentDefaults') : t(requireTranslationKey(item.labelKey)) })),
         { value: 'sync', label: t('settings.tabs.sync') },
       ] },
@@ -72,16 +72,16 @@ export function SettingsRoute({ reloadPage = () => window.location.reload() }: {
   const back = <IconButton className="settings-back" label={t('settings.back')} onClick={requestClose}><ArrowLeft aria-hidden="true" /></IconButton>
   const category = t('settings.categories')
   const selected = serverSections.find((item) => item.key === section)
-  const CatalogPage = section === 'agents'
-    ? AgentsPage
-    : harness.find(([value]) => value === section)?.[2]
+  const CatalogPage = section === 'agents' ? AgentsPage
+    : section === 'environments' ? EnvironmentsPage
+      : harness.find(([value]) => value === section)?.[2]
   let content
   if (section === 'preferences') content = <GeneralTab />
   else if (CatalogPage) content = <CatalogPage><OverlayHost /></CatalogPage>
   else if (section === 'users') content = <UsersPage />
   else if (section === 'workspaces' && user?.role === 'ADMIN') content = <WorkspacesPage key={user.id} adminId={user.id} />
-  else if (section === 'plugins' && user?.role === 'ADMIN') content = <div className="settings-section-stack">
-    <SettingsPluginInbox key={user.id} />
+  else if (section === 'plugins') content = <div className="settings-section-stack">
+    {user?.role === 'ADMIN' && <SettingsPluginInbox key={user.id} />}
     <PluginsTab />
   </div>
   else if (section === 'sync') content = <SyncTab reloadSettings={editor.reload} settingsDirty={editor.dirty} />

@@ -23,51 +23,16 @@
             <artifactId>kk-studio-harness-environment</artifactId>
         </dependency>
         <dependency>
+            <groupId>fun.fengwk.kk-studio</groupId>
+            <artifactId>kk-studio-mux</artifactId>
+        </dependency>
+        <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
         <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty</groupId>
-            <artifactId>jetty-io</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty</groupId>
-            <artifactId>jetty-http</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.http2</groupId>
-            <artifactId>jetty-http2-client</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.http2</groupId>
-            <artifactId>jetty-http2-common</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.slf4j</groupId>
-            <artifactId>slf4j-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.websocket</groupId>
-            <artifactId>jetty-websocket-jetty-api</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.http2</groupId>
-            <artifactId>jetty-http2-server</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.websocket</groupId>
-            <artifactId>jetty-websocket-jetty-server</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty</groupId>
-            <artifactId>jetty-server</artifactId>
-            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -91,9 +56,9 @@
                 <artifactId>maven-jar-plugin</artifactId>
                 <version>3.4.2</version>
                 <executions>
-                    <!-- 把隧道测试替身打包为 test-jar，供 apps/ide 测试复用。 -->
+                    <!-- Package the typed IDE port fixtures for the gateway tests. -->
                     <execution>
-                        <id>tunnel-test-support</id>
+                        <id>ide-stream-test-support</id>
                         <phase>process-test-classes</phase>
                         <goals>
                             <goal>test-jar</goal>
@@ -149,7 +114,6 @@
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonTransferCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonIdeCoordinator</include>
                                         <include>fun.fengwk.kkstudio.platform.daemon.server.DaemonUpdateCoordinator</include>
-                                        <include>fun.fengwk.kkstudio.platform.daemon.tunnel.*</include>
                                     </includes>
                                     <limits>
                                         <limit>

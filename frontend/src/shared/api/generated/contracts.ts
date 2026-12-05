@@ -523,6 +523,162 @@ export interface CanvasTransformDTO {
   height: number
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO */
+export interface ChatSpaceAgentDTO {
+  id: string
+  ownerId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
+export interface ChatSpaceArchiveDTO {
+  archived: boolean
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO */
+export interface ChatSpaceAssetDTO {
+  id: string
+  name: string
+  ownerId: string
+  online: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO */
+export interface ChatSpaceCanvasCreateDTO {
+  groupId?: string | null
+  title: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO */
+export interface ChatSpaceCanvasCreatedDTO {
+  canvasId: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO */
+export interface ChatSpaceCanvasPatchDTO {
+  title: string
+  expectedTreeVersion: string
+  expectedRevision: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
+export interface ChatSpaceCreateDTO {
+  title: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceDTO */
+export interface ChatSpaceDTO {
+  id: string
+  title: string
+  defaultForUserId?: string | null
+  archivedAt?: number | null
+  version: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs.User */
+export interface ChatSpaceDirectoryInputsUser {
+  id: string
+  username: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
+export interface ChatSpaceGroupCreateDTO {
+  parentId?: string | null
+  name: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO */
+export interface ChatSpaceGroupCreatedDTO {
+  id: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO */
+export interface ChatSpaceGroupPatchDTO {
+  name: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
+export interface ChatSpaceGroupPositionDTO {
+  parentId?: string | null
+  position: number
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO */
+export interface ChatSpaceItemPositionDTO {
+  groupId?: string | null
+  position: number
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO */
+export interface ChatSpaceMemberDTO {
+  userId: string
+  role: ChatSpaceRelationsRole
+  username?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO */
+export interface ChatSpaceMemberRequestDTO {
+  role: ChatSpaceRelationsRole
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO */
+export interface ChatSpacePatchDTO {
+  title: string
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role */
+export type ChatSpaceRelationsRole =
+  | 'OWNER'
+  | 'MEMBER'
+
+export const CHAT_SPACE_RELATIONS_ROLE_VALUES: readonly ChatSpaceRelationsRole[] = [
+  'OWNER',
+  'MEMBER',
+]
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
+export interface ChatSpaceTreeDTO {
+  treeVersion: string
+  groups: ChatSpaceTreeGroup[]
+  items: ChatSpaceTreeItem[]
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group */
+export interface ChatSpaceTreeGroup {
+  id: string
+  parentId?: string | null
+  name: string
+  position: number
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Item */
+export interface ChatSpaceTreeItem {
+  id: string
+  groupId?: string | null
+  position: number
+  kind: string
+  harnessSessionId?: string | null
+  canvasId?: string | null
+  canvasTitle?: string | null
+  environmentId?: string | null
+  cwd?: string | null
+  createdByUserId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */
+export interface ChatSpaceTreeVersionDTO {
+  treeVersion: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO */
 export interface ConfigSyncExportDTO {
   yaml: string
@@ -615,6 +771,14 @@ export interface DaemonConfigDTO {
   bashExecutable?: string | null
   lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null
+  mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
+  builtinAgentsMdPath?: string | null
+  localAgent?: DaemonLocalAgentConfiguration | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration */
+export interface DaemonLocalAgentConfiguration {
+  maxConcurrentSessions: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration */
@@ -628,6 +792,14 @@ export interface DaemonLspServerConfiguration {
   extensions?: string[] | null
   rootMarkers?: string[] | null
   firstMatchMarkers?: string[] | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */
+export interface DaemonMcpServerConfiguration {
+  type: string
+  command?: string | null
+  args?: string[] | null
+  url?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem */
@@ -678,11 +850,31 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'FORK',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */
+export interface EnvironmentBindCodeDTO {
+  code: string
+  expiresAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeRequestDTO */
+export interface EnvironmentBindCodeRequestDTO {
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO */
+export interface EnvironmentBindResponseDTO {
+  environmentId: string
+  environmentName: string
+  daemonToken: string
+  studioPublicKey: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO */
 export interface EnvironmentCreateDTO {
   name: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
+  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO */
@@ -691,7 +883,7 @@ export interface EnvironmentDTO {
   name: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
-  registrationToken?: string | null
+  archivedAt?: number | null
   status: EnvironmentStatus
   ready: boolean
   statusExpiresAt: number | null
@@ -772,6 +964,7 @@ export interface EnvironmentIdeOpenViewCreate {
   claimId: string
   intentRevision: string
   directory?: string | null
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Resume */
@@ -784,6 +977,7 @@ export interface EnvironmentIdeOpenViewResume {
   intentRevision: string
   expectedDaemonInstanceId: string
   expectedBindingEpoch: string
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Recover */
@@ -799,6 +993,7 @@ export interface EnvironmentIdeOpenViewRecover {
   originalConnectionId: string
   expectedDaemonInstanceId?: string | null
   expectedBindingEpoch?: string | null
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO */
@@ -841,22 +1036,6 @@ export const ENVIRONMENT_IDE_VIEW_STATE_VALUES: readonly EnvironmentIdeViewState
   'OPEN',
   'CLOSING',
 ]
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeDTO */
-export interface EnvironmentInstallCodeDTO {
-  code: string
-  expiresAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeRequestDTO */
-export interface EnvironmentInstallCodeRequestDTO {
-  expectedVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRotateTokenDTO */
-export interface EnvironmentRotateTokenDTO {
-  expectedVersion: string
-}
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO */
 export interface EnvironmentRuntimeConfigurationDTO {
@@ -936,6 +1115,7 @@ export interface EnvironmentUpdateDTO {
   expectedVersion: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
+  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO */
@@ -1584,6 +1764,12 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
 export interface LiveEnvironmentCapabilityDTO {
   id: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
+export interface McpSecretUpdateDTO {
+  env?: Record<string, SecretUpdate> | null
+  headers?: Record<string, SecretUpdate> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO */
@@ -2340,7 +2526,6 @@ export interface StudioAccountDTO {
   id: string
   username: string
   role: StudioRole
-  profile: unknown
 }
 
 /** Java：fun.fengwk.kkstudio.platform.account.dto.StudioLoginRequestDTO */
@@ -2838,6 +3023,36 @@ export interface ApiRoutes {
     path: { userId: string; workspaceId: string }
     response: void
   }
+  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/canvases/{id}': {
+    path: { id: string; spaceId: string }
+    query: { expectedRevision: string; expectedTreeVersion: string }
+    response: ChatSpaceTreeVersionDTO
+  }
+  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': {
+    path: { groupId: string; spaceId: string }
+    query: { expectedTreeVersion: string }
+    response: ChatSpaceTreeVersionDTO
+  }
+  'DELETE /api/chat-spaces/{spaceId}/members/{userId}': {
+    path: { spaceId: string; userId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/membership': {
+    path: { spaceId: string }
+    response: void
+  }
+  'DELETE /api/me/plugins/{pluginId}/auth': {
+    path: { pluginId: string }
+    response: void
+  }
   'DELETE /api/platform/agents/{name}': {
     path: { name: string }
     query: { expectedVersion: string }
@@ -2851,10 +3066,6 @@ export interface ApiRoutes {
   'DELETE /api/platform/models/{*name}': {
     path: { name: string }
     query: { expectedVersion: string }
-    response: void
-  }
-  'DELETE /api/platform/plugins/{pluginId}/auth': {
-    path: { pluginId: string }
     response: void
   }
   'DELETE /api/platform/providers/{name}': {
@@ -2912,6 +3123,29 @@ export interface ApiRoutes {
   'GET /api/canvas/functions': {
     response: CanvasFunctionDefinitionDTO[]
   }
+  'GET /api/chat-spaces': {
+    response: ChatSpaceDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/agents': {
+    path: { spaceId: string }
+    response: ChatSpaceAgentDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/environments': {
+    path: { spaceId: string }
+    response: ChatSpaceAssetDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/members': {
+    path: { spaceId: string }
+    response: ChatSpaceMemberDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/tree': {
+    path: { spaceId: string }
+    response: ChatSpaceTreeDTO
+  }
+  'GET /api/chat-spaces/{spaceId}/user-directory': {
+    path: { spaceId: string }
+    response: ChatSpaceDirectoryInputsUser[]
+  }
   'GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request': {
     path: { entryId: string; sessionId: string }
     response: HarnessProviderRequestPreviewDTO
@@ -2943,6 +3177,13 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentIdeManagedWindowDTO[]
   }
+  'GET /api/me/plugins': {
+    response: PluginDTO[]
+  }
+  'GET /api/me/plugins/{pluginId}': {
+    path: { pluginId: string }
+    response: PluginDTO
+  }
   'GET /api/platform/agent-summaries': {
     response: AgentSummaryDTO[]
   }
@@ -2968,7 +3209,7 @@ export interface ApiRoutes {
   }
   'GET /api/platform/environments/{environmentId}/install-script': {
     path: { environmentId: string }
-    query: { code: string; operatingSystem: DaemonOperatingSystem }
+    query: { os: DaemonOperatingSystem }
     response: string
     responseType: 'text'
   }
@@ -2978,7 +3219,7 @@ export interface ApiRoutes {
   }
   'GET /api/platform/environments/{environmentId}/uninstall-script': {
     path: { environmentId: string }
-    query: { operatingSystem: DaemonOperatingSystem }
+    query: { os: DaemonOperatingSystem }
     response: string
     responseType: 'text'
   }
@@ -2995,13 +3236,6 @@ export interface ApiRoutes {
   'GET /api/platform/models/capabilities': {
     query: { modelId: string; providerName: string }
     response: ModelCapabilitiesDTO
-  }
-  'GET /api/platform/plugins': {
-    response: PluginDTO[]
-  }
-  'GET /api/platform/plugins/{pluginId}': {
-    path: { pluginId: string }
-    response: PluginDTO
   }
   'GET /api/platform/providers': {
     response: ProviderDTO[]
@@ -3050,6 +3284,21 @@ export interface ApiRoutes {
     path: { workspaceId: string }
     body: WorkspacePatchDTO
     response: WorkspaceDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}': {
+    path: { spaceId: string }
+    body: ChatSpacePatchDTO
+    response: ChatSpaceDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}/canvases/{id}': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceCanvasPatchDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': {
+    path: { groupId: string; spaceId: string }
+    body: ChatSpaceGroupPatchDTO
+    response: ChatSpaceTreeVersionDTO
   }
   'PATCH /api/users/{id}': {
     path: { id: string }
@@ -3116,6 +3365,23 @@ export interface ApiRoutes {
     body: CanvasFunctionUnknownResolutionDTO
     response: CanvasFunctionRunDTO
   }
+  'POST /api/chat-spaces': {
+    body: ChatSpaceCreateDTO
+    response: ChatSpaceDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/canvases': {
+    path: { spaceId: string }
+    body: ChatSpaceCanvasCreateDTO
+    response: ChatSpaceCanvasCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/groups': {
+    path: { spaceId: string }
+    body: ChatSpaceGroupCreateDTO
+    response: ChatSpaceGroupCreatedDTO
+  }
+  'POST /api/daemon/bind': {
+    response: EnvironmentBindResponseDTO
+  }
   'POST /api/harness/builtin/threads/{threadId}/model-request-debug': {
     path: { threadId: string }
     body: HarnessModelRequestDebugRequestDTO
@@ -3179,6 +3445,21 @@ export interface ApiRoutes {
     body: EnvironmentIdeViewBindingDTO
     response: void
   }
+  'POST /api/me/plugins/{pluginId}/auth/complete': {
+    path: { pluginId: string }
+    body: PluginAuthCompleteRequestDTO
+    response: PluginDTO
+  }
+  'POST /api/me/plugins/{pluginId}/auth/prepare': {
+    path: { pluginId: string }
+    body: PluginAuthPrepareRequestDTO
+    response: PluginAuthPrepareDTO
+  }
+  'POST /api/me/plugins/{pluginId}/check-connection': {
+    path: { pluginId: string }
+    body: PluginConnectionCheckRequestDTO
+    response: PluginConnectionCheckDTO
+  }
   'POST /api/platform/agents': {
     body: AgentCreateDTO
     response: AgentDTO
@@ -3199,15 +3480,15 @@ export interface ApiRoutes {
     body: EnvironmentCreateDTO
     response: EnvironmentDTO
   }
-  'POST /api/platform/environments/{environmentId}/install-codes': {
+  'POST /api/platform/environments/{environmentId}/archive': {
     path: { environmentId: string }
-    body: EnvironmentInstallCodeRequestDTO
-    response: EnvironmentInstallCodeDTO
-  }
-  'POST /api/platform/environments/{environmentId}/rotate-token': {
-    path: { environmentId: string }
-    body: EnvironmentRotateTokenDTO
+    body: EnvironmentBindCodeRequestDTO
     response: EnvironmentDTO
+  }
+  'POST /api/platform/environments/{environmentId}/bind-codes': {
+    path: { environmentId: string }
+    body: EnvironmentBindCodeRequestDTO
+    response: EnvironmentBindCodeDTO
   }
   'POST /api/platform/environments/{environmentId}/update-daemon': {
     path: { environmentId: string }
@@ -3223,21 +3504,6 @@ export interface ApiRoutes {
   'POST /api/platform/models/pricing-preview': {
     body: ModelPricingPreviewRequestDTO
     response: ModelPricingPreviewDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/auth/complete': {
-    path: { pluginId: string }
-    body: PluginAuthCompleteRequestDTO
-    response: PluginDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/auth/prepare': {
-    path: { pluginId: string }
-    body: PluginAuthPrepareRequestDTO
-    response: PluginAuthPrepareDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/check-connection': {
-    path: { pluginId: string }
-    body: PluginConnectionCheckRequestDTO
-    response: PluginConnectionCheckDTO
   }
   'POST /api/platform/providers': {
     body: ProviderCreateDTO
@@ -3302,6 +3568,34 @@ export interface ApiRoutes {
     body: StudioPasswordRequestDTO
     response: void
   }
+  'PUT /api/chat-spaces/{spaceId}/agents/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/archive': {
+    path: { spaceId: string }
+    body: ChatSpaceArchiveDTO
+    response: ChatSpaceDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/environments/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': {
+    path: { groupId: string; spaceId: string }
+    body: ChatSpaceGroupPositionDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/items/{id}/position': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceItemPositionDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
+    path: { spaceId: string; userId: string }
+    body: ChatSpaceMemberRequestDTO
+    response: void
+  }
   'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval': {
     path: { threadId: string; toolInvocationId: string }
     body: HarnessToolApprovalDTO
@@ -3322,6 +3616,11 @@ export interface ApiRoutes {
     body: EnvironmentIdeChangeDirectoryDTO
     response: EnvironmentIdeViewDTO
   }
+  'PUT /api/me/plugins/{pluginId}/configuration': {
+    path: { pluginId: string }
+    body: PluginConfigurationUpdateRequestDTO
+    response: PluginDTO
+  }
   'PUT /api/platform/agents/{name}': {
     path: { name: string }
     body: AgentUpdateDTO
@@ -3336,11 +3635,6 @@ export interface ApiRoutes {
     path: { name: string }
     body: ModelUpdateDTO
     response: ModelDTO
-  }
-  'PUT /api/platform/plugins/{pluginId}/configuration': {
-    path: { pluginId: string }
-    body: PluginConfigurationUpdateRequestDTO
-    response: PluginDTO
   }
   'PUT /api/platform/providers/{name}': {
     path: { name: string }

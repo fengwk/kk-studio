@@ -56,6 +56,7 @@ final class ThreadCreations {
       ThreadConstraints constraints,
       String creationRequestHash,
       List<NewThreadCommand> commands,
+      UUID submittedBy,
       AcceptancePreflight preflight) {
     Instant now = tx.now();
     Session session = new Session(sessionId, initialSessionName(commands, sessionId), now);
@@ -83,7 +84,7 @@ final class ThreadCreations {
             now);
     tx.threads().insert(thread);
     return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, commands, preflight, now, rootSettings);
+        tx, thread, commands, preflight, now, rootSettings, submittedBy);
   }
 
   /** Creates a ticketed COMPACTION branch sharing its owner's Session and closed-cut prefix. */
@@ -169,7 +170,7 @@ final class ThreadCreations {
             now);
     tx.threads().insert(thread);
     return AcceptCommandsControl.acceptNewCommandsOnThread(
-        tx, thread, request.commands(), preflight, now, request.settings());
+        tx, thread, request.commands(), preflight, now, request.settings(), null);
   }
 
   static ThreadState createIdleBranch(
@@ -192,7 +193,8 @@ final class ThreadCreations {
       throw DomainException.conflict(
           HarnessConflictReason.THREAD_NAME_CONFLICT.name(), "thread name already exists");
     }
-    return insertIdleRoot(tx, source, source.sessionId(), threadId, cut.id(), name, hash, tx.now());
+    return insertIdleRoot(
+        tx, source.sessionId(), threadId, cut.id(), name, hash, source.yoloEnabled(), tx.now());
   }
 
   static ThreadState createIdleFork(
@@ -239,12 +241,12 @@ final class ThreadCreations {
     ThreadState fork =
         insertIdleRoot(
             tx,
-            source,
             sessionId,
             threadId,
             copied.getLast().id(),
             Names.rootThreadName(),
             hash,
+            false,
             now);
     retainCopiedResources.accept(sessionId, copied);
     return fork;
@@ -252,12 +254,12 @@ final class ThreadCreations {
 
   private static ThreadState insertIdleRoot(
       HarnessStore.Transaction tx,
-      ThreadState source,
       UUID sessionId,
       UUID threadId,
       UUID headId,
       String name,
       String hash,
+      boolean yoloEnabled,
       Instant now) {
     ThreadState thread =
         new ThreadState(
@@ -268,7 +270,7 @@ final class ThreadCreations {
             hash,
             name,
             threadId,
-            source.yoloEnabled(),
+            yoloEnabled,
             ThreadKind.USER,
             ThreadConstraints.NONE,
             ThreadExecutionControl.RUNNABLE,

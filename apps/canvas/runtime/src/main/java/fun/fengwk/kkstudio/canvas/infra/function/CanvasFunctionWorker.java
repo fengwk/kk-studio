@@ -117,6 +117,8 @@ public class CanvasFunctionWorker {
    */
   private void execute(
       ClaimedRun claim, AtomicBoolean ownershipLost, CanvasFunctionFrozenRun frozen) {
+    // Canvas Run persistence does not yet store its initiating actor (K2 owns that migration).
+    // Host-only acquisition keeps builtin functions available and fails closed for user plugins.
     try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire()) {
       CanvasFunctionCatalog.RegisteredFunction registered =
           frozen.submitted()

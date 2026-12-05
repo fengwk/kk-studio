@@ -65,7 +65,7 @@ class HarnessResourceControllerTest {
     blobManager = Mockito.mock(StorageBlobManager.class);
     resourceAccess = Mockito.mock(ResourceAccess.class);
     SessionBlobAccess sessionBlobAccess =
-        new SessionBlobAccess(resourceAccess, refManager, blobRepository);
+        new SessionBlobAccess(resourceAccess, refManager, blobRepository, null);
     when(blobRepository.getById(RESOURCE_ID)).thenReturn(activeBlob());
     controller = new HarnessResourceController(sessionBlobAccess, contentService, blobManager);
   }

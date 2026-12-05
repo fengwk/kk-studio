@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.session.Session;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -26,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * HarnessRuntime 内部的同步 acceptCommands 控制面。
@@ -51,8 +51,9 @@ final class AcceptCommandsControl {
     List<NewThreadCommand> commands = command.commands();
     return switch (command.target()) {
       case AcceptCommandsTarget.NewRootSession target -> acceptNewRootSession(
-          target, commands, preflight);
-      case AcceptCommandsTarget.Thread target -> acceptOnThread(target, commands, preflight);
+          target, commands, command.submittedBy(), preflight);
+      case AcceptCommandsTarget.Thread target -> acceptOnThread(
+          target, commands, command.submittedBy(), preflight);
     };
   }
 
@@ -63,6 +64,7 @@ final class AcceptCommandsControl {
   private AcceptedCommands acceptNewRootSession(
       AcceptCommandsTarget.NewRootSession target,
       List<NewThreadCommand> commands,
+      UUID submittedBy,
       AcceptancePreflight preflight) {
     AcceptCommandsValidation.validateBatchShape(target, commands);
     AcceptCommandsValidation.validateExecutionCommandsOnNewRoot(
@@ -84,7 +86,13 @@ final class AcceptCommandsControl {
           ThreadState existing = locked.threads.get(target.threadId());
           if (existing != null) {
             return AcceptCommandsReplay.replayInitial(
-                tx, target.sessionId(), target.threadId(), existing, commands, creationRequestHash);
+                tx,
+                target.sessionId(),
+                target.threadId(),
+                existing,
+                commands,
+                creationRequestHash,
+                submittedBy);
           }
           return ThreadCreations.createSessionWithThread(
               tx,
@@ -98,6 +106,7 @@ final class AcceptCommandsControl {
               ThreadConstraints.NONE,
               creationRequestHash,
               commands,
+              submittedBy,
               preflight);
         });
   }
@@ -105,6 +114,7 @@ final class AcceptCommandsControl {
   private AcceptedCommands acceptOnThread(
       AcceptCommandsTarget.Thread target,
       List<NewThreadCommand> commands,
+      UUID submittedBy,
       AcceptancePreflight preflight) {
     return store.transaction(
         tx -> {
@@ -116,7 +126,7 @@ final class AcceptCommandsControl {
                 "thread", "thread " + target.threadId() + " does not exist");
           }
           return acceptOnLockedThread(
-              tx, thread, target, commands, preflight, null, driverRegistry);
+              tx, thread, target, commands, preflight, null, submittedBy, driverRegistry);
         });
   }
 
@@ -131,6 +141,7 @@ final class AcceptCommandsControl {
       List<NewThreadCommand> commands,
       AcceptancePreflight preflight,
       SpawnRequest ticket,
+      UUID submittedBy,
       DriverRegistry driverRegistry) {
     if (thread.kind() == ThreadKind.COMPACTION) {
       throw DomainException.validation("threadId", "COMPACTION threads do not accept input");
@@ -148,7 +159,8 @@ final class AcceptCommandsControl {
     }
     // exact replay 查找必须先于 cursor/preflight admission；纯消息 replay 也不依赖 head 变化。
     Optional<AcceptedCommands> replay =
-        AcceptCommandsReplay.findThreadReplay(tx, target, commands, thread, cursorFreeBatch);
+        AcceptCommandsReplay.findThreadReplay(
+            tx, target, commands, thread, cursorFreeBatch, submittedBy);
     if (replay.isPresent()) {
       return SpawnTickets.attach(tx, replay.get(), ticket);
     }
@@ -186,7 +198,8 @@ final class AcceptCommandsControl {
               null,
               null,
               null,
-              now));
+              now,
+              submittedBy));
     }
 
     tx.commands().insert(allInserted);
@@ -218,22 +231,11 @@ final class AcceptCommandsControl {
       List<NewThreadCommand> requests,
       AcceptancePreflight preflight,
       Instant now,
-      BranchSettings branchSettings) {
-    return acceptNewCommandsOnThread(
-        tx, thread, requests, preflight, now, List.of(), branchSettings);
-  }
-
-  static AcceptedCommands acceptNewCommandsOnThread(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      List<NewThreadCommand> requests,
-      AcceptancePreflight preflight,
-      Instant now,
-      List<Entry> copiedEntries,
-      BranchSettings branchSettings) {
+      BranchSettings branchSettings,
+      UUID submittedBy) {
     Session session = tx.sessions().find(thread.sessionId()).orElseThrow();
     List<NewThreadCommand> prepared =
-        preflight.prepare(session, requests, copiedEntries, branchSettings);
+        preflight.prepare(session, requests, List.of(), branchSettings);
     AcceptCommandsValidation.requirePreflightShape(requests, prepared);
     AcceptCommandsValidation.requireRootForEnvironment(thread, prepared);
     List<ThreadCommand> inserted = new ArrayList<>(prepared.size());
@@ -250,7 +252,8 @@ final class AcceptCommandsControl {
               null,
               null,
               null,
-              now));
+              now,
+              submittedBy));
     }
     tx.commands().insert(inserted);
     ThreadState advanced = thread.reserveCommandSequences(prepared.size(), now);

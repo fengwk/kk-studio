@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
@@ -45,6 +46,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -90,30 +92,34 @@ public final class PluginManagementService {
     this.clock = Objects.requireNonNull(clock, "clock");
   }
 
-  /** 已安装 Plugin 的安全投影，整份列表共享一次当前快照租用。 */
-  public List<PluginDTO> listPlugins() {
-    PluginCatalogRuntime runtime = catalogRuntime.get();
-    try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
-      return registry.plugins().stream()
-          .map(plugin -> describe(plugin, lease.snapshot(), runtime.applicationError()))
-          .toList();
-    }
+  /** 已安装 Plugin 的安全投影；每个插件独立租用其所有者的当前快照。 */
+  public List<PluginDTO> listPlugins(UUID ownerUserId) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    return registry.plugins().stream().map(plugin -> describe(ownerUserId, plugin)).toList();
   }
 
-  public PluginDTO getPlugin(String pluginId) {
-    return describe(requirePlugin(pluginId));
+  public PluginDTO getPlugin(UUID ownerUserId, String pluginId) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    return describe(ownerUserId, requirePlugin(pluginId));
   }
 
   public PluginDTO updateConfiguration(
+      UUID ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
       Map<String, SecretUpdate> secretPatch,
       boolean confirmCredentialReset) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
     configurationService.configure(
-        pluginId, expectedVersion, valuesJson, canonicalPatch(secretPatch), confirmCredentialReset);
-    return describe(plugin);
+        ownerUserId,
+        pluginId,
+        expectedVersion,
+        valuesJson,
+        canonicalPatch(secretPatch),
+        confirmCredentialReset);
+    return describe(ownerUserId, plugin);
   }
 
   /** 秘密补丁的字段名必须是规范的已声明字段名；操作与值由 {@link SecretUpdate} 自身约束，错误不得包含秘密值。 */
@@ -136,7 +142,8 @@ public final class PluginManagementService {
   }
 
   /** 校验 region、取官方登录地址，再写入本次唯一的 pending attempt。返回值只有 attemptId 与登录地址。 */
-  public PluginAuthPrepareDTO prepareAuth(String pluginId, String region) {
+  public PluginAuthPrepareDTO prepareAuth(UUID ownerUserId, String pluginId, String region) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
     PluginAuthSpec.DeepLink deepLink = requireDeepLink(plugin);
     PluginAuthHandler handler = requireAuthHandler(plugin);
@@ -155,7 +162,8 @@ public final class PluginManagementService {
       throw DomainException.validation(RESOURCE, "plugin did not provide a login url");
     }
     String authAttemptId = PluginAuthNonce.issue();
-    configurationService.prepareAuth(pluginId, PluginAuthNonce.hash(authAttemptId), region);
+    configurationService.prepareAuth(
+        ownerUserId, pluginId, PluginAuthNonce.hash(authAttemptId), region);
     PluginAuthPrepareDTO response = new PluginAuthPrepareDTO();
     response.setAuthAttemptId(authAttemptId);
     response.setLoginUrl(loginUrl);
@@ -163,7 +171,9 @@ public final class PluginManagementService {
   }
 
   /** 认领 attempt、在配置锁外调用 Plugin，再以认领所有权写入凭据。 */
-  public PluginDTO completeAuth(String pluginId, String authAttemptId, String callbackUrl) {
+  public PluginDTO completeAuth(
+      UUID ownerUserId, String pluginId, String authAttemptId, String callbackUrl) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
     PluginAuthSpec.DeepLink deepLink = requireDeepLink(plugin);
     PluginAuthHandler handler = requireAuthHandler(plugin);
@@ -175,7 +185,7 @@ public final class PluginManagementService {
       throw DomainException.validation(RESOURCE, "callbackUrl must not be blank");
     }
     PluginAuthAttemptRow attempt =
-        configurationService.claimAuth(pluginId, PluginAuthNonce.hash(authAttemptId));
+        configurationService.claimAuth(ownerUserId, pluginId, PluginAuthNonce.hash(authAttemptId));
     Instant now = clock.instant();
     PluginCredentialMaterial material;
     try {
@@ -196,17 +206,20 @@ public final class PluginManagementService {
       throw DomainException.validation(RESOURCE, "plugin returned an unusable credential lifetime");
     }
     configurationService.completeAuth(attempt, material);
-    return describe(plugin);
+    return describe(ownerUserId, plugin);
   }
 
-  public void disconnect(String pluginId) {
-    configurationService.disconnect(pluginId);
+  public void disconnect(UUID ownerUserId, String pluginId) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    configurationService.disconnect(ownerUserId, pluginId);
   }
 
   /** 对本节点当前实例执行一次显式只读连接检查；请求版本必须等于本节点已应用的版本。 */
-  public PluginConnectionCheckDTO checkConnection(String pluginId, long expectedVersion) {
+  public PluginConnectionCheckDTO checkConnection(
+      UUID ownerUserId, String pluginId, long expectedVersion) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
-    try (PluginCatalogRuntime.Lease lease = catalogRuntime.get().acquire()) {
+    try (PluginCatalogRuntime.Lease lease = catalogRuntime.get().acquire(ownerUserId, pluginId)) {
       PluginCatalogSnapshot.ConfiguredPlugin configured =
           applied(lease.snapshot(), pluginId)
               .orElseThrow(
@@ -236,20 +249,35 @@ public final class PluginManagementService {
     }
   }
 
-  private PluginDTO describe(Plugin plugin) {
+  private PluginDTO describe(UUID ownerUserId, Plugin plugin) {
+    String pluginId = plugin.descriptor().pluginId();
+    PluginConfigurationRow desired = configuration(ownerUserId, plugin);
     PluginCatalogRuntime runtime = catalogRuntime.get();
-    try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
-      return describe(plugin, lease.snapshot(), runtime.applicationError());
+    PluginCatalogRuntime.Lease lease;
+    try {
+      lease = runtime.acquire(ownerUserId, pluginId);
+    } catch (DomainException error) {
+      if (error.code() != DomainErrorCode.UNAVAILABLE
+          || (!"PLUGIN_NOT_APPLIED".equals(error.reason())
+              && !"PLUGIN_CACHE_BUSY".equals(error.reason()))) {
+        throw error;
+      }
+      return describe(ownerUserId, plugin, desired, null);
+    }
+    try (lease) {
+      return describe(ownerUserId, plugin, desired, lease.snapshot());
     }
   }
 
-  /** 安全投影：配置取自数据库当前行（desired），能力与已应用版本取自本节点快照；秘密只以说明与布尔出现。 */
+  /** 安全投影：配置取自所有者的数据库当前行，能力与已应用版本取自其运行快照；秘密只以说明与布尔出现。 */
   private PluginDTO describe(
-      Plugin plugin, PluginCatalogSnapshot snapshot, String applicationError) {
+      UUID ownerUserId,
+      Plugin plugin,
+      PluginConfigurationRow desired,
+      PluginCatalogSnapshot snapshot) {
     PluginDescriptor descriptor = plugin.descriptor();
     String pluginId = descriptor.pluginId();
-    PluginConfigurationRow desired = requireConfiguration(pluginId);
-    Optional<PluginCredentialRow> credential = credentials.find(pluginId);
+    Optional<PluginCredentialRow> credential = credentials.find(ownerUserId, pluginId);
     Set<String> configuredSecrets =
         configuredSecretFields(plugin, credential.map(PluginCredentialRow::payloadJson));
     PluginDTO dto = new PluginDTO();
@@ -275,27 +303,27 @@ public final class PluginManagementService {
       dto.setLastRefreshError(projection.lastRefreshError());
     }
     dto.setConfiguration(configurationOf(plugin, desired, configuredSecrets));
-    Optional<PluginCatalogSnapshot.ConfiguredPlugin> applied = applied(snapshot, pluginId);
+    Optional<PluginCatalogSnapshot.ConfiguredPlugin> applied =
+        snapshot != null ? applied(snapshot, pluginId) : Optional.empty();
     long appliedVersion = applied.map(entry -> entry.config().revision()).orElse(0L);
     dto.setAppliedVersion(applied.isPresent() ? appliedVersion : null);
-    dto.setApplicationError(
-        appliedVersion == desired.version() ? null : pendingError(applicationError));
+    dto.setApplicationError(appliedVersion == desired.version() ? null : PENDING_APPLICATION_ERROR);
     dto.setConnectionCheckSupported(
         applied.flatMap(entry -> entry.instance().connectionCheck()).isPresent());
     dto.setPluginToolNames(
-        snapshot.pluginTools(pluginId).stream()
-            .map(PluginTool::definition)
-            .map(PluginTool.Definition::name)
-            .toList());
+        snapshot == null
+            ? List.of()
+            : snapshot.pluginTools(pluginId).stream()
+                .map(PluginTool::definition)
+                .map(PluginTool.Definition::name)
+                .toList());
     dto.setCanvasFunctionNames(
-        applied
-            .map(entry -> functionNamesProjection.functionNames(snapshot, entry))
-            .orElse(List.of()));
+        snapshot != null
+            ? applied
+                .map(entry -> functionNamesProjection.functionNames(snapshot, entry))
+                .orElse(List.of())
+            : List.of());
     return dto;
-  }
-
-  private static String pendingError(String applicationError) {
-    return applicationError != null ? applicationError : PENDING_APPLICATION_ERROR;
   }
 
   private static PluginConfigurationDTO configurationOf(
@@ -337,8 +365,15 @@ public final class PluginManagementService {
         .findFirst();
   }
 
-  private PluginConfigurationRow requireConfiguration(String pluginId) {
-    return configurations.find(pluginId).orElseThrow(() -> DomainException.notFound(RESOURCE));
+  private PluginConfigurationRow configuration(UUID ownerUserId, Plugin plugin) {
+    PluginDescriptor descriptor = plugin.descriptor();
+    String pluginId = descriptor.pluginId();
+    return configurations
+        .find(ownerUserId, pluginId)
+        .orElseGet(
+            () ->
+                new PluginConfigurationRow(
+                    ownerUserId, pluginId, 1L, plugin.configurationSchema().defaultsJson()));
   }
 
   private Plugin requirePlugin(String pluginId) {

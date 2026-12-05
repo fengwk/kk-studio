@@ -363,7 +363,7 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
   const requests = []
   const jsonCall = async (method, requestPath, body = null) => {
     requests.push([method, requestPath, body])
-    if (method === 'GET' && requestPath === '/api/platform/plugins/opencli') {
+    if (method === 'GET' && requestPath === '/api/me/plugins/opencli') {
       return requests.length === 1
         ? {
             configuration: { version: '99' },
@@ -378,7 +378,7 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
             applicationError: null,
           }
     }
-    if (method === 'PUT' && requestPath === '/api/platform/plugins/opencli/configuration') {
+    if (method === 'PUT' && requestPath === '/api/me/plugins/opencli/configuration') {
       return { configuration: { version: '100' } }
     }
     throw new assert.AssertionError({ message: `unexpected request ${method} ${requestPath}` })
@@ -387,10 +387,10 @@ test('test intent: opencli initialization takes coordinates from the GET and sen
   await initializeOpencliPlugin({ jsonCall, ...noSleep })
 
   assert.ok(requests.length >= 3)
-  assert.deepEqual(requests[0], ['GET', '/api/platform/plugins/opencli', null])
+  assert.deepEqual(requests[0], ['GET', '/api/me/plugins/opencli', null])
   const [putMethod, putPath, putBody] = requests[1]
   assert.equal(putMethod, 'PUT')
-  assert.equal(putPath, '/api/platform/plugins/opencli/configuration')
+  assert.equal(putPath, '/api/me/plugins/opencli/configuration')
   // 验证从 GET 实际取得坐标
   assert.equal(putBody.expectedVersion, '99')
   assert.deepEqual(putBody.secretPatch, { apiKey: { operation: 'SET', value: 'synthetic-opencli-key' } })

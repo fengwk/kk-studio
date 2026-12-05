@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import java.util.UUID;
 /** {@link DatabasePluginCredentialStore} 按状态、刷新租约与本地时限判定凭据可用性。 */
 class DatabasePluginCredentialStoreTest {
 
+  private static final UUID OWNER_USER_ID = new UUID(0, 2);
   private static final UUID GENERATION = new UUID(0, 1);
   private static final String PLUGIN_ID = "test.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
@@ -37,9 +39,11 @@ class DatabasePluginCredentialStoreTest {
   /** 没有凭据行时投影为未连接，读取以 NOT_CONNECTED 拒绝。 */
   @Test
   void missingRowIsNotConnected() {
-    when(repository.find(PLUGIN_ID)).thenReturn(Optional.empty());
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID)).thenReturn(Optional.empty());
 
-    assertEquals(PluginCredentialStatus.NOT_CONNECTED, store.projection(PLUGIN_ID).status());
+    assertEquals(
+        PluginCredentialStatus.NOT_CONNECTED, store.projection(OWNER_USER_ID, PLUGIN_ID).status());
+    verify(repository).find(OWNER_USER_ID, PLUGIN_ID);
     assertReason(PluginCredentialUnavailableReason.NOT_CONNECTED);
   }
 
@@ -50,25 +54,26 @@ class DatabasePluginCredentialStoreTest {
         new PluginCredentialStatus[] {
           PluginCredentialStatus.CONNECTED, PluginCredentialStatus.REFRESH_FAILED
         }) {
-      when(repository.find(PLUGIN_ID))
+      when(repository.find(OWNER_USER_ID, PLUGIN_ID))
           .thenReturn(Optional.of(row(status, NOW.plusSeconds(60), null)));
 
       assertEquals(
           new PluginCredentialSnapshot(
               GENERATION, PLUGIN_ID, "CN", NOW.plusSeconds(60), 3L, PAYLOAD),
-          store.resolve(PLUGIN_ID));
-      assertEquals(status, store.projection(PLUGIN_ID).status());
-      assertEquals("CN", store.projection(PLUGIN_ID).region());
+          store.resolve(OWNER_USER_ID, PLUGIN_ID));
+      assertEquals(status, store.projection(OWNER_USER_ID, PLUGIN_ID).status());
+      assertEquals("CN", store.projection(OWNER_USER_ID, PLUGIN_ID).region());
     }
   }
 
   /** 静态密钥没有过期时刻，始终可用。 */
   @Test
   void staticKeyWithoutExpiryResolves() {
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(
             Optional.of(
                 new PluginCredentialRow(
+                    OWNER_USER_ID,
                     GENERATION,
                     PLUGIN_ID,
                     PAYLOAD,
@@ -82,63 +87,80 @@ class DatabasePluginCredentialStoreTest {
                     null,
                     0L)));
 
-    assertEquals(PAYLOAD, store.resolve(PLUGIN_ID).payloadJson());
+    assertEquals(PAYLOAD, store.resolve(OWNER_USER_ID, PLUGIN_ID).payloadJson());
   }
 
   /** 刷新在途、需重新认证、结果未知与已过期分别以对应原因拒绝。 */
   @Test
   void unusableRowsAreRejectedWithTheirReason() {
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(
             Optional.of(
                 row(PluginCredentialStatus.CONNECTED, NOW.plusSeconds(60), NOW.plusSeconds(5))));
     assertReason(PluginCredentialUnavailableReason.AUTH_REFRESHING);
 
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(Optional.of(row(PluginCredentialStatus.REAUTH_REQUIRED, null, null)));
     assertReason(PluginCredentialUnavailableReason.REAUTH_REQUIRED);
 
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(Optional.of(row(PluginCredentialStatus.REFRESH_UNCERTAIN, null, null)));
     assertReason(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
 
     // 扫描间隙内租约已过期但尚未写库收敛时，即使 expiresAt 仍在未来也必须按 REFRESH_UNCERTAIN 拒绝，绝不当作健康凭据返回。
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(
             Optional.of(
                 row(PluginCredentialStatus.CONNECTED, NOW.plusSeconds(60), NOW.minusSeconds(1))));
     assertReason(PluginCredentialUnavailableReason.REFRESH_UNCERTAIN);
-    assertEquals(PluginCredentialStatus.REFRESH_UNCERTAIN, store.projection(PLUGIN_ID).status());
+    assertEquals(
+        PluginCredentialStatus.REFRESH_UNCERTAIN,
+        store.projection(OWNER_USER_ID, PLUGIN_ID).status());
 
     // 无刷新租约但到达本地过期时刻即不可用。
-    when(repository.find(PLUGIN_ID))
+    when(repository.find(OWNER_USER_ID, PLUGIN_ID))
         .thenReturn(Optional.of(row(PluginCredentialStatus.CONNECTED, NOW, null)));
     assertReason(PluginCredentialUnavailableReason.EXPIRED);
   }
 
-  /** 调用期拒绝只作废读取时的那一版，错误摘要有界且空值退化为固定文本。 */
+  /** 调用期拒绝只作废读取时的那一版，并忽略插件提供的诊断文本。 */
   @Test
   void rejectUsedTargetsTheReadVersion() {
     PluginCredentialSnapshot snapshot =
         new PluginCredentialSnapshot(GENERATION, PLUGIN_ID, "CN", NOW.plusSeconds(60), 3L, PAYLOAD);
-    when(repository.rejectUsed(PLUGIN_ID, GENERATION, 3L, "token revoked")).thenReturn(true);
+    when(repository.rejectUsed(
+            OWNER_USER_ID,
+            PLUGIN_ID,
+            GENERATION,
+            3L,
+            DatabasePluginCredentialStore.AUTH_REJECTED_ERROR))
+        .thenReturn(true);
 
-    assertTrue(store.rejectUsed(snapshot, " token revoked\n"));
-
-    store.rejectUsed(snapshot, " ");
-    verify(repository)
-        .rejectUsed(PLUGIN_ID, GENERATION, 3L, DatabasePluginCredentialStore.AUTH_REJECTED_ERROR);
+    assertTrue(
+        store.rejectUsed(
+            OWNER_USER_ID, snapshot, "provider diagnostic payload=synthetic-non-echo"));
+    store.rejectUsed(OWNER_USER_ID, snapshot, "another synthetic diagnostic");
+    verify(repository, times(2))
+        .rejectUsed(
+            OWNER_USER_ID,
+            PLUGIN_ID,
+            GENERATION,
+            3L,
+            DatabasePluginCredentialStore.AUTH_REJECTED_ERROR);
   }
 
   private void assertReason(PluginCredentialUnavailableReason reason) {
     PluginCredentialUnavailableException error =
-        assertThrows(PluginCredentialUnavailableException.class, () -> store.resolve(PLUGIN_ID));
+        assertThrows(
+            PluginCredentialUnavailableException.class,
+            () -> store.resolve(OWNER_USER_ID, PLUGIN_ID));
     assertEquals(reason, error.reason());
   }
 
   private static PluginCredentialRow row(
       PluginCredentialStatus status, Instant expiresAt, Instant leaseUntil) {
     return new PluginCredentialRow(
+        OWNER_USER_ID,
         GENERATION,
         PLUGIN_ID,
         PAYLOAD,

@@ -21,7 +21,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
-/** 读取一次性配置同步快照；不取业务锁，只依赖仓库的有序 listAll 与权威插件目录。 */
+/** 读取一次性配置同步快照；插件配置仅包含当前调用者已有的配置行。 */
 @AllArgsConstructor
 @Component
 public class ConfigSyncSnapshotReader {
@@ -50,7 +50,7 @@ public class ConfigSyncSnapshotReader {
       throw DomainException.notFound(RESOURCE);
     }
     List<PluginConfigurationRow> plugins =
-        pluginConfigurationRepository.findAll().stream()
+        pluginConfigurationRepository.findAll(ownerUserId).stream()
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())
             .sorted(Comparator.comparing(PluginConfigurationRow::pluginId))
             .toList();

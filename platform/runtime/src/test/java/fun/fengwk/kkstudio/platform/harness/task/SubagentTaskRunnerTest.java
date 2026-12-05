@@ -22,6 +22,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
@@ -62,6 +63,8 @@ import java.util.UUID;
 class SubagentTaskRunnerTest {
 
   private static final String AGENT = "alpha";
+  private static final UUID OWNER_ID = UUID.randomUUID();
+  private static final UUID TARGET_AGENT_ID = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
   private static final ModelSelection MODEL = new ModelSelection("model", "v1");
   private final UUID parentThreadId = UUID.randomUUID();
@@ -127,9 +130,28 @@ class SubagentTaskRunnerTest {
         allowedSubagents.stream().map(name -> new SubagentBinding(name, name)).toList();
     when(turnStartEntry.payload()).thenReturn(turnStart);
     when(turnStart.capabilities()).thenReturn(new TurnCapabilities(allowed));
+    when(turnStart.identity())
+        .thenReturn(
+            new TurnIdentity(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new TurnIdentity.AgentSnapshot(
+                    UUID.randomUUID(),
+                    OWNER_ID,
+                    "1",
+                    "builtin",
+                    target,
+                    "{\"subagents\":[{\"id\":\""
+                        + TARGET_AGENT_ID
+                        + "\",\"name\":\""
+                        + AGENT
+                        + "\",\"description\":\"alpha\"}]}"),
+                null,
+                "test",
+                UUID.randomUUID()));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
-    when(materializer.materialize(AGENT)).thenReturn(target);
+    when(materializer.materialize(OWNER_ID, TARGET_AGENT_ID, AGENT)).thenReturn(target);
   }
 
   private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
@@ -161,6 +183,7 @@ class SubagentTaskRunnerTest {
 
     SubagentTaskAcceptance result = runner(config()).accept(request(null, null), ignored -> {});
 
+    verify(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
     assertEquals(childThreadId, result.childThreadId());
     verify(runtime, never()).projectJoinReceipt(invocationId);
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
@@ -741,7 +764,7 @@ class SubagentTaskRunnerTest {
     // 物化配置不属于 Harness 控制面，其他领域失败不能包装成 task 拒绝。
     stubParent(List.of(AGENT));
     DomainException failure = DomainException.notFound("model", "model missing");
-    doThrow(failure).when(materializer).materialize(AGENT);
+    doThrow(failure).when(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
     assertSame(
         failure,
         assertThrows(

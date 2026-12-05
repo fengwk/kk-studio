@@ -6,7 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -22,6 +27,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
@@ -35,6 +41,7 @@ import java.net.ProxySelector;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -46,21 +53,25 @@ import java.util.concurrent.atomic.AtomicReference;
 @ResourceLock("jvm-proxy-selector")
 class PluginCatalogProxyOrderingTest {
 
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
   @Test
   void pluginCatalogRuntimeIsBuiltAfterTheSystemProxySelectorIsInstalled() {
     ProxySelector original = ProxySelector.getDefault();
     AtomicReference<ProxySelector> observed = new AtomicReference<>();
     SystemSettingsSnapshot settings = mock(SystemSettingsSnapshot.class);
+    PluginCredentialStore credentialStore = mock(PluginCredentialStore.class);
+    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
     when(settings.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
+    when(credentialStore.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+        .thenReturn(credentialAccess);
     new ApplicationContextRunner()
         .withUserConfiguration(PluginCatalogConfiguration.class)
         .withBean(
             PluginRegistry.class, () -> new PluginRegistry(List.of(new ProbePlugin(observed))))
         .withBean(
             PluginContextFactory.class,
-            () ->
-                new PluginContextFactory(
-                    mock(PluginCredentialStore.class), () -> null, () -> null, () -> null))
+            () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
         .withBean(
             PluginConfigurationRepository.class,
             () -> PluginConfigurationFakes.repository(ProbePlugin.PLUGIN_ID))
@@ -78,11 +89,12 @@ class PluginCatalogProxyOrderingTest {
                   "宿主组合根必须显式声明运行期 owner 依赖 systemProxySelector");
 
               ProxySelector installed = context.getBean("systemProxySelector", ProxySelector.class);
-              assertNotNull(observed.get(), "插件实例必须在启动期完成 configure");
-              assertSame(installed, observed.get(), "插件实例必须使用已安装的全局代理");
 
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
+                assertNotNull(observed.get(), "the plugin instance must be created for its owner");
+                assertSame(
+                    installed, observed.get(), "the plugin instance must use the installed proxy");
                 PluginCatalogSnapshot snapshot = lease.snapshot();
                 assertTrue(
                     snapshot.configuredPlugins().stream()
@@ -93,6 +105,10 @@ class PluginCatalogProxyOrderingTest {
             });
 
     assertEquals(original, ProxySelector.getDefault(), "组合根关闭后必须归还此前的默认代理");
+    verify(credentialStore, atLeastOnce())
+        .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));
+    verifyNoMoreInteractions(credentialStore);
+    verifyNoInteractions(credentialAccess);
   }
 
   /** 只记录 configure 期默认代理的安装定义，不贡献任何两域能力。 */

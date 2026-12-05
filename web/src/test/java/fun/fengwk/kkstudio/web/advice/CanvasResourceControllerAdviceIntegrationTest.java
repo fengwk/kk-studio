@@ -2,10 +2,8 @@ package fun.fengwk.kkstudio.web.advice;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -23,8 +21,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import fun.fengwk.kkstudio.canvas.http.CanvasResourceController;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandService;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.util.UUID;
@@ -43,7 +41,7 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
 
   @Autowired private MockMvc mockMvc;
   @MockitoBean private CanvasCommandService commandService;
-  @MockitoSpyBean private ResourceAccess access;
+  @MockitoSpyBean private ChatSpaceAccess access;
 
   /** 测试意图：未知 canvas 的 404 保留 problem 类别和安全详情。 */
   @Test
@@ -76,19 +74,23 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
 
   /** Snapshot reads authorize Canvas membership before revealing whether the Canvas exists. */
   @Test
-  void canvasSnapshotReadRequiresResourceAccess() throws Exception {
+  void canvasSnapshotReadRequiresVisiblePlacement() throws Exception {
     mockMvc
         .perform(
             get("/api/canvas/canvases/{canvasId}", CANVAS)
                 .header(HttpHeaders.COOKIE, adminCookieHeader()))
         .andExpect(status().isNotFound());
 
-    verify(access).require(any(), eq(Kind.CANVAS), eq(UUID.fromString(CANVAS)));
+    verify(access)
+        .visiblePlacement(any(UUID.class), eq(ItemKind.CANVAS), eq(UUID.fromString(CANVAS)));
   }
 
-  /** Canvas 写入准入的领域错误由组合根输出 problem。 */
+  /** Canvas command domain errors are rendered as problem responses by the composition root. */
   @Test
   void canvasCommandFailuresUseDomainAdvice() throws Exception {
+    doThrow(DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found"))
+        .when(commandService)
+        .applyCommandsFromUploads(any(), any(), any(), any());
     String request =
         "{\"idempotencyKey\":\""
             + RESOURCE
@@ -105,10 +107,9 @@ class CanvasResourceControllerAdviceIntegrationTest extends WebPostgresTestSuppo
         .andExpect(jsonPath("$.code").value("not_found"))
         .andExpect(jsonPath("$.reason").value("RESOURCE_NOT_FOUND"))
         .andExpect(jsonPath("$.detail").value("Resource not found"));
-    verifyNoInteractions(commandService);
+    verify(commandService).applyCommandsFromUploads(any(), any(), any(), any());
 
-    // 仅在此画布通过准入后，继续验证命令服务异常的 Web 映射。
-    doNothing().when(access).require(any(), eq(Kind.CANVAS), eq(UUID.fromString(CANVAS)));
+    // Continue with the command service's conflict and validation mappings.
     doThrow(DomainException.conflict("IDEMPOTENCY_CONFLICT", "different request"))
         .when(commandService)
         .applyCommandsFromUploads(any(), any(), any(), any());

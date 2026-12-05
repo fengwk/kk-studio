@@ -187,6 +187,7 @@ class CanvasFunctionStartTest extends CanvasFunctionRuntimeTestSupport {
             runtimeTransactions.start(
                 canvasId, nodeId, REQUEST_1, currentVersion(DEFINITION.name()), PRINCIPAL));
 
+    assertEquals(PRINCIPAL.userId(), catalogSource.lastOwnerUserId());
     assertEquals(0, catalogSource.openLeases());
     assertTrue(runRepository.findByNodeId(nodeId).isEmpty());
     assertEquals(0L, version(canvasId));

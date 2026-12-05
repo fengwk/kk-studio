@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.environment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -11,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -18,13 +18,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 
-import java.time.Duration;
 import java.util.UUID;
 
 /**
@@ -35,7 +33,14 @@ import java.util.UUID;
 class EnvironmentRepositoryChangeNotificationIntegrationTest
     extends EnvironmentNotificationTestSupport {
 
-  private static final Duration LEASE_DURATION = Duration.ofSeconds(60);
+  private static final UUID OWNER_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
+
+  @BeforeEach
+  void insertOwner() {
+    jdbcTemplate.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'notification-owner', 'test', 'USER')",
+        OWNER_ID);
+  }
 
   @Autowired private EnvironmentService environmentService;
   @Autowired private EnvironmentRepository environmentRepository;
@@ -51,7 +56,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       EnvironmentDTO[] created = new EnvironmentDTO[1];
       transaction.executeWithoutResult(
           status -> {
-            created[0] = environmentService.create(createDto("notify-commit"));
+            created[0] = environmentService.create(OWNER_ID, createDto("notify-commit"));
             // 同一事务内尚未提交：独立观察者必须看不到任何提示。
             listener.assertSilent();
           });
@@ -60,22 +65,23 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       // 回滚不得留下通知，也不得留下行。
       transaction.executeWithoutResult(
           status -> {
-            environmentService.create(createDto("notify-rollback"));
+            environmentService.create(OWNER_ID, createDto("notify-rollback"));
             status.setRollbackOnly();
           });
       listener.assertSilent();
       assertEquals(0, countEnvironments("notify-rollback"));
 
-      // rotateToken 是真实 CAS 更新。
-      EnvironmentDTO rotated =
-          environmentService.rotateToken(
-              EnvironmentId.parse(created[0].getId()), created[0].getVersion());
-      listener.assertNotification(rotated.getId());
+      // Bind redemption changes the persisted registration credential in the transaction.
+      EnvironmentId environmentId = EnvironmentId.parse(created[0].getId());
+      var bindCode =
+          environmentService.issueBindCode(OWNER_ID, environmentId, created[0].getVersion());
+      var bound =
+          environmentService.redeemBindCode(created[0].getId(), bindCode.getCode()).orElseThrow();
+      listener.assertNotification(created[0].getId());
 
-      // 删除同样投递。
-      environmentService.delete(EnvironmentId.parse(rotated.getId()), rotated.getVersion());
-      listener.assertNotification(rotated.getId());
-      assertNull(environmentRepository.getById(UUID.fromString(rotated.getId())));
+      environmentService.delete(OWNER_ID, environmentId, created[0].getVersion() + 1);
+      listener.assertNotification(created[0].getId());
+      assertNull(environmentRepository.getById(UUID.fromString(bound.getEnvironmentId())));
     }
   }
 
@@ -86,6 +92,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
     try (EnvironmentChannelListener listener = listen()) {
       Environment created = new Environment();
       created.setId(UUID.randomUUID());
+      created.setOwnerUserId(OWNER_ID);
       created.setName("require-tx-created");
       created.setRegistrationTokenHash(RegistrationTokens.hash("require-tx-created-token"));
       assertThrows(IllegalStateException.class, () -> environmentRepository.create(created));
@@ -102,7 +109,8 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       listener.assertSilent();
 
       assertThrows(
-          IllegalStateException.class, () -> environmentRepository.deleteById(seededId, 7));
+          IllegalStateException.class,
+          () -> environmentRepository.deleteById(OWNER_ID, seededId, 7));
       Environment stillPresent = environmentRepository.getById(seededId);
       assertNotNull(stillPresent);
       assertEquals(7, stillPresent.getVersion());
@@ -125,6 +133,7 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
 
       Environment created = new Environment();
       created.setId(UUID.randomUUID());
+      created.setOwnerUserId(OWNER_ID);
       created.setName("notify-failure-created");
       created.setDaemonConfig(daemonConfig());
       created.setRegistrationTokenHash(RegistrationTokens.hash("notify-failure-created-token"));
@@ -166,32 +175,25 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
       assertEquals(RegistrationTokens.hash("cas-miss-token"), unchanged.getRegistrationTokenHash());
 
       boolean deleted =
-          transaction.execute(status -> environmentRepository.deleteById(seededId, 6));
+          transaction.execute(status -> environmentRepository.deleteById(OWNER_ID, seededId, 6));
       assertFalse(deleted);
       listener.assertSilent();
       assertNotNull(environmentRepository.getById(seededId));
     }
   }
 
-  /** 测试意图：环境删除级联删除连接行时，同一 environment 通知恰好一次；自然到期改期不是通知事件。 */
+  /** 测试意图：删除级联清理过期连接行时只发布一次 environment 变更通知。 */
   @Test
   void cascadedConnectionDeleteIsCoveredByTheSameEnvironmentNotification() throws Exception {
     try (EnvironmentChannelListener listener = listen()) {
-      EnvironmentDTO created = environmentService.create(createDto("notify-cascade"));
+      EnvironmentDTO created = environmentService.create(OWNER_ID, createDto("notify-cascade"));
       listener.assertNotification(created.getId());
 
       EnvironmentId environmentId = EnvironmentId.parse(created.getId());
-      LeaseBindResult acquired =
-          environmentRegistry.tryAcquire(
-              environmentId, created.getRegistrationToken(), LEASE_DURATION);
-      assertInstanceOf(LeaseBindResult.Acquired.class, acquired);
-      listener.assertNotification(created.getId());
-
-      // 租约到期没有数据库写事件：手工改期后观察者保持静默。
-      expireConnectionLease(UUID.fromString(created.getId()));
+      insertExpiredConnection(environmentId.value());
       listener.assertSilent();
 
-      environmentService.delete(environmentId, created.getVersion());
+      environmentService.delete(OWNER_ID, environmentId, created.getVersion());
       listener.assertNotification(created.getId());
       assertTrue(environmentRegistry.find(environmentId).isEmpty());
       assertEquals(0, countEnvironments("notify-cascade"));
@@ -215,11 +217,12 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
   private UUID seedEnvironment(String name, String token, long version) {
     UUID id = UUID.randomUUID();
     jdbcTemplate.update(
-        "insert into environment (id, name, note, registration_token_hash, daemon_config, version)"
-            + " values (?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
+        "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+            + " values (?, ?, ?, null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, ?)",
         id,
+        OWNER_ID,
         name,
         token,
         version);
@@ -232,12 +235,23 @@ class EnvironmentRepositoryChangeNotificationIntegrationTest
     return config;
   }
 
-  private void expireConnectionLease(UUID environmentId) {
+  /**
+   * Seed an expired row to test the FK cascade without exercising unrelated handshake admission.
+   */
+  private void insertExpiredConnection(UUID environmentId) {
     jdbcTemplate.update(
-        "update environment_connection set last_seen_at = statement_timestamp() - interval '100"
-            + " seconds', lease_until = statement_timestamp() - interval '1 second' where"
-            + " environment_id = ?",
-        environmentId);
+        """
+        insert into environment_connection (
+            environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+            daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until
+        ) values (?, ?, ?, ?, ?, decode(repeat('00', 32), 'hex'), 'CONNECTING', null, '[]'::jsonb,
+            statement_timestamp() - interval '100 seconds', statement_timestamp() - interval '1 second')
+        """,
+        environmentId,
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        UUID.randomUUID());
   }
 
   private int countEnvironments(String name) {

@@ -1,0 +1,209 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/flynn/noise"
+	"google.golang.org/protobuf/proto"
+)
+
+// Refuse inconsistent responses before writing anything; OPEN_ACK never implies a 101.
+func TestIDEMuxResponseRejectsInconsistentUpgrade(t *testing.T) {
+	for _, tt := range []struct {
+		status   int
+		upgraded bool
+	}{
+		{http.StatusOK, true},
+		{http.StatusSwitchingProtocols, false},
+	} {
+		var output bytes.Buffer
+		if err := writeIDEMuxResponse(&output, tt.status, nil, tt.upgraded); err == nil || output.Len() != 0 {
+			t.Fatalf("accepted inconsistent IDE response (%d, %t)", tt.status, tt.upgraded)
+		}
+	}
+}
+
+const muxInteropView = "7e0f462d-09a2-4d04-a173-c3c77ede83e0"
+
+type viewResolverFunc func(context.Context, ViewRequest) (ViewUpstream, error)
+
+func (f viewResolverFunc) ResolveView(ctx context.Context, request ViewRequest) (ViewUpstream, error) {
+	return f(ctx, request)
+}
+
+type muxInteropViewGone struct{}
+
+func (muxInteropViewGone) Error() string     { return "stale test IDE view" }
+func (muxInteropViewGone) ErrorCode() string { return "VIEW_GONE" }
+
+// TestIDEMuxInteropPeer is run by MuxIdeCrossLanguageTest as a child process. AUTH uses
+// a fixture value so it tests only the post-authentication IDE transport, not registration.
+func TestIDEMuxInteropPeer(t *testing.T) {
+	addr := os.Getenv("IDE_MUX_TEST_ADDR")
+	if addr == "" {
+		t.Skip("started by the Java Mux IDE interop test")
+	}
+	pinned, err := hex.DecodeString(os.Getenv("IDE_MUX_TEST_STUDIO_KEY"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := noise.DH25519.GenerateKeypair(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session, err := mux.Dial(ctx, conn, mux.Config{
+		Noise: &mux.NoiseConfig{StaticKey: key, PeerStatic: pinned}, AuthPayload: []byte("ide-fixture"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	assertMuxControlRoundTrip(t, ctx, session)
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/range":
+			if r.Method != http.MethodGet || r.URL.RawQuery != "v=one%20two" || len(r.Header.Values("Range")) != 1 || r.Header.Get("Range") != "bytes=1-2" {
+				http.Error(w, "lost request metadata", http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Range", "bytes 1-2/4")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = io.WriteString(w, "bc")
+		case "/upload":
+			body, err := io.ReadAll(r.Body)
+			if err != nil || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/octet-stream" || string(body) != "body" {
+				http.Error(w, "lost request body or metadata", http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+		case "/refused":
+			w.Header().Set("X-Refused", "true")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = io.WriteString(w, "refused")
+		case "/socket":
+			if r.Method != http.MethodGet || r.Header.Get("Upgrade") != "websocket" || len(r.Header.Values("Sec-WebSocket-Protocol")) != 1 || r.Header.Get("Sec-WebSocket-Protocol") != "mux-fixture" || r.Header.Get("Sec-WebSocket-Key") != "dGhlIHNhbXBsZSBub25jZQ==" || r.Header.Get("Sec-WebSocket-Version") != "13" {
+				http.Error(w, "lost upgrade request", http.StatusBadRequest)
+				return
+			}
+			ws, rw, err := http.NewResponseController(w).Hijack()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer ws.Close()
+			_ = ws.SetDeadline(time.Now().Add(5 * time.Second))
+			_, _ = rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Protocol: mux-fixture\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n")
+			_ = rw.Flush()
+			// Reply only after upstream TCP half-close, exercising reverse traffic after Mux FIN.
+			payload, err := io.ReadAll(rw)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _ = ws.Write(append([]byte("echo:"), payload...))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	host, portText, err := net.SplitHostPort(upstream.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := viewResolverFunc(func(_ context.Context, request ViewRequest) (ViewUpstream, error) {
+		if request.ViewID != muxInteropView || request.BindingEpoch != 42 {
+			return ViewUpstream{}, muxInteropViewGone{}
+		}
+		headers := cloneEndToEndHeaders(request.Headers)
+		var protocols []string
+		if request.Mode == "websocket" {
+			protocols = headers.Values("Sec-WebSocket-Protocol")
+			headers.Del("Sec-WebSocket-Protocol")
+		}
+		return ViewUpstream{Host: host, Port: port, Path: request.Path, Headers: headers, Protocols: protocols}, nil
+	})
+	for range 5 {
+		stream, err := session.AcceptStream(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serveIDEMuxStream(ctx, stream, resolver, upstream.Client())
+	}
+	select {
+	case <-session.Done():
+	case <-ctx.Done():
+		t.Fatalf("waiting for Studio to close the fixture session: %v", ctx.Err())
+	}
+}
+
+func assertMuxControlRoundTrip(t *testing.T, ctx context.Context, session *mux.Session) {
+	t.Helper()
+	stream, err := session.OpenStream(ctx, "control", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Close()
+	if ack, err := stream.WaitOpen(ctx); err != nil || len(ack) != 0 {
+		t.Fatalf("control OPEN_ACK = %x, error %v", ack, err)
+	}
+	envelope := &protocol.Envelope{
+		MessageType:   protocol.MessageType_HEARTBEAT,
+		EnvironmentId: proto.String(muxInteropView),
+		Payload: &protocol.Envelope_Heartbeat{Heartbeat: &protocol.Heartbeat{
+			RuntimeStatus: &protocol.RuntimeSnapshot{Revision: proto.Int64(1), Status: &protocol.RuntimeBody{DaemonVersion: proto.String("1.3.6")}},
+		}},
+	}
+	payload, err := protocol.MarshalEnvelope(envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame, err := protocol.EncodeFrame(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Fragment the prefix across two Mux DATA frames to check stream-oriented decoding.
+	if _, err := stream.Write(frame[:2]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Write(frame[2:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := stream.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	binary, err := protocol.ReadFrame(stream)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := protocol.UnmarshalEnvelope(binary)
+	if err != nil || !proto.Equal(envelope, reply) {
+		t.Fatalf("unexpected control reply %v, error %v", reply, err)
+	}
+	if _, err := stream.Read(make([]byte, 1)); err != io.EOF {
+		t.Fatalf("expected control FIN, got %v", err)
+	}
+}

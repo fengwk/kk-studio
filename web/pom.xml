@@ -58,6 +58,10 @@
         </dependency>
         <dependency>
             <groupId>fun.fengwk.kk-studio</groupId>
+            <artifactId>kk-studio-chat-space</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>fun.fengwk.kk-studio</groupId>
             <artifactId>kk-studio-workspace</artifactId>
         </dependency>
         <dependency>
@@ -210,11 +214,6 @@
             <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <dependency>
-            <groupId>org.eclipse.jetty.http2</groupId>
-            <artifactId>jetty-http2-server</artifactId>
-            <scope>test</scope>
-        </dependency>
     </dependencies>
 
     <build>
@@ -246,7 +245,7 @@
                                 <rule>
                                     <element>CLASS</element>
                                     <includes>
-                                        <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher</include>
+                                        <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogIdleReaper</include>
                                         <include>fun.fengwk.kkstudio.web.runtime.PluginCatalogConfiguration</include>
                                         <include>fun.fengwk.kkstudio.web.MillisecondDurations</include>
                                     </includes>

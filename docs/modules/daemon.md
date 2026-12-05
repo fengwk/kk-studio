@@ -10,6 +10,28 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 `daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、Temp 清单与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
 
+## kk-cli 卡片与执行期入口
+
+[`kk-cli`](../../daemon/cmd/kk-cli/) 是独立的 Go 入口。`kk-cli daemon bind --studio <origin> --env <uuid>`
+只通过验证 Studio 身份的 HTTPS 或受信回环 HTTP 兑换一次性绑定码；不跟随重定向。终端输入不回显，无终端时从
+标准输入读一行。绑定码只进入 POST 请求体。兑换成功后，在 `~/.kk-studio/environments/<environmentId>/`
+一次发布整张卡片：`daemon.json` 保存 `studioOrigin`、`environmentId`、`environmentName` 和 `studioPublicKey`
+（base64 编码的 32 字节 X25519 公钥），`daemon.token` 单独保存凭据。POSIX 上目录为 `0700`、两份文件为
+`0600`；Windows 使用受保护的当前用户专用 ACL。已绑定的目录不会被覆盖。
+
+`kk-cli daemon start <name|uuid>` 按 UUID 或精确名称查找卡片，重名时使用 UUID。该入口验证本地卡片并取得
+`daemon.lock`；常驻运行在此入口尚不可用。`kk-cli --help` 和各命令组的 `--help` 列出当前语法。
+
+执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
+`plugin list|call`。它们从 `KK_IPC_ADDR` 读取回环地址，从 `KK_EXECUTION_HANDLE` 读取执行句柄。客户端向
+`POST /v1/call` 发送 JSON `{operation, args}`，以 `Authorization: Bearer` 携带句柄。服务端在验证句柄及其允许
+的操作后，将执行身份与请求交给处理器；处理器收不到 bearer。未接入的操作返回暂不可用，有结果时 CLI 输出 JSON。
+
+[`executionipc`](../../daemon/internal/executionipc/) 在内存中为每次执行签发随机 256 位句柄；句柄绑定执行和回合，
+不随 Daemon 重启恢复。逻辑终态、撤权或放弃等待时，运行时撤销句柄，后续请求被拒绝，在途处理器的上下文被取消。
+启动子进程时，执行环境覆盖量同时将 `kk-cli` 所在目录放在 `PATH` 最前。IPC 只提供回环上的执行授权，不隔离同一
+操作系统账号下的进程。
+
 ## 控制会话与运行时
 
 主要实现位于 [`internal/runtime`](../../daemon/internal/runtime/) 和 [`internal/transport`](../../daemon/internal/transport/)；控制协议的唯一 Schema 是 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，Go 生成代码在 [`internal/protocol`](../../daemon/internal/protocol/)。服务端先绑定 Environment 并发送 SETTINGS，再发送完整 ENVIRONMENT_CONFIG 快照；配置可用后 Daemon 进入 READY。配置校验失败时 Daemon 上报状态并等待修复，不会把无效配置作为已应用配置公布。
@@ -83,6 +105,21 @@ cd daemon
 gofmt -w <changed-files.go>
 go vet ./...
 CGO_ENABLED=0 go test ./...
+```
+
+`MuxIdeCrossLanguageTest` 用真实 Java ↔ Go Noise Mux 和本地 HTTP 上游检查控制帧定界、视图 epoch 拒绝、Range/206、WebSocket 升级结果与半关闭。该测试使用测试身份，不覆盖生产 WebSocket 准入、Daemon 注册或浏览器网关。验证时从仓库根目录运行：
+
+```sh
+(
+  set -e
+  export JAVA_HOME=/usr/local/opt/jdk21
+  peer_dir=$(mktemp -d)
+  trap 'rm -f "$peer_dir/peer"; rmdir "$peer_dir"' EXIT
+  (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer")
+  IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -q -pl platform/daemon-server -am \
+    -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest \
+    -Dsurefire.failIfNoSpecifiedTests=false test
+)
 ```
 
 扩展宿主测试使用 Node 内置测试运行器：`node --test daemon/ide-extension/extension.test.cjs`。真实生产链路和浏览器验收入口见 [开发与测试](../operations/development-and-testing.md)。

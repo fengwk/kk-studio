@@ -22,6 +22,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -69,6 +71,21 @@ class AgentServicePostgresIntegrationTest {
             new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
             new AgentConfigCodec(mapper),
             new AgentAccessQuery(jdbcClient));
+    service.setProductAccessRevocation(
+        new ProductAccessRevocation() {
+          @Override
+          public void archiveAsset(
+              UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
+            assertThat(ownerId).isEqualTo(owner);
+            assertThat(kind).isEqualTo(AssetKind.AGENT);
+            archiveWrite.run();
+          }
+
+          @Override
+          public void disableAccount(UUID userId, Runnable disableWrite) {
+            throw new UnsupportedOperationException();
+          }
+        });
   }
 
   @Test
@@ -105,6 +122,23 @@ class AgentServicePostgresIntegrationTest {
     assertThat(snapshot.version()).isEqualTo(edited.getVersion());
     assertThat(snapshot.agent().runtime()).isEqualTo("claude");
     assertThat(service.sharedProjection(owner, edited.getId()).runtime()).isEqualTo("claude");
+
+    var frozen =
+        new CatalogAgentSnapshotAdapter(
+                service,
+                repository,
+                new AgentAccessQuery(jdbcClient),
+                jdbcClient,
+                JsonMapper.builder().build())
+            .resolve(edited.getId(), null);
+    assertThat(frozen.agentId()).isEqualTo(edited.getId());
+    assertThat(frozen.ownerId()).isEqualTo(owner);
+    assertThat(frozen.version()).isEqualTo(edited.getVersion().toString());
+    assertThat(frozen.driverId()).isEqualTo("local");
+    assertThat(frozen.settings().execution().driver()).isEqualTo("local");
+    assertThat(frozen.effectiveParameters()).contains("\"runtime\":\"claude\"");
+    assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
+    assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
 
     service.archiveAgent(owner, "shared", edited.getVersion());
     assertThat(service.sharedProjection(owner, edited.getId())).isNull();

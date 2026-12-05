@@ -53,10 +53,10 @@ class ConfigSyncSnapshotReaderTest {
               new ConfigSyncFixtures.AgentDependencyPlugin("beta.plugin")));
 
   private void stubBaseFacts() {
-    when(definitionRepository.listAll()).thenReturn(List.of());
+    when(definitionRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(environmentRepository.listAll()).thenReturn(List.of());
-    when(providerRepository.listAll()).thenReturn(List.of());
-    when(modelRepository.listAll()).thenReturn(List.of());
+    when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
+    when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
   }
 
   @Test
@@ -66,12 +66,13 @@ class ConfigSyncSnapshotReaderTest {
     var environment = environment("env");
     var settings = settings(3L);
     when(systemSettingsRepository.get()).thenReturn(settings);
-    when(providerRepository.listAll()).thenReturn(List.of(provider));
-    when(modelRepository.listAll()).thenReturn(List.of(model));
-    when(definitionRepository.listAll()).thenReturn(List.of());
+    when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(List.of(provider));
+    when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of(model));
+    when(definitionRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(environmentRepository.listAll()).thenReturn(List.of(environment));
 
-    ConfigSyncSnapshot snapshot = reader.read();
+    ConfigSyncSnapshot snapshot = reader.read(ConfigSyncFixtures.OWNER_USER_ID);
 
     assertSame(settings, snapshot.settings());
     assertEquals(List.of(provider), snapshot.providers());
@@ -87,10 +88,10 @@ class ConfigSyncSnapshotReaderTest {
     when(systemSettingsRepository.get()).thenReturn(settings(1L));
     PluginConfigurationRow beta = ConfigSyncFixtures.pluginRow("beta.plugin", 2L, PLUGIN_VALUES);
     PluginConfigurationRow acme = ConfigSyncFixtures.pluginRow("acme.plugin", 7L, PLUGIN_VALUES);
-    when(pluginConfigurationRepository.findAll())
+    when(pluginConfigurationRepository.findAll(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of(beta, ConfigSyncFixtures.pluginRow("removed.plugin", 1L, "{}"), acme));
 
-    ConfigSyncSnapshot snapshot = reader.read();
+    ConfigSyncSnapshot snapshot = reader.read(ConfigSyncFixtures.OWNER_USER_ID);
 
     assertEquals(List.of(acme, beta), snapshot.plugins());
   }
@@ -98,6 +99,6 @@ class ConfigSyncSnapshotReaderTest {
   @Test
   void missingSettingsRowIsAResourceError() {
     when(systemSettingsRepository.get()).thenReturn(null);
-    assertThrows(DomainException.class, () -> reader.read());
+    assertThrows(DomainException.class, () -> reader.read(ConfigSyncFixtures.OWNER_USER_ID));
   }
 }

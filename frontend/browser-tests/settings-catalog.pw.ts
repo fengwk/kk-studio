@@ -152,7 +152,7 @@ async function openPluginsTab(
   await page.setViewportSize(viewport)
   // 兜底只读端点返回空数组；插件列表返回真实形状的卡片数据。
   await page.route('**/api/**', (route) => route.fulfill({ json: [] }))
-  await page.route('**/api/platform/plugins', (route) => route.fulfill({ json: plugins }))
+  await page.route('**/api/me/plugins', (route) => route.fulfill({ json: plugins }))
   await page.goto(
     `/browser-tests/settings-catalog-harness.html${locale === 'en-US' ? '?locale=en-US' : ''}`,
   )

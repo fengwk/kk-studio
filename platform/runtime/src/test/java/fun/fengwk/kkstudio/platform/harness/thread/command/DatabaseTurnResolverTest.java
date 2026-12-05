@@ -158,6 +158,7 @@ class DatabaseTurnResolverTest {
 
   private static final UUID THREAD_ID = new UUID(0L, 1L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
+  private static final UUID OWNER_ID = new UUID(0L, 101L);
 
   private static UUID id(long value) {
     return new UUID(0L, value);
@@ -183,7 +184,7 @@ class DatabaseTurnResolverTest {
     fixture.editAgent(
         agent ->
             agent.execution(BuiltinExecution.of(new ModelSelection("old-model", "old-variant"))));
-    when(fixture.models.getByName("old-model")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "old-model")).thenReturn(null);
     TurnResolver.Resolved resolved = fixture.resolvedResult(fixture.path(settings("custom")), null);
     ModelRequestSpec requestSpec = resolved.spec();
 
@@ -1188,8 +1189,8 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.SHORT,
             true);
     fixture.editProvider(provider -> provider.baseUrl("https://example.invalid/v1"));
-    Model model = fixture.models.getByName("model");
-    when(fixture.models.getByName("model"))
+    Model model = fixture.models.getByName(OWNER_ID, "model");
+    when(fixture.models.getByName(OWNER_ID, "model"))
         .thenReturn(model.toBuilder().modelId("gpt-5.6").build());
     ProviderFactory factory = fixture.resolverProviderFactory();
     JdkHttpSseTransport transport = mock(JdkHttpSseTransport.class);
@@ -1484,10 +1485,10 @@ class DatabaseTurnResolverTest {
   @Test
   void historicalCompactionParentTurnIsRejectedWithoutResolvingCatalog() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.providers.getByName("provider"))
+    when(fixture.providers.getByName(OWNER_ID, "provider"))
         .thenThrow(
             new AssertionError("a COMPACTION parent turn must not resolve the provider catalog"));
-    when(fixture.models.getByName("model"))
+    when(fixture.models.getByName(OWNER_ID, "model"))
         .thenThrow(
             new AssertionError("a COMPACTION parent turn must not resolve the model catalog"));
 
@@ -1631,10 +1632,10 @@ class DatabaseTurnResolverTest {
         fixture.path(
             new BranchSettings(
                 "assistant", BuiltinExecution.of(ModelSelection.group("group")), null));
-    when(fixture.models.getByName("second")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(null);
     assertEquals("group member model not found: second", fixture.rejected(path).error().message());
     Model nested = Model.builder().name("second").kind(ModelKind.GROUP).build();
-    when(fixture.models.getByName("second")).thenReturn(nested);
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(nested);
     assertEquals(
         "group member is not a single model: second", fixture.rejected(path).error().message());
     Fixture disjoint = groupFixture(Set.of(ModelInputModality.AUDIO));
@@ -1820,7 +1821,7 @@ class DatabaseTurnResolverTest {
             .version(7L)
             .groupConfigJson("group-config")
             .build();
-    when(fixture.models.getByName("group")).thenReturn(group);
+    when(fixture.models.getByName(OWNER_ID, "group")).thenReturn(group);
     var config = new ModelGroupConfigDTO();
     var first = new ModelGroupMemberDTO();
     first.setModelName("model");
@@ -2199,7 +2200,7 @@ class DatabaseTurnResolverTest {
   @Test
   void compactionWithoutAnyUsableModelReturnsDeterministicRejected() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.models.getByName("model")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "model")).thenReturn(null);
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.THRESHOLD, id(4));
 
@@ -2577,11 +2578,12 @@ class DatabaseTurnResolverTest {
         RuntimeToolCatalogSource providedToolCatalogSource) {
       agent =
           Agent.builder()
+              .ownerUserId(OWNER_ID)
               .name("assistant")
               .systemPrompt("agent system prompt")
               .configJson("agent-config")
               .build();
-      when(agents.getByName("assistant")).thenReturn(agent);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
 
       // 默认 branch 选择 ENV_A_NAME：解析为内部路由身份 ENV_A。
       bindEnvironment(ENV_A_NAME, ENV_A);
@@ -2589,6 +2591,7 @@ class DatabaseTurnResolverTest {
 
       editProvider(
           Provider.builder()
+              .ownerUserId(OWNER_ID)
               .name("provider")
               .providerType(persistedProviderType)
               .version(0L)
@@ -2596,13 +2599,14 @@ class DatabaseTurnResolverTest {
 
       Model model =
           Model.builder()
+              .ownerUserId(OWNER_ID)
               .kind(ModelKind.MODEL)
               .providerName("provider")
               .name("model")
               .modelId("wire-model")
               .configJson("model-config")
               .build();
-      when(models.getByName("model")).thenReturn(model);
+      when(models.getByName(OWNER_ID, "model")).thenReturn(model);
 
       agentConfig.setTools(List.copyOf(tools));
       agentConfig.setSkills(List.copyOf(skills));
@@ -2717,7 +2721,7 @@ class DatabaseTurnResolverTest {
     /** Provider 为不可变记录：整体替换并重新绑定仓库桩。 */
     private void editProvider(Provider replacement) {
       provider = replacement;
-      when(providers.getByName("provider")).thenReturn(provider);
+      when(providers.getByName(OWNER_ID, "provider")).thenReturn(provider);
     }
 
     /** Agent 为不可变记录：按编辑重建并重新绑定仓库桩。 */
@@ -2725,7 +2729,7 @@ class DatabaseTurnResolverTest {
       Agent.AgentBuilder builder = agent.toBuilder();
       edit.accept(builder);
       agent = builder.build();
-      when(agents.getByName("assistant")).thenReturn(agent);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
     }
 
     private void editProvider(Consumer<Provider.ProviderBuilder> edit) {
@@ -2738,52 +2742,55 @@ class DatabaseTurnResolverTest {
         String providerName, ModelSelection selection, ParsedAgentModelConfig parsedModel) {
       Provider fallbackProvider =
           Provider.builder()
+              .ownerUserId(OWNER_ID)
               .name(providerName)
               .providerType(ProviderType.OPENAI)
               .version(0L)
               .build();
-      when(providers.getByName(providerName)).thenReturn(fallbackProvider);
+      when(providers.getByName(OWNER_ID, providerName)).thenReturn(fallbackProvider);
 
       String configJson = providerName + "-config";
       Model fallbackModel =
           Model.builder()
+              .ownerUserId(OWNER_ID)
               .kind(ModelKind.MODEL)
               .providerName(providerName)
               .name(selection.modelName())
               .modelId(selection.modelName())
               .configJson(configJson)
               .build();
-      when(models.getByName(selection.modelName())).thenReturn(fallbackModel);
+      when(models.getByName(OWNER_ID, selection.modelName())).thenReturn(fallbackModel);
       when(modelConfigParser.parse(configJson)).thenReturn(parsedModel);
     }
 
     private void subagent(String name, String description) {
-      Agent subagent = Agent.builder().name(name).description(description).build();
-      when(agents.getByName(name)).thenReturn(subagent);
+      Agent subagent =
+          Agent.builder().ownerUserId(OWNER_ID).name(name).description(description).build();
+      when(agents.getByName(OWNER_ID, name)).thenReturn(subagent);
     }
 
     private void missingAgent() {
-      when(agents.getByName("assistant")).thenReturn(null);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(null);
     }
 
     private void missingProvider() {
-      when(providers.getByName("provider")).thenReturn(null);
+      when(providers.getByName(OWNER_ID, "provider")).thenReturn(null);
     }
 
     private void missingModel() {
-      when(models.getByName("model")).thenReturn(null);
+      when(models.getByName(OWNER_ID, "model")).thenReturn(null);
     }
 
     private void failAgentLookup(RuntimeException error) {
-      when(agents.getByName("assistant")).thenThrow(error);
+      when(agents.getByName(OWNER_ID, "assistant")).thenThrow(error);
     }
 
     private void failProviderLookup(RuntimeException error) {
-      when(providers.getByName("provider")).thenThrow(error);
+      when(providers.getByName(OWNER_ID, "provider")).thenThrow(error);
     }
 
     private void failModelLookup(RuntimeException error) {
-      when(models.getByName("model")).thenThrow(error);
+      when(models.getByName(OWNER_ID, "model")).thenThrow(error);
     }
 
     private void failAgentConfig(RuntimeException error) {

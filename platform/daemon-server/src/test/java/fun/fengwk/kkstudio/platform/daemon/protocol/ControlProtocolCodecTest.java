@@ -13,6 +13,8 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityR
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 
+import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
@@ -21,10 +23,21 @@ import java.util.Map;
 /** 控制消息的 binary golden 与应用层边界测试。 */
 class ControlProtocolCodecTest {
 
+  // Reject an oversized declaration before reading the body; a short body is a transport error.
+  @Test
+  void rejectsInvalidByteStreamFrameLengths() {
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[] {1, 0, 0, 1})));
+    assertThrows(
+        EOFException.class,
+        () -> ControlProtocolCodec.readFrame(new ByteArrayInputStream(new byte[] {0, 0, 0, 2, 1})));
+  }
+
   /** v4 冻结 OPEN 的 expected 条件与 IDE 快照修订/排序，失败回执只能在状态已改变时携带快照。 */
   @Test
   void validatesIdeV4BindingAndSnapshotContract() {
-    assertEquals(4, ControlProtocolCodec.PROTOCOL_VERSION);
+    assertEquals(5, ControlProtocolCodec.PROTOCOL_VERSION);
     Envelope command =
         ControlProtocolCodec.decodeBinary(
             ControlProtocolFixtures.goldenUnchecked("ide-command.bin"));

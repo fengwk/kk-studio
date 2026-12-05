@@ -25,8 +25,14 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinAgentExecutionMaterializer;
 
+import java.util.UUID;
+
 /** 按最新 Agent/Model catalog 为子 Agent 物化 branch settings。 */
 class AgentBranchSettingsMaterializerTest {
+
+  private static final UUID OWNER_ID = UUID.randomUUID();
+  private static final UUID AGENT_ID = UUID.randomUUID();
+  private static final UUID MODEL_ID = UUID.randomUUID();
 
   private AgentRepository agentRepository;
   private ModelRepository modelRepository;
@@ -46,21 +52,26 @@ class AgentBranchSettingsMaterializerTest {
   private void stub(String agentName, String variant, String modelConfigJson) {
     Agent agent =
         Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(OWNER_ID)
+            .defaultModelId(MODEL_ID)
             .name(agentName)
             .execution(BuiltinExecution.of(new ModelSelection("gpt-x", variant)))
             .configJson("{\"tools\":[],\"skills\":[],\"subagents\":[]}")
             .build();
-    when(agentRepository.getByName(agentName)).thenReturn(agent);
+    when(agentRepository.getById(OWNER_ID, AGENT_ID)).thenReturn(agent);
 
     Model model =
         Model.builder()
+            .id(MODEL_ID)
+            .ownerUserId(OWNER_ID)
             .kind(ModelKind.MODEL)
             .providerName("openai")
             .name("gpt-x")
             .modelId("gpt-x-wire")
             .configJson(modelConfigJson)
             .build();
-    when(modelRepository.getByName("gpt-x")).thenReturn(model);
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(model);
   }
 
   /** 最新 catalog 的 Agent/model/variant 物化：默认 variant 由 model catalog 提供。 */
@@ -68,7 +79,7 @@ class AgentBranchSettingsMaterializerTest {
   void materializesLatestAgentModelAndVariant() {
     stub("alpha", null, validModelConfig());
 
-    BranchSettings settings = materializer.materialize("alpha");
+    BranchSettings settings = materialize("alpha");
 
     // branch settings 只冻结 Agent 与 model selection：环境与目录都不进入历史。
     assertEquals("alpha", settings.agentName());
@@ -82,7 +93,7 @@ class AgentBranchSettingsMaterializerTest {
   void honorsExplicitAgentVariantOverride() {
     stub("alpha", "fast", validModelConfig());
 
-    BranchSettings settings = materializer.materialize("alpha");
+    BranchSettings settings = materialize("alpha");
 
     assertEquals(BuiltinExecution.of(new ModelSelection("gpt-x", "fast")), settings.execution());
   }
@@ -91,28 +102,42 @@ class AgentBranchSettingsMaterializerTest {
   @Test
   void materializesGroupWithoutVariant() {
     stub("alpha", null, validModelConfig());
-    when(modelRepository.getByName("gpt-x"))
-        .thenReturn(Model.builder().name("gpt-x").kind(ModelKind.GROUP).build());
+    when(modelRepository.getById(OWNER_ID, MODEL_ID))
+        .thenReturn(
+            Model.builder()
+                .id(MODEL_ID)
+                .ownerUserId(OWNER_ID)
+                .name("gpt-x")
+                .kind(ModelKind.GROUP)
+                .build());
     assertEquals(
-        BuiltinExecution.of(ModelSelection.group("gpt-x")),
-        materializer.materialize("alpha").execution());
-    when(agentRepository.getByName("alpha"))
+        BuiltinExecution.of(ModelSelection.group("gpt-x")), materialize("alpha").execution());
+    when(agentRepository.getById(OWNER_ID, AGENT_ID))
         .thenReturn(
             Agent.builder()
+                .id(AGENT_ID)
+                .ownerUserId(OWNER_ID)
+                .defaultModelId(MODEL_ID)
                 .name("alpha")
                 .execution(BuiltinExecution.of(new ModelSelection("gpt-x", "fast")))
                 .build());
-    assertThrows(IllegalArgumentException.class, () -> materializer.materialize("alpha"));
+    assertThrows(IllegalArgumentException.class, () -> materialize("alpha"));
   }
 
   /** 非 builtin execution 原样透传，不访问模型目录。 */
   @Test
   void passesThroughNonBuiltinExecution() {
     ExecutionSelection execution = new ExecutionSelection("custom", "{\"profile\":\"fast\"}");
-    when(agentRepository.getByName("alpha"))
-        .thenReturn(Agent.builder().name("alpha").execution(execution).build());
+    when(agentRepository.getById(OWNER_ID, AGENT_ID))
+        .thenReturn(
+            Agent.builder()
+                .id(AGENT_ID)
+                .ownerUserId(OWNER_ID)
+                .name("alpha")
+                .execution(execution)
+                .build());
 
-    BranchSettings settings = materializer.materialize("alpha");
+    BranchSettings settings = materialize("alpha");
 
     assertEquals("alpha", settings.agentName());
     assertEquals(execution, settings.execution());
@@ -123,22 +148,22 @@ class AgentBranchSettingsMaterializerTest {
   /** Agent 缺失、model 缺失、variant 缺失与非法配置都以稳定 IllegalArgumentException 失败。 */
   @Test
   void rejectsMissingOrInvalidCatalogInputs() {
-    when(agentRepository.getByName("ghost")).thenReturn(null);
+    when(agentRepository.getById(OWNER_ID, AGENT_ID)).thenReturn(null);
     IllegalArgumentException missingAgent =
-        assertThrows(IllegalArgumentException.class, () -> materializer.materialize("ghost"));
-    assertTrue(missingAgent.getMessage().contains("subagent not found: ghost"));
+        assertThrows(IllegalArgumentException.class, () -> materialize("ghost"));
+    assertTrue(missingAgent.getMessage().contains("subagent is unavailable: ghost"));
 
     stub("alpha", null, validModelConfig());
-    when(modelRepository.getByName("gpt-x")).thenReturn(null);
+    when(modelRepository.getById(OWNER_ID, MODEL_ID)).thenReturn(null);
     IllegalArgumentException missingModel =
-        assertThrows(IllegalArgumentException.class, () -> materializer.materialize("alpha"));
+        assertThrows(IllegalArgumentException.class, () -> materialize("alpha"));
     assertTrue(
         missingModel.getMessage().contains("subagent model not found: gpt-x"),
         missingModel.getMessage());
 
     stub("alpha", "ghost-variant", validModelConfig());
     IllegalArgumentException missingVariant =
-        assertThrows(IllegalArgumentException.class, () -> materializer.materialize("alpha"));
+        assertThrows(IllegalArgumentException.class, () -> materialize("alpha"));
     assertTrue(
         missingVariant
             .getMessage()
@@ -151,7 +176,7 @@ class AgentBranchSettingsMaterializerTest {
   void wrapsCorruptModelConfigsWithCauses() {
     stub("alpha", null, "not-json");
     IllegalArgumentException modelConfigError =
-        assertThrows(IllegalArgumentException.class, () -> materializer.materialize("alpha"));
+        assertThrows(IllegalArgumentException.class, () -> materialize("alpha"));
     assertTrue(
         modelConfigError.getMessage().contains("invalid subagent model configuration: alpha"));
     assertInstanceOf(IllegalArgumentException.class, modelConfigError.getCause());
@@ -162,16 +187,21 @@ class AgentBranchSettingsMaterializerTest {
   void rejectsUnconfiguredAgentModelExplicitly() {
     Agent unconfigured =
         Agent.builder()
+            .id(AGENT_ID)
+            .ownerUserId(OWNER_ID)
             .name("unconfigured-agent")
             .configJson("{\"tools\":[],\"skills\":[],\"subagents\":[]}")
             .build();
-    when(agentRepository.getByName("unconfigured-agent")).thenReturn(unconfigured);
+    when(agentRepository.getById(OWNER_ID, AGENT_ID)).thenReturn(unconfigured);
 
     IllegalArgumentException error =
-        assertThrows(
-            IllegalArgumentException.class, () -> materializer.materialize("unconfigured-agent"));
+        assertThrows(IllegalArgumentException.class, () -> materialize("unconfigured-agent"));
     assertTrue(
-        error.getMessage().contains("agent execution is not configured: " + "unconfigured-agent"));
+        error.getMessage().contains("agent execution is not configured: unconfigured-agent"));
+  }
+
+  private BranchSettings materialize(String name) {
+    return materializer.materialize(OWNER_ID, AGENT_ID, name);
   }
 
   private static String validModelConfig() {

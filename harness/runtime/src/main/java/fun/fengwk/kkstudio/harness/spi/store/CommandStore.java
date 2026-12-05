@@ -19,6 +19,9 @@ public interface CommandStore {
   /** 按 {@code (threadId, sequence)} 定位 Command；不产生业务行锁。 */
   Optional<ThreadCommand> find(UUID threadId, long sequence);
 
+  /** Latest explicit turn submitter, including reservations that were subsequently cancelled. */
+  Optional<UUID> findLatestTurnSubmitter(UUID threadId);
+
   /** 读取 Thread 全部 QUEUED Command；要求 Thread 已锁定，返回行视为已锁定。 */
   List<ThreadCommand> loadQueued(UUID threadId);
 

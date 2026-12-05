@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { act, fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type {
@@ -31,7 +32,6 @@ import {
   todayInTimeZone,
   validateScheduleTitle,
 } from './schedule-helpers'
-import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { WorkspaceSchedules } from './WorkspaceSchedules'
 import * as workspaceApi from './workspace-api'
 
@@ -84,6 +84,11 @@ const sampleTree: WorkspaceTreeDTO = {
       ],
     },
   ],
+}
+
+function renderWithStubEvents(children: ReactNode) {
+  const channel = new FakeApplicationEventChannelHarness()
+  return rtlRender(<ApplicationEventProvider channelFactory={channel.factory}>{children}</ApplicationEventProvider>)
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -292,7 +297,6 @@ function RealtimeProbe({
   open: (target: PaneTarget, anchor?: HTMLElement | null) => void
   report: (message: string) => void
 }) {
-  useWorkspaceRealtime(space.id)
   return <WorkspaceSchedules userId={id(99)} space={space} tree={tree} open={open} report={report} />
 }
 
@@ -339,7 +343,7 @@ describe('WorkspaceSchedules', () => {
       .mockImplementationOnce(async () => (rule = { ...rule, enabled: false, version: '2' }))
       .mockImplementationOnce(async () => (rule = { ...rule, runAsUserId: userId, version: '3' }))
     const cache = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={cache}>
+    renderWithStubEvents(<QueryClientProvider client={cache}>
       <WorkspaceSchedules userId={userId} space={sampleSpace} tree={sampleTree} open={vi.fn()} report={vi.fn()} />
     </QueryClientProvider>)
 
@@ -507,7 +511,7 @@ describe('WorkspaceSchedules', () => {
     const open = vi.fn()
     const report = vi.fn()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderWithStubEvents(
       <QueryClientProvider client={queryClient}>
         <WorkspaceSchedules userId={id(99)} space={sampleSpace} tree={sampleTree} open={open} report={report} />
       </QueryClientProvider>,
@@ -649,7 +653,7 @@ describe('WorkspaceSchedules', () => {
     })
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderWithStubEvents(
       <QueryClientProvider client={queryClient}>
         <WorkspaceSchedules userId={id(99)} space={sampleSpace} tree={sampleTree} open={vi.fn()} report={vi.fn()} />
       </QueryClientProvider>,
@@ -766,7 +770,7 @@ describe('WorkspaceSchedules', () => {
     })
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderWithStubEvents(
       <QueryClientProvider client={queryClient}>
         <ApplicationEventProvider channelFactory={ws.factory}>
           <RealtimeProbe space={sampleSpace} tree={sampleTree} open={vi.fn()} report={vi.fn()} />
@@ -889,7 +893,7 @@ describe('WorkspaceSchedules', () => {
 
     const report = vi.fn()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderWithStubEvents(
       <QueryClientProvider client={queryClient}>
         <WorkspaceSchedules userId={id(99)} space={sampleSpace} tree={sampleTree} open={vi.fn()} report={report} />
       </QueryClientProvider>,
@@ -1003,7 +1007,7 @@ describe('WorkspaceSchedules', () => {
 
     const report = vi.fn()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(
+    renderWithStubEvents(
       <QueryClientProvider client={queryClient}>
         <WorkspaceSchedules userId={id(99)} space={sampleSpace} tree={sampleTree} open={vi.fn()} report={report} />
       </QueryClientProvider>,

@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterPresenceConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeConfiguration;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
@@ -49,6 +50,7 @@ class ClusterEnvironmentIdeConfigurationTest {
       context.registerBean(JdbcTemplate.class, () -> new JdbcTemplate(mock(DataSource.class)));
       context.registerBean(IdeCommandTransport.class, () -> mock(IdeCommandTransport.class));
       context.registerBean(ResourceAccess.class, () -> mock(ResourceAccess.class));
+      context.registerBean(ChatSpaceAccess.class, () -> mock(ChatSpaceAccess.class));
       context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
       context.registerBean(StorageBlobRepository.class, () -> mock(StorageBlobRepository.class));
       context.registerBean(

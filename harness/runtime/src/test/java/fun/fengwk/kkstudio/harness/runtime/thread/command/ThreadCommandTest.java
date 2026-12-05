@@ -51,7 +51,8 @@ class ThreadCommandTest {
             "appliedEntryId",
             "stopRequestId",
             "cancelledAt",
-            "createdAt"),
+            "createdAt",
+            "submittedBy"),
         List.of(ThreadCommand.class.getRecordComponents()).stream()
             .map(RecordComponent::getName)
             .toList());
@@ -103,6 +104,7 @@ class ThreadCommandTest {
     assertEquals(queued.idempotencyKey(), applied.idempotencyKey());
     assertEquals(queued.requestHash(), applied.requestHash());
     assertEquals(queued.createdAt(), applied.createdAt());
+    assertEquals(id(7L), applied.submittedBy());
   }
 
   @Test
@@ -113,6 +115,7 @@ class ThreadCommandTest {
     assertEquals(STOP_REQUEST, cancelled.stopRequestId());
     assertEquals(CANCELLED, cancelled.cancelledAt());
     assertNull(cancelled.appliedEntryId());
+    assertEquals(id(7L), cancelled.submittedBy());
   }
 
   @Test
@@ -152,7 +155,8 @@ class ThreadCommandTest {
         appliedEntryId,
         stopRequestId,
         cancelledAt,
-        CREATED);
+        CREATED,
+        id(7L));
   }
 
   private static final String HASH = ThreadCommandPayloadJsonCodec.requestHash(payload());

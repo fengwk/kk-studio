@@ -20,7 +20,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 导入计划：在事务外完成配置依赖判定。
@@ -61,9 +63,15 @@ public final class ConfigSyncPlanner {
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
+  /** 读取快照后按 ParsedDocument 构建可写入计划。 */
+  public ConfigSyncPlan plan(UUID ownerUserId, ConfigSyncParser.ParsedDocument document) {
+    return plan(ownerUserId, document, snapshotReader.read(ownerUserId));
+  }
+
   /** 在给定快照上校验并构建可写入计划；预检查与执行复用同一套规则。 */
   public ConfigSyncPlan plan(
-      ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
+      UUID ownerUserId, ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     // 一次租用包住完整规划：工具 schema 与可选择性来自同一份目录快照。
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       return plan(document, snapshot, lease.catalog());
@@ -155,12 +163,7 @@ public final class ConfigSyncPlanner {
       pluginVersions.put(row.pluginId(), row.version());
     }
     for (ConfigSyncParser.PluginSpec spec : document.plugins()) {
-      Long version = pluginVersions.get(spec.pluginId());
-      if (version == null) {
-        // 权威目录与安装集合必须一致：解析期已确认安装，却没有任何目录坐标意味着目录被篡改，绝不静默导入。
-        throw DomainException.validation(
-            RESOURCE, "plugin catalog is inconsistent: " + spec.pluginId());
-      }
+      long version = pluginVersions.getOrDefault(spec.pluginId(), 1L);
       String reason = pluginUnsatisfiedReason(spec, version, agentPool);
       if (reason != null) {
         skipped.add(new ConfigSyncSkipped(ConfigSyncKind.PLUGINS, spec.pluginId(), reason));

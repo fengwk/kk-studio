@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionDefinition;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
@@ -28,7 +29,6 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginCredentialRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
@@ -42,16 +42,18 @@ import java.net.ProxySelector;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * 真实隔离 PostgreSQL 上 Media 插件的归属与启停往返。
  *
- * <p>Media 是 {@code image.crop} 的唯一 owner：启动写入启用的默认配置，停用后目录不再提供该函数且不回退到内置 adapter，重新启用后由同一 owner
- * 恢复。 Media 不声明秘密，从不读写凭据。
+ * <p>Media 是 {@code image.crop} 的唯一 owner：用户租用时使用启用的默认配置而不创建配置行；停用后目录不再提供该函数且不回退到内置
+ * adapter，重新启用后由同一 owner 恢复。 Media 不声明秘密，从不读写凭据。
  */
 class MediaPluginPostgresIntegrationTest {
 
   private static final String PLUGIN_ID = "media";
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
   private static final String IMAGE_CROP_FUNCTION = "image.crop";
   private static final String PLUGIN_PACKAGE_PREFIX = "fun.fengwk.kkstudio.plugin.";
   private static final String MEDIA_AUTO_CONFIGURATION =
@@ -73,9 +75,9 @@ class MediaPluginPostgresIntegrationTest {
     authAttemptRepository = new PluginAuthAttemptRepository(jdbcClient);
   }
 
-  /** 启动写入启用的默认配置：目录只有 owner 贡献的 image.crop，没有内置 adapter 兜底。 */
+  /** 用户默认配置启用 image.crop：目录只有 owner 贡献的函数，没有内置 adapter 兜底。 */
   @Test
-  void startupSeedsTheEnabledMediaOwner() {
+  void defaultsEnableTheMediaOwnerWithoutPersistingRows() {
     createContextRunner()
         .run(
             context -> {
@@ -91,8 +93,9 @@ class MediaPluginPostgresIntegrationTest {
                   "media must not also publish a builtin adapter bean");
 
               try (PluginCatalogRuntime.Lease lease =
-                  context.getBean(PluginCatalogRuntime.class).acquire()) {
+                  context.getBean(PluginCatalogRuntime.class).acquire(OWNER_USER_ID)) {
                 PluginCatalogSnapshot snapshot = lease.snapshot();
+                assertEquals(1L, snapshot.revisions().get(PLUGIN_ID));
                 assertEquals(List.of(IMAGE_CROP_FUNCTION), functionNames(snapshot));
                 CanvasFunctionCatalog.RegisteredFunction registered =
                     PluginCanvasFunctionCatalog.of(snapshot)
@@ -108,10 +111,8 @@ class MediaPluginPostgresIntegrationTest {
                     PluginCanvasFunctionCatalog.of(snapshot)
                         .functionNames(owner.descriptor().pluginId()));
               }
-              assertEquals(
-                  new PluginConfigurationRow(PLUGIN_ID, 1L, "{\"enabled\":true}"),
-                  configurationRepository.find(PLUGIN_ID).orElseThrow());
-              assertTrue(credentialRepository.find(PLUGIN_ID).isEmpty());
+              assertTrue(configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
+              assertTrue(credentialRepository.find(OWNER_USER_ID, PLUGIN_ID).isEmpty());
             });
   }
 
@@ -122,10 +123,11 @@ class MediaPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
 
-              configuration.configure(PLUGIN_ID, 1L, "{\"enabled\":false}", Map.of(), false);
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              configuration.configure(
+                  OWNER_USER_ID, PLUGIN_ID, 1L, "{\"enabled\":false}", Map.of(), false);
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
                 assertTrue(
@@ -135,8 +137,9 @@ class MediaPluginPostgresIntegrationTest {
               }
               assertTrue(context.getBeansOfType(CanvasFunctionAdapter.class).isEmpty());
 
-              configuration.configure(PLUGIN_ID, 2L, "{\"enabled\":true}", Map.of(), false);
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              configuration.configure(
+                  OWNER_USER_ID, PLUGIN_ID, 2L, "{\"enabled\":true}", Map.of(), false);
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 CanvasFunctionCatalog.RegisteredFunction registered =
                     PluginCanvasFunctionCatalog.of(lease.snapshot())
                         .catalog()
@@ -145,7 +148,9 @@ class MediaPluginPostgresIntegrationTest {
                 assertTrue(registered.enabled());
                 assertEquals(MEDIA_FUNCTION_ADAPTER, registered.adapter().getClass().getName());
               }
-              assertEquals(3L, configurationRepository.find(PLUGIN_ID).orElseThrow().version());
+              assertEquals(
+                  3L,
+                  configurationRepository.find(OWNER_USER_ID, PLUGIN_ID).orElseThrow().version());
             });
   }
 
@@ -179,9 +184,8 @@ class MediaPluginPostgresIntegrationTest {
         .withBean(PluginConfigurationRepository.class, () -> configurationRepository);
   }
 
-  /** 与生产一致的写入口；提交后立即在本节点应用。 */
-  private PluginConfigurationService configurationService(
-      ApplicationContext context, PluginCatalogRuntime runtime) {
+  /** 与生产一致的用户归属写入口。 */
+  private PluginConfigurationService configurationService(ApplicationContext context) {
     PluginRegistry registry = context.getBean(PluginRegistry.class);
     return new PluginConfigurationService(
         registry,
@@ -192,8 +196,7 @@ class MediaPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, configurationRepository, mock(AgentRepository.class)),
         new DataSourceTransactionManager(dataSource),
-        runtime::refresh,
-        () -> {});
+        mock(NotificationBus.class));
   }
 
   @Configuration(proxyBeanMethods = false)

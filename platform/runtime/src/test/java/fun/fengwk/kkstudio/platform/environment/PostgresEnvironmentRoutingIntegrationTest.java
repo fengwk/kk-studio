@@ -6,22 +6,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.NoSuchBeanDefinitionException;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -29,6 +25,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Architecture;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.HostInfo;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.OperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Ready;
@@ -36,12 +33,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeBody;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonControlChannel;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonHandshake;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonOfferResult;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
@@ -49,9 +47,9 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.server.DatabaseEnvironmentConfigSource;
-import fun.fengwk.kkstudio.platform.environment.server.EnvironmentServerConfiguration;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlExecutionExitReceiptLookup;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
@@ -59,7 +57,6 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -72,11 +69,12 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   private static final EnvironmentId DEV =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final String REGISTRATION_TOKEN = "test-token";
+  private static final UUID OWNER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
 
   /** 本测试只模拟单个 daemon 进程身份：重连由同一身份表达。 */
-  private static final String DAEMON_INSTANCE_ID = "22222222-2222-2222-2222-222222222222";
+  private static final UUID DAEMON_INSTANCE_ID =
+      UUID.fromString("22222222-2222-2222-2222-222222222222");
 
-  private static final Instant NOW = Instant.parse("2026-08-30T10:00:00Z");
   private static final Duration LEASE_DURATION = Duration.ofSeconds(60);
   private static final DaemonReadyMetadata CAPABILITIES =
       new DaemonReadyMetadata(
@@ -116,7 +114,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   private EnvironmentRegistry registryNode2;
   private EnvironmentDaemonServer serverNode1;
   private EnvironmentDaemonServer serverNode2;
-  private EnvironmentRepository environmentRepository;
   private ExecutorService configExecutor;
 
   @BeforeEach
@@ -132,28 +129,22 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     this.jdbcTemplate = new JdbcTemplate(ds);
     JdbcClient jdbcClient = JdbcClient.create(ds);
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
-    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(jdbcClient);
+    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
 
+    jdbcTemplate.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'routing-owner', 'test', 'USER')",
+        OWNER_ID);
     // 播种稳定 environment 卡片
     jdbcTemplate.update(
-        "insert into environment (id, name, note, registration_token_hash, daemon_config, version)"
-            + " values (?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
+        "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+            + " values (?, ?, 'dev-env', null, encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
             + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
         DEV.value(),
+        OWNER_ID,
         REGISTRATION_TOKEN);
 
-    // 路由只允许按注册令牌读取；误用其它仓库操作必须立即失败。
-    this.environmentRepository =
-        mock(
-            EnvironmentRepository.class,
-            invocation -> {
-              throw new UnsupportedOperationException("routing test only reads registration");
-            });
     EnvironmentRepository reads = new EnvironmentRepository(jdbcClient, notifier);
-    doAnswer(invocation -> reads.getByRegistrationTokenHash(invocation.getArgument(0)))
-        .when(environmentRepository)
-        .getByRegistrationTokenHash(anyString());
 
     this.node1 = UUID.randomUUID();
     this.node2 = UUID.randomUUID();
@@ -169,31 +160,60 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     this.configExecutor = Executors.newSingleThreadExecutor();
     ExecutionExitReceiptLookup exitReceiptLookup =
         new PostgresqlExecutionExitReceiptLookup(jdbcTemplate);
-    EnvironmentServerConfiguration serverConfiguration = new EnvironmentServerConfiguration();
+    SystemSettings settings = snapshot.get();
+    EnvironmentServerSettings daemonSettings =
+        new EnvironmentServerSettings(
+            Duration.ofMillis(settings.environment().heartbeatTimeoutMillis()),
+            (long) settings.tool().maxOutputMib() * 1_048_576L,
+            ImageInputTier.valueOf(settings.storageMedia().imageTier().name()),
+            settings.storageMedia().temporaryResourceTtlSeconds(),
+            settings.storageMedia().temporaryResourceCleanupIntervalSeconds());
     this.serverNode1 =
-        serverConfiguration.environmentDaemonServer(
+        new EnvironmentDaemonServer(
             registryNode1,
-            environmentRepository,
             configSource,
             sessionListener,
-            new StaticObjectProvider<>(null),
+            (environmentId, result) -> {},
             UNUSED_TICKET_SERVICE,
-            snapshot,
+            () -> daemonSettings,
+            configExecutor,
             exitReceiptLookup,
-            Clock.systemUTC(),
-            configExecutor);
+            Clock.systemUTC());
     this.serverNode2 =
-        serverConfiguration.environmentDaemonServer(
+        new EnvironmentDaemonServer(
             registryNode2,
-            environmentRepository,
             configSource,
             sessionListener,
-            new StaticObjectProvider<>(null),
+            (environmentId, result) -> {},
             UNUSED_TICKET_SERVICE,
-            snapshot,
+            () -> daemonSettings,
+            configExecutor,
             exitReceiptLookup,
-            Clock.systemUTC(),
-            configExecutor);
+            Clock.systemUTC());
+  }
+
+  private static DaemonAdmission admit(
+      EnvironmentDaemonServer server, EnvironmentRegistry registry, String token) {
+    return server.admit(registration(registry, token), () -> {});
+  }
+
+  private static DaemonRegistration registration(EnvironmentRegistry registry, String token) {
+    return new DaemonRegistration(
+        DEV, token, DAEMON_INSTANCE_ID, new byte[32], registry.routeGeneration(DEV).orElse(null));
+  }
+
+  private static LeaseBindResult tryAcquire(
+      EnvironmentRegistry registry,
+      EnvironmentId environmentId,
+      String token,
+      Duration leaseDuration) {
+    return registry.tryAcquire(
+        environmentId,
+        token,
+        DAEMON_INSTANCE_ID,
+        new byte[32],
+        registry.routeGeneration(environmentId).orElse(null),
+        leaseDuration);
   }
 
   @AfterEach
@@ -203,8 +223,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
   @Test
   void localHelloAcquiresRouteAndAllowsReady() {
-    DaemonAdmission admission =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission);
     DaemonAdmission.Admitted admitted = (DaemonAdmission.Admitted) admission;
 
@@ -232,46 +251,37 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   @Test
-  void onlyLatestConnectingHandshakeCanOpenAndBecomeReady() {
-    DaemonHandshake handshake = new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID);
-    // 两张已被替换的票据分别走迟到 open 和 abandon，互不掩盖对最新票据的影响。
-    var staleOpen = assertInstanceOf(DaemonAdmission.Admitted.class, serverNode1.admit(handshake));
-    var staleAbandon =
-        assertInstanceOf(DaemonAdmission.Admitted.class, serverNode1.admit(handshake));
-    UUID staleToken = registryNode1.find(DEV).orElseThrow().leaseToken();
-    var latest = assertInstanceOf(DaemonAdmission.Admitted.class, serverNode1.admit(handshake));
+  void activeConnectingLeaseCannotBeDisplacedByRepeatedRegistration() {
+    DaemonRegistration firstRegistration = registration(registryNode1, REGISTRATION_TOKEN);
+    DaemonAdmission first = serverNode1.admit(firstRegistration, () -> {});
+    DaemonAdmission.Admitted admitted = assertInstanceOf(DaemonAdmission.Admitted.class, first);
     EnvironmentConnection connecting = registryNode1.find(DEV).orElseThrow();
+    UUID leaseToken = connecting.leaseToken();
+    UUID generation = admitted.routeGeneration();
     assertEquals(LiveEnvironmentStatus.CONNECTING, connecting.status());
-    assertNotEquals(staleToken, connecting.leaseToken());
 
-    FakeControlChannel staleChannel = new FakeControlChannel("stale");
-    assertThrows(
-        IllegalStateException.class, () -> serverNode1.open(staleOpen, staleChannel, null));
-    assertTrue(staleChannel.envelopes().isEmpty());
-    serverNode1.abandon(staleAbandon);
-    assertEquals(connecting.leaseUntil(), registryNode1.find(DEV).orElseThrow().leaseUntil());
+    // A fresh snapshot still cannot displace the active lease, even on the same app node.
+    DaemonAdmission repeated = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
+    assertInstanceOf(DaemonAdmission.RetryLater.class, repeated);
 
-    FakeControlChannel latestChannel = new FakeControlChannel("latest");
-    DaemonSession session = serverNode1.open(latest, latestChannel, null);
-    session.receive(readyEnvelope(DEV));
-    EnvironmentConnection ready = registryNode1.find(DEV).orElseThrow();
-    assertEquals(LiveEnvironmentStatus.READY, ready.status());
-    assertEquals(connecting.leaseToken(), ready.leaseToken());
-    assertTrue(serverNode1.isReady(DEV));
+    // The original no-row snapshot is stale after the first registration was committed.
+    assertInstanceOf(
+        DaemonAdmission.Rejected.class, serverNode1.admit(firstRegistration, () -> {}));
+    EnvironmentConnection unchanged = registryNode1.find(DEV).orElseThrow();
+    assertEquals(leaseToken, unchanged.leaseToken());
+    assertEquals(generation, registryNode1.routeGeneration(DEV).orElseThrow());
   }
 
   @Test
   void invalidRegistrationTokenFailsTerminal() {
-    DaemonAdmission admission =
-        serverNode1.admit(new DaemonHandshake(DEV, "wrong-token", DAEMON_INSTANCE_ID));
+    DaemonAdmission admission = admit(serverNode1, registryNode1, "wrong-token");
     assertInstanceOf(DaemonAdmission.Rejected.class, admission);
   }
 
   @Test
   void retryLaterWhenActiveRouteExists() {
     // 1. Node 1 成功绑定 DEV
-    DaemonAdmission admission1 =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
     FakeControlChannel conn1 = new FakeControlChannel("conn-1");
@@ -279,8 +289,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     session1.receive(readyEnvelope(DEV));
 
     // 2. 另一个节点（Node 2）尝试绑定 DEV -> RetryLater（映射 503 暂不可准入）
-    DaemonAdmission admission2 =
-        serverNode2.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission2 = admit(serverNode2, registryNode2, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.RetryLater.class, admission2);
 
     // Node 1 的路由依然完好
@@ -291,8 +300,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   @Test
   void expiredLeaseCanBeTakenOver() {
     // 1. Node 1 绑定 DEV
-    DaemonAdmission admission1 =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
     FakeControlChannel conn1 = new FakeControlChannel("conn-1");
@@ -305,8 +313,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         DEV.value());
 
     // 3. Node 2 尝试绑定 DEV -> 成功接管
-    DaemonAdmission admission2 =
-        serverNode2.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission2 = admit(serverNode2, registryNode2, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission2);
     DaemonAdmission.Admitted admitted2 = (DaemonAdmission.Admitted) admission2;
     FakeControlChannel conn2 = new FakeControlChannel("conn-2");
@@ -324,8 +331,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
   @Test
   void routeFenceRejectsStaleTokenUpdates() {
-    DaemonAdmission admission1 =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+    DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
     FakeControlChannel conn1 = new FakeControlChannel("conn-1");
@@ -344,13 +350,12 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
   }
 
   /**
-   * 测试意图：断开连接只回退 status 并保留宽限租约，最近一次被接受的宿主 metadata 仍随连接行保留，Environment 与 Prompt 据此可继续投影 OS、时区、备注与
-   * root path。
+   * Connection close releases the lease while preserving status and the last accepted host
+   * metadata.
    */
   @Test
-  void disconnectPreservesConnectingWithGracePeriodAndRetainsHostMetadata() {
-    DaemonAdmission admission1 =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+  void disconnectPreservesConnectingAndRetainsHostMetadata() {
+    DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
     FakeControlChannel conn1 = new FakeControlChannel("conn-1");
@@ -370,14 +375,10 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertEquals(node1, disconnectedEnv.ownerNodeId());
   }
 
-  /**
-   * 测试意图：证明连接断开进入宽限期后，同节点 daemon 无需手工回拨 lease 即可重新发起握手准入成功并换发新 leaseToken 成为
-   * CONNECTING；而异节点在宽限期内尝试握手必须被返回 RetryLater（503 暂不可准入）并断开。
-   */
+  /** Closing releases the lease for reconnect, but an active replacement cannot be displaced. */
   @Test
-  void gracePeriodAllowsSameNodeReconnectWithoutManualLeaseRewindWhileBlockingOtherNode() {
-    DaemonAdmission admission1 =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
+  void connectionCloseReleasesLeaseAndActiveReplacementCannotBeDisplaced() {
+    DaemonAdmission admission1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
     assertInstanceOf(DaemonAdmission.Admitted.class, admission1);
     DaemonAdmission.Admitted admitted1 = (DaemonAdmission.Admitted) admission1;
     FakeControlChannel conn1 = new FakeControlChannel("conn-1");
@@ -387,36 +388,24 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     EnvironmentConnection readyEnv = registryNode1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.READY, readyEnv.status());
 
-    // 断开连接，进入宽限期
+    // Closing the session releases the lease immediately; the row remains as routing history.
     session1.close();
 
     EnvironmentConnection disconnectedEnv = registryNode1.find(DEV).orElseThrow();
     assertEquals(LiveEnvironmentStatus.CONNECTING, disconnectedEnv.status());
-    // 宽限期依然在未来
-    assertTrue(disconnectedEnv.leaseUntil().isAfter(Instant.now()));
+    assertFalse(registryNode1.hasActiveLease(DEV));
+    assertNotNull(disconnectedEnv.readyMetadata());
 
-    // 异节点 Node 2 在宽限期内尝试连接 -> 必须被拒绝（返回 RetryLater）
-    DaemonAdmission admission2 =
-        serverNode2.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
-    assertInstanceOf(DaemonAdmission.RetryLater.class, admission2);
+    // Another node may reconnect after close, but its newly active lease is not displaced.
+    DaemonAdmission admission2 = admit(serverNode2, registryNode2, REGISTRATION_TOKEN);
+    assertInstanceOf(DaemonAdmission.Admitted.class, admission2);
+    EnvironmentConnection replacement = registryNode2.find(DEV).orElseThrow();
+    assertEquals(node2, replacement.ownerNodeId());
+    assertNotEquals(readyEnv.leaseToken(), replacement.leaseToken());
 
-    // 同节点 Node 1 在宽限期内重新连接（不手工回拨 lease_until）-> 必须成功收到 SETTINGS
-    DaemonAdmission admission1b =
-        serverNode1.admit(new DaemonHandshake(DEV, REGISTRATION_TOKEN, DAEMON_INSTANCE_ID));
-    assertInstanceOf(DaemonAdmission.Admitted.class, admission1b);
-    DaemonAdmission.Admitted admitted1b = (DaemonAdmission.Admitted) admission1b;
-    FakeControlChannel conn1b = new FakeControlChannel("conn-1b");
-    DaemonSession session1b = serverNode1.open(admitted1b, conn1b, null);
-    assertFalse(conn1b.closed);
-    assertEquals(2, conn1b.envelopes().size());
-    assertEquals(MessageType.SETTINGS, conn1b.envelopes().get(0).getMessageType());
-    assertEquals(MessageType.ENVIRONMENT_CONFIG, conn1b.envelopes().get(1).getMessageType());
-
-    // 路由成功被换发新 leaseToken
-    EnvironmentConnection reconnectedEnv = registryNode1.find(DEV).orElseThrow();
-    assertEquals(node1, reconnectedEnv.ownerNodeId());
-    assertNotEquals(readyEnv.leaseToken(), reconnectedEnv.leaseToken());
-    assertEquals(LiveEnvironmentStatus.CONNECTING, reconnectedEnv.status());
+    DaemonAdmission staleNode1 = admit(serverNode1, registryNode1, REGISTRATION_TOKEN);
+    assertInstanceOf(DaemonAdmission.RetryLater.class, staleNode1);
+    assertEquals(replacement.leaseToken(), registryNode2.find(DEV).orElseThrow().leaseToken());
   }
 
   /**
@@ -425,7 +414,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
    */
   @Test
   void releaseFencesByTokenAllowsImmediateAcquisitionByOtherNodesAndPreservesMetadata() {
-    var bindResult = registryNode1.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+    var bindResult = tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Acquired.class, bindResult);
     UUID leaseToken = ((LeaseBindResult.Acquired) bindResult).leaseToken();
     assertTrue(registryNode1.markReady(DEV, leaseToken, CAPABILITIES, LEASE_DURATION));
@@ -451,7 +440,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     assertNotNull(afterRelease.readyMetadata(), "释放后应保留原有的 runtime_info 元数据");
 
     // 其他节点立即 tryAcquire 成功
-    var node2Bind = registryNode2.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+    var node2Bind = tryAcquire(registryNode2, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Acquired.class, node2Bind);
     UUID node2Token = ((LeaseBindResult.Acquired) node2Bind).leaseToken();
     assertNotNull(node2Token);
@@ -473,7 +462,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     int repeatReleaseAccepted = 0;
     int blockedTakeovers = 0;
     for (int i = 0; i < iterations; i++) {
-      var node1Bind = registryNode1.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+      var node1Bind = tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
       assertInstanceOf(LeaseBindResult.Acquired.class, node1Bind, "iteration " + i);
       UUID node1Token = ((LeaseBindResult.Acquired) node1Bind).leaseToken();
 
@@ -482,7 +471,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         repeatReleaseAccepted++;
       }
 
-      var node2Bind = registryNode2.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+      var node2Bind = tryAcquire(registryNode2, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
       if (node2Bind instanceof LeaseBindResult.Acquired acquired) {
         assertNotEquals(node1Token, acquired.leaseToken());
         assertTrue(registryNode2.release(DEV, acquired.leaseToken()), "iteration " + i);
@@ -512,7 +501,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
     int repeatDisconnectAccepted = 0;
     int blockedTakeovers = 0;
     for (int i = 0; i < iterations; i++) {
-      var node1Bind = registryNode1.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+      var node1Bind = tryAcquire(registryNode1, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
       assertInstanceOf(LeaseBindResult.Acquired.class, node1Bind, "iteration " + i);
       UUID node1Token = ((LeaseBindResult.Acquired) node1Bind).leaseToken();
 
@@ -523,7 +512,7 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
         repeatDisconnectAccepted++;
       }
 
-      var node2Bind = registryNode2.tryAcquire(DEV, REGISTRATION_TOKEN, LEASE_DURATION);
+      var node2Bind = tryAcquire(registryNode2, DEV, REGISTRATION_TOKEN, LEASE_DURATION);
       if (node2Bind instanceof LeaseBindResult.Acquired acquired) {
         assertNotEquals(node1Token, acquired.leaseToken());
         assertTrue(registryNode2.disconnect(DEV, acquired.leaseToken(), Duration.ZERO));
@@ -606,34 +595,6 @@ class PostgresEnvironmentRoutingIntegrationTest extends PostgresSchemaSupport {
 
     private synchronized List<Envelope> envelopes() {
       return List.copyOf(envelopes);
-    }
-  }
-
-  /** 固定取值的 {@link ObjectProvider}：测试用它表达「没有装配受管更新监听器」。 */
-  private static final class StaticObjectProvider<T> implements ObjectProvider<T> {
-
-    private final T value;
-
-    private StaticObjectProvider(T value) {
-      this.value = value;
-    }
-
-    @Override
-    public T getObject() {
-      if (value == null) {
-        throw new NoSuchBeanDefinitionException(Object.class);
-      }
-      return value;
-    }
-
-    @Override
-    public T getObject(Object... args) {
-      return getObject();
-    }
-
-    @Override
-    public T getIfAvailable() {
-      return value;
     }
   }
 }

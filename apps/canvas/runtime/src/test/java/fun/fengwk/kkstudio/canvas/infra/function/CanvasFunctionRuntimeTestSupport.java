@@ -39,7 +39,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -154,7 +154,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
             resourceRepository, pinRepository, mock(CanvasBlobReleaser.class)),
         blobAccess.access(),
         clock,
-        mock(ResourceAccess.class));
+        mock(ChatSpaceAccess.class));
   }
 
   /** 客户端从目录读到的 fingerprint 与 start 接受的完全对齐。 */

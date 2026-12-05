@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import com.sun.net.httpserver.HttpExchange;
@@ -49,9 +52,15 @@ import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
@@ -93,6 +102,7 @@ import java.util.UUID;
 class ComfyuiPluginPostgresIntegrationTest {
 
   private static final String COMFYUI = "comfyui";
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
   /** 与前端共用的真实 schema/default HTTP golden：由生产 mapper 产出，测试只比对，绝不在运行期改写资源。 */
   private static final String HTTP_GOLDEN = "fun/fengwk/kkstudio/web/plugin/comfyui-http.json";
@@ -134,9 +144,13 @@ class ComfyuiPluginPostgresIntegrationTest {
   private PluginAuthAttemptRepository authAttemptRepository;
   private HttpServer server;
   private final Map<String, String> saveNodeByPrompt = new LinkedHashMap<>();
+  private final PluginCredentialStore credentialStore = mock(PluginCredentialStore.class);
+  private final PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
 
   @BeforeEach
   void createIsolatedDatabaseAndStub() throws IOException {
+    when(credentialStore.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+        .thenReturn(credentialAccess);
     dataSource = WebPostgresTestSupport.createIsolatedDatabase();
     jdbcClient = JdbcClient.create(dataSource);
     repository = new PluginConfigurationRepository(jdbcClient);
@@ -151,16 +165,18 @@ class ComfyuiPluginPostgresIntegrationTest {
   @AfterEach
   void stopStub() {
     server.stop(0);
+    verifyNoInteractions(credentialAccess);
   }
 
-  /** 未启用即零贡献：真实启动只写入默认配置，不发布任何 ComfyUI 函数。 */
+  /** 未启用即零贡献：默认修订为 1，读取默认值不会创建用户配置行。 */
   @Test
   void disabledByDefaultContributesNothing() {
     runner()
         .run(
             context -> {
-              try (PluginCatalogRuntime.Lease lease = runtime(context).acquire()) {
+              try (PluginCatalogRuntime.Lease lease = runtime(context).acquire(OWNER_USER_ID)) {
                 PluginCatalogSnapshot snapshot = lease.snapshot();
+                assertEquals(1L, snapshot.revisions().get(COMFYUI));
                 assertEquals(
                     List.of(COMFYUI),
                     context.getBean(PluginRegistry.class).plugins().stream()
@@ -171,7 +187,7 @@ class ComfyuiPluginPostgresIntegrationTest {
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(snapshot).catalog().find(FUNCTION).isEmpty());
               }
-              assertEquals(1L, repository.find(COMFYUI).orElseThrow().version());
+              assertTrue(repository.find(OWNER_USER_ID, COMFYUI).isEmpty());
             });
   }
 
@@ -182,14 +198,24 @@ class ComfyuiPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = runtime(context);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  COMFYUI, 1L, enabledValues(GRAPH_OLD, "1", "value", "2"), Map.of(), false);
+                  OWNER_USER_ID,
+                  COMFYUI,
+                  1L,
+                  enabledValues(GRAPH_OLD, "1", "value", "2"),
+                  Map.of(),
+                  false);
 
-              try (PluginCatalogRuntime.Lease old = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease old = runtime.acquire(OWNER_USER_ID)) {
                 configuration.configure(
-                    COMFYUI, 2L, enabledValues(GRAPH_NEW, "3", "value", "4"), Map.of(), false);
-                try (PluginCatalogRuntime.Lease current = runtime.acquire()) {
+                    OWNER_USER_ID,
+                    COMFYUI,
+                    2L,
+                    enabledValues(GRAPH_NEW, "3", "value", "4"),
+                    Map.of(),
+                    false);
+                try (PluginCatalogRuntime.Lease current = runtime.acquire(OWNER_USER_ID)) {
                   assertEquals(4, executeOnce(current));
                 }
                 assertEquals(2, executeOnce(old), "a leased instance keeps its configuration");
@@ -198,7 +224,7 @@ class ComfyuiPluginPostgresIntegrationTest {
     runner()
         .run(
             restarted -> {
-              try (PluginCatalogRuntime.Lease lease = runtime(restarted).acquire()) {
+              try (PluginCatalogRuntime.Lease lease = runtime(restarted).acquire(OWNER_USER_ID)) {
                 assertEquals(4, executeOnce(lease));
               }
             });
@@ -211,20 +237,21 @@ class ComfyuiPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = runtime(context);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
 
               assertThrows(
                   DomainException.class,
                   () ->
                       configuration.configure(
+                          OWNER_USER_ID,
                           COMFYUI,
                           1L,
                           enabledValues("not-json", "1", "value", "2"),
                           Map.of(),
                           false));
 
-              assertEquals(1L, repository.find(COMFYUI).orElseThrow().version());
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              assertTrue(repository.find(OWNER_USER_ID, COMFYUI).isEmpty());
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
               }
@@ -238,15 +265,21 @@ class ComfyuiPluginPostgresIntegrationTest {
         .run(
             context -> {
               PluginCatalogRuntime runtime = runtime(context);
-              PluginConfigurationService configuration = configurationService(context, runtime);
+              PluginConfigurationService configuration = configurationService(context);
               configuration.configure(
-                  COMFYUI, 1L, enabledValues(GRAPH_OLD, "1", "value", "2"), Map.of(), false);
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+                  OWNER_USER_ID,
+                  COMFYUI,
+                  1L,
+                  enabledValues(GRAPH_OLD, "1", "value", "2"),
+                  Map.of(),
+                  false);
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(2, executeOnce(lease));
               }
 
-              configuration.configure(COMFYUI, 2L, disabledValues(), Map.of(), false);
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              configuration.configure(
+                  OWNER_USER_ID, COMFYUI, 2L, disabledValues(), Map.of(), false);
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot())
                         .functionNames(COMFYUI)
@@ -258,9 +291,9 @@ class ComfyuiPluginPostgresIntegrationTest {
   }
 
   /**
-   * 真实 ComfyUI schema/default 到 HTTP 的共用 golden：GET /api/platform/plugins/comfyui 的响应体必须与已提交资源逐值一致。
+   * 真实 ComfyUI schema/default 到 HTTP 的共用 golden：GET /api/me/plugins/comfyui 的响应体必须与已提交资源逐值一致。
    *
-   * <p>配置来自启动期写入的 schema 默认值，因此 golden 锁定的就是生产派生文本；前端消费同一份资源。
+   * <p>配置来自用户租用时解析的 schema 默认值，因此 golden 锁定的就是生产派生文本；前端消费同一份资源。
    */
   @Test
   void pluginProjectionMatchesCommittedHttpWireGolden() {
@@ -275,7 +308,7 @@ class ComfyuiPluginPostgresIntegrationTest {
                       () -> runtime,
                       repository,
                       new PluginCredentialRepository(jdbcClient),
-                      configurationService(context, runtime),
+                      configurationService(context),
                       PluginCanvasFunctionCatalog::functionNames,
                       Clock.systemUTC());
 
@@ -286,7 +319,12 @@ class ComfyuiPluginPostgresIntegrationTest {
                       .build();
               MockHttpServletResponse response =
                   mockMvc
-                      .perform(get("/api/platform/plugins/" + COMFYUI))
+                      .perform(
+                          get("/api/me/plugins/" + COMFYUI)
+                              .requestAttr(
+                                  StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
+                                  new StudioPrincipal(
+                                      OWNER_USER_ID, "plugin-test", StudioRole.USER)))
                       .andReturn()
                       .getResponse();
 
@@ -318,9 +356,7 @@ class ComfyuiPluginPostgresIntegrationTest {
         .withConfiguration(AutoConfigurations.of(autoConfiguration()))
         .withBean(
             PluginContextFactory.class,
-            () ->
-                new PluginContextFactory(
-                    mock(PluginCredentialStore.class), () -> null, () -> null, () -> null))
+            () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
         .withBean(
             "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))
         .withBean(PluginConfigurationRepository.class, () -> repository);
@@ -330,9 +366,8 @@ class ComfyuiPluginPostgresIntegrationTest {
     return context.getBean(PluginCatalogRuntime.class);
   }
 
-  /** 与生产一致的写入口；提交后立即在本节点应用。 */
-  private PluginConfigurationService configurationService(
-      ApplicationContext context, PluginCatalogRuntime runtime) {
+  /** 与生产一致的用户归属写入口。 */
+  private PluginConfigurationService configurationService(ApplicationContext context) {
     PluginRegistry registry = context.getBean(PluginRegistry.class);
     return new PluginConfigurationService(
         registry,
@@ -343,8 +378,7 @@ class ComfyuiPluginPostgresIntegrationTest {
         context.getBean(PluginContextFactory.class),
         new PluginAgentDependencies(registry, repository, mock(AgentRepository.class)),
         new DataSourceTransactionManager(dataSource),
-        runtime::refresh,
-        () -> {});
+        mock(NotificationBus.class));
   }
 
   private static Class<?> autoConfiguration() {

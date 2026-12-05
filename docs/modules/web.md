@@ -13,16 +13,13 @@ HTTP 边界统一配置 JSON、参数绑定与错误映射，Web 不直连业务
 产品、Canvas、Harness 与 Builtin 模块由 web 直接声明；Common 经 Platform compile 依赖传递进入发行物。
 Plugin JAR 通过自己的 AutoConfiguration.imports 创建 bean，
 [`PluginCatalogConfiguration`](../../web/src/main/java/fun/fengwk/kkstudio/web/runtime/PluginCatalogConfiguration.java)
-装配唯一的 `PluginCatalogRuntime`：它为新安装的 Plugin 写入默认配置，收集真正内置的
-Contributor / Adapter，按当前配置构建完整 `PluginCatalogSnapshot`。HarnessCatalog 由平台聚合，
-Canvas 目录则作为产品目录投影在同一次构建里冻结（[`PluginCanvasFunctionCatalog`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalog.java)）；
-任一目录校验失败都会释放已建插件实例并保留旧快照。容器不暴露静态快照或目录 bean。
+装配唯一的 `PluginCatalogRuntime`：它收集真正内置的 Contributor / Adapter，并按所有者与插件分别创建有界运行实例；配置缺省值来自插件 schema，不会创建全局用户配置。
+HarnessCatalog 由平台聚合，Canvas 目录作为产品目录投影在同一次构建里冻结（[`PluginCanvasFunctionCatalog`](../../apps/canvas/runtime/src/main/java/fun/fengwk/kkstudio/canvas/infra/platform/PluginCanvasFunctionCatalog.java)）。
+每个实例上下文只获得该用户、该插件的 scoped 依赖；目录构建失败会释放未发布的实例，已租用的旧实例则在最后一个租用结束后关闭。容器不暴露静态快照或目录 bean。
 同一个冻结视图还注册为平台的 `PluginFunctionNamesProjection`，插件详情的 `canvasFunctionNames`
 因此与执行使用同一份目录，平台不需要 import Canvas 类型。
-`PluginCatalogRefresher` 用单线程每 5 秒回读配置，并合并本节点提交后的唤醒和共享
-`NotificationBus` 的 `plugin_changed` 通知；建连/重连同样触发对账。
-通知只排队，不信任 payload，也不在 LISTEN 线程上配置插件；漏通知由周期回读追平。
-修订变化时整体重建并原子发布，旧快照直到最后一个活动租用释放才关闭。
+实例缓存按 `(ownerUserId, pluginId)` 区分；默认最多 128 个存活实例，计数包含租用中的退役实例。空闲条目按 LRU 驱逐，超过默认 `PT5M` 空闲时限由 `PluginCatalogIdleReaper` 回收；两个值分别可由 `kk-studio.plugins.cache.max-entries` 与 `kk-studio.plugins.cache.idle-timeout` 调整。若缓存达到上限且没有空闲实例可驱逐，新租用返回 `PLUGIN_CACHE_BUSY`，不关闭在途实例。当前 reaper 周期为 1 分钟，只调用 `runtime.reapIdle()` 回收内存，不查询数据库；停止调度不会清空缓存。Schema 重置测试会显式清理运行时缓存。
+`PluginConfigurationService` 通过共享 `NotificationBus` 发布 `plugin_changed`，payload 是 owner UUID；通知与重连只唤醒 `PluginCredentialRefreshDispatcher`，不刷新或回读插件目录。配置版本在每次新 acquire 时从持久配置读取。
 存取见 [Plugin 配置存储](platform.md#plugin-配置存储)。
 Canvas HTTP 目录查询在一次 `PluginCanvasFunctionCatalogSource` 租用内完成，输出定义与可用性来自同一快照；
 Run 的完整定义只保存在执行状态中，普通 Run DTO 不回显它。
@@ -57,8 +54,10 @@ PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话�
 | `PostgresNotificationBus` | 控制类通知与 Harness realtime 各使用一条 LISTEN 连接；重连后对应订阅对账，关闭时中止连接并有界等待线程退出 |
 | ApplicationEventHub、sender 与 heartbeat scheduler | 关闭订阅与发送围栏，释放连接和 timer |
 | StorageMaintenance、PluginCredentialRefreshDispatcher | 各自持有调度器与在途任务的收尾责任 |
-| PluginCatalogRuntime | 唯一拥有当前快照与插件实例，关闭禁止新租用，已有租用释放后回收实例 |
-| PluginCatalogRefresher | 启动立即对账，周期与通知合并排队；停止后不开始待执行对账，有界等待在途任务，前代退出前禁止重启 |
+| `PluginCatalogRuntime` | 拥有宿主目录快照与有界用户插件实例缓存；关闭后禁止新租用，已租用实例在最后一次释放后回收 |
+| `PluginCatalogIdleReaper` | 周期回收空闲的内存插件实例；停止只收敛调度器，不清空运行时缓存 |
+
+Web 通过 `NotificationBus` 订阅 [`system_settings_changed`](platform.md#notificationbus)。收到提示或总线重连时，先回读系统设置快照，再同步本节点已启用的 Daemon Server；版本 payload 不作为配置事实。
 
 ## HTTP 入口
 
@@ -70,7 +69,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | --- | --- | --- |
 | Health | `/actuator/health` | 健康探针 |
 | Catalog | `/api/platform/{providers,models,model-catalog,tools,agents}` | Provider/MODEL/GROUP/Agent CRUD、工具候选、Provider 远端模型 ID（`providers/{name}/remote-models`）、新建模型的目录候选与手动刷新（`model-catalog`、`model-catalog/refresh`）；Provider credential 用 SecretUpdate 且只回 `configured`；Provider/Model/Agent 列表直接返回数组，Model 的 PUT/DELETE 为 `/models/{*name}`，名称可含斜杠；变更使用 expectedVersion |
-| Plugin | `/api/platform/plugins` | 安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
+| Plugin | `/api/me/plugins` | 登录用户本人范围内的安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；ADMIN 与 USER 使用相同 user scope；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
 | Workspace | `GET/POST /api/admin/workspaces`、`PATCH /api/admin/workspaces/{workspaceId}`、`GET /api/admin/workspaces/{workspaceId}/members`、`PUT/DELETE /api/admin/workspaces/{workspaceId}/members/{userId}`、`GET /api/workspaces`、`/api/workspaces/{workspaceId}/…` | 管理空间与成员、读取我的空间及访问空间资源；成员关系 PUT/DELETE 成功返回 204。Session/Canvas 与其空间放置由 Workspace 入口负责 |
 | Harness command | `/api/harness/threads/{threadId}/command-batches` | 既有 Thread 续写，返回 202；Session 与 Thread 的创建由 Workspace 入口负责 |
 | Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；不提供 Session CRUD 或 Thread 改名 |
@@ -83,7 +82,7 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Storage | `/api/platform/storage/uploads` | 登录用户 reserve/complete/delete 自己的上传；不提供通用 Blob ID 下载或预览 URL |
 | Settings | `/api/platform/settings` | 聚合 GET/CAS PUT、编辑 schema |
 | Configuration sync | `/api/platform/config-sync` | 清单、选择导出、导入检查与确认执行；响应禁止缓存 |
-| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/install-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/rotate-token`、`/{id}/update-daemon`、`/{id}/events` | 创建、读取与整体替换（`note` + `daemonConfig`）、当前 owner 运行快照、注册令牌轮换、一次性安装码与按卡片安装/卸载脚本、受管二进制在线更新、运维事件；创建和轮换响应及安装脚本含凭据 |
+| Environment | `/api/platform/environments`、`/{id}/runtime`、`/{id}/bind-codes`、`/{id}/install-script`、`/{id}/uninstall-script`、`/{id}/archive`、`/{id}/update-daemon`、`/{id}/events` | User 所有的环境卡片、整体替换（`note` + `daemonConfig`）、按 owner 授权的运行快照、一次性绑定码签发、仅按 OS 生成不含凭据的安装/卸载脚本、归档；绑定兑换由 `/api/daemon/bind` 处理 |
 | Environment IDE | `GET /api/ide/environments/{id}/views`、`PUT /api/ide/environments/{id}/views/{viewId}`、`/ide/{environmentId}/{viewId}/` | 窗口清单、开窗与绑定；同源 bootstrap 和 HTTP/WebSocket 数据面；关闭、目录等动作见 [IDE 管理 API](ide.md#管理-api) |
 | Environment Daemon | `/ws/daemon` | Daemon 准入裁决与 WebSocket 升级端点，承载控制与数据传输 |
 
@@ -292,18 +291,11 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ## Daemon 端点
 
-[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)
-提供 `/ws/daemon` 准入端点，使用 Jetty 原生 `JettyWebSocketServerContainer` 升级 HTTP 连接为 WebSocket（`maxBinaryMessageSize = 1 MiB`）。
+`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 只开一个 `control` 流。
 
-准入阶段在升级前严格校验握手：
-- 缺失或非 `websocket` 升级头：HTTP 400 Bad Request。
-- `Authorization: Bearer <token>`：缺失或注册凭据不匹配返回 HTTP 401 Unauthorized；token 绝不记录入日志或回显到错误响应中。
-- `KK-Environment-Id` 与 `KK-Daemon-Instance` 必须为规范小写 UUID 格式；缺失、非法或畸变握手参数返回 HTTP 400 Bad Request。
-- `KK-Daemon-Protocol` 不等于 4：服务端先执行不占用连接租约的注册令牌与卡片归属校验（未通过直接返回 401/400，不触发发布版本探测），通过后再返回 HTTP 426 Upgrade Required，body 为 protobuf 序列化的 `UpgradeRequired`，携带匹配请求平台的目标 Daemon 版本；无法解析发布目标时 body 为空，Daemon 转入失败终止。
-- `KK-Daemon-Platform` 是 `<os>-<arch>` 形式的平台 wire 值（`os` 为 `windows`/`wsl`/`linux`/`macos`，`arch` 为 `amd64`/`arm64`），用于在已通过身份校验的 426 中解析目标 Daemon 版本；缺失或无法解析时 body 为空。
-- 准入成功后返回 HTTP 101 Switching Protocols，并在锁外注册 10 秒超时定时器：若 Daemon 未在 10 秒内发起 HTTP/2 连接并成功建立控制通道，连接自动抛弃释放。
+控制和 IDE 数据都在此 Mux WebSocket 上承载。所有 Mux 消息使用四字节长度前缀；控制流按 Protobuf 帧通信，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送真实状态码、响应头和 101 标志，再传输原始响应体或 WebSocket 字节并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
 
-底层传输与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
+底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 
 ## 启动与静态分发
 

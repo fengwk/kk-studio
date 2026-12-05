@@ -120,7 +120,7 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
 
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
-        'PUT /api/platform/plugins/{pluginId}/configuration',
+        'PUT /api/me/plugins/{pluginId}/configuration',
         expect.objectContaining({
           path: { pluginId: 'opencli' },
           body: expect.objectContaining({
@@ -179,7 +179,7 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
 
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
-        'PUT /api/platform/plugins/{pluginId}/configuration',
+        'PUT /api/me/plugins/{pluginId}/configuration',
         expect.objectContaining({
           path: { pluginId: 'opencli' },
           body: expect.objectContaining({
@@ -224,7 +224,7 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
 
     await waitFor(() => expect(screen.getByText(message)).toBeInTheDocument())
     expect(request).toHaveBeenCalledWith(
-      'PUT /api/platform/plugins/{pluginId}/configuration',
+      'PUT /api/me/plugins/{pluginId}/configuration',
       expect.objectContaining({
         path: { pluginId: 'opencli' },
         body: expect.objectContaining({
@@ -269,7 +269,7 @@ describe('PluginConfigModal OpenCLI regression coverage', () => {
     await user.click(saveBtn)
     await waitFor(() => {
       expect(request).toHaveBeenCalledWith(
-        'PUT /api/platform/plugins/{pluginId}/configuration',
+        'PUT /api/me/plugins/{pluginId}/configuration',
         expect.objectContaining({
           path: { pluginId: 'opencli' },
           body: expect.objectContaining({

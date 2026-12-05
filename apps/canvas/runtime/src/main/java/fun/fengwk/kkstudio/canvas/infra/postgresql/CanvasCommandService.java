@@ -23,8 +23,8 @@ import fun.fengwk.kkstudio.canvas.CommandDedup;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,7 +51,7 @@ public class CanvasCommandService {
   private final CanvasResourceLifecycle resourceLifecycle;
   private final CanvasCommandPlanner planner;
   private final ObjectProvider<CanvasUploadOwnership> uploadOwnership;
-  private final ResourceAccess resourceAccess;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public CanvasCommandService(
       PostgresqlCanvasStore canvasStore,
@@ -61,7 +61,7 @@ public class CanvasCommandService {
       CanvasResourceLifecycle resourceLifecycle,
       CanvasCommandPlanner planner,
       ObjectProvider<CanvasUploadOwnership> uploadOwnership,
-      ResourceAccess resourceAccess) {
+      ChatSpaceAccess chatSpaceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.resourceRepository = Objects.requireNonNull(resourceRepository, "resourceRepository");
     this.pinRepository = Objects.requireNonNull(pinRepository, "pinRepository");
@@ -69,7 +69,7 @@ public class CanvasCommandService {
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.planner = Objects.requireNonNull(planner, "planner");
     this.uploadOwnership = Objects.requireNonNull(uploadOwnership, "uploadOwnership");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   /**
@@ -83,7 +83,7 @@ public class CanvasCommandService {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(idempotencyKey, "idempotencyKey");
     Objects.requireNonNull(commands, "commands");
-    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
     CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
     String requestHash = CanvasCommandHash.of(commands);
     CommandDedup dedup = canvasStore.findCommandDedup(canvasId, idempotencyKey).orElse(null);

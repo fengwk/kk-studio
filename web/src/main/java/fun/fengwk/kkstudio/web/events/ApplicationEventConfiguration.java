@@ -29,10 +29,11 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRefreshTrigger;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
+import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 import fun.fengwk.kkstudio.workspace.WorkspaceTreeService;
@@ -73,11 +74,35 @@ public class ApplicationEventConfiguration {
 
   @Bean(destroyMethod = "close")
   public PostgresNotificationBus notificationBus(
-      DataSource dataSource, SystemSettingsSnapshot settings) {
+      DataSource dataSource, ObjectProvider<SystemSettingsSnapshot> settings) {
+    // The settings repository publishes through this bus; only the running listener needs the
+    // snapshot.
     return new PostgresNotificationBus(
         dataSource,
-        () -> Duration.ofMillis(settings.get().advanced().postgresqlWorkNotificationPollMillis()),
-        () -> Duration.ofMillis(settings.get().advanced().postgresqlWorkReconnectBackoffMillis()));
+        () ->
+            Duration.ofMillis(
+                settings.getObject().get().advanced().postgresqlWorkNotificationPollMillis()),
+        () ->
+            Duration.ofMillis(
+                settings.getObject().get().advanced().postgresqlWorkReconnectBackoffMillis()));
+  }
+
+  @Bean
+  SmartInitializingSingleton systemSettingsNotificationSubscription(
+      NotificationBus bus,
+      SystemSettingsChangeHandler handler,
+      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider) {
+    return () ->
+        bus.subscribe(
+            SystemSettingsChangeNotifier.TOPIC,
+            payload -> {
+              handler.onNotification(payload);
+              daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
+            },
+            () -> {
+              handler.onResync();
+              daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
+            });
   }
 
   /** 注册跨节点事件订阅，监听连接由 NotificationBus 的生命周期统一管理。 */
@@ -86,10 +111,8 @@ public class ApplicationEventConfiguration {
       NotificationBus bus,
       HarnessChangeNotifications harnessNotifications,
       CanvasVersionNotifications canvasVersionNotifications,
-      SystemSettingsChangeHandler systemSettingsChangeHandler,
       EnvironmentChangeNotifications environmentChangeNotifications,
-      PluginCatalogRefreshTrigger pluginCatalog,
-      ObjectProvider<EnvironmentDaemonServer> daemonServerProvider,
+      PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher,
       WorkspaceNotifications workspace,
       WorkspaceThreadEventPublisher workspaceThreadEvents,
       RealtimeBus realtimeBus,
@@ -124,16 +147,6 @@ public class ApplicationEventConfiguration {
           CanvasVersionNotifications.CHANNEL,
           canvasVersionNotifications::onNotification,
           canvasVersionNotifications::broadcastResync);
-      bus.subscribe(
-          SystemSettingsChangeHandler.CHANNEL,
-          payload -> {
-            systemSettingsChangeHandler.onNotification(payload);
-            daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-          },
-          () -> {
-            systemSettingsChangeHandler.onResync();
-            daemonServerProvider.ifAvailable(EnvironmentDaemonServer::resyncSettings);
-          });
       // 环境 id 不能定位执行根，所以环境变更需要全量对账待处理交互。
       bus.subscribe(
           EnvironmentChangeNotifications.CHANNEL,
@@ -143,9 +156,9 @@ public class ApplicationEventConfiguration {
           },
           environmentChangeNotifications::broadcastResync);
       bus.subscribe(
-          PluginConfigurationRepository.CHANNEL,
-          ignored -> pluginCatalog.requestRefresh(),
-          pluginCatalog::requestRefresh);
+          PluginConfigurationService.CHANGED_TOPIC,
+          ignored -> pluginCredentialRefreshDispatcher.wake(),
+          pluginCredentialRefreshDispatcher::wake);
       subscribeRealtime(bus, realtimeBus, streamCatchupService);
     };
   }
@@ -174,6 +187,7 @@ public class ApplicationEventConfiguration {
       HarnessThreadService threadService,
       HarnessRuntime runtime,
       WorkspaceNotifications workspace,
+      ChatSpaceNotifications chatSpaceNotifications,
       @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
         harnessChanges,
@@ -196,6 +210,7 @@ public class ApplicationEventConfiguration {
           }
         },
         workspace,
+        chatSpaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
   }
 

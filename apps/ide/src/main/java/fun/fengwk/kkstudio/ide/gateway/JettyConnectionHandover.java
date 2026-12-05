@@ -9,7 +9,7 @@ import org.eclipse.jetty.server.Request;
 import org.eclipse.jetty.server.Response;
 import org.eclipse.jetty.util.Callback;
 
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 
 import java.util.List;
 import java.util.Locale;
@@ -25,7 +25,7 @@ public final class JettyConnectionHandover {
       HttpServletRequest request,
       int status,
       Map<String, List<String>> headers,
-      TunnelStream tunnel) {
+      EnvironmentIdeStream.DataStream tunnel) {
     Objects.requireNonNull(request, "request");
     Objects.requireNonNull(tunnel, "tunnel");
     ServletContextRequest servletContextRequest =

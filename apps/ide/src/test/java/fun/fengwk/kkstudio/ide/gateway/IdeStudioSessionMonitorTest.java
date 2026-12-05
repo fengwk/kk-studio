@@ -84,6 +84,38 @@ class IdeStudioSessionMonitorTest {
   }
 
   @Test
+  void closesConnectionsWhenViewAuthorizationIsRevokedOrUnavailable() {
+    // A still-valid Studio login cannot keep a view socket alive after its binding is revoked.
+    StudioAccountService accounts = mock(StudioAccountService.class);
+    IdeStudioSessionMonitor monitor = new IdeStudioSessionMonitor(accounts);
+    UUID userId = UUID.randomUUID();
+    when(accounts.authenticate("revoked"))
+        .thenReturn(Optional.of(new StudioPrincipal(userId, "fixture", StudioRole.USER)));
+    when(accounts.authenticate("unavailable"))
+        .thenReturn(Optional.of(new StudioPrincipal(userId, "fixture", StudioRole.USER)));
+    Connection revoked = connection(true);
+    Connection unavailable = connection(true);
+    Connection ownerSide = connection(true);
+    monitor.listener("revoked", userId, () -> false).onOpened(revoked);
+    monitor
+        .listener(
+            "unavailable",
+            userId,
+            () -> {
+              throw new IllegalStateException("authorization unavailable");
+            })
+        .onOpened(unavailable);
+    monitor.authorizationListener(() -> false).onOpened(ownerSide);
+
+    monitor.tick();
+
+    verify(revoked).close();
+    verify(unavailable).close();
+    verify(ownerSide).close();
+    verify(accounts, never()).authenticate(null);
+  }
+
+  @Test
   void releasesRegistrationsOnShutdown() {
     // The server owns connection shutdown; late Jetty callbacks must not retain sessions.
     StudioAccountService accounts = mock(StudioAccountService.class);

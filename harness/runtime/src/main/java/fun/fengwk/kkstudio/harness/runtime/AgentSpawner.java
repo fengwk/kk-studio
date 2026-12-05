@@ -142,7 +142,8 @@ public final class AgentSpawner {
               request.threadId(),
               existing,
               request.commands(),
-              creationRequestHash),
+              creationRequestHash,
+              null),
           request);
     }
     SpawnTickets.admit(tx, request, true);
@@ -160,6 +161,7 @@ public final class AgentSpawner {
             effective,
             creationRequestHash,
             request.commands(),
+            null,
             preflight),
         request);
   }
@@ -191,7 +193,8 @@ public final class AgentSpawner {
               request.threadId(),
               existing,
               request.commands(),
-              creationRequestHash),
+              creationRequestHash,
+              null),
           request);
     }
     SpawnTickets.admit(tx, request, true);
@@ -227,6 +230,7 @@ public final class AgentSpawner {
         request.commands(),
         preflight,
         request,
+        null,
         driverRegistry);
   }
 

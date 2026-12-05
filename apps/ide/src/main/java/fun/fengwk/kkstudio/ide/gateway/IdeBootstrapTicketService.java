@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
+import org.jspecify.annotations.Nullable;
+
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.view.IdeGenerationState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
@@ -26,11 +28,22 @@ public class IdeBootstrapTicketService {
       long bindingEpoch,
       String workspacePath,
       UUID userId) {
+    return issue(identity, viewId, bindingEpoch, workspacePath, userId, null);
+  }
+
+  public String issue(
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long bindingEpoch,
+      String workspacePath,
+      UUID userId,
+      @Nullable UUID chatSpaceId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
     Objects.requireNonNull(userId, "userId");
-    return store.issue(new Ticket(identity, viewId, bindingEpoch, workspacePath, userId));
+    return store.issue(
+        new Ticket(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId));
   }
 
   public Optional<Ticket> consume(String ticket) {
@@ -75,7 +88,17 @@ public class IdeBootstrapTicketService {
       String viewId,
       long bindingEpoch,
       String workspacePath,
-      UUID userId) {
+      UUID userId,
+      @Nullable UUID chatSpaceId) {
+
+    public Ticket(
+        DaemonConnectionIdentity identity,
+        String viewId,
+        long bindingEpoch,
+        String workspacePath,
+        UUID userId) {
+      this(identity, viewId, bindingEpoch, workspacePath, userId, null);
+    }
 
     public Ticket {
       if (bindingEpoch <= 0) {

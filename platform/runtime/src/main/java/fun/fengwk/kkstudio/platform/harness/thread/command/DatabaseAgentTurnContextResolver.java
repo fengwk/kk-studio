@@ -1,9 +1,11 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
@@ -37,32 +39,28 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Builtin 规划共用的 Agent Turn 目录解析：Agent config、Environment、Skills、Subagent bindings、工具 bindings 与
- * system instruction。
+ * Builtin 规划共用的 Agent Turn 目录解析：冻结 Agent metadata、placement-selected Environment、Subagent
+ * bindings、tool bindings 与 system instruction。
  *
- * <p>它只读取当前 catalog/Environment 的同库事实并租用一次 RuntimeToolCatalog；不解析 Model、Provider、cache 或预算。确定性校验失败以
- * {@link AgentTurnContextException} 明确拒绝，基础设施异常照常传播。
+ * <p>Agent metadata and placement are supplied by the accepted turn identity. This class reads the
+ * Environment row and READY host facts, then rents one runtime tool catalog. Model, Provider,
+ * cache, and budget resolution remain outside this class.
  */
 @Component
 public final class DatabaseAgentTurnContextResolver {
 
-  private final AgentRepository agentRepository;
-  private final AgentConfigCodec agentConfigCodec;
   private final RuntimeToolCatalogSource toolCatalogSource;
   private final EnvironmentRegistry environmentRegistry;
   private final EnvironmentRepository environmentRepository;
   private final AgentPromptComposer promptComposer;
   private final SchemaJsonCodec schemaCodec;
 
+  @Autowired
   public DatabaseAgentTurnContextResolver(
-      AgentRepository agentRepository,
-      AgentConfigCodec agentConfigCodec,
       RuntimeToolCatalogSource toolCatalogSource,
       EnvironmentRegistry environmentRegistry,
       EnvironmentRepository environmentRepository,
       AgentPromptComposer promptComposer) {
-    this.agentRepository = Objects.requireNonNull(agentRepository, "agentRepository");
-    this.agentConfigCodec = Objects.requireNonNull(agentConfigCodec, "agentConfigCodec");
     this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
     this.environmentRegistry = Objects.requireNonNull(environmentRegistry, "environmentRegistry");
     this.environmentRepository =
@@ -71,26 +69,52 @@ public final class DatabaseAgentTurnContextResolver {
     this.schemaCodec = new SchemaJsonCodec();
   }
 
-  /** 在一次目录租用内解析完整的 Agent Turn 上下文。 */
+  /** Retained for source compatibility with callers being migrated to frozen turn identity. */
+  public DatabaseAgentTurnContextResolver(
+      AgentRepository agentRepository,
+      AgentConfigCodec agentConfigCodec,
+      RuntimeToolCatalogSource toolCatalogSource,
+      EnvironmentRegistry environmentRegistry,
+      EnvironmentRepository environmentRepository,
+      AgentPromptComposer promptComposer) {
+    this(toolCatalogSource, environmentRegistry, environmentRepository, promptComposer);
+    Objects.requireNonNull(agentRepository, "agentRepository");
+    Objects.requireNonNull(agentConfigCodec, "agentConfigCodec");
+  }
+
+  /**
+   * Resolves the turn context exclusively from the accepted frozen Agent snapshot and placement.
+   */
   public AgentTurnContext resolve(
-      UUID threadId, UUID rootSessionId, EntryPath path, BranchSettings settings) {
+      UUID threadId,
+      UUID rootSessionId,
+      EntryPath path,
+      TurnIdentity identity,
+      JsonNode effectiveParameters) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(rootSessionId, "rootSessionId");
     Objects.requireNonNull(path, "path");
-    Objects.requireNonNull(settings, "settings");
+    Objects.requireNonNull(identity, "identity");
+    Objects.requireNonNull(effectiveParameters, "effectiveParameters");
 
-    Agent agent =
-        require(
-            agentRepository.getByName(settings.agentName()),
-            "agent not found: " + settings.agentName());
-    AgentConfigDTO agentConfig = decodeAgentConfig(agent);
+    JsonNode agentNode = effectiveParameters.path("agent");
+    if (!agentNode.isObject()) {
+      throw rejection("frozen Agent metadata is unavailable");
+    }
+    Agent agent = frozenAgent(identity, agentNode, effectiveParameters);
+    AgentConfigDTO agentConfig = frozenAgentConfig(agentNode, effectiveParameters);
+    List<SubagentBinding> subagentBindings = frozenSubagents(effectiveParameters);
 
-    // Environment 只由 branch settings 的可空 environmentName 决定。
-    Environment selectedEnvironment = resolveEnvironment(settings.environmentName());
+    Environment selectedEnvironment = null;
+    TurnIdentity.Placement placement = identity.placement();
+    if (placement != null) {
+      selectedEnvironment = environmentRepository.getById(placement.environmentId());
+      if (selectedEnvironment == null || selectedEnvironment.getArchivedAt() != null) {
+        throw rejection("environment not found: " + placement.environmentId());
+      }
+    }
     CurrentEnvironmentContext currentEnvironment = currentEnvironment(selectedEnvironment);
-    // 路由身份与 prompt 上下文同源于选中的 Environment，绝不各自回退。
     EnvironmentId environmentId = currentEnvironment.environmentId();
-    List<SubagentBinding> subagentBindings = resolveSubagents(agent);
 
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       List<String> toolNames = resolveToolNames(lease.catalog(), agentConfig);
@@ -115,31 +139,143 @@ public final class DatabaseAgentTurnContextResolver {
     }
   }
 
-  /**
-   * Environment 只由当前 branch settings 的可空 name 决定：null 表示未选择环境；非 null 时按全局唯一且不可变的 name 查 Environment
-   * 并取内部路由身份，缺失时确定性拒绝规划。
-   */
-  private Environment resolveEnvironment(String environmentName) {
-    if (environmentName == null) {
+  private Agent frozenAgent(TurnIdentity identity, JsonNode node, JsonNode effectiveParameters) {
+    UUID agentId = uuidField(node, "id");
+    UUID ownerId = uuidField(node, "ownerId");
+    if (!agentId.equals(identity.agent().agentId())
+        || !ownerId.equals(identity.agent().ownerId())
+        || !textField(node, "driver").equals(identity.agent().driverId())) {
+      throw rejection("frozen Agent identity does not match turn identity");
+    }
+    List<UUID> subagentIds =
+        frozenSubagentNodes(effectiveParameters).stream().map(n -> uuidField(n, "id")).toList();
+    List<String> subagentNames =
+        frozenSubagentNodes(effectiveParameters).stream().map(n -> textField(n, "name")).toList();
+    JsonNode launchArgsNode = node.path("launchArgs");
+    List<String> launchArgs = textList(launchArgsNode, "launchArgs");
+    JsonNode versionNode = node.path("version");
+    if (!versionNode.isIntegralNumber()) {
+      throw rejection("invalid frozen Agent field: version");
+    }
+    long version = versionNode.longValue();
+    if (!Long.toString(version).equals(identity.agent().version())) {
+      throw rejection("frozen Agent version does not match turn identity");
+    }
+    try {
+      return Agent.builder()
+          .id(agentId)
+          .ownerUserId(ownerId)
+          .name(textField(node, "name"))
+          .description(nullableText(node, "description"))
+          .driver(textField(node, "driver"))
+          .defaultModelId(nullableUuid(node, "defaultModelId"))
+          .systemPrompt(nullableText(node, "systemPrompt"))
+          .variant(nullableText(node, "variant"))
+          .tools(textList(node.path("tools"), "tools"))
+          .skills(textList(node.path("skills"), "skills"))
+          .subagentIds(subagentIds)
+          .subagentNames(subagentNames)
+          .runtime(nullableText(node, "runtime"))
+          .model(nullableText(node, "model"))
+          .effort(nullableText(node, "effort"))
+          .nativeAgent(nullableText(node, "nativeAgent"))
+          .launchArgs(launchArgs)
+          .execution(identity.agent().settings().execution())
+          .version(version)
+          .build();
+    } catch (IllegalArgumentException | NullPointerException error) {
+      throw rejection("invalid frozen Agent metadata: " + messageOrClass(error));
+    }
+  }
+
+  private static AgentConfigDTO frozenAgentConfig(JsonNode agentNode, JsonNode parameters) {
+    AgentConfigDTO config = new AgentConfigDTO();
+    config.setTools(textList(agentNode.path("tools"), "tools"));
+    config.setSkills(textList(agentNode.path("skills"), "skills"));
+    config.setSubagents(
+        frozenSubagentNodes(parameters).stream().map(node -> textField(node, "name")).toList());
+    return config;
+  }
+
+  private static List<SubagentBinding> frozenSubagents(JsonNode parameters) {
+    return frozenSubagentNodes(parameters).stream()
+        .map(
+            node ->
+                new SubagentBinding(
+                    textField(node, "name"),
+                    nullableText(node, "description") == null
+                        ? ""
+                        : nullableText(node, "description")))
+        .toList();
+  }
+
+  private static List<JsonNode> frozenSubagentNodes(JsonNode parameters) {
+    JsonNode subagents = parameters.path("subagents");
+    if (!subagents.isArray()) {
+      throw rejection("frozen subagent metadata is unavailable");
+    }
+    List<JsonNode> result = new ArrayList<>(subagents.size());
+    subagents.forEach(result::add);
+    return List.copyOf(result);
+  }
+
+  private static List<String> textList(JsonNode node, String field) {
+    if (!node.isArray()) {
+      throw rejection("invalid frozen Agent field: " + field);
+    }
+    List<String> values = new ArrayList<>(node.size());
+    node.forEach(
+        value -> {
+          if (!value.isTextual()) {
+            throw rejection("invalid frozen Agent field: " + field);
+          }
+          values.add(value.textValue());
+        });
+    return List.copyOf(values);
+  }
+
+  private static String textField(JsonNode node, String field) {
+    JsonNode value = node.path(field);
+    if (!value.isTextual() || value.textValue().isBlank()) {
+      throw rejection("invalid frozen Agent field: " + field);
+    }
+    return value.textValue();
+  }
+
+  private static String nullableText(JsonNode node, String field) {
+    JsonNode value = node.path(field);
+    if (value.isMissingNode() || value.isNull()) {
       return null;
     }
-    Environment environment = environmentRepository.getByName(environmentName);
-    if (environment == null) {
-      throw rejection("environment not found: " + environmentName);
+    if (!value.isTextual()) {
+      throw rejection("invalid frozen Agent field: " + field);
     }
-    return environment;
+    return value.textValue();
   }
 
-  private AgentConfigDTO decodeAgentConfig(Agent agent) {
+  private static UUID uuidField(JsonNode node, String field) {
+    String value = textField(node, field);
     try {
-      return agentConfigCodec.decode(agent.configJson());
-    } catch (IllegalStateException error) {
-      throw rejection("invalid agent configuration: " + messageOrClass(error));
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException error) {
+      throw rejection("invalid frozen Agent field: " + field);
+    }
+  }
+
+  private static UUID nullableUuid(JsonNode node, String field) {
+    String value = nullableText(node, field);
+    if (value == null) {
+      return null;
+    }
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException error) {
+      throw rejection("invalid frozen Agent field: " + field);
     }
   }
 
   /**
-   * 从最新 Agent 配置派生本 turn 的模型可见工具名；运行所需工具由 Agent 配置显式声明。
+   * 从冻结 Agent 配置派生本 turn 的模型可见工具名；运行所需工具由 Agent 配置显式声明。
    *
    * <p>Agent 只能声明 SELECTABLE 工具；Catalog 缺该工具时按通用规则拒绝规划，绝不静默少一个受控工具。
    */
@@ -239,24 +375,6 @@ public final class DatabaseAgentTurnContextResolver {
     return ready == null ? null : ready.hostInfo();
   }
 
-  /**
-   * task 只由最新 Agent 的非空 subagents allowlist 绑定：名称与描述在 ModelRequestSpec 中冻结，Tool 执行绝不依据后续 Agent
-   * 配置扩权，也不按 Session depth 动态移除声明；递归上限由 {@code task} 调用期的深度 gate 拒绝。
-   */
-  private List<SubagentBinding> resolveSubagents(Agent parent) {
-    List<SubagentBinding> bindings = new ArrayList<>(parent.subagentIds().size());
-    for (UUID id : parent.subagentIds()) {
-      Agent subagent = agentRepository.getById(parent.ownerUserId(), id);
-      if (subagent == null || subagent.archived()) {
-        throw rejection("subagent configuration is unavailable");
-      }
-      bindings.add(
-          new SubagentBinding(
-              subagent.name(), subagent.description() == null ? "" : subagent.description()));
-    }
-    return List.copyOf(bindings);
-  }
-
   /** 本轮请求唯一的系统指令由 Agent 正文、Environment、工具与 Subagents 组合，不写入会话消息。 */
   private Map<String, String> systemSections(
       String systemPrompt,
@@ -270,13 +388,6 @@ public final class DatabaseAgentTurnContextResolver {
       throw rejection("system instruction must not be blank");
     }
     return sections;
-  }
-
-  private static <T> T require(T value, String message) {
-    if (value == null) {
-      throw rejection(message);
-    }
-    return value;
   }
 
   private static AgentTurnContextException rejection(String message) {

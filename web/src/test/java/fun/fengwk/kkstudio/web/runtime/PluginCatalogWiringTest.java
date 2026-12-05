@@ -2,11 +2,16 @@ package fun.fengwk.kkstudio.web.runtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -14,6 +19,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalog;
@@ -31,6 +37,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
@@ -43,16 +50,18 @@ import java.net.ProxySelector;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * 组合根装配测试：唯一运行期所有者、绑在它上面的 Canvas 目录来源与对账器，以及 context 关闭时的资源收敛。
+ * 组合根装配测试：唯一运行期所有者、绑在它上面的 Canvas 目录来源与空闲回收器，以及 context 关闭时的资源收敛。
  *
- * <p>这里不依赖任何静态目录 bean：目录只从 {@link PluginCatalogRuntime} 的租用读取，关闭后租用与对账同时收敛。
+ * <p>这里不依赖任何静态目录 bean：目录只从 {@link PluginCatalogRuntime} 的租用读取，关闭后租用与空闲回收调度同时收敛。
  */
 class PluginCatalogWiringTest {
 
   private static final String PLUGIN_ID = "wiring-plugin";
+  private static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
   @Test
   void collectsContributorsIntoTheRuntimeSnapshot() {
@@ -108,11 +117,12 @@ class PluginCatalogWiringTest {
     }
   }
 
-  /** 组合根只装配一个运行期所有者；Canvas 目录来源与对账器都绑在它上面，context 关闭即收敛。 */
+  /** 组合根只装配一个运行期所有者；Canvas 目录来源与空闲回收器都绑在它上面，context 关闭即收敛。 */
   @Test
   void wiresOneRuntimeOwnedCatalogAndConvergesOnShutdown() {
     try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
-      registerHost(context);
+      CredentialFixture credentials = credentialFixture();
+      registerHost(context, credentials);
       WiringPlugin plugin = new WiringPlugin();
       context.registerBean("wiringPlugin", Plugin.class, () -> plugin);
       context.refresh();
@@ -120,25 +130,27 @@ class PluginCatalogWiringTest {
       PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
       PluginCanvasFunctionCatalogSource source =
           context.getBean(PluginCanvasFunctionCatalogSource.class);
-      PluginCatalogRefresher refresher = context.getBean(PluginCatalogRefresher.class);
+      PluginCatalogIdleReaper reaper = context.getBean(PluginCatalogIdleReaper.class);
       assertEquals(1, context.getBeansOfType(PluginCatalogRuntime.class).size());
       assertEquals(1, context.getBeansOfType(PluginCanvasFunctionCatalogSource.class).size());
-      assertEquals(1, context.getBeansOfType(PluginCatalogRefresher.class).size());
+      assertEquals(1, context.getBeansOfType(PluginCatalogIdleReaper.class).size());
       assertTrue(context.getBeansOfType(PluginCatalogSnapshot.class).isEmpty());
       assertTrue(context.getBeansOfType(HarnessCatalog.class).isEmpty());
       assertTrue(context.getBeansOfType(CanvasFunctionCatalog.class).isEmpty());
-      assertNull(runtime.applicationError());
-      assertTrue(refresher.isRunning(), "the refresher must be started with the context");
+      assertTrue(reaper.isRunning(), "the idle reaper must be started with the context");
 
-      try (PluginCanvasFunctionCatalogSource.Lease lease = source.acquire()) {
+      try (PluginCanvasFunctionCatalogSource.Lease lease = source.acquire(OWNER_USER_ID)) {
         assertTrue(lease.catalog().list().isEmpty());
         context.close();
         assertEquals(0, plugin.closes.get(), "shutdown must not kill a leased instance");
         assertTrue(lease.catalog().list().isEmpty(), "the active lease survives context shutdown");
       }
       assertEquals(1, plugin.closes.get(), "the last lease must release the instance");
+      verify(credentials.store()).scope(eq(OWNER_USER_ID), eq(plugin), any(PluginConfig.class));
+      verifyNoMoreInteractions(credentials.store());
+      verifyNoInteractions(credentials.access());
 
-      assertFalse(refresher.isRunning(), "closing the context must stop the refresher");
+      assertFalse(reaper.isRunning(), "closing the context must stop the idle reaper");
       assertThrows(IllegalStateException.class, runtime::acquire);
       assertThrows(
           IllegalStateException.class,
@@ -152,7 +164,7 @@ class PluginCatalogWiringTest {
   @Test
   void realMavisIsInstalledAndFrozenWithoutResolvingCredentials() {
     AtomicInteger requests = new AtomicInteger();
-    PluginCredentialStore credentials = mock(PluginCredentialStore.class);
+    CredentialFixture credentials = credentialFixture();
     RuntimeMavisTestSupport.withMavis(
             new ApplicationContextRunner()
                 .withUserConfiguration(
@@ -165,7 +177,9 @@ class PluginCatalogWiringTest {
                     () -> HttpProxySelector.fixed(null, ""))
                 .withBean(
                     PluginContextFactory.class,
-                    () -> new PluginContextFactory(credentials, () -> null, () -> null, () -> null))
+                    () ->
+                        new PluginContextFactory(
+                            credentials.store(), () -> null, () -> null, () -> null))
                 .withBean(
                     PluginConfigurationRepository.class,
                     () -> PluginConfigurationFakes.repository("minimax-mavis")),
@@ -176,27 +190,44 @@ class PluginCatalogWiringTest {
               PluginCatalogRuntime runtime = context.getBean(PluginCatalogRuntime.class);
               PluginCanvasFunctionCatalogSource source =
                   context.getBean(PluginCanvasFunctionCatalogSource.class);
-              assertTrue(context.getBean(PluginCatalogRefresher.class).isRunning());
-              assertNull(runtime.applicationError());
+              assertTrue(context.getBean(PluginCatalogIdleReaper.class).isRunning());
 
-              var tools = context.getBean(PluginToolService.class).list("minimax-mavis");
+              var tools =
+                  context.getBean(PluginToolService.class).list(OWNER_USER_ID, "minimax-mavis");
               assertEquals(15, tools.size());
-              try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
+              try (PluginCatalogRuntime.Lease lease = runtime.acquire(OWNER_USER_ID)) {
                 assertEquals(1, lease.snapshot().configuredPlugins().size());
                 assertTrue(lease.snapshot().harnessCatalog().tools().isEmpty());
                 assertTrue(
                     PluginCanvasFunctionCatalog.of(lease.snapshot()).catalog().list().isEmpty());
               }
-              try (PluginCanvasFunctionCatalogSource.Lease lease = source.acquire()) {
+              try (PluginCanvasFunctionCatalogSource.Lease lease = source.acquire(OWNER_USER_ID)) {
                 assertTrue(lease.catalog().list().isEmpty());
               }
               assertTrue(context.getBeansOfType(HarnessContributor.class).isEmpty());
               assertEquals(0, requests.get());
-              verifyNoInteractions(credentials);
+              verify(credentials.store(), atLeastOnce())
+                  .scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class));
+              verifyNoMoreInteractions(credentials.store());
+              verifyNoInteractions(credentials.access());
             });
   }
 
+  private static CredentialFixture credentialFixture() {
+    PluginCredentialStore store = mock(PluginCredentialStore.class);
+    PluginCredentialAccess access = mock(PluginCredentialAccess.class);
+    when(store.scope(any(UUID.class), any(Plugin.class), any(PluginConfig.class)))
+        .thenReturn(access);
+    return new CredentialFixture(store, access);
+  }
+
   private static void registerHost(AnnotationConfigApplicationContext context) {
+    registerHost(context, credentialFixture());
+  }
+
+  private static void registerHost(
+      AnnotationConfigApplicationContext context, CredentialFixture credentials) {
+    context.addBeanFactoryPostProcessor(new PropertySourcesPlaceholderConfigurer());
     context.register(PluginCatalogConfiguration.class, RegistryConfiguration.class);
     // PluginCatalogRuntime 显式依赖 systemProxySelector：隔离组合根提供直连的合法 selector 依赖，
     // 不安装 JVM 全局代理，保持与其他用例的全局代理隔离。
@@ -204,12 +235,12 @@ class PluginCatalogWiringTest {
         "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""));
     context.registerBean(
         PluginContextFactory.class,
-        () ->
-            new PluginContextFactory(
-                mock(PluginCredentialStore.class), () -> null, () -> null, () -> null));
+        () -> new PluginContextFactory(credentials.store(), () -> null, () -> null, () -> null));
     context.registerBean(
         PluginConfigurationRepository.class, () -> PluginConfigurationFakes.repository(PLUGIN_ID));
   }
+
+  private record CredentialFixture(PluginCredentialStore store, PluginCredentialAccess access) {}
 
   @Configuration(proxyBeanMethods = false)
   static class RegistryConfiguration {

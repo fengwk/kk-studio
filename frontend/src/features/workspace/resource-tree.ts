@@ -1,4 +1,4 @@
-import type { WorkspaceFolderDTO, WorkspaceThreadDTO, WorkspaceTreeDTO, WorkspaceThreadState } from '@/shared/api/generated/contracts'
+import type { WorkspaceFolderDTO, WorkspaceResourceDTO, WorkspaceThreadDTO, WorkspaceTreeDTO, WorkspaceThreadState } from '@/shared/api/generated/contracts'
 
 export type TreeRow = {
   id: string
@@ -6,13 +6,15 @@ export type TreeRow = {
   parentId: string | null
   level: number
   children: TreeRow[]
+  itemId?: string
 } & ({ kind: 'folder' | 'session' | 'canvas' } | { kind: 'thread'; thread: WorkspaceThreadDTO })
 
 export function treeRows(tree: WorkspaceTreeDTO): TreeRow[] {
   function folderRows(folder: WorkspaceFolderDTO, parentId: string | null, level: number): TreeRow {
     return { id: folder.id, name: folder.name, kind: 'folder', parentId, level, children: [
       ...folder.resources.map((resource): TreeRow => ({
-        id: resource.id, name: resource.title, kind: resource.kind === 'SESSION' ? 'session' : 'canvas',
+        id: resource.id, itemId: (resource as WorkspaceResourceDTO & { itemId?: string }).itemId,
+        name: resource.title, kind: resource.kind === 'SESSION' ? 'session' : 'canvas',
         parentId: folder.id, level: level + 1,
         children: (resource.threads ?? []).map(thread => ({
           id: thread.id, name: thread.title, kind: 'thread', thread,

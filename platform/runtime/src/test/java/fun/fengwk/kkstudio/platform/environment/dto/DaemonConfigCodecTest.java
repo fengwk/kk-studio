@@ -20,12 +20,13 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
-import fun.fengwk.kkstudio.platform.daemon.transport.DaemonControlStream;
 import fun.fengwk.kkstudio.platform.environment.server.DaemonConfigProtocolMapper;
+import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 
 class DaemonConfigCodecTest {
@@ -309,6 +310,153 @@ class DaemonConfigCodecTest {
     assertFalse(json.contains("note"));
   }
 
+  @Test
+  void parsesNewEnvironmentConfigFieldsAndDefaultsLocalAgentLimit() throws Exception {
+    DaemonConfigDTO config =
+        DaemonConfigCodec.read(
+            "{\"studioUrl\":\"https://host\",\"builtinAgentsMdPath\":\"/etc/agents.md\","
+                + "\"mcpServers\":{\"search\":{\"type\":\"stdio\",\"command\":\"mcp-search\","
+                + "\"args\":[\"--stdio\"],\"env\":{\"TOKEN\":\"private-token\"}}}}");
+    assertEquals(4, config.getLocalAgent().getMaxConcurrentSessions());
+    assertEquals("/etc/agents.md", config.getBuiltinAgentsMdPath());
+    assertEquals("private-token", config.getMcpServers().get("search").getEnv().get("TOKEN"));
+    assertEquals(
+        4,
+        DaemonConfigCodec.read(DaemonConfigCodec.write(config))
+            .getLocalAgent()
+            .getMaxConcurrentSessions());
+  }
+
+  @Test
+  void redactsAllMcpSecretsWithoutMutatingPersistedConfig() throws Exception {
+    DaemonConfigDTO config =
+        DaemonConfigCodec.read(
+            "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"api\":{\"type\":\"http\","
+                + "\"url\":\"https://mcp.example/api\",\"headers\":{\"Authorization\":\"private-header\"},"
+                + "\"env\":{\"TOKEN\":\"private-env\"}}}}");
+    DaemonConfigDTO publicConfig = DaemonConfigCodec.redact(config);
+    assertNull(publicConfig.getMcpServers().get("api").getEnv());
+    assertNull(publicConfig.getMcpServers().get("api").getHeaders());
+    assertEquals("private-env", config.getMcpServers().get("api").getEnv().get("TOKEN"));
+    assertEquals(
+        "private-header", config.getMcpServers().get("api").getHeaders().get("Authorization"));
+    String publicJson = DaemonConfigCodec.tree(config).toString();
+    assertFalse(publicJson.contains("private-env"));
+    assertFalse(publicJson.contains("private-header"));
+    assertFalse(publicJson.contains("TOKEN"));
+    assertTrue(DaemonConfigCodec.write(config).contains("private-env"));
+  }
+
+  @Test
+  void appliesMcpSecretPatchesWithoutMutatingEitherConfig() {
+    DaemonConfigDTO current = basic();
+    DaemonMcpServerConfiguration previousServer = new DaemonMcpServerConfiguration();
+    previousServer.setType("stdio");
+    previousServer.setCommand("mcp");
+    previousServer.setEnv(new LinkedHashMap<>());
+    previousServer.getEnv().put("KEEP", "old");
+    previousServer.getEnv().put("REMOVE", "old");
+    previousServer.setHeaders(new LinkedHashMap<>());
+    previousServer.getHeaders().put("KEEP_AUTH", "old");
+    previousServer.getHeaders().put("REMOVE_AUTH", "old");
+    current.setMcpServers(new LinkedHashMap<>(Map.of("server", previousServer)));
+
+    DaemonConfigDTO input = basic();
+    DaemonMcpServerConfiguration inputServer = new DaemonMcpServerConfiguration();
+    inputServer.setType("stdio");
+    inputServer.setCommand("mcp");
+    input.setMcpServers(new LinkedHashMap<>(Map.of("server", inputServer)));
+    McpSecretUpdateDTO patch = new McpSecretUpdateDTO();
+    patch.setEnv(
+        new LinkedHashMap<>(
+            Map.of(
+                "KEEP", SecretUpdate.keep(),
+                "UPDATE", SecretUpdate.set("new"),
+                "REMOVE", SecretUpdate.clear())));
+    patch.setHeaders(
+        new LinkedHashMap<>(
+            Map.of(
+                "KEEP_AUTH", SecretUpdate.keep(),
+                "UPDATE_AUTH", SecretUpdate.set("header-new"),
+                "REMOVE_AUTH", SecretUpdate.clear())));
+
+    DaemonConfigDTO updated =
+        DaemonConfigCodec.applySecretUpdates(input, current, Map.of("server", patch));
+    assertEquals("old", updated.getMcpServers().get("server").getEnv().get("KEEP"));
+    assertEquals("new", updated.getMcpServers().get("server").getEnv().get("UPDATE"));
+    assertFalse(updated.getMcpServers().get("server").getEnv().containsKey("REMOVE"));
+    assertEquals("old", updated.getMcpServers().get("server").getHeaders().get("KEEP_AUTH"));
+    assertEquals(
+        "header-new", updated.getMcpServers().get("server").getHeaders().get("UPDATE_AUTH"));
+    assertFalse(updated.getMcpServers().get("server").getHeaders().containsKey("REMOVE_AUTH"));
+    assertEquals(
+        List.of("KEEP", "UPDATE"),
+        List.copyOf(updated.getMcpServers().get("server").getEnv().keySet()));
+    assertNull(input.getMcpServers().get("server").getEnv());
+    assertNull(input.getMcpServers().get("server").getHeaders());
+    assertEquals("old", current.getMcpServers().get("server").getEnv().get("REMOVE"));
+    assertEquals("old", current.getMcpServers().get("server").getHeaders().get("REMOVE_AUTH"));
+  }
+
+  @Test
+  void createSecretPatchesRequireSetOperations() {
+    DaemonConfigDTO input = basic();
+    DaemonMcpServerConfiguration server = new DaemonMcpServerConfiguration();
+    server.setType("stdio");
+    server.setCommand("mcp");
+    input.setMcpServers(new LinkedHashMap<>(Map.of("server", server)));
+    McpSecretUpdateDTO patch = new McpSecretUpdateDTO();
+    patch.setEnv(Map.of("TOKEN", SecretUpdate.keep()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch)));
+
+    patch.setEnv(Map.of("TOKEN", SecretUpdate.set("new")));
+    assertEquals(
+        "new",
+        DaemonConfigCodec.applySecretUpdates(input, null, Map.of("server", patch))
+            .getMcpServers()
+            .get("server")
+            .getEnv()
+            .get("TOKEN"));
+  }
+
+  @Test
+  void secretPatchUsesSharedSecretUpdateWireShape() throws Exception {
+    McpSecretUpdateDTO patch =
+        MAPPER.readValue(
+            "{\"env\":{\"TOKEN\":{\"operation\":\"SET\",\"value\":\"private-value\"}}}",
+            McpSecretUpdateDTO.class);
+    assertEquals(SecretUpdate.Operation.SET, patch.getEnv().get("TOKEN").operation());
+    assertFalse(patch.toString().contains("private-value"));
+  }
+
+  @Test
+  void publicDaemonConfigBindingCannotAcceptSecretFields() throws Exception {
+    DaemonConfigDTO config =
+        MAPPER.readValue(
+            "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"server\":{\"type\":\"stdio\","
+                + "\"command\":\"mcp\",\"env\":{\"TOKEN\":\"ignored\"},"
+                + "\"headers\":{\"Authorization\":\"ignored\"}}}}",
+            DaemonConfigDTO.class);
+    assertNull(config.getMcpServers().get("server").getEnv());
+    assertNull(config.getMcpServers().get("server").getHeaders());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"studioUrl\":\"https://host\",\"builtinAgentsMdPath\":\"relative.md\"}",
+        "{\"studioUrl\":\"https://host\",\"localAgent\":{\"maxConcurrentSessions\":0}}",
+        "{\"studioUrl\":\"https://host\",\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api?token=value\"}}}",
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\"}}}",
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"url\":\"https://host\"}}}"
+      })
+  void rejectsInvalidNewConfigShapes(String json) {
+    assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {" /bin/bash", "/bin/bash ", " /bin/bash ", "\t/bin/bash"})
   void rejectsBashExecutableWithSurroundingWhitespace(String text) {
@@ -446,7 +594,7 @@ class DaemonConfigCodecTest {
         message.length <= ControlFraming.MAX_MESSAGE_BYTES,
         "a savable card must fit the control message limit");
     assertTrue(
-        message.length + Integer.BYTES <= DaemonControlStream.MAX_PENDING_BYTES,
+        message.length + Integer.BYTES <= ControlFraming.MAX_OUTBOUND_BYTES,
         "a savable card must fit the single-frame transport budget");
   }
 

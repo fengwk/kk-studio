@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 
 import java.time.Duration;
@@ -48,6 +49,16 @@ import java.util.function.Function;
 class PlatformModelGatewayTest {
 
   private static final Duration BUSY_DELAY = Duration.ofSeconds(7);
+  private static final String PROVIDER_KEY =
+      new FrozenModelIdentity(
+              UUID.fromString("00000000-0000-0000-0000-000000000021"),
+              UUID.fromString("00000000-0000-0000-0000-000000000022"))
+          .encode();
+  private static final String MODEL_KEY =
+      new FrozenModelIdentity(
+              UUID.fromString("00000000-0000-0000-0000-000000000021"),
+              UUID.fromString("00000000-0000-0000-0000-000000000023"))
+          .encode();
   private static final ModelCallTimeoutPolicy TIMEOUT_POLICY =
       new ModelCallTimeoutPolicy(Duration.ofSeconds(45), Duration.ofSeconds(3));
   private static final ProviderRequest PROVIDER_REQUEST = providerRequest();
@@ -86,6 +97,27 @@ class PlatformModelGatewayTest {
     assertEquals(TIMEOUT_POLICY, resolution.openedPolicy.get());
     // 名额随 run 返回释放：下一次 admit 立即成功。
     assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION)).close();
+  }
+
+  @Test
+  void cooldownKeysRequireOwnerScopedFrozenGroupAndMemberIdentities() {
+    UUID owner = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    UUID otherOwner = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    String group =
+        new FrozenModelIdentity(owner, UUID.fromString("00000000-0000-0000-0000-000000000013"))
+            .encode();
+    String member =
+        new FrozenModelIdentity(otherOwner, UUID.fromString("00000000-0000-0000-0000-000000000014"))
+            .encode();
+    PlatformModelGateway gateway =
+        gateway(new Resolution(scripted((request, handler) -> {})), new ConcurrencyAdmission(1));
+
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> gateway.isGroupMemberCooling(null, group, 1L, member, "default"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> gateway.freezeGroupMember(null, group, 1L, member, "default", null));
   }
 
   /** Provider 收到的是解析得到的 effective request，而不是 Runtime 原始请求。 */
@@ -322,7 +354,7 @@ class PlatformModelGatewayTest {
   private static ProviderRequest providerRequest(String modelId) {
     return new ProviderRequest(
         new ModelDescriptor(
-            "provider", modelId, modelId, Set.of(ModelInputModality.TEXT), true, false),
+            PROVIDER_KEY, MODEL_KEY, modelId, Set.of(ModelInputModality.TEXT), true, false),
         new ModelVariant("default", null, PromptCacheRetention.NONE, null),
         1024,
         "Test system instruction.",

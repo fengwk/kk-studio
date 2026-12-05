@@ -1,11 +1,14 @@
 package fun.fengwk.kkstudio.platform.environment.registry;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -25,12 +29,19 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 /** 基于 PostgreSQL 路由租约表 environment_connection 的原子认领、冲突隔离、租约接管与状态围栏测试。 */
 class EnvironmentRegistryTest extends PostgresSchemaSupport {
@@ -41,6 +52,10 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   private static final EnvironmentId PROD =
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
   private static final String COMMIT = "0123456789abcdef".repeat(4);
+  private static final UUID OWNER_ID = UUID.fromString("33333333-3333-3333-3333-333333333333");
+  private static final UUID DAEMON_INSTANCE_ID =
+      UUID.fromString("44444444-4444-4444-4444-444444444444");
+  private static final byte[] DAEMON_PUBLIC_KEY = new byte[32];
   private static final String DEV_TOKEN = "token-1";
   private static final String PROD_TOKEN = "token-2";
   private static final DaemonReadyMetadata CAPABILITIES =
@@ -66,29 +81,35 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcTemplate = new JdbcTemplate(ds);
     JdbcClient jdbcClient = JdbcClient.create(ds);
-    // 写入口必须走真实事务边界：围栏 SQL 与 pg_notify 共享同一 DataSource 的同一事务连接。
+    // 写入口必须走真实事务边界：围栏 SQL 与通知登记共享同一 DataSource 的同一事务连接。
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
-    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(jdbcClient);
+    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
     this.registry1 =
         new EnvironmentRegistry(jdbcClient, node1, Clock.systemUTC(), transactionManager, notifier);
     this.registry2 =
         new EnvironmentRegistry(jdbcClient, node2, Clock.systemUTC(), transactionManager, notifier);
 
-    // 播种底层 environment 卡片行
     jdbcTemplate.update(
-        "insert into environment (id, name, registration_token_hash, daemon_config, version) values (?, 'dev', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+        "insert into studio_user(id, username, password_hash, role) values (?, 'registry-owner', 'test', 'USER')",
+        OWNER_ID);
+    // Environment rows require an owning account just like production rows.
+    jdbcTemplate.update(
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'dev', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
         DEV.value(),
+        OWNER_ID,
         DEV_TOKEN);
     jdbcTemplate.update(
-        "insert into environment (id, name, registration_token_hash, daemon_config, version) values (?, 'prod', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, 'prod', encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
         PROD.value(),
+        OWNER_ID,
         PROD_TOKEN);
   }
 
   /** 测试意图：验证正确 token 的新环境首次路由认领成功并生成有效 leaseToken 与 CONNECTING 状态。 */
   @Test
   void tryAcquireNewEnvironmentRoute() {
-    LeaseBindResult result = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    assertTrue(registry1.routeGeneration(DEV).isEmpty());
+    LeaseBindResult result = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     LeaseBindResult.Acquired acquired = assertInstanceOf(LeaseBindResult.Acquired.class, result);
     assertNotNull(acquired.leaseToken());
 
@@ -96,6 +117,20 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertEquals(DEV, env.environmentId());
     assertEquals(node1, env.ownerNodeId());
     assertEquals(acquired.leaseToken(), env.leaseToken());
+    assertEquals(acquired.routeGeneration(), registry1.routeGeneration(DEV).orElseThrow());
+    assertNotNull(acquired.routeGeneration());
+    assertEquals(
+        DAEMON_INSTANCE_ID,
+        jdbcTemplate.queryForObject(
+            "select daemon_instance_id from environment_connection where environment_id = ?",
+            UUID.class,
+            DEV.value()));
+    assertArrayEquals(
+        DAEMON_PUBLIC_KEY,
+        jdbcTemplate.queryForObject(
+            "select daemon_public_key from environment_connection where environment_id = ?",
+            (rs, rowNum) -> rs.getBytes(1),
+            DEV.value()));
     assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
     assertNull(env.readyMetadata());
     assertFalse(env.isReady(Instant.now(), LEASE_DURATION));
@@ -104,11 +139,11 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：验证其他节点在活跃租约期内抢占返回 RetryLater，且现有路由不被改变。 */
   @Test
   void activeRouteReturnsRetryLater() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     LeaseBindResult.Acquired acquired = assertInstanceOf(LeaseBindResult.Acquired.class, r1);
 
     // 活跃租约期内再次尝试抢占 -> RetryLater，且现有路由不变
-    LeaseBindResult r2 = registry2.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r2 = tryAcquire(registry2, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.RetryLater.class, r2);
 
     EnvironmentConnection env = registry1.find(DEV).orElseThrow();
@@ -119,7 +154,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：验证租约过期后，其他节点能通过原子 upsert 接管该路由。 */
   @Test
   void expiredRouteAtomicallyTakenOver() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Acquired.class, r1);
 
     // 将数据库中该行的租约到期时间手动调整为过去（模拟租约超时）
@@ -127,20 +162,126 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
         "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
         DEV.value());
 
-    // 另一个节点再次尝试绑定 -> 成功接管
-    LeaseBindResult r2 = registry2.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    UUID previousGeneration = registry1.routeGeneration(DEV).orElseThrow();
+    UUID replacementInstance = UUID.randomUUID();
+    byte[] replacementKey = new byte[32];
+    Arrays.fill(replacementKey, (byte) 0x5a);
+    LeaseBindResult r2 =
+        registry2.tryAcquire(
+            DEV,
+            DEV_TOKEN,
+            replacementInstance,
+            replacementKey,
+            previousGeneration,
+            LEASE_DURATION);
     LeaseBindResult.Acquired acquired2 = assertInstanceOf(LeaseBindResult.Acquired.class, r2);
 
     EnvironmentConnection env = registry2.find(DEV).orElseThrow();
     assertEquals(node2, env.ownerNodeId());
     assertEquals(acquired2.leaseToken(), env.leaseToken());
+    assertNotEquals(previousGeneration, acquired2.routeGeneration());
+    assertEquals(acquired2.routeGeneration(), registry2.routeGeneration(DEV).orElseThrow());
+    assertEquals(
+        replacementInstance,
+        jdbcTemplate.queryForObject(
+            "select daemon_instance_id from environment_connection where environment_id = ?",
+            UUID.class,
+            DEV.value()));
+    assertArrayEquals(
+        replacementKey,
+        jdbcTemplate.queryForObject(
+            "select daemon_public_key from environment_connection where environment_id = ?",
+            (rs, rowNum) -> rs.getBytes(1),
+            DEV.value()));
     assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
+  }
+
+  /** The lease deadline uses database time after waiting for the locked Environment row. */
+  @Test
+  void leaseDurationStartsAfterEnvironmentRowLockWait() throws Exception {
+    ExecutorService executor = Executors.newSingleThreadExecutor();
+    try (Connection blocker = newConnection()) {
+      blocker.setAutoCommit(false);
+      try (PreparedStatement lockEnvironment =
+          blocker.prepareStatement("select id from environment where id = ? for update")) {
+        lockEnvironment.setObject(1, DEV.value());
+        try (ResultSet ignored = lockEnvironment.executeQuery()) {
+          assertTrue(ignored.next());
+        }
+      }
+
+      Integer registryPid = jdbcTemplate.queryForObject("select pg_backend_pid()", Integer.class);
+      Future<LeaseBindResult> acquisition =
+          executor.submit(() -> tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION));
+      boolean waitingForRowLock = false;
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      try (PreparedStatement queryWaitState =
+          blocker.prepareStatement("select wait_event_type from pg_stat_activity where pid = ?")) {
+        queryWaitState.setInt(1, registryPid);
+        while (!waitingForRowLock && System.nanoTime() < deadline) {
+          try (ResultSet waitState = queryWaitState.executeQuery()) {
+            waitingForRowLock = waitState.next() && "Lock".equals(waitState.getString(1));
+          }
+          if (!waitingForRowLock) {
+            Thread.sleep(10);
+          }
+        }
+      }
+      assertTrue(waitingForRowLock, "acquisition should be blocked on the environment row lock");
+      Thread.sleep(750);
+      blocker.commit();
+
+      LeaseBindResult.Acquired acquired =
+          assertInstanceOf(LeaseBindResult.Acquired.class, acquisition.get(5, TimeUnit.SECONDS));
+      Instant databaseNow =
+          jdbcTemplate.queryForObject(
+              "select clock_timestamp()", (rs, rowNum) -> rs.getTimestamp(1).toInstant());
+      Instant leaseUntil = registry1.find(DEV).orElseThrow().leaseUntil();
+      assertTrue(
+          leaseUntil.isAfter(databaseNow.plus(LEASE_DURATION.minusMillis(500))),
+          "lease expiry must be based on time after the row lock is acquired");
+      assertEquals(acquired.routeGeneration(), registry1.routeGeneration(DEV).orElseThrow());
+    } finally {
+      executor.shutdownNow();
+    }
+  }
+
+  /** A stale database route snapshot cannot acquire even after the prior lease expires. */
+  @Test
+  void staleGenerationAndArchivedEnvironmentAreRejected() {
+    LeaseBindResult.Acquired initial =
+        assertInstanceOf(
+            LeaseBindResult.Acquired.class, tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION));
+    UUID generation = initial.routeGeneration();
+    jdbcTemplate.update(
+        "update environment_connection set last_seen_at = statement_timestamp() - interval '100 seconds', lease_until = statement_timestamp() - interval '1 second' where environment_id = ?",
+        DEV.value());
+
+    LeaseBindResult stale =
+        registry2.tryAcquire(
+            DEV, DEV_TOKEN, UUID.randomUUID(), new byte[32], UUID.randomUUID(), LEASE_DURATION);
+    assertInstanceOf(LeaseBindResult.Rejected.class, stale);
+    assertEquals(generation, registry1.routeGeneration(DEV).orElseThrow());
+
+    LeaseBindResult.Acquired replacement =
+        assertInstanceOf(
+            LeaseBindResult.Acquired.class,
+            registry2.tryAcquire(
+                DEV, DEV_TOKEN, UUID.randomUUID(), new byte[32], generation, LEASE_DURATION));
+    assertNotEquals(generation, replacement.routeGeneration());
+
+    jdbcTemplate.update(
+        "update environment set archived_at = statement_timestamp(), registration_token_hash = null where id = ?",
+        DEV.value());
+    LeaseBindResult archived = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
+    assertInstanceOf(LeaseBindResult.Rejected.class, archived);
+    assertEquals(replacement.routeGeneration(), registry1.routeGeneration(DEV).orElseThrow());
   }
 
   /** 测试意图：验证 markReady 受到 (environmentId, ownerNodeId, leaseToken) 围栏保护。 */
   @Test
   void markReadyFencedUpdate() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
 
     // 错误的 leaseToken 无法标记 READY
@@ -168,7 +309,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
    */
   @Test
   void markReadyAtomicallyRecordsHostMetadataUnderLeaseFence() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
 
     // 围栏失效：既不能推进 READY，也不能写入任何保留事实。
@@ -189,7 +330,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：验证心跳刷新仅允许当前租约持有者在有效期内推进。 */
   @Test
   void heartbeatFencedUpdate() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
 
@@ -205,7 +346,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：验证 disconnect 保留重连宽限期，将状态回退为 CONNECTING，同时保留最近一次被接受的宿主 metadata（断线不清空）。 */
   @Test
   void disconnectFencedUpdatePreservesGraceLease() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
 
@@ -224,7 +365,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：证明租约过期的持有者无法通过 markReady/heartbeat/disconnect 续期或恢复。 */
   @Test
   void oldExpiredHolderWithSameTokenCannotMarkReadyHeartbeatOrDisconnectRevive() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
 
@@ -241,10 +382,10 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertFalse(registry1.disconnect(DEV, token1, LEASE_DURATION));
   }
 
-  /** 测试意图：证明 close 后同节点在宽限期内能直接重连并换发新 token，而其他节点不能抢占该宽限。 */
+  /** 测试意图：验证未过期宽限租约仍阻止同节点及其他节点重复连接。 */
   @Test
-  void gracePeriodAllowsSameNodeReconnectWithNewTokenWhileBlockingOtherNodes() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+  void gracePeriodBlocksSameNodeAndOtherNodeReconnect() {
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
 
@@ -252,33 +393,30 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     assertTrue(registry1.disconnect(DEV, token1, Duration.ofSeconds(30)));
 
     // 其他节点在宽限期内尝试抢占 -> 必须返回 RetryLater
-    LeaseBindResult r2 = registry2.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r2 = tryAcquire(registry2, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.RetryLater.class, r2);
 
-    // 同一节点在宽限期内重连 -> 允许接管并换发新 token
-    LeaseBindResult rSame = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
-    LeaseBindResult.Acquired acquiredSame = assertInstanceOf(LeaseBindResult.Acquired.class, rSame);
-    assertNotNull(acquiredSame.leaseToken());
-
+    // Same-node CONNECTING remains active and cannot be re-acquired.
+    LeaseBindResult sameNode = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
+    assertInstanceOf(LeaseBindResult.RetryLater.class, sameNode);
     EnvironmentConnection env = registry1.find(DEV).orElseThrow();
     assertEquals(node1, env.ownerNodeId());
-    assertEquals(acquiredSame.leaseToken(), env.leaseToken());
     assertEquals(LiveEnvironmentStatus.CONNECTING, env.status());
   }
 
   /** 测试意图：证明活跃 READY 路由阻断包括原持有者在内的所有重复抢占，防止活动连接被意外重置。 */
   @Test
   void activeReadyRouteBlocksBothSameNodeAndOtherNode() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
     assertTrue(registry1.markReady(DEV, token1, CAPABILITIES, LEASE_DURATION));
 
     // 同节点重复 acquire -> RetryLater（READY 状态不准抢占）
-    LeaseBindResult rSame = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult rSame = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.RetryLater.class, rSame);
 
     // 异节点 acquire -> RetryLater
-    LeaseBindResult rOther = registry2.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult rOther = tryAcquire(registry2, DEV, DEV_TOKEN, LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.RetryLater.class, rOther);
   }
 
@@ -286,13 +424,16 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   @Test
   void invalidOrRotatedTokenIsRejected() {
     // 错误 token -> REJECTED
-    LeaseBindResult wrong = registry1.tryAcquire(DEV, "wrong-token", LEASE_DURATION);
+    LeaseBindResult wrong = tryAcquire(registry1, DEV, "wrong-token", LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Rejected.class, wrong);
 
     // 不存在的环境 -> REJECTED
     LeaseBindResult missing =
-        registry1.tryAcquire(
-            EnvironmentId.parse("99999999-9999-9999-9999-999999999999"), DEV_TOKEN, LEASE_DURATION);
+        tryAcquire(
+            registry1,
+            EnvironmentId.parse("99999999-9999-9999-9999-999999999999"),
+            DEV_TOKEN,
+            LEASE_DURATION);
     assertInstanceOf(LeaseBindResult.Rejected.class, missing);
 
     // 没有 connection 行被创建
@@ -305,7 +446,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
    */
   @Test
   void dbAuthoritativePredicatesReflectExpiredLeaseRegardlessOfAppClock() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token1 = ((LeaseBindResult.Acquired) r1).leaseToken();
 
     // CONNECTING 阶段：activeLease 为 true，但 readyLease 均为 false / empty
@@ -343,7 +484,7 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
   /** 测试意图：验证 CONNECTING/READY/DISCONNECTED 生命周期事件由推进状态的同一条围栏语句原子追加。 */
   @Test
   void lifecycleEventsAreAppendedAtomicallyAlongStatusTransitions() {
-    LeaseBindResult r1 = registry1.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION);
+    LeaseBindResult r1 = tryAcquire(registry1, DEV, DEV_TOKEN, LEASE_DURATION);
     UUID token = assertInstanceOf(LeaseBindResult.Acquired.class, r1).leaseToken();
 
     EnvironmentConnection connecting = registry1.find(DEV).orElseThrow();
@@ -392,9 +533,20 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
     }
   }
 
+  private LeaseBindResult tryAcquire(
+      EnvironmentRegistry registry, EnvironmentId environmentId, String token, Duration duration) {
+    return registry.tryAcquire(
+        environmentId,
+        token,
+        DAEMON_INSTANCE_ID,
+        DAEMON_PUBLIC_KEY,
+        registry.routeGeneration(environmentId).orElse(null),
+        duration);
+  }
+
   private UUID acquireReady(
       EnvironmentRegistry registry, EnvironmentId environmentId, String token) {
-    LeaseBindResult bound = registry.tryAcquire(environmentId, token, LEASE_DURATION);
+    LeaseBindResult bound = tryAcquire(registry, environmentId, token, LEASE_DURATION);
     UUID leaseToken = assertInstanceOf(LeaseBindResult.Acquired.class, bound).leaseToken();
     assertTrue(registry.markReady(environmentId, leaseToken, CAPABILITIES, LEASE_DURATION));
     return leaseToken;

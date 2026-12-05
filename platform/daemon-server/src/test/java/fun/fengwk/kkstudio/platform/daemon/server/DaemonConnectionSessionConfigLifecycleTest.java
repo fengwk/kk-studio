@@ -150,7 +150,7 @@ class DaemonConnectionSessionConfigLifecycleTest {
   void connectingRuntimeStatusLeaseAndVersionFencesCloseSession() {
     Fixture leaseFixture = new Fixture();
     FakeControlChannel leaseChannel = leaseFixture.openSession("connecting-lease-fence");
-    leaseFixture.leaseStore.activeLeaseToken = false;
+    leaseFixture.leaseStore.markLeaseInactive(ENVIRONMENT_ID);
     leaseFixture.receive(
         leaseChannel, runtimeStatusEnvelope(1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
     assertTrue(leaseChannel.closed());

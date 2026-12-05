@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.Objects;
 
 /**
- * Web 调度参数的正整毫秒边界：notification poll/backoff 与目录对账周期共用同一份判定。
+ * Web 调度参数的正整毫秒边界：notification poll/backoff 与周期任务共用同一份判定。
  *
  * <p>这里只接受能精确表示为整毫秒的正 Duration：零、负值、亚毫秒精度与超出 {@code long} 纳秒范围的取值都在配置边界拒绝，绝不向下取整成 0
  * 或静默截断。失败消息只包含调用方给出的参数名，不回显取值。

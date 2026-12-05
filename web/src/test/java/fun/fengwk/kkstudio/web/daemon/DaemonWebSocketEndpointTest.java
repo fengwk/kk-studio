@@ -1,0 +1,440 @@
+package fun.fengwk.kkstudio.web.daemon;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.eclipse.jetty.ee11.servlet.ServletContextHandler;
+import org.eclipse.jetty.ee11.websocket.server.config.JettyWebSocketServletContainerInitializer;
+import org.eclipse.jetty.server.Server;
+import org.eclipse.jetty.server.ServerConnector;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
+import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ImageInputTier;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonLeaseStore;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSnapshot;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentConfigSource;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentServerSettings;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentUpdateListener;
+import fun.fengwk.kkstudio.platform.daemon.server.ExecutionExitReceiptLookup;
+import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPairGenerator;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+class DaemonWebSocketEndpointTest {
+  private static final EnvironmentId HINT =
+      EnvironmentId.parse("3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f");
+  private static final UUID INSTANCE_ID = UUID.fromString("d81374b1-16d6-4f8a-a87e-dc50a6d96b1f");
+  private static final UUID INITIAL_GENERATION =
+      UUID.fromString("f74ed08e-2eeb-427d-bd78-f818af171c28");
+  private static final String VALID_TOKEN = "registration-token-valid";
+  private static final String INVALID_TOKEN = "registration-token-invalid";
+
+  private Server server;
+  private ServerConnector connector;
+  private ScheduledExecutorService timers;
+  private EnvironmentDaemonServer sessions;
+  private DaemonWebSocketController controller;
+  private FakeLeaseStore leaseStore;
+  private String studioPublicKey;
+  private Path temporaryDirectory;
+  private Process peer;
+  private Path peerReadyFile;
+  private Path peerReleaseFile;
+
+  @BeforeEach
+  void setUp() throws Exception {
+    var keyPair = KeyPairGenerator.getInstance("X25519").generateKeyPair();
+    StudioNoiseKeys noiseKeys = mock(StudioNoiseKeys.class);
+    when(noiseKeys.privateKey()).thenReturn(keyPair.getPrivate());
+    studioPublicKey =
+        Base64.getEncoder().encodeToString(MuxSession.noisePublicKey(keyPair.getPrivate()));
+
+    leaseStore = new FakeLeaseStore(INITIAL_GENERATION, VALID_TOKEN);
+    EnvironmentConfigSource configSource =
+        ignored ->
+            Optional.of(
+                new EnvironmentConfigSnapshot(
+                    1,
+                    DaemonConfiguration.newBuilder()
+                        .setStudioUrl("https://studio.example")
+                        .build()));
+    EnvironmentSessionListener sessionListener = ignored -> leaseStore.ready.countDown();
+    EnvironmentUpdateListener updateListener = (environmentId, result) -> {};
+    DaemonResourceTicketService ticketService = mock(DaemonResourceTicketService.class);
+    EnvironmentServerSettings settings =
+        new EnvironmentServerSettings(Duration.ofSeconds(30), 1024, ImageInputTier.P720, 3600, 60);
+    Executor configExecutor = Runnable::run;
+    ExecutionExitReceiptLookup receiptLookup = (environmentId, remoteExecutionId) -> false;
+    sessions =
+        new EnvironmentDaemonServer(
+            leaseStore,
+            configSource,
+            sessionListener,
+            updateListener,
+            ticketService,
+            () -> settings,
+            configExecutor,
+            receiptLookup,
+            Clock.systemUTC());
+
+    timers = Executors.newSingleThreadScheduledExecutor();
+    controller = new DaemonWebSocketController(noiseKeys, sessions, timers);
+    server = new Server();
+    connector = new ServerConnector(server);
+    connector.setPort(0);
+    server.addConnector(connector);
+    ServletContextHandler context = new ServletContextHandler("/");
+    JettyWebSocketServletContainerInitializer.configure(context, null);
+    context.addServlet(
+        new HttpServlet() {
+          @Override
+          protected void doGet(HttpServletRequest request, HttpServletResponse response)
+              throws IOException {
+            controller.handle(request, response);
+          }
+        },
+        DaemonWebSocketController.PATH);
+    server.setHandler(context);
+    server.start();
+    temporaryDirectory = Files.createTempDirectory("daemon-endpoint-interop-");
+  }
+
+  @AfterEach
+  void tearDown() throws Exception {
+    if (sessions != null) {
+      sessions.environmentArchived(HINT);
+    }
+    if (peerReleaseFile != null) {
+      Files.createDirectories(peerReleaseFile.getParent());
+      Files.writeString(peerReleaseFile, "release");
+    }
+    if (peer != null) {
+      if (!peer.waitFor(5, TimeUnit.SECONDS)) {
+        peer.destroyForcibly();
+        peer.waitFor(5, TimeUnit.SECONDS);
+      }
+    }
+    if (server != null) {
+      server.stop();
+    }
+    if (timers != null) {
+      timers.shutdownNow();
+    }
+    if (temporaryDirectory != null) {
+      try (var paths = Files.walk(temporaryDirectory)) {
+        paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+      }
+    }
+  }
+
+  @Test
+  void rejectsMissingOrNonCanonicalRouteHintBeforeUpgrade() throws Exception {
+    assertEquals(400, responseFor().getStatus());
+    assertEquals(400, responseFor(HINT.toString().toUpperCase()).getStatus());
+    assertEquals(400, responseFor(HINT.toString(), HINT.toString()).getStatus());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void goDialRegistersThroughProductionWebSocketAndDisconnects() throws Exception {
+    startPeer("hold", VALID_TOKEN);
+    awaitPeerReady();
+    assertTrue(leaseStore.acquired.await(5, TimeUnit.SECONDS), "real admission was not acquired");
+
+    Files.writeString(peerReleaseFile, "release");
+    awaitPeerExit();
+    assertTrue(
+        leaseStore.released.await(5, TimeUnit.SECONDS), "active disconnect did not release lease");
+    assertEquals(1, leaseStore.releaseCount.get());
+    assertEquals(1, leaseStore.admissionAttempts.get());
+    assertEquals(INITIAL_GENERATION, leaseStore.expectedGeneration.get());
+
+    startPeer("reconnect", VALID_TOKEN);
+    awaitPeerReady();
+    assertEquals(2, leaseStore.acquisitions.get());
+    Files.writeString(peerReleaseFile, "release");
+    awaitPeerExit();
+    awaitLeaseReleaseCount(2);
+    assertEquals(2, leaseStore.admissionAttempts.get());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void goDialReportsWrongRegistrationTokenAsRejected() throws Exception {
+    startPeer("reject", INVALID_TOKEN);
+    awaitPeerReady();
+    awaitPeerExit();
+
+    assertEquals(1, leaseStore.admissionAttempts.get());
+    assertEquals(0, leaseStore.acquisitions.get());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void goDialRejectsRouteGenerationChangedAfterSnapshot() throws Exception {
+    leaseStore.pauseNextRouteSnapshot();
+    startPeer("reject", VALID_TOKEN);
+    assertTrue(leaseStore.routeSnapshotTaken.await(5, TimeUnit.SECONDS));
+    UUID currentGeneration = UUID.randomUUID();
+    leaseStore.generation.set(currentGeneration);
+    leaseStore.resumeRouteSnapshot.countDown();
+
+    awaitPeerReady();
+    awaitPeerExit();
+    assertEquals(INITIAL_GENERATION, leaseStore.expectedGeneration.get());
+    assertEquals(1, leaseStore.admissionAttempts.get());
+    assertEquals(0, leaseStore.acquisitions.get());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void goNoisePeerRejectsOpenBeforeAuthWithoutAttemptingAdmission() throws Exception {
+    startPeer("preauth-open", VALID_TOKEN);
+    awaitPeerReady();
+    awaitPeerExit();
+
+    assertEquals(0, leaseStore.admissionAttempts.get());
+    assertEquals(0, leaseStore.acquisitions.get());
+  }
+
+  @Test
+  @EnabledIfEnvironmentVariable(named = "IDE_MUX_TEST_PEER", matches = ".+")
+  @Timeout(value = 30, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  void archiveClosesAnAdmittedGoConnectionAndRejectsRegistrationRetry() throws Exception {
+    startPeer("hold", VALID_TOKEN);
+    awaitPeerReady();
+    assertTrue(leaseStore.acquired.await(5, TimeUnit.SECONDS));
+
+    assertTrue(leaseStore.ready.await(5, TimeUnit.SECONDS), "Daemon never sent READY");
+    assertTrue(sessions.isReady(HINT));
+    leaseStore.archive();
+    sessions.environmentArchived(HINT);
+    awaitPeerExit();
+    assertTrue(leaseStore.released.await(5, TimeUnit.SECONDS));
+
+    startPeer("reject", VALID_TOKEN);
+    awaitPeerReady();
+    awaitPeerExit();
+    assertEquals(2, leaseStore.admissionAttempts.get());
+    assertEquals(1, leaseStore.acquisitions.get());
+  }
+
+  private void startPeer(String mode, String token) throws IOException {
+    Path directory = Files.createDirectory(temporaryDirectory.resolve("peer-" + mode));
+    peerReadyFile = directory.resolve("ready");
+    peerReleaseFile = directory.resolve("release");
+    ProcessBuilder builder =
+        new ProcessBuilder(
+            System.getenv("IDE_MUX_TEST_PEER"), "-test.run=^TestDaemonRegistrationInteropPeer$");
+    builder.environment().put("DAEMON_REGISTRATION_TEST_MODE", mode);
+    builder.environment().put("DAEMON_REGISTRATION_STUDIO_URL", studioUrl());
+    builder.environment().put("DAEMON_REGISTRATION_ENVIRONMENT_ID", HINT.toString());
+    builder.environment().put("DAEMON_REGISTRATION_INSTANCE_ID", INSTANCE_ID.toString());
+    builder.environment().put("DAEMON_REGISTRATION_TOKEN", token);
+    builder.environment().put("DAEMON_REGISTRATION_STUDIO_KEY", studioPublicKey);
+    builder.environment().put("DAEMON_REGISTRATION_READY_FILE", peerReadyFile.toString());
+    builder.environment().put("DAEMON_REGISTRATION_RELEASE_FILE", peerReleaseFile.toString());
+    peer = builder.start();
+  }
+
+  private void awaitPeerReady() throws InterruptedException, IOException {
+    awaitFile(peerReadyFile);
+  }
+
+  private void awaitLeaseReleaseCount(int expected) throws InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+    while (leaseStore.releaseCount.get() < expected && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+    assertEquals(expected, leaseStore.releaseCount.get());
+  }
+
+  private void awaitPeerExit() throws Exception {
+    assertTrue(peer.waitFor(10, TimeUnit.SECONDS), "Go registration peer did not exit");
+    String output = new String(peer.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    assertEquals(0, peer.exitValue(), output);
+  }
+
+  private void awaitFile(Path readyFile) throws IOException, InterruptedException {
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (!Files.exists(readyFile)) {
+      if (!peer.isAlive()) {
+        String output = new String(peer.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        throw new AssertionError("Go registration peer exited before readiness: " + output);
+      }
+      if (System.nanoTime() >= deadline) {
+        throw new AssertionError("Go registration peer did not create its readiness marker");
+      }
+      Thread.sleep(20);
+    }
+  }
+
+  private String studioUrl() {
+    return "http://127.0.0.1:" + connector.getLocalPort();
+  }
+
+  private MockHttpServletResponse responseFor(String... environmentIds) throws IOException {
+    MockHttpServletRequest request = new MockHttpServletRequest();
+    request.setMethod("GET");
+    request.addHeader("Upgrade", "websocket");
+    request.addHeader("Connection", "Upgrade");
+    for (String environmentId : environmentIds) {
+      request.addParameter("environmentId", environmentId);
+    }
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    controller.handle(request, response);
+    return response;
+  }
+
+  private static final class FakeLeaseStore implements DaemonLeaseStore {
+    private final String validToken;
+    private final AtomicReference<UUID> generation;
+    private final AtomicReference<UUID> activeLeaseToken = new AtomicReference<>();
+    private final AtomicReference<UUID> expectedGeneration = new AtomicReference<>();
+    private final AtomicInteger admissionAttempts = new AtomicInteger();
+    private final AtomicInteger acquisitions = new AtomicInteger();
+    private final AtomicInteger releaseCount = new AtomicInteger();
+    private final CountDownLatch acquired = new CountDownLatch(1);
+    private final CountDownLatch released = new CountDownLatch(1);
+    private volatile CountDownLatch routeSnapshotTaken = new CountDownLatch(0);
+    private volatile CountDownLatch resumeRouteSnapshot = new CountDownLatch(0);
+    private volatile boolean archived;
+    private final CountDownLatch ready = new CountDownLatch(1);
+
+    private FakeLeaseStore(UUID generation, String validToken) {
+      this.generation = new AtomicReference<>(generation);
+      this.validToken = validToken;
+    }
+
+    private void pauseNextRouteSnapshot() {
+      routeSnapshotTaken = new CountDownLatch(1);
+      resumeRouteSnapshot = new CountDownLatch(1);
+    }
+
+    private void archive() {
+      archived = true;
+      generation.set(null);
+    }
+
+    @Override
+    public Optional<UUID> routeGeneration(EnvironmentId environmentId) {
+      UUID snapshot = generation.get();
+      routeSnapshotTaken.countDown();
+      try {
+        if (!resumeRouteSnapshot.await(5, TimeUnit.SECONDS)) {
+          throw new IllegalStateException("timed out waiting to release route snapshot");
+        }
+      } catch (InterruptedException error) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("interrupted waiting to release route snapshot", error);
+      }
+      return Optional.ofNullable(snapshot);
+    }
+
+    @Override
+    public LeaseBindResult tryAcquire(
+        EnvironmentId environmentId,
+        String registrationToken,
+        UUID daemonInstanceId,
+        byte[] daemonPublicKey,
+        UUID expectedGeneration,
+        Duration leaseDuration) {
+      admissionAttempts.incrementAndGet();
+      this.expectedGeneration.set(expectedGeneration);
+      if (archived
+          || !validToken.equals(registrationToken)
+          || !generation.get().equals(expectedGeneration)) {
+        return new LeaseBindResult.Rejected("test registration rejected");
+      }
+      UUID leaseToken = UUID.randomUUID();
+      activeLeaseToken.set(leaseToken);
+      acquisitions.incrementAndGet();
+      acquired.countDown();
+      return new LeaseBindResult.Acquired(leaseToken, generation.get());
+    }
+
+    @Override
+    public boolean markReady(
+        EnvironmentId environmentId,
+        UUID leaseToken,
+        DaemonReadyMetadata readyMetadata,
+        Duration leaseDuration) {
+      return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
+    public boolean heartbeat(EnvironmentId environmentId, UUID leaseToken, Duration leaseDuration) {
+      return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
+    public boolean runtimeStatusChanged(EnvironmentId environmentId, UUID leaseToken) {
+      return activeLeaseToken.get().equals(leaseToken);
+    }
+
+    @Override
+    public boolean disconnect(
+        EnvironmentId environmentId, UUID leaseToken, Duration graceDuration) {
+      return release(environmentId, leaseToken);
+    }
+
+    @Override
+    public boolean release(EnvironmentId environmentId, UUID leaseToken) {
+      if (activeLeaseToken.compareAndSet(leaseToken, null)) {
+        releaseCount.incrementAndGet();
+        released.countDown();
+      }
+      return true;
+    }
+
+    @Override
+    public boolean holdsReadyLease(EnvironmentId environmentId, UUID leaseToken) {
+      return leaseToken.equals(activeLeaseToken.get());
+    }
+
+    @Override
+    public boolean hasActiveLeaseToken(EnvironmentId environmentId, UUID leaseToken) {
+      return leaseToken.equals(activeLeaseToken.get());
+    }
+  }
+}

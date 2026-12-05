@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,12 @@ class ModelServiceTest extends PostgresSpringTestSupport {
     UUID owner = createOwner();
     UUID providerId = createProvider(owner);
     Model first = createModel(owner, providerId, "first");
+    UUID adminOwner = createOwner("ADMIN");
+    assertNull(models.getById(adminOwner, first.id()));
+    assertTrue(models.listAll(adminOwner).isEmpty());
+    assertFalse(
+        models.updateByName(
+            adminOwner, first.toBuilder().ownerUserId(adminOwner).name("takeover").build(), 0));
     Model second = createModel(owner, providerId, "second");
     Model group = createGroup(owner, "fallback");
 
@@ -82,11 +89,16 @@ class ModelServiceTest extends PostgresSpringTestSupport {
   }
 
   private UUID createOwner() {
+    return createOwner("USER");
+  }
+
+  private UUID createOwner(String role) {
     UUID ownerId = UUID.randomUUID();
     jdbc.update(
-        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', ?)",
         ownerId,
-        "model-test-" + ownerId.toString().substring(0, 8));
+        "model-test-" + ownerId.toString().substring(0, 8),
+        role);
     return ownerId;
   }
 

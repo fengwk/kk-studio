@@ -116,7 +116,7 @@ Daemon Runtime 的唯一 invoke timer 通过 `context.signal` 区分 `TIMED_OUT`
 
 ## daemon wire 协议会话与消息流
 
-控制协议基于单一 Protobuf 定义 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，传输层由 [`ControlProtocolCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java) 进行 4 字节大端长度前缀成帧与 protobuf 解析/领域映射，[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java) 施加单阶段应用层语义校验。消息集合包括：
+Daemon 在 `/ws/daemon?environmentId=<UUID>` 上建立 Mux WebSocket；查询参数只提供只读路由提示，不承载认证信息。Noise IK 使用卡片固定的 Studio 公钥。握手后的首个受保护 Mux `AUTH` 携带 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，Studio 接受注册后以 `AUTH_ACK` 返回新生成的 `routeGeneration` UUID；认证完成后仅有一个 `control` 流。控制流消息基于单一 Protobuf 定义 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，传输层由 [`ControlProtocolCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodec.java) 进行四字节大端长度前缀成帧与 protobuf 解析/领域映射，[`ControlProtocolValidator`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolValidator.java) 施加单阶段应用层语义校验。消息集合包括：
 
 ```text
 SETTINGS / ENVIRONMENT_CONFIG / READY / HEARTBEAT / RUNTIME_STATUS / TEMPORARY_RESOURCE_POLICY
@@ -177,11 +177,11 @@ Studio -> IDE_LEASE(round, bindings)
 `ENVIRONMENT_CONFIG` 下发完整快照，不重复发送 READY；配置校验失败时已有可用快照继续运行并上报
 `RUNTIME_STATUS` 错误，尚无可用快照的会话保持 CONNECTING。
 
-`daemon_instance_id` 是 Daemon 进程构造期随机生成一次、所有重连复用的规范 UUID；Studio 在同实例重连后，对未收敛调用发送 `RECOVER`（已取消的发送 `CANCEL`）而绝不重发 `INVOKE`，Daemon 命中 journal 时重放既有事实，副作用不重复执行。不同实例接管将旧调用判为结果不确定。两端在途记录均为进程内状态，协议不保证跨 Backend 重启的执行恢复。握手失败时 Studio 以 `ERROR` 帧并关闭连接收尾。
+`daemon_instance_id` 是 Daemon 进程构造期随机生成一次、所有重连复用的规范 UUID；Studio 在同实例重连后，对未收敛调用发送 `RECOVER`（已取消的发送 `CANCEL`）而绝不重发 `INVOKE`，Daemon 命中 journal 时重放既有事实，副作用不重复执行。不同实例接管将旧调用判为结果不确定。两端在途记录均为进程内状态，协议不保证跨 Backend 重启的执行恢复。Noise 握手失败直接关闭承载；受保护注册校验失败返回 `GOAWAY(UNAUTHORIZED)`。
 
 ## 载荷与编解码
 
-控制协议各帧的载荷均为 Protobuf 强类型消息，集中定义于 `control.proto`。传输层入站解码由 [`ControlFrameDecoder`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/ControlFrameDecoder.java) 按长度前缀增量成帧，`ControlProtocolCodec.decodeBinary` 解析 protobuf 并调用 `ControlProtocolValidator` 施加一次性的应用层语义校验；服务端核心 `DaemonSession.receive` 假定输入帧已通过 wire 校验，只执行会话语义与状态机校验（如 `READY` 仅允许一次、环境标识匹配等）。出站方向由 `ControlProtocolCodec.encodeFrame` 经 `ControlFraming` 成帧。
+控制协议各帧的载荷均为 Protobuf 强类型消息，集中定义于 `control.proto`。传输层由 `ControlProtocolCodec.readFrame` 从 Mux 流按长度前缀读取并解析 protobuf，再调用 `ControlProtocolValidator` 施加一次性的应用层语义校验；服务端核心 `DaemonSession.receive` 假定输入帧已通过 wire 校验，只执行会话语义与状态机校验（如 `READY` 仅允许一次、环境标识匹配等）。出站方向由 `ControlProtocolCodec.encodeFrame` 经 `ControlFraming` 成帧。
 
 宿主环境元数据持久化：[`DaemonReadyMetadataCodec`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodec.java) 编解码 `daemonVersion + hostInfo`，由 Server 持久化到 `ready_metadata`。当前运行状态仅保存在连接会话内存中，不持久化。`environment_connection` 保留：
 - `ready_metadata`：最后接受的 READY 宿主 metadata，断线保留。实际 Daemon 版本只取此上报事实。
@@ -216,18 +216,15 @@ runtimeStatus: {
 
 `IDE_COMMAND` 与 `IDE_RESULT` 是连接上的 IDE 控制通道；`IDE_LEASE` 承载 IDE 租约批量证明下发。资源上传控制消息（`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）通过 `invocationId` 与 `transferId` 精确关联单次传输。二进制字节不进入控制通道，实际 PUT 上传由 Daemon 直连对象存储。
 
-### 数据面环境隧道与多节点路由
+### IDE 数据流与多节点路由
 
-数据面复用与当前 Daemon 连接绑定的环境隧道（`EnvironmentTunnel`），专用于受控 IDE 视图的 HTTP 请求与 WebSocket 流量：
+IDE 请求通过 Mux IDE 流送至当前 Daemon 连接。每条 IDE 流以优先级 1 开启，并携带有界 Protobuf 参数头：`viewId`、`bindingEpoch`、method、path、headers、mode 和 body length。`OPEN_ACK` 只确认 Mux 流已打开，不代表上游 HTTP 响应；应用回传实际 status、headers 与 101 标志，再发送原始 body 或 WebSocket 字节，并以 FIN 表示方向结束。双向流关闭或连接结束时释放相应 IDE 请求资源。
 
-- **HTTP 交换**：网关通过 `EnvironmentTunnel.openHttp` 提交请求行、请求头与输入流；响应头到达后写入浏览器响应，响应体通过流式复制透传至浏览器输出，完成后正常关闭交换。
-- **WebSocket 隧道**：网关通过 `EnvironmentTunnel.openWebSocket` 发起隧道建立，上游 code-server 确认后返回双向字节流，网关直接接管底层 TCP/WebSocket 连接进行双向透传。
-- **背压与关闭**：流式数据传输直接受两端 TCP 与 HTTP/2 流控协议的背压约束，流量在两端原生背压控制下流转，不进行私有二进制切帧封装。主动关闭单条隧道交换时，本地立即以 `CancellationException` 结束未决响应头与读写操作、释放未读缓冲与流引用并从活跃交换集合注销，随后向尚未双向结束的流发送 `RST_STREAM`；本地回收不等待 `RST_STREAM` 写出或对端回应，迟到帧安全丢弃且同会话后续交换照常进行。控制流主动关闭、写超时或物理连接失联时，本地立即清空控制出站队列与写超时任务并中止全部活跃交换。
-- **非 owner 转发**：浏览器不要求粘性路由；非 owner 节点 B 收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点 A，通过内部单跳代理转发给 A，只有 owner 节点直接操作环境隧道。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。
+浏览器不要求粘性路由；非 owner 节点收到 IDE 流量时，从 `environment_connection` 和 `cluster_node` 找到 owner 节点，通过内部单跳代理转发给 owner。owner 变化或内部转发失败时终结请求，不改投另一节点重放副作用。预签名资源 PUT 由 Daemon 直接请求对象存储，不进入 Mux IDE 流。Environment 归档时关闭活动 Daemon 连接。
 
 `transferId` 是同一 invocation 内一次资源传输的稳定关联键。控制面只承载元数据：单条控制消息至多 16 MiB 字节，FAILED 与 ERROR 说明至多 4096 字符。[`DaemonPresignedPut`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/DaemonPresignedPut.java) 限制方法只能是 `PUT`、URL 至多 4096 字符、header 至多 16 条且名与值各至多 1024 个 UTF-8 字节（与 Daemon 的字节口径一致，非 ASCII 头部不会单方面被拒）；预签名票据的 `expiresAtEpochMs` 是正整数 epoch 毫秒，由 `ControlProtocolValidator` 校验，协议中不存在 `Instant` 文本。协议验证未知字段、必填字段、canonical UUID、摘要与 ticket 状态；嵌入的 JSON 文本严格校验重复键和尾随内容。
 
-上传资源的字节不进入控制通道：控制面只描述 transfer、预签名 PUT 与终态 upload 元数据，实际 PUT 由 Daemon 直接请求对象存储。控制流和 IDE 数据流通过承载在 WebSocket 上的 HTTP/2 会话多路复用；所有能力统一通过通用 INVOKE 与结果协议交互。
+上传资源的字节不进入控制通道：控制面只描述 transfer、预签名 PUT 与终态 upload 元数据，实际 PUT 由 Daemon 直接请求对象存储。控制和 IDE 数据都通过 Mux WebSocket 承载；所有能力统一通过通用 INVOKE 与结果协议交互。
 
 ## workdir 词法契约（`process.exec`）
 
@@ -246,29 +243,30 @@ runtimeStatus: {
 
 ## 服务端会话核心
 
-`platform-daemon-server` 服务端核心管理连接代际、路由租约围栏与按 `invocationId` 关联的在途调用。它不持久化任何状态：数据库、WebSocket 和对象存储由宿主通过 lease、registration、channel 与 ticket 端口接入，可用内存 fake 在普通单元测试中驱动；进程重启后的会话事实由 Daemon 重新握手建立。
+`platform-daemon-server` 服务端核心管理连接代际、路由租约围栏与按 `invocationId` 关联的在途调用。它不持久化任何状态：数据库、WebSocket 和对象存储由宿主通过 lease、channel 与 ticket 端口接入，可用内存 fake 在普通单元测试中驱动；进程重启后的会话事实由 Daemon 重新握手建立。
 
 ### 会话建立与租约围栏
 
-`EnvironmentDaemonServer` 实现核心服务接口：面向会话管理的 [`DaemonSessions`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonSessions.java)（`admit` / `open` / `abandon`）、面向数据面隧道的 [`EnvironmentTunnels`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/tunnel/EnvironmentTunnels.java)，以及面向产品调用方的 `EnvironmentCapabilityTransport`。此外它提供 `isReady`、`holdsReadyLease` 与 `expire(handle)` 供宿主判定与收敛，并为 [IDE](ide.md) 提供 `requestIde` / `abandonIde` 通道与连接代际快照 `connectionIdentity`。
+`EnvironmentDaemonServer` 实现核心服务接口：面向会话管理的 [`DaemonSessions`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonSessions.java) 与面向产品调用方的 `EnvironmentCapabilityTransport`。此外它提供 `isReady`、`holdsReadyLease` 与 `expire(handle)` 供宿主判定与收敛，并为 [IDE](ide.md) 提供 `requestIde` / `abandonIde` 通道与连接代际快照 `connectionIdentity`。
 
 一次连接的建立顺序固定如下：
 
 ```text
-admit(DaemonHandshake(environmentId, registrationToken, daemonInstanceId))
-  核心 -> registrationDirectory.findByRegistrationToken   # 解析并核对 environmentId
-  核心 -> leaseStore.hasActiveLeaseToken                 # 本节点同节点活跃连接防冲突
-  核心 -> leaseStore.tryAcquire                          # 原子抢占/接管
-open(admitted, control, tunnel) -> DaemonSession
-  核心 -> 发送 SETTINGS(resourceBudgets)
-  核心 -> 下发 ENVIRONMENT_CONFIG(当前完整卡片配置)
+WebSocket /ws/daemon?environmentId=<UUID>
+  -> 只读当前路由代次
+  Noise IK -> protected Mux AUTH(REGISTER(environmentId, daemonInstanceId, token, protocolVersion=5))
+  核心 -> leaseStore.tryAcquire                          # 校验 token、当前代次和租约并原子登记
+Studio -> AUTH_ACK(routeGeneration)
+Daemon -> OPEN(control) -> DaemonSession
+  核心 -> SETTINGS(resourceBudgets)
+  核心 -> ENVIRONMENT_CONFIG(当前完整卡片配置)
 Daemon -> READY(daemonVersion, hostInfo, runtimeStatus)    # 应用成功后才发送
   -> leaseStore.markReady                                # 围栏失效即协议错误
   -> 未终结在途调用发送 RECOVER（已取消的发送 CANCEL），不重发 INVOKE
 Daemon -> HEARTBEAT(runtimeStatus, ideLeaseRound)*
   -> leaseStore.heartbeat                                # 围栏失效即协议错误
 close(connectionId)
-  -> leaseStore.disconnect                               # 幂等，保留重连宽限
+  -> leaseStore.release                                  # 围栏下释放租约
 ```
 
 负责配置下发的会话端口按 `environmentId` 读取窄端口 `EnvironmentConfigSource`（`find(EnvironmentId)
@@ -277,9 +275,9 @@ READY 后核对、`environment_changed` 通知与心跳对账都读取数据库�
 版本时才发送完整快照，发送成功入队后推进 `lastSentVersion`。来源查询失败保留当前会话与待对账意图，由下一次
 心跳或通知重试；通知按 UUID 单飞合并，查询在会话锁外执行。
 
-[`DaemonLeaseStore`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonLeaseStore.java) 表达围栏返回值，[`LeaseBindResult`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/LeaseBindResult.java) 以 `Acquired`、`Rejected`、`RetryLater` 三态表达认证与抢占结论；`markReady`、`heartbeat`、`holdsReadyLease` 与建连时的 `hasActiveLeaseToken` 以布尔值表达围栏是否仍然成立。心跳只续租；心跳或独立 `RUNTIME_STATUS` 携带更高 revision 时，核心先替换会话快照；仅状态内容实际变化时，再通过 `runtimeStatusChanged` 在有效 READY 租约围栏下发布失效提示。重复、旧快照及仅 revision 变化不发布。发布异常或围栏失守时核心关闭连接，不尝试自行修复路由。
+[`DaemonLeaseStore`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonLeaseStore.java) 表达围栏返回值，[`LeaseBindResult`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/LeaseBindResult.java) 以 `Acquired`、`Rejected`、`RetryLater` 三态表达认证与抢占结论；`markReady`、`heartbeat` 与 `holdsReadyLease` 以布尔值表达围栏是否仍然成立。心跳只续租；心跳或独立 `RUNTIME_STATUS` 携带更高 revision 时，核心先替换会话快照；仅状态内容实际变化时，再通过 `runtimeStatusChanged` 在有效 READY 租约围栏下发布失效提示。重复、旧快照及仅 revision 变化不发布。发布异常或围栏失守时核心关闭连接，不尝试自行修复路由。
 
-准入阶段在升级前裁决：`Rejected` 映射为 HTTP 401（注册凭据无效），`RetryLater` 映射为 HTTP 503 与 Retry-After 响应头（暂不可准入）。存储运行时异常使连接 fail closed，错误响应给出独立说明文本。[`DaemonRegistrationDirectory`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonRegistrationDirectory.java) 将 token 解析为 environmentId，反馈保持去敏。
+注册失败（包括旧代次、未过期租约和已归档卡片）返回受保护的 `GOAWAY(UNAUTHORIZED)`；存储异常直接关闭承载。未经确认的候选连接不会改写在线路由。
 
 ### 调用所有权与并发
 
@@ -356,9 +354,9 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 
 #### 优雅排空与路由释放
 
-[`DaemonControlChannel`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonControlChannel.java) 的 `drain()` 由传输层实现，依次使隧道拒绝新流、向对端发送 `NO_ERROR` 的 HTTP/2 `GOAWAY`、并执行控制流 `closeAfterFlush`，已建立的在途流可正常完成。会话由 Studio 作为 HTTP/2 客户端发起，Daemon 从不主动建流，因此客户端 GOAWAY 的 `last-stream-id` 恒为 `0`。
+会话关闭或 Environment 归档时，服务端关闭活动 Daemon 连接并释放对应路由租约；连接终止会收敛其控制会话和活动 IDE 流。
 
-[`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `drain()` 编排节点退出：对当前全部活动会话调用 `control.drain()`，并以各自的 `leaseToken` 调用 [`DaemonLeaseStore.release(...)`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonLeaseStore.java) 主动释放路由租约，供新节点接管；排空开始后，准入请求返回 `RetryLater`，`attach` 判定环境不可用；`invoke` 校验会话状态与 READY 租约。排空期间调用方放弃在途执行时（`expire`）只做本地退场与释放 transfer，不向 Daemon 发送 `CANCEL` 帧，远端调用留给下一个 owner 重新挂接。
+[`EnvironmentDaemonServer`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServer.java) 的 `drain()` 编排节点退出：对当前全部活动会话调用 `control.drain()`（Mux `GOAWAY` 后刷新并关闭 control 流），并以各自的 `leaseToken` 调用 [`DaemonLeaseStore.release(...)`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/DaemonLeaseStore.java) 主动释放路由租约，供新节点接管；排空开始后，准入请求返回 `RetryLater`，`attach` 判定环境不可用；`invoke` 校验会话状态与 READY 租约。排空期间调用方放弃在途执行时（`expire`）只做本地退场与释放 transfer，不向 Daemon 发送 `CANCEL` 帧，远端调用留给下一个 owner 重新挂接。
 
 #### 回调顺序与背压上界
 
@@ -389,14 +387,14 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 
 ### 注入端口与宿主设置
 
-构造器接收八个依赖：`DaemonLeaseStore`、`DaemonRegistrationDirectory`、`EnvironmentConfigSource`、`EnvironmentSessionListener`、`EnvironmentUpdateListener`、`DaemonResourceTicketService`、`Supplier<EnvironmentServerSettings>` 与负责配置对账的 `Executor`。
+宿主提供租约存储、权威配置、会话及更新通知、资源上传、退出回执与配置对账执行器。
 
 [`EnvironmentServerSettings`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentServerSettings.java)
 携带心跳超时（同时用作租约期限）、资源字节上限与临时资源 TTL/扫描间隔，以 supplier 注入并在每个判定点现读，因此宿主修改配置立即
 生效，核心不缓存配置；临时资源策略在同一连接的心跳通道按需推送 `TEMPORARY_RESOURCE_POLICY`，只对尚未回收的 workspace 生效。[`EnvironmentSessionListener`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentSessionListener.java)
 在每次 READY 后于锁外唤醒宿主；生产组合 listener 依次唤醒 Harness Work dispatcher、异步
 远端退出对账，失败彼此隔离，也不回滚已经成立的 READY 会话。另一个 Daemon 实例在本节点接管某个 Environment 时，
-连接服务关闭该 Environment 的旧会话，使旧连接上的全部隧道子流失败；绑定旧代际的 IDE ticket 与 cookie 在下一次使用时由
+连接服务关闭该 Environment 的旧会话，使旧连接上的全部活动 IDE Mux 流失败；绑定旧代际的 IDE ticket 与 cookie 在下一次使用时由
 [`IdeGenerationState`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeGenerationState.java) 判定为 `REPLACED` 并返回 409。同一实例断线重连不触发该接管路径。
 生产组合 listener 的 READY、心跳与宿主动作独立隔离失败；失败时以 WARN 记录 Environment ID、
 动作名与异常类型，不输出异常正文。租约断开与释放的数据库写入失败按未成功处理，同时记录操作与 Environment ID。
@@ -425,9 +423,9 @@ Daemon 跳过已到期的签名，并在调用预算内有限次重取票据；�
 - [`DaemonReadyMetadataCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodecTest.java)：宿主 metadata 只接受 `{daemonVersion, hostInfo}` wire 形状，未知字段、缺失字段与非法值都被拒绝。
 - [`DaemonWorkdirSyntaxTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/DaemonWorkdirSyntaxTest.java)：workdir 占位符、长度、跨 OS 与分隔符归一规则。
 - [`EnvironmentDaemonServerTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServerTest.java)：以内存 fake 验证握手/租约围栏、并发调用、终态与 expire 竞争、同实例恢复/异实例接管、上传幂等/绑定校验/清理，以及回调保序、重入和积压超限失败关闭；[`EnvironmentDaemonServerIdeTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServerIdeTest.java) 覆盖 IDE 通道的准入、单次回执与断线收尾。基座 [`EnvironmentDaemonServerTestSupport.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/server/EnvironmentDaemonServerTestSupport.java) 只表达核心依赖的窄端口语义。
-- [`WebSocketEndPointTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/WebSocketEndPointTest.java)、[`DaemonControlStreamTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonControlStreamTest.java)、[`DaemonEnvironmentTunnelTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonEnvironmentTunnelTest.java)、[`DaemonHttp2ClientSessionTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2ClientSessionTest.java)、[`DaemonHttp2SessionLoopbackTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2SessionLoopbackTest.java)：通过管道和内存 HTTP/2 验证端到端握手、控制通道背压/超限、通道生命周期、PING/ACK 存活心跳超时与断线清理。
+- [`DaemonWebSocketEndpointTest`](../../web/src/test/java/fun/fengwk/kkstudio/web/daemon/DaemonWebSocketEndpointTest.java) 覆盖 WebSocket 准入；[`MuxIdeCrossLanguageTest`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/MuxIdeCrossLanguageTest.java) 使用真实 Java ↔ Go Noise Mux 检查控制帧定界、IDE 视图 epoch 拒绝、HTTP Range 响应、WebSocket 升级结果与半关闭。后者使用测试身份，不覆盖生产 WebSocket 准入或 Daemon 注册。
 
-覆盖率门禁为各模块 POM 中绑定到 `verify` 的 JaCoCo `check`：能力目录由 `harness-environment` 按类检查；控制编解码器、`EnvironmentDaemonServer` / `DaemonConnectionSession` / `DaemonInvocationTracker` / `DaemonTransferCoordinator` / `DaemonIdeCoordinator` / `DaemonUpdateCoordinator` 与隧道类由 `platform-daemon-server` 按类检查，传输实现按包检查，行覆盖率均不低于 `0.90`。
+覆盖率门禁为各模块 POM 中绑定到 `verify` 的 JaCoCo `check`：能力目录由 `harness-environment` 按类检查；控制编解码器、`EnvironmentDaemonServer` / `DaemonConnectionSession` / `DaemonInvocationTracker` / `DaemonTransferCoordinator` / `DaemonIdeCoordinator` / `DaemonUpdateCoordinator` 由 `platform-daemon-server` 按类检查，传输实现按包检查，行覆盖率均不低于 `0.90`。
 
 ---
 

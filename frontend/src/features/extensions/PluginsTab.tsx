@@ -47,7 +47,7 @@ export function PluginsTab() {
 
   const pluginsQuery = useQuery({
     queryKey: queryKeys.plugins.list,
-    queryFn: () => request('GET /api/platform/plugins', {}),
+    queryFn: () => request('GET /api/me/plugins', {}),
   })
 
   const startConnectionCheck = (plugin: PluginDTO) => {
@@ -72,10 +72,13 @@ export function PluginsTab() {
       markCheckInFlight(plugin.pluginId, false)
     }
 
-    request('POST /api/platform/plugins/{pluginId}/check-connection', {
-      path: { pluginId: plugin.pluginId },
-      body: expected,
-    })
+    request(
+      'POST /api/me/plugins/{pluginId}/check-connection',
+      {
+        path: { pluginId: plugin.pluginId },
+        body: expected,
+      },
+    )
       .then((result) => {
         settle()
         if (checkRunRef.current !== runId) {
@@ -122,7 +125,7 @@ export function PluginsTab() {
 
   const disconnectMutation = useMutation({
     mutationFn: (pluginId: string) =>
-      request('DELETE /api/platform/plugins/{pluginId}/auth', { path: { pluginId } }),
+      request('DELETE /api/me/plugins/{pluginId}/auth', { path: { pluginId } }),
     onSuccess: () => {
       setDisconnectTarget(null)
       setDisconnectError(null)

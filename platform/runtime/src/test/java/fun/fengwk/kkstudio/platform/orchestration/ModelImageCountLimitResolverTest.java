@@ -3,147 +3,118 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
-import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 
-import java.util.List;
+import java.util.UUID;
 
 class ModelImageCountLimitResolverTest {
 
-  private final ModelRepository modelRepository = mock(ModelRepository.class);
-  private final ProviderRepository providerRepository = mock(ProviderRepository.class);
-  private final ModelGroupConfigCodec modelGroupConfigCodec = mock(ModelGroupConfigCodec.class);
+  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID PROVIDER_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+
+  private final ProviderRepository providers = mock(ProviderRepository.class);
   private final ModelImageCountLimitResolver resolver =
-      new ModelImageCountLimitResolver(modelRepository, providerRepository, modelGroupConfigCodec);
-
-  @BeforeEach
-  void setupModel() {
-    when(modelRepository.getByName("vision-model"))
-        .thenReturn(
-            Model.builder()
-                .name("vision-model")
-                .kind(ModelKind.MODEL)
-                .providerName("openai")
-                .build());
-  }
+      new ModelImageCountLimitResolver(providers, JsonMapper.builder().build());
 
   @Test
-  void resolvesTheSelectedModelsKnownOfficialProtocolImageCount() {
-    when(providerRepository.getByName("openai"))
+  void resolvesLimitFromFrozenOwnerAndModelIdentity() {
+    when(providers.getById(OWNER, PROVIDER_ID))
         .thenReturn(
             Provider.builder()
-                .name("openai")
+                .id(PROVIDER_ID)
+                .ownerUserId(OWNER)
                 .providerType(ProviderType.OPENAI)
                 .baseUrl("https://api.openai.com/v1")
                 .build());
 
-    assertEquals(1500, resolver.resolve(branchSettings()));
-    assertEquals(1500, resolver.resolveForModel("vision-model"));
+    assertEquals(1500, resolver.resolve(snapshot(modelJson(OWNER, PROVIDER_ID, "vision-model"))));
+    verify(providers).getById(OWNER, PROVIDER_ID);
   }
 
   @Test
-  void usesTheStrictestKnownLimitAcrossModelGroupMembers() {
-    ModelGroupConfigDTO group = new ModelGroupConfigDTO();
-    group.setMembers(List.of(member("vision-model"), member("claude-model")));
-    when(modelRepository.getByName("vision-group"))
-        .thenReturn(
-            Model.builder()
-                .name("vision-group")
-                .kind(ModelKind.GROUP)
-                .groupConfigJson("{}")
-                .build());
-    when(modelGroupConfigCodec.decode("{}")).thenReturn(group);
-    when(modelRepository.getByName("claude-model"))
-        .thenReturn(
-            Model.builder()
-                .name("claude-model")
-                .kind(ModelKind.MODEL)
-                .providerName("anthropic")
-                .build());
-    when(providerRepository.getByName("openai"))
+  void takesStrictestKnownLimitAcrossFrozenGroupMembers() {
+    UUID groupId = UUID.fromString("00000000-0000-0000-0000-000000000010");
+    UUID memberA = UUID.fromString("00000000-0000-0000-0000-000000000011");
+    UUID memberB = UUID.fromString("00000000-0000-0000-0000-000000000012");
+    UUID providerB = UUID.fromString("00000000-0000-0000-0000-000000000013");
+    when(providers.getById(OWNER, PROVIDER_ID))
         .thenReturn(
             Provider.builder()
-                .name("openai")
+                .id(PROVIDER_ID)
+                .ownerUserId(OWNER)
                 .providerType(ProviderType.OPENAI)
                 .baseUrl("https://api.openai.com/v1")
                 .build());
-    when(providerRepository.getByName("anthropic"))
+    when(providers.getById(OWNER, providerB))
         .thenReturn(
             Provider.builder()
-                .name("anthropic")
+                .id(providerB)
+                .ownerUserId(OWNER)
                 .providerType(ProviderType.ANTHROPIC)
                 .baseUrl("https://api.anthropic.com/v1")
                 .build());
 
-    assertEquals(100, resolver.resolve(branchSettings("vision-group")));
+    String groupJson =
+        "{\"model\":{"
+            + "\"id\":\""
+            + groupId
+            + "\",\"ownerId\":\""
+            + OWNER
+            + "\",\"name\":\"group\",\"kind\":\"GROUP\","
+            + "\"members\":["
+            + "{\"modelId\":\""
+            + memberA
+            + "\",\"ownerId\":\""
+            + OWNER
+            + "\",\"providerId\":\""
+            + PROVIDER_ID
+            + "\"},"
+            + "{\"modelId\":\""
+            + memberB
+            + "\",\"ownerId\":\""
+            + OWNER
+            + "\",\"providerId\":\""
+            + providerB
+            + "\"}]}}";
+    assertEquals(100, resolver.resolve(snapshot(groupJson)));
   }
 
   @Test
-  void leavesTheProtocolLimitUnknownForNonBuiltinExecutions() {
-    BranchSettings settings =
-        new BranchSettings("agent", new ExecutionSelection("custom-driver", "{}"), null);
-
-    assertNull(resolver.resolve(settings));
+  void legacyNameOnlyBoundariesDoNotPerformCatalogLookups() {
+    assertNull(resolver.resolveForModel("vision-model"));
+    assertNull(resolver.resolve((BranchSettings) null));
+    verifyNoMoreInteractions(providers);
   }
 
-  @Test
-  void leavesTheProtocolLimitUnknownForNonOfficialEndpoints() {
-    when(providerRepository.getByName("openai"))
-        .thenReturn(
-            Provider.builder()
-                .name("openai")
-                .providerType(ProviderType.OPENAI)
-                .baseUrl("https://gateway.example/v1")
-                .build());
-
-    assertNull(resolver.resolve(branchSettings()));
+  private static TurnIdentity.AgentSnapshot snapshot(String parameters) {
+    return new TurnIdentity.AgentSnapshot(
+        UUID.fromString("00000000-0000-0000-0000-000000000020"),
+        OWNER,
+        "1",
+        "builtin",
+        new BranchSettings("assistant", new ExecutionSelection("builtin", "{}"), null),
+        parameters);
   }
 
-  @Test
-  void leavesTheProtocolLimitUnknownForProvidersWithoutABaseUrl() {
-    // 免费/未配置 Provider 的 baseUrl 为 null 或空白：没有可判定的官方端点，必须按未知限制返回 null。
-    for (String baseUrl : new String[] {null, "", "   "}) {
-      when(providerRepository.getByName("openai"))
-          .thenReturn(
-              Provider.builder()
-                  .name("openai")
-                  .providerType(ProviderType.OPENAI)
-                  .baseUrl(baseUrl)
-                  .build());
-
-      assertNull(resolver.resolve(branchSettings()), "baseUrl=" + baseUrl);
-    }
-  }
-
-  private static BranchSettings branchSettings() {
-    return branchSettings("vision-model");
-  }
-
-  private static BranchSettings branchSettings(String modelName) {
-    ExecutionSelection execution = BuiltinExecution.of(ModelSelection.model(modelName, null));
-    return new BranchSettings("agent", execution, null);
-  }
-
-  private static ModelGroupMemberDTO member(String modelName) {
-    ModelGroupMemberDTO member = new ModelGroupMemberDTO();
-    member.setModelName(modelName);
-    member.setVariant("default");
-    return member;
+  private static String modelJson(UUID owner, UUID providerId, String name) {
+    return "{\"model\":{\"ownerId\":\""
+        + owner
+        + "\",\"name\":\""
+        + name
+        + "\",\"kind\":\"MODEL\",\"providerId\":\""
+        + providerId
+        + "\"}}";
   }
 }

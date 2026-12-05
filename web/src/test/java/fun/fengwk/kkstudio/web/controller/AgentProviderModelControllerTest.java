@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.web.controller;
 
-import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.jsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,10 +25,8 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
@@ -53,6 +50,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** Provider、Model、Agent Catalog Controller 的 HTTP 契约。 */
@@ -125,7 +123,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
   }
 
   @Test
-  public void shouldUseNameBasedIdentitiesAndEnforceCatalogGuards() throws Exception {
+  public void shouldUseCatalogIdsAndEnforceCatalogGuards() throws Exception {
     String suffix = Long.toString(System.nanoTime());
     String providerName = "provider-" + suffix;
     String modelName = "vendor/model with space-" + suffix;
@@ -151,13 +149,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(providerBody.toString()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value(providerName))
-                .andExpect(jsonPath("$.id").doesNotExist())
                 .andExpect(jsonPath("$.credential.configured").value(true))
                 .andExpect(jsonPath("$.configured").doesNotExist())
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
     assertEquals(providerName, providerData.path("name").asText());
-    assertFalse(providerData.has("id"));
+    UUID providerId = UUID.fromString(providerData.path("id").asText());
     assertEquals(true, providerData.path("credential").path("configured").asBoolean());
 
     ProviderCreateDTO duplicateProvider = new ProviderCreateDTO();
@@ -196,23 +193,20 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.providerName").value(providerName))
                 .andExpect(jsonPath("$.name").value(modelName))
-                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.id").isNotEmpty())
                 .andExpect(jsonPath("$.modelId").value(WIRE_MODEL_ID))
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
     assertEquals(providerName, modelData.path("providerName").asText());
     assertEquals(modelName, modelData.path("name").asText());
     assertEquals(WIRE_MODEL_ID, modelData.path("modelId").asText());
-    assertFalse(modelData.has("id"));
+    UUID modelId = UUID.fromString(modelData.path("id").asText());
 
-    AgentConfigDTO agentConfig = new AgentConfigDTO();
-    agentConfig.setTools(List.of());
-    agentConfig.setSkills(List.of());
-    agentConfig.setSubagents(List.of());
     AgentCreateDTO agent = new AgentCreateDTO();
     agent.setName(agentName);
-    agent.setExecution(execution(modelName));
-    agent.setConfig(agentConfig);
+    agent.setDriver("builtin");
+    agent.setDefaultModelId(modelId);
+    agent.setVariant("default");
     JsonNode agentData =
         data(
             mockMvc
@@ -222,29 +216,23 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(objectMapper.writeValueAsString(agent)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.name").value(agentName))
-                .andExpect(jsonPath("$.execution.driver").value("builtin"))
-                .andExpect(jsonPath("$.execution.settings.modelName").value(modelName))
-                .andExpect(jsonPath("$.execution.settings.variant").value("default"))
-                .andExpect(jsonPath("$.model").doesNotExist())
-                .andExpect(jsonPath("$.variant").doesNotExist())
-                .andExpect(jsonPath("$.id").doesNotExist())
-                .andExpect(jsonPath("$.modelId").doesNotExist())
-                .andExpect(jsonPath("$.config.tools").isEmpty())
-                .andExpect(jsonPath("$.config.skills").isEmpty())
-                .andExpect(jsonPath("$.config.subagents").isEmpty())
+                .andExpect(jsonPath("$.driver").value("builtin"))
+                .andExpect(jsonPath("$.defaultModelId").value(modelId.toString()))
+                .andExpect(jsonPath("$.variant").value("default"))
+                .andExpect(jsonPath("$.tools").isEmpty())
+                .andExpect(jsonPath("$.skills").isEmpty())
+                .andExpect(jsonPath("$.subagentIds").isEmpty())
                 .andExpect(jsonPath("$.version").value("0"))
                 .andReturn());
     assertEquals(agentName, agentData.path("name").asText());
-    assertEquals(
-        modelName, agentData.path("execution").path("settings").path("modelName").asText());
-    assertFalse(agentData.has("id"));
-    assertFalse(agentData.has("modelId"));
+    UUID agentId = UUID.fromString(agentData.path("id").asText());
+    assertEquals(modelId.toString(), agentData.path("defaultModelId").asText());
 
     JsonNode providerPage =
         data(
             mockMvc.perform(get("/api/platform/providers")).andExpect(status().isOk()).andReturn());
     JsonNode listedProvider = findResult(providerPage, providerName);
-    assertFalse(listedProvider.has("id"));
+    assertEquals(providerId.toString(), listedProvider.path("id").asText());
     // 凭据只以 SecretConfiguredDTO 形式回读，绝不回显值。
     assertTrue(listedProvider.path("credential").path("configured").asBoolean());
     assertFalse(listedProvider.has("configured"));
@@ -254,17 +242,13 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     JsonNode listedModel = findResult(modelPage, modelName);
     assertEquals(providerName, listedModel.path("providerName").asText());
     assertEquals(WIRE_MODEL_ID, listedModel.path("modelId").asText());
-    assertFalse(listedModel.has("id"));
+    assertEquals(modelId.toString(), listedModel.path("id").asText());
 
     JsonNode agentPage =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode listedAgent = findAgent(agentPage, agentName);
-    assertEquals(
-        modelName, listedAgent.path("execution").path("settings").path("modelName").asText());
-    assertFalse(listedAgent.has("model"));
-    assertFalse(listedAgent.has("variant"));
-    assertFalse(listedAgent.has("id"));
-    assertFalse(listedAgent.has("modelId"));
+    assertEquals(modelId.toString(), listedAgent.path("defaultModelId").asText());
+    assertEquals(agentId.toString(), listedAgent.path("id").asText());
 
     ProviderUpdateDTO providerUpdate = new ProviderUpdateDTO();
     providerUpdate.setDescription("updated provider");
@@ -290,12 +274,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(providerName))
                 .andExpect(jsonPath("$.description").value("updated provider"))
-                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.id").value(providerId.toString()))
                 .andExpect(jsonPath("$.credential.configured").value(true))
                 .andExpect(jsonPath("$.version").value("1"))
                 .andReturn());
     assertEquals(providerName, updatedProvider.path("name").asText());
-    assertFalse(updatedProvider.has("id"));
+    assertEquals(providerId.toString(), updatedProvider.path("id").asText());
     assertTrue(updatedProvider.path("credential").path("configured").asBoolean());
 
     providerUpdate.setExpectedVersion(0L);
@@ -339,13 +323,14 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(jsonPath("$.providerName").value(providerName))
                 .andExpect(jsonPath("$.name").value(modelName))
                 .andExpect(jsonPath("$.description").value("updated model"))
-                .andExpect(jsonPath("$.id").doesNotExist())
+                .andExpect(jsonPath("$.id").value(modelId.toString()))
                 .andExpect(jsonPath("$.modelId").value(WIRE_MODEL_ID))
                 .andExpect(jsonPath("$.version").value("1"))
                 .andReturn());
     assertEquals(providerName, updatedModel.path("providerName").asText());
     assertEquals(modelName, updatedModel.path("name").asText());
     assertEquals(WIRE_MODEL_ID, updatedModel.path("modelId").asText());
+    assertEquals(modelId.toString(), updatedModel.path("id").asText());
 
     // 测试意图：验证 PUT /api/platform/models/{*modelName} 在 expectedVersion 过期时触发 CAS
     // 版本冲突，返回 409 Conflict。
@@ -364,8 +349,9 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     AgentUpdateDTO agentUpdate = new AgentUpdateDTO();
     agentUpdate.setDescription("updated agent");
     agentUpdate.setSystemPrompt("updated prompt");
-    agentUpdate.setExecution(execution(modelName));
-    agentUpdate.setConfig(agentConfig);
+    agentUpdate.setDriver("builtin");
+    agentUpdate.setDefaultModelId(modelId);
+    agentUpdate.setVariant("default");
     agentUpdate.setExpectedVersion(0L);
     ObjectNode agentUpdateBody = objectMapper.valueToTree(agentUpdate);
     agentUpdateBody.put("name", "renamed-" + agentName);
@@ -384,19 +370,15 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(objectMapper.writeValueAsString(agentUpdate)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value(agentName))
-                .andExpect(jsonPath("$.execution.driver").value("builtin"))
-                .andExpect(jsonPath("$.execution.settings.modelName").value(modelName))
-                .andExpect(jsonPath("$.execution.settings.variant").value("default"))
-                .andExpect(jsonPath("$.model").doesNotExist())
-                .andExpect(jsonPath("$.variant").doesNotExist())
+                .andExpect(jsonPath("$.driver").value("builtin"))
+                .andExpect(jsonPath("$.defaultModelId").value(modelId.toString()))
+                .andExpect(jsonPath("$.variant").value("default"))
                 .andExpect(jsonPath("$.description").value("updated agent"))
-                .andExpect(jsonPath("$.id").doesNotExist())
-                .andExpect(jsonPath("$.modelId").doesNotExist())
+                .andExpect(jsonPath("$.id").value(agentId.toString()))
                 .andExpect(jsonPath("$.version").value("1"))
                 .andReturn());
     assertEquals(agentName, updatedAgent.path("name").asText());
-    assertEquals(
-        modelName, updatedAgent.path("execution").path("settings").path("modelName").asText());
+    assertEquals(modelId.toString(), updatedAgent.path("defaultModelId").asText());
 
     agentUpdate.setExpectedVersion(0L);
     mockMvc
@@ -456,32 +438,39 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isNoContent());
   }
 
-  /** 可空 Variant 必须在真实 HTTP 响应中保留，以便客户端原样执行完整 PUT。 */
+  /**
+   * Flat local Agent requests preserve nullable properties without legacy execution/config
+   * wrappers.
+   */
   @Test
-  public void shouldRoundTripBuiltinExecutionWithNullVariant() throws Exception {
+  public void shouldRoundTripFlatAgentWithNullVariant() throws Exception {
     String name = "null-variant-agent-" + System.nanoTime();
-    String body =
-        """
-        {"name":"%s","execution":{"driver":"builtin",
-        "settings":{"modelName":"acceptance-stub","variant":null}},
-        "config":{"tools":[],"skills":[],"subagents":[]}}
-        """
-            .formatted(name);
+    ObjectNode body = objectMapper.createObjectNode();
+    body.put("name", name);
+    body.put("driver", "local");
+    body.put("runtime", "claude");
+    body.putNull("variant");
+    body.putArray("tools");
+    body.putArray("skills");
+    body.putArray("subagentIds");
     JsonNode created =
         data(
             mockMvc
                 .perform(
                     post("/api/platform/agents")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
+                        .content(body.toString()))
                 .andExpect(status().isCreated())
                 .andReturn());
-    JsonNode settings = created.path("execution").path("settings");
-    assertTrue(settings.has("variant"));
-    assertTrue(settings.path("variant").isNull());
+    assertTrue(created.path("variant").isNull());
+    assertTrue(created.path("id").isTextual());
+    assertFalse(created.has("execution"));
+    assertFalse(created.has("config"));
+
     ObjectNode update = objectMapper.createObjectNode();
-    update.set("execution", created.path("execution"));
-    update.set("config", created.path("config"));
+    update.put("driver", "local");
+    update.put("runtime", "claude");
+    update.putNull("variant");
     update.put("expectedVersion", created.path("version").asText());
     JsonNode updated =
         data(
@@ -492,22 +481,18 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                         .content(update.toString()))
                 .andExpect(status().isOk())
                 .andReturn());
-    assertTrue(updated.path("execution").path("settings").has("variant"));
-    assertTrue(updated.path("execution").path("settings").path("variant").isNull());
+    assertTrue(updated.path("variant").isNull());
+    assertEquals(created.path("id").asText(), updated.path("id").asText());
   }
 
   @Test
-  public void shouldRejectMalformedModelRefsAndDatabaseIdContracts() throws Exception {
+  public void shouldRejectInvalidAgentReferencesAndDatabaseIdContracts() throws Exception {
     String suffix = Long.toString(System.nanoTime());
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setTools(List.of());
-    config.setSkills(List.of());
-    config.setSubagents(List.of());
-
     AgentCreateDTO malformed = new AgentCreateDTO();
     malformed.setName("malformed-agent-" + suffix);
-    malformed.setExecution(execution(" invalid surrounding whitespace "));
-    malformed.setConfig(config);
+    malformed.setDriver("builtin");
+    malformed.setDefaultModelId(UUID.randomUUID());
+    malformed.setVariant("default");
     mockMvc
         .perform(
             post("/api/platform/agents")
@@ -532,8 +517,8 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
 
     AgentCreateDTO idBasedAgent = new AgentCreateDTO();
     idBasedAgent.setName("id-based-agent-" + suffix);
-    idBasedAgent.setExecution(execution("acceptance-stub"));
-    idBasedAgent.setConfig(config);
+    idBasedAgent.setDriver("local");
+    idBasedAgent.setRuntime("claude");
     ObjectNode unknownAgentBody = objectMapper.valueToTree(idBasedAgent);
     unknownAgentBody.put("unknownField", "1");
     mockMvc
@@ -605,14 +590,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .andExpect(status().isCreated())
                 .andReturn());
 
+    UUID modelId = UUID.fromString(createdModel.path("id").asText());
     AgentCreateDTO agent = new AgentCreateDTO();
     agent.setName(agentName);
-    agent.setExecution(execution(oldModelName));
-    AgentConfigDTO agentConfig = new AgentConfigDTO();
-    agentConfig.setTools(List.of());
-    agentConfig.setSkills(List.of());
-    agentConfig.setSubagents(List.of());
-    agent.setConfig(agentConfig);
+    agent.setDriver("builtin");
+    agent.setDefaultModelId(modelId);
+    agent.setVariant("default");
     mockMvc
         .perform(
             post("/api/platform/agents")
@@ -660,14 +643,12 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     assertEquals(providerName, listedRenamedModel.path("providerName").asText());
     assertEquals("1", listedRenamedModel.path("version").asText());
 
-    // 4. 验证 Agent 精确引用新全局名称（包含斜杠和空格），且版本递增为 1
+    // 4. Agent keeps its model UUID after model rename, and its version increments to 1.
     JsonNode agentPage =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode listedAgent = findAgent(agentPage, agentName);
-    assertEquals(
-        newModelName, listedAgent.path("execution").path("settings").path("modelName").asText());
-    assertEquals(
-        "default", listedAgent.path("execution").path("settings").path("variant").asText());
+    assertEquals(modelId.toString(), listedAgent.path("defaultModelId").asText());
+    assertEquals("default", listedAgent.path("variant").asText());
     assertEquals("1", listedAgent.path("version").asText());
 
     // 5. 即使目标 Model 属于另一个 Provider，rename 仍返回 409 duplicate。
@@ -739,9 +720,7 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
     JsonNode agentPageAfterConflict =
         data(mockMvc.perform(get("/api/platform/agents")).andExpect(status().isOk()).andReturn());
     JsonNode agentAfterConflict = findAgent(agentPageAfterConflict, agentName);
-    assertEquals(
-        newModelName,
-        agentAfterConflict.path("execution").path("settings").path("modelName").asText());
+    assertEquals(modelId.toString(), agentAfterConflict.path("defaultModelId").asText());
     assertEquals("1", agentAfterConflict.path("version").asText());
 
     // 6. 验证 expectedVersion 过期时触发 CAS 版本冲突 409
@@ -777,18 +756,14 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.errors.resource").doesNotExist());
   }
 
-  /** Agent 配置中选择未知工具时，校验器在产生处给出的 validation 直接到达 HTTP 边界。 */
+  /** Invalid flat Agent tool selections are rejected at the HTTP boundary. */
   @Test
-  void shouldRejectAgentConfigSelectionsAtTheHttpBoundary() throws Exception {
+  void shouldRejectUnknownAgentToolsAtTheHttpBoundary() throws Exception {
     String agentName = "config-boundary-" + System.nanoTime();
-    AgentConfigDTO createConfig = new AgentConfigDTO();
-    createConfig.setTools(List.of());
-    createConfig.setSkills(List.of());
-    createConfig.setSubagents(List.of());
     AgentCreateDTO create = new AgentCreateDTO();
     create.setName(agentName);
-    create.setExecution(execution("acceptance-stub"));
-    create.setConfig(createConfig);
+    create.setDriver("local");
+    create.setRuntime("claude");
     mockMvc
         .perform(
             post("/api/platform/agents")
@@ -796,14 +771,11 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
                 .content(objectMapper.writeValueAsString(create)))
         .andExpect(status().isCreated());
 
-    AgentConfigDTO config = new AgentConfigDTO();
-    config.setTools(List.of("missing_tool"));
-    config.setSkills(List.of());
-    config.setSubagents(List.of());
     AgentUpdateDTO update = new AgentUpdateDTO();
     update.setExpectedVersion(0L);
-    update.setExecution(execution("acceptance-stub"));
-    update.setConfig(config);
+    update.setDriver("local");
+    update.setRuntime("claude");
+    update.setTools(List.of("missing_tool"));
 
     mockMvc
         .perform(
@@ -858,13 +830,6 @@ public class AgentProviderModelControllerTest extends WebPostgresTestSupport {
           .andExpect(jsonPath("$.code").value("validation"))
           .andExpect(jsonPath("$.detail").value("credential must use the SET operation on create"));
     }
-  }
-
-  private static HarnessExecutionSelectionDTO execution(String modelName) {
-    HarnessExecutionSelectionDTO execution = new HarnessExecutionSelectionDTO();
-    execution.setDriver("builtin");
-    execution.setSettings(jsonObject(Map.of("modelName", modelName, "variant", "default")));
-    return execution;
   }
 
   private JsonNode data(MvcResult result) throws Exception {

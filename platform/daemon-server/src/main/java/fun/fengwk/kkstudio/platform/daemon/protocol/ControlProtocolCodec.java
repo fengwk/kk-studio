@@ -2,6 +2,11 @@ package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import com.google.protobuf.InvalidProtocolBufferException;
 
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+
 /**
  * 控制协议的 protobuf binary codec 与领域映射。
  *
@@ -10,8 +15,8 @@ import com.google.protobuf.InvalidProtocolBufferException;
  */
 public final class ControlProtocolCodec {
 
-  /** 控制协议版本；用于握手与 426 升级载荷。 */
-  public static final int PROTOCOL_VERSION = 4;
+  /** Control protocol version checked in protected REGISTER. */
+  public static final int PROTOCOL_VERSION = 5;
 
   private ControlProtocolCodec() {}
 
@@ -44,6 +49,19 @@ public final class ControlProtocolCodec {
   /** 校验后编码为一条带四字节长度前缀的帧。 */
   public static byte[] encodeFrame(Envelope envelope) {
     return ControlFraming.frame(encodeBinary(envelope));
+  }
+
+  /** Read exactly one length-prefixed control envelope from an ordered byte stream. */
+  public static Envelope readFrame(InputStream input) throws IOException {
+    int length = new DataInputStream(input).readInt();
+    if (length <= 0 || length > ControlFraming.MAX_MESSAGE_BYTES) {
+      throw new ControlProtocolException("invalid control frame length");
+    }
+    byte[] payload = input.readNBytes(length);
+    if (payload.length != length) {
+      throw new EOFException("truncated control frame");
+    }
+    return decodeBinary(payload);
   }
 
   private static void requireMessageLength(byte[] bytes) {

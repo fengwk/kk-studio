@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.storage.persistence.SessionBlobRefRepository
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageObjectCleanupRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
+import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3ReadinessProbe;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
@@ -248,9 +249,14 @@ public class S3StorageConfiguration {
       StorageUploadService storageUploadService,
       StorageBlobManager storageBlobManager,
       StorageObjectCleanupService storageObjectCleanupService,
+      TempUploadReceiptRepository tempReceipts,
       StorageMaintenanceProperties properties) {
     return new StorageMaintenance(
-        storageUploadService, storageBlobManager, storageObjectCleanupService, properties);
+        storageUploadService,
+        storageBlobManager,
+        storageObjectCleanupService,
+        tempReceipts,
+        properties);
   }
 
   /** Session blob 引用边的显式 owner：insert/delete 与 blob retain/release 成对维护（MANDATORY 事务）。 */

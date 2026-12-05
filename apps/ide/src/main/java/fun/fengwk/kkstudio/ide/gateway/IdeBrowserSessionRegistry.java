@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.ide.gateway;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -35,7 +36,17 @@ public final class IdeBrowserSessionRegistry {
       String viewId,
       long bindingEpoch,
       String workspacePath,
-      UUID userId) {
+      UUID userId,
+      @Nullable UUID chatSpaceId) {
+
+    public Session(
+        DaemonConnectionIdentity identity,
+        String viewId,
+        long bindingEpoch,
+        String workspacePath,
+        UUID userId) {
+      this(identity, viewId, bindingEpoch, workspacePath, userId, null);
+    }
 
     public Session {
       identity = Objects.requireNonNull(identity, "identity");
@@ -79,6 +90,16 @@ public final class IdeBrowserSessionRegistry {
       long bindingEpoch,
       String workspacePath,
       UUID userId) {
+    return open(identity, viewId, bindingEpoch, workspacePath, userId, null);
+  }
+
+  public String open(
+      DaemonConnectionIdentity identity,
+      String viewId,
+      long bindingEpoch,
+      String workspacePath,
+      UUID userId,
+      @Nullable UUID chatSpaceId) {
     Objects.requireNonNull(identity, "identity");
     Objects.requireNonNull(viewId, "viewId");
     Objects.requireNonNull(workspacePath, "workspacePath");
@@ -92,11 +113,15 @@ public final class IdeBrowserSessionRegistry {
       reclaim(identity, viewId, bindingEpoch, now);
       String existingToken = tokenBySessionKey.get(key);
       SessionState existing = existingToken == null ? null : sessions.get(existingToken);
-      if (existing != null
-          && existing.binding.workspacePath().equals(workspacePath)
-          && existing.binding.userId().equals(userId)) {
-        existing.expiresAt = now.plus(sessionTtl);
-        return existingToken;
+      if (existing != null) {
+        if (!Objects.equals(existing.binding.chatSpaceId(), chatSpaceId)) {
+          throw new IllegalStateException("IDE binding authorization scope cannot change");
+        }
+        if (existing.binding.workspacePath().equals(workspacePath)
+            && existing.binding.userId().equals(userId)) {
+          existing.expiresAt = now.plus(sessionTtl);
+          return existingToken;
+        }
       }
       if (existingToken != null) {
         removeSession(existingToken);
@@ -104,7 +129,7 @@ public final class IdeBrowserSessionRegistry {
       String token = newToken();
       SessionState session =
           new SessionState(
-              new Session(identity, viewId, bindingEpoch, workspacePath, userId),
+              new Session(identity, viewId, bindingEpoch, workspacePath, userId, chatSpaceId),
               now.plus(sessionTtl));
       sessions.put(token, session);
       tokenBySessionKey.put(key, token);

@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -34,6 +36,7 @@ import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -51,11 +54,23 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private ModelRepository modelRepository;
   @Autowired private AgentRepository agentRepository;
   @Autowired private PlatformTransactionManager transactionManager;
+  @Autowired private JdbcTemplate jdbc;
+  private UUID ownerId;
+
+  @BeforeEach
+  void createOwner() {
+    ownerId = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        ownerId,
+        "catalog-lock-" + ownerId.toString().substring(0, 8));
+  }
 
   @Test
   void providerDeleteCannotCommitAfterModelCreationHoldingProviderLock() throws Exception {
     String suffix = Long.toString(System.nanoTime());
-    ProviderDTO provider = providerService.createProvider(provider("lock-provider-" + suffix));
+    ProviderDTO provider =
+        providerService.createProvider(ownerId, provider("lock-provider-" + suffix));
     ModelCreateDTO modelCreate = model(provider.getName(), "lock-model-" + suffix);
     AtomicReference<ModelDTO> createdModel = new AtomicReference<>();
     CountDownLatch childCreated = new CountDownLatch(1);
@@ -69,8 +84,9 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
               () ->
                   transaction.executeWithoutResult(
                       status -> {
-                        assertNotNull(providerRepository.getByNameForUpdate(provider.getName()));
-                        createdModel.set(modelService.createModel(modelCreate));
+                        assertNotNull(
+                            providerRepository.getByNameForUpdate(ownerId, provider.getName()));
+                        createdModel.set(modelService.createModel(ownerId, modelCreate));
                         childCreated.countDown();
                         await(releaseChildTransaction);
                       }));
@@ -83,7 +99,8 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 assertThrows(
                     DomainException.class,
                     () ->
-                        providerService.deleteProvider(provider.getName(), provider.getVersion()));
+                        providerService.deleteProvider(
+                            ownerId, provider.getName(), provider.getVersion()));
                 return null;
               });
       assertTrue(deleteStarted.await(5, TimeUnit.SECONDS));
@@ -91,24 +108,24 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
 
       modelCreation.get(5, TimeUnit.SECONDS);
       providerDeletion.get(5, TimeUnit.SECONDS);
-      assertNotNull(modelRepository.getByName(modelCreate.getName()));
-      assertNotNull(providerRepository.getByName(provider.getName()));
+      assertNotNull(modelRepository.getByName(ownerId, modelCreate.getName()));
+      assertNotNull(providerRepository.getByName(ownerId, provider.getName()));
     } finally {
       releaseChildTransaction.countDown();
       executor.shutdownNow();
     }
     ModelDTO model = createdModel.get();
-    modelService.deleteModel(model.getName(), model.getVersion());
-    providerService.deleteProvider(provider.getName(), provider.getVersion());
+    modelService.deleteModel(ownerId, model.getName(), model.getVersion());
+    providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
 
   @Test
   void modelDeleteCannotCommitAfterAgentCreationHoldingModelLock() throws Exception {
     String suffix = Long.toString(System.nanoTime());
     ProviderDTO provider =
-        providerService.createProvider(provider("lock-agent-provider-" + suffix));
+        providerService.createProvider(ownerId, provider("lock-agent-provider-" + suffix));
     ModelDTO model =
-        modelService.createModel(model(provider.getName(), "lock-agent-model-" + suffix));
+        modelService.createModel(ownerId, model(provider.getName(), "lock-agent-model-" + suffix));
     AgentCreateDTO agentCreate = agent(model.getName(), "lock-agent-" + suffix);
     AtomicReference<AgentDTO> createdAgent = new AtomicReference<>();
     CountDownLatch childCreated = new CountDownLatch(1);
@@ -122,8 +139,8 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
               () ->
                   transaction.executeWithoutResult(
                       status -> {
-                        assertNotNull(modelRepository.getByNameForUpdate(model.getName()));
-                        createdAgent.set(agentService.createAgent(agentCreate));
+                        assertNotNull(modelRepository.getByNameForUpdate(ownerId, model.getName()));
+                        createdAgent.set(agentService.createAgent(ownerId, agentCreate));
                         childCreated.countDown();
                         await(releaseChildTransaction);
                       }));
@@ -135,7 +152,7 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 deleteStarted.countDown();
                 assertThrows(
                     DomainException.class,
-                    () -> modelService.deleteModel(model.getName(), model.getVersion()));
+                    () -> modelService.deleteModel(ownerId, model.getName(), model.getVersion()));
                 return null;
               });
       assertTrue(deleteStarted.await(5, TimeUnit.SECONDS));
@@ -143,27 +160,30 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
 
       agentCreation.get(5, TimeUnit.SECONDS);
       modelDeletion.get(5, TimeUnit.SECONDS);
-      assertNotNull(agentRepository.getByName(createdAgent.get().getName()));
-      assertNotNull(modelRepository.getByName(model.getName()));
+      assertNotNull(agentRepository.getByName(ownerId, createdAgent.get().getName()));
+      assertNotNull(modelRepository.getByName(ownerId, model.getName()));
     } finally {
       releaseChildTransaction.countDown();
       executor.shutdownNow();
     }
-    agentService.deleteAgent(createdAgent.get().getName(), createdAgent.get().getVersion());
-    modelService.deleteModel(model.getName(), model.getVersion());
-    providerService.deleteProvider(provider.getName(), provider.getVersion());
+    agentService.deleteAgent(
+        ownerId, createdAgent.get().getName(), createdAgent.get().getVersion());
+    modelService.deleteModel(ownerId, model.getName(), model.getVersion());
+    providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
 
   @Test
   void crossReferencedAgentUpdatesUseOneCanonicalLockOrder() throws Exception {
     String suffix = Long.toString(System.nanoTime());
     ProviderDTO provider =
-        providerService.createProvider(provider("cross-agent-provider-" + suffix));
+        providerService.createProvider(ownerId, provider("cross-agent-provider-" + suffix));
     ModelDTO model =
-        modelService.createModel(model(provider.getName(), "cross-agent-model-" + suffix));
+        modelService.createModel(ownerId, model(provider.getName(), "cross-agent-model-" + suffix));
     String modelRef = model.getName();
-    AgentDTO createdAlpha = agentService.createAgent(agent(modelRef, "cross-alpha-" + suffix));
-    AgentDTO createdOmega = agentService.createAgent(agent(modelRef, "cross-omega-" + suffix));
+    AgentDTO createdAlpha =
+        agentService.createAgent(ownerId, agent(modelRef, "cross-alpha-" + suffix));
+    AgentDTO createdOmega =
+        agentService.createAgent(ownerId, agent(modelRef, "cross-omega-" + suffix));
     ExecutorService executor = Executors.newFixedThreadPool(2);
     CountDownLatch ready = new CountDownLatch(2);
     CountDownLatch start = new CountDownLatch(1);
@@ -174,7 +194,9 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 ready.countDown();
                 await(start);
                 return agentService.updateAgent(
-                    createdAlpha.getName(), update(createdAlpha, List.of(createdOmega.getName())));
+                    ownerId,
+                    createdAlpha.getName(),
+                    update(createdAlpha, List.of(createdOmega.getName())));
               });
       Future<AgentDTO> omegaUpdate =
           executor.submit(
@@ -182,23 +204,25 @@ class CatalogParentLockIntegrationTest extends PostgresSpringTestSupport {
                 ready.countDown();
                 await(start);
                 return agentService.updateAgent(
-                    createdOmega.getName(), update(createdOmega, List.of(createdAlpha.getName())));
+                    ownerId,
+                    createdOmega.getName(),
+                    update(createdOmega, List.of(createdAlpha.getName())));
               });
       assertTrue(ready.await(5, TimeUnit.SECONDS));
       start.countDown();
 
       AgentDTO alpha = alphaUpdate.get(5, TimeUnit.SECONDS);
       AgentDTO omega = omegaUpdate.get(5, TimeUnit.SECONDS);
-      alpha = agentService.updateAgent(alpha.getName(), update(alpha, List.of()));
-      omega = agentService.updateAgent(omega.getName(), update(omega, List.of()));
-      agentService.deleteAgent(alpha.getName(), alpha.getVersion());
-      agentService.deleteAgent(omega.getName(), omega.getVersion());
+      alpha = agentService.updateAgent(ownerId, alpha.getName(), update(alpha, List.of()));
+      omega = agentService.updateAgent(ownerId, omega.getName(), update(omega, List.of()));
+      agentService.deleteAgent(ownerId, alpha.getName(), alpha.getVersion());
+      agentService.deleteAgent(ownerId, omega.getName(), omega.getVersion());
     } finally {
       start.countDown();
       executor.shutdownNow();
     }
-    modelService.deleteModel(model.getName(), model.getVersion());
-    providerService.deleteProvider(provider.getName(), provider.getVersion());
+    modelService.deleteModel(ownerId, model.getName(), model.getVersion());
+    providerService.deleteProvider(ownerId, provider.getName(), provider.getVersion());
   }
 
   private ProviderCreateDTO provider(String name) {

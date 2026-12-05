@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.T0;
 import static fun.fengwk.kkstudio.harness.runtime.HarnessRuntimeTestSupport.userMessageCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,7 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.InMemoryHarnessStore;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
@@ -65,6 +67,8 @@ class HarnessRuntimeForkTest {
   void idleSessionForkCopiesHistoryWithoutAcceptingCommands() {
     HarnessRuntimeTestSupport.ContinuationBaseline baseline =
         HarnessRuntimeTestSupport.seedContinuationChain(store, true);
+    // Fork copies history, not an enabled execution permission from the source.
+    runtime.setThreadYolo(new SetThreadYoloCommand(baseline.threadId(), true));
     var fork =
         runtime.createIdleFork(
             baseline.threadId(),
@@ -74,6 +78,7 @@ class HarnessRuntimeForkTest {
             "fork",
             (sessionId, entries) -> {});
 
+    assertFalse(fork.yoloEnabled());
     assertEquals(TestIds.id(901), fork.sessionId());
     assertEquals(1L, fork.nextCommandSequence());
     EntryPath path = store.transaction(tx -> tx.entries().loadPath(fork.headEntryId()));

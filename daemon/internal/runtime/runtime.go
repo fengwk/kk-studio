@@ -82,8 +82,6 @@ type Runtime struct {
 	runMu                  sync.Mutex
 	hasRun                 bool
 	sendCtx                context.Context
-	runCancel              context.CancelFunc
-	runFailure             error
 	updateOps              *update.Operations
 	updateMu               sync.Mutex
 	updateCancel           context.CancelFunc

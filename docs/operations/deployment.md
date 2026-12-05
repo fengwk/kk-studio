@@ -205,8 +205,7 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 3. 部署 App 并指向新库。预检并导入配置 YAML，核对预检结果、Provider 凭据、
    Environment 注册令牌摘要与完整卡片配置（`note` 与 `daemonConfig`）。会话、空间、画布、运行历史与 Blob 引用保留在原库和备份中。
 4. 启动已安装的 Daemon 并验收重连；需要安装时通过 Environment 安装弹窗生成命令并在主机执行。
-   运行中协议版本不一致时，准入端点返回 HTTP 426 + protobuf `UpgradeRequired`，Daemon 据此执行本机受管更新；
-   无法受管更新时需重新覆盖安装。
+   受管在线更新通过已认证的控制连接执行；无法使用受管更新时需重新覆盖安装。
 5. 验收健康、关键业务操作、Environment `READY` 与 Daemon 重连后再切换入口；原库、备份与镜像
    按保留策略冻结，便于回退。
 
@@ -244,7 +243,7 @@ Studio 的登录与资源授权由应用处理。向局域网或公网暴露前�
 | 流量 | 端点 | 要求 |
 | --- | --- | --- |
 | UI 与 REST API | 全部路径，含 SPA 深层路径 | 透传到 App `8080`；App 自行返回 `index.html` fallback |
-| Environment Daemon gateway | `/ws/daemon` | 透传 WebSocket；承载 Daemon 准入、控制流与环境隧道数据面 |
+| Environment Daemon gateway | `/ws/daemon?environmentId=<UUID>` | 透传 WebSocket 与只读路由提示；承载 Noise IK Mux 注册、唯一控制流与 IDE 数据流 |
 | 浏览器 Mux WebSocket | `/ws/client` | 透传 WebSocket；`events` 流承载应用事件，断线后客户端靠 REST snapshot 重新同步，并以新连接身份登记 IDE 使用证明 |
 | 同源 IDE 数据面与固定入口 | `/ide/{environmentId}/{viewId}/` | 透传 HTTP 与 WebSocket upgrade；保持 view route base 与 Host/Origin 转发 |
 

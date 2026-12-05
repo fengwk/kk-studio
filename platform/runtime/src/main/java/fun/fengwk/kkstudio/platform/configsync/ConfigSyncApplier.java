@@ -86,7 +86,8 @@ public class ConfigSyncApplier {
   private final PluginAgentDependencies pluginAgentDependencies;
 
   /** 仅检查计划中可导入的插件；凭据状态不纳入可导出的配置快照。 */
-  List<String> pluginCredentialResets(ConfigSyncPlan plan, ConfigSyncSnapshot snapshot) {
+  List<String> pluginCredentialResets(
+      UUID ownerUserId, ConfigSyncPlan plan, ConfigSyncSnapshot snapshot) {
     Map<String, PluginConfigurationRow> current = new HashMap<>();
     for (PluginConfigurationRow row : snapshot.plugins()) {
       current.put(row.pluginId(), row);
@@ -95,7 +96,10 @@ public class ConfigSyncApplier {
         .filter(
             plugin ->
                 pluginConfigurationService.wouldResetCredentials(
-                    current.get(plugin.pluginId()), plugin.valuesJson()))
+                    ownerUserId,
+                    plugin.pluginId(),
+                    current.get(plugin.pluginId()),
+                    plugin.valuesJson()))
         .map(ConfigSyncPlan.PluginImport::pluginId)
         .sorted()
         .toList();
@@ -110,7 +114,7 @@ public class ConfigSyncApplier {
     applyModels(ownerUserId, plan.models());
     applyEnvironments(plan.environments());
     applyAgents(ownerUserId, plan.agents());
-    applyPlugins(plan, confirmedPluginCredentialResets);
+    applyPlugins(ownerUserId, plan, confirmedPluginCredentialResets);
     if (plan.settings() != null) {
       applySettings(plan.settings());
     }
@@ -227,9 +231,11 @@ public class ConfigSyncApplier {
    *
    * <p>导入只承载普通值，秘密补丁恒为空（全部 KEEP），因此绝不复制或恢复任何凭据。
    */
-  private void applyPlugins(ConfigSyncPlan plan, Set<String> confirmedPluginCredentialResets) {
+  private void applyPlugins(
+      UUID ownerUserId, ConfigSyncPlan plan, Set<String> confirmedPluginCredentialResets) {
     // 计划到写入之间删除的 Agent 无法被配置版本 CAS 发现：先按同一声明批量预锁，再开始任何插件写入。
     pluginAgentDependencies.requireDeclaredAgents(
+        ownerUserId,
         plan.plugins().stream()
             .map(
                 plugin ->
@@ -238,6 +244,7 @@ public class ConfigSyncApplier {
             .toList());
     for (ConfigSyncPlan.PluginImport plugin : plan.plugins()) {
       pluginConfigurationService.configure(
+          ownerUserId,
           plugin.pluginId(),
           plugin.expectedVersion(),
           plugin.valuesJson(),

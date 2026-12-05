@@ -13,6 +13,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthCompleteRequestDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.dto.PluginAuthKindDTO;
@@ -28,11 +30,15 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /** {@link PluginController} 的委托、状态码与 no-store 边界；错误映射由 web 的统一 advice 负责。 */
 class PluginControllerTest {
 
   private static final String VALUES_JSON = "{\"enabled\":true}";
+  private static final UUID OWNER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
+  private static final StudioPrincipal OWNER =
+      new StudioPrincipal(OWNER_ID, "owner", StudioRole.USER);
 
   private PluginManagementService pluginManagementService;
   private PluginController controller;
@@ -46,18 +52,27 @@ class PluginControllerTest {
   @Test
   void listAndDetailReturnTheSafeProjectionDirectly() {
     PluginDTO plugin = samplePluginDTO("my-plugin");
-    when(pluginManagementService.listPlugins()).thenReturn(List.of(plugin));
-    when(pluginManagementService.getPlugin("my-plugin")).thenReturn(plugin);
+    when(pluginManagementService.listPlugins(OWNER_ID)).thenReturn(List.of(plugin));
+    when(pluginManagementService.getPlugin(OWNER_ID, "my-plugin")).thenReturn(plugin);
 
-    assertEquals(List.of(plugin), controller.listPlugins());
-    assertSame(plugin, controller.getPlugin("my-plugin"));
+    ResponseEntity<List<PluginDTO>> list = controller.listPlugins(OWNER);
+    assertEquals("no-store", list.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
+    assertEquals(List.of(plugin), list.getBody());
+    ResponseEntity<PluginDTO> detail = controller.getPlugin(OWNER, "my-plugin");
+    assertEquals("no-store", detail.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
+    assertSame(plugin, detail.getBody());
   }
 
   @Test
   void configurationUpdatePassesTheTypedRequestThrough() {
     PluginDTO applied = samplePluginDTO("my-plugin");
     when(pluginManagementService.updateConfiguration(
-            "my-plugin", 7L, VALUES_JSON, Map.of("apiKey", SecretUpdate.set("secret")), true))
+            OWNER_ID,
+            "my-plugin",
+            7L,
+            VALUES_JSON,
+            Map.of("apiKey", SecretUpdate.set("secret")),
+            true))
         .thenReturn(applied);
 
     PluginConfigurationUpdateRequestDTO request = new PluginConfigurationUpdateRequestDTO();
@@ -66,7 +81,8 @@ class PluginControllerTest {
     request.setConfirmCredentialReset(true);
     request.setSecretPatch(Map.of("apiKey", SecretUpdate.set("secret")));
 
-    ResponseEntity<PluginDTO> response = controller.updateConfiguration("my-plugin", request);
+    ResponseEntity<PluginDTO> response =
+        controller.updateConfiguration(OWNER, "my-plugin", request);
 
     assertEquals(HttpStatus.OK, response.getStatusCode());
     assertEquals("no-store", response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
@@ -78,14 +94,16 @@ class PluginControllerTest {
   void pendingApplicationIsReportedAsAccepted() {
     PluginDTO pending = samplePluginDTO("my-plugin");
     pending.setApplicationError("configuration is saved but this node has not applied it yet");
-    when(pluginManagementService.updateConfiguration("my-plugin", 7L, VALUES_JSON, null, false))
+    when(pluginManagementService.updateConfiguration(
+            OWNER_ID, "my-plugin", 7L, VALUES_JSON, null, false))
         .thenReturn(pending);
 
     PluginConfigurationUpdateRequestDTO request = new PluginConfigurationUpdateRequestDTO();
     request.setExpectedVersion(7L);
     request.setValuesJson(VALUES_JSON);
 
-    ResponseEntity<PluginDTO> response = controller.updateConfiguration("my-plugin", request);
+    ResponseEntity<PluginDTO> response =
+        controller.updateConfiguration(OWNER, "my-plugin", request);
 
     assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
     assertEquals("no-store", response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
@@ -101,17 +119,17 @@ class PluginControllerTest {
     result.setReachability(PluginConnectionCheckDTO.Reachability.REACHABLE);
     result.setAuthentication(PluginConnectionCheckDTO.Authentication.ACCEPTED);
     result.setBrowserSession(PluginConnectionCheckDTO.BrowserSession.UNKNOWN);
-    when(pluginManagementService.checkConnection("my-plugin", 8L)).thenReturn(result);
+    when(pluginManagementService.checkConnection(OWNER_ID, "my-plugin", 8L)).thenReturn(result);
 
     PluginConnectionCheckRequestDTO request = new PluginConnectionCheckRequestDTO();
     request.setExpectedVersion(8L);
     ResponseEntity<PluginConnectionCheckDTO> response =
-        controller.checkConnection("my-plugin", request);
+        controller.checkConnection(OWNER, "my-plugin", request);
 
     assertEquals(HttpStatus.OK, response.getStatusCode());
     assertEquals("no-store", response.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
     assertSame(result, response.getBody());
-    verify(pluginManagementService).checkConnection("my-plugin", 8L);
+    verify(pluginManagementService).checkConnection(OWNER_ID, "my-plugin", 8L);
   }
 
   @Test
@@ -119,24 +137,24 @@ class PluginControllerTest {
     PluginAuthPrepareDTO prepared = new PluginAuthPrepareDTO();
     prepared.setAuthAttemptId("attempt-1");
     prepared.setLoginUrl("https://login.example/cn");
-    when(pluginManagementService.prepareAuth("my-plugin", "CN")).thenReturn(prepared);
+    when(pluginManagementService.prepareAuth(OWNER_ID, "my-plugin", "CN")).thenReturn(prepared);
 
     PluginAuthPrepareRequestDTO prepareRequest = new PluginAuthPrepareRequestDTO();
     prepareRequest.setRegion("CN");
     ResponseEntity<PluginAuthPrepareDTO> preparedResponse =
-        controller.prepareAuth("my-plugin", prepareRequest);
+        controller.prepareAuth(OWNER, "my-plugin", prepareRequest);
     assertEquals(HttpStatus.OK, preparedResponse.getStatusCode());
     assertEquals("no-store", preparedResponse.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
     assertSame(prepared, preparedResponse.getBody());
 
     PluginDTO connected = samplePluginDTO("my-plugin");
-    when(pluginManagementService.completeAuth("my-plugin", "attempt-1", "app://callback"))
+    when(pluginManagementService.completeAuth(OWNER_ID, "my-plugin", "attempt-1", "app://callback"))
         .thenReturn(connected);
     PluginAuthCompleteRequestDTO completeRequest = new PluginAuthCompleteRequestDTO();
     completeRequest.setAuthAttemptId("attempt-1");
     completeRequest.setCallbackUrl("app://callback");
     ResponseEntity<PluginDTO> completedResponse =
-        controller.completeAuth("my-plugin", completeRequest);
+        controller.completeAuth(OWNER, "my-plugin", completeRequest);
     assertEquals(HttpStatus.OK, completedResponse.getStatusCode());
     assertEquals("no-store", completedResponse.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL));
     assertSame(connected, completedResponse.getBody());
@@ -144,11 +162,11 @@ class PluginControllerTest {
 
   @Test
   void disconnectIsIdempotentAndReturnsNoContent() {
-    ResponseEntity<Void> response = controller.disconnect("my-plugin");
+    ResponseEntity<Void> response = controller.disconnect(OWNER, "my-plugin");
 
     assertEquals(HttpStatus.NO_CONTENT, response.getStatusCode());
     assertNull(response.getBody());
-    verify(pluginManagementService).disconnect("my-plugin");
+    verify(pluginManagementService).disconnect(OWNER_ID, "my-plugin");
   }
 
   private static PluginDTO samplePluginDTO(String pluginId) {

@@ -25,7 +25,7 @@ import java.util.concurrent.TimeUnit;
 /** Owner-scoped provider persistence and compare-and-set repository contract. */
 public class ProviderRepositoryTest extends PostgresSpringTestSupport {
 
-  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID OWNER = UUID.randomUUID();
 
   @Autowired private ProviderRepository agentProviderRepository;
   @Autowired private JdbcTemplate jdbc;
@@ -35,7 +35,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
-        "provider-test-owner",
+        "provider-test-" + OWNER.toString().substring(0, 8),
         "unused");
   }
 

@@ -6,6 +6,12 @@ public enum HarnessConflictReason {
   STALE_VERSION,
   /** 新 command batch 的 head / next-command-sequence 游标已过期。 */
   STALE_COMMAND_CURSOR,
+  /** The head proposed for a new turn is no longer current. */
+  TURN_HEAD_CHANGED,
+  /** An execution root still has an accepted input or unsettled execution. */
+  TURN_BUSY,
+  /** The explicit target is no longer active for this actor. */
+  TURN_TARGET_INACTIVE,
   /** 同一 idempotencyKey 携带了不同 payload。 */
   IDEMPOTENCY_KEY_REUSED,
   /** 仅 batch 的一部分 command 已存在。 */

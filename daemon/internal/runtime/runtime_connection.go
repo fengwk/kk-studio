@@ -33,12 +33,7 @@ type controlAttempt struct {
 	active  atomic.Pointer[activeConnection]
 	mu      sync.Mutex
 	pending bool
-	status  int
-	target  string
 }
-
-// statusUpgradeRequired is the handshake rejection that asks the daemon to install a newer release.
-const statusUpgradeRequired = 426
 
 func newControlAttempt(runtime *Runtime) *controlAttempt {
 	return &controlAttempt{runtime: runtime}
@@ -58,8 +53,8 @@ func (a *controlAttempt) bind(active *activeConnection) {
 	}
 }
 
-// NotifyGoaway retires the generation on a graceful control GOAWAY. Other error codes stay on the
-// ordinary disconnect path.
+// NotifyGoaway retires the generation after the transport completes a graceful control drain. Other
+// error codes stay on the ordinary disconnect path.
 func (a *controlAttempt) NotifyGoaway(code uint32) {
 	if code != 0 {
 		return
@@ -75,30 +70,6 @@ func (a *controlAttempt) NotifyGoaway(code uint32) {
 	a.runtime.retireConnection(active)
 }
 
-// NotifyUpgradeFailed records a handshake rejection so the run loop can apply upgrade policy for the
-// attempt that observed it.
-func (a *controlAttempt) NotifyUpgradeFailed(statusCode int, upgradeRequired *protocol.UpgradeRequired) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.status = statusCode
-	a.target = ""
-	if upgradeRequired != nil {
-		a.target = upgradeRequired.GetTargetVersion()
-	}
-}
-
-// upgradeRejection reports whether this attempt observed a 426 rejection and, if the body carried a
-// parsable UpgradeRequired, the version the platform requires.
-func (a *controlAttempt) upgradeRejection() (rejected bool, targetVersion string) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.status != statusUpgradeRequired {
-		return false, ""
-	}
-	a.status = 0
-	return true, a.target
-}
-
 // Run reconnects the injected control transport and retains accepted invocations across connection generations.
 func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	r.runMu.Lock()
@@ -111,7 +82,6 @@ func (r *Runtime) Run(ctx context.Context) (runErr error) {
 	runCtx, cancel := context.WithCancel(ctx)
 	r.mu.Lock()
 	r.sendCtx = runCtx
-	r.runCancel = cancel
 	r.mu.Unlock()
 	heartbeatDone := make(chan struct{})
 	sweepDone := make(chan struct{})
@@ -147,10 +117,7 @@ func (r *Runtime) shutDown(runCtx context.Context, cancel context.CancelFunc, he
 		r.cancelAndWait()
 		return nil
 	})
-	r.mu.RLock()
-	failure := r.runFailure
-	r.mu.RUnlock()
-	*runErr = errors.Join(*runErr, failure, aggregateShutdownFailures(r.ShutdownFailures()))
+	*runErr = errors.Join(*runErr, aggregateShutdownFailures(r.ShutdownFailures()))
 }
 
 // serveGenerations dials one generation at a time and applies the retry policy between attempts.
@@ -160,7 +127,7 @@ func (r *Runtime) serveGenerations(runCtx context.Context) error {
 		attempt := newControlAttempt(r)
 		connection, err := r.options.Connections.Connect(runCtx, attempt)
 		if err != nil {
-			done, dialErr := r.handleDialFailure(runCtx, attempt, err, delay)
+			done, dialErr := r.handleDialFailure(runCtx, err, delay)
 			if done {
 				return dialErr
 			}
@@ -207,45 +174,18 @@ func (r *Runtime) serveGenerations(runCtx context.Context) error {
 	}
 }
 
-// handleDialFailure applies the registration and upgrade policy for one failed attempt and reports
-// whether the run loop must stop, along with the error that ends it.
-func (r *Runtime) handleDialFailure(runCtx context.Context, attempt *controlAttempt, dialErr error, delay time.Duration) (bool, error) {
+// handleDialFailure applies the registration rejection and reconnect policy for a failed attempt.
+func (r *Runtime) handleDialFailure(runCtx context.Context, dialErr error, delay time.Duration) (bool, error) {
 	if runCtx.Err() != nil {
 		return true, nil
 	}
 	if errors.Is(dialErr, ErrRegistrationRejected) {
 		return true, dialErr
 	}
-	if rejected, targetVersion := attempt.upgradeRejection(); rejected {
-		keepRunning := r.beginManagedUpdate(runCtx, targetVersion)
-		if runCtx.Err() != nil {
-			return true, nil
-		}
-		if !keepRunning {
-			return true, errProtocolUpgradeRequired
-		}
-	}
 	if !waitReconnect(runCtx, delay) {
 		return true, nil
 	}
 	return false, nil
-}
-
-// errProtocolUpgradeRequired is the terminal failure for a 426 the daemon cannot upgrade out of.
-var errProtocolUpgradeRequired = errors.New("daemon requires protocol upgrade")
-
-// stopRun records the terminal runtime failure and stops the run loop. It serves paths that are not
-// driven by an inbound frame, such as a managed update a 426 rejection required.
-func (r *Runtime) stopRun(cause error) {
-	r.mu.Lock()
-	if r.runFailure == nil {
-		r.runFailure = cause
-	}
-	cancel := r.runCancel
-	r.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
 }
 
 // retireConnection closes one generation exactly once, releasing its binding and IDE work, and

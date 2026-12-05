@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.ServletException;
@@ -184,6 +185,89 @@ class StudioAccountFilterTest {
                 error ->
                     error instanceof DomainException domain
                         && "ADMIN_REQUIRED".equals(domain.reason())));
+  }
+
+  @Test
+  void signedInUserCanManageOwnPluginsWithoutAdminRole() throws Exception {
+    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
+    String[][] routes = {
+      {"/api/me/plugins", "GET"},
+      {"/api/me/plugins/my-plugin/configuration", "PUT"},
+      {"/api/me/plugins/my-plugin/auth", "DELETE"}
+    };
+    for (String[] route : routes) {
+      String path = route[0];
+      String method = route[1];
+      MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+      if (!"GET".equals(method)) {
+        request.addHeader("Origin", "http://localhost");
+      }
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      filter.doFilter(
+          request,
+          response,
+          (req, res) -> {
+            assertEquals(owner, request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
+            response.setStatus(200);
+          });
+      assertEquals(200, response.getStatus());
+      assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+    }
+  }
+
+  @Test
+  void signedInUserCanManageOwnEnvironmentsWithoutAdminRole() throws Exception {
+    StudioPrincipal owner = new StudioPrincipal(UUID.randomUUID(), "owner", StudioRole.USER);
+    when(accounts.authenticate(null)).thenReturn(Optional.of(owner));
+    for (String path :
+        new String[] {
+          "/api/platform/environments",
+          "/api/platform/environments/11111111-1111-1111-1111-111111111111/archive"
+        }) {
+      MockHttpServletRequest request =
+          new MockHttpServletRequest(path.endsWith("/archive") ? "POST" : "GET", path);
+      request.addHeader("Origin", "http://localhost");
+      MockHttpServletResponse response = new MockHttpServletResponse();
+      filter.doFilter(
+          request,
+          response,
+          (req, res) -> {
+            assertEquals(owner, request.getAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE));
+            response.setStatus(200);
+          });
+      assertEquals(200, response.getStatus());
+    }
+  }
+
+  @Test
+  void daemonBindSkipsBrowserCookieAuthenticationAndStillDisablesCaching() throws Exception {
+    MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/daemon/bind");
+    request.setCookies(new Cookie(StudioBrowserSession.COOKIE, "must-not-authenticate"));
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    filter.doFilter(
+        request,
+        response,
+        (req, res) -> {
+          assertEquals("no-store", response.getHeader(HttpHeaders.CACHE_CONTROL));
+          response.setStatus(200);
+        });
+
+    assertEquals(200, response.getStatus());
+    verifyNoInteractions(accounts);
+  }
+
+  @Test
+  void shellScriptsDoNotRequireBrowserAuthentication() throws Exception {
+    MockHttpServletRequest request =
+        new MockHttpServletRequest(
+            "GET",
+            "/api/platform/environments/11111111-1111-1111-1111-111111111111/install-script");
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> response.setStatus(204));
+    assertEquals(204, response.getStatus());
+    verifyNoInteractions(accounts);
   }
 
   private void authorizeAdmin() {

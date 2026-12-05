@@ -12,24 +12,6 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 )
 
-func TestShouldBootstrapH2XConnect(t *testing.T) {
-	for _, tc := range []struct {
-		args []string
-		want bool
-	}{
-		{args: nil, want: true},
-		{args: []string{"--version"}, want: true},
-		{args: []string{"--lsp-profiles"}, want: true},
-		{args: []string{h2xconnectBootstrapArg}, want: false},
-		{args: []string{"__native-helper", "/tmp/state"}, want: false},
-		{args: []string{"__lock-helper", "/tmp/state"}, want: false},
-	} {
-		if got := shouldBootstrapH2XConnect(tc.args); got != tc.want {
-			t.Errorf("shouldBootstrapH2XConnect(%q) = %t, want %t", tc.args, got, tc.want)
-		}
-	}
-}
-
 func TestRunInternalCommand_DispatchesNativeHelpers(t *testing.T) {
 	for _, args := range [][]string{{"__native-helper"}, {"__lock-helper"}} {
 		code, handled := runInternalCommand(args)
@@ -201,9 +183,6 @@ func commandConfigFixture(t *testing.T) string {
 	path := filepath.Join(directory, "daemon.json")
 	content := `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(directory, "daemon.token"), []byte("token\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return path

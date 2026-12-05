@@ -29,8 +29,8 @@ import java.util.regex.Pattern;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public class StudioAccountFilter extends OncePerRequestFilter {
-  private static final Pattern DAEMON_SCRIPT =
-      Pattern.compile("/api/platform/environments/[^/]+/(?:install|uninstall)-script");
+  private static final Pattern HOST_SCRIPTS =
+      Pattern.compile("/api/platform/environments/[0-9a-fA-F-]{36}/(?:install|uninstall)-script");
   private static final Set<String> DIRECTORIES =
       Set.of(
           "/api/platform/agent-summaries",
@@ -64,11 +64,15 @@ public class StudioAccountFilter extends OncePerRequestFilter {
     if (api) {
       response.setHeader("Cache-Control", "no-store");
     }
-    boolean socket = path.equals(ClientWebSocketHandler.PATH);
     boolean read = "GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod());
+    if (("POST".equals(request.getMethod()) && path.equals("/api/daemon/bind"))
+        || (read && HOST_SCRIPTS.matcher(path).matches())) {
+      chain.doFilter(request, response);
+      return;
+    }
+    boolean socket = path.equals(ClientWebSocketHandler.PATH);
     boolean login = "POST".equals(request.getMethod()) && path.equals("/api/auth/login");
-    if ((!api && !socket && !under(path, "/ide"))
-        || (read && DAEMON_SCRIPT.matcher(path).matches())) {
+    if (!api && !socket && !under(path, "/ide")) {
       chain.doFilter(request, response);
       return;
     }
@@ -91,6 +95,7 @@ public class StudioAccountFilter extends OncePerRequestFilter {
           under(path, "/api/users")
               || under(path, "/api/admin")
               || (under(path, "/api/platform")
+                  && !under(path, "/api/platform/environments")
                   && !under(path, "/api/platform/storage/uploads")
                   && !isPersonalCatalog(path)
                   && !(read

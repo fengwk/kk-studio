@@ -11,6 +11,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.hash.Sha256;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +30,11 @@ public class ChatSpaceCanvases {
     this.spaces = spaces;
     this.jdbc = jdbc;
     this.canvases = canvases;
+  }
+
+  /** Called by the directory projection with IDs already checked for membership. */
+  public Map<UUID, String> findTitles(Collection<UUID> ids) {
+    return canvases.findTitles(ids);
   }
 
   public record CreateRequest(@Nullable UUID groupId, String title, long expectedTreeVersion) {}
@@ -80,6 +87,22 @@ public class ChatSpaceCanvases {
         .param("version", space.treeVersion() + 1)
         .update();
     return new CreatedCanvas(canvasId, spaces.advanceTree(spaceId));
+  }
+
+  /** Renames a placed Canvas document and advances the directory version atomically. */
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public long rename(
+      UUID actor,
+      UUID spaceId,
+      UUID canvasId,
+      String title,
+      long expectedTreeVersion,
+      long expectedRevision) {
+    var space = spaces.lockMember(actor, spaceId);
+    requireTreeVersion(space, expectedTreeVersion);
+    placement(spaceId, canvasId);
+    canvases.rename(canvasId, title, expectedRevision);
+    return spaces.advanceTree(spaceId);
   }
 
   /** Removes the placement and deeply deletes its Canvas in the same transaction. */

@@ -69,7 +69,7 @@ public class ConfigSyncService {
     ConfigSyncParser.ParsedDocument document =
         parser.parse(request == null ? null : request.getYaml());
     ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
-    ConfigSyncPlan plan = planner.plan(document, snapshot);
+    ConfigSyncPlan plan = planner.plan(ownerUserId, document, snapshot);
     Set<ConfigSyncRef> existing = new HashSet<>(graph.existingRefs(snapshot));
     List<ConfigSyncRef> created = new ArrayList<>();
     List<ConfigSyncRef> updated = new ArrayList<>();
@@ -81,7 +81,10 @@ public class ConfigSyncService {
       }
     }
     return new ConfigSyncImportCheckDTO(
-        created, updated, plan.skipped(), applier.pluginCredentialResets(plan, snapshot));
+        created,
+        updated,
+        plan.skipped(),
+        applier.pluginCredentialResets(ownerUserId, plan, snapshot));
   }
 
   /** 重新校验后事务导入；跳过项必须获得显式部分导入授权。 */
@@ -90,7 +93,8 @@ public class ConfigSyncService {
       UUID ownerUserId, ConfigSyncImportRequestDTO request) {
     String yaml = request == null ? null : request.getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(yaml);
-    ConfigSyncPlan plan = planner.plan(document, snapshotReader.read(ownerUserId));
+    ConfigSyncSnapshot snapshot = snapshotReader.read(ownerUserId);
+    ConfigSyncPlan plan = planner.plan(ownerUserId, document, snapshot);
     if (!plan.skipped().isEmpty() && !Boolean.TRUE.equals(request.getAllowPartial())) {
       throw DomainException.validation(RESOURCE, "partial import requires explicit confirmation");
     }

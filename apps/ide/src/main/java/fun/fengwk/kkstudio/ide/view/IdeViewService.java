@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeOpenMode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.OneTimeTicketStore;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.ReadDeadline;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
@@ -71,6 +72,7 @@ public class IdeViewService {
   private final IdeCommandCaller caller;
   private final IdeSnapshots snapshotBoundary;
   private final IdeBindings bindings;
+  private final ChatSpaceAccess chatSpaceAccess;
   private final SessionBlobAccess sessionBlobAccess;
   private final StorageBlobContentService blobContentService;
 
@@ -80,6 +82,7 @@ public class IdeViewService {
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
       Duration commandTimeout,
+      ChatSpaceAccess chatSpaceAccess,
       SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService) {
     this.transport = Objects.requireNonNull(transport, "transport");
@@ -90,6 +93,7 @@ public class IdeViewService {
     this.snapshotBoundary =
         new IdeSnapshots(caller, transport, requiredSnapshots, bootstrapTickets);
     this.bindings = new IdeBindings(transport, browserUse, snapshotBoundary);
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
     this.sessionBlobAccess = Objects.requireNonNull(sessionBlobAccess, "sessionBlobAccess");
     this.blobContentService = Objects.requireNonNull(blobContentService, "blobContentService");
   }
@@ -108,13 +112,16 @@ public class IdeViewService {
             IdeUuids.requireInput(request.connectionId(), "connectionId"));
     UUID claimId = IdeUuids.requireInput(request.claimId(), "claimId");
     IdeOpenIntent intent;
+    UUID chatSpaceId;
     long intentRevision;
     try {
       intentRevision = DecimalLongs.parsePositive(request.intentRevision(), "intentRevision");
       intent = request.toIntent();
+      chatSpaceId = request.parsedChatSpaceId();
     } catch (IllegalArgumentException error) {
       throw DomainException.validation("environment", error.getMessage());
     }
+    requireEnvironmentUse(userId, environmentId, chatSpaceId);
 
     DaemonConnectionIdentity identity = bindings.requireReady(environmentId);
     UUID candidate = IdeProtocol.protocolUuid(identity.daemonInstanceId(), "daemonInstanceId");
@@ -138,9 +145,10 @@ public class IdeViewService {
       throw IdeProtocol.staleBinding("IDE admission belongs to a different daemon instance");
     }
     snapshotBoundary.requireCurrentGeneration(identity);
+    requireEnvironmentUse(userId, environmentId, chatSpaceId);
     if (intent instanceof IdeOpenIntent.Recover
         || permit.decision() == IdeOpenAdmission.Decision.REPLAY) {
-      return readOpenResult(admission, identity, null);
+      return readOpenResult(admission, identity, null, chatSpaceId);
     }
 
     IdeOpenMode mode;
@@ -149,7 +157,7 @@ public class IdeViewService {
     if (intent instanceof IdeOpenIntent.Resume resume) {
       mode = IdeOpenMode.RESUME;
       expectedEpoch = resume.expectedBindingEpoch();
-      requireResumableView(admission, identity, expectedEpoch);
+      requireResumableView(admission, identity, expectedEpoch, chatSpaceId);
     } else {
       mode = IdeOpenMode.CREATE;
       expectedEpoch = 0;
@@ -162,11 +170,12 @@ public class IdeViewService {
     }
 
     snapshotBoundary.requireCurrentGeneration(identity);
+    requireEnvironmentUse(userId, environmentId, chatSpaceId);
     IdeCall result;
     try {
       result = caller.call(environmentId, openCommand(admission, mode, expectedEpoch, directory));
     } catch (IdeCommandCaller.IdeOutcomeUnknownException error) {
-      return readOpenResult(admission, identity, error);
+      return readOpenResult(admission, identity, error, chatSpaceId);
     }
     if (!result.identity().equals(identity)) {
       throw IdeProtocol.staleBinding("IDE open result belongs to a replaced daemon instance");
@@ -184,11 +193,14 @@ public class IdeViewService {
                     IdeProtocol.protocolFailure(
                         "daemon opened view is missing from its IDE snapshot"));
     requireOpenResult(admission, view);
-    return publishOpen(identity, view, userId, false, true);
+    return publishOpen(identity, view, userId, false, true, chatSpaceId);
   }
 
   private void requireResumableView(
-      IdeOpenAdmission.Request admission, DaemonConnectionIdentity identity, long expectedEpoch) {
+      IdeOpenAdmission.Request admission,
+      DaemonConnectionIdentity identity,
+      long expectedEpoch,
+      UUID chatSpaceId) {
     bindings.requireKnownUserIfPresent(admission.userId(), identity, admission.viewId());
     IdeViewSnapshotStore.View existing =
         snapshotBoundary
@@ -208,6 +220,8 @@ public class IdeViewService {
     if (existing.bindingEpoch() != expectedEpoch) {
       throw IdeProtocol.staleBinding("IDE view binding has been replaced");
     }
+    bindings.requireSameScope(
+        admission.userId(), identity, admission.viewId(), existing.bindingEpoch(), chatSpaceId);
     bindings.verifyOrRecoverViewUser(admission.userId(), identity, existing);
   }
 
@@ -237,7 +251,8 @@ public class IdeViewService {
   private EnvironmentIdeViewDTO readOpenResult(
       IdeOpenAdmission.Request admission,
       DaemonConnectionIdentity identity,
-      IdeCommandCaller.IdeOutcomeUnknownException unknown) {
+      IdeCommandCaller.IdeOutcomeUnknownException unknown,
+      UUID chatSpaceId) {
     DaemonConnectionIdentity current =
         transport.connectionIdentity(admission.environmentId()).orElse(null);
     if (current == null) {
@@ -277,7 +292,8 @@ public class IdeViewService {
     boolean requiresResume =
         !admission.identity().eventNodeId().equals(view.eventNodeId())
             || !admission.identity().connectionId().equals(view.connectionId());
-    return publishOpen(identity, view, admission.userId(), requiresResume, unknown != null);
+    return publishOpen(
+        identity, view, admission.userId(), requiresResume, unknown != null, chatSpaceId);
   }
 
   private static void requireOpenResult(
@@ -314,12 +330,14 @@ public class IdeViewService {
       IdeViewSnapshotStore.View view,
       UUID userId,
       boolean requiresResume,
-      boolean confirmedFirst) {
+      boolean confirmedFirst,
+      UUID chatSpaceId) {
     if (confirmedFirst) {
-      bindings.confirmOpenUser(userId, identity, view);
+      bindings.confirmOpenUser(userId, identity, view, chatSpaceId);
     } else {
       bindings.requireCurrentOpenView(identity, view);
       bindings.requireUser(userId, identity, view.viewId());
+      bindings.requireSameScope(userId, identity, view.viewId(), view.bindingEpoch(), chatSpaceId);
     }
     EnvironmentIdeViewDTO dto = IdeProtocol.toDto(identity, view);
     dto.setRequiresResume(requiresResume);
@@ -330,7 +348,12 @@ public class IdeViewService {
     Instant expiresAt = Instant.now().plus(OneTimeTicketStore.DEFAULT_TTL);
     String ticket =
         bootstrapTickets.issue(
-            identity, view.viewId().toString(), view.bindingEpoch(), view.workspacePath(), userId);
+            identity,
+            view.viewId().toString(),
+            view.bindingEpoch(),
+            view.workspacePath(),
+            userId,
+            chatSpaceId);
     dto.setEntryExpiresAt(expiresAt);
     dto.setEntryUrl(
         IdeGatewayConstants.ROUTE_PREFIX
@@ -421,7 +444,8 @@ public class IdeViewService {
             request.getExpectedDaemonInstanceId(),
             requiredPrincipal.userId());
     StorageBlob blob =
-        sessionBlobAccess.requireActiveBlob(requiredPrincipal, parsedSessionId, parsedResourceId);
+        sessionBlobAccess.requireChatSpaceActiveBlob(
+            requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
     requireSupportedAttachmentType(blob.getMediaType());
     byte[] bytes =
         blobContentService.withBlobStream(
@@ -440,7 +464,8 @@ public class IdeViewService {
             bindingEpoch,
             request.getExpectedDaemonInstanceId(),
             requiredPrincipal.userId());
-    sessionBlobAccess.requireActiveBlob(requiredPrincipal, parsedSessionId, parsedResourceId);
+    sessionBlobAccess.requireChatSpaceActiveBlob(
+        requiredPrincipal.userId(), parsedSessionId, parsedResourceId);
     IdeCommand command =
         bindingCommand(
                 IdeAction.OPEN_ATTACHMENT,
@@ -576,10 +601,24 @@ public class IdeViewService {
             .filter(
                 view ->
                     userId.equals(bindings.boundUser(identity, view.viewId(), view.bindingEpoch())))
+            .filter(
+                view -> {
+                  IdeBindings.AuthorizationScope scope =
+                      bindings.authorizationScope(identity, view.viewId(), view.bindingEpoch());
+                  return scope != null
+                      && chatSpaceAccess.canUseEnv(
+                          userId, environmentId.value(), scope.chatSpaceId());
+                })
             .map(IdeProtocol::toManagedWindow)
             .toList();
     snapshotBoundary.requireCurrentGeneration(identity);
     return windows;
+  }
+
+  private void requireEnvironmentUse(UUID userId, EnvironmentId environmentId, UUID chatSpaceId) {
+    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), chatSpaceId)) {
+      throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
+    }
   }
 
   private Binding requireAuthorizedBinding(
@@ -614,6 +653,12 @@ public class IdeViewService {
             expectedDaemonInstanceId,
             userId);
     bindings.requireUser(userId, binding.identity(), viewId);
+    IdeBindings.AuthorizationScope scope =
+        bindings.authorizationScope(binding.identity(), viewId, bindingEpoch);
+    if (scope == null) {
+      throw IdeProtocol.staleBinding("IDE authorization scope is unavailable; resume the view");
+    }
+    requireEnvironmentUse(userId, environmentId, scope.chatSpaceId());
     return binding;
   }
 

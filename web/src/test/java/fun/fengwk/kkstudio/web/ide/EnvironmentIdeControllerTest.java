@@ -54,6 +54,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
@@ -74,6 +75,7 @@ import java.util.stream.Stream;
 class EnvironmentIdeControllerTest {
 
   private static final UUID ENV_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
   private static final String VIEW_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   private static final String DOCUMENT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
   private static final String EVENT_NODE_ID = "11111111-1111-4111-8111-111111111111";
@@ -148,7 +150,7 @@ class EnvironmentIdeControllerTest {
             put("/api/ide/environments/" + ENV_ID + "/views/" + VIEW_ID)
                 .locale(Locale.US)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(openViewBody("/workspace")))
+                .content(openViewBody("/workspace", CHAT_SPACE_ID.toString())))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.viewId").value(VIEW_ID))
         .andExpect(jsonPath("$.environmentId").value(ENV_ID.toString()))
@@ -171,6 +173,7 @@ class EnvironmentIdeControllerTest {
     assertEquals(CLAIM_ID, create.claimId());
     assertEquals("1", create.intentRevision());
     assertEquals("/workspace", create.directory());
+    assertEquals(CHAT_SPACE_ID.toString(), create.chatSpaceId());
   }
 
   /** 零根视图在 HTTP 契约上缺省 directory，但仍带权威 workspacePath。 */
@@ -399,6 +402,12 @@ class EnvironmentIdeControllerTest {
     verifyNoInteractions(ideOwnerRouter);
   }
 
+  private static ChatSpaceAccess allowedChatSpaceAccess() {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.canUseEnv(PRINCIPAL.userId(), ENV_ID, null)).thenReturn(true);
+    return access;
+  }
+
   /**
    * 意图：坏目录（空白/超长/控制字符）在真实服务链路与统一 Advice 组合下必须是 400 {@code validation}，而不是穿透为 500；OPEN_VIEW 与
    * CHANGE_DIRECTORY 共用同一 wire 事实源，且失败不产生任何 Daemon 命令（无 Native 视图副作用）。
@@ -415,6 +424,7 @@ class EnvironmentIdeControllerTest {
             mock(IdeBrowserUseAccess.class),
             new IdeViewSnapshotStore(environmentId -> Optional.empty()),
             Duration.ofSeconds(5),
+            allowedChatSpaceAccess(),
             mock(SessionBlobAccess.class),
             mock(StorageBlobContentService.class));
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
@@ -566,9 +576,13 @@ class EnvironmentIdeControllerTest {
   }
 
   private static String openViewBody(String directory) throws Exception {
+    return openViewBody(directory, null);
+  }
+
+  private static String openViewBody(String directory, String chatSpaceId) throws Exception {
     return OBJECT_MAPPER.writeValueAsString(
         new EnvironmentIdeOpenViewDTO.Create(
-            DOCUMENT_ID, EVENT_NODE_ID, CONNECTION_ID, CLAIM_ID, "1", directory));
+            DOCUMENT_ID, EVENT_NODE_ID, CONNECTION_ID, CLAIM_ID, "1", directory, chatSpaceId));
   }
 
   /** 记录发出的 IDE 命令的传输替身：真实服务链路只需证明坏目录未产生任何命令。 */

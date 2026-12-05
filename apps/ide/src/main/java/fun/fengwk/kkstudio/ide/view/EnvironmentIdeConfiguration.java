@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.gateway.IdeBootstrapTicketService;
 import fun.fengwk.kkstudio.ide.gateway.IdeBrowserSessionRegistry;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
@@ -51,6 +52,7 @@ public class EnvironmentIdeConfiguration {
       IdeBootstrapTicketService bootstrapTickets,
       IdeBrowserUseAccess browserUse,
       IdeViewSnapshotStore snapshots,
+      ChatSpaceAccess chatSpaceAccess,
       SessionBlobAccess sessionBlobAccess,
       StorageBlobContentService blobContentService) {
     return new IdeViewService(
@@ -59,6 +61,7 @@ public class EnvironmentIdeConfiguration {
         browserUse,
         snapshots,
         IdeViewService.DEFAULT_COMMAND_TIMEOUT,
+        chatSpaceAccess,
         sessionBlobAccess,
         blobContentService);
   }

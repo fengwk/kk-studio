@@ -74,15 +74,25 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
         ("kk-studio/harness/oneshot/" + taskId).getBytes(StandardCharsets.UTF_8));
   }
 
+  /**
+   * The public plugin port has no Actor argument, so it cannot authorize a private Agent lookup.
+   */
   @Override
   public UUID submit(String agentName, String systemText, List<PluginPromptContent> contents) {
+    throw new IllegalStateException("plugin prompt task requires an explicit Actor identity");
+  }
+
+  /** Explicit host-side entry point; callers must pass the authenticated plugin Actor. */
+  public UUID submit(
+      UUID actorUserId, String agentName, String systemText, List<PluginPromptContent> contents) {
+    Objects.requireNonNull(actorUserId, "actorUserId");
     Objects.requireNonNull(agentName, "agentName");
     Objects.requireNonNull(contents, "contents");
     if (contents.isEmpty()) {
       throw new IllegalArgumentException("prompt contents must not be empty");
     }
     List<PluginPromptContent> ordered = List.copyOf(contents);
-    var settings = settingsMaterializer.materialize(agentName);
+    var settings = settingsMaterializer.materialize(actorUserId, agentName);
     // request hash 只基于 durable-safe 的文本/媒体占位形态计算：瞬时流与宿主消息结构不进入 command codec。
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(placeholderMessage(systemText, ordered));

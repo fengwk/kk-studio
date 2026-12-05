@@ -30,7 +30,7 @@ import {
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
-import { createHttpClient, httpJson, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
+import { createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
 import { canonicalUuid, createWorkspaceSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
@@ -95,6 +95,8 @@ class CaseContext {
     this.baseUrl = baseUrl
     this.request = client?.request ?? ((path, { method = 'GET', body, timeoutMs, headers } = {}) =>
       httpJson(baseUrl, method, path, body, timeoutMs, headers))
+    this.callAnonymous = (method, requestPath, body, timeoutMs) =>
+      httpJsonAnonymous(baseUrl, method, requestPath, body, timeoutMs)
     this.openWebSocket = client?.openWebSocket ?? ((path) => openStudioWebSocket(baseUrl, path))
     this.daemonEnv = daemonEnv
     this.real = real

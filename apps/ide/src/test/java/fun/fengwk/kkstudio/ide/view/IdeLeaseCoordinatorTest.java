@@ -23,6 +23,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonIdeLease;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
@@ -284,6 +285,7 @@ class IdeLeaseCoordinatorTest {
           mock(IdeBrowserUseAccess.class),
           mock(IdeViewSnapshotStore.class),
           IdeViewService.DEFAULT_COMMAND_TIMEOUT,
+          mock(ChatSpaceAccess.class),
           mock(SessionBlobAccess.class),
           mock(StorageBlobContentService.class));
     }

@@ -406,7 +406,7 @@ const moduleDependencies = {
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
   'platform/plugin-api': ['common'],
-  'platform/daemon-server': ['common', 'harness-environment'],
+  'platform/daemon-server': ['common', 'harness-environment', 'mux'],
   'platform/runtime': [
     'common',
     'work',
@@ -1046,6 +1046,20 @@ function checkTableOwnership() {
              'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
              'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
            ].includes(relativePath)))
+        ) {
+          continue
+        }
+        // ChatSpace 的平台目录只返回账号名、资产标识、所有权和在线状态。
+        if (
+          readOnly && ['studio_user', 'agent', 'environment', 'environment_connection'].includes(table) &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceDirectoryInputs.java'
+        ) {
+          continue
+        }
+        // Environment 凭据准入只读账号启用状态；共享边由 ChatSpace 自己维护。
+        if (
+          table === 'studio_user' && readOnly &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java'
         ) {
           continue
         }

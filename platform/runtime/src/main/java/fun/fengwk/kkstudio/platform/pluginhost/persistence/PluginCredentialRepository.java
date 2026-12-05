@@ -17,21 +17,19 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * {@code plugin_credential} 存取：每个已认证 Plugin 至多一行。
- *
- * <p>所有写入都以 {@code version} 做 CAS 并让它 +1；刷新路径额外要求持有自己的刷新租约，因此迟到的终结、调用期拒绝与人工替换互不覆盖。
- */
+/** {@code plugin_credential} 存取：每个所有者的每个已认证 Plugin 至多一行。 */
 @Repository
 public class PluginCredentialRepository {
 
   private static final String COLUMNS =
-      "plugin_id, payload_json, region, expires_at, next_refresh_at, status, last_refreshed_at,"
-          + " last_refresh_error, refresh_lease_token, refresh_lease_until, generation, version";
+      "owner_user_id, generation, plugin_id, payload_json, region, expires_at, next_refresh_at,"
+          + " status, last_refreshed_at, last_refresh_error, refresh_lease_token,"
+          + " refresh_lease_until, version";
 
   private static final RowMapper<PluginCredentialRow> ROW_MAPPER =
       (rs, row) ->
           new PluginCredentialRow(
+              rs.getObject("owner_user_id", UUID.class),
               rs.getObject("generation", UUID.class),
               rs.getString("plugin_id"),
               rs.getString("payload_json"),
@@ -51,33 +49,44 @@ public class PluginCredentialRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  public Optional<PluginCredentialRow> find(String pluginId) {
-    return jdbc.sql("select " + COLUMNS + " from plugin_credential where plugin_id = :pluginId")
+  public Optional<PluginCredentialRow> find(UUID ownerUserId, String pluginId) {
+    return jdbc.sql(
+            "select "
+                + COLUMNS
+                + " from plugin_credential where owner_user_id = :ownerUserId and plugin_id = :pluginId")
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .query(ROW_MAPPER)
         .optional();
   }
 
-  /** 一条语句取得配置和凭据，不能组合两个不同提交时刻的数据。 */
-  public Optional<ConfiguredCredential> findConfigured(String pluginId) {
+  /** 一条语句取得该所有者的配置和凭据，不能组合两个不同提交时刻的数据。 */
+  public Optional<ConfiguredCredential> findConfigured(UUID ownerUserId, String pluginId) {
     return jdbc.sql(
-            """
-            select credential.*, configuration.values_json
-            from plugin_credential credential
-            join plugin_configuration configuration using (plugin_id)
-            where credential.plugin_id = :pluginId
-            """)
+            "select credential.*, configuration.values_json, configuration.version as config_version"
+                + " from plugin_credential credential"
+                + " join plugin_configuration configuration"
+                + " on configuration.owner_user_id = credential.owner_user_id"
+                + " and configuration.plugin_id = credential.plugin_id"
+                + " where credential.owner_user_id = :ownerUserId"
+                + " and credential.plugin_id = :pluginId")
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .query(
             (rs, row) ->
-                new ConfiguredCredential(rs.getString("values_json"), ROW_MAPPER.mapRow(rs, row)))
+                new ConfiguredCredential(
+                    rs.getLong("config_version"),
+                    rs.getString("values_json"),
+                    ROW_MAPPER.mapRow(rs, row)))
         .optional();
   }
 
-  public record ConfiguredCredential(String valuesJson, PluginCredentialRow credential) {}
+  public record ConfiguredCredential(
+      long configVersion, String valuesJson, PluginCredentialRow credential) {}
 
   /** 写入一份新的已连接凭据：没有行时插入，有行时整体替换并清空刷新状态。 */
   public void upsertConnected(
+      UUID ownerUserId,
       String pluginId,
       String payloadJson,
       String region,
@@ -86,10 +95,11 @@ public class PluginCredentialRepository {
     jdbc.sql(
             """
             insert into plugin_credential (
-                plugin_id, payload_json, region, expires_at, next_refresh_at, status)
-            values (:pluginId, :payloadJson, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
-            on conflict (plugin_id) do update
-            set payload_json = excluded.payload_json,
+                owner_user_id, plugin_id, payload_json, region, expires_at, next_refresh_at, status)
+            values (:ownerUserId, :pluginId, :payloadJson, :region, :expiresAt, :nextRefreshAt, 'CONNECTED')
+            on conflict (owner_user_id, plugin_id) do update
+            set generation = gen_random_uuid(),
+                payload_json = excluded.payload_json,
                 region = excluded.region,
                 expires_at = excluded.expires_at,
                 next_refresh_at = excluded.next_refresh_at,
@@ -101,6 +111,7 @@ public class PluginCredentialRepository {
                 version = plugin_credential.version + 1,
                 updated_at = current_timestamp
             """)
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .param("payloadJson", payloadJson)
         .param("region", region)
@@ -109,22 +120,27 @@ public class PluginCredentialRepository {
         .update();
   }
 
-  public void delete(String pluginId) {
-    jdbc.sql("delete from plugin_credential where plugin_id = :pluginId")
+  public void delete(UUID ownerUserId, String pluginId) {
+    jdbc.sql(
+            "delete from plugin_credential where owner_user_id = :ownerUserId and plugin_id = :pluginId")
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .update();
   }
 
-  /** 调用期确定性拒绝：只作废同一代、同一版本的凭据。 */
-  public boolean rejectUsed(String pluginId, UUID generation, long version, String error) {
+  /** 调用期确定性拒绝：只作废同一所有者、同一代、同一版本的凭据。 */
+  public boolean rejectUsed(
+      UUID ownerUserId, String pluginId, UUID generation, long version, String error) {
     return jdbc.sql(
                 """
                 update plugin_credential
                 set status = 'REAUTH_REQUIRED', last_refresh_error = :error,
                     version = version + 1, updated_at = current_timestamp
-                where plugin_id = :pluginId and generation = :generation and version = :version
+                where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and generation = :generation and version = :version
                 """)
             .param("error", error)
+            .param("ownerUserId", ownerUserId)
             .param("pluginId", pluginId)
             .param("generation", generation)
             .param("version", version)
@@ -132,36 +148,65 @@ public class PluginCredentialRepository {
         == 1;
   }
 
+  /** 配置变化但凭据保留时切换其代际，使所有已发出的凭据句柄失效。若刷新租约仍在行上， 远端结果可能已发生，故将凭据标为结果未知而不允许立即重放。 */
+  public void advanceGeneration(UUID ownerUserId, String pluginId) {
+    jdbc.sql(
+            """
+            update plugin_credential
+            set generation = gen_random_uuid(), version = version + 1,
+                status = case when refresh_lease_token is not null
+                    then 'REFRESH_UNCERTAIN' else status end,
+                last_refresh_error = case when refresh_lease_token is not null
+                    then :uncertainError else last_refresh_error end,
+                refresh_lease_token = null, refresh_lease_until = null,
+                updated_at = current_timestamp
+            where owner_user_id = :ownerUserId and plugin_id = :pluginId
+            """)
+        .param("uncertainError", PluginCredentialRow.GENERATION_ADVANCED_ERROR)
+        .param("ownerUserId", ownerUserId)
+        .param("pluginId", pluginId)
+        .update();
+  }
+
   /** 租约在数据库时钟下已过期而未终结的刷新结果未知：收敛为 {@code REFRESH_UNCERTAIN}。 */
   public int markExpiredLeasesUncertain(List<String> pluginIds, String error) {
     return jdbc.sql(
             """
-            update plugin_credential
+            update plugin_credential credential
             set status = 'REFRESH_UNCERTAIN', last_refresh_error = :error,
                 refresh_lease_token = null, refresh_lease_until = null,
                 version = version + 1, updated_at = current_timestamp
-            where plugin_id in (:pluginIds)
-              and refresh_lease_token is not null and refresh_lease_until <= statement_timestamp()
+            where credential.plugin_id in (:pluginIds)
+              and exists (
+                  select 1 from plugin_configuration configuration
+                  where configuration.owner_user_id = credential.owner_user_id
+                    and configuration.plugin_id = credential.plugin_id)
+              and credential.refresh_lease_token is not null
+              and credential.refresh_lease_until <= statement_timestamp()
             """)
         .param("pluginIds", pluginIds)
         .param("error", error)
         .update();
   }
 
-  /** 领取一条到期的无租约交互凭据并签发刷新租约；已过期的非空租约必须先收敛为结果未知，绝不直接抢占重放。 */
+  /** 领取某个已安装 Plugin 的到期凭据并签发刷新租约；扫描跨所有者进行。已过期的非空租约必须 先收敛为结果未知，绝不直接抢占重放。 */
   public Optional<PluginCredentialRow> claimDue(
       List<String> pluginIds, Duration leaseDuration, UUID leaseToken) {
     return jdbc.sql(
             """
             with claimable as (
-                select plugin_id from plugin_credential
-                where plugin_id in (:pluginIds)
-                  and status in ('CONNECTED', 'REFRESH_FAILED')
-                  and next_refresh_at <= statement_timestamp()
-                  and refresh_lease_token is null
-                order by next_refresh_at, plugin_id
+                select credential.owner_user_id, credential.plugin_id
+                from plugin_credential credential
+                join plugin_configuration configuration
+                  on configuration.owner_user_id = credential.owner_user_id
+                 and configuration.plugin_id = credential.plugin_id
+                where credential.plugin_id in (:pluginIds)
+                  and credential.status in ('CONNECTED', 'REFRESH_FAILED')
+                  and credential.next_refresh_at <= statement_timestamp()
+                  and credential.refresh_lease_token is null
+                order by credential.next_refresh_at, credential.plugin_id, credential.owner_user_id
                 limit 1
-                for update skip locked
+                for update of credential skip locked
             )
             update plugin_credential credential
             set refresh_lease_token = :leaseToken,
@@ -169,7 +214,8 @@ public class PluginCredentialRepository {
                     + :leaseMillis * interval '1 millisecond',
                 version = credential.version + 1, updated_at = current_timestamp
             from claimable
-            where credential.plugin_id = claimable.plugin_id
+            where credential.owner_user_id = claimable.owner_user_id
+              and credential.plugin_id = claimable.plugin_id
             returning credential.*
             """)
         .param("pluginIds", pluginIds)
@@ -194,7 +240,8 @@ public class PluginCredentialRepository {
                     last_refreshed_at = :refreshedAt, last_refresh_error = null,
                     refresh_lease_token = null, refresh_lease_until = null,
                     version = version + 1, updated_at = current_timestamp
-                where plugin_id = :pluginId and refresh_lease_token = :leaseToken
+                where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
                 """)
             .param("payloadJson", payloadJson)
@@ -202,7 +249,9 @@ public class PluginCredentialRepository {
             .param("expiresAt", toOffsetDateTime(expiresAt))
             .param("nextRefreshAt", toOffsetDateTime(nextRefreshAt))
             .param("refreshedAt", toOffsetDateTime(refreshedAt))
+            .param("ownerUserId", claimed.ownerUserId())
             .param("pluginId", claimed.pluginId())
+            .param("generation", claimed.generation())
             .param("leaseToken", claimed.refreshLeaseToken())
             .param("version", claimed.version())
             .update()
@@ -221,13 +270,16 @@ public class PluginCredentialRepository {
                     last_refresh_error = :error,
                     refresh_lease_token = null, refresh_lease_until = null,
                     version = version + 1, updated_at = current_timestamp
-                where plugin_id = :pluginId and refresh_lease_token = :leaseToken
+                where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version
                 """)
             .param("status", status.name())
             .param("nextRefreshAt", toOffsetDateTime(nextRefreshAt))
             .param("error", error)
+            .param("ownerUserId", claimed.ownerUserId())
             .param("pluginId", claimed.pluginId())
+            .param("generation", claimed.generation())
             .param("leaseToken", claimed.refreshLeaseToken())
             .param("version", claimed.version())
             .update()
@@ -239,10 +291,13 @@ public class PluginCredentialRepository {
     return jdbc.sql(
                 """
                 select count(*) from plugin_credential
-                where plugin_id = :pluginId and refresh_lease_token = :leaseToken
+                where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and generation = :generation and refresh_lease_token = :leaseToken
                   and version = :version and refresh_lease_until > statement_timestamp()
                 """)
+            .param("ownerUserId", claimed.ownerUserId())
             .param("pluginId", claimed.pluginId())
+            .param("generation", claimed.generation())
             .param("leaseToken", claimed.refreshLeaseToken())
             .param("version", claimed.version())
             .query(Long.class)
@@ -250,14 +305,19 @@ public class PluginCredentialRepository {
         == 1L;
   }
 
-  /** 未被刷新租约持有的最早下一次刷新时刻，用于调度下一次扫描。 */
+  /** 所有者已安装 Plugin 的最早下一次刷新时刻，用于调度下一次扫描。 */
   public Optional<Instant> earliestRefreshAt(List<String> pluginIds) {
     return jdbc
         .sql(
             """
-            select min(next_refresh_at) from plugin_credential
-            where plugin_id in (:pluginIds) and status in ('CONNECTED', 'REFRESH_FAILED')
-              and (refresh_lease_token is null or refresh_lease_until <= statement_timestamp())
+            select min(credential.next_refresh_at) from plugin_credential credential
+            join plugin_configuration configuration
+              on configuration.owner_user_id = credential.owner_user_id
+             and configuration.plugin_id = credential.plugin_id
+            where credential.plugin_id in (:pluginIds)
+              and credential.status in ('CONNECTED', 'REFRESH_FAILED')
+              and (credential.refresh_lease_token is null
+                   or credential.refresh_lease_until <= statement_timestamp())
             """)
         .param("pluginIds", pluginIds)
         .query((rs, row) -> toInstant(rs.getObject(1, OffsetDateTime.class)))

@@ -5,153 +5,108 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigCodec;
-import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/**
- * {@code environment} 的 JdbcClient 仓库：卡片读取、两种行锁、CAS 写与硬删除；安装码使用普通列并与配置写入共享同一行锁。
- *
- * <p>所有写方法都要求调用方已开启真实外层事务。稳定 Environment 的 create/update/delete 在写入成功后于同一事务连接发布 {@code
- * environment_changed}，通知失败会连同写入一起回滚。安装码签发不推进版本；兑换在同一语句中清空 code、轮换 token 并递增版本。 显式保存配置或轮换 token
- * 会撤销未兑换安装码，仅修改备注不会。
- */
+/** Environment persistence. Owner management writes hold the asset row's exclusive lock. */
 @Repository
 public class EnvironmentRepository {
-
-  private static final String COLUMNS =
-      "id, name, note, registration_token_hash, daemon_config::text as daemon_config_json, version, "
-          + "created_at, updated_at";
-
-  static final String UPDATE_BY_ID_SQL =
+  private static final String SELECT =
       """
-      update environment
-      set registration_token_hash = :registrationTokenHash,
-          note = :note,
-          daemon_config = cast(:daemonConfigJson as jsonb),
-          install_code_hash = case
-              when registration_token_hash is distinct from :registrationTokenHash
-                  or daemon_config is distinct from cast(:daemonConfigJson as jsonb) then null
-              else install_code_hash
-          end,
-          install_code_expires_at = case
-              when registration_token_hash is distinct from :registrationTokenHash
-                  or daemon_config is distinct from cast(:daemonConfigJson as jsonb) then null
-              else install_code_expires_at
-          end,
-          updated_at = greatest(updated_at, current_timestamp),
-          version = version + 1
-      where id = :id and version = :expectedVersion
+      select id, owner_user_id, name, note, registration_token_hash,
+             daemon_config::text as daemon_config_json, version, archived_at, created_at, updated_at
+      from environment
       """;
-
-  private static final String INSERT_SQL =
-      """
-      insert into environment (
-          id, name, note, registration_token_hash, daemon_config, created_at, updated_at, version
-      ) values (
-          :id, :name, :note, :registrationTokenHash, cast(:daemonConfigJson as jsonb),
-          current_timestamp, current_timestamp, 0
-      )
-      """;
-
-  private static final String SAVE_INSTALL_CODE_SQL =
-      """
-      update environment
-      set install_code_hash = :codeHash,
-          install_code_expires_at = statement_timestamp() + interval '5 minutes'
-      where id = :environmentId and version = :expectedVersion
-      returning install_code_expires_at
-      """;
-
-  private static final String REDEEM_INSTALL_CODE_SQL =
-      """
-      update environment
-      set install_code_hash = null,
-          install_code_expires_at = null,
-          registration_token_hash = :registrationTokenHash,
-          updated_at = greatest(updated_at, current_timestamp),
-          version = version + 1
-      where id = :environmentId
-        and version = :expectedVersion
-        and install_code_hash = :codeHash
-        and install_code_expires_at > statement_timestamp()
-      returning version
-      """;
-
   private static final RowMapper<Environment> ROW_MAPPER = EnvironmentRepository::mapRow;
 
-  private final JdbcClient jdbcClient;
+  private final JdbcClient jdbc;
   private final EnvironmentChangeNotifier notifier;
 
-  public EnvironmentRepository(JdbcClient jdbcClient, EnvironmentChangeNotifier notifier) {
-    this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
-    this.notifier = Objects.requireNonNull(notifier, "notifier");
+  public EnvironmentRepository(JdbcClient jdbc, EnvironmentChangeNotifier notifier) {
+    this.jdbc = jdbc;
+    this.notifier = notifier;
   }
 
-  public List<Environment> listNewestFirst() {
-    return jdbcClient
-        .sql(
-            "select "
-                + COLUMNS
-                + " from environment order by updated_at desc, created_at desc, name asc")
+  public List<Environment> listNewestFirst(UUID owner) {
+    return jdbc.sql(SELECT + "where owner_user_id = :owner order by updated_at desc, id")
+        .param("owner", owner)
         .query(ROW_MAPPER)
         .list();
   }
 
-  /** 按 {@code name asc} 列出全部 Environment（含 registrationTokenHash），用于一次性导出快照。 */
+  /** The configuration export contains no MCP credentials. */
   public List<Environment> listAll() {
-    return jdbcClient
-        .sql("select " + COLUMNS + " from environment order by name asc")
-        .query(ROW_MAPPER)
+    return jdbc.sql(SELECT + "where archived_at is null order by name, id")
+        .query(
+            (rs, rowNum) -> {
+              Environment environment = mapRow(rs, rowNum);
+              environment.setDaemonConfig(DaemonConfigCodec.redact(environment.getDaemonConfig()));
+              return environment;
+            })
         .list();
   }
 
   public Environment getById(UUID id) {
-    return findOne("select " + COLUMNS + " from environment where id = :id", "id", id);
+    return jdbc.sql(SELECT + "where id = :id")
+        .param("id", id)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
+  /** Legacy internal consumers cannot resolve ambiguous names. */
   public Environment getByName(String name) {
-    return findOne("select " + COLUMNS + " from environment where name = :name", "name", name);
+    List<Environment> matches =
+        jdbc.sql(SELECT + "where name = :name and archived_at is null limit 2")
+            .param("name", name)
+            .query(ROW_MAPPER)
+            .list();
+    return matches.size() == 1 ? matches.getFirst() : null;
   }
 
-  public Environment getByRegistrationTokenHash(String registrationTokenHash) {
-    return findOne(
-        "select "
-            + COLUMNS
-            + " from environment where registration_token_hash = :registrationTokenHash",
-        "registrationTokenHash",
-        registrationTokenHash);
+  public Environment getByRegistrationTokenHash(String hash) {
+    return jdbc.sql(
+            SELECT
+                + """
+        where registration_token_hash = :hash and archived_at is null
+          and exists (select 1 from studio_user u where u.id = owner_user_id and u.disabled_at is null)
+        """)
+        .param("hash", hash)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
-  public Environment lockById(UUID id) {
-    return findOne("select " + COLUMNS + " from environment where id = :id for update", "id", id);
-  }
-
-  public boolean existsByName(String name) {
-    return jdbcClient
-        .sql("select count(1) > 0 from environment where name = :name")
-        .param("name", name)
-        .query(Boolean.class)
-        .single();
+  public Environment findOwned(UUID owner, UUID id, boolean lock) {
+    return jdbc.sql(
+            SELECT + "where owner_user_id = :owner and id = :id" + (lock ? " for update" : ""))
+        .param("owner", owner)
+        .param("id", id)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
   public boolean create(Environment environment) {
     EnvironmentChangeNotifier.requireTransaction();
     boolean created =
-        jdbcClient
-                .sql(INSERT_SQL)
+        jdbc.sql(
+                    """
+        insert into environment(id, owner_user_id, name, note, daemon_config, registration_token_hash)
+        values (:id, :owner, :name, :note, cast(:config as jsonb), :hash)
+        """)
                 .param("id", environment.getId())
+                .param("owner", environment.getOwnerUserId())
                 .param("name", environment.getName())
                 .param("note", environment.getNote())
-                .param("registrationTokenHash", environment.getRegistrationTokenHash())
-                .param("daemonConfigJson", DaemonConfigCodec.write(environment.getDaemonConfig()))
+                .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
+                .param("hash", environment.getRegistrationTokenHash())
                 .update()
             == 1;
     if (created) {
@@ -160,17 +115,20 @@ public class EnvironmentRepository {
     return created;
   }
 
-  /** CAS 原子更新备注、完整配置与 registrationTokenHash；name 是不可变身份，绝不参与更新。 */
   public boolean updateById(Environment environment, long expectedVersion) {
     EnvironmentChangeNotifier.requireTransaction();
     boolean updated =
-        jdbcClient
-                .sql(UPDATE_BY_ID_SQL)
-                .param("registrationTokenHash", environment.getRegistrationTokenHash())
-                .param("note", environment.getNote())
-                .param("daemonConfigJson", DaemonConfigCodec.write(environment.getDaemonConfig()))
+        jdbc.sql(
+                    """
+        update environment set note = :note, daemon_config = cast(:config as jsonb),
+          version = version + 1, updated_at = greatest(updated_at, current_timestamp)
+        where id = :id and owner_user_id = :owner and archived_at is null and version = :version
+        """)
                 .param("id", environment.getId())
-                .param("expectedVersion", expectedVersion)
+                .param("owner", environment.getOwnerUserId())
+                .param("note", environment.getNote())
+                .param("config", DaemonConfigCodec.write(environment.getDaemonConfig()))
+                .param("version", expectedVersion)
                 .update()
             == 1;
     if (updated) {
@@ -179,102 +137,118 @@ public class EnvironmentRepository {
     return updated;
   }
 
-  public boolean deleteById(UUID id, long expectedVersion) {
+  public boolean deleteById(UUID owner, UUID id, long expectedVersion) {
     EnvironmentChangeNotifier.requireTransaction();
     boolean deleted =
-        jdbcClient
-                .sql("delete from environment where id = :id and version = :expectedVersion")
+        jdbc.sql(
+                    "delete from environment where id = :id and owner_user_id = :owner and version = :version")
                 .param("id", id)
-                .param("expectedVersion", expectedVersion)
+                .param("owner", owner)
+                .param("version", expectedVersion)
                 .update()
             == 1;
     if (deleted) {
-      // 连接行随 environment 级联删除，同一 environment 的通知已覆盖级联，不另造连接级来源。
       notifier.environmentChanged(id);
     }
     return deleted;
   }
 
-  /**
-   * 保存或覆盖 Environment 行上的临时安装 code；不修改配置，不递增 CAS 版本。
-   *
-   * <p>调用方必须在锁定同一 Environment 行的事务中执行，并通过 {@code expectedVersion} 证明签发基于当前配置版本。失效时间由数据库时间
-   * 加上固定五分钟窗口生成，返回实际写入的过期时间。
-   */
-  public Optional<Instant> saveInstallCode(
-      UUID environmentId, long expectedVersion, String codeHash) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(codeHash, "codeHash");
+  public void archive(UUID owner, UUID id) {
     EnvironmentChangeNotifier.requireTransaction();
-    return jdbcClient
-        .sql(SAVE_INSTALL_CODE_SQL)
-        .param("environmentId", environmentId)
-        .param("expectedVersion", expectedVersion)
-        .param("codeHash", codeHash)
-        .query(
-            (rs, rowNum) ->
-                PostgresJdbcTypes.toInstant(
-                    rs.getObject("install_code_expires_at", OffsetDateTime.class)))
-        .optional();
+    jdbc.sql(
+            """
+        update environment set archived_at = statement_timestamp(), registration_token_hash = null,
+          bind_code_hash = null, bind_code_expires_at = null, version = version + 1,
+          updated_at = greatest(updated_at, current_timestamp)
+        where id = :id and owner_user_id = :owner and archived_at is null
+        """)
+        .param("id", id)
+        .param("owner", owner)
+        .update();
+    notifier.environmentArchived(id);
   }
 
-  /**
-   * 原子兑换安装 code：在数据库时间下严格校验摘要与有效期后，清空 code、轮换注册凭证并递增版本。
-   *
-   * <p>调用方必须在锁定同一 Environment 行的事务中执行；摘要不匹配、已过期或版本不匹配时返回空且不写入任何字段。返回值是兑换后的新 CAS
-   * 版本，脚本必须使用该版本而不是兑换前版本。
-   */
-  public Optional<Long> redeemInstallCode(
-      UUID environmentId, long expectedVersion, String codeHash, String registrationTokenHash) {
-    Objects.requireNonNull(environmentId, "environmentId");
-    Objects.requireNonNull(codeHash, "codeHash");
-    Objects.requireNonNull(registrationTokenHash, "registrationTokenHash");
+  public Instant saveBindCode(UUID owner, UUID id, String codeHash) {
     EnvironmentChangeNotifier.requireTransaction();
-    Optional<Long> redeemed =
-        jdbcClient
-            .sql(REDEEM_INSTALL_CODE_SQL)
-            .param("environmentId", environmentId)
-            .param("expectedVersion", expectedVersion)
-            .param("codeHash", codeHash)
-            .param("registrationTokenHash", registrationTokenHash)
-            .query(Long.class)
+    return jdbc.sql(
+            """
+        update environment set bind_code_hash = :hash,
+          bind_code_expires_at = statement_timestamp() + interval '5 minutes'
+        where id = :id and owner_user_id = :owner and archived_at is null
+        returning bind_code_expires_at
+        """)
+        .param("id", id)
+        .param("owner", owner)
+        .param("hash", codeHash)
+        .query((rs, rowNum) -> instant(rs, "bind_code_expires_at"))
+        .single();
+  }
+
+  /** Lock the enabled owner before writing the asset, serializing with account disable. */
+  public Optional<String> redeemBindCode(UUID id, String codeHash, String tokenHash) {
+    EnvironmentChangeNotifier.requireTransaction();
+    Optional<UUID> owner =
+        jdbc.sql(
+                """
+        select u.id from studio_user u join environment e on e.owner_user_id = u.id
+        where e.id = :id and u.disabled_at is null for share of u
+        """)
+            .param("id", id)
+            .query(UUID.class)
             .optional();
-    redeemed.ifPresent(ignored -> notifier.environmentChanged(environmentId));
-    return redeemed;
+    if (owner.isEmpty()) {
+      return Optional.empty();
+    }
+    // Wait for any reissue or archive before measuring expiry in the update statement.
+    Environment environment = findOwned(owner.get(), id, true);
+    if (environment == null || environment.getArchivedAt() != null) {
+      return Optional.empty();
+    }
+    Optional<String> name =
+        jdbc.sql(
+                """
+        update environment set bind_code_hash = null, bind_code_expires_at = null,
+          registration_token_hash = :token, version = version + 1,
+          updated_at = greatest(updated_at, current_timestamp)
+        where id = :id and owner_user_id = :owner and archived_at is null
+          and bind_code_hash = :code and bind_code_expires_at > statement_timestamp()
+        returning name
+        """)
+            .param("id", id)
+            .param("owner", owner.get())
+            .param("code", codeHash)
+            .param("token", tokenHash)
+            .query(String.class)
+            .optional();
+    name.ifPresent(ignored -> notifier.environmentChanged(id));
+    return name;
   }
 
-  /** 是否存在引用该 Environment 的 durable work；删除与更新准入共用同一权威判定。 */
-  public boolean hasActiveWork(UUID environmentId) {
-    Long count =
-        jdbcClient
-            .sql("select count(1) from durable_work where required_environment_id = :environmentId")
-            .param("environmentId", environmentId)
-            .query(Long.class)
-            .single();
-    return count != null && count > 0;
-  }
-
-  private Environment findOne(String sql, String paramName, Object paramValue) {
-    return jdbcClient
-        .sql(sql)
-        .param(paramName, paramValue)
-        .query(ROW_MAPPER)
-        .optional()
-        .orElse(null);
+  public boolean hasActiveWork(UUID id) {
+    return jdbc.sql(
+            "select exists (select 1 from durable_work where required_environment_id = :id)")
+        .param("id", id)
+        .query(Boolean.class)
+        .single();
   }
 
   private static Environment mapRow(ResultSet rs, int rowNum) throws SQLException {
     Environment environment = new Environment();
     environment.setId(rs.getObject("id", UUID.class));
+    environment.setOwnerUserId(rs.getObject("owner_user_id", UUID.class));
     environment.setName(rs.getString("name"));
     environment.setNote(rs.getString("note"));
     environment.setRegistrationTokenHash(rs.getString("registration_token_hash"));
     environment.setDaemonConfig(DaemonConfigCodec.read(rs.getString("daemon_config_json")));
     environment.setVersion(rs.getLong("version"));
-    environment.setCreatedAt(
-        PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)));
-    environment.setUpdatedAt(
-        PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
+    environment.setArchivedAt(instant(rs, "archived_at"));
+    environment.setCreatedAt(instant(rs, "created_at"));
+    environment.setUpdatedAt(instant(rs, "updated_at"));
     return environment;
+  }
+
+  private static Instant instant(ResultSet rs, String column) throws SQLException {
+    OffsetDateTime value = rs.getObject(column, OffsetDateTime.class);
+    return value == null ? null : value.toInstant();
   }
 }

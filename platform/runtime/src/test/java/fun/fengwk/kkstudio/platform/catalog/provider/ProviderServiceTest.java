@@ -40,7 +40,7 @@ import java.util.concurrent.TimeUnit;
  */
 public class ProviderServiceTest extends PostgresSpringTestSupport {
 
-  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID OWNER = UUID.randomUUID();
 
   @Autowired private ProviderService providerService;
   @Autowired private JdbcTemplate jdbc;
@@ -52,7 +52,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     jdbc.update(
         "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
         OWNER,
-        "provider-service-owner",
+        "provider-service-" + OWNER.toString().substring(0, 8),
         "unused");
   }
 

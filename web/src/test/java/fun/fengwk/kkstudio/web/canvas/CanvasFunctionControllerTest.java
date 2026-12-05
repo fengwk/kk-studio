@@ -44,8 +44,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
@@ -53,6 +54,7 @@ import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -79,12 +81,14 @@ class CanvasFunctionControllerTest {
   private MockMvc mockMvc;
   private CanvasFunctionService runtimeService;
   private TestCatalogSource catalogSource;
-  private ResourceAccess resourceAccess;
+  private ChatSpaceAccess chatSpaceAccess;
 
   @BeforeEach
   void setUp() {
     runtimeService = mock(CanvasFunctionService.class);
-    resourceAccess = mock(ResourceAccess.class);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     install(adapter("fake-image", true, null));
   }
 
@@ -97,7 +101,7 @@ class CanvasFunctionControllerTest {
                     catalogSource.source(),
                     runtimeService,
                     new CanvasDtoMapper(mock(StorageBlobManager.class)),
-                    resourceAccess))
+                    chatSpaceAccess))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setControllerAdvice(new ProblemAdvice(new MessageService()))
             .setMessageConverters(StrictHttpJsonMapperTestSupport.httpMessageConverter())
@@ -108,7 +112,7 @@ class CanvasFunctionControllerTest {
   @Test
   void listsFunctionsByNameAndArgsSchema() throws Exception {
     mockMvc
-        .perform(get("/api/canvas/functions"))
+        .perform(withPrincipal(get("/api/canvas/functions")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].name").value("fake-image"))
@@ -125,7 +129,8 @@ class CanvasFunctionControllerTest {
         .andExpect(
             jsonPath("$[0].version.definitionFingerprint")
                 .value(expectedVersion().definitionFingerprint()));
-    // 目录读取必须是一次租用，并在响应前释放。
+    // 目录以认证用户租用，并在响应前释放。
+    verify(catalogSource.source()).acquire(PRINCIPAL.userId());
     assertEquals(1, catalogSource.acquireCalls());
     assertEquals(0, catalogSource.openLeases());
   }
@@ -217,7 +222,7 @@ class CanvasFunctionControllerTest {
   void reportsInstalledButUnavailableFunctionsWithReason() throws Exception {
     install(adapter("mini-max", false, "comfy endpoint is not configured"));
     mockMvc
-        .perform(get("/api/canvas/functions"))
+        .perform(withPrincipal(get("/api/canvas/functions")))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.length()").value(1))
         .andExpect(jsonPath("$[0].name").value("mini-max"))
@@ -248,7 +253,7 @@ class CanvasFunctionControllerTest {
         .perform(withPrincipal(get(RUN_PATH)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.requestId").value(REQUEST.toString()));
-    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS);
     verify(runtimeService).get(CANVAS, NODE);
     mockMvc
         .perform(
@@ -538,7 +543,7 @@ class CanvasFunctionControllerTest {
 
     private TestCatalogSource(CanvasFunctionCatalog catalog) {
       source = mock(PluginCanvasFunctionCatalogSource.class);
-      when(source.acquire())
+      when(source.acquire(PRINCIPAL.userId()))
           .thenAnswer(
               invocation -> {
                 acquireCalls.incrementAndGet();

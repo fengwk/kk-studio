@@ -39,7 +39,7 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 
 实现使用两条 LISTEN 连接：高频 `harness_realtime` 与 `harness_stream_catchup` 由专用连接承载，所有其它控制类 topic 共用另一条连接。Work dispatcher 的周期 poll 保持启用，通知只降低唤醒延迟。
 
-Work 和 Harness 通过总线发布；系统设置、Environment、Plugin 配置及 Workspace / Canvas 失效在各自写入事务中直接发布 PostgreSQL 通知，接收都走总线。
+系统设置、Work 和 Harness 通过总线发布。系统设置 CAS 成功时在同一写事务中发布控制 topic `system_settings_changed`，payload 为写后行版本的十进制字符串（例如 `42`）。陈旧 CAS 或回滚不投递。通知及重连对账均触发权威回读，不以 payload 替换快照；写入节点提交后立即回读，不等待通知回环。
 
 ## 按用例定位源码
 
@@ -64,7 +64,7 @@ Work 和 Harness 通过总线发布；系统设置、Environment、Plugin 配置
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
 | [orchestration](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration) | 通用执行编排：命令接受、空闲分支与复制、Session 深删除；资源归属与授权由 Workspace 的 `ResourceOwnership` 和 Platform `ResourceAccess` 协作 |
 | [interaction](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/interaction) | 人工输入/审批与只读环境等待的统一投影、人工提交 |
-| [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | 上传、Blob owner 引用、S3、媒体探针与预览、耐久对象清理 |
+| [storage](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage) | Temp 上传回执、正式 Blob 上传与持有、S3、媒体探针与预览、耐久对象清理 |
 | [environment](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment) | Environment CRUD、注册令牌、路由租约与宿主信息 |
 | [cluster](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster) | 跨节点基础设施：`cluster_node` 注册与心跳租约、owner 路由、内部 HMAC 认证与共享 [`ClusterHttpTransport`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/cluster/ClusterHttpTransport.java)；短 HTTP 请求用于 IDE 元数据、Environment 运行态与实时 payload 回拉 |
 | [pluginhost](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost) | 插件宿主：PluginProperties、安全管理面、凭据存储/刷新与资源传输实现；纯 SPI 契约在 [Platform Plugin API](platform-plugin-api.md)，与宿主包名隔离 |
@@ -268,10 +268,10 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 | 包路径 | 职责与边界 |
 | --- | --- |
 | `fun.fengwk.kkstudio.platform.daemon` | wire 值与 codec、资源票据、远端 workdir 词法校验；不拥有连接、租约或执行状态 |
-| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS（含资源预算）、调用、恢复、上传、更新、IDE 元数据与 426 `UpgradeRequired` 载荷 |
+| `fun.fengwk.kkstudio.platform.daemon.protocol` | protobuf binary：单一 `control.proto` 生成类型、四字节成帧、领域映射与 `ControlProtocolValidator` 应用层语义校验；覆盖 SETTINGS、调用、恢复、上传、更新与 IDE 消息 |
 | `fun.fengwk.kkstudio.platform.daemon.server` | 会话、调用、transfer、IDE 通道与围栏裁决；外部 I/O 通过 transport、lease、registration、ticket 端口接入，不引入产品 DTO 或框架 |
-| `fun.fengwk.kkstudio.platform.daemon.tunnel` | 本节点隧道、HTTP 交换与 WebSocket 隧道（RFC 8441 extended CONNECT）端口及值对象；不选择传输引擎。测试 fake 使用零缓冲 rendezvous 与 16KiB 分段，通过 daemon-server test-jar 复用 |
-| `fun.fengwk.kkstudio.platform.daemon.transport` | 基于 Jetty 12 的传输实现：`WebSocketEndPoint`（单槽 demand 驱动 backpressure、flush 模式缓冲维护）、`DaemonHttp2ClientSession`（HTTP/2 会话生命周期、15s PING/30s ACK 超时、GOAWAY 状态与优雅终止）、`DaemonControlStream`（`POST /control` 封帧、256 帧/16 MiB 预算与 BUSY 背压、10s 超时）、`DaemonEnvironmentTunnel`（流式 HTTP 交换与 RFC 8441 扩展 CONNECT 双向字节管道） |
+| `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP/WebSocket 数据面的应用边界 |
+| `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 会话、唯一 `control` 流及 IDE 流传输；IDE 流按有界 Protobuf 参数头定界，响应状态与头、原始响应字节和 FIN 由应用协议表达 |
 
 ## 待处理交互
 
@@ -302,9 +302,9 @@ Work 可领取时间和执行租约的最小值，不使用全局交互截止点
 或无未来边界时不定时。这四项是读取时 sidecar，不属于 Thread version 所保证的
 durable 快照，到期后同 version 重新 GET 会自然变化，无额外持久写入。
 
-数据库 `environment_changed` 同时失效环境与交互查询；channel 与订阅入口由
+`environment_changed` 的裸 Environment UUID 经 NotificationBus 使环境与交互查询失效；订阅入口由
 [`EnvironmentChangeNotifications`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentChangeNotifications.java)
-定义，写侧在同一事务内投递。连接认领、READY（包括宿主信息）、断线、释放及运维事件等事实变更仍在写事务内发布；围栏失败不发布，
+定义。连接认领、READY（包括宿主信息）、断线、释放及运维事件等事实变更仍在写事务内发布；围栏失败不发布，
 发布失败回滚对应状态写。心跳仅在既有 owner/token/有效期围栏下持久续租 `last_seen_at`
 和 `lease_until`，纯续租不产生即时失效提示。心跳中若携带实质变化的运行态，或独立运行态消息
 改变该状态，会先更新会话快照，再在有效 READY 租约的行锁下发布通知；重复、过期或仅
@@ -432,6 +432,22 @@ ACK。远端结果的 call id 映射回原模型 call id。审批前 edit 预览
 在 Harness 边界装配 Provider 与 Tool history 的资源物化器，消费全局 Storage 服务；
 Storage 不 import Harness，存储设施与执行资源边界各自装配。
 
+### 宿主 Temp 上传回执
+
+[`TempUploadReceiptService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/service/TempUploadReceiptService.java)
+只接受受信发布处理方登记，经验证的受管条目 UUID 同时是回执 ID。`TEMP` 行记录上传者、空间、已有会话 ID 或新建请求摘要（二选一）、
+Environment、cwd、实际文件元数据以及宿主给出的期限。回执行保留期间，同一条目重报相同事实返回同一 ID；事实不同时拒绝覆盖。
+
+发送接受事务用 Actor 和实际发送目标逐项复核绑定，再锁定消费有效回执。未通过校验不写行；已消费回执不能再消费。消费返回由 Storage 推导的
+cwd 相对路径 `.kk-studio/temp/{environmentId}/{managedEntryId}/{filename}` 及受管引用，不创建 Blob，也不访问 S3。
+读取授权按绑定的空间和 Environment 检查 `ChatSpaceAccess.canUseEnv`，不沿用上传或发送时的授权。授权结果供宿主按条目 ID 申请读取租约；
+宿主负责实际文件是否仍在，Studio 回执不是文件存活证明。
+
+维护循环按 `expires_at` 分批删除到期 `TEMP` 行，无论是否消费；删除不改写已提交消息。`BLOB` 查询与清理只处理正式上传行，
+仍使用原有的上传 TTL 和对象清理流程。
+
+### 正式 Blob 上传与持有
+
 `storage_blob.ref_count` 是 Blob 生命周期的唯一事实：正数表示可用，零表示待删除；不另存状态字段。
 正引用的 Blob 按 `(sha256, size_bytes)` 去重，upload、Session 与 Canvas 的持有边共同贡献引用计数。
 retain/release 加入调用方事务；最后一条引用释放后进入回收流程，后台清理 preview、original 和 Blob 行。
@@ -501,32 +517,36 @@ Session 资源取址由 `/api/harness/sessions/{sessionId}/blobs/{blobId}/downlo
 
 ## Environment
 
-Environment 的 name 创建后不可变，UUID 用于路由；`environment_connection` 以
-`environmentId + ownerNodeId + leaseToken` 围栏保存当前路由和租约。主动释放与零宽限期断线把
+Environment 归创建它的 User 所有，名称在该所有者内唯一；ADMIN 不具有额外访问权限。Environment 的
+name 创建后不可变，UUID 用于路由；`environment_connection` 以 `environmentId + ownerNodeId + leaseToken`
+围栏保存当前路由和租约。主动释放与零宽限期断线把
 `lease_until` 截断到语句时刻的毫秒边界，重复操作立即被围栏拒绝，其他节点可立即接管。
 READY 更新 `ready_metadata`：Daemon 上报的 `daemonVersion`（生产进程取自
 [`version.go`](../../daemon/internal/config/version.go) 的 `DaemonVersion`）与 `HostInfo`（OS、架构、时区、进程用户、
 HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersion` 与 Environment 的 CAS 配置版本是两个不同事实。
 连接状态与运维事件按 owner/lease fence 写回；事件窗口有界并去敏。
 
-每张卡片的可编辑属性是 `note` 与 `daemonConfig`（`studioUrl` 必填，`bashExecutable`、`lsp`、`proxyUrl`
-可空）。`environment` 行的 `daemon_config` 是唯一配置权威，`version` 既是 CAS 版本也是完整配置快照版本；
+每张卡片的可编辑属性是 `note` 与 `daemonConfig`。除了 Studio 地址、Bash、LSP 和代理，配置还包括
+`builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4）。MCP 的环境变量和请求头通过
+`mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，不进入普通读取、导出或诊断。
+`environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
 `{version, config}` 窄端口，owner 节点据此向 Daemon 下发完整快照并把配置应用状态投影到
 `GET /api/platform/environments/{id}/runtime` 的 `configuration`。卡片备注只在 Studio 展示与提示词中
 使用，不由 Daemon 回报；运行快照允许 CONNECTING 的有效 owner 读取，执行与 IDE 路由仍严格使用 READY。
 
-### 安装 Code 与授权兑换
+### 一次性绑定码与安装指引
 
-`environment.install_code_hash` / `install_code_expires_at` 承载一次性安装授权：随机、高熵、五分钟有效、
-一次性兑换，两列同时有值或同时为空。签发和兑换在锁定同一 Environment 行的事务中执行：
+Environment 所有者通过 `POST /api/platform/environments/{id}/bind-codes` 使用 `expectedVersion` 签发
+五分钟有效的一次性绑定码。数据库只保存 SHA-256 摘要和截止时间；重签使旧码失效，签发不推进配置版本。
+`GET /api/platform/environments/{id}/install-script?os=...` 仅按目标 OS 返回安装指引，指引打印
+`kk-cli daemon bind --studio <origin> --env <uuid>`，不接收或包含绑定码、配置与注册凭据。
 
-1. 签发校验预期版本，覆盖原 code，不修改 `daemon_config`，也不递增 CAS 版本。
-2. 兑换校验摘要与数据库时间下的有效期；不匹配、到期或目标 OS 非法不产生安装授权。
-3. 成功兑换原子清空 code，生成新注册 token、更新其摘要并递增配置版本；安装脚本携带卡片 UUID、兑换后版本、完整配置、新 token 与目标 OS。
-4. 修改 `daemon_config` 或轮换 token 的路径（包括导入）在同一事务中清空 code；只修改 note 不清空。
-
-明文 token/code 不落库、不写日志，脚本响应使用 no-store。兑换响应丢失后 code 已被消费，用户重新签发。
+`POST /api/daemon/bind` 在单一事务中校验并消费绑定码、写入新的注册令牌摘要；不使用 Cookie 认证，所有失败
+均返回 `401 {"code":"BIND_CODE_INVALID"}`。`POST /api/platform/environments/{id}/archive` 在事务中作废令牌与绑定码并
+删除共享关联。提交后，连接管理方按失效提示回读归档状态并断开连接；IDE、Harness 可订阅 NotificationBus 的
+`environment_archived`（payload 为裸 Environment UUID）回读授权。
+普通环境变化仍使用 `environment_changed` 和裸 UUID payload。
 
 `platform-runtime` 适配注册、租约、官方发布版本短期内存缓存（`OfficialDaemonReleaseProvider` 按目标平台归档缓存完整 tag Release 与 SHA-256 校验探测结果）和资源票据；会话代际、在途调用和重连裁决由
 `platform-daemon-server` 拥有，细节见 [Harness Environment](harness-environment.md)。
@@ -561,31 +581,26 @@ SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在
 安装集合随发行物构建确定；`Plugin`、安装目录以及凭据与资源端口的纯契约见
 [Platform Plugin API](platform-plugin-api.md)。
 
-`PluginCatalogSnapshot` 逐个配置实例，分别冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；
-插件工具名只要求在所属插件内唯一，不并入 Harness 目录。宿主 Harness 目录只由宿主注册的 Harness Contributor 构建，
-插件工具与 Builtin 工具保持独立，不互相注入。平台自身不认识任何产品目录，产品目录视图由产品模块提供的 `Function<PluginCatalogSnapshot, ?>`
-在同一个构建窗口里冻结一次，平台只按视图类型保存与读取。任一配置、贡献或产品目录校验失败时
-先释放全部已建实例，再以只携带阶段与 pluginId 的错误失败，候选快照因此不会发布。Web 从同一快照提供宿主 Harness 与产品目录。
+`PluginCatalogRuntime` 按 `(ownerUserId, pluginId)` 分别租用插件实例；每次新租用都读取该所有者当前持久配置版本，缺少配置行时以 Schema 默认值作为版本 1 惰性构建实例，不为其创建数据库行。实例只获得该用户、该插件的 scoped context。目录快照冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；插件工具名只要求在所属插件内唯一，不并入 Harness 目录。产品目录视图由产品模块提供，在同一构建窗口中冻结。配置、贡献或产品目录校验失败时释放未发布实例；已租用的旧实例继续存活到租用释放。
+
+节点实例缓存由 `kk-studio.plugins.cache.max-entries`（默认 128）限制，计数包含当前实例及仍被租用的退役实例；`kk-studio.plugins.cache.idle-timeout` 默认 `PT5M`。空闲实例按 LRU 先驱逐，空闲达到超时后由周期清理器回收。容量满且没有可驱逐的空闲实例时，新租用以 `PLUGIN_CACHE_BUSY` 失败，不强制关闭在途实例；配置版本变化会使旧实例退役，仍在途时待最后租用释放再关闭。
 
 ### Plugin 配置存储
 
-每个已安装 Plugin 在 `plugin_configuration` 中有一行当前普通配置（`version` + `values_json`）。
+`plugin_configuration` 按 `(owner_user_id, plugin_id)` 保存当前普通配置行（`version` + `values_json`）；未配置的已安装 Plugin 可以尚无此行。
 普通值以受 64 KiB UTF-8 预算约束的严格 JSON 文本保存，数据库同时拒绝非对象与重复键；
 HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精确整数与十进制解析，补默认并校验后
 保存和返回规范 JSON 文本：数值逐值保真，但不保证原始空白、scale 或指数 token 不变。
 提交与归一化文本分别受 64 KiB UTF-8 预算约束；`defaults` 与 `valuesSchema` 是 JSON 节点。秘密不进入普通配置。
-启动时为新安装的 Plugin 写入 Schema 默认值（version 1），已有行保持不变；已卸载 Plugin 的残留行被忽略。
+读取时为缺少配置行的 Plugin 采用 Schema 默认值（version 1），不立即创建行；配置保存或认证 prepare 时按需创建配置行。已有行保持不变；已卸载 Plugin 的残留行被忽略。配置版本按所有者与插件隔离；普通配置保存推进版本，成功写入或删除凭据也推进同一配置版本，使实例代次同时反映凭据变更。
 
 [`PluginConfigurationService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/service/PluginConfigurationService.java)
 是普通配置与凭据的唯一写入口。保存以 expectedVersion 做 CAS：先按 Schema 归一普通值，
 用候选配置与候选凭据 configure 一次目标插件（被拒绝即 400，不写入），再在同一事务内核验声明依赖的 Agent、
-更新配置、写入或删除凭据行并发出 `plugin_changed` 提示。提交后唤醒本节点目录刷新，
-凭据被改写时额外唤醒凭据刷新调度器；回滚不触发任何唤醒。
+更新配置、写入或删除凭据行并发出 `plugin_changed` 提示，通知 payload 是所有者 UUID。提交后本节点凭据刷新 dispatcher 被唤醒；通知只是唤醒信号，刷新扫描按已安装且声明刷新器的插件寻找已有、到期凭据，不创建凭据行。凭据刷新及结果提交以所有者、插件、凭据 generation 与租约/版本为围栏，不覆盖已轮换或已删除后重建的凭据。回滚不触发通知。
 
 [`PluginCatalogRuntime`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/pluginhost/catalog/PluginCatalogRuntime.java)
-持有本节点当前快照。刷新回读全部配置，配置版本有变化时构建新快照并原子替换；构建失败保留旧快照，
-并暴露固定的 `applicationError`。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，
-因此在途调用继续使用自己租到的实例完成。`PluginToolService.list(pluginId)` 在一次快照租用内按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(pluginId, toolName, request)` 只在该插件内查找并同步执行，找不到时抛 `NoSuchElementException`。租用覆盖整个调用，因此替换快照不会提前关闭正在执行的实例；服务不跨插件搜索或自动重试。管理面 `pluginToolNames` 从同一应用快照投影该插件的工具名称。Web 合并通知、重连提示与每 5 秒的回读。
+对每次租用，运行时读取该 owner/plugin 当前配置版本；若与现有实例不符则退役旧实例并按新版本构建。插件工具在租用期间同步调用，释放租用前实例不会被关闭；容量压力也不会强行关闭在途实例。`PluginToolService.list(actorUserId, pluginId)` 按声明顺序读取该插件的工具定义，未安装或未贡献工具时返回空列表；`execute(actorUserId, pluginId, toolName, request)` 只在该插件内查找，找不到时抛 `NoSuchElementException`，不跨插件搜索或自动重试。管理面工具名称由同一 owner 的已应用实例投影。
 管理面投影以配置投影的 `version` 报告数据库中的 desired 版本，并单独报告本节点快照的 `appliedVersion`；
 二者不一致时附带应用说明。`PUT` 配置在保存成功但本节点尚未应用时返回 202，已应用时返回 200，两者都带 no-store；
 数据库提交提示不代表所有节点已经应用。
@@ -599,42 +614,39 @@ HTTP 请求与响应以 `valuesJson` 字符串承载普通值。提交时以精�
 在 [`plugins`](../../plugins/pom.xml) 下创建独立模块，并在根
 [`pom.xml`](../../pom.xml) 管理版本。实现安装定义与配置实例，Schema 是普通值和默认值的唯一来源；
 用单一 Boot 自动配置入口注册定义，实例拥有自己的资源与生命周期。独立工具实现 `PluginTool`，并在
-`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。网络访问与凭据读取在调用期执行，插件只能通过 scoped Context 读取本插件凭据。
+`contributions(PluginTool.class)` 中按声明顺序返回；宿主通过 `PluginToolService` 按调用者与 plugin ID 列出与执行，执行在快照租用期间同步调用，不自动重试。插件只能通过 scoped Context 读取该调用者的本插件凭据。开放普通用户管理前，部署者须限制 Studio 的实际出站目的地（含重定向）；例如只允许已批准的自托管 ComfyUI，不应默认允许个人配置访问部署内网。
 产品域扩展按对应产品 SPI 实现，例如 Canvas Function adapter。最后在 Web 中选择 runtime 依赖，
 验证 bean 装配、工具 Schema、去敏、失败/中断与资源预算。
 
-管理协议为 `/api/platform/plugins` 的列表/详情、配置写入、连接检查与认证操作。
+Plugin 管理协议仅使用 `/api/me/plugins` 的列表/详情、配置写入、连接检查与认证操作。请求按登录主体的 user ID 读取或修改其本人配置；ADMIN 与 USER 对该路由遵循相同的本人作用域，不因管理员角色切换为跨用户管理。GET 与敏感响应显式 `Cache-Control: no-store`。
 配置 Schema 与安全秘密投影由插件声明派生；每个秘密字段只投影 `{description, configured}`，绝不回读明文。
 秘密更新仅支持 KEEP、SET、CLEAR。
 无认证插件不提供登录操作；STATIC_KEY 通过配置接口更新密钥。
 DEEP_LINK 的 prepare 请求为 `{region}`，返回 loginUrl 与单次 authAttemptId。prepare 在锁定配置行后
-读取当前最新版本，持久化该版本、region、过期时刻及 authAttemptId 的摘要；同一插件的新 prepare 会替换旧尝试。
+读取当前最新版本，持久化该版本、region、过期时刻及 authAttemptId 的摘要；同一用户的同名插件发起新 prepare 时才替换旧尝试。
 complete 请求为 `{authAttemptId, callbackUrl}`：服务先在短事务中锁定配置行、核对版本与过期时间，
 并将公开 handle 摘要原子替换为仅服务端持有的 claim 摘要；随后在事务外调用插件认证 handler。
 handler 返回同 region 的有效凭据后，最终事务重新锁配置行，并要求 claim 摘要精确匹配、配置版本未变且尝试仍未过期，
 才消费尝试并写入凭据。disconnect 同样先锁配置行，再删除认证尝试和凭据；未认领和已认领的尝试都失效，
-但普通配置版本不变。认证响应 no-store。新增交互需同步平台 DTO、前端和测试；管理 UI 见
+凭据删除时同样推进配置版本；认证响应 no-store。新增交互需同步平台 DTO、前端和测试；管理 UI 见
 [Plugin 设置](frontend.md#plugin-设置)。
 
 ### Plugin credential
 
-`plugin_credential` 每个已认证 Plugin 一行，载荷以明文 JSON 保存，数据库访问控制与备份加密是其保护边界；
-载荷绝不进入 API 响应、日志、配置同步或模型上下文。每行创建时分配独立的 `generation`；替换已有行时推进版本。
-Plugin 只通过作用域 `PluginCredentialAccess` 读取本插件凭据：每次调用现读当前行，同一认证上下文内的轮换或撤销立即生效。
-声明 `contextFields` 的插件在同一条 SQL 中读取配置与凭据，逐字段比较实例的认证上下文；不匹配时在出网前拒绝读取，
-不受无关配置修订影响。刷新在途、需要重新认证、刷新结果未知或已过期时以对应原因拒绝。
+`plugin_credential` 每个 `(owner_user_id, plugin_id)` 最多一行，载荷以明文 JSON 保存，数据库访问控制与备份加密是其保护边界；载荷不进入管理 API、日志、配置同步或模型上下文。写入替换凭据，以及保存配置但保留凭据时，都会切换 `generation`；普通后台刷新不切换代次。
+插件通过作用域 `PluginCredentialAccess` 读取租用代次的凭据。实例装配时在同一条 SQL 中读取所属用户的配置与凭据、核对版本和 `contextFields`；同代次内读取会跟随刷新结果。凭据轮换、清除或配置换代后，新租用读取新状态；已租用的旧实例保留原配置与该代次最后观测到的凭据，不会读到新代次的密钥。刷新在途、需要重新认证、刷新结果未知或已过期的凭据不可用。
 插件配置响应的 `credentialContextFields` 列出决定认证目标的普通字段。已有凭据时，更改这些字段须在保存请求中显式设置
 `confirmCredentialReset: true`；即使同时录入部分新秘密，未重录的旧字段也会被丢弃，避免发往新目标。
 静态密钥没有 region、过期或刷新时刻，不参与刷新扫描。
 管理面状态只表达凭据在本地是否可用：静态认证在必需认证字段已录入时才是 `CONNECTED`，仅录入可选私有身份（或清除必需认证字段后仅留私有身份）显示 `NOT_CONNECTED`，刷新失败等故障如实上报。
 
 刷新以短事务 claim lease（到期与租约有效性都以数据库时钟判定，且仅认领 `refresh_lease_token` 为空的候选行），每轮扫描前先将已过期的非空在途租约收敛为 `REFRESH_UNCERTAIN`；请求前核验 token、version 与有效截止时刻，
-事务外只执行一次 renewal，再按 token、version finalize。
+事务外只执行一次 renewal，再按所有者、插件、generation、token 与 version 完成。
 只扫描已声明刷新器的插件，按最早 nextRefreshAt 安排，保存后唤醒，poll 是最慢兜底。
 确定认证拒绝为 REAUTH_REQUIRED，确定未发或确定无效响应为 REFRESH_FAILED；
 已发而无确定响应、过期在途 lease 为 REFRESH_UNCERTAIN（扫描间隙内租约刚过期的行在凭据读取与管理投影中同样按 `REFRESH_UNCERTAIN` 拒绝与展示），要求重新认证。
 lease 只保证互斥，无法证明外部 exactly-once；不确定 renewal 保留停止自动重放的边界。
-插件 HTTP 调用收到 401/403 时仅按本次快照的插件 ID、代号和版本 CAS 作废，保护并发轮换及删除后重建的凭据；网络失败不作废凭据。
+插件 HTTP 调用收到 401/403 时仅按本次快照的所有者、插件 ID、代号和版本 CAS 作废，保护并发轮换及删除后重建的凭据；网络失败不作废凭据。
 
 ### Plugin 资源端口
 
@@ -677,8 +689,8 @@ Builtin Agent 的依赖边与显式 Variant 按导入后将生效的 Model 配�
 预览不冻结状态，执行时同名配置以文件为准，不维护跨步骤检查状态。
 导入复用现有校验、引用保护和 CAS；循环 Agent 用同事务两阶段写入。
 配置导入具备全文件事务原子性；写入失败时整体回滚。
-插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。
-导出只覆盖已安装插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
+插件条目只含 `pluginId` 与普通值文本，秘密与配置版本都不进入文件。Config Sync 只读取调用用户已存在的普通配置行，不为缺省值新建行，也不读取其他用户的配置。
+导出只覆盖已安装且存在调用用户配置行的插件，并按插件在代码里声明的所需 Agent 补齐插件→Agent 闭包，缺失 Agent 时拒绝导出；
 导入时未安装的 id 按条目级跳过，已安装插件按本插件的
 configurationSchema 归一化普通值，非法值整份拒绝。普通值可随文件往返，秘密与受保护身份不进入文件，
 导入后仍需在 Plugin Secret API 或登录流程录入。
@@ -741,7 +753,7 @@ Daemon；浏览器的网络策略独立。
 属于 [Canvas](canvas.md#部署参数)。
 
 网关与传输层参数由核心常量持有，不设外部配置前缀：
-- Daemon 连接与控制面：入站二进制帧上限 1 MiB（[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)）；HTTP/2 流与 session 初始窗口（1 MiB / 4 MiB）及控制流超时（[`DaemonHttp2ClientSession`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonHttp2ClientSession.java)）；出站帧队列与背压（256 帧 / 16 MiB / 10s 写入超时，[`DaemonControlStream`](../../platform/daemon-server/src/main/java/fun/fengwk/kkstudio/platform/daemon/transport/DaemonControlStream.java)）。
+- Daemon 连接与控制面：`/ws/daemon` 使用 Noise IK 的 Mux WebSocket；连接只开放一个 `control` 流，IDE 数据流使用有界参数头与优先级 1，并在应用协议中返回实际状态、headers、body 或 WebSocket 数据。注册和活动连接由 Platform 会话与租约服务管理。
 - 同源 IDE 网关：路由与端点（`ROUTE_PREFIX = "/ide/"`、`BOOTSTRAP_ENDPOINT = "/__ide/bootstrap"`、`SESSION_ENDPOINT = "/__ide/session"`）、Cookie 与会话有效期（`SESSION_COOKIE_NAME = "kk_ide_session"`、`12h`）以及请求超时与头上限（`DEFAULT_REQUEST_TIMEOUT = 5m`、`DEFAULT_CONNECT_TIMEOUT = 10s`、`MAX_HEADER_BYTES = 64 KiB`），见 [`IdeGatewayConstants`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeGatewayConstants.java) 与 [IDE](ide.md)。
 
 默认值和完整字段以对应配置类及

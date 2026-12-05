@@ -51,6 +51,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
 
   private final Object lifecycleLock = new Object();
   private boolean closed;
+  private boolean borrowed;
 
   private PluginCatalogSnapshot(
       List<ConfiguredPlugin> configuredPlugins,
@@ -150,6 +151,25 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     }
   }
 
+  /** 组合只读目录；实例由调用方持有的各插件租约管理。 */
+  static PluginCatalogSnapshot combine(
+      PluginCatalogSnapshot host,
+      List<PluginCatalogSnapshot> plugins,
+      Function<PluginCatalogSnapshot, ?> productCatalog) {
+    List<ConfiguredPlugin> configured = new ArrayList<>();
+    Map<String, List<PluginTool>> tools = new LinkedHashMap<>();
+    for (PluginCatalogSnapshot plugin : plugins) {
+      configured.addAll(plugin.configuredPlugins);
+      tools.putAll(plugin.toolsByPlugin);
+    }
+    var view =
+        new PluginCatalogSnapshot(
+            List.copyOf(configured), host.harnessCatalog, host.providers, tools);
+    view.borrowed = true;
+    view.productCatalog = Objects.requireNonNull(productCatalog.apply(view));
+    return view;
+  }
+
   /** 按安装顺序排列的已配置 Plugin。 */
   public List<ConfiguredPlugin> configuredPlugins() {
     return configuredPlugins;
@@ -203,7 +223,9 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       }
       closed = true;
     }
-    closeAll(configuredPlugins);
+    if (!borrowed) {
+      closeAll(configuredPlugins);
+    }
   }
 
   /** 逆序关闭全部实例；单个实例失败不阻断其余回收，首个致命错误在全部回收后抛出。 */

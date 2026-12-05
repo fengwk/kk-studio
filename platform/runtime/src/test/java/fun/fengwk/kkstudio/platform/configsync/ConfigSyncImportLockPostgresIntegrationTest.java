@@ -148,7 +148,7 @@ class ConfigSyncImportLockPostgresIntegrationTest {
     new TransactionTemplate(transactions)
         .execute(
             status -> {
-              applier.apply(plan(providers), Set.of());
+              applier.apply(ConfigSyncFixtures.OWNER_USER_ID, plan(providers), Set.of());
               return null;
             });
   }

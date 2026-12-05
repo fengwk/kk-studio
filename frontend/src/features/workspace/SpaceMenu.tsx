@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { Archive, ChevronsUpDown } from 'lucide-react'
-import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import '@/shared/ui/layout/list-row.css'
 import { useMenuKeyboard } from '@/shared/ui/overlays/useMenuKeyboard'
 
 export function SpaceMenu({ current, spaces, select }: {
-  current: WorkspaceDTO
-  spaces: WorkspaceDTO[]
+  current: ChatSpaceDTO
+  spaces: ChatSpaceDTO[]
   select: (id: string) => void
 }) {
   const { t } = useI18n()
@@ -29,7 +29,7 @@ export function SpaceMenu({ current, spaces, select }: {
   })
   const active = spaces.filter(space => !space.archivedAt)
   const inactive = spaces.filter(space => space.archivedAt)
-  const item = (space: WorkspaceDTO) => <button type="button" role="menuitem" tabIndex={-1} key={space.id} data-ui-focus="row"
+  const item = (space: ChatSpaceDTO) => <button type="button" role="menuitem" tabIndex={-1} key={space.id} data-ui-focus="row"
     aria-current={space.id === current.id || undefined}
     onClick={() => { closeAndRestoreFocus(); if (space.id !== current.id) select(space.id) }}>
     <span className="ui-list-row-label" title={space.title}>{space.title}</span>

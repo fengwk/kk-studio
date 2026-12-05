@@ -13,7 +13,7 @@ import org.eclipse.jetty.util.BufferUtil;
 import org.eclipse.jetty.util.Callback;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -31,7 +31,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void prefetchedBytesForwardedOnOpen() throws Exception {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     JettyUpgradeConnection connection =
         new JettyUpgradeConnection(endPoint, Executors.newSingleThreadExecutor(), tunnel);
@@ -51,7 +51,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void onFillablePumpsToTunnel() throws Exception {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     when(endPoint.fill(any(ByteBuffer.class)))
         .thenAnswer(
@@ -77,7 +77,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void downstreamPumpWritesToEndPoint() throws Exception {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     doAnswer(
             inv -> {
@@ -102,7 +102,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void gracefulHalfClosePropagation() throws Exception {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     when(endPoint.fill(any(ByteBuffer.class))).thenReturn(-1);
 
@@ -118,7 +118,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void abortClosesBothSides() throws IOException {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     JettyUpgradeConnection connection =
         new JettyUpgradeConnection(endPoint, Executors.newSingleThreadExecutor(), tunnel);
@@ -130,7 +130,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void prefetchedBytesFailureAborts() {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
     tunnel.nextWriteFailure = new IOException("write failed");
 
     JettyUpgradeConnection connection =
@@ -145,7 +145,7 @@ class JettyUpgradeConnectionTest {
   @Test
   void fillErrorScenarios() throws Exception {
     EndPoint endPoint = mock(EndPoint.class);
-    TestTunnelStream tunnel = new TestTunnelStream();
+    TestIdeDataStream tunnel = new TestIdeDataStream();
 
     JettyUpgradeConnection connection =
         new JettyUpgradeConnection(endPoint, Executors.newSingleThreadExecutor(), tunnel);
@@ -164,7 +164,7 @@ class JettyUpgradeConnectionTest {
 
     // 3. onFillable fill throws IOException
     EndPoint endPoint3 = mock(EndPoint.class);
-    TestTunnelStream tunnel3 = new TestTunnelStream();
+    TestIdeDataStream tunnel3 = new TestIdeDataStream();
     JettyUpgradeConnection connection3 =
         new JettyUpgradeConnection(endPoint3, Executors.newSingleThreadExecutor(), tunnel3);
     when(endPoint3.fill(any(ByteBuffer.class))).thenThrow(new IOException("conn reset"));
@@ -173,7 +173,7 @@ class JettyUpgradeConnectionTest {
 
     // 4. onFillInterestedFailed
     EndPoint endPoint4 = mock(EndPoint.class);
-    TestTunnelStream tunnel4 = new TestTunnelStream();
+    TestIdeDataStream tunnel4 = new TestIdeDataStream();
     JettyUpgradeConnection connection4 =
         new JettyUpgradeConnection(endPoint4, Executors.newSingleThreadExecutor(), tunnel4);
     connection4.onFillInterestedFailed(new IOException("interest failed"));
@@ -181,7 +181,7 @@ class JettyUpgradeConnectionTest {
 
     // 5. tunnel.write failure during onFillable
     EndPoint endPoint5 = mock(EndPoint.class);
-    TestTunnelStream tunnel5 = new TestTunnelStream();
+    TestIdeDataStream tunnel5 = new TestIdeDataStream();
     tunnel5.nextWriteFailure = new IOException("tunnel write fail");
     when(endPoint5.fill(any(ByteBuffer.class)))
         .thenAnswer(
@@ -197,7 +197,7 @@ class JettyUpgradeConnectionTest {
 
     // 6. graceful endOutput error aborts
     EndPoint endPoint6 = mock(EndPoint.class);
-    TestTunnelStream tunnel6 = new TestTunnelStream();
+    TestIdeDataStream tunnel6 = new TestIdeDataStream();
     tunnel6.nextEndOutputFailure = new IOException("endOutput fail");
     when(endPoint6.fill(any(ByteBuffer.class))).thenReturn(-1);
     JettyUpgradeConnection connection6 =
@@ -206,7 +206,7 @@ class JettyUpgradeConnectionTest {
     verify(endPoint6).close();
   }
 
-  static class TestTunnelStream implements TunnelStream {
+  static class TestIdeDataStream implements EnvironmentIdeStream.DataStream {
     final BlockingQueue<ByteBuffer> writtenChunks = new LinkedBlockingQueue<>();
     final BlockingQueue<CompletableFuture<ByteBuffer>> pendingReads = new LinkedBlockingQueue<>();
     final AtomicBoolean closed = new AtomicBoolean();

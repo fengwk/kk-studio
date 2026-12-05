@@ -67,6 +67,19 @@ public class CanvasDocumentJdbcStore {
         .update();
   }
 
+  int rename(UUID id, String title, long expectedRevision) {
+    return jdbc.sql(
+            """
+            update canvas_document
+            set title = :title, updated_at = greatest(updated_at, clock_timestamp())
+            where id = :id and revision = :expectedRevision
+            """)
+        .param("id", id)
+        .param("title", title)
+        .param("expectedRevision", expectedRevision)
+        .update();
+  }
+
   int deleteById(UUID id) {
     return jdbc.sql("delete from canvas_document where id = :id").param("id", id).update();
   }

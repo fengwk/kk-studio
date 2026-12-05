@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,6 +26,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
@@ -231,11 +233,26 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult user = createUser(adminCookie, "http-user", "USER");
     String userCookieValue = sessionCookie(login("http-user", "password-123"));
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
-    for (String route : new String[] {"settings", "config-sync", "plugins", "environments"}) {
+    for (String route : new String[] {"settings", "config-sync"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())
           .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
     }
+    // Catalog and environment routes are personal; ADMIN does not gain another owner's data.
+    String userProvider = "user-provider-" + UUID.randomUUID().toString().substring(0, 8);
+    String adminProvider = "admin-provider-" + UUID.randomUUID().toString().substring(0, 8);
+    createProvider(userCookie, userProvider);
+    createProvider(adminCookie, adminProvider);
+    assertTrue(hasProvider(providerList(userCookie), userProvider));
+    assertFalse(hasProvider(providerList(userCookie), adminProvider));
+    assertTrue(hasProvider(providerList(adminCookie), adminProvider));
+    assertFalse(hasProvider(providerList(adminCookie), userProvider));
+
+    mvc.perform(get("/api/platform/environments").cookie(userCookie)).andExpect(status().isOk());
+    mvc.perform(get("/api/me/plugins").cookie(userCookie))
+        .andExpect(status().isOk())
+        .andExpect(
+            result -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")));
     mvc.perform(get("/api/users").cookie(userCookie))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
@@ -330,6 +347,38 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         .andReturn()
         .getResponse()
         .getStatus();
+  }
+
+  private void createProvider(Cookie cookie, String name) throws Exception {
+    ObjectNode body = mapper.createObjectNode();
+    body.put("name", name);
+    body.put("providerType", "openai");
+    body.set(
+        "credential", mapper.createObjectNode().put("operation", "SET").put("value", "secret"));
+    mvc.perform(
+            post("/api/platform/providers")
+                .with(origin())
+                .cookie(cookie)
+                .contentType("application/json")
+                .content(mapper.writeValueAsString(body)))
+        .andExpect(status().isCreated());
+  }
+
+  private JsonNode providerList(Cookie cookie) throws Exception {
+    MvcResult result =
+        mvc.perform(get("/api/platform/providers").cookie(cookie))
+            .andExpect(status().isOk())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString());
+  }
+
+  private static boolean hasProvider(JsonNode providers, String name) {
+    for (JsonNode provider : providers) {
+      if (name.equals(provider.path("name").asText())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private MvcResult login(String username, String password) throws Exception {

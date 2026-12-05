@@ -133,10 +133,9 @@ type Connection interface {
 }
 
 // ControlObserver receives transport-level events that are not control frames. Transport reports
-// them for the attempt it was dialed with; the runtime owns generation retirement and upgrade policy.
+// them for the attempt it was dialed with; the runtime owns generation retirement.
 type ControlObserver interface {
 	NotifyGoaway(code uint32)
-	NotifyUpgradeFailed(statusCode int, upgradeRequired *protocol.UpgradeRequired)
 }
 
 // ConnectionFactory owns control-channel connection attempts; Runtime applies retry and generation

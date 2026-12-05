@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResou
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -40,8 +40,8 @@ public class CanvasPlatformAutoConfiguration {
       CanvasQueryService queryService,
       StorageBlobRepository blobRepository,
       StorageBlobManager blobManager,
-      ResourceAccess resourceAccess) {
-    return new CanvasResourceUrlService(queryService, blobRepository, blobManager, resourceAccess);
+      ChatSpaceAccess chatSpaceAccess) {
+    return new CanvasResourceUrlService(queryService, blobRepository, blobManager, chatSpaceAccess);
   }
 
   /** DTO 媒体事实依赖平台 Storage，不随独立 Canvas 运行时装配。 */

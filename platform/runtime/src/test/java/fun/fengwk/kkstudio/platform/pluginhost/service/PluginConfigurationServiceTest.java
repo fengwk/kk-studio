@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -16,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.IntegerSchema;
 import fun.fengwk.kkstudio.common.schema.NumberSchema;
@@ -52,11 +55,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /** {@link PluginConfigurationService} 的配置 CAS、秘密补丁、候选校验与提交后唤醒。 */
 class PluginConfigurationServiceTest {
 
+  private static final UUID OWNER_USER_ID = UUID.randomUUID();
   private static final String STATIC_ID = "static.plugin";
   private static final String DEEPLINK_ID = "deeplink.plugin";
   private static final String VALUES_A = "{\"endpoint\":\"https://a.example\"}";
@@ -67,8 +70,7 @@ class PluginConfigurationServiceTest {
   private final PluginCredentialRepository credentials = mock(PluginCredentialRepository.class);
   private final PluginAuthAttemptRepository authAttempts = mock(PluginAuthAttemptRepository.class);
   private final PluginAgentDependencies agentDependencies = mock(PluginAgentDependencies.class);
-  private final AtomicInteger catalogWakes = new AtomicInteger();
-  private final AtomicInteger credentialWakes = new AtomicInteger();
+  private final NotificationBus notificationBus = mock(NotificationBus.class);
   private final StaticKeyPlugin staticPlugin = new StaticKeyPlugin();
   private PluginConfigurationService service;
 
@@ -85,51 +87,59 @@ class PluginConfigurationServiceTest {
                 mock(PluginCredentialStore.class), () -> null, () -> null, () -> null),
             agentDependencies,
             new InMemoryTransactionManager(),
-            catalogWakes::incrementAndGet,
-            credentialWakes::incrementAndGet);
-    when(configurations.find(STATIC_ID))
-        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 3L, VALUES_A)));
-    when(configurations.lock(DEEPLINK_ID))
-        .thenReturn(Optional.of(new PluginConfigurationRow(DEEPLINK_ID, 7L, "{}")));
-    when(configurations.update(anyString(), anyLong(), anyString())).thenReturn(true);
-    when(credentials.find(anyString())).thenReturn(Optional.empty());
+            notificationBus);
+    when(configurations.lock(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)));
+    when(configurations.lock(OWNER_USER_ID, DEEPLINK_ID))
+        .thenReturn(Optional.of(new PluginConfigurationRow(OWNER_USER_ID, DEEPLINK_ID, 7L, "{}")));
+    when(configurations.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A)));
+    when(configurations.update(eq(OWNER_USER_ID), anyString(), anyLong(), anyString()))
+        .thenReturn(true);
+    when(credentials.find(eq(OWNER_USER_ID), anyString())).thenReturn(Optional.empty());
   }
 
-  /** 只改普通值：CAS 写入、发出通知，只唤醒目录刷新；configure 见到候选修订。 */
+  /** 只改普通值：CAS 写入、发布所有者通知，configure 见到候选修订。 */
   @Test
   void savesOrdinaryValuesWithoutTouchingCredentials() {
-    assertEquals(4L, service.configure(STATIC_ID, 3L, VALUES_A, Map.of(), false));
+    assertEquals(4L, service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
 
-    verify(agentDependencies).requireDeclaredAgents(STATIC_ID, 4L, VALUES_A);
-    verify(configurations).update(STATIC_ID, 3L, VALUES_A);
-    verify(configurations).notifyChanged(STATIC_ID);
-    verify(credentials, never()).delete(anyString());
+    verify(agentDependencies).requireDeclaredAgents(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A);
+    verify(configurations).update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A);
+    verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
+    verify(credentials, never()).delete(any(), anyString());
     assertEquals(4L, staticPlugin.lastConfig.revision());
-    assertEquals(1, catalogWakes.get());
-    assertEquals(0, credentialWakes.get());
+    verify(configurations).insertIfMissing(OWNER_USER_ID, STATIC_ID, VALUES_A);
   }
 
   /** SET 写入只含声明字段的新载荷，候选凭据先交给 configure 校验；CLEAR 最后一个字段删除凭据。 */
   @Test
   void secretPatchWritesOrRemovesTheCredential() {
-    service.configure(STATIC_ID, 3L, VALUES_A, Map.of("apiKey", SecretUpdate.set("k1")), false);
-    verify(credentials).upsertConnected(STATIC_ID, "{\"apiKey\":\"k1\"}", null, null, null);
+    service.configure(
+        OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of("apiKey", SecretUpdate.set("k1")), false);
+    verify(credentials)
+        .upsertConnected(OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k1\"}", null, null, null);
     assertEquals("{\"apiKey\":\"k1\"}", staticPlugin.lastCandidate.payloadJson());
-    assertEquals(1, credentialWakes.get());
+    verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
 
-    when(credentials.find(STATIC_ID)).thenReturn(Optional.of(credential("{\"apiKey\":\"k1\"}")));
-    service.configure(STATIC_ID, 3L, VALUES_A, Map.of("apiKey", SecretUpdate.clear()), false);
-    verify(credentials).delete(STATIC_ID);
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(Optional.of(credential("{\"apiKey\":\"k1\"}")));
+    service.configure(
+        OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of("apiKey", SecretUpdate.clear()), false);
+    verify(credentials).delete(OWNER_USER_ID, STATIC_ID);
     assertNull(staticPlugin.lastCandidate);
   }
 
   /** KEEP 保留已有声明字段，SET 只覆盖被点名的字段；载荷中未声明的内容被丢弃。 */
   @Test
   void keepRetainsDeclaredFields() {
-    when(credentials.find(STATIC_ID))
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(Optional.of(credential("{\"apiKey\":\"k1\",\"stray\":\"x\"}")));
 
     service.configure(
+        OWNER_USER_ID,
         STATIC_ID,
         3L,
         VALUES_A,
@@ -137,13 +147,14 @@ class PluginConfigurationServiceTest {
         false);
 
     verify(credentials)
-        .upsertConnected(STATIC_ID, "{\"apiKey\":\"k1\",\"region\":\"eu\"}", null, null, null);
+        .upsertConnected(
+            OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k1\",\"region\":\"eu\"}", null, null, null);
   }
 
   /** 目标地址变化而未重新录入密钥时删除旧凭据；同时录入则只保留新值。 */
   @Test
   void contextChangeDropsTheOldSecret() {
-    when(credentials.find(STATIC_ID))
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(Optional.of(credential("{\"apiKey\":\"k1\",\"region\":\"eu\"}")));
 
     // 即使重新录入一个秘密，也不能静默丢弃其他旧字段。
@@ -151,30 +162,31 @@ class PluginConfigurationServiceTest {
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.configure(STATIC_ID, 3L, VALUES_B, replacement, false));
+            () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_B, replacement, false));
     assertEquals("PLUGIN_CREDENTIAL_RESET_CONFIRMATION", error.reason());
-    verify(configurations, never()).notifyChanged(anyString());
-    verify(credentials, never()).delete(anyString());
-    assertEquals(0, credentialWakes.get());
+    verify(notificationBus, never()).publish(anyString(), anyString());
+    verify(credentials, never()).delete(any(), anyString());
 
-    service.configure(STATIC_ID, 3L, VALUES_B, Map.of(), true);
-    verify(credentials).delete(STATIC_ID);
+    service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_B, Map.of(), true);
+    verify(credentials).delete(OWNER_USER_ID, STATIC_ID);
 
-    service.configure(STATIC_ID, 3L, VALUES_B, replacement, true);
-    verify(credentials).upsertConnected(STATIC_ID, "{\"apiKey\":\"k2\"}", null, null, null);
+    service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_B, replacement, true);
+    verify(credentials)
+        .upsertConnected(OWNER_USER_ID, STATIC_ID, "{\"apiKey\":\"k2\"}", null, null, null);
   }
 
   /** 修订不匹配（读取时或 CAS 时）都是版本冲突，不发出通知。 */
   @Test
   void staleRevisionIsAConflict() {
     assertThrows(
-        DomainException.class, () -> service.configure(STATIC_ID, 2L, VALUES_A, null, false));
+        DomainException.class,
+        () -> service.configure(OWNER_USER_ID, STATIC_ID, 2L, VALUES_A, null, false));
 
-    when(configurations.update(STATIC_ID, 3L, VALUES_A)).thenReturn(false);
+    when(configurations.update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A)).thenReturn(false);
     assertThrows(
-        DomainException.class, () -> service.configure(STATIC_ID, 3L, VALUES_A, Map.of(), false));
-    verify(configurations, never()).notifyChanged(anyString());
-    assertEquals(0, catalogWakes.get());
+        DomainException.class,
+        () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
+    verify(notificationBus, never()).publish(anyString(), anyString());
   }
 
   /** 提交原文超 64 KiB 预算即拒绝：判定对象是用户提交文本，而不是归一化后的文本。 */
@@ -186,8 +198,9 @@ class PluginConfigurationServiceTest {
             + "\"endpoint\":\"https://a.example\"}";
 
     assertThrows(
-        DomainException.class, () -> service.configure(STATIC_ID, 3L, padded, Map.of(), false));
-    verify(configurations, never()).update(anyString(), anyLong(), anyString());
+        DomainException.class,
+        () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, padded, Map.of(), false));
+    verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());
   }
 
   /** 归一化文本按原词法保存大整数、精确小数与超范围指数，不经过 double。 */
@@ -199,7 +212,7 @@ class PluginConfigurationServiceTest {
             + "\"temperature\":1.230000,"
             + "\"weight\":1E+1000}";
 
-    service.configure(STATIC_ID, 3L, values, Map.of(), false);
+    service.configure(OWNER_USER_ID, STATIC_ID, 3L, values, Map.of(), false);
 
     String stored = staticPlugin.lastConfig.valuesJson();
     assertTrue(stored.contains("\"maxTokens\":9007199254740993123456789"), stored);
@@ -211,26 +224,37 @@ class PluginConfigurationServiceTest {
   @Test
   void rejectsInvalidRequestsBeforeWriting() {
     assertThrows(
-        DomainException.class, () -> service.configure("ghost", 1L, "{}", Map.of(), false));
+        DomainException.class,
+        () -> service.configure(OWNER_USER_ID, "ghost", 1L, "{}", Map.of(), false));
     assertThrows(
         DomainException.class,
-        () -> service.configure(STATIC_ID, 3L, "{\"endpoint\":1}", Map.of(), false));
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.configure(
-                STATIC_ID, 3L, VALUES_A, Map.of("other", SecretUpdate.set("x")), false));
+        () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, "{\"endpoint\":1}", Map.of(), false));
     assertThrows(
         DomainException.class,
         () ->
             service.configure(
-                DEEPLINK_ID, 1L, "{}", Map.of("token", SecretUpdate.set("x")), false));
-    verify(configurations, never()).update(anyString(), anyLong(), anyString());
+                OWNER_USER_ID,
+                STATIC_ID,
+                3L,
+                VALUES_A,
+                Map.of("other", SecretUpdate.set("x")),
+                false));
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.configure(
+                OWNER_USER_ID,
+                DEEPLINK_ID,
+                1L,
+                "{}",
+                Map.of("token", SecretUpdate.set("x")),
+                false));
+    verify(configurations, never()).update(any(), anyString(), anyLong(), anyString());
     staticPlugin.reject = true;
     assertThrows(
-        DomainException.class, () -> service.configure(STATIC_ID, 3L, VALUES_A, Map.of(), false));
-    verify(configurations, never()).notifyChanged(anyString());
-    assertEquals(0, catalogWakes.get());
+        DomainException.class,
+        () -> service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
+    verify(notificationBus, never()).publish(anyString(), anyString());
   }
 
   /** 登录完成写入交互凭据，断连删除凭据，二者都唤醒目录与刷新调度。 */
@@ -245,20 +269,28 @@ class PluginConfigurationServiceTest {
 
     Instant now = Instant.parse("2026-10-01T12:00:00Z");
     PluginAuthAttemptRow claim =
-        new PluginAuthAttemptRow(DEEPLINK_ID, "claim-hash", 7L, "CN", now.plusSeconds(60));
+        new PluginAuthAttemptRow(
+            OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 7L, "CN", now.plusSeconds(60));
     when(authAttempts.consumeClaim(claim, now)).thenReturn(true);
 
     service.completeAuth(claim, material);
-    service.disconnect(DEEPLINK_ID);
+    when(credentials.find(OWNER_USER_ID, DEEPLINK_ID))
+        .thenReturn(Optional.of(credential(DEEPLINK_ID, "{\"token\":\"t\"}")));
+    service.disconnect(OWNER_USER_ID, DEEPLINK_ID);
 
     verify(credentials)
         .upsertConnected(
-            DEEPLINK_ID, "{\"token\":\"t\"}", "CN", material.expiresAt(), material.nextRefreshAt());
-    verify(authAttempts).delete(DEEPLINK_ID);
-    verify(credentials).delete(DEEPLINK_ID);
-    assertEquals(2, catalogWakes.get());
-    assertEquals(2, credentialWakes.get());
-    assertThrows(DomainException.class, () -> service.disconnect("ghost"));
+            OWNER_USER_ID,
+            DEEPLINK_ID,
+            "{\"token\":\"t\"}",
+            "CN",
+            material.expiresAt(),
+            material.nextRefreshAt());
+    verify(authAttempts).delete(OWNER_USER_ID, DEEPLINK_ID);
+    verify(credentials).delete(OWNER_USER_ID, DEEPLINK_ID);
+    verify(notificationBus, times(2)).publish("plugin_changed", OWNER_USER_ID.toString());
+    verify(configurations, times(2)).update(OWNER_USER_ID, DEEPLINK_ID, 7L, "{}");
+    assertThrows(DomainException.class, () -> service.disconnect(OWNER_USER_ID, "ghost"));
   }
 
   /** Prepare 锁定当前配置修订，并将 attempt 的期限设为固定时钟后的十分钟。 */
@@ -266,29 +298,37 @@ class PluginConfigurationServiceTest {
   void prepareAuthStoresAttemptAgainstLockedRevision() {
     Instant now = Instant.parse("2026-10-01T12:00:00Z");
 
-    service.prepareAuth(DEEPLINK_ID, "public-hash", "CN");
+    service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN");
 
-    verify(configurations).lock(DEEPLINK_ID);
+    verify(configurations).insertIfMissing(OWNER_USER_ID, DEEPLINK_ID, "{}");
+    verify(configurations).lock(OWNER_USER_ID, DEEPLINK_ID);
     verify(authAttempts)
         .replace(
-            new PluginAuthAttemptRow(DEEPLINK_ID, "public-hash", 7L, "CN", now.plusSeconds(600)));
+            new PluginAuthAttemptRow(
+                OWNER_USER_ID, DEEPLINK_ID, "public-hash", 7L, "CN", now.plusSeconds(600)));
   }
 
   /** 没有可锁定的配置行时拒绝创建 attempt。 */
   @Test
   void prepareAuthRejectsMissingConfiguration() {
-    when(configurations.lock(DEEPLINK_ID)).thenReturn(Optional.empty());
+    when(configurations.lock(OWNER_USER_ID, DEEPLINK_ID)).thenReturn(Optional.empty());
 
     assertThrows(
-        DomainException.class, () -> service.prepareAuth(DEEPLINK_ID, "public-hash", "CN"));
+        DomainException.class,
+        () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "public-hash", "CN"));
 
     verify(authAttempts, never()).replace(any());
   }
 
   private static PluginCredentialRow credential(String payloadJson) {
+    return credential(STATIC_ID, payloadJson);
+  }
+
+  private static PluginCredentialRow credential(String pluginId, String payloadJson) {
     return new PluginCredentialRow(
+        OWNER_USER_ID,
         UUID.randomUUID(),
-        STATIC_ID,
+        pluginId,
         payloadJson,
         null,
         null,

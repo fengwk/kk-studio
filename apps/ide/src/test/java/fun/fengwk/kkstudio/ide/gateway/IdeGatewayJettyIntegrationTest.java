@@ -71,13 +71,15 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamHeader;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelExchange;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
@@ -108,6 +110,7 @@ import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -157,7 +160,7 @@ class IdeGatewayJettyIntegrationTest {
   @TempDir static Path tlsDir;
 
   private static String sessionCookie;
-  private static TestEnvironmentTunnels ownerTunnels;
+  private static TestEnvironmentIdeStreams ownerTunnels;
   private static WebSocketCoreClient wsClient;
   private static HttpClient httpClient;
   private static IdeBootstrapTicketService ticketService;
@@ -211,7 +214,9 @@ class IdeGatewayJettyIntegrationTest {
 
     IdeCommandTransport transport = mock(IdeCommandTransport.class);
     when(transport.connectionIdentity(ENV)).thenReturn(Optional.of(IDENTITY));
-    authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport);
+    ChatSpaceAccess chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(true);
+    authorizer = new SessionIdeDataViewAuthorizer(registry, snapshots, transport, chatSpaceAccess);
 
     ticketService = mock(IdeBootstrapTicketService.class);
     browserUseClient = mock(IdeBrowserUseClient.class);
@@ -221,7 +226,8 @@ class IdeGatewayJettyIntegrationTest {
             registry,
             snapshots,
             transport,
-            new IdeBrowserUseAccess(browserUseClient));
+            new IdeBrowserUseAccess(browserUseClient),
+            chatSpaceAccess);
     String testSecret = UUID.randomUUID().toString();
     signer = testAuthentication(testSecret, UUID.randomUUID());
     ClusterInternalAuthentication verifier = testAuthentication(testSecret, OWNER_NODE);
@@ -233,7 +239,7 @@ class IdeGatewayJettyIntegrationTest {
     node2Connector.setPort(0);
     node2Server.addConnector(node2Connector);
 
-    ownerTunnels = new TestEnvironmentTunnels();
+    ownerTunnels = new TestEnvironmentIdeStreams();
 
     ClusterNodeRegistry node2ClusterRegistry = mock(ClusterNodeRegistry.class);
     when(node2ClusterRegistry.route(ENV))
@@ -279,7 +285,8 @@ class IdeGatewayJettyIntegrationTest {
     IdeRemoteDataPlaneForwarder node1Forwarder =
         new IdeRemoteDataPlaneForwarder(httpClient, signer);
     IdeDataViewAuthorizer nonOwnerAuthorizer =
-        new SessionIdeDataViewAuthorizer(new IdeBrowserSessionRegistry(), snapshots, transport);
+        new SessionIdeDataViewAuthorizer(
+            new IdeBrowserSessionRegistry(), snapshots, transport, mock(ChatSpaceAccess.class));
     IdeGatewayDataPlane node1DataPlane =
         new IdeGatewayDataPlane(
             node1ClusterRegistry,
@@ -350,10 +357,10 @@ class IdeGatewayJettyIntegrationTest {
     String respPayload = "{\"status\":\"saved\"}";
 
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               Thread.ofVirtual()
                   .start(
                       () -> {
@@ -366,7 +373,7 @@ class IdeGatewayJettyIntegrationTest {
                           assertEquals(reqPayload, new String(b, StandardCharsets.UTF_8));
 
                           exchange.respond(
-                              new TunnelExchange.Response(
+                              FakeIdeExchange.response(
                                   200, Map.of("Content-Type", List.of("application/json"))));
                           exchange
                               .peer()
@@ -406,20 +413,20 @@ class IdeGatewayJettyIntegrationTest {
   @Test
   void twoNodeWebSocketForwardingAndFullDuplexEcho() throws Exception {
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
               throw new UnsupportedOperationException();
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               String accept = computeAcceptHeader(req);
               Thread.ofVirtual()
                   .start(
                       () -> {
                         exchange.respond(
-                            new TunnelExchange.Response(
-                                200, Map.of("Sec-WebSocket-Accept", List.of(accept))));
+                            FakeIdeExchange.websocketAccepted(
+                                Map.of("Sec-WebSocket-Accept", List.of(accept))));
                         try {
                           ByteBuffer buf =
                               exchange
@@ -475,19 +482,19 @@ class IdeGatewayJettyIntegrationTest {
     when(accounts.authenticate(token))
         .thenAnswer(invocation -> signedIn.get() ? Optional.of(PRINCIPAL) : Optional.empty());
     internalCookie.set(null);
-    CompletableFuture<SimpleTunnelExchange> accepted = new CompletableFuture<>();
+    CompletableFuture<SimpleIdeExchange> accepted = new CompletableFuture<>();
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
               throw new UnsupportedOperationException();
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               accepted.complete(exchange);
               exchange.respond(
-                  new TunnelExchange.Response(
-                      200, Map.of("Sec-WebSocket-Accept", List.of(computeAcceptHeader(req)))));
+                  FakeIdeExchange.websocketAccepted(
+                      Map.of("Sec-WebSocket-Accept", List.of(computeAcceptHeader(req)))));
               return exchange;
             }));
 
@@ -512,7 +519,7 @@ class IdeGatewayJettyIntegrationTest {
                   + token);
         });
     CoreSession session = request.sendAsync().get(5, TimeUnit.SECONDS);
-    SimpleTunnelExchange exchange = accepted.get(5, TimeUnit.SECONDS);
+    SimpleIdeExchange exchange = accepted.get(5, TimeUnit.SECONDS);
     try {
       session.sendFrame(new Frame(OpCode.TEXT, "ready"), Callback.NOOP, false);
       assertNotNull(exchange.peer().read().toCompletableFuture().get(5, TimeUnit.SECONDS));
@@ -556,20 +563,20 @@ class IdeGatewayJettyIntegrationTest {
   @Test
   void webSocketHalfClosePropagation() throws Exception {
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
               throw new UnsupportedOperationException();
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               String accept = computeAcceptHeader(req);
               Thread.ofVirtual()
                   .start(
                       () -> {
                         exchange.respond(
-                            new TunnelExchange.Response(
-                                200, Map.of("Sec-WebSocket-Accept", List.of(accept))));
+                            FakeIdeExchange.websocketAccepted(
+                                Map.of("Sec-WebSocket-Accept", List.of(accept))));
                         try {
                           // Read initial frame
                           ByteBuffer buf =
@@ -625,14 +632,14 @@ class IdeGatewayJettyIntegrationTest {
 
     // 2. Local rejection (Node 2 local tunnel returns 503)
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
               throw new UnsupportedOperationException();
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
-              exchange.respond(new TunnelExchange.Response(503, Map.of()));
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
+              exchange.respond(FakeIdeExchange.response(503, Map.of()));
               return exchange;
             }));
 
@@ -684,12 +691,12 @@ class IdeGatewayJettyIntegrationTest {
     AtomicInteger chunksServed = new AtomicInteger();
 
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               exchange.setCustomStream(
-                  new TunnelStream() {
+                  new EnvironmentIdeStream.DataStream() {
                     @Override
                     public CompletionStage<ByteBuffer> read() {
                       int cur = activeReads.incrementAndGet();
@@ -720,7 +727,7 @@ class IdeGatewayJettyIntegrationTest {
                   });
 
               exchange.respond(
-                  new TunnelExchange.Response(
+                  FakeIdeExchange.response(
                       200, Map.of("Content-Type", List.of("application/octet-stream"))));
               return exchange;
             },
@@ -929,7 +936,9 @@ class IdeGatewayJettyIntegrationTest {
   void jettyConnectionHandoverValidation() {
     assertThrows(
         NullPointerException.class,
-        () -> JettyConnectionHandover.handover(null, 101, Map.of(), mock(TunnelStream.class)));
+        () ->
+            JettyConnectionHandover.handover(
+                null, 101, Map.of(), mock(EnvironmentIdeStream.DataStream.class)));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -940,7 +949,8 @@ class IdeGatewayJettyIntegrationTest {
     assertThrows(
         IllegalStateException.class,
         () ->
-            JettyConnectionHandover.handover(nonJettyReq, 101, Map.of(), mock(TunnelStream.class)));
+            JettyConnectionHandover.handover(
+                nonJettyReq, 101, Map.of(), mock(EnvironmentIdeStream.DataStream.class)));
   }
 
   /** 本地与跨节点 Jetty MVC 数据面都保留表单原文和浏览器 raw query；跨节点 WebSocket 交接仍过滤禁用响应头。 */
@@ -951,13 +961,13 @@ class IdeGatewayJettyIntegrationTest {
         "folder=%2Fnotes&content=hello+world&content=%E4%BD%A0%E5%A5%BD"
             .getBytes(StandardCharsets.UTF_8);
     String rawPath = "/form-submit?workspace=%2Fmanaged%2Fworkspace&label=a%2bb+%E4%BD%A0";
-    AtomicReference<TunnelHttpRequest> receivedRequest = new AtomicReference<>();
+    AtomicReference<IdeStreamOpen> receivedRequest = new AtomicReference<>();
     AtomicReference<byte[]> receivedBody = new AtomicReference<>();
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               Thread.ofVirtual()
                   .start(
                       () -> {
@@ -980,7 +990,7 @@ class IdeGatewayJettyIntegrationTest {
                           receivedRequest.set(req);
                           receivedBody.set(body.toByteArray());
                           exchange.respond(
-                              new TunnelExchange.Response(
+                              FakeIdeExchange.response(
                                   200, Map.of("Content-Type", List.of("text/plain"))));
                           exchange
                               .peer()
@@ -999,11 +1009,10 @@ class IdeGatewayJettyIntegrationTest {
               return exchange;
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               String accept = computeAcceptHeader(req);
               exchange.respond(
-                  new TunnelExchange.Response(
-                      200,
+                  FakeIdeExchange.websocketAccepted(
                       Map.of(
                           "Sec-WebSocket-Accept", List.of(accept),
                           "Set-Cookie", List.of("evil=1; Path=/"),
@@ -1028,8 +1037,8 @@ class IdeGatewayJettyIntegrationTest {
           httpClient.send(formPost, HttpResponse.BodyHandlers.ofString());
       assertEquals(200, postResponse.statusCode());
       assertEquals("ok", postResponse.body());
-      assertEquals("POST", receivedRequest.get().method());
-      assertEquals("/ide/" + VIEW + "/1" + rawPath, receivedRequest.get().path());
+      assertEquals("POST", receivedRequest.get().getMethod());
+      assertEquals("/ide/" + VIEW + "/1" + rawPath, receivedRequest.get().getPathAndQuery());
       assertArrayEquals(formBody, receivedBody.get());
     }
 
@@ -1087,14 +1096,13 @@ class IdeGatewayJettyIntegrationTest {
     return frame;
   }
 
-  private static String computeAcceptHeader(TunnelHttpRequest req) {
+  private static String computeAcceptHeader(IdeStreamOpen req) {
     String key = null;
-    if (req.headers() != null) {
-      for (Map.Entry<String, List<String>> entry : req.headers().entrySet()) {
-        if ("sec-websocket-key".equalsIgnoreCase(entry.getKey()) && !entry.getValue().isEmpty()) {
-          key = entry.getValue().get(0);
-          break;
-        }
+    for (IdeStreamHeader header : req.getHeadersList()) {
+      if ("sec-websocket-key".equalsIgnoreCase(header.getName())
+          && !header.getValuesList().isEmpty()) {
+        key = header.getValues(0);
+        break;
       }
     }
     if (key == null) {
@@ -1196,10 +1204,10 @@ class IdeGatewayJettyIntegrationTest {
   /** owner 侧隧道：读完请求正文后按 200 回一段 JSON；用来区分“TLS 未建立”与“已经送达 owner”。 */
   private static void setHttpTunnel(AtomicReference<String> receivedBody, String responsePayload) {
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               Thread.ofVirtual()
                   .start(
                       () -> {
@@ -1221,7 +1229,7 @@ class IdeGatewayJettyIntegrationTest {
                           }
                           receivedBody.set(body.toString(StandardCharsets.UTF_8));
                           exchange.respond(
-                              new TunnelExchange.Response(
+                              FakeIdeExchange.response(
                                   200, Map.of("Content-Type", List.of("application/json"))));
                           exchange
                               .peer()
@@ -1245,16 +1253,16 @@ class IdeGatewayJettyIntegrationTest {
             }));
   }
 
-  /** owner 侧 WebSocket 隧道：完成 200 握手并在客户端帧到达后回一帧；{@code reached} 记录握手是否真的到达 owner。 */
+  /** owner 侧 WebSocket 流：完成 101 握手并在客户端帧到达后回一帧；{@code reached} 记录握手是否真的到达 owner。 */
   private static void setWebSocketEchoTunnel(AtomicBoolean reached, String replyText) {
     ownerTunnels.setTunnel(
-        new SimpleEnvironmentTunnel(
+        new SimpleEnvironmentIdeStream(
             IDENTITY,
             req -> {
               throw new UnsupportedOperationException();
             },
             req -> {
-              SimpleTunnelExchange exchange = new SimpleTunnelExchange(req);
+              SimpleIdeExchange exchange = new SimpleIdeExchange(req);
               String accept = computeAcceptHeader(req);
               Thread.ofVirtual()
                   .start(
@@ -1262,8 +1270,8 @@ class IdeGatewayJettyIntegrationTest {
                         try {
                           reached.set(true);
                           exchange.respond(
-                              new TunnelExchange.Response(
-                                  200, Map.of("Sec-WebSocket-Accept", List.of(accept))));
+                              FakeIdeExchange.websocketAccepted(
+                                  Map.of("Sec-WebSocket-Accept", List.of(accept))));
                           ByteBuffer frame =
                               exchange
                                   .peer()
@@ -1509,28 +1517,28 @@ class IdeGatewayJettyIntegrationTest {
     }
   }
 
-  private static class TestEnvironmentTunnels implements EnvironmentTunnels {
-    private volatile EnvironmentTunnel tunnel;
+  private static class TestEnvironmentIdeStreams implements EnvironmentIdeStreams {
+    private volatile EnvironmentIdeStream tunnel;
 
-    void setTunnel(EnvironmentTunnel tunnel) {
+    void setTunnel(EnvironmentIdeStream tunnel) {
       this.tunnel = tunnel;
     }
 
     @Override
-    public Optional<EnvironmentTunnel> local(EnvironmentId environmentId) {
+    public Optional<EnvironmentIdeStream> local(EnvironmentId environmentId) {
       return Optional.ofNullable(tunnel);
     }
   }
 
-  private static class SimpleEnvironmentTunnel implements EnvironmentTunnel {
+  private static class SimpleEnvironmentIdeStream implements EnvironmentIdeStream {
     private final DaemonConnectionIdentity identity;
-    private final Function<TunnelHttpRequest, TunnelExchange> onHttp;
-    private final Function<TunnelHttpRequest, TunnelExchange> onWebSocket;
+    private final Function<IdeStreamOpen, EnvironmentIdeStream.Exchange> onHttp;
+    private final Function<IdeStreamOpen, EnvironmentIdeStream.Exchange> onWebSocket;
 
-    SimpleEnvironmentTunnel(
+    SimpleEnvironmentIdeStream(
         DaemonConnectionIdentity identity,
-        Function<TunnelHttpRequest, TunnelExchange> onHttp,
-        Function<TunnelHttpRequest, TunnelExchange> onWebSocket) {
+        Function<IdeStreamOpen, EnvironmentIdeStream.Exchange> onHttp,
+        Function<IdeStreamOpen, EnvironmentIdeStream.Exchange> onWebSocket) {
       this.identity = identity;
       this.onHttp = onHttp;
       this.onWebSocket = onWebSocket;
@@ -1542,42 +1550,58 @@ class IdeGatewayJettyIntegrationTest {
     }
 
     @Override
-    public TunnelExchange openHttp(TunnelHttpRequest request) {
-      return onHttp.apply(request);
-    }
-
-    @Override
-    public TunnelExchange openWebSocket(TunnelHttpRequest request) {
-      return onWebSocket.apply(request);
+    public EnvironmentIdeStream.Exchange open(IdeStreamOpen request) {
+      return request.getWebsocket() ? onWebSocket.apply(request) : onHttp.apply(request);
     }
   }
 
-  private static class SimpleTunnelExchange implements TunnelExchange {
-    private final CompletableFuture<Response> responseFuture = new CompletableFuture<>();
-    private final SimpleTunnelStream stream = new SimpleTunnelStream();
-    private volatile TunnelStream customStream;
+  private static class SimpleIdeExchange implements EnvironmentIdeStream.Exchange {
+    private final CompletableFuture<IdeStreamResponse> responseFuture = new CompletableFuture<>();
+    private final SimpleIdeDataStream stream = new SimpleIdeDataStream();
+    private volatile EnvironmentIdeStream.DataStream customStream;
 
-    SimpleTunnelExchange(TunnelHttpRequest request) {}
+    SimpleIdeExchange(IdeStreamOpen request) {}
 
-    void setCustomStream(TunnelStream stream) {
+    void setCustomStream(EnvironmentIdeStream.DataStream stream) {
       this.customStream = stream;
     }
 
     @Override
-    public CompletionStage<Response> responseHeaders() {
-      return responseFuture;
+    public IdeStreamResponse readResponse() throws IOException {
+      try {
+        return responseFuture.get();
+      } catch (InterruptedException error) {
+        Thread.currentThread().interrupt();
+        throw new IOException("interrupted awaiting response", error);
+      } catch (ExecutionException error) {
+        throw new IOException("response failed", error.getCause());
+      }
     }
 
     @Override
-    public TunnelStream stream() {
+    public CompletionStage<ByteBuffer> read() {
+      return dataStream().read();
+    }
+
+    @Override
+    public CompletionStage<Void> write(ByteBuffer source) {
+      return dataStream().write(source);
+    }
+
+    @Override
+    public CompletionStage<Void> endOutput() {
+      return dataStream().endOutput();
+    }
+
+    private EnvironmentIdeStream.DataStream dataStream() {
       return customStream != null ? customStream : stream;
     }
 
-    public SimpleTunnelStream.Peer peer() {
+    public SimpleIdeDataStream.Peer peer() {
       return stream.peer();
     }
 
-    public void respond(Response response) {
+    public void respond(IdeStreamResponse response) {
       responseFuture.complete(response);
     }
 
@@ -1593,7 +1617,7 @@ class IdeGatewayJettyIntegrationTest {
 
   private static final ByteBuffer EOF_SENTINEL = ByteBuffer.allocate(0);
 
-  private static class SimpleTunnelStream implements TunnelStream {
+  private static class SimpleIdeDataStream implements EnvironmentIdeStream.DataStream {
     private final BlockingQueue<ByteBuffer> toApp = new LinkedBlockingQueue<>();
     private final BlockingQueue<ByteBuffer> toPeer = new LinkedBlockingQueue<>();
     private final AtomicBoolean appOutputEnded = new AtomicBoolean();

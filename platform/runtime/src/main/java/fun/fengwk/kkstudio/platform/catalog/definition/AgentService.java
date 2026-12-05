@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -21,6 +22,8 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
 import java.time.Instant;
@@ -43,6 +46,7 @@ public class AgentService {
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
+  private ProductAccessRevocation revocation;
 
   public AgentService(
       AgentRepository repository,
@@ -139,10 +143,24 @@ public class AgentService {
     }
   }
 
+  @Autowired(required = false)
+  void setProductAccessRevocation(ProductAccessRevocation revocation) {
+    this.revocation = Objects.requireNonNull(revocation, "revocation");
+  }
+
   @Transactional
   public void archiveAgent(UUID owner, String name, long expectedVersion) {
     Agent agent = references.requireAgent(owner, name);
-    Agent locked = references.requireAgentForUpdate(owner, agent.id());
+    requireRevocation()
+        .archiveAsset(
+            owner,
+            AssetKind.AGENT,
+            agent.id(),
+            () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
+  }
+
+  private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
+    Agent locked = references.requireAgentForUpdate(owner, agentId);
     ensureVersion(locked, expectedVersion);
     references.ensureNotReferencedAsSubagent(owner, locked.id());
     if (!repository.archive(owner, locked.id(), expectedVersion)) {
@@ -152,6 +170,10 @@ public class AgentService {
     }
   }
 
+  private ProductAccessRevocation requireRevocation() {
+    return Objects.requireNonNull(revocation, "ProductAccessRevocation is not configured");
+  }
+
   /**
    * Resolve active configuration at the accepted version. The caller must authorize use and lock
    * the participating accounts first.
@@ -159,12 +181,22 @@ public class AgentService {
   @Transactional
   public AgentSnapshot resolveSnapshot(
       UUID agentId, UUID expectedOwnerUserId, long expectedVersion) {
+    return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, null);
+  }
+
+  /** Resolves the selected default or overridden model under the same trusted Agent owner. */
+  @Transactional
+  public AgentSnapshot resolveSnapshot(
+      UUID agentId,
+      UUID expectedOwnerUserId,
+      long expectedVersion,
+      ExecutionSelection modelOverride) {
     Agent agent = repository.getById(expectedOwnerUserId, agentId);
     if (agent == null || agent.archived()) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureVersion(agent, expectedVersion);
-    if (!references.lockMutationReferences(
+    if (!repository.shareSnapshotReferences(
         expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())) {
       throw DomainException.conflict(
           "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
@@ -193,6 +225,41 @@ public class AgentService {
       config.setSkills(agent.skills());
       config.setSubagents(agent.subagentNames());
       configValidator.validate(config);
+    }
+    if (modelOverride != null) {
+      if (!"builtin".equals(agent.driver())) {
+        throw DomainException.validation(RESOURCE, "local Agent cannot select a model override");
+      }
+      ModelSelection selection;
+      try {
+        selection = BuiltinExecution.model(modelOverride);
+      } catch (IllegalArgumentException ex) {
+        throw DomainException.validation(RESOURCE, "model override is invalid", ex);
+      }
+      Model selected = modelRepository.getByName(expectedOwnerUserId, selection.modelName());
+      if (selected == null
+          || !repository.shareSnapshotReferences(
+              expectedOwnerUserId, agentId, selected.id(), agent.subagentIds())) {
+        throw DomainException.validation(RESOURCE, "model override is unavailable");
+      }
+      selected = modelRepository.getById(expectedOwnerUserId, selected.id());
+      if (selected == null) {
+        throw DomainException.validation(RESOURCE, "model override is unavailable");
+      }
+      if (selected.kind() == ModelKind.GROUP) {
+        if (selection.variant() != null) {
+          throw DomainException.validation(RESOURCE, "model group does not accept a variant");
+        }
+        selected =
+            selected.toBuilder()
+                .groupMembers(modelRepository.listGroupMembers(expectedOwnerUserId, selected.id()))
+                .build();
+        effectiveVariant = null;
+      } else {
+        effectiveVariant =
+            effectiveVariant(expectedOwnerUserId, selected.id(), selection.variant());
+      }
+      model = selected;
     }
     return new AgentSnapshot(agent, expectedOwnerUserId, expectedVersion, model, effectiveVariant);
   }

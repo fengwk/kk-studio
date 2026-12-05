@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.account;
 
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -10,6 +11,7 @@ import org.springframework.util.StringUtils;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.dto.StudioAccountDTO;
 import fun.fengwk.kkstudio.platform.account.dto.StudioUserDTO;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -30,14 +32,25 @@ public class StudioAccountService {
   private static final Pattern USERNAME = Pattern.compile("^[a-z0-9][a-z0-9._-]{0,31}$");
   private final StudioAccountRepository repository;
   private final List<AccountScheduleSuspension> scheduleSuspensions;
+  private final ProductAccessRevocation revocation;
   private final PasswordHasher passwords = new PasswordHasher();
   private final SecureRandom random = new SecureRandom();
   private final String dummyPasswordHash = passwords.encode("dummy-password");
 
+  @Autowired
   public StudioAccountService(
-      StudioAccountRepository repository, List<AccountScheduleSuspension> scheduleSuspensions) {
+      StudioAccountRepository repository,
+      List<AccountScheduleSuspension> scheduleSuspensions,
+      @Nullable ProductAccessRevocation revocation) {
     this.repository = repository;
     this.scheduleSuspensions = List.copyOf(scheduleSuspensions);
+    this.revocation = revocation;
+  }
+
+  /** Constructor for isolated account tests which intentionally omit ChatSpace. */
+  public StudioAccountService(
+      StudioAccountRepository repository, List<AccountScheduleSuspension> scheduleSuspensions) {
+    this(repository, scheduleSuspensions, null);
   }
 
   @Transactional
@@ -64,10 +77,7 @@ public class StudioAccountService {
     random.nextBytes(token);
     String encodedToken = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
     repository.session(hash(encodedToken.getBytes(StandardCharsets.UTF_8)), user.id());
-    return new Login(
-        encodedToken,
-        new StudioAccountDTO(
-            user.id(), user.username(), user.role(), repository.profile(user.id())));
+    return new Login(encodedToken, new StudioAccountDTO(user.id(), user.username(), user.role()));
   }
 
   @Transactional(readOnly = true)
@@ -84,8 +94,7 @@ public class StudioAccountService {
   public StudioAccountDTO me(StudioPrincipal principal) {
     var user =
         repository.byId(principal.userId()).orElseThrow(() -> DomainException.notFound("user"));
-    return new StudioAccountDTO(
-        user.id(), user.username(), user.role(), repository.profile(user.id()));
+    return new StudioAccountDTO(user.id(), user.username(), user.role());
   }
 
   @Transactional
@@ -195,21 +204,30 @@ public class StudioAccountService {
           "LAST_ADMIN", "At least one enabled administrator is required");
     }
     String hash = password == null ? null : passwords.encode(password);
-    try {
-      repository.save(
-          id,
-          username == null ? old.username() : username,
-          hash,
-          role == null ? old.role() : role,
-          enabled == null ? old.enabled() : enabled);
-    } catch (DuplicateKeyException ex) {
-      throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
-    }
-    if (hash != null || Boolean.FALSE.equals(enabled)) {
-      repository.deleteSessions(id);
-    }
-    if (old.enabled() && Boolean.FALSE.equals(enabled)) {
-      scheduleSuspensions.forEach(suspension -> suspension.suspend(id));
+    Runnable accountWrite =
+        () -> {
+          try {
+            repository.save(
+                id,
+                username == null ? old.username() : username,
+                hash,
+                role == null ? old.role() : role,
+                enabled == null ? old.enabled() : enabled);
+          } catch (DuplicateKeyException ex) {
+            throw DomainException.conflict("USERNAME_EXISTS", "Username already exists");
+          }
+          if (hash != null || Boolean.FALSE.equals(enabled)) {
+            repository.deleteSessions(id);
+          }
+        };
+    boolean disabling = old.enabled() && Boolean.FALSE.equals(enabled);
+    if (disabling && revocation != null) {
+      revocation.disableAccount(id, accountWrite);
+    } else {
+      accountWrite.run();
+      if (disabling) {
+        scheduleSuspensions.forEach(suspension -> suspension.suspend(id));
+      }
     }
     return view(repository.byId(id).orElseThrow());
   }

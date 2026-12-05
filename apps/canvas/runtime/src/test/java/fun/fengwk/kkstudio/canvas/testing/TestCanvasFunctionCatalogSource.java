@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -27,10 +28,13 @@ public final class TestCanvasFunctionCatalogSource {
   private final PluginCanvasFunctionCatalogSource source =
       mock(PluginCanvasFunctionCatalogSource.class);
   private volatile CanvasFunctionCatalog current;
+  private volatile UUID lastOwnerUserId;
 
   public TestCanvasFunctionCatalogSource(CanvasFunctionCatalog catalog) {
     replace(catalog);
-    when(source.acquire()).thenAnswer(invocation -> acquire());
+    when(source.acquire()).thenAnswer(invocation -> acquire(null));
+    when(source.acquire(any(UUID.class)))
+        .thenAnswer(invocation -> acquire(invocation.getArgument(0)));
   }
 
   /** 注入生产协作者的真实类型。 */
@@ -53,7 +57,13 @@ public final class TestCanvasFunctionCatalogSource {
     return acquireCalls.get();
   }
 
-  private PluginCanvasFunctionCatalogSource.Lease acquire() {
+  /** 最近一次租用的 owner；宿主租用记录为 {@code null}。 */
+  public UUID lastOwnerUserId() {
+    return lastOwnerUserId;
+  }
+
+  private PluginCanvasFunctionCatalogSource.Lease acquire(UUID ownerUserId) {
+    lastOwnerUserId = ownerUserId;
     acquireCalls.incrementAndGet();
     CanvasFunctionCatalog catalog = current;
     PluginCanvasFunctionCatalogSource.Lease lease =

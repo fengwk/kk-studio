@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 
 import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -22,9 +23,14 @@ public final class PluginCanvasFunctionCatalogSource {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
   }
 
-  /** 租用当前目录。 */
+  /** 租用宿主目录；仅用于内置功能等不依赖用户插件配置的路径。 */
   public Lease acquire() {
     return new SnapshotLease(runtime.acquire());
+  }
+
+  /** 租用当前用户的插件目录与宿主目录。 */
+  public Lease acquire(UUID ownerUserId) {
+    return new SnapshotLease(runtime.acquire(Objects.requireNonNull(ownerUserId, "ownerUserId")));
   }
 
   /** 一次目录租用；{@link #close()} 不抛受检异常。 */

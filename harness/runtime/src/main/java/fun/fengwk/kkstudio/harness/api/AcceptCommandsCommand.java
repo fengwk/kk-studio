@@ -15,7 +15,18 @@ import java.util.UUID;
  * <p>同一次创建（NEW_SESSION / NEW_THREAD）的幂等键由 target 内的预分配 id 与 {@code creationRequestHash} 派生，不额外携带
  * request id。
  */
-public record AcceptCommandsCommand(AcceptCommandsTarget target, List<NewThreadCommand> commands) {
+public record AcceptCommandsCommand(
+    AcceptCommandsTarget target, List<NewThreadCommand> commands, UUID submittedBy) {
+
+  /** Constructs a trusted internal submission without a user Actor. */
+  public AcceptCommandsCommand(AcceptCommandsTarget target, List<NewThreadCommand> commands) {
+    this(target, commands, null);
+  }
+
+  /** Binds the principal verified by the caller; never take this value from a request body. */
+  public AcceptCommandsCommand withSubmitter(UUID actorId) {
+    return new AcceptCommandsCommand(target, commands, Objects.requireNonNull(actorId, "actorId"));
+  }
 
   public AcceptCommandsCommand {
     target = Objects.requireNonNull(target, "target");

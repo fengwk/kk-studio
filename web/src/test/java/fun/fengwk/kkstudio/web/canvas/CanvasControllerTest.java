@@ -62,8 +62,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
@@ -95,7 +96,7 @@ class CanvasControllerTest {
   private CanvasQueryService queryService;
   private CanvasCommandService commandService;
   private StorageBlobManager blobManager;
-  private ResourceAccess resourceAccess;
+  private ChatSpaceAccess chatSpaceAccess;
   private CanvasController controller;
 
   @BeforeEach
@@ -106,7 +107,9 @@ class CanvasControllerTest {
     queryService = mock(CanvasQueryService.class);
     commandService = mock(CanvasCommandService.class);
     blobManager = mock(StorageBlobManager.class);
-    resourceAccess = mock(ResourceAccess.class);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     StorageBlob blob = new StorageBlob();
     blob.setId(BLOB_1);
     blob.setMediaType("image/png");
@@ -116,7 +119,7 @@ class CanvasControllerTest {
     when(blobManager.getBlob(BLOB_1)).thenReturn(blob);
     controller =
         new CanvasController(
-            queryService, commandService, new CanvasDtoMapper(blobManager), resourceAccess);
+            queryService, commandService, new CanvasDtoMapper(blobManager), chatSpaceAccess);
     mockMvc =
         standaloneSetup(controller)
             .defaultRequest(
@@ -172,7 +175,7 @@ class CanvasControllerTest {
     assertNullPresent(json, "/nodes/0/function");
     assertNullPresent(json, "/nodes/0/run");
     assertNullPresent(json, "/nodes/1/run/error");
-    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS);
   }
 
   /** 测试意图：Canvas 不拥有 Session，工作上下文属于 Harness，因此不注册任何 canvas session 归属入口。 */
@@ -290,18 +293,17 @@ class CanvasControllerTest {
                     new CanvasCommand.DeleteGroup(GROUP, List.of(NODE_1)),
                     new CanvasCommand.DeleteNode(NODE_2, List.of(), cropFunction()))),
             eq(PRINCIPAL));
-    verify(resourceAccess, never()).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(chatSpaceAccess, never()).visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS);
   }
 
-  /** Snapshot reads require resource authorization before querying the canvas. */
+  /** Snapshot reads require a visible placement before querying the canvas. */
   @Test
-  void rejectsSnapshotForCanvasNotOwnedByPrincipal() throws Exception {
-    doThrow(DomainException.notFound("canvas"))
-        .when(resourceAccess)
-        .require(PRINCIPAL, Kind.CANVAS, CANVAS);
+  void rejectsSnapshotWithoutVisiblePlacement() throws Exception {
+    when(chatSpaceAccess.visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS))
+        .thenReturn(Optional.empty());
 
     mockMvc.perform(get("/api/canvas/canvases/" + CANVAS)).andExpect(status().isNotFound());
-    verify(resourceAccess).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(chatSpaceAccess).visiblePlacement(PRINCIPAL.userId(), ItemKind.CANVAS, CANVAS);
     verify(queryService, never()).findSnapshot(CANVAS);
   }
 

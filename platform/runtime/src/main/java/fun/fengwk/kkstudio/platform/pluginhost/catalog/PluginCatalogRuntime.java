@@ -1,210 +1,267 @@
 package fun.fengwk.kkstudio.platform.pluginhost.catalog;
 
-import lombok.extern.slf4j.Slf4j;
-
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.function.BiFunction;
+import java.util.UUID;
 import java.util.function.Function;
 
-/**
- * 本节点当前 Plugin 快照的所有者。
- *
- * <p>启动时为新安装的 Plugin 写入默认配置并构建首个快照；{@link #refresh()} 回读全部配置，修订有变化时构建新快照并原子替换，构建失败时保留旧快照并记录 {@link
- * #applicationError()}。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，因此在途调用不会看到实例被关闭。
- *
- * <p>产品目录视图由注入的 {@link Function} 在每次快照构建时冻结一次；平台只保存结果，不解释产品类型。
- */
-@Slf4j
+/** Owns the node's bounded, versioned instances. Only the host catalog has no user. */
 public final class PluginCatalogRuntime implements AutoCloseable {
 
   private final PluginRegistry registry;
   private final PluginConfigurationRepository repository;
-  private final BiFunction<Plugin, PluginConfig, PluginContext> contexts;
-  private final List<HarnessContributor> builtins;
+  private final Contexts contexts;
   private final Function<PluginCatalogSnapshot, ?> productCatalog;
-
-  private final Object lifecycleLock = new Object();
-  private final Object refreshLock = new Object();
-
-  private View current;
-  private String applicationError;
+  private final PluginCatalogSnapshot host;
+  private final int maxEntries;
+  private final Duration idleTimeout;
+  private final Clock clock;
+  private final Map<Key, Entry> current = new LinkedHashMap<>(16, 0.75f, true);
+  private int liveEntries;
   private boolean closed;
+
+  @FunctionalInterface
+  public interface Contexts {
+    PluginContext create(UUID ownerUserId, Plugin plugin, PluginConfig config);
+  }
 
   public PluginCatalogRuntime(
       PluginRegistry registry,
       PluginConfigurationRepository repository,
-      BiFunction<Plugin, PluginConfig, PluginContext> contexts,
+      Contexts contexts,
       List<HarnessContributor> builtins,
-      Function<PluginCatalogSnapshot, ?> productCatalog) {
+      Function<PluginCatalogSnapshot, ?> productCatalog,
+      int maxEntries,
+      Duration idleTimeout,
+      Clock clock) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.repository = Objects.requireNonNull(repository, "repository");
     this.contexts = Objects.requireNonNull(contexts, "contexts");
-    this.builtins = List.copyOf(builtins);
     this.productCatalog = Objects.requireNonNull(productCatalog, "productCatalog");
-    for (Plugin plugin : registry.plugins()) {
-      repository.insertIfMissing(
-          plugin.descriptor().pluginId(), plugin.configurationSchema().defaultsJson());
+    if (maxEntries <= 0 || idleTimeout.isNegative() || idleTimeout.isZero()) {
+      throw new IllegalArgumentException("plugin cache requires a positive bound and idle timeout");
     }
-    this.current = new View(build(readConfigurations()));
+    this.maxEntries = maxEntries;
+    this.idleTimeout = idleTimeout;
+    this.clock = Objects.requireNonNull(clock, "clock");
+    this.host =
+        PluginCatalogSnapshot.build(
+            new PluginRegistry(List.of()),
+            Map.of(),
+            (plugin, config) -> {
+              throw new AssertionError("no instance in host catalog");
+            },
+            builtins,
+            productCatalog);
   }
 
-  /** 回读配置；有修订变化时重建并替换当前快照。失败保留旧快照。 */
-  public void refresh() {
-    synchronized (refreshLock) {
-      Map<String, PluginConfig> configurations;
-      PluginCatalogSnapshot candidate;
-      try {
-        configurations = readConfigurations();
-        if (revisionsOf(configurations).equals(currentRevisions())) {
-          recordError(null);
-          return;
+  /** Host contributors and built-in product adapters only. */
+  public synchronized Lease acquire() {
+    requireOpen();
+    return new Lease(host, List.of());
+  }
+
+  /** Lease all of the actor's installed plugins for product discovery. */
+  public synchronized Lease acquire(UUID ownerUserId) {
+    requireOpen();
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    var entries = new ArrayList<Entry>();
+    try {
+      for (Plugin plugin : registry.plugins()) {
+        entries.add(acquireEntry(ownerUserId, plugin));
+      }
+      return new Lease(
+          PluginCatalogSnapshot.combine(
+              host, entries.stream().map(entry -> entry.snapshot).toList(), productCatalog),
+          entries);
+    } catch (RuntimeException | Error failure) {
+      entries.forEach(this::release);
+      throw failure;
+    }
+  }
+
+  /** Lease exactly one of the actor's plugins. No other plugin gains access to this context. */
+  public synchronized Lease acquire(UUID ownerUserId, String pluginId) {
+    requireOpen();
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Plugin plugin = registry.find(pluginId).orElseThrow(() -> DomainException.notFound("plugin"));
+    Entry entry = acquireEntry(ownerUserId, plugin);
+    return new Lease(entry.snapshot, List.of(entry));
+  }
+
+  private Entry acquireEntry(UUID ownerUserId, Plugin plugin) {
+    String pluginId = plugin.descriptor().pluginId();
+    Key key = new Key(ownerUserId, pluginId);
+    PluginConfig desired = readConfig(key, plugin);
+    reapIdle();
+    Entry existing = current.get(key);
+    if (existing != null && existing.config.equals(desired)) {
+      existing.holders++;
+      return existing;
+    }
+    if (existing != null) {
+      current.remove(key);
+      retire(existing);
+    }
+    if (liveEntries >= maxEntries) {
+      var iterator = current.values().iterator();
+      while (iterator.hasNext()) {
+        Entry victim = iterator.next();
+        if (victim.holders == 0) {
+          iterator.remove();
+          retire(victim);
+          break;
         }
-        candidate = build(configurations);
-      } catch (RuntimeException error) {
-        log.warn("Plugin catalog refresh failed: {}", error.getClass().getSimpleName());
-        recordError("plugin configuration could not be applied on this node");
-        return;
       }
-      publish(candidate);
+    }
+    if (liveEntries >= maxEntries) {
+      throw DomainException.unavailable("PLUGIN_CACHE_BUSY", "all plugin instances are in use");
+    }
+    PluginCatalogSnapshot snapshot;
+    try {
+      snapshot =
+          PluginCatalogSnapshot.build(
+              new PluginRegistry(List.of(plugin)),
+              Map.of(pluginId, desired),
+              (definition, config) -> contexts.create(ownerUserId, definition, config),
+              List.of(),
+              productCatalog);
+    } catch (IllegalStateException failure) {
+      throw DomainException.unavailable(
+          "PLUGIN_NOT_APPLIED", "plugin configuration could not be applied on this node");
+    }
+    // Ensure the credential context was captured for the same committed configuration revision.
+    boolean keep = false;
+    try {
+      if (!desired.equals(readConfig(key, plugin))) {
+        throw DomainException.unavailable(
+            "PLUGIN_NOT_APPLIED", "plugin configuration changed while applying it");
+      }
+      Entry created = new Entry(desired, snapshot);
+      current.put(key, created);
+      liveEntries++;
+      keep = true;
+      return created;
+    } finally {
+      if (!keep) {
+        snapshot.close();
+      }
     }
   }
 
-  /** 租用当前快照；租用期间该快照不会被关闭。 */
-  public Lease acquire() {
-    synchronized (lifecycleLock) {
-      if (closed) {
-        throw new IllegalStateException("plugin catalog runtime is closed");
+  private PluginConfig readConfig(Key key, Plugin plugin) {
+    return repository
+        .find(key.ownerUserId(), key.pluginId())
+        .map(row -> new PluginConfig(row.version(), row.valuesJson()))
+        .orElseGet(() -> new PluginConfig(1, plugin.configurationSchema().defaultsJson()));
+  }
+
+  public synchronized void reapIdle() {
+    Instant cutoff = clock.instant().minus(idleTimeout);
+    var iterator = current.values().iterator();
+    while (iterator.hasNext()) {
+      Entry entry = iterator.next();
+      if (entry.holders == 0 && !entry.idleSince.isAfter(cutoff)) {
+        iterator.remove();
+        retire(entry);
       }
-      current.holders++;
-      return new Lease(current);
     }
   }
 
-  /** 最近一次刷新失败的说明；已同步时为 {@code null}。 */
-  public String applicationError() {
-    synchronized (lifecycleLock) {
-      return applicationError;
+  /** Retire cached instances without interrupting any outstanding lease. */
+  public synchronized void clear() {
+    List<Entry> entries = List.copyOf(current.values());
+    current.clear();
+    entries.forEach(this::retire);
+  }
+
+  private void retire(Entry entry) {
+    entry.retired = true;
+    if (entry.holders == 0) {
+      closeEntry(entry);
+    }
+  }
+
+  private void release(Entry entry) {
+    if (--entry.holders == 0) {
+      if (entry.retired) {
+        closeEntry(entry);
+      } else {
+        entry.idleSince = clock.instant();
+      }
+    }
+  }
+
+  private void closeEntry(Entry entry) {
+    liveEntries--;
+    entry.snapshot.close();
+  }
+
+  private void requireOpen() {
+    if (closed) {
+      throw new IllegalStateException("plugin catalog runtime is closed");
     }
   }
 
   @Override
-  public void close() {
-    PluginCatalogSnapshot released;
-    synchronized (lifecycleLock) {
-      if (closed) {
-        return;
-      }
+  public synchronized void close() {
+    if (!closed) {
       closed = true;
-      released = current.release();
-    }
-    if (released != null) {
-      released.close();
+      clear();
+      host.close();
     }
   }
 
-  private PluginCatalogSnapshot build(Map<String, PluginConfig> configurations) {
-    return PluginCatalogSnapshot.build(
-        registry, configurations, contexts, builtins, productCatalog);
-  }
+  private record Key(UUID ownerUserId, String pluginId) {}
 
-  private void publish(PluginCatalogSnapshot candidate) {
-    PluginCatalogSnapshot retired;
-    synchronized (lifecycleLock) {
-      if (closed) {
-        retired = candidate;
-      } else {
-        retired = current.release();
-        current = new View(candidate);
-        applicationError = null;
-      }
-    }
-    if (retired != null) {
-      retired.close();
-    }
-  }
-
-  private Map<String, PluginConfig> readConfigurations() {
-    Map<String, PluginConfig> configurations = new LinkedHashMap<>();
-    for (PluginConfigurationRow row : repository.findAll()) {
-      if (registry.find(row.pluginId()).isPresent()) {
-        configurations.put(row.pluginId(), new PluginConfig(row.version(), row.valuesJson()));
-      }
-    }
-    return configurations;
-  }
-
-  private Map<String, Long> currentRevisions() {
-    synchronized (lifecycleLock) {
-      return current.snapshot.revisions();
-    }
-  }
-
-  private static Map<String, Long> revisionsOf(Map<String, PluginConfig> configurations) {
-    Map<String, Long> revisions = new LinkedHashMap<>();
-    configurations.forEach((pluginId, config) -> revisions.put(pluginId, config.revision()));
-    return revisions;
-  }
-
-  private void recordError(String error) {
-    synchronized (lifecycleLock) {
-      applicationError = error;
-    }
-  }
-
-  /** 一个已发布快照：1 个所有者引用加若干租用，计数归零时恰好关闭一次。 */
-  private static final class View {
-
+  private static final class Entry {
+    private final PluginConfig config;
     private final PluginCatalogSnapshot snapshot;
     private int holders = 1;
+    private Instant idleSince;
+    private boolean retired;
 
-    private View(PluginCatalogSnapshot snapshot) {
+    private Entry(PluginConfig config, PluginCatalogSnapshot snapshot) {
+      this.config = config;
       this.snapshot = snapshot;
-    }
-
-    /** 释放一个引用；归零时返回需要在锁外关闭的快照。 */
-    private PluginCatalogSnapshot release() {
-      holders--;
-      return holders == 0 ? snapshot : null;
     }
   }
 
-  /** 快照租用：{@link #close()} 幂等，最后一个引用释放时快照关闭。 */
   public final class Lease implements AutoCloseable {
-
-    private final View view;
+    private final PluginCatalogSnapshot snapshot;
+    private final List<Entry> entries;
     private boolean released;
 
-    private Lease(View view) {
-      this.view = view;
+    private Lease(PluginCatalogSnapshot snapshot, List<Entry> entries) {
+      this.snapshot = snapshot;
+      this.entries = entries;
     }
 
     public PluginCatalogSnapshot snapshot() {
-      return view.snapshot;
+      return snapshot;
     }
 
     @Override
     public void close() {
-      PluginCatalogSnapshot retired;
-      synchronized (lifecycleLock) {
-        if (released) {
-          return;
+      synchronized (PluginCatalogRuntime.this) {
+        if (!released) {
+          released = true;
+          entries.forEach(PluginCatalogRuntime.this::release);
         }
-        released = true;
-        retired = view.release();
-      }
-      if (retired != null) {
-        retired.close();
       }
     }
   }

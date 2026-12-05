@@ -32,7 +32,7 @@
 
 [`PluginConfigSchema`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConfigSchema.java) 复用受控 `InputSchema` 类型，普通字段、唯一默认值与秘密字段分离。每层对象拒绝未知字段；只为缺失字段递归补默认，显式 null 不视作缺失，数字和布尔字符串不做容错，用户数组不与默认数组逐项合并。原始、默认和归一化 JSON 均受 64 KiB UTF-8 预算约束，严格拒绝重复键与尾随内容。HTTP 的 `valuesJson` 是 JSON 对象文本字符串；宿主解析时按整数或精确十进制逐值保真，补默认并校验后保存和返回规范文本，不保证空白、指数写法或数字 token 原样往返。`valuesSchema` 和 `defaults` 是 JSON 节点。
 
-[`PluginConfig`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConfig.java) 承载普通值 JSON 文本和非负配置版本；秘密不进入普通配置。宿主为新安装的 Plugin 以 Schema 默认值写入版本 1，此后每次保存推进版本；版本变化时宿主重建插件快照，存取见 [Plugin 配置存储](platform.md#plugin-配置存储)。
+[`PluginConfig`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConfig.java) 承载普通值 JSON 文本和非负配置版本；秘密不进入普通配置。缺少持久配置行时，宿主以 Schema 默认值和版本 1 懒构建实例，不因此创建配置行。配置及凭据属于当前登录用户；普通配置保存、凭据写入或删除都会推进该 owner/plugin 的配置版本，运行时在每次新租用时读取版本并据此构建或复用实例。存取见 [Plugin 配置存储](platform.md#plugin-配置存储)。
 
 [`PluginAuthSpec`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginAuthSpec.java) 的封闭形态为 None、StaticKey 和 DeepLink。只有 DeepLink 声明 region 候选并提供 [`PluginAuthHandler`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginAuthHandler.java)；StaticKey 必须引用 Schema 声明的秘密字段。当前 HTTP 交互入口采用 DeepLink。[`PluginCredentialRefresher`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginCredentialRefresher.java) 是独立可选能力，宿主只领取实际声明刷新器的插件凭据。
 
@@ -48,7 +48,7 @@
 | `Authentication` | `ACCEPTED` / `REJECTED` / `UNAVAILABLE` / `NOT_CHECKED` | 只有远端确定性拒绝本次凭据才是 `REJECTED`，只有成功合法响应才是 `ACCEPTED`；`UNAVAILABLE` 仅表示本地没有可用凭据，其它故障一律 `NOT_CHECKED` |
 | `BrowserSession` | `UNKNOWN` | 浏览器登录态不由本能力核验 |
 
-实现只把已类型化的失败投影为维度，绝不从异常文本猜分类；未定义的运行时失败与进程级 `Error` 原样上抛，既不降级为维度也不伪装成健康结果。结果不携带异常文本、远端 URI、远端正文或凭据。宿主入口是 `POST /api/platform/plugins/{pluginId}/check-connection`，请求体给出 `expectedVersion`，响应只回 `pluginId`、`appliedVersion`、`checkedAt` 与上述三个维度并显式 `no-store`：未安装是 404，实例未声明能力是 400，期望版本与当前已应用版本不一致是 409 `version_conflict`，已安装但本节点尚未应用是 409 `unavailable` 且 reason 为 `PLUGIN_NOT_APPLIED`，检查本身在数据库事务外、一次已应用租用内执行。管理面的 `connectionCheckSupported` 如实投影本节点已应用实例是否声明该能力。
+实现只把已类型化的失败投影为维度，绝不从异常文本猜分类；未定义的运行时失败与进程级 `Error` 原样上抛，既不降级为维度也不伪装成健康结果。结果不携带异常文本、远端 URI、远端正文或凭据。宿主入口是 `POST /api/me/plugins/{pluginId}/check-connection`，请求体给出 `expectedVersion`，响应只回 `pluginId`、`appliedVersion`、`checkedAt` 与上述三个维度并显式 `no-store`：未安装是 404，实例未声明能力是 400，期望版本与当前已应用版本不一致是 409 `version_conflict`，已安装但本节点尚未应用是 409 `unavailable` 且 reason 为 `PLUGIN_NOT_APPLIED`，检查本身在数据库事务外、一次已应用租用内执行。管理面的 `connectionCheckSupported` 如实投影本节点已应用实例是否声明该能力。
 
 ## 凭据契约
 

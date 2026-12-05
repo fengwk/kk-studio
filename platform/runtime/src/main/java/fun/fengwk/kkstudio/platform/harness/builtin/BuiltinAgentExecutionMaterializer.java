@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.ParsedAgentModelConfig;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /** 将 Builtin Agent 的模型选择解析为冻结的 branch execution。 */
 @Component
@@ -26,10 +27,13 @@ public final class BuiltinAgentExecutionMaterializer {
     this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
   }
 
-  public ExecutionSelection materialize(String agentName, ExecutionSelection execution) {
+  public ExecutionSelection materialize(
+      UUID ownerUserId, UUID modelId, String agentName, ExecutionSelection execution) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Objects.requireNonNull(modelId, "modelId");
     ModelSelection selection = BuiltinExecution.model(execution);
-    Model model = modelRepository.getByName(selection.modelName());
-    if (model == null) {
+    Model model = modelRepository.getById(ownerUserId, modelId);
+    if (model == null || !model.name().equals(selection.modelName())) {
       throw new IllegalArgumentException("subagent model not found: " + selection.modelName());
     }
     if (model.kind() == ModelKind.GROUP) {

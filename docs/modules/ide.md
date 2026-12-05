@@ -2,7 +2,7 @@
 
 IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管的 code-server，每个视图有独立的受管 `.code-workspace`。未指定目录时以 `folders: []` 打开，用户在 VS Code 内选择目录；选择相同目录的多个视图仍然独立。它是建立在平台之上的应用：[`apps/ide`](../../apps/ide/pom.xml) 持有 HTTP 入口、DTO、载荷协议、权威快照与跨节点转发；[Platform](platform.md) 的 Daemon 连接服务提供一条不解析载荷的 IDE 通道；[Web](web.md#同源-ide-网关) 组合应用；Daemon 侧见 [Environment Daemon](daemon.md)。
 
-模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息属于 Daemon 控制协议 v4，发行版本与 Daemon 一致。
+模块依赖 [Harness Environment](harness-environment.md)（能力契约）、[Platform](platform.md)（Daemon 连接与通道、集群节点注册与内部认证）与 [Common](common.md)，经 [`IdeAutoConfiguration`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/IdeAutoConfiguration.java) 装配。[`EnvironmentIdeController`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/http/EnvironmentIdeController.java) 接收浏览器控制请求；`IdeOwnerRouter` 将请求送到当前 Daemon owner，使用证明则在物理 WebSocket 所在的事件节点核验。通用集群设施由 Platform 装配，不依赖 IDE。IDE 控制消息使用与 Daemon 发行版本一致的 Protobuf 控制协议。
 
 ## 身份与作用域
 
@@ -15,7 +15,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 | `bindingEpoch` | Daemon 已提交的绑定代次；新绑定废止旧网络流、旧命令与旧凭据。 |
 | Environment + `daemonInstanceId` | 整个授权代际；进程变化时旧身份全部不可复用。 |
 
-浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图；已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。同一用户和 `browserSessionId` 的新连接在用户归属已核实后可以立即绑定到当前权威快照，不等待旧连接关闭；旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
+浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。同一用户和 `browserSessionId` 的新连接在用户归属已核实后可以立即绑定到当前权威快照，不等待旧连接关闭；旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
 ## 控制面
 
@@ -72,7 +72,7 @@ OPEN/CHANGE_DIRECTORY/CLOSE/LIST_VIEWS 的可见状态回执提供 `{revision, v
 | 应用事件 WS `ide-use` | `browserSessionId`、同一连接内 usage 序号 `revision`、`views[]`；空列表分离全部，不表示确认销毁 |
 | GET `/api/platform/environments/{id}/runtime` | owner 返回当前 `{revision,status}`；无本代 READY 快照时返回 unavailable |
 
-`OPEN_ATTACHMENT` 校验本人视图绑定，并按 `sessionId` / `resourceId` 核对当前 Workspace 成员资格、Session 的 Blob 持有边和 Blob 的正引用数；跨节点时执行端也复核。视图本身不随空间成员关系转移，移除成员不会强关个人编辑器。只允许 `text/*` 或 JSON/XML/YAML 文本媒体类型，并要求 UTF-8，最多读取 64 KiB + 1 字节且受短读取截止时间约束；超限、NUL、无效 UTF-8 或不支持类型均拒绝，且只在 Daemon 确认成功后返回 204。Daemon 收到资源 UUID 与文本，不收到文件名或路径，因此附件只作为标注 UUID 的只读虚拟文档打开，不写入 workspace；命令不自动重试。
+`OPEN_ATTACHMENT` 校验本人视图绑定，并按 `sessionId` / `resourceId` 核对当前 ChatSpace 成员资格、Session 的 Blob 持有边和 Blob 的正引用数；跨节点时执行端也复核。视图本身不随空间成员关系转移，移除成员不会强关个人编辑器。只允许 `text/*` 或 JSON/XML/YAML 文本媒体类型，并要求 UTF-8，最多读取 64 KiB + 1 字节且受短读取截止时间约束；超限、NUL、无效 UTF-8 或不支持类型均拒绝，且只在 Daemon 确认成功后返回 204。Daemon 收到资源 UUID 与文本，不收到文件名或路径，因此附件只作为标注 UUID 的只读虚拟文档打开，不写入 workspace；命令不自动重试。
 
 窗口清单只返回 `viewId`、`directoryName`（目录末段，未选目录时为 `null`）、`state`、`releaseDeferred`（安全回收已延后）。清单可以显示同一账号在其他标签页的窗口，不返回完整路径或入口凭据，也不授予接管权限。归属未确认的窗口不列出；管理员不能借此查看他人的窗口。
 
@@ -136,7 +136,7 @@ iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。�
 
 - 只有成功确认可直接进入的 OPEN 绑定才签发 bootstrap 票据。票据有效期 30 秒，绑定用户、Environment、Daemon 实例、`viewId`、`bindingEpoch` 与工作区路径；消费即删除，设置 Cookie 前还会复核已登录用户、当前实例和 OPEN 快照。
 - `GET /ide/{environmentId}/{viewId}/__ide/session` 仅探测；同一路径的 `POST` 续期尚未过期的会话，要求精确同源并核验当前活动绑定证明，之后再次复核视图与 Daemon 代次。两者成功均返回 200 和 `{serverTime, expiresAt}`（Unix 毫秒），响应 `Cache-Control: no-store`；其他方法返回 405。会话期限为 12 小时，前端按服务端时间在到期前约 5 分钟续期，页面恢复时重新探测。会话暂不可用时可在原窗显式重试探测。续期不重载 iframe、不发 OPEN、不改变 epoch，也不延长 Studio 登录或 Daemon 窗口租约。
-- 数据面授权由 [`SessionIdeDataViewAuthorizer`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/SessionIdeDataViewAuthorizer.java) 完成：请求须经 Studio 登录认证，并从配置名匹配的 IDE cookie 查询浏览器会话，再要求当前用户与绑定 owner 相同、浏览器会话与绑定相同，且当前 Daemon 进程、OPEN 状态、bindingEpoch 与 workspace 都和唯一权威快照一致。关闭、重绑、过期与实例替换使入口失效；同实例暂断保留 cookie，但不新增授权或续租。
+- 数据面授权由 [`SessionIdeDataViewAuthorizer`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/SessionIdeDataViewAuthorizer.java) 完成：请求须经 Studio 登录认证，并从配置名匹配的 IDE cookie 查询浏览器会话，再要求当前用户与绑定 owner 相同、浏览器会话与绑定相同，且当前 Daemon 进程、OPEN 状态、bindingEpoch 与 workspace 都和唯一权威快照一致。关闭、重绑、过期与实例替换使入口失效；同实例暂断保留 cookie，但不新增授权或续租。已交接的 WebSocket 由 owner 节点的周期检查复核原视图、绑定与环境权限，复核失败即关闭；入口节点同时复核 Studio 登录。
 - 数据流以 `/ide/{viewId}/{bindingEpoch}/...` 进入 Daemon，校验当前 OPEN 绑定后转发到 code-server 的私有路径；绑定 CAS 在途时新流与使用证明不 attach，resume 成功后旧流被中止。
 - 公开 IDE WebSocket 交接给 Jetty 隧道后，[入口节点的会话校验](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeStudioSessionMonitor.java) 每轮间隔 5 秒重新读取 Studio 登录状态；同一登录的多条连接在一轮内共享结果。会话撤销、过期、用户不匹配或校验失败时关闭对应隧道。Studio Cookie 不转发给 owner 节点；关闭浏览器隧道不删除 IDE 视图，不改变 Daemon 的租约回收规则。
 

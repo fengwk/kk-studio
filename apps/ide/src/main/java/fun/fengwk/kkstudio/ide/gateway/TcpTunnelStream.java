@@ -2,7 +2,7 @@ package fun.fengwk.kkstudio.ide.gateway;
 
 import lombok.extern.slf4j.Slf4j;
 
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,7 +16,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 将已建立的 TCP/SSL 连接适配为双向异步 {@link TunnelStream}，供集群节点间透传 WebSocket 连接。
+ * 将已建立的 TCP/SSL 连接适配为双向异步 IDE 数据流，供集群节点间透传 WebSocket 连接。
  *
  * <p>传输统一为 {@link Socket}：TLS 连接传入分层的 SSL socket 及其底层 TCP 连接。阻塞读写运行在虚拟线程上，每次读取最多返回 16
  * KiB，只在调用方请求读取时才发起读取；每个方向至多一个未完成操作。
@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>写方向按已有写入的完成顺序半关闭，重复调用返回同一次半关闭结果。关闭时先取消未完成操作，再关闭底层 TCP 连接以立即中断 JSSE 阻塞 I/O，最后关闭分层 SSL socket。
  */
 @Slf4j
-public final class TcpTunnelStream implements TunnelStream {
+public final class TcpTunnelStream implements EnvironmentIdeStream.DataStream {
 
   private static final int BUFFER_SIZE = 16 * 1024;
 

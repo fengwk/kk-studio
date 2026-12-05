@@ -60,6 +60,20 @@ final class PostgresqlCommandStore implements CommandStore {
   }
 
   @Override
+  public Optional<UUID> findLatestTurnSubmitter(UUID threadId) {
+    tx.checkOpen();
+    return tx.queryOne(
+        """
+        select submitted_by from harness_thread_command
+        where thread_id = ? and command_type = 'USER_MESSAGE'
+          and submitted_by is not null and jsonb_exists(payload, 'identity')
+        order by sequence desc limit 1
+        """,
+        (row, index) -> row.getObject("submitted_by", UUID.class),
+        threadId);
+  }
+
+  @Override
   public List<ThreadCommand> loadQueued(UUID threadId) {
     tx.checkOpen();
     tx.requireLocked(LockKey.thread(threadId));
@@ -158,8 +172,8 @@ final class PostgresqlCommandStore implements CommandStore {
           insert into harness_thread_command (
               thread_id, sequence, command_type, payload, idempotency_key,
               request_hash, applied_entry_id, stop_request_id,
-              cancelled_at, created_at
-          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?)
+              cancelled_at, created_at, submitted_by
+          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
           """,
           command.threadId(),
           command.sequence(),
@@ -170,7 +184,8 @@ final class PostgresqlCommandStore implements CommandStore {
           command.appliedEntryId(),
           command.stopRequestId(),
           PostgresqlHarnessRows.timestamp(command.cancelledAt()),
-          PostgresqlHarnessRows.timestamp(command.createdAt()));
+          PostgresqlHarnessRows.timestamp(command.createdAt()),
+          command.submittedBy());
       tx.lockResource(LockKey.command(command.threadId(), command.sequence()));
     }
   }
@@ -346,9 +361,10 @@ final class PostgresqlCommandStore implements CommandStore {
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()
-        || !stored.createdAt().equals(command.createdAt())) {
+        || !stored.createdAt().equals(command.createdAt())
+        || !Objects.equals(stored.submittedBy(), command.submittedBy())) {
       throw new IllegalArgumentException(
-          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt) must not change");
+          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt/submittedBy) must not change");
     }
   }
 }

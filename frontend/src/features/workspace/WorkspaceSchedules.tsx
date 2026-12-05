@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { ApiError, apiErrorDetail } from '@/shared/api/client'
 import type { ScheduleDTO, SchedulePatchDTO, WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
+import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { Button } from '@/shared/ui/controls/Button'
 import { IconButton } from '@/shared/ui/controls/IconButton'
 import { Switch } from '@/shared/ui/controls/Switch'
@@ -206,6 +207,15 @@ export function WorkspaceSchedules({ userId, space, tree, open, report }: Worksp
 
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [cursorState, setCursorState] = useState<HistoryCursorState>(INITIAL_HISTORY_CURSORS)
+  useResourceSync({ kind: 'workspace', id: space.id }, {
+    sync: async () => {
+      await queryClient.invalidateQueries({ queryKey: workspaceKeys.schedules(space.id), exact: true })
+      if (expandedId) {
+        await queryClient.invalidateQueries({ queryKey: workspaceKeys.scheduleRuns(space.id, expandedId, null), exact: true })
+      }
+    },
+    syncOn: name => name === 'schedules',
+  })
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement } | null>(null)
   const [patching, setPatching] = useState(false)
   useManualRunState()
