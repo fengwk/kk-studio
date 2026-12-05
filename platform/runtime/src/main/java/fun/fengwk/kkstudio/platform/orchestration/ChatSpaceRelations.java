@@ -1,0 +1,42 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.Optional;
+import java.util.UUID;
+
+/** Product facts. Lock methods require a transaction and the preceding locks in §5.4. */
+public interface ChatSpaceRelations {
+  enum Role {
+    OWNER,
+    MEMBER
+  }
+
+  enum AssetKind {
+    ENVIRONMENT,
+    AGENT
+  }
+
+  enum ItemKind {
+    SESSION,
+    CANVAS
+  }
+
+  record Placement(UUID spaceId, @Nullable UUID environmentId, @Nullable String cwd) {}
+
+  Optional<Role> membership(UUID spaceId, UUID userId);
+
+  /**
+   * Locks space, then the caller's member row. An exclusive space lock guards structure changes.
+   */
+  Optional<Role> lockMembership(UUID spaceId, UUID userId, boolean exclusiveSpace);
+
+  boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
+
+  boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
+
+  /** An actorless placement describes scope, not permission. */
+  Optional<Placement> placement(ItemKind kind, UUID itemId);
+
+  Optional<Placement> lockPlacement(UUID spaceId, ItemKind kind, UUID itemId);
+}
