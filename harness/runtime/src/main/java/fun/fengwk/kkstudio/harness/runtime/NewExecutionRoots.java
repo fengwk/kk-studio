@@ -15,14 +15,17 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -77,6 +80,55 @@ final class NewExecutionRoots {
         : Optional.of(
             TurnAdmission.submitFirst(
                 tx, thread, firstTurn.at(threadId, head), preflight, drivers));
+  }
+
+  /**
+   * Creates an idle target session whose head is the visible source history. Replay returns the
+   * original thread and does not copy or retain again.
+   */
+  static ThreadState createForkedSession(
+      HarnessStore.Transaction tx,
+      UUID sessionId,
+      UUID threadId,
+      String sessionName,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement,
+      BiConsumer<UUID, List<Entry>> retainCopied) {
+    String name = Names.normalize(sessionName);
+    String hash = hash("FORK", threadId, null, sessionId, name, sourceThreadId, turnEndEntryId);
+    Stream.of(sessionId, threadId, sourceThreadId)
+        .distinct()
+        .sorted(UuidOrder.COMPARATOR)
+        .forEach(tx.threads()::lockTree);
+    var existing = tx.threads().find(threadId).orElse(null);
+    if (existing != null) {
+      requireSameCreation(existing, hash);
+      return existing;
+    }
+    if (tx.sessions().find(sessionId).isPresent()) {
+      throw conflict(HarnessConflictReason.THREAD_ID_REUSED, "Session ID is already in use");
+    }
+    var source =
+        tx.threads()
+            .lock(sourceThreadId)
+            .filter(thread -> thread.parentThreadId() == null && thread.kind() == ThreadKind.USER)
+            .orElseThrow(
+                () -> DomainException.notFound("thread", "public source thread does not exist"));
+    Entry cut = ThreadCreations.requireTurnEndCut(tx, source, turnEndEntryId);
+    var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
+    var now = tx.now();
+    tx.sessions().insert(new Session(sessionId, name, now));
+    insertPlacement.accept(sessionId);
+    UUID rootId = tx.nextId();
+    tx.entries().insert(new Entry(rootId, sessionId, null, new RootPayload(settings), now));
+    List<Entry> copied =
+        SessionForkCopy.copyEffectiveContext(
+            tx, sessionId, rootId, tx.entries().loadPath(cut.id()), now);
+    retainCopied.accept(sessionId, copied);
+    UUID head = copied.isEmpty() ? rootId : copied.getLast().id();
+    return ThreadCreations.insertIdleRoot(
+        tx, sessionId, threadId, head, Names.rootThreadName(), hash, false, now);
   }
 
   static TurnReceipt createBranch(

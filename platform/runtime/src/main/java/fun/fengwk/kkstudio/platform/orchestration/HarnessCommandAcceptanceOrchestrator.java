@@ -18,6 +18,8 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -142,6 +145,21 @@ public class HarnessCommandAcceptanceOrchestrator {
             firstTurn,
             insertPlacement,
             openingPreflight(firstTurn, protocolMaxImages));
+  }
+
+  /** Joins the product transaction and copies only visible history into the new session. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public ThreadState createForkedSession(
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement,
+      BiConsumer<UUID, List<Entry>> retainCopied) {
+    return requireRuntime()
+        .createForkedSession(
+            sessionId, threadId, name, sourceThreadId, turnEndEntryId, insertPlacement, retainCopied);
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */
