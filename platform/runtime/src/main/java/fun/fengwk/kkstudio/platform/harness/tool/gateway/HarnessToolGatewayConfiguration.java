@@ -71,12 +71,13 @@ public class HarnessToolGatewayConfiguration {
             return Optional.empty();
           }
           HarnessRuntime runtime = runtimes.getIfAvailable();
-          return runtime == null
-              ? Optional.empty()
-              : runtime
-                  .findActiveTurn(scope.rootThreadId())
-                  .filter(turn -> turn.turnId().equals(scope.turnId()))
-                  .map(TurnIdentity::placement);
+          if (runtime == null) {
+            return Optional.empty();
+          }
+          return runtime
+              .findActiveThreadTurn(scope.threadId())
+              .filter(turn -> turn.turnId().equals(scope.turnId()))
+              .map(TurnIdentity::placement);
         });
   }
 }

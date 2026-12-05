@@ -28,11 +28,12 @@ public interface Plugin {
   PluginInstance configure(PluginConfig config, PluginContext context);
 
   /**
-   * 普通配置所引用的 Agent 名称；默认无依赖。
+   * Ordinary configuration fields that contain owner-scoped Agent UUIDs; default has no references.
    *
-   * <p>实现只解析已验证的配置，不访问外部资源。宿主据此校验引用及构建配置同步依赖图，不按 Plugin ID 或字段路径猜测依赖。
+   * <p>The host validates these IDs against the configuring owner's Catalog. Config sync exports
+   * and imports these fields by Agent name, remapping to the destination owner's UUID on apply.
    */
-  default Set<String> requiredAgentNames(PluginConfig config) {
+  default Set<String> agentIdFields(PluginConfig config) {
     return Set.of();
   }
 

@@ -135,7 +135,16 @@ final class StopControl {
             if (identity == null) {
               identity = closedLocalAwaitingExit(tx, target);
             }
-            if (identity != null && revoked.test(identity)) {
+            // A descendant can hold the revoked delegation while the root records only its own
+            // grant.
+            boolean affected =
+                (identity != null && revoked.test(identity))
+                    || root.tree().candidates().stream()
+                        .map(candidate -> locked.get(candidate.thread().id()))
+                        .map(thread -> TurnAdmission.current(tx, thread))
+                        .filter(Objects::nonNull)
+                        .anyMatch(revoked);
+            if (affected) {
               identities.put(target.id(), identity);
               candidates.addAll(requireUnusedStopIdentities(tx, root.tree(), locked));
             }

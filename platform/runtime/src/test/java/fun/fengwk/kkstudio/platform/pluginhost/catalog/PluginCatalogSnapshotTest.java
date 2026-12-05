@@ -56,7 +56,7 @@ class PluginCatalogSnapshotTest {
     second.configure = () -> new RecordingInstance(List.of(tool("shared")));
     PluginRegistry registry = new PluginRegistry(List.of(second, first));
 
-    try (PluginCatalogSnapshot snapshot = build(registry, List.of())) {
+    try (PluginCatalogSnapshot snapshot = build(registry, null)) {
       assertEquals(
           List.of("alpha.plugin", "beta.plugin"),
           snapshot.configuredPlugins().stream()
@@ -83,7 +83,7 @@ class PluginCatalogSnapshotTest {
     PluginRegistry registry = new PluginRegistry(List.of(first, second));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, List.of()));
+        assertThrows(IllegalStateException.class, () -> build(registry, null));
 
     assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
@@ -190,7 +190,7 @@ class PluginCatalogSnapshotTest {
                 new TestPlugin("beta.plugin", () -> failingInstance)));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, List.of()));
+        assertThrows(IllegalStateException.class, () -> build(registry, null));
 
     assertTrue(failure.getMessage().contains("stage=collect-contributions"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
@@ -231,7 +231,7 @@ class PluginCatalogSnapshotTest {
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
     IllegalStateException failure =
-        assertThrows(IllegalStateException.class, () -> build(registry, List.of()));
+        assertThrows(IllegalStateException.class, () -> build(registry, null));
 
     assertTrue(failure.getMessage().contains("stage=configure"), failure.getMessage());
     assertTrue(failure.getMessage().contains("pluginId=beta.plugin"), failure.getMessage());
@@ -249,7 +249,7 @@ class PluginCatalogSnapshotTest {
     failing.configureRuntime = new IllegalStateException("configuration failed");
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
-    Error fatal = assertThrows(Error.class, () -> build(registry, List.of()));
+    Error fatal = assertThrows(Error.class, () -> build(registry, null));
 
     assertSame(instance.closeError, fatal);
     assertEquals(1, instance.closeCount);
@@ -264,7 +264,7 @@ class PluginCatalogSnapshotTest {
     failing.configureError = fatal;
     PluginRegistry registry = new PluginRegistry(List.of(first, failing));
 
-    Error propagated = assertThrows(Error.class, () -> build(registry, List.of()));
+    Error propagated = assertThrows(Error.class, () -> build(registry, null));
 
     assertSame(fatal, propagated);
     assertEquals(1, instance.closeCount);
@@ -298,7 +298,7 @@ class PluginCatalogSnapshotTest {
                 new TestPlugin("alpha.plugin", () -> alpha),
                 new TestPlugin("beta.plugin", () -> beta),
                 new TestPlugin("gamma.plugin", () -> gamma)));
-    PluginCatalogSnapshot snapshot = build(registry, List.of());
+    PluginCatalogSnapshot snapshot = build(registry, null);
 
     Error fatal = assertThrows(Error.class, snapshot::close);
 

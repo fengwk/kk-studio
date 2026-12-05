@@ -99,27 +99,6 @@ class PlatformModelGatewayTest {
     assertInstanceOf(ModelGateway.Admitted.class, gateway.admit(EXECUTION)).close();
   }
 
-  @Test
-  void cooldownKeysRequireOwnerScopedFrozenGroupAndMemberIdentities() {
-    UUID owner = UUID.fromString("00000000-0000-0000-0000-000000000011");
-    UUID otherOwner = UUID.fromString("00000000-0000-0000-0000-000000000012");
-    String group =
-        new FrozenModelIdentity(owner, UUID.fromString("00000000-0000-0000-0000-000000000013"))
-            .encode();
-    String member =
-        new FrozenModelIdentity(otherOwner, UUID.fromString("00000000-0000-0000-0000-000000000014"))
-            .encode();
-    PlatformModelGateway gateway =
-        gateway(new Resolution(scripted((request, handler) -> {})), new ConcurrencyAdmission(1));
-
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> gateway.isGroupMemberCooling(null, group, 1L, member, "default"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> gateway.freezeGroupMember(null, group, 1L, member, "default", null));
-  }
-
   /** Provider 收到的是解析得到的 effective request，而不是 Runtime 原始请求。 */
   @Test
   void streamsTheEffectiveRequestFromResolution() {

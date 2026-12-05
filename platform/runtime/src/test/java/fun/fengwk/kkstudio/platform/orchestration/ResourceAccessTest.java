@@ -76,17 +76,18 @@ class ResourceAccessTest {
     denied(() -> access.require(ADMIN, Kind.CANVAS, canvas));
   }
 
-  /** A Session-only request needs proof that the entire Session belongs to a plugin task. */
+  /** An unplaced private prompt-task Session is not exposed to administrators. */
   @Test
-  void standaloneSessionExceptionRequiresPositiveProof() {
+  void standalonePluginPromptTasksAreNotVisibleToAdministrators() {
     denied(() -> access.require(ADMIN, Kind.SESSION, SESSION));
     when(harness.isPluginTaskSession(SESSION)).thenReturn(true);
-    assertTrue(access.allows(ADMIN, Kind.SESSION, SESSION));
+    assertFalse(access.allows(ADMIN, Kind.SESSION, SESSION));
     assertFalse(access.allows(ACTOR, Kind.SESSION, SESSION));
     assertFalse(access.allows(ADMIN, Kind.CANVAS, SESSION));
-    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
-        .thenReturn(Map.of(SESSION, NON_MEMBER));
-    assertFalse(access.allows(ADMIN, Kind.SESSION, SESSION));
+    when(harness.threadRoots(List.of(ROOT)))
+        .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.PLUGIN_TASK)));
+    assertFalse(access.allowsThread(ADMIN, ROOT));
+    denied(() -> access.requireThread(ADMIN, ROOT));
   }
 
   /** Missing infrastructure is not evidence of an unplaced plugin Session. */
@@ -121,18 +122,17 @@ class ResourceAccessTest {
   }
 
   @Test
-  void pluginChildrenUseRootScopeButCannotBeInteractionRoots() {
+  void pluginPromptTaskThreadsAndActionsArePrivateFromAdministrators() {
     when(harness.threadRoots(List.of(ROOT)))
         .thenReturn(List.of(new ThreadRoot(ROOT, ROOT, SESSION, ThreadKind.PLUGIN_TASK)));
     when(harness.threadRoots(List.of(CHILD)))
         .thenReturn(List.of(new ThreadRoot(CHILD, ROOT, SESSION, ThreadKind.PLUGIN_TASK)));
-    assertTrue(access.allowsThread(ADMIN, CHILD));
+    assertFalse(access.allowsThread(ADMIN, CHILD));
     assertFalse(access.allowsThread(ACTOR, CHILD));
-    assertTrue(access.allowInteractionRoot(ADMIN, ROOT));
-    assertFalse(access.allowInteractionRoot(ADMIN, CHILD));
-    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
-        .thenReturn(Map.of(SESSION, NON_MEMBER));
     assertFalse(access.allowInteractionRoot(ADMIN, ROOT));
+    denied(() -> access.requireThread(ADMIN, CHILD));
+    when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.ADMIN, true));
+    denied(() -> access.lockThread(ADMIN, CHILD));
   }
 
   /** A racing removal can win after the initial lookup; only the member lock admits the write. */
@@ -163,9 +163,11 @@ class ResourceAccessTest {
     verifyNoInteractions(harness, ownership);
 
     when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.USER, true));
-    when(harness.isPluginTaskSession(SESSION)).thenReturn(true);
     denied(() -> access.lock(ADMIN, Kind.SESSION, SESSION));
     when(users.shareAccess(ACTOR_ID)).thenReturn(new StudioUserLock.Access(StudioRole.ADMIN, true));
+    when(ownership.findPlacements(Kind.SESSION, List.of(SESSION), ACTOR_ID))
+        .thenReturn(Map.of(SESSION, MEMBER));
+    when(ownership.lockMember(WORKSPACE, ACTOR_ID)).thenReturn(true);
     access.lock(ACTOR, Kind.SESSION, SESSION);
   }
 

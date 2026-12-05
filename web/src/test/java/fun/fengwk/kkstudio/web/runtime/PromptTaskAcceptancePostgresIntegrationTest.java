@@ -12,12 +12,30 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.canvas.CanvasFunction;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
+import fun.fengwk.kkstudio.canvas.CanvasTransform;
+import fun.fengwk.kkstudio.canvas.NodeRecord;
+import fun.fengwk.kkstudio.canvas.function.CanvasFunctionCatalog;
+import fun.fengwk.kkstudio.canvas.function.CanvasJson;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
+import fun.fengwk.kkstudio.canvas.infra.function.fake.FakeCanvasFunctionConfiguration;
+import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceRevocations;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -29,14 +47,18 @@ import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -45,6 +67,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -56,9 +79,10 @@ import java.util.UUID;
  * <p>测试上下文按 {@link WebPostgresTestSupport} 关闭生产 work dispatcher，因此这里只证明接受事务事实，不依赖任何模型执行；存储后台维护
  * 在提交后清理对象与上传行；上传归属由接受事务当场释放。媒体类型由存储边界探测真实 PNG 字节。
  */
-@Import(WebStorageS3TestConfiguration.class)
+@Import({WebStorageS3TestConfiguration.class, FakeCanvasFunctionConfiguration.class})
 @TestPropertySource(
     properties = {
+      "kk-studio.canvas.function.fake-enabled=true",
       "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
       "kk-studio.storage.s3.public-endpoint=https://cdn.example.com",
       "kk-studio.storage.s3.region=us-east-1",
@@ -69,21 +93,81 @@ import java.util.UUID;
 class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport {
 
   private static final String AGENT = "default-assistant";
+  private static final String CANVAS_FUNCTION = "fake-image";
   private static final String SYSTEM_TEXT = "plugin trusted prelude";
   private static final String PROMPT_TEXT = "render this reference";
   private static final String MEDIA_NAME = "tiny.png";
   private static final String MEDIA_TYPE = "image/png";
 
   @Autowired private PluginPromptTaskService promptTasks;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private ChatSpaceRevocations revocations;
+  @Autowired private ChatSpaceCanvases chatSpaceCanvases;
+  @Autowired private PostgresqlCanvasStore canvasStore;
+  @Autowired private PluginCanvasFunctionCatalogSource canvasCatalog;
+  @Autowired private CanvasFunctionRunTransactions canvasRuns;
   @Autowired private PluginPromptResources promptResources;
   @Autowired private HarnessRuntime runtime;
   @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
   @Autowired private InMemoryS3StorageService s3Storage;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private PlatformTransactionManager transactionManager;
+
+  private UUID actorUserId;
+  private UUID configuredAgentId;
+  private PluginPromptTaskOrigin origin;
 
   @BeforeEach
-  void clearStoredObjects() {
+  void createAcceptedCanvasOperation() {
     s3Storage.clear();
+    actorUserId = agentOwnerUserId();
+    configuredAgentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = ?",
+            UUID.class,
+            actorUserId,
+            AGENT);
+
+    UUID spaceId = chatSpaces.create(actorUserId, "Prompt task origin").id();
+    UUID canvasId =
+        chatSpaceCanvases
+            .create(
+                actorUserId,
+                spaceId,
+                UUID.randomUUID(),
+                new ChatSpaceCanvases.CreateRequest(null, "Prompt task origin", 0))
+            .canvasId();
+    UUID nodeId = UUID.randomUUID();
+    UUID requestId = UUID.randomUUID();
+    canvasStore.addNode(
+        new NodeRecord(
+            nodeId,
+            canvasId,
+            "Image",
+            new CanvasTransform(0, 0, 100, 100),
+            null,
+            new CanvasFunction(CANVAS_FUNCTION, CanvasJson.parseObject("{\"prompt\":\"test\"}"))));
+
+    CanvasFunctionVersion version;
+    try (PluginCanvasFunctionCatalogSource.Lease lease = canvasCatalog.acquire(actorUserId)) {
+      var definition = lease.catalog().find(CANVAS_FUNCTION).orElseThrow().function();
+      version = new CanvasFunctionVersion(CanvasFunctionCatalog.definitionFingerprint(definition));
+    }
+    StudioPrincipal actor = new StudioPrincipal(actorUserId, "kkstudio", StudioRole.ADMIN);
+    CanvasFunctionRun accepted =
+        canvasRuns.start(canvasId, nodeId, requestId.toString(), version, actor).run();
+    assertEquals(CanvasFunctionRunStatus.READY, accepted.status());
+    assertEquals(actorUserId, accepted.actorUserId());
+    assertEquals(1, count("canvas_function_run", "node_id", nodeId));
+    assertEquals(
+        requestId,
+        jdbc.queryForObject(
+            "select request_id from canvas_function_run where node_id = ?", UUID.class, nodeId));
+    assertEquals(
+        actorUserId,
+        jdbc.queryForObject(
+            "select actor_user_id from canvas_function_run where node_id = ?", UUID.class, nodeId));
+    origin = new PluginPromptTaskOrigin(nodeId, requestId);
   }
 
   @Test
@@ -95,8 +179,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
     UUID taskId =
         promptTasks.submit(
-            agentOwnerUserId(),
-            AGENT,
+            origin,
+            configuredAgentId,
             SYSTEM_TEXT,
             List.of(
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
@@ -125,7 +209,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
     // durable 命令的 model-visible 形态与插件给定的顺序一致：前导 system reminder、插件文本、权威文件名 RESOURCE。
     assertEquals(
-        settingsMaterializer.materialize(agentOwnerUserId(), AGENT),
+        settingsMaterializer.materialize(actorUserId, configuredAgentId, AGENT),
         rootSettings(sessionId),
         "the task must accept the source prompt with the agent catalog settings");
     List<AgentMessageContent> contents = durablePromptContents(taskId);
@@ -137,6 +221,42 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(staged.blobId(), media.blobId());
     assertEquals(MEDIA_NAME, media.name());
     assertNull(media.totalBytes(), "staged media must not be recorded as externalized text");
+  }
+
+  @Test
+  void revocationStopsTheAcceptedTaskWithoutAnAdapterCheckpointAndSharesItsTransaction() {
+    UUID taskId =
+        promptTasks.submit(
+            origin,
+            configuredAgentId,
+            SYSTEM_TEXT,
+            List.of(new PluginPromptContent.Text(PROMPT_TEXT)));
+    var transaction = new TransactionTemplate(transactionManager);
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+
+    transaction.executeWithoutResult(
+        status -> {
+          revocations.disableAccount(actorUserId, () -> {});
+          assertEquals(
+              ThreadExecutionControl.STOPPED,
+              runtime.getThreadSnapshot(taskId).thread().executionControl());
+          status.setRollbackOnly();
+        });
+    assertEquals(
+        ThreadExecutionControl.RUNNABLE,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+
+    transaction.executeWithoutResult(status -> revocations.disableAccount(actorUserId, () -> {}));
+    assertEquals(
+        ThreadExecutionControl.STOPPED,
+        runtime.getThreadSnapshot(taskId).thread().executionControl());
+    promptTasks.stop(origin, taskId);
+    assertEquals(
+        1,
+        count(
+            "harness_thread_join", "invocation_id", PluginPromptTaskService.invocationId(taskId)));
   }
 
   @Test
@@ -156,8 +276,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
         IllegalArgumentException.class,
         () ->
             promptTasks.submit(
-                agentOwnerUserId(),
-                AGENT,
+                origin,
+                configuredAgentId,
                 SYSTEM_TEXT,
                 List.of(new PluginPromptContent.Media(forged))));
 
@@ -179,8 +299,8 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     PluginPromptResources.StagedResource staged = stageMedia();
     UUID taskId =
         promptTasks.submit(
-            agentOwnerUserId(),
-            AGENT,
+            origin,
+            configuredAgentId,
             SYSTEM_TEXT,
             List.of(
                 new PluginPromptContent.Text(PROMPT_TEXT), new PluginPromptContent.Media(staged)));
@@ -193,7 +313,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
             taskSpawnRequest(
                 sessionId,
                 taskId,
-                settingsMaterializer.materialize(agentOwnerUserId(), AGENT),
+                settingsMaterializer.materialize(actorUserId, configuredAgentId, AGENT),
                 durable),
             failIfPromptPreflightRuns());
 
@@ -303,16 +423,19 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
    * 的权威 codec 读回。
    */
   private List<AgentMessageContent> durablePromptContents(UUID taskId) {
-    String payloadJson =
-        jdbc.queryForObject(
-            "select payload::text from harness_thread_command where thread_id = ?",
-            String.class,
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select command_type, payload::text as payload from harness_thread_command where thread_id = ?",
             taskId);
-    CustomMessageCommandPayload payload =
+    var payload =
         assertInstanceOf(
-            CustomMessageCommandPayload.class,
+            UserMessageCommandPayload.class,
             new ThreadCommandPayloadJsonCodec()
-                .decode(ThreadCommandType.CUSTOM_MESSAGE, payloadJson));
+                .decode(
+                    ThreadCommandType.valueOf((String) row.get("command_type")),
+                    (String) row.get("payload")));
+    assertEquals(actorUserId, payload.identity().actorId());
+    assertNull(payload.identity().placement());
     return payload.message().contents();
   }
 

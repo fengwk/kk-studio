@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 
 import java.util.List;
@@ -43,6 +44,7 @@ public class ConfigSyncApplier {
   private final AgentService agentService;
   private final EnvironmentService environmentService;
   private final PluginConfigurationService pluginConfigurationService;
+  private final PluginAgentDependencies pluginAgentDependencies;
 
   @Transactional
   public void apply(UUID ownerUserId, ConfigSyncPlan plan) {
@@ -69,7 +71,8 @@ public class ConfigSyncApplier {
           ownerUserId,
           plugin.pluginId(),
           plugin.expectedVersion(),
-          plugin.valuesJson(),
+          pluginAgentDependencies.importPortableValues(
+              ownerUserId, plugin.pluginId(), plugin.expectedVersion(), plugin.valuesJson()),
           Map.of(),
           false);
     }

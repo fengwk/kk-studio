@@ -30,6 +30,7 @@ import java.sql.SQLException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
 class AgentServicePostgresIntegrationTest {
@@ -84,6 +85,17 @@ class AgentServicePostgresIntegrationTest {
           @Override
           public void disableAccount(UUID userId, Runnable disableWrite) {
             throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public <T> T updateAgentDelegations(
+              UUID ownerId,
+              UUID parentAgentId,
+              List<UUID> removedSubagentIds,
+              Supplier<T> updateWrite) {
+            assertThat(ownerId).isEqualTo(owner);
+            assertThat(removedSubagentIds).isNotEmpty();
+            return updateWrite.get();
           }
         });
   }
@@ -177,6 +189,21 @@ class AgentServicePostgresIntegrationTest {
   }
 
   @Test
+  void removingSubagentEdgeUsesProductRevocationBoundaryBeforeMutation() {
+    var child = service.createAgent(owner, local("child", "pi", null, List.of()));
+    var parentInput = local("parent", "pi", null, List.of());
+    parentInput.setSubagentIds(List.of(child.getId()));
+    var parent = service.createAgent(owner, parentInput);
+    AgentUpdateDTO update = localUpdate(parent.getVersion(), "pi");
+    update.setSubagentIds(List.of());
+
+    var result = service.updateAgent(owner, "parent", update);
+
+    assertThat(result.getSubagentIds()).isEmpty();
+    assertThat(result.getVersion()).isEqualTo(parent.getVersion() + 1);
+  }
+
+  @Test
   void hardDeleteReportsInboundSubagentUseAsResourceConflict() {
     var target = service.createAgent(owner, local("target", "pi", null, List.of()));
     var parent = service.createAgent(owner, local("parent", "pi", null, List.of()));
@@ -222,6 +249,15 @@ class AgentServicePostgresIntegrationTest {
     AgentCreateDTO withNullSubagent = local("null-subagent", "claude", null, List.of());
     withNullSubagent.setSubagentIds(Arrays.asList((UUID) null));
     assertThrows(DomainException.class, () -> service.createAgent(owner, withNullSubagent));
+  }
+
+  private static AgentUpdateDTO localUpdate(long expectedVersion, String runtime) {
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(expectedVersion);
+    update.setDriver("local");
+    update.setRuntime(runtime);
+    update.setSubagentIds(List.of());
+    return update;
   }
 
   private void insertUser(UUID id, String username) {

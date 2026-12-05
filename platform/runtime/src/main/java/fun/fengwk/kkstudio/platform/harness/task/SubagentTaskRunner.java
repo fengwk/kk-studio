@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
@@ -61,18 +62,17 @@ public class SubagentTaskRunner implements SubagentRunner {
 
   private final Supplier<HarnessRuntime> runtimeProvider;
   private final AgentTaskService agentTasks;
-  private final AgentBranchSettingsMaterializer settingsMaterializer;
+  private final SubagentTurnAdmission admission;
   private final SubagentConfigProvider configProvider;
 
   public SubagentTaskRunner(
       Supplier<HarnessRuntime> runtimeProvider,
       AgentTaskService agentTasks,
-      AgentBranchSettingsMaterializer settingsMaterializer,
+      SubagentTurnAdmission admission,
       SubagentConfigProvider configProvider) {
     this.runtimeProvider = Objects.requireNonNull(runtimeProvider, "runtimeProvider");
     this.agentTasks = Objects.requireNonNull(agentTasks, "agentTasks");
-    this.settingsMaterializer =
-        Objects.requireNonNull(settingsMaterializer, "settingsMaterializer");
+    this.admission = Objects.requireNonNull(admission, "admission");
     this.configProvider = Objects.requireNonNull(configProvider, "configProvider");
   }
 
@@ -99,13 +99,18 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (request.resumeThreadId() != null) {
       requireResumeOwnership(runtime, request);
     }
-    BranchSettings settings = materializeTarget(parent, request);
+    var prepared =
+        admission.prepare(
+            parent.rootThreadId(),
+            parent.identity(),
+            parent.subagentAgentId(),
+            request.subagentType());
     // 默认 maxTurns 是软预算默认值：一次接受内只物化一次，避免重试/回放改写既有 join 的预算。
     int maxTurns =
         request.maxTurns() != null
             ? request.maxTurns()
             : configProvider.subagentConfig().maxTurns();
-    return submit(runtime, request, parent, settings, childThreadId, requestHash, maxTurns);
+    return submit(runtime, request, parent, prepared, childThreadId, requestHash, maxTurns);
   }
 
   /**
@@ -118,7 +123,7 @@ public class SubagentTaskRunner implements SubagentRunner {
       HarnessRuntime runtime,
       SubagentTaskRequest request,
       ParentInvocation parent,
-      BranchSettings settings,
+      SubagentTurnAdmission.Prepared prepared,
       UUID childThreadId,
       String requestHash,
       int maxTurns) {
@@ -129,11 +134,13 @@ public class SubagentTaskRunner implements SubagentRunner {
         return replayed;
       }
       try {
+        var task = task(runtime, request, parent, prepared, childThreadId, requestHash, maxTurns);
         AcceptedCommands accepted =
-            agentTasks
-                .submit(
-                    task(runtime, request, parent, settings, childThreadId, requestHash, maxTurns))
-                .accepted();
+            admission.commit(
+                parent.rootThreadId(),
+                parent.identity(),
+                prepared,
+                () -> agentTasks.submit(task).accepted());
         return new SubagentTaskAcceptance(
             accepted.session().id(),
             accepted.thread().id(),
@@ -206,14 +213,15 @@ public class SubagentTaskRunner implements SubagentRunner {
    * 形状只由本次请求的目标 settings 决定、与子线程当时的 head settings 或执行根环境无关；因此同一次调用在任何重试 / 并发顺序下都产生同一份命令指纹，Runtime
    * 能精确识别为重放而不是「另一份委派」。
    */
-  private static AgentTaskRequest task(
+  private AgentTaskRequest task(
       HarnessRuntime runtime,
       SubagentTaskRequest request,
       ParentInvocation parent,
-      BranchSettings settings,
+      SubagentTurnAdmission.Prepared prepared,
       UUID childThreadId,
       String requestHash,
       int maxTurns) {
+    BranchSettings settings = prepared.snapshot().settings();
     SubagentConfig config = parent.config();
     SpawnRequest.Budget budget =
         new SpawnRequest.Budget(
@@ -232,7 +240,7 @@ public class SubagentTaskRunner implements SubagentRunner {
                   request.invocationId(),
                   0,
                   new CustomMessageCommandPayload(AgentMessage.user(request.prompt())))),
-          AcceptancePreflight.IDENTITY,
+          freeze(request, parent, prepared, () -> admission.newThreadHead(childThreadId)),
           ThreadKind.SUBAGENT,
           parent.threadId(),
           parent.headEntryId(),
@@ -257,7 +265,7 @@ public class SubagentTaskRunner implements SubagentRunner {
         null,
         settings,
         List.copyOf(commands),
-        AcceptancePreflight.IDENTITY,
+        freeze(request, parent, prepared, child.thread()::headEntryId),
         ThreadKind.SUBAGENT,
         parent.threadId(),
         parent.headEntryId(),
@@ -267,6 +275,30 @@ public class SubagentTaskRunner implements SubagentRunner {
         false,
         budget,
         requestHash);
+  }
+
+  private static AcceptancePreflight freeze(
+      SubagentTaskRequest request,
+      ParentInvocation parent,
+      SubagentTurnAdmission.Prepared prepared,
+      Supplier<UUID> acceptedHead) {
+    return (session, commands, entries, settings) -> {
+      var identity =
+          new TurnIdentity(
+              derive(request.invocationId(), "kk-studio/harness/subagent/turn/"),
+              parent.identity().actorId(),
+              prepared.snapshot(),
+              parent.identity().placement(),
+              prepared.selection().authorizationSource(),
+              acceptedHead.get());
+      var durable = new ArrayList<>(commands);
+      var source = durable.getLast();
+      durable.set(
+          durable.size() - 1,
+          source.withPayload(
+              new UserMessageCommandPayload(AgentMessage.user(request.prompt()), identity, null)));
+      return List.copyOf(durable);
+    };
   }
 
   /** 续接既有子 Thread 前做所属权前置校验：跨父续接直接拒绝，不进入重试且不触发任何持久写入。 */
@@ -351,20 +383,10 @@ public class SubagentTaskRunner implements SubagentRunner {
     return new ParentInvocation(
         request.parentThreadId(),
         parent.thread().headEntryId(),
-        identity.agent().ownerId(),
+        parent.thread().rootThreadId(),
+        identity,
         targetAgentId,
         configProvider.subagentConfig());
-  }
-
-  private BranchSettings materializeTarget(ParentInvocation parent, SubagentTaskRequest request) {
-    try {
-      return settingsMaterializer.materialize(
-          parent.ownerUserId(), parent.subagentAgentId(), request.subagentType());
-    } catch (DomainException failure) {
-      throw failure;
-    } catch (RuntimeException failure) {
-      throw reject(message(failure), failure);
-    }
   }
 
   private static UUID sessionIdOf(HarnessRuntime runtime, UUID childThreadId) {
@@ -456,7 +478,8 @@ public class SubagentTaskRunner implements SubagentRunner {
   private record ParentInvocation(
       UUID threadId,
       UUID headEntryId,
-      UUID ownerUserId,
+      UUID rootThreadId,
+      TurnIdentity identity,
       UUID subagentAgentId,
       SubagentConfig config) {}
 }

@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * ComfyUI 插件私有配置值对象：连接与认证、Prompt 预算与冻结工作流集合。
@@ -22,7 +23,7 @@ record ComfyuiSettings(
     long requestTimeoutMillis,
     long pollIntervalMillis,
     long maxWaitMillis,
-    String promptAgentName,
+    UUID promptAgentId,
     long promptMaxWaitMillis,
     List<ComfyuiWorkflow> workflows) {
 
@@ -33,7 +34,6 @@ record ComfyuiSettings(
   }
 
   private static final int MAX_BASE_URL_CHARS = 2048;
-  private static final int MAX_AGENT_NAME_CHARS = 64;
 
   ComfyuiSettings {
     baseUrl = requireBoundedText(baseUrl, MAX_BASE_URL_CHARS, "baseUrl");
@@ -48,7 +48,7 @@ record ComfyuiSettings(
     if (pollIntervalMillis >= maxWaitMillis) {
       throw new IllegalArgumentException("pollIntervalMillis must be less than maxWaitMillis");
     }
-    promptAgentName = requireBoundedText(promptAgentName, MAX_AGENT_NAME_CHARS, "promptAgentName");
+    Objects.requireNonNull(promptAgentId, "promptAgentId");
     workflows = List.copyOf(Objects.requireNonNull(workflows, "workflows"));
   }
 
@@ -65,9 +65,18 @@ record ComfyuiSettings(
         integer(node, "requestTimeoutMillis"),
         integer(node, "pollIntervalMillis"),
         integer(node, "maxWaitMillis"),
-        text(node, "promptAgentName"),
+        uuid(node, "promptAgentId"),
         integer(node, "promptMaxWaitMillis"),
         ComfyuiWorkflowParser.parse(required(node, "workflows")));
+  }
+
+  private static UUID uuid(ObjectNode node, String field) {
+    String value = text(node, field);
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException invalid) {
+      throw new IllegalArgumentException(field + " must be a UUID");
+    }
   }
 
   private static AuthMode authMode(String value) {

@@ -18,8 +18,8 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
-import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.harness.task.SubagentTaskRunner;
+import fun.fengwk.kkstudio.platform.harness.task.SubagentTurnAdmission;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
@@ -99,13 +99,10 @@ public class BuiltinHarnessContributorConfiguration {
   public SubagentRunner subagentRunner(
       ObjectProvider<HarnessRuntime> runtimeProvider,
       AgentTaskService agentTaskService,
-      AgentBranchSettingsMaterializer settingsMaterializer,
+      SubagentTurnAdmission admission,
       SubagentConfigProvider subagentConfigProvider) {
     return new SubagentTaskRunner(
-        runtimeProvider::getIfAvailable,
-        agentTaskService,
-        settingsMaterializer,
-        subagentConfigProvider);
+        runtimeProvider::getIfAvailable, agentTaskService, admission, subagentConfigProvider);
   }
 
   @Bean

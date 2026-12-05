@@ -2,7 +2,9 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
+import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Coordinates asset archival and account disable with product-owned access dependencies.
@@ -17,4 +19,8 @@ public interface ProductAccessRevocation {
 
   /** Takes the subject's and affected spaces' locks before invoking the account disable write. */
   void disableAccount(UUID userId, Runnable disableWrite);
+
+  /** Serializes Agent delegation-edge removal with admission, then revokes matching executions. */
+  <T> T updateAgentDelegations(
+      UUID ownerId, UUID parentAgentId, List<UUID> removedSubagentIds, Supplier<T> updateWrite);
 }

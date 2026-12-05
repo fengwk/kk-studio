@@ -137,7 +137,8 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             agentRepository,
             mock(AgentService.class),
             mock(EnvironmentService.class),
-            configurationService);
+            configurationService,
+            agentDependencies);
   }
 
   @Test

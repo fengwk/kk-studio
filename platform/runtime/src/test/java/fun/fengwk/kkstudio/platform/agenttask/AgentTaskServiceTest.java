@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -34,7 +35,6 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -148,9 +148,9 @@ class AgentTaskServiceTest {
   @Test
   void stopToleratesAnAlreadyGoneThread() {
     UUID threadId = UUID.randomUUID();
-    when(runtime.getThreadSnapshot(threadId)).thenThrow(DomainException.notFound("thread", "gone"));
+    when(runtime.findThreadVersion(threadId)).thenReturn(Optional.empty());
 
-    service.stopThread(threadId);
+    service.stopRoot(threadId);
 
     verify(runtime, never()).stop(any(StopCommand.class));
   }
@@ -159,33 +159,31 @@ class AgentTaskServiceTest {
   void stopThreadRetriesOnlyDomainStaleConflictAndPropagatesOtherFailures() {
     // 迁移后只容忍 not-found 或精确 stale reason；其他领域失败原样抛出。
     UUID threadId = UUID.randomUUID();
-    ThreadSnapshot snapshot = mock(ThreadSnapshot.class);
-    when(snapshot.thread()).thenReturn(thread(threadId, 0L));
-    when(runtime.getThreadSnapshot(threadId)).thenReturn(snapshot);
+    when(runtime.findThreadVersion(threadId)).thenReturn(Optional.of(0L));
     when(runtime.stop(any(StopCommand.class)))
         .thenThrow(DomainException.conflict("STALE_VERSION", "stale"))
         .thenReturn(null);
-    service.stopThread(threadId);
+    service.stopRoot(threadId);
     verify(runtime, times(2)).stop(any(StopCommand.class));
 
     DomainException otherConflict = DomainException.conflict("THREAD_ID_REUSED", "other");
     when(runtime.stop(any(StopCommand.class))).thenThrow(otherConflict);
     assertSame(
-        otherConflict, assertThrows(DomainException.class, () -> service.stopThread(threadId)));
+        otherConflict, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
     DomainException unrelatedMissing = DomainException.notFound("session", "gone");
     doThrow(unrelatedMissing).when(runtime).stop(any(StopCommand.class));
     assertSame(
-        unrelatedMissing, assertThrows(DomainException.class, () -> service.stopThread(threadId)));
+        unrelatedMissing, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
     DomainException wrongCode = DomainException.validationReason("STALE_VERSION", "not a conflict");
     doThrow(wrongCode).when(runtime).stop(any(StopCommand.class));
-    assertSame(wrongCode, assertThrows(DomainException.class, () -> service.stopThread(threadId)));
+    assertSame(wrongCode, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
     doThrow(DomainException.notFound("thread", "gone")).when(runtime).stop(any(StopCommand.class));
-    service.stopThread(threadId);
+    service.stopRoot(threadId);
     DomainException validation = DomainException.validation("thread", "invalid");
-    when(runtime.getThreadSnapshot(threadId)).thenThrow(validation);
-    assertSame(validation, assertThrows(DomainException.class, () -> service.stopThread(threadId)));
-    doThrow(DomainException.notFound("thread", "gone")).when(runtime).getThreadSnapshot(threadId);
-    service.stopThread(threadId);
+    when(runtime.findThreadVersion(threadId)).thenThrow(validation);
+    assertSame(validation, assertThrows(DomainException.class, () -> service.stopRoot(threadId)));
+    doReturn(Optional.empty()).when(runtime).findThreadVersion(threadId);
+    service.stopRoot(threadId);
   }
 
   @Test
@@ -199,7 +197,7 @@ class AgentTaskServiceTest {
         assertThrows(IllegalStateException.class, () -> unbound.submit(request(null, null, null)));
     assertEquals("harness runtime is not available in this deployment", failure.getMessage());
     assertThrows(IllegalStateException.class, () -> unbound.result(UUID.randomUUID()));
-    assertThrows(IllegalStateException.class, () -> unbound.stopThread(UUID.randomUUID()));
+    assertThrows(IllegalStateException.class, () -> unbound.stopRoot(UUID.randomUUID()));
   }
 
   @Test

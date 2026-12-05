@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionExecutionContext;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionFrozenRun;
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionUnknownException;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.time.Duration;
@@ -47,7 +48,7 @@ final class H3PromptEnhancer {
     if (state.harnessThreadId() == null) {
       state = submit(context, run, manifest, state);
     }
-    return await(context, state);
+    return await(context, run, state);
   }
 
   private H3AdapterState initializeSeed(
@@ -67,12 +68,13 @@ final class H3PromptEnhancer {
       H3AdapterState state) {
     checkpoint(context, ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING, state);
     // 提交前的确定性输入校验与准备：失败必须保持 FAILED，绝不进入 UNKNOWN 保守窗口。
-    String promptAgentName = settings.promptAgentName();
+    UUID promptAgentId = settings.promptAgentId();
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(run.nodeId(), run.requestId());
     String systemPrompt = promptBuilder.systemPrompt();
     List<PluginPromptContent> contents = promptStaging.prepare(context, run, manifest);
     UUID taskId;
     try {
-      taskId = promptTasks.submit(promptAgentName, systemPrompt, contents);
+      taskId = promptTasks.submit(origin, promptAgentId, systemPrompt, contents);
     } catch (CanvasFunctionUnknownException unknown) {
       throw unknown;
     } catch (RuntimeException failure) {
@@ -84,11 +86,13 @@ final class H3PromptEnhancer {
     return submitted;
   }
 
-  private H3AdapterState await(CanvasFunctionExecutionContext context, H3AdapterState state) {
+  private H3AdapterState await(
+      CanvasFunctionExecutionContext context, CanvasFunctionFrozenRun run, H3AdapterState state) {
     UUID taskId = Objects.requireNonNull(state.harnessThreadId(), "harnessThreadId");
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(run.nodeId(), run.requestId());
     String enhancedPrompt =
         promptTasks.await(
-            taskId, Duration.ofMillis(settings.promptMaxWaitMillis()), context::isRunning);
+            origin, taskId, Duration.ofMillis(settings.promptMaxWaitMillis()), context::isRunning);
     H3AdapterState enhanced = state.withEnhancedPrompt(enhancedPrompt);
     checkpoint(context, ComfyuiCanvasFunctionAdapter.PROMPT_READY, enhanced);
     return enhanced;

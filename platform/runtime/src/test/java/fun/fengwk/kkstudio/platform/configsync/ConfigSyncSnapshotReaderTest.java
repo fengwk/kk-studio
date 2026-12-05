@@ -25,7 +25,7 @@ import java.util.List;
  */
 class ConfigSyncSnapshotReaderTest {
 
-  private static final String PLUGIN_VALUES = "{\"promptAgentName\":\"h3-agent\"}";
+  private static final String PLUGIN_VALUES = "{\"promptAgentId\":\"h3-agent\"}";
 
   private final ProviderRepository providerRepository = mock(ProviderRepository.class);
   private final ModelRepository modelRepository = mock(ModelRepository.class);

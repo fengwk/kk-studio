@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -73,6 +74,24 @@ public final class InMemoryBuiltinHarnessStore extends InMemoryHarnessStore
         return storageType.cast(privateModels());
       }
       throw new IllegalArgumentException("Unknown Driver storage view: " + storageType.getName());
+    }
+
+    @Override
+    public boolean isModelGroupMemberCooling(
+        String groupName, long groupVersion, String memberModelName, String memberVariant) {
+      return InMemoryGroupCooldowns.isCooling(
+          this, groupName, groupVersion, memberModelName, memberVariant);
+    }
+
+    @Override
+    public void freezeModelGroupMember(
+        String groupName,
+        long groupVersion,
+        String memberModelName,
+        String memberVariant,
+        Instant cooldownUntil) {
+      InMemoryGroupCooldowns.freeze(
+          this, groupName, groupVersion, memberModelName, memberVariant, cooldownUntil);
     }
 
     @Override

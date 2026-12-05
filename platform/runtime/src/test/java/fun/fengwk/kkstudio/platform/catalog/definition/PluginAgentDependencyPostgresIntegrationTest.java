@@ -15,10 +15,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
@@ -60,9 +58,11 @@ class PluginAgentDependencyPostgresIntegrationTest {
   private static final UUID PROVIDER_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
   private static final UUID MODEL_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
   private static final String PLUGIN_ID = "configsync.dep.plugin";
+  private static final UUID AGENT_ID = UUID.fromString("30000000-0000-0000-0000-000000000001");
   private static final String AGENT_NAME = "declared-agent";
-  private static final String VALUES_DECLARING = "{\"agentName\":\"" + AGENT_NAME + "\"}";
-  private static final String VALUES_MISSING = "{\"agentName\":\"missing-agent\"}";
+  private static final String VALUES_DECLARING = "{\"agentId\":\"" + AGENT_ID + "\"}";
+  private static final String VALUES_MISSING =
+      "{\"agentId\":\"30000000-0000-0000-0000-000000000002\"}";
 
   private static DataSource dataSource;
   private static JdbcClient jdbcClient;
@@ -199,7 +199,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
             "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt,"
                 + " config) values (:id, :owner, :name, 'builtin', :model, 'test prompt',"
                 + " '{\"tools\":[],\"skills\":[]}'::jsonb)")
-        .param("id", UUID.randomUUID())
+        .param("id", AGENT_ID)
         .param("owner", owner)
         .param("name", AGENT_NAME)
         .param("model", MODEL_ID)
@@ -231,7 +231,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
         new PluginConfigSchema(
             new InputSchema(
                 "config",
-                Map.of("agentName", new StringSchema("declared agent name")),
+                Map.of("agentId", new StringSchema("declared agent UUID")),
                 Set.of(),
                 false),
             "{}",
@@ -258,13 +258,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
     }
 
     @Override
-    public Set<String> requiredAgentNames(PluginConfig config) {
-      JsonNode node = JsonValues.readTree(config.valuesJson());
-      JsonNode agent = node.get("agentName");
-      if (agent == null || !agent.isString() || agent.stringValue().isBlank()) {
-        return Set.of();
-      }
-      return Set.of(agent.stringValue());
+    public Set<String> agentIdFields(PluginConfig config) {
+      return Set.of("agentId");
     }
   }
 }

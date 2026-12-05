@@ -12,6 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,6 +40,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.io.ByteArrayInputStream;
@@ -67,6 +69,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   private static final UUID SESSION_ID = new UUID(0L, 56L);
   private static final UUID UPLOAD_ID = new UUID(0L, 57L);
   private static final UUID BLOB_ID = new UUID(0L, 58L);
+  private static final UUID CONFIGURED_PROMPT_AGENT_ID = new UUID(0L, 98L);
 
   private PluginPromptTasks promptTasks;
   private PluginPromptResources promptResources;
@@ -103,6 +106,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     defaults.put("enabled", enabled);
     defaults.put("pollIntervalMillis", pollIntervalMillis);
     defaults.put("maxWaitMillis", maxWaitMillis);
+    defaults.put("promptAgentId", CONFIGURED_PROMPT_AGENT_ID.toString());
     return ComfyuiSettings.parse(JsonValues.write(defaults));
   }
 
@@ -124,8 +128,8 @@ class ComfyuiCanvasFunctionAdapterTest {
   @Test
   void executesAllStagesAndMaterializesOnlyTarget() {
     RecordingContext context = new RecordingContext();
-    when(promptTasks.submit(anyString(), anyString(), any())).thenReturn(THREAD_ID);
-    when(promptTasks.await(any(), any(), any())).thenReturn("enhanced prompt");
+    when(promptTasks.submit(any(), any(), anyString(), any())).thenReturn(THREAD_ID);
+    when(promptTasks.await(any(), any(), any(), any())).thenReturn("enhanced prompt");
     when(comfy.upload(anyString(), anyString(), anyLong(), any(), any()))
         .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
     when(comfy.submit(any(), anyString())).thenReturn("p1");
@@ -153,6 +157,9 @@ class ComfyuiCanvasFunctionAdapterTest {
             submittedState);
 
     assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
+    verify(promptTasks).submit(eq(origin), eq(CONFIGURED_PROMPT_AGENT_ID), anyString(), any());
+    verify(promptTasks).await(eq(origin), eq(THREAD_ID), any(), any());
     assertEquals(
         List.of(
             ComfyuiCanvasFunctionAdapter.INITIALIZED,
@@ -174,13 +181,13 @@ class ComfyuiCanvasFunctionAdapterTest {
   @Test
   void submitsOrderedTextAndMediaPartsThroughNarrowPorts() {
     AtomicReference<List<PluginPromptContent>> submitted = new AtomicReference<>();
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenAnswer(
             invocation -> {
-              submitted.set(invocation.getArgument(2));
+              submitted.set(invocation.getArgument(3));
               return THREAD_ID;
             });
-    when(promptTasks.await(any(), any(), any()))
+    when(promptTasks.await(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("stop after preflight"));
 
     assertThrows(
@@ -201,7 +208,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   /** 一旦进入窄端口 submit，异常不能证明接受事实未成立：必须转 UNKNOWN，禁止删除可能已被消费的 staged media，恢复时不得再次 submit。 */
   @Test
   void promptSubmitExceptionBecomesUnknownWithoutDiscardingStagedMedia() {
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenThrow(new IllegalStateException("response lost after accept"));
 
     RecordingContext context = new RecordingContext();
@@ -224,14 +231,14 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertThrows(
         CanvasFunctionUnknownException.class,
         () -> adapter.submit(new RecordingContext(), crashed));
-    verify(promptTasks, times(1)).submit(anyString(), anyString(), any());
+    verify(promptTasks, times(1)).submit(any(), any(), anyString(), any());
   }
 
   @Test
   void promptAgentFailureCauseSecretNeverAppearsInUnknownMessage() {
     // 真实 H3 失败 cause 可能带 synthetic key/路径/URL 原文；UNKNOWN 分类只声明结果未知。
     String secret = "synthetic-secret path/to/agent.conf https://evil.example/leak";
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenThrow(new IllegalStateException(secret));
 
     CanvasFunctionUnknownException unknown =
@@ -306,7 +313,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                     List.of(imageReference(RESOURCE), imageReference(SECOND_RESOURCE)))));
 
     verify(promptResources).discard(new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID));
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 关闭原流失败发生在句柄已产生之后：该句柄必须已被登记清理，绝不留给耐久过期兜底。 */
@@ -331,7 +338,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         () -> adapter.submit(context, run("QUEUED", Map.of(), List.of(imageReference(RESOURCE)))));
 
     verify(promptResources).discard(handle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 后续准备失败必须清理每一个已登记句柄：前面成功的引用不能因为后面的引用失败而泄漏。 */
@@ -364,7 +371,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
     verify(promptResources).discard(firstHandle);
     verify(promptResources).discard(secondHandle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 主失败是 Error 时身份必须原样保留：清理抛出的 Error 只作为 suppressed 附加，剩余句柄仍然继续清理。 */
@@ -400,7 +407,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertArrayEquals(new Throwable[] {cleanupError}, propagated.getSuppressed());
     verify(promptResources).discard(firstHandle);
     verify(promptResources).discard(secondHandle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 清理期的 RuntimeException 只按去敏类型日志：它绝不进入主失败的传播链，主失败消息原样保留。 */
@@ -431,7 +438,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertEquals("second source unavailable", propagated.getMessage());
     assertEquals(0, propagated.getSuppressed().length);
     verify(promptResources).discard(handle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   private static CanvasFunctionResourceStream stream() {
@@ -451,7 +458,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                         ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
                         H3AdapterState.empty().withSeed(1L).encode())));
     assertFalse(prompt.getMessage().isBlank());
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
 
     CanvasFunctionUnknownException comfyError =
         assertThrows(
@@ -470,7 +477,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   }
 
   @Test
-  void reusesCheckpointedUploadAndCancelAttemptsBothSystems() {
+  void reusesCheckpointedUploadAndCancelsComfyOperation() {
     H3UploadedFile uploaded = new H3UploadedFile("11.png", "kk-studio/7", "input");
     H3AdapterState state =
         H3AdapterState.empty()
@@ -487,9 +494,9 @@ class ComfyuiCanvasFunctionAdapterTest {
     verify(comfy, never()).upload(anyString(), anyString(), anyLong(), any(), any());
 
     H3AdapterState cancelState = state.withHarnessThreadId(THREAD_ID).withPromptId("p1");
-    doThrow(new IllegalStateException("stop failed")).when(promptTasks).stop(THREAD_ID);
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
     adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, cancelState.encode()));
-    verify(promptTasks).stop(THREAD_ID);
+    verify(promptTasks, never()).stop(origin, THREAD_ID);
     verify(comfy).cancelPending("p1");
   }
 
@@ -552,7 +559,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     doThrow(new IllegalStateException("delete failed")).when(comfy).cancelPending("p1");
     assertDoesNotThrow(
         () -> adapter.cancel(run(ComfyuiCanvasFunctionAdapter.COMFY_WAITING, state.encode())));
-    verify(promptTasks).stop(THREAD_ID);
+    verify(promptTasks, never()).stop(new PluginPromptTaskOrigin(NODE, REQUEST), THREAD_ID);
   }
 
   private CanvasFunctionFrozenRun run(String stage, Map<String, Object> state) {

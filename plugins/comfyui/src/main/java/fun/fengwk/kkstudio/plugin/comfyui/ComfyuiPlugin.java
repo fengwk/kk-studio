@@ -1,10 +1,12 @@
 package fun.fengwk.kkstudio.plugin.comfyui;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.ArraySchema;
 import fun.fengwk.kkstudio.common.schema.BooleanSchema;
 import fun.fengwk.kkstudio.common.schema.EnumSchema;
@@ -103,19 +105,27 @@ public final class ComfyuiPlugin implements Plugin {
     return ComfyuiInstance.create(settings, mapper, httpClient, context);
   }
 
-  /** 只有启用且配置中存在 H3 策略工作流时才依赖 Prompt Agent；DIRECT 工作流不按字段路径猜测依赖。 */
+  /** H3 Agent UUID field is a dependency only when an enabled H3 workflow uses it. */
   @Override
-  public Set<String> requiredAgentNames(PluginConfig config) {
+  public Set<String> agentIdFields(PluginConfig config) {
     Objects.requireNonNull(config, "config");
-    ComfyuiSettings settings =
-        ComfyuiSettings.parse(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
-    if (!settings.enabled()) {
+    JsonNode root = JsonValues.readTree(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
+    if (!(root instanceof ObjectNode values) || !values.path("enabled").isBoolean()) {
+      throw new IllegalArgumentException("ComfyUI configuration is invalid");
+    }
+    if (!values.path("enabled").booleanValue()) {
       return Set.of();
     }
-    boolean h3 =
-        settings.workflows().stream()
-            .anyMatch(workflow -> workflow.strategy() == ComfyuiWorkflow.Strategy.H3);
-    return h3 ? Set.of(settings.promptAgentName()) : Set.of();
+    JsonNode workflows = values.path("workflows");
+    if (!workflows.isArray()) {
+      throw new IllegalArgumentException("ComfyUI workflows are invalid");
+    }
+    for (JsonNode workflow : workflows) {
+      if ("H3".equals(workflow.path("strategy").textValue())) {
+        return Set.of("promptAgentId");
+      }
+    }
+    return Set.of();
   }
 
   /** 默认值唯一来源：合法配置默认不启用，启用后默认贡献完整 H3 预置工作流。 */
@@ -129,7 +139,7 @@ public final class ComfyuiPlugin implements Plugin {
     root.put("requestTimeoutMillis", 30_000L);
     root.put("pollIntervalMillis", 2_000L);
     root.put("maxWaitMillis", 1_800_000L);
-    root.put("promptAgentName", "default-assistant");
+    root.put("promptAgentId", "00000000-0000-0000-0000-000000000000");
     root.put("promptMaxWaitMillis", 600_000L);
 
     ArrayNode workflows = root.putArray("workflows");
@@ -188,7 +198,8 @@ public final class ComfyuiPlugin implements Plugin {
                 "pollIntervalMillis", new IntegerSchema("history poll interval in milliseconds")),
             Map.entry("maxWaitMillis", new IntegerSchema("maximum history wait in milliseconds")),
             Map.entry(
-                "promptAgentName", new StringSchema("Prompt Agent used for H3 prompt enhancement")),
+                "promptAgentId",
+                new StringSchema("Builtin Agent UUID used for H3 prompt enhancement")),
             Map.entry(
                 "promptMaxWaitMillis",
                 new IntegerSchema("H3 prompt enhancement timeout in milliseconds")),
@@ -203,7 +214,7 @@ public final class ComfyuiPlugin implements Plugin {
             "requestTimeoutMillis",
             "pollIntervalMillis",
             "maxWaitMillis",
-            "promptAgentName",
+            "promptAgentId",
             "promptMaxWaitMillis",
             "workflows"),
         false);
