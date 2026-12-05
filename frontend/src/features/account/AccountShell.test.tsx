@@ -22,7 +22,6 @@ const ADMIN_ACCOUNT: StudioAccountDTO = {
   id: 'u-admin',
   username: 'admin',
   role: 'ADMIN',
-  profile: {},
 }
 
 const USER_LIST: StudioUserDTO[] = [
@@ -134,7 +133,6 @@ describe('AccountProvider, AccountMenu and UsersPage', () => {
       id: 'u-bob',
       username: 'bob',
       role: 'USER',
-      profile: {},
     }
     let currentAccount: StudioAccountDTO | null = ADMIN_ACCOUNT
     mockedRequest.mockImplementation(async (endpoint: string, options?: unknown) => {

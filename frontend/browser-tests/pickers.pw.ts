@@ -13,7 +13,7 @@ test('renders the shared model and grouped capability pickers across their host 
   await expect(page.getByRole('button', { name: /^Manage / })).toHaveCount(0)
   await expect(page.getByRole('searchbox')).toHaveCount(2)
   await expect(page.getByText('BUILTIN', { exact: true })).toBeVisible()
-  await expect(page.getByText('PLUGIN', { exact: true })).toBeVisible()
+  await expect(page.getByText('APP', { exact: true })).toBeVisible()
   await expect(page.getByRole('textbox', { name: 'Skills' })).toHaveValue('host-review')
   await page.screenshot({ path: test.info().outputPath('pickers-desktop.png'), fullPage: true })
 

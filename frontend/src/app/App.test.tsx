@@ -68,7 +68,7 @@ describe('workspace routes', () => {
     tree = { treeVersion: '0', groups: [], items: [] }
     spaces = [summary(first, 'First'), summary(recent, 'Recent')]
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
-      if (path === '/api/auth/me') return json({ id: 'member', username: 'member', role, profile: {} })
+      if (path === '/api/auth/me') return json({ id: 'member', username: 'member', role })
       if (path === '/api/chat-spaces') return json(spaces)
       if (path === `/api/chat-spaces/${first}/tree`) return json(tree)
       if (path === `/api/chat-spaces/${recent}/tree`) return json({ treeVersion: '0', groups: [], items: [] })
@@ -268,7 +268,7 @@ describe('workspace routes', () => {
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
-      <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
+      <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
         <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>)
@@ -434,7 +434,7 @@ describe('workspace routes', () => {
     const socket = new FakeApplicationEventChannelHarness()
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const wrap = (user: string) => <QueryClientProvider client={query}>
-      <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
+      <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER' }, refresh: async () => undefined, signOut: async () => undefined }}>
         <ApplicationEventProvider channelFactory={socket.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>

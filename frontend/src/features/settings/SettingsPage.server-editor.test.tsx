@@ -82,7 +82,7 @@ function renderSettings(reloadPage?: () => void, cached?: SystemSettingsDTO) {
   }
   const result = render(
     <QueryClientProvider client={queryClient}>
-      <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN', profile: {} }, refresh: async () => {}, signOut: async () => {} }}>
+      <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN' }, refresh: async () => {}, signOut: async () => {} }}>
         <MemoryRouter initialEntries={['/settings/preferences']}>
           <Routes><Route path="/settings/:section" element={<SettingsRoute reloadPage={reloadPage} />} /></Routes>
         </MemoryRouter>

@@ -23,7 +23,7 @@ function mount(role: 'ADMIN' | 'USER' = 'ADMIN', section = 'plugins') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={queryClient}>
     <ApplicationEventProvider enabled={false}>
-      <AccountContext.Provider value={{ user: { id: 'account', username: 'account', role, profile: {} }, refresh: async () => {}, signOut: async () => {} }}>
+      <AccountContext.Provider value={{ user: { id: 'account', username: 'account', role }, refresh: async () => {}, signOut: async () => {} }}>
         <MemoryRouter initialEntries={[`/settings/${section}`]}>
           <Routes><Route path="/settings/:section" element={<SettingsRoute />} /></Routes>
         </MemoryRouter>

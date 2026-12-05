@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest'
 import { listChatSpaceMembers, listChatSpaceUserDirectory, shareChatSpaceEnvironment, unshareChatSpaceAgent } from './workspace-api'
 
 it('uses typed ChatSpace membership, user-directory, and asset-share endpoints', async () => {
-  const fetchMock = vi.fn(async () => new Response('[]', { headers: { 'Content-Type': 'application/json' } }))
+  const fetchMock = vi.fn<typeof fetch>(async () => new Response('[]', { headers: { 'Content-Type': 'application/json' } }))
   vi.stubGlobal('fetch', fetchMock)
   try {
     await listChatSpaceMembers('space-id')

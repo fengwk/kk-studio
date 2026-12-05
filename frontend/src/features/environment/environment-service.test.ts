@@ -84,7 +84,7 @@ describe('environmentService', () => {
   })
 
   it('archives an environment with the expected version', async () => {
-    const archived = testEnvironment({ version: '2', archivedAt: '2026-10-05T09:05:00.000Z' })
+    const archived = testEnvironment({ version: '2', archivedAt: 1_791_191_100_000 })
     apiRequest.mockResolvedValue(archived)
     expect(await service.archiveEnvironment('env-1', '1')).toEqual(archived)
     expect(apiRequest).toHaveBeenCalledWith(

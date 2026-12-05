@@ -142,8 +142,10 @@ describe('EnvironmentConfigModal', () => {
 
   it('preserves configuration fields that are not exposed by the editor', async () => {
     const user = userEvent.setup()
-    const mcpServers = { local: { command: 'node', args: ['server.js'] } }
-    const environmentWithNewFields = {
+    const mcpServers = {
+      local: { type: 'stdio', command: 'node', args: ['server.js'] },
+    } satisfies typeof card.daemonConfig.mcpServers
+    const environmentWithNewFields: typeof card = {
       ...card,
       daemonConfig: {
         ...card.daemonConfig,
@@ -151,7 +153,7 @@ describe('EnvironmentConfigModal', () => {
         localAgent: { maxConcurrentSessions: 9 },
         mcpServers,
       },
-    } as typeof card
+    }
     open(environmentWithNewFields)
     await user.click(saveButton())
     await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalled())

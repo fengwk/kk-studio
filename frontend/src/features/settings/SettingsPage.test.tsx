@@ -52,7 +52,7 @@ function renderSettings() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
-      <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN', profile: {} }, refresh: async () => {}, signOut: async () => {} }}>
+      <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN' }, refresh: async () => {}, signOut: async () => {} }}>
         <MemoryRouter initialEntries={['/settings/preferences']}>
           <Routes><Route path="/settings/:section" element={<SettingsRoute />} /></Routes>
         </MemoryRouter>
@@ -97,8 +97,8 @@ describe('SettingsPage general tab', () => {
     renderSettings()
     await tabByName('后端网络')
     expect(screen.getAllByRole('link').map((link) => link.textContent)).toEqual([
-      '偏好', 'Agent', '模型', '提供商', '环境',
-      '常规', '用户', '工作空间', '插件', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
+      '偏好', 'Agent', '模型', '提供商', '环境', '插件',
+      '常规', '用户', '工作空间', 'AI 运行时', '工具与权限', '环境默认值', '后端网络', '存储与媒体', '网络穿透', '高级', '同步',
     ])
   })
 
