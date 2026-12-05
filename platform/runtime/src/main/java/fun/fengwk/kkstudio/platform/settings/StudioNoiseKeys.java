@@ -6,14 +6,16 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import fun.fengwk.kkstudio.mux.MuxSession;
+import javax.crypto.KeyAgreement;
 
+import java.math.BigInteger;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
 import java.security.spec.NamedParameterSpec;
 import java.security.spec.XECPrivateKeySpec;
+import java.security.spec.XECPublicKeySpec;
 import java.util.Objects;
 
 /**
@@ -26,6 +28,7 @@ import java.util.Objects;
 public class StudioNoiseKeys {
 
   private static final int KEY_BYTES = 32;
+  private static final BigInteger BASE_POINT = BigInteger.valueOf(9);
 
   private final JdbcClient jdbcClient;
   private final TransactionTemplate transaction;
@@ -84,10 +87,16 @@ public class StudioNoiseKeys {
       throw new IllegalStateException("system_setting.mux_static_key is unavailable");
     }
     try {
+      KeyFactory factory = KeyFactory.getInstance("X25519");
       PrivateKey privateKey =
-          KeyFactory.getInstance("X25519")
-              .generatePrivate(new XECPrivateKeySpec(NamedParameterSpec.X25519, raw));
-      return new KeyPair(privateKey, MuxSession.noisePublicKey(privateKey));
+          factory.generatePrivate(new XECPrivateKeySpec(NamedParameterSpec.X25519, raw));
+      // X25519(k, 9) is the RFC 7748 public key, encoded exactly as Noise transmits it.
+      KeyAgreement agreement = KeyAgreement.getInstance("X25519");
+      agreement.init(privateKey);
+      agreement.doPhase(
+          factory.generatePublic(new XECPublicKeySpec(NamedParameterSpec.X25519, BASE_POINT)),
+          true);
+      return new KeyPair(privateKey, agreement.generateSecret());
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException("Invalid Studio Noise static key", e);
     }
