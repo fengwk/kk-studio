@@ -291,18 +291,11 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ## Daemon 端点
 
-[`EnvironmentDaemonAdmissionController`](../../web/src/main/java/fun/fengwk/kkstudio/web/daemon/EnvironmentDaemonAdmissionController.java)
-提供 `/ws/daemon` 准入端点，使用 Jetty 原生 `JettyWebSocketServerContainer` 升级 HTTP 连接为 WebSocket（`maxBinaryMessageSize = 1 MiB`）。
+`/ws/daemon?environmentId=<UUID>` 通过普通 HTTP 请求携带只读路由提示；它不授权连接，且请求不携带认证 header。端点升级为 WebSocket 后，双方使用 Noise IK；Daemon 使用卡片中固定的 Studio 公钥作为远端静态密钥。认证身份只在加密后的 Mux `AUTH` 载荷中提交 `REGISTER(environmentId: UUID, daemonInstanceId: UUID, token)`，三个字段均由受保护的注册消息承载。Studio 校验环境、令牌与握手公钥后接受登记，并以 `AUTH_ACK` 返回本次注册生成的 `routeGeneration` UUID；拒绝登记则关闭连接。完成认证后，Daemon 只开一个 `control` 流。
 
-准入阶段在升级前严格校验握手：
-- 缺失或非 `websocket` 升级头：HTTP 400 Bad Request。
-- `Authorization: Bearer <token>`：缺失或注册凭据不匹配返回 HTTP 401 Unauthorized；token 绝不记录入日志或回显到错误响应中。
-- `KK-Environment-Id` 与 `KK-Daemon-Instance` 必须为规范小写 UUID 格式；缺失、非法或畸变握手参数返回 HTTP 400 Bad Request。
-- `KK-Daemon-Protocol` 不等于 4：服务端先执行不占用连接租约的注册令牌与卡片归属校验（未通过直接返回 401/400，不触发发布版本探测），通过后再返回 HTTP 426 Upgrade Required，body 为 protobuf 序列化的 `UpgradeRequired`，携带匹配请求平台的目标 Daemon 版本；无法解析发布目标时 body 为空，Daemon 转入失败终止。
-- `KK-Daemon-Platform` 是 `<os>-<arch>` 形式的平台 wire 值（`os` 为 `windows`/`wsl`/`linux`/`macos`，`arch` 为 `amd64`/`arm64`），用于在已通过身份校验的 426 中解析目标 Daemon 版本；缺失或无法解析时 body 为空。
-- 准入成功后返回 HTTP 101 Switching Protocols，并在锁外注册 10 秒超时定时器：若 Daemon 未在 10 秒内发起 HTTP/2 连接并成功建立控制通道，连接自动抛弃释放。
+控制和 IDE 数据都在此 Mux WebSocket 上承载。所有 Mux 消息使用四字节长度前缀；控制流按 Protobuf 帧通信，IDE 数据使用优先级为 1、长度受限的 Protobuf 参数头，参数包含 `viewId`、binding epoch、method、path、headers、mode 和 body length。IDE `OPEN_ACK` 只确认流已打开，不是 HTTP 响应；应用随后发送真实状态码、响应头和 101 标志，再传输原始响应体或 WebSocket 字节并以 FIN 结束。预签名资源上传仍由 Daemon 直接 PUT，不经 Mux 数据流。归档 Environment 时关闭其活动连接。
 
-底层传输与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
+底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 
 ## 启动与静态分发
 

@@ -107,6 +107,21 @@ go vet ./...
 CGO_ENABLED=0 go test ./...
 ```
 
+`MuxIdeCrossLanguageTest` 用真实 Java ↔ Go Noise Mux 和本地 HTTP 上游检查控制帧定界、视图 epoch 拒绝、Range/206、WebSocket 升级结果与半关闭。该测试使用测试身份，不覆盖生产 WebSocket 准入、Daemon 注册或浏览器网关。验证时从仓库根目录运行：
+
+```sh
+(
+  set -e
+  export JAVA_HOME=/usr/local/opt/jdk21
+  peer_dir=$(mktemp -d)
+  trap 'rm -f "$peer_dir/peer"; rmdir "$peer_dir"' EXIT
+  (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer")
+  IDE_MUX_TEST_PEER="$peer_dir/peer" mvn -q -pl platform/daemon-server -am \
+    -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest \
+    -Dsurefire.failIfNoSpecifiedTests=false test
+)
+```
+
 扩展宿主测试使用 Node 内置测试运行器：`node --test daemon/ide-extension/extension.test.cjs`。真实生产链路和浏览器验收入口见 [开发与测试](../operations/development-and-testing.md)。
 
 上级：[系统设计](../system-design.md)。相关文档：[Harness Environment](harness-environment.md)、[内置工具](builtin-tools.md)、[IDE](ide.md)、[Environment Daemon 安装与运行](../operations/environment-daemon.md)。

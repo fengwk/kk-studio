@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolValidator;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
-import fun.fengwk.kkstudio.platform.daemon.transport.DaemonControlStream;
 import fun.fengwk.kkstudio.platform.environment.server.DaemonConfigProtocolMapper;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
@@ -213,13 +212,10 @@ public final class DaemonConfigCodec {
    * 最坏情况下一条 {@code ENVIRONMENT_CONFIG} 的序列化字节上限。
    *
    * <p>发送方（{@code DaemonConnectionSession}）固定使用 {@code ENVIRONMENT_CONFIG} 信封；它必须同时满足消息上限 {@link
-   * ControlFraming#MAX_MESSAGE_BYTES} 与出站队列的成帧长度预算 {@link
-   * DaemonControlStream#MAX_PENDING_BYTES}，超出后发送方只会得到 BUSY 并关闭连接。
+   * ControlFraming#MAX_MESSAGE_BYTES} 与出站队列的成帧长度预算，超出后发送方只会得到 BUSY 并关闭连接。
    */
   private static final int MAX_DELIVERABLE_MESSAGE_BYTES =
-      Math.min(
-          ControlFraming.MAX_MESSAGE_BYTES,
-          DaemonControlStream.MAX_PENDING_BYTES - ControlFraming.PREFIX_BYTES);
+      ControlFraming.MAX_OUTBOUND_BYTES - ControlFraming.PREFIX_BYTES;
 
   /** 信封里与配置无关的部分取最坏情况：canonical UUID 环境 id 与最大合法版本。 */
   private static final String SERIALIZED_ENVIRONMENT_ID = "00000000-0000-4000-8000-000000000000";

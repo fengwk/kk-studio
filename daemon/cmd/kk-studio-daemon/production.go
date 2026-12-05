@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"runtime"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
+	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/coding"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/ide"
@@ -25,9 +27,31 @@ import (
 
 type productionRuntime struct {
 	updateRunner update.Runner
+	token        string
+	studioKey    string
+	studioOrigin string
 }
 
-func (r productionRuntime) Run(ctx context.Context, initial config.DaemonConfig) error {
+func (r productionRuntime) Run(ctx context.Context, initial config.DaemonConfig) (runErr error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return productionFailure("daemon environment card is unavailable", err)
+	}
+	store, err := card.NewStore(home)
+	if err != nil {
+		return productionFailure("daemon environment card is unavailable", err)
+	}
+	running, err := store.Open(initial.EnvironmentID)
+	if err != nil {
+		return productionFailure("daemon environment card is unavailable", err)
+	}
+	defer func() { runErr = errors.Join(runErr, running.Close()) }()
+	if running.Metadata.EnvironmentID != initial.EnvironmentID {
+		return productionFailure("daemon environment card does not match configuration", errors.New("environment identity mismatch"))
+	}
+	r.token = running.Token()
+	r.studioKey = running.Metadata.StudioPublicKey
+	r.studioOrigin = running.Metadata.StudioOrigin
 	return r.run(ctx, initial, startProcessSupervision)
 }
 
@@ -229,17 +253,26 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 	if err != nil {
 		return nil, nil, productionFailure("daemon host facts are unavailable", err)
 	}
-	platform, err := daemonruntime.HostPlatform(hostInfo)
-	if err != nil {
-		return nil, nil, productionFailure("daemon platform is unsupported", err)
-	}
 	environmentConfig := assembly.environmentConfig
+	registered := false // The runtime serializes connection attempts.
 	connections := connectionFactory(func(ctx context.Context, observer daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
 		applied := environmentConfig.Current()
-		return transport.Dial(ctx, transport.DialConfig{
-			Applied: applied, InstanceID: assembly.instanceID, Platform: platform,
+		applied.StudioURL = r.studioOrigin
+		connection, err := transport.Dial(ctx, transport.DialConfig{
+			Applied: applied, InstanceID: assembly.instanceID,
+			Token: r.token, StudioPublicKey: r.studioKey,
 			Observer: observer, Resolver: assembly.ideService,
 		})
+		if err != nil {
+			if registered && errors.Is(err, daemonruntime.ErrRegistrationRejected) {
+				// A previous route may still be leased after an abrupt disconnect. The
+				// responder deliberately does not distinguish it from invalid credentials.
+				return nil, errors.New("daemon re-registration rejected")
+			}
+			return nil, err
+		}
+		registered = true
+		return connection, nil
 	})
 	resourceControl := &runtimeResourceControl{}
 	declarations, err := capability.Declare(productionCapabilities(assembly.lspFacade, assembly.temporaryResources))

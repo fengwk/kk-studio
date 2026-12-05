@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 
 /** Daemon 准入裁决结果。 */
 public sealed interface DaemonAdmission {
@@ -13,10 +14,13 @@ public sealed interface DaemonAdmission {
     private final EnvironmentId environmentId;
     private final String daemonInstanceId;
 
-    public Admitted(EnvironmentId environmentId, String daemonInstanceId) {
+    private final UUID routeGeneration;
+
+    public Admitted(EnvironmentId environmentId, String daemonInstanceId, UUID routeGeneration) {
       this.environmentId = Objects.requireNonNull(environmentId, "environmentId must not be null");
       this.daemonInstanceId =
           Objects.requireNonNull(daemonInstanceId, "daemonInstanceId must not be null");
+      this.routeGeneration = Objects.requireNonNull(routeGeneration);
     }
 
     public EnvironmentId environmentId() {
@@ -25,6 +29,10 @@ public sealed interface DaemonAdmission {
 
     public String daemonInstanceId() {
       return daemonInstanceId;
+    }
+
+    public UUID routeGeneration() {
+      return routeGeneration;
     }
   }
 

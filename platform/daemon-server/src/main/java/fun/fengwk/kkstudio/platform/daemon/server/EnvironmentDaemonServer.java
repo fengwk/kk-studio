@@ -21,8 +21,9 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
-import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
@@ -33,8 +34,6 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ResourceBudgets;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Settings;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
 
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
@@ -54,11 +53,12 @@ import java.util.function.Supplier;
 
 /** Environment daemon 的服务端会话核心：组合准入与会话注册、单连接会话、调用跟踪、上传协调、IDE 命令与更新控制。 */
 public final class EnvironmentDaemonServer
-    implements DaemonSessions, EnvironmentTunnels, EnvironmentCapabilityTransport {
+    implements DaemonSessions, EnvironmentIdeStreams, EnvironmentCapabilityTransport {
 
   private static final Logger LOG = System.getLogger(EnvironmentDaemonServer.class.getName());
 
-  private record PendingAdmission(DaemonAdmission.Admitted ticket, UUID leaseToken) {}
+  private record PendingAdmission(
+      DaemonAdmission.Admitted ticket, UUID leaseToken, Runnable closeTransport) {}
 
   /** 同一环境串行认领租约、替换票据和注册会话；inventory 只保护会话索引。 */
   private static final class AdmissionState {
@@ -76,7 +76,6 @@ public final class EnvironmentDaemonServer
   }
 
   private final DaemonLeaseStore leaseStore;
-  private final DaemonRegistrationDirectory registrationDirectory;
   private final EnvironmentSessionListener sessionListener;
   private final EnvironmentUpdateListener updateListener;
   private final DaemonResourceTicketService ticketService;
@@ -94,12 +93,12 @@ public final class EnvironmentDaemonServer
   private final Map<EnvironmentId, DaemonConnectionSession> sessions = new HashMap<>();
   private final ConfigSyncCoordinator configSyncs = new ConfigSyncCoordinator();
   private final Map<EnvironmentId, AdmissionState> admissions = new ConcurrentHashMap<>();
+  private final Object[] admissionLocks = new Object[64];
   private final AtomicLong connectionGenerations = new AtomicLong();
   private volatile boolean draining;
 
   public EnvironmentDaemonServer(
       DaemonLeaseStore leaseStore,
-      DaemonRegistrationDirectory registrationDirectory,
       EnvironmentConfigSource configSource,
       EnvironmentSessionListener sessionListener,
       EnvironmentUpdateListener updateListener,
@@ -111,8 +110,9 @@ public final class EnvironmentDaemonServer
     this.transferCoordinator =
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
-    this.registrationDirectory =
-        Objects.requireNonNull(registrationDirectory, "registrationDirectory");
+    for (int i = 0; i < admissionLocks.length; i++) {
+      admissionLocks[i] = new Object();
+    }
     this.configSource = Objects.requireNonNull(configSource, "configSource");
     this.sessionListener = Objects.requireNonNull(sessionListener, "sessionListener");
     this.updateListener = Objects.requireNonNull(updateListener, "updateListener");
@@ -123,65 +123,57 @@ public final class EnvironmentDaemonServer
   }
 
   @Override
-  public boolean authenticate(DaemonHandshake handshake) {
-    Objects.requireNonNull(handshake, "handshake");
-    Optional<DaemonRegistration> registrationOpt =
-        registrationDirectory.findByRegistrationToken(handshake.registrationToken());
-    return registrationOpt.isPresent()
-        && handshake.environmentId().equals(registrationOpt.get().environmentId());
+  public Optional<UUID> routeGeneration(EnvironmentId environmentId) {
+    return leaseStore.routeGeneration(environmentId);
   }
 
   @Override
-  public DaemonAdmission admit(DaemonHandshake handshake) {
-    Objects.requireNonNull(handshake, "handshake");
-    if (draining) {
-      return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
-    }
-    EnvironmentId environmentId = handshake.environmentId();
-    if (!authenticate(handshake)) {
-      return new DaemonAdmission.Rejected();
-    }
+  public DaemonAdmission admit(DaemonRegistration registration, Runnable closeTransport) {
+    EnvironmentId environmentId = registration.environmentId();
 
-    AdmissionState state =
-        admissions.computeIfAbsent(environmentId, ignored -> new AdmissionState());
-    synchronized (state) {
-      return admit(handshake, state);
+    synchronized (admissionLock(environmentId)) {
+      if (draining) {
+        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
+      }
+      return admitLocked(registration, closeTransport);
     }
   }
 
-  private DaemonAdmission admit(DaemonHandshake handshake, AdmissionState state) {
-    EnvironmentId environmentId = handshake.environmentId();
-    String instanceId = handshake.daemonInstanceId();
-    DaemonConnectionSession existing = sessionOf(environmentId);
-    if (existing != null && existing.isReady()) {
-      boolean activeToken;
-      try {
-        activeToken = leaseStore.hasActiveLeaseToken(environmentId, existing.leaseToken());
-      } catch (RuntimeException error) {
-        throw new ControlProtocolException("database unavailable: " + error.getMessage(), error);
-      }
-      if (activeToken) {
-        return new DaemonAdmission.RetryLater(Duration.ofSeconds(5));
-      }
-    }
+  private Object admissionLock(EnvironmentId environmentId) {
+    return admissionLocks[Math.floorMod(environmentId.hashCode(), admissionLocks.length)];
+  }
 
+  private DaemonAdmission admitLocked(DaemonRegistration registration, Runnable closeTransport) {
+    EnvironmentId environmentId = registration.environmentId();
+    String instanceId = registration.daemonInstanceId().toString();
     LeaseBindResult bind =
         leaseStore.tryAcquire(
-            environmentId, handshake.registrationToken(), settings().heartbeatTimeout());
+            environmentId,
+            registration.token(),
+            registration.daemonInstanceId(),
+            registration.peerStatic(),
+            registration.expectedGeneration(),
+            settings().heartbeatTimeout());
     return switch (bind) {
       case LeaseBindResult.Rejected rejected -> new DaemonAdmission.Rejected();
       case LeaseBindResult.RetryLater retryLater -> new DaemonAdmission.RetryLater(
           Duration.ofSeconds(5));
       case LeaseBindResult.Acquired acquired -> {
-        state.pending = null;
+        AdmissionState state =
+            admissions.computeIfAbsent(environmentId, ignored -> new AdmissionState());
+        PendingAdmission old = state.pending;
+        if (old != null) {
+          old.closeTransport().run();
+        }
         DaemonConnectionSession previous = sessionOf(environmentId);
         if (previous != null) {
           previous.close();
         }
         String previousInstance = state.daemonInstanceId;
         state.daemonInstanceId = instanceId;
-        DaemonAdmission.Admitted admitted = new DaemonAdmission.Admitted(environmentId, instanceId);
-        state.pending = new PendingAdmission(admitted, acquired.leaseToken());
+        DaemonAdmission.Admitted admitted =
+            new DaemonAdmission.Admitted(environmentId, instanceId, acquired.routeGeneration());
+        state.pending = new PendingAdmission(admitted, acquired.leaseToken(), closeTransport);
         if (previousInstance != null && !previousInstance.equals(instanceId)) {
           abandonInvocationsForChangedInstance(environmentId);
         }
@@ -220,17 +212,14 @@ public final class EnvironmentDaemonServer
   @Override
   public void abandon(DaemonAdmission.Admitted admitted) {
     Objects.requireNonNull(admitted, "admitted");
-    AdmissionState state = admissions.get(admitted.environmentId());
-    if (state == null) {
-      return;
-    }
     PendingAdmission pending;
-    synchronized (state) {
-      pending = state.consume(admitted);
+    synchronized (admissionLock(admitted.environmentId())) {
+      AdmissionState state = admissions.get(admitted.environmentId());
+      pending = state == null ? null : state.consume(admitted);
     }
     if (pending != null) {
       try {
-        leaseStore.disconnect(admitted.environmentId(), pending.leaseToken(), Duration.ZERO);
+        leaseStore.release(admitted.environmentId(), pending.leaseToken());
       } catch (RuntimeException error) {
         LOG.log(
             Level.WARNING,
@@ -244,23 +233,20 @@ public final class EnvironmentDaemonServer
 
   @Override
   public DaemonSession open(
-      DaemonAdmission.Admitted admitted, DaemonControlChannel control, EnvironmentTunnel tunnel) {
+      DaemonAdmission.Admitted admitted, DaemonControlChannel control, EnvironmentIdeStream ide) {
     Objects.requireNonNull(admitted, "admitted");
     Objects.requireNonNull(control, "control");
     EnvironmentId environmentId = admitted.environmentId();
-    AdmissionState state = admissions.get(environmentId);
-    if (state == null) {
-      throw new IllegalStateException("no active admission found for " + environmentId);
-    }
     DaemonConnectionSession session;
     EnvironmentServerSettings currentSettings;
-    synchronized (state) {
+    synchronized (admissionLock(environmentId)) {
       currentSettings = settings();
-      PendingAdmission pending = state.consume(admitted);
+      AdmissionState state = admissions.get(environmentId);
+      PendingAdmission pending = state == null ? null : state.consume(admitted);
       if (pending == null) {
         throw new IllegalStateException("no active admission found for " + environmentId);
       }
-      session = registerSession(admitted, control, tunnel, pending.leaseToken(), currentSettings);
+      session = registerSession(admitted, control, ide, pending.leaseToken(), currentSettings);
     }
 
     Envelope settingsEnvelope =
@@ -280,7 +266,7 @@ public final class EnvironmentDaemonServer
   private DaemonConnectionSession registerSession(
       DaemonAdmission.Admitted admitted,
       DaemonControlChannel control,
-      EnvironmentTunnel tunnel,
+      EnvironmentIdeStream ide,
       UUID leaseToken,
       EnvironmentServerSettings currentSettings) {
     long gen = connectionGenerations.incrementAndGet();
@@ -291,7 +277,7 @@ public final class EnvironmentDaemonServer
             admitted.daemonInstanceId(),
             leaseToken,
             control,
-            tunnel,
+            ide,
             leaseStore,
             configSource,
             sessionListener,
@@ -319,6 +305,21 @@ public final class EnvironmentDaemonServer
                 .setTemporaryResourceCleanupIntervalSeconds(
                     settings.temporaryResourceCleanupIntervalSeconds()))
         .build();
+  }
+
+  /** Close both pending and opened connections after the card is archived. */
+  public void environmentArchived(EnvironmentId environmentId) {
+    synchronized (admissionLock(environmentId)) {
+      AdmissionState state = admissions.remove(environmentId);
+      if (state != null && state.pending != null) {
+        state.pending.closeTransport().run();
+        leaseStore.release(environmentId, state.pending.leaseToken());
+      }
+      DaemonConnectionSession session = sessionOf(environmentId);
+      if (session != null) {
+        session.close();
+      }
+    }
   }
 
   /** 配置变更通知：只对当前持有本地会话的 Environment 重新读取权威配置。 */
@@ -390,11 +391,14 @@ public final class EnvironmentDaemonServer
   }
 
   @Override
-  public Optional<EnvironmentTunnel> local(EnvironmentId environmentId) {
+  public Optional<EnvironmentIdeStream> local(EnvironmentId environmentId) {
     Objects.requireNonNull(environmentId, "environmentId");
     DaemonConnectionSession session = sessionOf(environmentId);
-    if (session != null && session.isReady() && session.tunnel() != null) {
-      return Optional.of(session.tunnel());
+    if (session != null
+        && session.isReady()
+        && session.ide() != null
+        && leaseStore.holdsReadyLease(environmentId, session.leaseToken())) {
+      return Optional.of(session.ide());
     }
     return Optional.empty();
   }

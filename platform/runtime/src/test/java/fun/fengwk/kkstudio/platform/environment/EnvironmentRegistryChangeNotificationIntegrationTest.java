@@ -35,8 +35,8 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.RuntimeStatus;
 import fun.fengwk.kkstudio.platform.daemon.protocol.UpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonAdmission;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonControlChannel;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonHandshake;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonOfferResult;
+import fun.fengwk.kkstudio.platform.daemon.server.DaemonRegistration;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonSession;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
 import fun.fengwk.kkstudio.platform.daemon.server.LeaseBindResult;
@@ -68,6 +68,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       EnvironmentId.parse("22222222-2222-2222-2222-222222222222");
   private static final EnvironmentId UNKNOWN =
       EnvironmentId.parse("33333333-3333-3333-3333-333333333333");
+  private static final UUID OWNER_ID = UUID.fromString("44444444-4444-4444-4444-444444444444");
   private static final String DEV_TOKEN = "notify-registry-dev-token";
   private static final String STANDBY_TOKEN = "notify-registry-standby-token";
 
@@ -82,6 +83,9 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
 
   @BeforeEach
   void seedEnvironments() {
+    jdbcTemplate.update(
+        "insert into studio_user(id, username, password_hash, role) values (?, 'notify-registry-owner', 'test', 'USER')",
+        OWNER_ID);
     insertEnvironment(DEV, "notify-registry-dev", DEV_TOKEN);
     insertEnvironment(STANDBY, "notify-registry-standby", STANDBY_TOKEN);
   }
@@ -92,18 +96,18 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
     try (EnvironmentChannelListener listener = listen()) {
       assertInstanceOf(
           LeaseBindResult.Rejected.class,
-          environmentRegistry.tryAcquire(DEV, "wrong-token", LEASE_DURATION));
+          tryAcquire(environmentRegistry, DEV, "wrong-token", LEASE_DURATION));
       listener.assertSilent();
 
       assertInstanceOf(
           LeaseBindResult.Rejected.class,
-          environmentRegistry.tryAcquire(UNKNOWN, DEV_TOKEN, LEASE_DURATION));
+          tryAcquire(environmentRegistry, UNKNOWN, DEV_TOKEN, LEASE_DURATION));
       listener.assertSilent();
 
       LeaseBindResult.Acquired acquired =
           assertInstanceOf(
               LeaseBindResult.Acquired.class,
-              environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION));
+              tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION));
       listener.assertNotification(DEV.toString());
 
       // 活跃 READY 路由冲突：0 行写入，静默。
@@ -112,7 +116,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       listener.assertNotification(DEV.toString());
       assertInstanceOf(
           LeaseBindResult.RetryLater.class,
-          environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION));
+          tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION));
       listener.assertSilent();
 
       // 过期租约被真实接管：仍是写入，必须通知。
@@ -120,7 +124,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       listener.assertSilent();
       assertInstanceOf(
           LeaseBindResult.Acquired.class,
-          environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION));
+          tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION));
       listener.assertNotification(DEV.toString());
     }
   }
@@ -132,7 +136,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       LeaseBindResult.Acquired acquired =
           assertInstanceOf(
               LeaseBindResult.Acquired.class,
-              environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION));
+              tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION));
       listener.assertNotification(DEV.toString());
       UUID token = acquired.leaseToken();
       EnvironmentEvent skillEvent =
@@ -174,7 +178,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
 
       assertFalse(environmentRegistry.disconnect(DEV, UUID.randomUUID(), LEASE_DURATION));
       listener.assertSilent();
-      assertTrue(environmentRegistry.disconnect(DEV, token, LEASE_DURATION));
+      assertTrue(environmentRegistry.disconnect(DEV, token, Duration.ZERO));
       listener.assertNotification(DEV.toString());
       assertFalse(environmentRegistry.runtimeStatusChanged(DEV, token));
       listener.assertSilent();
@@ -183,7 +187,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       UUID reconnected =
           assertInstanceOf(
                   LeaseBindResult.Acquired.class,
-                  environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION))
+                  tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION))
               .leaseToken();
       listener.assertNotification(DEV.toString());
       DaemonReadyMetadata changedHost =
@@ -220,7 +224,13 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
           assertInstanceOf(
               DaemonAdmission.Admitted.class,
               daemonServer.admit(
-                  new DaemonHandshake(DEV, DEV_TOKEN, UUID.randomUUID().toString())));
+                  new DaemonRegistration(
+                      DEV,
+                      DEV_TOKEN,
+                      UUID.randomUUID(),
+                      new byte[32],
+                      environmentRegistry.routeGeneration(DEV).orElse(null)),
+                  () -> {}));
       listener.assertNotification(DEV.toString());
       DaemonControlChannel channel = mock(DaemonControlChannel.class);
       when(channel.offer(any())).thenReturn(DaemonOfferResult.ACCEPTED);
@@ -281,7 +291,7 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       LeaseBindResult.Acquired acquired =
           assertInstanceOf(
               LeaseBindResult.Acquired.class,
-              environmentRegistry.tryAcquire(DEV, DEV_TOKEN, LEASE_DURATION));
+              tryAcquire(environmentRegistry, DEV, DEV_TOKEN, LEASE_DURATION));
       listener.assertNotification(DEV.toString());
       UUID token = acquired.leaseToken();
 
@@ -337,16 +347,31 @@ class EnvironmentRegistryChangeNotificationIntegrationTest
       // tryAcquire 的成功 upsert 在发布失败时同样回滚，绝不留下没有通知的连接行。
       assertThrows(
           DataAccessResourceFailureException.class,
-          () -> failingRegistry.tryAcquire(STANDBY, STANDBY_TOKEN, LEASE_DURATION));
+          () -> tryAcquire(failingRegistry, STANDBY, STANDBY_TOKEN, LEASE_DURATION));
       assertTrue(environmentRegistry.find(STANDBY).isEmpty());
       listener.assertSilent();
     }
   }
 
+  private LeaseBindResult tryAcquire(
+      EnvironmentRegistry registry,
+      EnvironmentId environmentId,
+      String token,
+      Duration leaseDuration) {
+    return registry.tryAcquire(
+        environmentId,
+        token,
+        UUID.randomUUID(),
+        new byte[32],
+        registry.routeGeneration(environmentId).orElse(null),
+        leaseDuration);
+  }
+
   private void insertEnvironment(EnvironmentId id, String name, String token) {
     jdbcTemplate.update(
-        "insert into environment (id, name, registration_token_hash, daemon_config, version) values (?, ?, encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
+        "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config, version) values (?, ?, ?, encode(sha256(convert_to(?, 'UTF8')), 'hex'), '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)",
         id.value(),
+        OWNER_ID,
         name,
         token);
   }

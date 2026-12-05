@@ -22,14 +22,12 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeEnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.ide.testing.FakeIdeExchange;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelExchange;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelStream;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.testing.FakeEnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.testing.FakeEnvironmentTunnels;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.testing.FakeTunnelExchange;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -69,7 +67,7 @@ class IdeGatewayDataPlaneTest {
   @Test
   void rejectsCrossSiteOrUnsafePath() throws IOException {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
@@ -104,7 +102,7 @@ class IdeGatewayDataPlaneTest {
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
             registry,
-            new FakeEnvironmentTunnels(),
+            new FakeEnvironmentIdeStreams(),
             authorizer,
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
@@ -131,7 +129,7 @@ class IdeGatewayDataPlaneTest {
         ClusterOwnerRoute.remote(UUID.randomUUID(), URI.create("http://192.168.1.10:8080"));
     when(registry.route(ENV)).thenReturn(Optional.of(remoteRoute));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = mock(IdeDataViewAuthorizer.class);
     IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
@@ -156,8 +154,8 @@ class IdeGatewayDataPlaneTest {
     ClusterOwnerRoute localRoute = ClusterOwnerRoute.local(UUID.randomUUID());
     when(registry.route(ENV)).thenReturn(Optional.of(localRoute));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -229,7 +227,7 @@ class IdeGatewayDataPlaneTest {
             tunnel,
             exchange -> {
               exchange.respond(
-                  new TunnelExchange.Response(200, Map.of("Content-Type", List.of("text/plain"))));
+                  FakeIdeExchange.response(200, Map.of("Content-Type", List.of("text/plain"))));
               exchange
                   .fakeStream()
                   .peer()
@@ -244,7 +242,7 @@ class IdeGatewayDataPlaneTest {
     awaitDaemonSide(daemonSide);
 
     verify(res).setStatus(200);
-    verify(res).addHeader("content-type", "text/plain");
+    verify(res).addHeader("Content-Type", "text/plain");
     assertEquals("daemon-response", out.toString(StandardCharsets.UTF_8));
   }
 
@@ -253,8 +251,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -312,7 +310,7 @@ class IdeGatewayDataPlaneTest {
             tunnel,
             exchange -> {
               exchange.respond(
-                  new TunnelExchange.Response(
+                  FakeIdeExchange.response(
                       200, Map.of("Content-Type", List.of("application/octet-stream"))));
               byte[] chunk = new byte[chunkSize];
               for (int i = 0; i < totalChunks; i++) {
@@ -338,8 +336,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -375,7 +373,7 @@ class IdeGatewayDataPlaneTest {
         startDaemonSide(
             tunnel,
             // Daemon rejects with 409 Conflict
-            exchange -> exchange.respond(new TunnelExchange.Response(409, Map.of())));
+            exchange -> exchange.respond(FakeIdeExchange.response(409, Map.of())));
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws", req, res);
     awaitDaemonSide(daemonSide);
@@ -384,9 +382,125 @@ class IdeGatewayDataPlaneTest {
   }
 
   @Test
+  void localHttpApplicationRejectionPreservesStatusAndHeaders() throws Exception {
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
+    IdeGatewayDataPlane dataPlane =
+        new IdeGatewayDataPlane(
+            registry,
+            streams,
+            browserAuthorizer(),
+            mock(IdeBrowserSessionHandler.class),
+            mock(IdeRemoteDataPlaneForwarder.class),
+            sessionMonitor);
+
+    HttpServletRequest request = browserRequest();
+    when(request.getMethod()).thenReturn("GET");
+    when(request.getContextPath()).thenReturn("");
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(request.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    ServletOutputStream output =
+        new ServletOutputStream() {
+          @Override
+          public boolean isReady() {
+            return true;
+          }
+
+          @Override
+          public void setWriteListener(WriteListener listener) {}
+
+          @Override
+          public void write(int value) {
+            body.write(value);
+          }
+        };
+    when(response.getOutputStream()).thenReturn(output);
+
+    CompletableFuture<Void> daemonSide =
+        startDaemonSide(
+            stream,
+            exchange -> {
+              exchange.respond(
+                  FakeIdeExchange.response(418, Map.of("X-Rejection", List.of("app"))));
+              exchange.fakeStream().peer().endOutput();
+            });
+    dataPlane.handleBrowserTraffic(ENV, VIEW, "/rejected", request, response);
+    awaitDaemonSide(daemonSide);
+
+    verify(response).setStatus(418);
+    verify(response).addHeader("X-Rejection", "app");
+    assertEquals(0, body.size());
+  }
+
+  @Test
+  void localHttpPartialContentPreservesStatusHeadersAndBody() throws Exception {
+    ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
+    when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
+    FakeEnvironmentIdeStreams streams = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream stream = streams.register(IDENTITY);
+    IdeGatewayDataPlane dataPlane =
+        new IdeGatewayDataPlane(
+            registry,
+            streams,
+            browserAuthorizer(),
+            mock(IdeBrowserSessionHandler.class),
+            mock(IdeRemoteDataPlaneForwarder.class),
+            sessionMonitor);
+
+    HttpServletRequest request = browserRequest();
+    when(request.getMethod()).thenReturn("GET");
+    when(request.getContextPath()).thenReturn("");
+    when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
+    when(request.getHeaderNames()).thenReturn(Collections.emptyEnumeration());
+    HttpServletResponse response = mock(HttpServletResponse.class);
+    ByteArrayOutputStream body = new ByteArrayOutputStream();
+    ServletOutputStream output =
+        new ServletOutputStream() {
+          @Override
+          public boolean isReady() {
+            return true;
+          }
+
+          @Override
+          public void setWriteListener(WriteListener listener) {}
+
+          @Override
+          public void write(int value) {
+            body.write(value);
+          }
+        };
+    when(response.getOutputStream()).thenReturn(output);
+
+    CompletableFuture<Void> daemonSide =
+        startDaemonSide(
+            stream,
+            exchange -> {
+              exchange.respond(
+                  FakeIdeExchange.response(206, Map.of("Content-Range", List.of("bytes 1-2/4"))));
+              exchange
+                  .fakeStream()
+                  .peer()
+                  .write(ByteBuffer.wrap("bc".getBytes(StandardCharsets.UTF_8)))
+                  .toCompletableFuture()
+                  .join();
+              exchange.fakeStream().peer().endOutput().toCompletableFuture().join();
+            });
+    dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", request, response);
+    awaitDaemonSide(daemonSide);
+
+    verify(response).setStatus(206);
+    verify(response).addHeader("Content-Range", "bytes 1-2/4");
+    assertEquals("bc", body.toString(StandardCharsets.UTF_8));
+  }
+
+  @Test
   void bootstrapAndSessionRouting() throws IOException {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
@@ -456,7 +570,7 @@ class IdeGatewayDataPlaneTest {
   @Test
   void internalDataPlaneEndpointsAndValidations() throws IOException {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeBrowserSessionHandler sessionHandler = mock(IdeBrowserSessionHandler.class);
     IdeRemoteDataPlaneForwarder forwarder = mock(IdeRemoteDataPlaneForwarder.class);
@@ -508,7 +622,7 @@ class IdeGatewayDataPlaneTest {
 
     // 7. Tunnel generation mismatch (view generation REPLACED) -> 409
     DaemonConnectionIdentity otherIdentity = new DaemonConnectionIdentity(ENV, "other-daemon");
-    tunnels.replace(otherIdentity);
+    tunnels.register(otherIdentity);
     HttpServletResponse res7 = mock(HttpServletResponse.class);
     dataPlane.handleInternalDataPlane(ENV, VIEW, "/safe", req, res7);
     verify(res7).sendError(HttpServletResponse.SC_CONFLICT);
@@ -533,7 +647,7 @@ class IdeGatewayDataPlaneTest {
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
             registry,
-            new FakeEnvironmentTunnels(),
+            new FakeEnvironmentIdeStreams(),
             authorizer,
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
@@ -606,8 +720,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     IdeGatewayDataPlane dataPlane =
@@ -696,7 +810,7 @@ class IdeGatewayDataPlaneTest {
                 throw new RuntimeException(e);
               }
               // Daemon 在客户端请求体尚未发完时提前返回 204（例如限流或幂等命中）。
-              exchange.respond(new TunnelExchange.Response(204, Map.of()));
+              exchange.respond(FakeIdeExchange.response(204, Map.of()));
             });
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/upload", req, res);
@@ -716,8 +830,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
@@ -782,7 +896,7 @@ class IdeGatewayDataPlaneTest {
                 daemonReceivedBody.completeExceptionally(e);
                 throw new RuntimeException(e);
               }
-              exchange.respond(new TunnelExchange.Response(204, Map.of()));
+              exchange.respond(FakeIdeExchange.response(204, Map.of()));
             });
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/extension-post?workspace=%2Fworkspace", req, res);
@@ -800,8 +914,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -827,7 +941,7 @@ class IdeGatewayDataPlaneTest {
 
     CompletableFuture<Void> headDaemonSide =
         startDaemonSide(
-            tunnel, exchange -> exchange.respond(new TunnelExchange.Response(200, Map.of())));
+            tunnel, exchange -> exchange.respond(FakeIdeExchange.response(200, Map.of())));
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", headReq, headRes);
     awaitDaemonSide(headDaemonSide);
@@ -849,7 +963,8 @@ class IdeGatewayDataPlaneTest {
     HttpServletResponse wsRes = mock(HttpServletResponse.class);
 
     CompletableFuture<Void> wsDaemonSide =
-        startDaemonSide(tunnel, exchange -> exchange.failHeaders(new IOException("tunnel closed")));
+        startDaemonSide(
+            tunnel, exchange -> exchange.failResponse(new IOException("tunnel closed")));
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/ws-fail", wsReq, wsRes);
     awaitDaemonSide(wsDaemonSide);
@@ -861,11 +976,11 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    EnvironmentTunnel tunnel = mock(EnvironmentTunnel.class);
+    EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
     when(tunnel.identity()).thenReturn(IDENTITY);
-    when(tunnel.openHttp(any())).thenThrow(new IllegalStateException("tunnel draining"));
+    when(tunnel.open(any())).thenThrow(new IllegalStateException("tunnel draining"));
 
-    EnvironmentTunnels tunnels = mock(EnvironmentTunnels.class);
+    EnvironmentIdeStreams tunnels = mock(EnvironmentIdeStreams.class);
     when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
@@ -899,11 +1014,11 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    EnvironmentTunnel tunnel = mock(EnvironmentTunnel.class);
+    EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
     when(tunnel.identity()).thenReturn(IDENTITY);
-    when(tunnel.openWebSocket(any())).thenThrow(new IllegalStateException("tunnel closed"));
+    when(tunnel.open(any())).thenThrow(new IllegalStateException("tunnel closed"));
 
-    EnvironmentTunnels tunnels = mock(EnvironmentTunnels.class);
+    EnvironmentIdeStreams tunnels = mock(EnvironmentIdeStreams.class);
     when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
@@ -944,16 +1059,14 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    TunnelExchange exchange = mock(TunnelExchange.class);
-    when(exchange.responseHeaders())
-        .thenReturn(CompletableFuture.completedFuture(new TunnelExchange.Response(200, Map.of())));
-    when(exchange.stream()).thenReturn(mock(TunnelStream.class));
+    EnvironmentIdeStream.Exchange exchange = mock(EnvironmentIdeStream.Exchange.class);
+    when(exchange.readResponse()).thenReturn(FakeIdeExchange.response(101, Map.of(), true));
 
-    EnvironmentTunnel tunnel = mock(EnvironmentTunnel.class);
+    EnvironmentIdeStream tunnel = mock(EnvironmentIdeStream.class);
     when(tunnel.identity()).thenReturn(IDENTITY);
-    when(tunnel.openWebSocket(any())).thenReturn(exchange);
+    when(tunnel.open(any())).thenReturn(exchange);
 
-    EnvironmentTunnels tunnels = mock(EnvironmentTunnels.class);
+    EnvironmentIdeStreams tunnels = mock(EnvironmentIdeStreams.class);
     when(tunnels.local(ENV)).thenReturn(Optional.of(tunnel));
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
@@ -995,7 +1108,7 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.empty());
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
         .thenReturn(
@@ -1027,8 +1140,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -1052,7 +1165,8 @@ class IdeGatewayDataPlaneTest {
     HttpServletResponse res = mock(HttpServletResponse.class);
 
     CompletableFuture<Void> daemonSide =
-        startDaemonSide(tunnel, exchange -> exchange.failHeaders(new IOException("headers error")));
+        startDaemonSide(
+            tunnel, exchange -> exchange.failResponse(new IOException("headers error")));
 
     dataPlane.handleBrowserTraffic(ENV, VIEW, "/file.txt", req, res);
     awaitDaemonSide(daemonSide);
@@ -1065,8 +1179,8 @@ class IdeGatewayDataPlaneTest {
     ClusterNodeRegistry registry = mock(ClusterNodeRegistry.class);
     when(registry.route(ENV)).thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
 
-    FakeEnvironmentTunnels tunnels = new FakeEnvironmentTunnels();
-    FakeEnvironmentTunnel tunnel = tunnels.register(IDENTITY);
+    FakeEnvironmentIdeStreams tunnels = new FakeEnvironmentIdeStreams();
+    FakeEnvironmentIdeStream tunnel = tunnels.register(IDENTITY);
 
     IdeDataViewAuthorizer authorizer = browserAuthorizer();
     when(authorizer.authorize(eq(ENV), eq(VIEW), any()))
@@ -1114,7 +1228,7 @@ class IdeGatewayDataPlaneTest {
         startDaemonSide(
             tunnel,
             exchange -> {
-              exchange.respond(new TunnelExchange.Response(200, Map.of()));
+              exchange.respond(FakeIdeExchange.response(200, Map.of()));
               exchange
                   .fakeStream()
                   .peer()
@@ -1162,7 +1276,7 @@ class IdeGatewayDataPlaneTest {
   }
 
   private static CompletableFuture<Void> startDaemonSide(
-      FakeEnvironmentTunnel tunnel, Consumer<FakeTunnelExchange> action) {
+      FakeEnvironmentIdeStream tunnel, Consumer<FakeIdeExchange> action) {
     int known = tunnel.exchanges().size();
     CompletableFuture<Void> finished = new CompletableFuture<>();
     Thread.ofVirtual()
@@ -1170,7 +1284,7 @@ class IdeGatewayDataPlaneTest {
         .start(
             () -> {
               try {
-                List<FakeTunnelExchange> exchanges;
+                List<FakeIdeExchange> exchanges;
                 while ((exchanges = tunnel.exchanges()).size() <= known) {
                   Thread.sleep(10);
                 }

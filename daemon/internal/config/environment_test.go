@@ -40,14 +40,14 @@ func writeExecutableFixture(t *testing.T, name string) string {
 
 // Applies a complete ordered snapshot without replacing daemon-local paths.
 func TestBuildEnvironmentConfigPreservesBaseAndServerOrder(t *testing.T) {
-	base := DaemonConfig{EnvironmentID: "env", ConfigPath: "/data/daemon.json", DataDir: "/data", TokenPath: "/data/daemon.token", DistributionDir: "/opt/daemon"}
+	base := DaemonConfig{EnvironmentID: "env", ConfigPath: "/data/daemon.json", DataDir: "/data", DistributionDir: "/opt/daemon"}
 	input := validEnvironmentConfig(t)
 	expectedCommand := input.Lsp.Servers[0].Command[0]
 	got, err := BuildEnvironmentConfig(base, 17, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.EnvironmentID != base.EnvironmentID || got.ConfigPath != base.ConfigPath || got.DataDir != base.DataDir || got.TokenPath != base.TokenPath || got.DistributionDir != base.DistributionDir {
+	if got.EnvironmentID != base.EnvironmentID || got.ConfigPath != base.ConfigPath || got.DataDir != base.DataDir || got.DistributionDir != base.DistributionDir {
 		t.Fatalf("local config paths changed: %+v", got)
 	}
 	if got.ConfigVersion != 17 || got.StudioURL != "https://studio.example" || got.GatewayURL != "wss://studio.example/ws/daemon" || got.ProxyURL == nil || *got.ProxyURL != "http://proxy.example:8080" {

@@ -91,7 +91,7 @@ Vite 默认只监听 `127.0.0.1` 并使用自带 Host allowlist。需要容器�
 | 触发关键类覆盖率门禁 | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp verify` |
 | 空库启动与基线不一致数据库的拒绝验收（classpath 模式） | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=WebApplicationStartupSubprocessTest -Dsurefire.failIfNoSpecifiedTests=false` |
 | 当前启动验收（Fat JAR 产物模式） | 同上追加 `'-Dkkstudio.startup.test.jar=<absolute web/target/kk-studio-web-<version>.jar>'`；两种模式都要求全部用例真实通过 |
-| Studio 与 Environment Daemon 跨语言集成测试（真实 WebSocket + HTTP/2） | Maven 测试中的 `DaemonBinary` 使用 Go 1.27.4 自动构建临时二进制；运行 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=DaemonCrossLanguageIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false` |
+| Studio 与 Daemon 的 Mux IDE 跨语言测试 | 从仓库根目录使用 JDK 21 编译 Go transport 测试 peer，并执行 Java 测试：`peer_dir=$(mktemp -d); trap 'rm -rf "$peer_dir"' EXIT; (cd daemon && CGO_ENABLED=0 go test -c ./internal/transport -o "$peer_dir/peer"); IDE_MUX_TEST_PEER="$peer_dir/peer" env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl platform/daemon-server -am test -Dtest=GoldenTest,SessionTest,SessionRevisionTest,SessionWireTest,ControlProtocolCodecTest,MuxIdeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false`。该测试覆盖真实 Java ↔ Go Noise Mux 与 IDE 数据交换，不覆盖生产注册准入。 |
 | Daemon IDE 协议与视图生命周期 | `cd daemon && CGO_ENABLED=0 go test ./internal/protocol ./internal/ide`；扩展宿主测试运行 `node --test daemon/ide-extension/extension.test.cjs` |
 | Studio → Daemon → code-server 真实链路（需 Docker、受管 code-server 发行目录；默认跳过） | `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am test -Dtest=IdeProductionChainAcceptanceTest -Dsurefire.failIfNoSpecifiedTests=false -Dkk-studio.it.ide.node=<absolute-Node-24-binary> -Dkk-studio.it.ide.code-server-release=<absolute-release-dir>`；追加 `-Dkk-studio.it.ide.playwright-module=<absolute-Playwright-module>` 运行真实 Chromium，再追加 `-Dkk-studio.it.ide.records-dir=<private-records-dir>` 保留日志；未设置发行目录时整组跳过 |
 | IDE 后端快照与服务定向测试 | `env JAVA_HOME="$JAVA_HOME_21" mvn -pl apps/ide -am test -Dtest=IdeViewSnapshotStoreTest,IdeViewServiceTest` |
@@ -851,7 +851,7 @@ install -m 600 scripts/dev/shared-preview.env.example ~/.config/kk-studio/shared
 
 Environment Daemon 不属于服务端 App 容器。需要在某台主机上执行文件、命令与检索时，先在卡片中保存
 `daemonConfig`，再通过安装弹窗选择 OS、复制命令并执行；宿主 Daemon 按配置中的 studioUrl 连接服务端 App 的
-`wss://<studio-origin>/ws/daemon`。
+`wss://<studio-origin>/ws/daemon?environmentId=<UUID>`，query 中的环境 ID 仅作只读路由提示。
 
 ### 共享数据库重建
 

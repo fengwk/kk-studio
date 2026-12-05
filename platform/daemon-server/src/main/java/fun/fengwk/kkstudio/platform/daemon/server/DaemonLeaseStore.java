@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -14,9 +15,17 @@ import java.util.UUID;
  */
 public interface DaemonLeaseStore {
 
-  /** 握手准入时原子校验注册凭据并抢占或续约路由租约。 */
+  /** Read the route generation to fence a candidate Noise connection. */
+  Optional<UUID> routeGeneration(EnvironmentId environmentId);
+
+  /** Verify REGISTER and install a new generation; a null expectation means there was no row. */
   LeaseBindResult tryAcquire(
-      EnvironmentId environmentId, String registrationToken, Duration leaseDuration);
+      EnvironmentId environmentId,
+      String registrationToken,
+      UUID daemonInstanceId,
+      byte[] daemonPublicKey,
+      UUID expectedGeneration,
+      Duration leaseDuration);
 
   /** 将环境标记为 READY 并写入宿主 metadata；围栏失效返回 false。 */
   boolean markReady(

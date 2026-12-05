@@ -11,10 +11,11 @@ import fun.fengwk.kkstudio.platform.account.StudioOriginPolicy;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnel;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelExchange;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.TunnelHttpRequest;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamHeader;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamOpen;
+import fun.fengwk.kkstudio.platform.daemon.protocol.IdeStreamResponse;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -22,11 +23,15 @@ import java.io.OutputStream;
 import java.net.URLDecoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -36,14 +41,14 @@ import java.util.function.BooleanSupplier;
 /**
  * IDE 数据面网关核心：负责同源校验、路由调度、本地隧道交付与远程单跳转发。
  *
- * <p>owner 节点直接通过 {@link EnvironmentTunnel} 交付流量给 Daemon；非 owner 节点透传至 owner。
+ * <p>owner 节点直接通过 {@link EnvironmentIdeStream} 交付流量给 Daemon；非 owner 节点透传至 owner。
  */
 @Slf4j
 @Component
 public class IdeGatewayDataPlane {
 
   private final ClusterNodeRegistry clusterNodeRegistry;
-  private final EnvironmentTunnels environmentTunnels;
+  private final EnvironmentIdeStreams environmentIdeStreams;
   private final IdeDataViewAuthorizer viewAuthorizer;
   private final IdeBrowserSessionHandler browserSessionHandler;
   private final IdeRemoteDataPlaneForwarder remoteForwarder;
@@ -51,13 +56,14 @@ public class IdeGatewayDataPlane {
 
   public IdeGatewayDataPlane(
       ClusterNodeRegistry clusterNodeRegistry,
-      EnvironmentTunnels environmentTunnels,
+      EnvironmentIdeStreams environmentIdeStreams,
       IdeDataViewAuthorizer viewAuthorizer,
       IdeBrowserSessionHandler browserSessionHandler,
       IdeRemoteDataPlaneForwarder remoteForwarder,
       IdeStudioSessionMonitor sessionMonitor) {
     this.clusterNodeRegistry = Objects.requireNonNull(clusterNodeRegistry, "clusterNodeRegistry");
-    this.environmentTunnels = Objects.requireNonNull(environmentTunnels, "environmentTunnels");
+    this.environmentIdeStreams =
+        Objects.requireNonNull(environmentIdeStreams, "environmentIdeStreams");
     this.viewAuthorizer = Objects.requireNonNull(viewAuthorizer, "viewAuthorizer");
     this.browserSessionHandler =
         Objects.requireNonNull(browserSessionHandler, "browserSessionHandler");
@@ -215,7 +221,7 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    Optional<EnvironmentTunnel> tunnel = environmentTunnels.local(environmentId);
+    Optional<EnvironmentIdeStream> tunnel = environmentIdeStreams.local(environmentId);
     if (tunnel.isEmpty()) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
       return;
@@ -248,26 +254,48 @@ public class IdeGatewayDataPlane {
 
     if (isWs) {
       dispatchLocalWebSocket(
-          tunnel.get(), daemonPath, forwardHeaders, request, response, environmentId, viewId);
+          tunnel.get(),
+          daemonPath,
+          forwardHeaders,
+          request,
+          response,
+          environmentId,
+          viewId,
+          access.bindingEpoch());
     } else {
       dispatchLocalHttp(
-          tunnel.get(), daemonPath, forwardHeaders, request, response, environmentId, viewId);
+          tunnel.get(),
+          daemonPath,
+          forwardHeaders,
+          request,
+          response,
+          environmentId,
+          viewId,
+          access.bindingEpoch());
     }
   }
 
   private void dispatchLocalHttp(
-      EnvironmentTunnel tunnel,
+      EnvironmentIdeStream tunnel,
       String daemonPath,
       Map<String, List<String>> forwardHeaders,
       HttpServletRequest request,
       HttpServletResponse response,
       EnvironmentId environmentId,
-      UUID viewId)
+      UUID viewId,
+      long bindingEpoch)
       throws IOException {
-    TunnelExchange exchange =
-        openLocalHttpExchange(
+    EnvironmentIdeStream.Exchange exchange =
+        openLocalExchange(
             tunnel,
-            new TunnelHttpRequest(request.getMethod(), daemonPath, forwardHeaders),
+            ideRequest(
+                request.getMethod(),
+                daemonPath,
+                forwardHeaders,
+                viewId,
+                bindingEpoch,
+                request.getContentLengthLong(),
+                false),
             response,
             environmentId,
             viewId);
@@ -277,22 +305,21 @@ public class IdeGatewayDataPlane {
     AtomicBoolean pumpStopping = new AtomicBoolean();
     Thread pumpThread = pumpRequestBody(exchange, request, pumpStopping);
     try {
-      TunnelExchange.Response tunnelResponse =
-          awaitResponseHeaders(exchange, response, environmentId, viewId);
+      IdeStreamResponse tunnelResponse = awaitResponse(exchange, response, environmentId, viewId);
       if (tunnelResponse == null) {
         return;
       }
       IdeDataHeaderPolicy.applyResponseHeaders(
-          tunnelResponse.status(),
-          tunnelResponse.headers(),
+          tunnelResponse.getStatus(),
+          responseHeaders(tunnelResponse),
           request,
           response,
           environmentId,
           viewId,
           false);
       if ("HEAD".equalsIgnoreCase(request.getMethod())
-          || tunnelResponse.status() == 204
-          || tunnelResponse.status() == 304) {
+          || tunnelResponse.getStatus() == 204
+          || tunnelResponse.getStatus() == 304) {
         return;
       }
       copyResponseBody(exchange, response);
@@ -319,15 +346,15 @@ public class IdeGatewayDataPlane {
   }
 
   /** 打开本地 HTTP 隧道；失败时已写 503 并返回 {@code null}。 */
-  private TunnelExchange openLocalHttpExchange(
-      EnvironmentTunnel tunnel,
-      TunnelHttpRequest tunnelRequest,
+  private EnvironmentIdeStream.Exchange openLocalExchange(
+      EnvironmentIdeStream tunnel,
+      IdeStreamOpen tunnelRequest,
       HttpServletResponse response,
       EnvironmentId environmentId,
       UUID viewId)
       throws IOException {
     try {
-      return tunnel.openHttp(tunnelRequest);
+      return tunnel.open(tunnelRequest);
     } catch (IllegalStateException error) {
       log.info(
           "local tunnel open failed; phase=LOCAL_TUNNEL_OPEN_HTTP; environmentId={}; viewId={};"
@@ -342,7 +369,7 @@ public class IdeGatewayDataPlane {
 
   /** 在独立虚拟线程里把浏览器请求体灌入隧道并结束输出；失败时关闭整条 exchange，Filter 退出前由调用方收敛。 */
   private Thread pumpRequestBody(
-      TunnelExchange exchange, HttpServletRequest request, AtomicBoolean stopping) {
+      EnvironmentIdeStream.Exchange exchange, HttpServletRequest request, AtomicBoolean stopping) {
     boolean hasBody =
         request.getContentLengthLong() > 0 || request.getHeader("Transfer-Encoding") != null;
     return Thread.ofVirtual()
@@ -357,7 +384,7 @@ public class IdeGatewayDataPlane {
                     while (!stopping.get() && (read = in.read(buffer)) >= 0) {
                       if (read > 0) {
                         ByteBuffer bb = ByteBuffer.wrap(buffer, 0, read);
-                        exchange.stream()
+                        exchange
                             .write(bb)
                             .toCompletableFuture()
                             .get(
@@ -368,7 +395,7 @@ public class IdeGatewayDataPlane {
                   }
                 }
                 if (!stopping.get()) {
-                  exchange.stream()
+                  exchange
                       .endOutput()
                       .toCompletableFuture()
                       .get(
@@ -398,16 +425,22 @@ public class IdeGatewayDataPlane {
   }
 
   /** 等待 Daemon 响应头；失败时已写 502（仅当尚未提交）并返回 {@code null}。 */
-  private TunnelExchange.Response awaitResponseHeaders(
-      TunnelExchange exchange,
+  private IdeStreamResponse awaitResponse(
+      EnvironmentIdeStream.Exchange exchange,
       HttpServletResponse response,
       EnvironmentId environmentId,
       UUID viewId)
       throws IOException {
     try {
-      return exchange
-          .responseHeaders()
-          .toCompletableFuture()
+      return CompletableFuture.supplyAsync(
+              () -> {
+                try {
+                  return exchange.readResponse();
+                } catch (IOException error) {
+                  throw new CompletionException(error);
+                }
+              },
+              command -> Thread.ofVirtual().start(command))
           .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (Exception error) {
       log.info(
@@ -424,12 +457,13 @@ public class IdeGatewayDataPlane {
   }
 
   /** 逐块转发 Daemon 响应体到浏览器；响应输出流由本方法打开并关闭。 */
-  private void copyResponseBody(TunnelExchange exchange, HttpServletResponse response)
+  private void copyResponseBody(
+      EnvironmentIdeStream.Exchange exchange, HttpServletResponse response)
       throws IOException, InterruptedException, ExecutionException, TimeoutException {
     try (OutputStream out = response.getOutputStream()) {
       while (true) {
         ByteBuffer chunk =
-            exchange.stream()
+            exchange
                 .read()
                 .toCompletableFuture()
                 .get(IdeGatewayConstants.DEFAULT_REQUEST_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -448,18 +482,20 @@ public class IdeGatewayDataPlane {
   }
 
   private void dispatchLocalWebSocket(
-      EnvironmentTunnel tunnel,
+      EnvironmentIdeStream tunnel,
       String daemonPath,
       Map<String, List<String>> forwardHeaders,
       HttpServletRequest request,
       HttpServletResponse response,
       EnvironmentId environmentId,
-      UUID viewId)
+      UUID viewId,
+      long bindingEpoch)
       throws IOException {
-    TunnelHttpRequest tunnelRequest = new TunnelHttpRequest("GET", daemonPath, forwardHeaders);
-    TunnelExchange exchange;
+    IdeStreamOpen tunnelRequest =
+        ideRequest("GET", daemonPath, forwardHeaders, viewId, bindingEpoch, -1, true);
+    EnvironmentIdeStream.Exchange exchange;
     try {
-      exchange = tunnel.openWebSocket(tunnelRequest);
+      exchange = tunnel.open(tunnelRequest);
     } catch (IllegalStateException error) {
       log.info(
           "local tunnel open ws failed; phase=LOCAL_TUNNEL_OPEN_WS; environmentId={}; viewId={};"
@@ -470,12 +506,18 @@ public class IdeGatewayDataPlane {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_SERVICE_UNAVAILABLE);
       return;
     }
-    TunnelExchange.Response tunnelResponse;
+    IdeStreamResponse tunnelResponse;
     try {
       tunnelResponse =
-          exchange
-              .responseHeaders()
-              .toCompletableFuture()
+          CompletableFuture.supplyAsync(
+                  () -> {
+                    try {
+                      return exchange.readResponse();
+                    } catch (IOException error) {
+                      throw new CompletionException(error);
+                    }
+                  },
+                  command -> Thread.ofVirtual().start(command))
               .get(IdeGatewayConstants.DEFAULT_CONNECT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (Exception error) {
       try {
@@ -495,9 +537,9 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    if (tunnelResponse.status() == 200) {
+    if (tunnelResponse.getWebsocketAccepted() && tunnelResponse.getStatus() == 101) {
       try {
-        JettyConnectionHandover.handover(request, 101, tunnelResponse.headers(), exchange.stream());
+        JettyConnectionHandover.handover(request, 101, responseHeaders(tunnelResponse), exchange);
       } catch (Exception error) {
         log.info(
             "local tunnel ws handover failed; phase=LOCAL_TUNNEL_WS_HANDOVER; environmentId={};"
@@ -520,8 +562,43 @@ public class IdeGatewayDataPlane {
       } catch (Exception closeErr) {
         log.debug("failed to close ws exchange on non-200 response", closeErr);
       }
-      IdeDataHeaderPolicy.sendError(response, tunnelResponse.status());
+      IdeDataHeaderPolicy.sendError(response, tunnelResponse.getStatus());
     }
+  }
+
+  private static IdeStreamOpen ideRequest(
+      String method,
+      String daemonPath,
+      Map<String, List<String>> headers,
+      UUID viewId,
+      long bindingEpoch,
+      long contentLength,
+      boolean websocket) {
+    IdeStreamOpen.Builder builder =
+        IdeStreamOpen.newBuilder()
+            .setViewId(viewId.toString())
+            .setBindingEpoch(bindingEpoch)
+            .setMethod(method)
+            .setPathAndQuery(daemonPath)
+            .setWebsocket(websocket);
+    if (!websocket && contentLength >= 0) {
+      builder.setContentLength(contentLength);
+    }
+    for (Map.Entry<String, List<String>> entry : headers.entrySet()) {
+      builder.addHeaders(
+          IdeStreamHeader.newBuilder().setName(entry.getKey()).addAllValues(entry.getValue()));
+    }
+    return builder.build();
+  }
+
+  private static Map<String, List<String>> responseHeaders(IdeStreamResponse response) {
+    Map<String, List<String>> headers = new LinkedHashMap<>();
+    for (IdeStreamHeader header : response.getHeadersList()) {
+      headers
+          .computeIfAbsent(header.getName(), ignored -> new ArrayList<>())
+          .addAll(header.getValuesList());
+    }
+    return headers;
   }
 
   private void handleBootstrap(

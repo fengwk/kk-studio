@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
-	"github.com/fengwk/kk-studio/daemon/internal/h2xconnect"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 )
 
@@ -26,70 +24,12 @@ type Dependencies struct {
 	HelperMain func([]string) int
 }
 
-const h2xconnectBootstrapArg = "__bootstrap-h2xconnect"
-
 func main() {
 	args := os.Args[1:]
-	if shouldBootstrapH2XConnect(args) {
-		bootstrapH2XConnect(args)
-	}
-	if len(args) > 0 && args[0] == h2xconnectBootstrapArg {
-		args = args[1:]
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	code := RunCLI(ctx, args, Dependencies{Runtime: productionRuntime{}, HelperMain: runNativeHelper}, os.Stdout, os.Stderr)
 	os.Exit(code)
-}
-
-func shouldBootstrapH2XConnect(args []string) bool {
-	return len(args) == 0 || (args[0] != h2xconnectBootstrapArg && !strings.HasPrefix(args[0], "__"))
-}
-
-func bootstrapH2XConnect(args []string) {
-	executable, err := os.Executable()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "daemon failed: executable path is unavailable")
-		os.Exit(1)
-	}
-	childArgs := append([]string{h2xconnectBootstrapArg}, args...)
-	command := exec.Command(executable, childArgs...)
-	command.Env = h2xconnect.WithEnvironment(os.Environ())
-	command.Stdin, command.Stdout, command.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := command.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "daemon failed: bootstrap process could not be started")
-		os.Exit(1)
-	}
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	forwardDone := make(chan struct{})
-	go forwardSignals(signals, forwardDone, func(received os.Signal) {
-		_ = command.Process.Signal(received)
-	})
-	waitErr := command.Wait()
-	close(forwardDone)
-	signal.Stop(signals)
-	if waitErr != nil {
-		var exitError *exec.ExitError
-		if errors.As(waitErr, &exitError) {
-			os.Exit(exitError.ExitCode())
-		}
-		fmt.Fprintln(os.Stderr, "daemon failed: bootstrap process could not be started")
-		os.Exit(1)
-	}
-	os.Exit(0)
-}
-
-// forwardSignals relays every received signal to the bootstrap child until the child exits.
-func forwardSignals(signals <-chan os.Signal, childExited <-chan struct{}, forward func(os.Signal)) {
-	for {
-		select {
-		case received := <-signals:
-			forward(received)
-		case <-childExited:
-			return
-		}
-	}
 }
 
 func runNativeHelper(args []string) int {

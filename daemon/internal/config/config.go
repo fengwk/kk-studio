@@ -6,7 +6,6 @@ type DaemonConfig struct {
 	ConfigVersion         int64
 	ConfigPath            string
 	DataDir               string
-	TokenPath             string
 	StudioURL             string
 	GatewayURL            string
 	BashExecutable        *string

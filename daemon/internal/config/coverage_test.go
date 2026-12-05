@@ -1,7 +1,6 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -96,64 +95,17 @@ func TestResolveExecutableBranches(t *testing.T) {
 	}
 }
 
-// Reject non-private, non-regular, and empty registration tokens.
-func TestReadRegistrationTokenFailures(t *testing.T) {
+// Configuration loading and validation do not depend on a sibling credential file.
+func TestLoadAndCheckConfigDoNotRequireTokenSidecar(t *testing.T) {
 	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
-	tokenPath := filepath.Join(filepath.Dir(path), "daemon.token")
-	if err := os.WriteFile(tokenPath, []byte("  \n"), 0600); err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "daemon.token")); !os.IsNotExist(err) {
+		t.Fatalf("fixture unexpectedly has a token sidecar: %v", err)
 	}
-	if _, err := ReadRegistrationToken(path); err == nil {
-		t.Fatal("accepted an empty trimmed token")
+	if _, err := LoadDaemonConfig(path); err != nil {
+		t.Fatalf("LoadDaemonConfig required a token sidecar: %v", err)
 	}
-	if runtime.GOOS != "windows" {
-		if err := os.WriteFile(tokenPath, []byte("token"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Chmod(tokenPath, 0644); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadRegistrationToken(path); err == nil {
-			t.Fatal("accepted a token accessible by group or other users")
-		}
-	}
-	if err := os.Remove(tokenPath); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadRegistrationToken(path); err == nil {
-		t.Fatal("accepted a missing token file")
-	}
-	if err := os.WriteFile(tokenPath, []byte("token"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if runtime.GOOS != "windows" {
-		if err := os.Chmod(tokenPath, 0200); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := ReadRegistrationToken(path); err == nil {
-			t.Fatal("accepted a token without owner read permission")
-		}
-	}
-	if err := os.Remove(tokenPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(tokenPath, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadRegistrationToken(path); err == nil {
-		t.Fatal("accepted a directory as the token file")
-	}
-}
-
-// Rejects a registration token file larger than the installer bound.
-func TestReadRegistrationTokenRejectsOversizedFile(t *testing.T) {
-	path := writeConfigFixture(t, `{"environmentId":"123e4567-e89b-42d3-a456-426614174000","version":"0","daemonConfig":{"studioUrl":"http://localhost","lsp":{"servers":{"x":{"command":["x"],"extensions":[".x"]}}}}}`)
-	tokenPath := filepath.Join(filepath.Dir(path), "daemon.token")
-	if err := os.WriteFile(tokenPath, bytes.Repeat([]byte("a"), MaxRegistrationTokenBytes+1), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadRegistrationToken(path); err == nil {
-		t.Fatal("accepted a token file above the installer bound")
+	if err := CheckConfig(path); err != nil {
+		t.Fatalf("CheckConfig required a token sidecar: %v", err)
 	}
 }
 

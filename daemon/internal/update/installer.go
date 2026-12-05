@@ -117,7 +117,7 @@ func (r *InstallerRunner) prepare(ctx context.Context, command Command, daemonCo
 		EnvironmentID:   daemonConfig.EnvironmentID,
 		ProxyURL:        daemonConfig.ProxyURL,
 		ConfigPath:      daemonConfig.ConfigPath,
-		TokenPath:       daemonConfig.TokenPath,
+		CardTokenPath:   filepath.Join(managedEnvironmentRoot(r.options.Home, daemonConfig.EnvironmentID), "daemon.token"),
 		DistributionDir: daemonConfig.DistributionDir,
 	}
 	if err := requireManagedInstallation(installerConfig, r.options.Home, r.options.Platform); err != nil {
@@ -260,7 +260,7 @@ func requireManagedInstallation(value InstallerConfig, home, platform string) er
 	}
 	root := managedEnvironmentRoot(home, value.EnvironmentID)
 	if !equalPath(platform, value.ConfigPath, filepath.Join(root, "daemon.json")) ||
-		!equalPath(platform, value.TokenPath, filepath.Join(root, "daemon.token")) ||
+		!equalPath(platform, value.CardTokenPath, filepath.Join(root, "daemon.token")) ||
 		!equalPath(platform, value.DistributionDir, filepath.Join(root, "lib")) {
 		return errors.New("online update requires the official managed installation")
 	}
@@ -625,6 +625,6 @@ type InstallerConfig struct {
 	EnvironmentID   string
 	ProxyURL        *string
 	ConfigPath      string
-	TokenPath       string
+	CardTokenPath   string
 	DistributionDir string
 }

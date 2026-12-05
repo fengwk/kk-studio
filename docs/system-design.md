@@ -96,7 +96,7 @@ Maven 之外的连接：
 
 ```text
 frontend ──REST 与 /ws/client 明文 Mux WebSocket──▶ web
-daemon/kk-studio-daemon ──每台主机一条 WSS，承载 HTTP/2 的控制流与 IDE 数据流──▶ platform/daemon-server
+daemon/kk-studio-daemon ──每台主机一条 Noise IK + Mux WSS，承载 control 与 IDE 流──▶ platform/daemon-server
 daemon/kk-studio-daemon ──托管──▶ code-server（发行版包含受管 IDE 运行时）
 ```
 
@@ -282,10 +282,10 @@ Workspace 拥有空间、成员与目录，Session 和 Canvas 通过 `workspace_
 | `platform.daemon` | 与 Daemon 共享的值对象：能力快照、运行时状态、更新命令、IDE 租约、官方发行信息 |
 | `protocol` | [`control.proto`](../platform/daemon-server/src/main/protocol/control.proto)、`ControlProtocolCodec` 与 `ControlProtocolValidator`：二进制编解码、领域映射、应用层语义校验、golden 夹具 |
 | `server` | `EnvironmentDaemonServer`、会话准入与租约、在途调用追踪、IDE 协调、资源票据、更新协调 |
-| `transport` | Jetty 12 上的控制通道与 HTTP/2 会话管道 |
-| `tunnel` | 传输无关的数据面隧道端口 |
+| `transport` | Noise IK + Mux WebSocket 会话、控制流与 IDE 数据流 |
+| `ide` | IDE HTTP/WebSocket 数据请求与响应语义 |
 
-`EnvironmentDaemonServer` 同时实现 `DaemonSessions`、`EnvironmentTunnels` 与 harness 的
+`EnvironmentDaemonServer` 同时实现 `DaemonSessions` 与 harness 的
 `EnvironmentCapabilityTransport`，由组合根装配进 harness；平台环境管理经它的开放接口与租约持久化端口工作。会话围栏与状态写回的细节见[环境注册与对账](#环境注册与对账)。
 
 ### 插件 SPI
@@ -358,12 +358,13 @@ origin 不产生路由；HMAC 只负责节点身份与防重放，正文完整�
 
 ### 控制面与主机能力
 
-Studio 与每个 Daemon 之间只有一条 WSS 连接承载 HTTP/2：`POST /control` 建立控制流，IDE 数据面使用独立流。控制流使用 Protobuf（控制协议 v4）
-Envelope 成帧，消息类型覆盖 `READY`、`HEARTBEAT`、`INVOKE`、`STARTED`、`PROGRESS`、`COMPLETED`、`FAILED`、
+Studio 与每个 Daemon 之间只有一条 WSS 连接，Noise IK 认证后以 Mux 多路复用唯一的 `control` 流和 IDE 数据流。Daemon 以卡片固定的 Studio 静态公钥发起握手；受保护的 `AUTH` 携带 `REGISTER(environmentId, daemonInstanceId, token)`，注册成功后 `AUTH_ACK` 返回本次生成的路由代次 UUID。控制流使用 Protobuf Envelope 和四字节长度前缀，消息类型覆盖 `READY`、`HEARTBEAT`、`INVOKE`、`STARTED`、`PROGRESS`、`COMPLETED`、`FAILED`，
 `CANCEL`、`CANCELLED`、`RECOVER`、`RECOVER_NOT_FOUND`、`EXECUTION_EXITED`、资源上传三段式
 （`RESOURCE_UPLOAD_REQUEST`、`RESOURCE_UPLOAD_TICKET`、`RESOURCE_UPLOAD_COMMIT`）、`TEMPORARY_RESOURCE_POLICY`、
 `UPDATE`、`UPDATE_RESULT`、`IDE_COMMAND`、`IDE_RESULT`、`IDE_LEASE`、`SETTINGS`、`ENVIRONMENT_CONFIG`、
 `RUNTIME_STATUS`、`ERROR`。
+
+IDE 流以优先级 1 开启，Protobuf 参数头包含 view、binding epoch、method、path、headers、mode 与长度上限；Mux `OPEN_ACK` 只确认流打开，应用响应另行传送真实状态码、响应头与 101 标志，随后是原始 body 或 WebSocket 字节和 FIN。预签名 PUT 仍由 Daemon 直连对象存储；Environment 归档时关闭活动连接。
 
 能力目录由 harness 定义、Daemon 实现，共 12 项：`FS_READ`、`FS_WRITE`、`FS_EDIT`、`FS_EDIT_PREVIEW`、
 `FS_WRITE_PREVIEW`、`PROCESS_EXEC`、`FS_GREP`、`FS_FIND_FILES`、三个 LSP 能力与 `AGENT_CONTEXT`。

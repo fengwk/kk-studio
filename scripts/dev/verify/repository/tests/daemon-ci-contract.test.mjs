@@ -7,8 +7,11 @@ import { repositoryRoot } from '../../../lib/repo-root.mjs'
 
 const root = repositoryRoot()
 const daemonCi = readFileSync(path.join(root, '.github/workflows/daemon-ci.yml'), 'utf8')
-const javaInterop = readFileSync(
-  path.join(root, 'web/src/test/java/fun/fengwk/kkstudio/web/daemon/DaemonCrossLanguageIntegrationTest.java'),
+const muxInterop = readFileSync(
+  path.join(
+    root,
+    'platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/transport/MuxIdeCrossLanguageTest.java',
+  ),
   'utf8',
 )
 const release = readFileSync(path.join(root, '.github/workflows/daemon-release.yml'), 'utf8')
@@ -73,11 +76,13 @@ test('reusable Daemon CI runs the bundled IDE extension contract tests', () => {
   assert.match(daemonCi, /- name: Test IDE bridge extension\n\s+run: node --test daemon\/ide-extension\/extension\.test\.cjs/)
 })
 
-test('reusable Daemon CI exercises Jetty interoperability with the Daemon binary', () => {
-  assert.match(daemonCi, /jetty-interop:/)
-  assert.match(daemonCi, /actions\/setup-go@/)
-  assert.match(daemonCi, /DaemonCrossLanguageIntegrationTest#dataPlaneRoutingHttpAndExtendedConnectReturn404ForNonexistentView/)
-  assert.match(javaInterop, /DaemonBinary\.build\(repoRoot\(\)/)
+test('reusable Daemon CI exercises Java and Go Mux IDE interoperability', () => {
+  assert.match(daemonCi, /mux-interop:/)
+  assert.match(daemonCi, /java-version: '21'/)
+  assert.match(daemonCi, /CGO_ENABLED=0 go test -c \.\/internal\/transport -o/)
+  assert.match(daemonCi, /IDE_MUX_TEST_PEER=[\s\S]*?MuxIdeCrossLanguageTest/)
+  assert.match(muxInterop, /EnabledIfEnvironmentVariable\(named = "IDE_MUX_TEST_PEER"/)
+  assert.match(muxInterop, /goUpstreamStatusHeadersAndBytesAreIndependentOfTheMuxAck/)
   assert.doesNotMatch(daemonCi, /DAEMON_BINARY/)
 })
 

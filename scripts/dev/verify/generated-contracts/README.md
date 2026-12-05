@@ -23,7 +23,9 @@ Java 侧是带 `type` 字段的扁平类（如 Harness 命令、交互、上传�
 [control.proto](../../../../platform/daemon-server/src/main/protocol/control.proto)。Java 由 Maven 的官方 protoc 在编译期生成；Go
 类型由同一 proto 生成到
 [control.pb.go](../../../../daemon/internal/protocol/control.pb.go)。`daemon/scripts/check-generated.sh` 用相同生成器重跑并比较
-生成结果；Go golden round-trip 测试继续校验所有协议样例。
+生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
+[golden/register](../../../../platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
+textproto 输入生成；`write.sh` 更新它们，`check.sh` 在临时目录生成并比较，不修改工作树。
 
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
 [capabilities.mjs](capabilities.mjs) 把它们同步到 `daemon/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，
@@ -35,7 +37,7 @@ Capability JSON Schema 以 Java classpath 资源为唯一来源，
 scripts/dev/verify/generated-contracts/check.sh
 ```
 
-校验能力 schema、Go protobuf 生成物和前端 HTTP 契约；缺文件、类型变化或产物被手改都会失败。
+校验能力 schema、Go protobuf 生成物、原始注册握手 protobuf golden 和前端 HTTP 契约；缺文件、类型变化或产物被手改都会失败。
 
 ## 更新
 
@@ -43,7 +45,7 @@ scripts/dev/verify/generated-contracts/check.sh
 scripts/dev/verify/generated-contracts/write.sh
 ```
 
-重写前端 HTTP 契约、Go protobuf 和能力 schema 副本。提交前必须人工审阅 diff，并同步更新依赖它们的前端细化、解码器与测试。
+重写前端 HTTP 契约、Go protobuf、原始注册握手 protobuf golden 和能力 schema 副本。提交前必须人工审阅 diff，并同步更新依赖它们的前端细化、解码器与测试。
 
 两个入口都需要 JDK 21（`JAVA_HOME_21`，回退 `JAVA_HOME`），并且只运行 `-pl web -am` 的定向 reactor，
 不替代全量验证。Go 协议生成还需要仓库要求版本的 `protoc` 与 `protoc-gen-go`。

@@ -26,9 +26,9 @@ import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
+import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.platform.daemon.tunnel.EnvironmentTunnels;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 
 import java.io.IOException;
@@ -202,7 +202,7 @@ class IdeBrowserSessionRenewalTest {
     var gateway =
         new IdeGatewayDataPlane(
             routes,
-            mock(EnvironmentTunnels.class),
+            mock(EnvironmentIdeStreams.class),
             mock(IdeDataViewAuthorizer.class),
             handler,
             mock(IdeRemoteDataPlaneForwarder.class),

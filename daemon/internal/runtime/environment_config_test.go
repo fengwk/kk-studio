@@ -375,7 +375,6 @@ func initialRuntimeConfig() config.DaemonConfig {
 		ConfigVersion:         1,
 		ConfigPath:            "/data/daemon.json",
 		DataDir:               "/data",
-		TokenPath:             "/data/daemon.token",
 		StudioURL:             "https://studio.example",
 		GatewayURL:            "wss://studio.example/ws/daemon",
 		BashExecutable:        &bash,
