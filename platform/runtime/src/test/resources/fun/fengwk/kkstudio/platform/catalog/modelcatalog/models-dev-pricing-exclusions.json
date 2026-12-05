@@ -1,0 +1,65 @@
+{
+  "fixture": {
+    "models": {
+      "nested-unknown-conditions": {
+        "cost": {
+          "text": {
+            "input": { "price": 1 },
+            "output": {
+              "price": 2,
+              "overrides": [
+                { "when": { "any": [{ "context": { "gt": 0 } }, { "batch": { "equals": true } }] }, "price": 0.5 },
+                { "when": { "context": { "gt": 1000000 } }, "price": 4 }
+              ]
+            }
+          },
+          "multipliers": [
+            {
+              "when": {
+                "any": [
+                  { "service_tier": { "equals": "priority" } },
+                  { "all": [{ "not": { "batch": { "equals": false } } }] }
+                ]
+              },
+              "factor": { "text": 0.5 }
+            },
+            { "when": { "service_tier": { "equals": "priority" } }, "factor": { "text": 2 } }
+          ]
+        }
+      },
+      "independent-fee": {
+        "cost": {
+          "text": { "input": { "price": 1 }, "output": { "price": 2 } },
+          "document": { "price": 5 },
+          "multipliers": [
+            { "when": { "not": { "service_tier": { "equals": "flex" } } }, "factor": { "document": 2 } },
+            { "when": {}, "factor": { "text": 2, "document": 0.5 } }
+          ]
+        }
+      },
+      "negative-text-rate": {
+        "cost": {
+          "text": { "input": { "price": -1 }, "output": { "price": 2 } },
+          "document": { "price": 5 }
+        }
+      },
+      "negative-multiplier": {
+        "cost": {
+          "text": { "input": { "price": 1 }, "output": { "price": 2 } },
+          "multipliers": [{ "when": { "batch": { "equals": true } }, "factor": { "text": -1 } }]
+        }
+      },
+      "malformed-known-condition": {
+        "cost": {
+          "text": { "input": { "price": 1 }, "output": { "price": 2 } },
+          "multipliers": [
+            {
+              "when": { "any": [{ "batch": { "equals": true } }, { "service_tier": { "equals": false } }] },
+              "factor": { "text": 2 }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
