@@ -50,8 +50,8 @@ public final class InputValidator {
   }
 
   private static void validateElement(String path, JsonNode node, SchemaElement schema) {
-    if (schema instanceof StringSchema) {
-      requireType(path, node.isString(), "string");
+    if (schema instanceof StringSchema stringSchema) {
+      validateString(path, node, stringSchema.minLength(), "string");
     } else if (schema instanceof IntegerSchema) {
       requireType(path, node.isIntegralNumber(), "integer");
     } else if (schema instanceof NumberSchema) {
@@ -59,12 +59,15 @@ public final class InputValidator {
     } else if (schema instanceof BooleanSchema) {
       requireType(path, node.isBoolean(), "boolean");
     } else if (schema instanceof EnumSchema enumSchema) {
-      requireType(path, node.isString(), "string enum");
+      validateString(path, node, enumSchema.minLength(), "string enum");
       if (!enumSchema.values().contains(node.asString())) {
         throw mismatch(path, "must be one of " + enumSchema.values());
       }
     } else if (schema instanceof ArraySchema arraySchema) {
       requireType(path, node.isArray(), "array");
+      if (arraySchema.maxItems() != null && node.size() > arraySchema.maxItems()) {
+        throw mismatch(path, "must contain at most " + arraySchema.maxItems() + " items");
+      }
       for (int index = 0; index < node.size(); index++) {
         validateElement(path + "[" + index + "]", node.get(index), arraySchema.items());
       }
@@ -77,6 +80,17 @@ public final class InputValidator {
           objectSchema.additionalProperties());
     } else {
       throw new IllegalArgumentException("unsupported schema element: " + schema.getClass());
+    }
+  }
+
+  private static void validateString(
+      String path, JsonNode node, Integer minLength, String expectedType) {
+    requireType(path, node.isString(), expectedType);
+    if (minLength != null) {
+      String value = node.stringValue();
+      if (value.codePointCount(0, value.length()) < minLength) {
+        throw mismatch(path, "must contain at least " + minLength + " characters");
+      }
     }
   }
 

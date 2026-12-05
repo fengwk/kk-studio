@@ -15,6 +15,7 @@ source repositories. Direct modules include:
 - `github.com/flynn/noise` — BSD 3-Clause
 - `github.com/sourcegraph/jsonrpc2` — MIT
 - `go.uber.org/goleak` — MIT
+- `go.yaml.in/yaml/v3` — Apache-2.0 and MIT (see the [upstream license](https://github.com/yaml/go-yaml/blob/v3.0.6/LICENSE) for the files covered by each)
 - `golang.org/x/image`, `golang.org/x/net`, `golang.org/x/sys`, `golang.org/x/text` — BSD 3-Clause
 - `google.golang.org/protobuf` — BSD 3-Clause
 - `fengwk/code-server` and its bundled Node.js — MIT

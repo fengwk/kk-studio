@@ -16,7 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
@@ -314,7 +314,15 @@ func (r *agentContextReader) skillMetadata(data []byte) (agentSkill, error) {
 			Name        yaml.Node `yaml:"name"`
 			Description yaml.Node `yaml:"description"`
 		}
-		if err := yaml.Unmarshal(rest[:offset], &metadata); err != nil {
+		decoder := yaml.NewDecoder(bytes.NewReader(rest[:offset]))
+		if err := decoder.Decode(&metadata); err != nil {
+			return agentSkill{}, errors.New("invalid YAML front matter")
+		}
+		var extra yaml.Node
+		switch err := decoder.Decode(&extra); {
+		case err == nil:
+			return agentSkill{}, errors.New("YAML front matter must contain exactly one document")
+		case !errors.Is(err, io.EOF):
 			return agentSkill{}, errors.New("invalid YAML front matter")
 		}
 		skill := agentSkill{Name: strings.TrimSpace(metadata.Name.Value), Description: strings.TrimSpace(metadata.Description.Value)}

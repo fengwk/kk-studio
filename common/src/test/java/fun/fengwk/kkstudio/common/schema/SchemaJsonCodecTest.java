@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.common.schema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -65,6 +66,43 @@ class SchemaJsonCodecTest {
     assertEquals(original, decoded);
   }
 
+  /** Schema bounds are represented in JSON and survive a complete encode/decode round-trip. */
+  @Test
+  void roundTripsStringAndArrayBounds() {
+    InputSchema original =
+        new InputSchema(
+            "bounded input",
+            Map.of(
+                "name", new StringSchema("name", 1),
+                "names", new ArraySchema("names", new StringSchema("name item", 1), 128),
+                "state", new EnumSchema("state", List.of("active", "inactive"), 2)),
+            Set.of("name", "names", "state"),
+            false);
+
+    String json = codec.encode(original);
+    ObjectNode encoded = codec.encodeNode(original);
+    JsonNode properties = encoded.path("properties");
+
+    assertEquals(1, properties.path("name").path("minLength").intValue());
+    assertEquals(128, properties.path("names").path("maxItems").intValue());
+    assertEquals(1, properties.path("names").path("items").path("minLength").intValue());
+    assertEquals(2, properties.path("state").path("minLength").intValue());
+    assertEquals(original, codec.decode(json));
+  }
+
+  /** Legacy constructors remain unbounded; bounded values reject negative bounds. */
+  @Test
+  void preservesUnboundedConstructorsAndRejectsNegativeBounds() {
+    assertNull(new StringSchema("legacy").minLength());
+    assertNull(new ArraySchema("legacy", new StringSchema(null)).maxItems());
+    assertThrows(IllegalArgumentException.class, () -> new StringSchema("invalid", -1));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new ArraySchema("invalid", new StringSchema(null), -1));
+    assertThrows(
+        IllegalArgumentException.class, () -> new EnumSchema("invalid", List.of("value"), -1));
+  }
+
   /** 验证 object schema 编码输出严格保证 properties 与 required 字段的字典序排序。 */
   @Test
   void encodingEnforcesDeterministicCanonicalOrdering() {
@@ -123,6 +161,18 @@ class SchemaJsonCodecTest {
         () ->
             codec.decode(
                 "{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"string\",\"enum\":[\"A\",\"A\"]}},\"required\":[],\"additionalProperties\":false}"));
+
+    // string/array bounds must be non-negative integers
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            codec.decode(
+                "{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"string\",\"minLength\":-1}},\"required\":[],\"additionalProperties\":false}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            codec.decode(
+                "{\"type\":\"object\",\"properties\":{\"c\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"maxItems\":1.5}},\"required\":[],\"additionalProperties\":false}"));
   }
 
   /**
