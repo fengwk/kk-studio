@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,9 +24,9 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
+	var calls atomic.Int32
 	server, err := executionipc.Listen(registry, func(_ context.Context, got executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
-		calls++
+		calls.Add(1)
 		if got != identity || request.Operation != executionipc.EnvList || len(request.Args) != 0 {
 			t.Errorf("unexpected scoped call identity=%#v request=%#v", got, request)
 		}
@@ -55,8 +56,8 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	if string(output) != "[{\"id\":\"local\",\"name\":\"Local\"}]\n" {
 		t.Fatalf("compiled kk-cli output = %q", output)
 	}
-	if calls != 1 {
-		t.Fatalf("handler calls = %d, want one", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("handler calls = %d, want one", calls.Load())
 	}
 
 	// An issued env.list grant cannot cross the operation boundary to env.cp.
@@ -64,8 +65,8 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 	if err == nil || !strings.Contains(string(output), "not permitted") {
 		t.Fatalf("out-of-scope operation error=%v, output=%q", err, output)
 	}
-	if calls != 1 {
-		t.Fatalf("handler calls after out-of-scope request = %d, want one", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("handler calls after out-of-scope request = %d, want one", calls.Load())
 	}
 
 	registry.Revoke(handle)
@@ -87,8 +88,8 @@ func TestCompiledEnvListUsesRevocableExecutionIPC(t *testing.T) {
 			}
 		})
 	}
-	if calls != 1 {
-		t.Fatalf("handler calls after rejected handles = %d, want one", calls)
+	if calls.Load() != 1 {
+		t.Fatalf("handler calls after rejected handles = %d, want one", calls.Load())
 	}
 
 	// Confirm the generated binary is a standalone artifact rather than the in-process test runner.
