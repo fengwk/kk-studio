@@ -34,7 +34,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 普通插件配置作为 ConfigSync 第八类的真实 PostgreSQL 集成契约。
+ * 普通插件配置作为 ConfigSync 个人资产的真实 PostgreSQL 集成契约。
  *
  * <p>校验只在这里对真实数据库、真实 Spring 写事务与真实 HTTP 边界成立：portable 导出条目只含安装身份与普通值文本（不含秘密与修订），插件与其它类别在
  * 同一次导入事务内写入，任一条目失败（第二个插件的陈旧修订、并发保存）都完整回滚本次导入的全部事实，且普通导入绝不会为已安装插件创建凭据行。
@@ -62,10 +62,10 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   void pluginWithoutOwnerConfigurationIsNotExported() throws Exception {
     String pluginId = getData("/api/me/plugins").get(0).path("pluginId").asText();
 
-    JsonNode inventory = getData("/api/platform/config-sync");
+    JsonNode inventory = getData("/api/me/config-sync");
     assertNull(findItem(inventory.path("items"), "plugins", pluginId));
     perform(
-        post("/api/platform/config-sync/export")
+        post("/api/me/config-sync/export")
             .contentType(MediaType.APPLICATION_JSON)
             .content(
                 objectMapper.writeValueAsString(
@@ -73,16 +73,16 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         400);
   }
 
-  /** inventory 与导出把已配置插件作为 Config Sync 第八类，且 portable 条目只含 pluginId 与 valuesJson。 */
+  /** inventory 与导出把已配置插件作为 Config Sync 个人资产，且 portable 条目只含 pluginId 与 valuesJson。 */
   @SuppressWarnings("unchecked")
   @Test
-  void exportTreatsInstalledPluginsAsPortableEighthKind() throws Exception {
+  void exportsOwnersOrdinaryPluginConfiguration() throws Exception {
     Map<String, String> plugins = installedPluginValues();
     assertFalse(plugins.isEmpty(), "the web context must install at least one Plugin");
     String pluginId = plugins.keySet().iterator().next();
     String valuesJson = plugins.get(pluginId);
 
-    JsonNode inventory = getData("/api/platform/config-sync");
+    JsonNode inventory = getData("/api/me/config-sync");
     JsonNode pluginItem = findItem(inventory.path("items"), "plugins", pluginId);
     assertNotNull(pluginItem, "inventory must list every installed plugin as its own entry");
     assertEquals(
@@ -92,12 +92,14 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
     JsonNode exported =
         postData(
-            "/api/platform/config-sync/export",
+            "/api/me/config-sync/export",
             Map.of("items", List.of(Map.of("kind", "plugins", "name", pluginId))));
     String yamlText = exported.path("yaml").asText();
     Map<String, Object> document = parseYaml(yamlText);
     assertEquals(
-        List.of("plugins"), List.copyOf(document.keySet()), "only the selected kind is exported");
+        List.of("format", "plugins"),
+        List.copyOf(document.keySet()),
+        "only the selected kind is exported");
     List<Map<String, Object>> entries = (List<Map<String, Object>>) document.get("plugins");
     assertEquals(1, entries.size());
     assertEquals(Set.of("pluginId", "valuesJson"), entries.get(0).keySet());
@@ -110,30 +112,29 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertFalse(yamlText.contains("secrets"), "secret projections never leave the host");
   }
 
-  /** 一次导入把插件与 settings 放进同一事务：导入后插件版本恰好前进一次且不产生任何凭据。 */
+  /** A portable plugin import advances its owner row once and never creates credentials. */
   @Test
-  void importAppliesPluginsTogetherWithOtherKinds() throws Exception {
-    Map<String, String> plugins = installedPluginValues();
-    String pluginId = plugins.keySet().iterator().next();
-    long versionBefore = pluginRow(snapshotReader.read(testAdminUserId()), pluginId).version();
+  void importsOrdinaryPluginValuesWithoutCredentials() throws Exception {
+    String pluginId = "minimax-mavis";
+    String values =
+        getData("/api/me/plugins/" + pluginId).path("configuration").path("valuesJson").asText();
 
     String yaml =
-        mutateYaml(
-            exportedSettingsYaml(),
-            document ->
-                document.put(
-                    "plugins",
-                    List.of(Map.of("pluginId", pluginId, "valuesJson", plugins.get(pluginId)))));
+        "format: kk-studio-user-config-v1\nplugins:\n"
+            + "  - pluginId: "
+            + pluginId
+            + "\n"
+            + "    valuesJson: '"
+            + values.replace("'", "''")
+            + "'\n";
 
-    JsonNode result =
-        postData("/api/platform/config-sync/import", Map.of("yaml", yaml, "allowPartial", true));
+    JsonNode result = postData("/api/me/config-sync/import", Map.of("yaml", yaml));
     assertTrue(references(result.path("imported")).contains("plugins/" + pluginId));
-    assertTrue(references(result.path("imported")).contains("settings/settings"));
 
     ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     PluginConfigurationRow row = pluginRow(after, pluginId);
-    assertEquals(versionBefore + 1, row.version(), "exactly one plugin write");
-    assertEquals(plugins.get(pluginId), row.valuesJson());
+    assertEquals(2L, row.version(), "exactly one plugin write");
+    assertEquals(values, row.valuesJson());
     assertNotEquals(
         "CONNECTED",
         getData("/api/me/plugins/" + pluginId).path("status").asText(),
@@ -152,7 +153,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         withStalePlugin(planFor(ROLLBACK_PROVIDER, List.of(first, second)), second);
     ConfigSyncSnapshot before = snapshotReader.read(testAdminUserId());
 
-    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), tampered, Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), tampered));
 
     ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     assertEquals(
@@ -176,7 +177,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     pluginManagementService.updateConfiguration(
         testAdminUserId(), pluginId, row.version(), row.valuesJson(), Map.of(), false);
 
-    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), plan, Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), plan));
 
     ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     assertEquals(row.version() + 1, pluginRow(after, pluginId).version());
@@ -200,23 +201,26 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     return valuesByPlugin;
   }
 
-  /** 由真实 parser/planner 构造计划：一个新建 provider、给定插件与当前 settings，全部取自同一只读快照。 */
+  /** Build a real parser/planner plan containing one provider and the selected plugins. */
   private ConfigSyncPlan planFor(String providerName, List<String> pluginIds) throws Exception {
     Map<String, String> plugins = installedPluginValues();
-    String yaml =
-        mutateYaml(
-            exportedSettingsYaml(),
-            document -> {
-              document.put(
-                  "providers", List.of(Map.of("name", providerName, "providerType", "openai")));
-              document.put(
-                  "plugins",
-                  pluginIds.stream()
-                      .map(id -> Map.of("pluginId", id, "valuesJson", plugins.get(id)))
-                      .toList());
-            });
+    StringBuilder yaml =
+        new StringBuilder("format: kk-studio-user-config-v1\nproviders:\n")
+            .append("  - name: ")
+            .append(providerName)
+            .append("\n    providerType: openai\n");
+    if (!pluginIds.isEmpty()) {
+      yaml.append("plugins:\n");
+      for (String id : pluginIds) {
+        yaml.append("  - pluginId: ")
+            .append(id)
+            .append("\n    valuesJson: '")
+            .append(plugins.get(id).replace("'", "''"))
+            .append("'\n");
+      }
+    }
     return planner.plan(
-        testAdminUserId(), parser.parse(yaml), snapshotReader.read(testAdminUserId()));
+        testAdminUserId(), parser.parse(yaml.toString()), snapshotReader.read(testAdminUserId()));
   }
 
   /** 把指定插件的计划期版本改为陈旧值，模拟计划与提交之间的并发推进。 */
@@ -236,7 +240,6 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         plan.environments(),
         plan.agents(),
         plugins,
-        plan.settings(),
         plan.imported(),
         plan.skipped());
   }

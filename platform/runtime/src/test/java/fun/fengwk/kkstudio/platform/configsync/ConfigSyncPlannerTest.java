@@ -8,7 +8,6 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapsho
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -32,7 +31,6 @@ import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.util.LinkedHashMap;
@@ -81,7 +79,7 @@ class ConfigSyncPlannerTest {
   }
 
   private static String pluginEntry(String agentName) {
-    return "plugins:\n"
+    return "format: kk-studio-user-config-v1\nplugins:\n"
         + "  - pluginId: "
         + PLUGIN_ID
         + "\n    valuesJson: '{\"promptAgentName\":\""
@@ -90,7 +88,9 @@ class ConfigSyncPlannerTest {
   }
 
   private ConfigSyncPlan plan(String yamlText) {
-    return planner.plan(ConfigSyncFixtures.OWNER_USER_ID, parser.parse(yamlText));
+    String document =
+        yamlText.startsWith("format:") ? yamlText : "format: kk-studio-user-config-v1\n" + yamlText;
+    return planner.plan(ConfigSyncFixtures.OWNER_USER_ID, parser.parse(document));
   }
 
   private static final String PROVIDER_AND_MODEL = providerAndModelYaml();
@@ -168,10 +168,13 @@ class ConfigSyncPlannerTest {
   private static String agent(String name, String model, String configLines) {
     return "  - name: "
         + name
-        + "\n    execution:\n      driver: builtin\n      settings:\n        modelName: "
+        + "\n    driver: builtin\n    defaultModelName: "
         + model
-        + "\n        variant: null\n    config:\n"
-        + configLines;
+        + "\n"
+        + configLines
+            .replace("      tools:", "    tools:")
+            .replace("      skills:", "    skills:")
+            .replace("      subagents:", "    subagents:");
   }
 
   private static String agentConfigLines() {
@@ -225,7 +228,6 @@ class ConfigSyncPlannerTest {
                 "missing_sub", "m", "      tools: []\n      skills: []\n      subagents: [ghost]\n")
             + "environments:\n"
             + "  - name: env\n"
-            + "    registrationTokenHash: 1a7674eb4ee78df7e1ac439a93c3fa8e3c945784d4dec9fd8e3011738b2f1d62\n"
             + "    daemonConfig:\n"
             + "      studioUrl: https://studio.example.com\n"
             + "      bashExecutable: null\n"
@@ -299,37 +301,6 @@ class ConfigSyncPlannerTest {
     // 被 poison 的 Model 不能被 Agent 借用。
     assertEquals("missing model: m", reason(plan.skipped(), "agents", "a"));
     assertFalse(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
-  }
-
-  @Test
-  void settingsUpdateCarriesSnapshotVersion() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
-        .thenReturn(
-            new ConfigSyncSnapshot(
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                ConfigSyncFixtures.settings(5L),
-                List.of()));
-
-    ConfigSyncPlan plan =
-        plan(ConfigSyncFixtures.settingsYaml(ConfigSyncFixtures.defaultSettings()));
-
-    assertNotNull(plan.settings());
-    assertEquals(5L, plan.settings().expectedVersion());
-    assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings")));
-  }
-
-  @Test
-  void settingsInvalidFieldIsRejected() {
-    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
-
-    SystemSettingsSectionsDTO sections = ConfigSyncFixtures.defaultSettings();
-    String yamlText =
-        ConfigSyncFixtures.settingsYaml(sections)
-            .replace("retryBackoffStrategy: EXPONENTIAL", "retryBackoffStrategy: BOGUS");
-    assertThrows(DomainException.class, () -> plan(yamlText));
   }
 
   @Test
@@ -517,14 +488,14 @@ class ConfigSyncPlannerTest {
       String name, String model, String variant, AgentConfigDTO config) {
     Map<String, Object> entry = new LinkedHashMap<>();
     entry.put("name", name);
-    entry.put(
-        "execution",
-        ConfigSyncFixtures.mapOf(
-            "driver",
-            "builtin",
-            "settings",
-            ConfigSyncFixtures.mapOf("modelName", model, "variant", variant)));
-    entry.put("config", ConfigSyncFixtures.agentConfigMap(config));
+    entry.put("driver", "builtin");
+    entry.put("defaultModelName", model);
+    if (variant != null) {
+      entry.put("variant", variant);
+    }
+    entry.put("tools", config.getTools());
+    entry.put("skills", config.getSkills());
+    entry.put("subagents", config.getSubagents());
     return entry;
   }
 

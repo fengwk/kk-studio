@@ -21,7 +21,7 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 
 /** 配置同步 HTTP 边界；Studio 的 API 响应统一禁止缓存。 */
 @AllArgsConstructor
-@RequestMapping("/api/platform/config-sync")
+@RequestMapping("/api/me/config-sync")
 @RestController
 public class ConfigSyncController {
 

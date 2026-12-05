@@ -3,31 +3,32 @@ package fun.fengwk.kkstudio.platform.configsync;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.environment;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.groupMember;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.groupModel;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
+import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.modelConfigWithVariants;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
-import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
-/** 测试意图：锁定导出只包含可编辑业务字段且保留原始凭据与 Environment 凭证摘要，不泄露运行态（UUID/时间戳/版本/发现状态），settings 以对象导出。 */
+/**
+ * Exported user files contain portable configuration only, never credentials or runtime identity.
+ */
 class ConfigSyncExporterTest {
 
   private final ConfigSyncYaml yaml = new ConfigSyncYaml();
@@ -36,218 +37,125 @@ class ConfigSyncExporterTest {
           ConfigSyncFixtures.PROVIDER_CONFIG_CODEC,
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
-          ConfigSyncFixtures.AGENT_CONFIG_CODEC,
-          new SystemSettingsCodec(),
           yaml);
-
-  private ConfigSyncSnapshot buildSnapshot() {
-    return snapshot(
-        List.of(provider("p")),
-        List.of(model("p", "m")),
-        List.of(agent("a", "m", agentConfig(List.of(), List.of(), List.of()))),
-        List.of(environment("env")));
-  }
 
   @Test
   void exportIncludesProviderHttpRetryOverride() {
-    Provider p =
+    var configured =
         provider("p").toBuilder().configJson("{\"modelHttpRetryStatusCodes\":[408,429]}").build();
-    ConfigSyncSnapshot snapshot = snapshot(List.of(p), List.of(), List.of(), List.of());
-
-    String yamlText =
-        exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    Map<String, Object> document = yaml.parse(yamlText);
+    String text =
+        exporter.export(
+            snapshot(List.of(configured), List.of(), List.of(), List.of()),
+            List.of(ref(ConfigSyncKind.PROVIDERS, "p")));
 
     @SuppressWarnings("unchecked")
-    List<Map<String, Object>> providers = (List<Map<String, Object>>) document.get("providers");
+    List<Map<String, Object>> providers =
+        (List<Map<String, Object>>) yaml.parse(text).get("providers");
     assertEquals(List.of(408, 429), providers.get(0).get("modelHttpRetryStatusCodes"));
   }
 
   @Test
-  void exportOmitsAbsentProviderHttpRetryOverride() {
-    ConfigSyncSnapshot snapshot = snapshot(List.of(provider("p")), List.of(), List.of(), List.of());
-
-    String yamlText =
-        exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> providers = (List<Map<String, Object>>) document.get("providers");
-    assertFalse(providers.get(0).containsKey("modelHttpRetryStatusCodes"));
-  }
-
-  /** 导出使用嵌套 execution 并保留 variant。 */
-  @Test
-  void agentExportCarriesExecution() {
-    var configured =
-        agent("a", "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
+  void agentExportsUseFlatBuiltinAndLocalShapes() {
+    Agent builtin =
+        agent("builtin-agent", "m", agentConfig(List.of("tool"), List.of("skill"), List.of()))
+            .toBuilder()
+            .driver("builtin")
             .execution(BuiltinExecution.of(new ModelSelection("m", "default")))
+            .tools(new ArrayList<>(List.of("tool")))
+            .skills(new ArrayList<>(List.of("skill")))
+            .subagentNames(new ArrayList<>())
             .build();
-    var snapshot = snapshot(List.of(), List.of(), List.of(configured), List.of());
-    var document =
-        yaml.parse(
-            exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"))));
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> agents = (List<Map<String, Object>>) document.get("agents");
-    assertEquals(
-        Map.of("driver", "builtin", "settings", Map.of("modelName", "m", "variant", "default")),
-        agents.get(0).get("execution"));
-    assertEquals(Set.of("name", "execution", "config"), agents.get(0).keySet());
-  }
+    Agent local =
+        Agent.builder()
+            .name("local-agent")
+            .driver("local")
+            .runtime("claude")
+            .model("sonnet")
+            .effort("high")
+            .nativeAgent("general-purpose")
+            .launchArgs(List.of("--verbose"))
+            .build();
+    var snapshot = snapshot(List.of(), List.of(), List.of(builtin, local), List.of());
 
-  @Test
-  void exportIncludesEditableFieldsAndSecretsButNoRuntimeState() {
-    ConfigSyncSnapshot snapshot = buildSnapshot();
-    List<ConfigSyncRef> refs =
-        List.of(
-            new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p"),
-            new ConfigSyncRef(ConfigSyncKind.MODELS, "m"),
-            new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"),
-            new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env"),
-            new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings"));
-
-    String yamlText = exporter.export(snapshot, refs);
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> providers = (List<Map<String, Object>>) document.get("providers");
-    assertEquals("p", providers.get(0).get("name"));
-    assertEquals("secret-key", providers.get(0).get("credential"));
-    assertFalse(providers.get(0).containsKey("version"));
-    assertFalse(providers.get(0).containsKey("id"));
-    assertFalse(providers.get(0).containsKey("createTime"));
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> environments =
-        (List<Map<String, Object>>) document.get("environments");
-    assertEquals(
-        RegistrationTokens.hash("token-env"), environments.get(0).get("registrationTokenHash"));
-    assertEquals(
-        "https://studio.example.com",
-        ((Map<?, ?>) environments.get(0).get("daemonConfig")).get("studioUrl"));
-    assertFalse(environments.get(0).containsKey("installConfig"));
-    assertFalse(environments.get(0).containsKey("id"));
-    assertFalse(environments.get(0).containsKey("version"));
-
-    assertTrue(document.get("settings") instanceof Map<?, ?>);
-  }
-
-  @Test
-  void exportOnlySelectedSections() {
-    ConfigSyncSnapshot snapshot = buildSnapshot();
-    String yamlText =
-        exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    assertTrue(document.containsKey("providers"));
-    assertFalse(document.containsKey("models"));
-    assertFalse(document.containsKey("agents"));
-    assertFalse(document.containsKey("settings"));
-  }
-
-  /** 导出的模型 config 携带可选 limit.input，重新导入得到等价配置：带 input 的保留，无 input 的保持无值。 */
-  @Test
-  void modelExportCarriesOptionalInputLimit() {
-    Model withInput =
-        ConfigSyncFixtures.model("p", "m", ConfigSyncFixtures.modelConfigWithInputLimit(500));
-    Model withoutInput = ConfigSyncFixtures.model("p", "plain");
-    ConfigSyncSnapshot snapshot =
-        snapshot(List.of(), List.of(withInput, withoutInput), List.of(), List.of());
-
-    String yamlText =
+    String exported =
         exporter.export(
             snapshot,
             List.of(
-                new ConfigSyncRef(ConfigSyncKind.MODELS, "m"),
-                new ConfigSyncRef(ConfigSyncKind.MODELS, "plain")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
+                ref(ConfigSyncKind.AGENTS, "builtin-agent"),
+                ref(ConfigSyncKind.AGENTS, "local-agent")));
+    Map<String, Object> document = yaml.parse(exported);
     @SuppressWarnings("unchecked")
-    List<Map<String, Object>> models = (List<Map<String, Object>>) document.get("models");
-    @SuppressWarnings("unchecked")
-    Map<String, Object> inputLimit =
-        (Map<String, Object>) ((Map<String, Object>) models.get(0).get("config")).get("limit");
-    assertEquals(500, inputLimit.get("input"));
+    List<Map<String, Object>> agents = (List<Map<String, Object>>) document.get("agents");
+    Map<String, Object> builtinEntry = agents.get(0);
+    assertEquals("builtin", builtinEntry.get("driver"));
+    assertEquals("m", builtinEntry.get("defaultModelName"));
+    assertEquals("default", builtinEntry.get("variant"));
+    assertEquals(List.of("tool"), builtinEntry.get("tools"));
+    assertEquals(List.of("skill"), builtinEntry.get("skills"));
+    assertFalse(builtinEntry.containsKey("execution"));
+    assertFalse(builtinEntry.containsKey("config"));
 
-    ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
-    List<ConfigSyncParser.ModelSpec> specs = parser.parse(yamlText).models();
-    assertEquals(500, specs.get(0).config().getLimit().getInput());
-    assertNull(specs.get(1).config().getLimit().getInput());
+    Map<String, Object> localEntry = agents.get(1);
+    assertEquals("local", localEntry.get("driver"));
+    assertEquals("claude", localEntry.get("runtime"));
+    assertEquals("sonnet", localEntry.get("model"));
+    assertEquals("high", localEntry.get("effort"));
+    assertEquals("general-purpose", localEntry.get("nativeAgent"));
+    assertEquals(List.of("--verbose"), localEntry.get("launchArgs"));
+    assertFalse(localEntry.containsKey("defaultModelName"));
+    assertFalse(localEntry.containsKey("execution"));
+    assertFalse(localEntry.containsKey("config"));
   }
 
   @Test
-  void daemonConfigExportsAsNestedStructureAndParsesBackWithoutSecretsInConfig() {
-    ConfigSyncParser parser = ConfigSyncFixtures.parser(yaml);
-    var spec =
-        parser
-            .parse(ConfigSyncFixtures.resourceYaml("environment-card.yaml"))
-            .environments()
-            .get(0);
-    var env = environment("env");
-    env.setNote(spec.note());
-    env.setDaemonConfig(spec.daemonConfig());
-    var state = snapshot(List.of(), List.of(), List.of(), List.of(env));
-    String exported =
-        exporter.export(state, List.of(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
-    var imported = parser.parse(exported).environments().get(0);
-    assertEquals(spec.note(), imported.note());
-    assertEquals(spec.daemonConfig(), imported.daemonConfig());
-    assertEquals(spec.registrationTokenHash(), imported.registrationTokenHash());
-    assertEquals("https://studio.example.com", imported.daemonConfig().getStudioUrl());
-    assertEquals("http://127.0.0.1:7890", imported.daemonConfig().getProxyUrl());
-    assertFalse(
-        yaml.toMap(imported.daemonConfig(), "daemonConfig").containsKey("registrationTokenHash"));
-  }
-
-  /** 插件条目只导出安装身份与普通值文本：epoch、修订、认证代际/上下文指纹与任何秘密/身份事实都不进入文件。 */
-  @Test
-  void exportPluginCarriesOnlyIdentityAndOrdinaryValues() {
-    String values = "{\"promptAgentName\":\"h3-agent\"}";
-    ConfigSyncSnapshot pluginSnapshot =
-        snapshotWithPlugins(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(ConfigSyncFixtures.pluginRow("acme.plugin", 7L, values)));
-
-    String yamlText =
+  void exportOmitsCredentialsTokenHashesIdentityAndSharedSettings() {
+    var state = snapshot(List.of(provider("p")), List.of(), List.of(), List.of(environment("env")));
+    String text =
         exporter.export(
-            pluginSnapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, "acme.plugin")));
-    Map<String, Object> document = yaml.parse(yamlText);
+            state,
+            List.of(ref(ConfigSyncKind.PROVIDERS, "p"), ref(ConfigSyncKind.ENVIRONMENTS, "env")));
+    Map<String, Object> document = yaml.parse(text);
+
+    assertEquals("kk-studio-user-config-v1", document.get("format"));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> providerEntry =
+        ((List<Map<String, Object>>) document.get("providers")).get(0);
+    assertFalse(providerEntry.containsKey("credential"));
+    assertFalse(providerEntry.containsKey("id"));
+    assertFalse(providerEntry.containsKey("ownerUserId"));
 
     @SuppressWarnings("unchecked")
-    List<Map<String, Object>> plugins = (List<Map<String, Object>>) document.get("plugins");
-    assertEquals(1, plugins.size());
+    Map<String, Object> environmentEntry =
+        ((List<Map<String, Object>>) document.get("environments")).get(0);
+    assertEquals("env", environmentEntry.get("name"));
+    assertTrue(environmentEntry.containsKey("daemonConfig"));
+    assertFalse(environmentEntry.containsKey("registrationToken"));
+    assertFalse(environmentEntry.containsKey("registrationTokenHash"));
+    assertFalse(environmentEntry.containsKey("id"));
+    assertFalse(environmentEntry.containsKey("version"));
+    assertFalse(document.containsKey("settings"));
+    assertFalse(text.contains("secret-key"));
+    assertFalse(text.contains("token-env"));
+  }
+
+  @Test
+  void modelGroupAndSelectedVariantSurvivePortableRoundTrip() {
+    Model selectedModel = model("p", "m", modelConfigWithVariants(List.of("fast", "safe"), "fast"));
+    Model group = groupModel("pool", List.of(groupMember("m", "safe")));
+    var state =
+        snapshot(List.of(provider("p")), List.of(selectedModel, group), List.of(), List.of());
+    String text =
+        exporter.export(
+            state, List.of(ref(ConfigSyncKind.MODELS, "m"), ref(ConfigSyncKind.MODELS, "pool")));
+    var parsed = ConfigSyncFixtures.parser(yaml).parse(text);
+
     assertEquals(
-        Map.of("pluginId", "acme.plugin", "valuesJson", values),
-        plugins.get(0),
-        "plugin entry must carry exactly pluginId and valuesJson");
+        List.of("fast", "safe"),
+        parsed.models().get(0).config().getVariants().stream().map(v -> v.getId()).toList());
+    assertEquals("safe", parsed.models().get(1).group().getMembers().get(0).getVariant());
   }
 
-  /** 普通值文本按原值导出；同名但未选中的插件与其它类别都不出现，重建同一选择得到逐字段一致的文档。 */
-  @Test
-  void exportPluginOnlyWhenSelectedAndIsReimportable() {
-    String values = "{\"promptAgentName\":\"h3-agent\"}";
-    ConfigSyncSnapshot pluginSnapshot =
-        snapshotWithPlugins(
-            List.of(provider("p")),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(
-                ConfigSyncFixtures.pluginRow("acme.plugin", 2L, values),
-                ConfigSyncFixtures.pluginRow("other.plugin", 2L, "{}")));
-
-    String yamlText =
-        exporter.export(
-            pluginSnapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PLUGINS, "other.plugin")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> plugins = (List<Map<String, Object>>) document.get("plugins");
-    assertEquals(1, plugins.size());
-    assertEquals("other.plugin", plugins.get(0).get("pluginId"));
-    assertFalse(document.containsKey("providers"), "unselected kinds must not be exported");
+  private static ConfigSyncRef ref(ConfigSyncKind kind, String name) {
+    return new ConfigSyncRef(kind, name);
   }
 }

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
@@ -19,8 +20,6 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
-import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,54 +29,52 @@ import java.util.Set;
 /**
  * 把 YAML 文档预校验为强类型候选集合。
  *
- * <p>读取每个受支持条目的已知字段后，立即用写入路径共用的校验器校验有效值，再决定是否因未知字段整体 skip。因此「未知字段」不能绕过缺必填或非法值的硬错误， 只有真正满足当前契约的条目才会被
- * skip 上报。未知顶层类别、不支持的 Provider 协议仍是条目级 skip；结构错误、错误类型、非法有效值、缺必填与文件内重复业务名 （含被 skip
- * 的条目）作为导入错误抛出。settings 出现时按完整设置契约在解析期校验。密钥字段的值绝不进入错误文本。
+ * <p>个人文档必须携带当前格式标记，且根类别仅允许
+ * providers、models、agents、environments、plugins。错误格式与旧文档统一安全拒绝。未知条目字段仍按条目契约
+ * skip；结构错误、错误类型、非法有效值、缺必填与文件内重复业务名作为导入错误抛出。密钥字段的值绝不进入错误文本。
  *
  * <p>各分类的字段读取与预校验下沉到同包 {@code *Entries} 协作者；本类只负责类别顺序、文件名唯一性判定与结果装配。
  */
 @Component
 public final class ConfigSyncParser {
 
+  static final String FORMAT = "kk-studio-user-config-v1";
   private static final Set<String> CATEGORIES =
       Set.of(
+          "format",
           ConfigSyncKind.PROVIDERS.wireValue(),
           ConfigSyncKind.MODELS.wireValue(),
           ConfigSyncKind.AGENTS.wireValue(),
           ConfigSyncKind.ENVIRONMENTS.wireValue(),
-          ConfigSyncKind.SETTINGS.wireValue(),
           ConfigSyncKind.PLUGINS.wireValue());
 
   private final ConfigSyncYaml yaml;
   private final ConfigSyncCatalogEntries catalogEntries;
   private final ConfigSyncPlatformEntries platformEntries;
   private final ConfigSyncPluginEntries pluginEntries;
-  private final ConfigSyncSettingsEntries settingsEntries;
 
   public ConfigSyncParser(
       ConfigSyncYaml yaml,
       ProviderService providerService,
       ModelService modelService,
       AgentService agentService,
-      SystemSettingsCodec systemSettingsCodec,
       PluginRegistry pluginRegistry) {
     this.yaml = yaml;
     this.catalogEntries =
         new ConfigSyncCatalogEntries(yaml, providerService, modelService, agentService);
     this.platformEntries = new ConfigSyncPlatformEntries(yaml);
     this.pluginEntries = new ConfigSyncPluginEntries(pluginRegistry);
-    this.settingsEntries = new ConfigSyncSettingsEntries(yaml, systemSettingsCodec);
   }
 
   /** 解析并预校验；返回的候选已剔除被 skip 的条目，重复业务名在返回前判定。 */
   public ParsedDocument parse(String yamlText) {
     Map<String, Object> document = yaml.parse(yamlText);
-    List<ConfigSyncSkipped> skipped = new ArrayList<>();
-    for (String key : document.keySet()) {
-      if (!CATEGORIES.contains(key)) {
-        skipped.add(new ConfigSyncSkipped(null, key, "unknown config category"));
-      }
+    if (!FORMAT.equals(document.get("format")) || !CATEGORIES.containsAll(document.keySet())) {
+      throw DomainException.validation(
+          "config_sync",
+          "unsupported config format; export a personal config using kk-studio-user-config-v1");
     }
+    List<ConfigSyncSkipped> skipped = new ArrayList<>();
 
     List<ProviderSpec> providers =
         parseCategory(document, ConfigSyncKind.PROVIDERS, catalogEntries::parseProvider, skipped);
@@ -90,9 +87,7 @@ public final class ConfigSyncParser {
             document, ConfigSyncKind.ENVIRONMENTS, platformEntries::parseEnvironment, skipped);
     List<PluginSpec> plugins =
         parseCategory(document, ConfigSyncKind.PLUGINS, pluginEntries::parsePlugin, skipped);
-    SystemSettingsSectionsDTO settings = settingsEntries.parseSettings(document, skipped);
-
-    return new ParsedDocument(providers, models, agents, environments, plugins, settings, skipped);
+    return new ParsedDocument(providers, models, agents, environments, plugins, skipped);
   }
 
   /** 按文档顺序读一类条目：读取器返回 {@code null} 表示按契约 skip 该条目，其余进入候选集合；返回前判定文件内业务名唯一。 */
@@ -127,7 +122,6 @@ public final class ConfigSyncParser {
       List<AgentSpec> agents,
       List<EnvironmentSpec> environments,
       List<PluginSpec> plugins,
-      SystemSettingsSectionsDTO settings,
       List<ConfigSyncSkipped> skipped) {}
 
   public record ProviderSpec(String name, ProviderCreateDTO properties) {
@@ -162,8 +156,7 @@ public final class ConfigSyncParser {
     }
   }
 
-  public record EnvironmentSpec(
-      String name, String note, String registrationTokenHash, DaemonConfigDTO daemonConfig) {}
+  public record EnvironmentSpec(String name, String note, DaemonConfigDTO daemonConfig) {}
 
   /**
    * 已安装插件的普通配置条目：安装身份加该插件 schema 归一化后的普通值文本。

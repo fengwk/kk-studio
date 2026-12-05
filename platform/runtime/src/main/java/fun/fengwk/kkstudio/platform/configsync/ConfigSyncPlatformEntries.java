@@ -1,21 +1,19 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.RESOURCE;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.reportUnknownConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.requireObject;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.skipUnknown;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.EnvironmentSpec;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
-/** Environment 条目的读取与预校验。 */
+/** Environment 条目的读取与预校验；只承载可移植的普通 Daemon 配置。 */
 final class ConfigSyncPlatformEntries {
 
   private final ConfigSyncYaml yaml;
@@ -28,30 +26,42 @@ final class ConfigSyncPlatformEntries {
       ConfigSyncEntry entry, List<ConfigSyncSkipped> skipped, List<String> declared) {
     String name = entry.reqName("name");
     declared.add(name);
-    if (entry.contains("installConfig") || entry.contains("operatingSystem")) {
-      throw DomainException.validation(
-          RESOURCE,
-          "environment entry uses removed installConfig/operatingSystem; use daemonConfig");
-    }
-    String tokenHash = entry.reqString("registrationTokenHash");
     String note = entry.optString("note");
     Object configNode = requireObject(entry, "daemonConfig");
+    if (!entry.unknownKeys().isEmpty()) {
+      throw DomainException.validation(RESOURCE, "environment entry contains unsupported fields");
+    }
+    rejectMcpSecrets(configNode);
     List<String> removed = new ArrayList<>();
     Object cleanedConfig =
         yaml.removeUnknownProperties(
             DaemonConfigDTO.class, configNode, entry.path() + ".daemonConfig", removed);
+    if (!removed.isEmpty()) {
+      throw DomainException.validation(
+          RESOURCE, "environment daemonConfig contains unsupported fields");
+    }
     DaemonConfigDTO config =
         yaml.convert(cleanedConfig, DaemonConfigDTO.class, entry.path() + ".daemonConfig");
     EnvironmentService.validateName(name);
-    EnvironmentService.validateRegistrationTokenHash(tokenHash);
     note = EnvironmentService.validateNote(note);
     config = EnvironmentService.validateDaemonConfig(config);
-    if (skipUnknown(entry, ConfigSyncKind.ENVIRONMENTS, name, skipped)) {
-      return null;
+    return new EnvironmentSpec(name, note, config);
+  }
+
+  private static void rejectMcpSecrets(Object configNode) {
+    if (!(configNode instanceof Map<?, ?> configMap)) {
+      return;
     }
-    if (reportUnknownConfig(removed, ConfigSyncKind.ENVIRONMENTS, name, skipped)) {
-      return null;
+    Object mcpServers = configMap.get("mcpServers");
+    if (!(mcpServers instanceof Map<?, ?> servers)) {
+      return;
     }
-    return new EnvironmentSpec(name, note, tokenHash, config);
+    for (Object serverNode : servers.values()) {
+      if (serverNode instanceof Map<?, ?> server
+          && (server.containsKey("env") || server.containsKey("headers"))) {
+        throw DomainException.validation(
+            RESOURCE, "environment MCP secret maps cannot be imported");
+      }
+    }
   }
 }

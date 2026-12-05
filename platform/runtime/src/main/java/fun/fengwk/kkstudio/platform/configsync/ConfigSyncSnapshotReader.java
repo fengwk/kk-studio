@@ -5,34 +5,32 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
+import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /** 读取一次性配置同步快照；插件配置仅包含当前调用者已有的配置行。 */
 @AllArgsConstructor
 @Component
 public class ConfigSyncSnapshotReader {
 
-  private static final String RESOURCE = "system_settings";
-
   private final ProviderRepository providerRepository;
   private final ModelRepository modelRepository;
   private final AgentRepository agentRepository;
   private final EnvironmentRepository environmentRepository;
-  private final SystemSettingsRepository systemSettingsRepository;
   private final PluginConfigurationRepository pluginConfigurationRepository;
   private final PluginRegistry pluginRegistry;
 
@@ -45,10 +43,6 @@ public class ConfigSyncSnapshotReader {
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ConfigSyncSnapshot read(UUID ownerUserId) {
-    SystemSettingsRepository.SystemSettingsRecord settings = systemSettingsRepository.get();
-    if (settings == null) {
-      throw DomainException.notFound(RESOURCE);
-    }
     List<PluginConfigurationRow> plugins =
         pluginConfigurationRepository.findAll(ownerUserId).stream()
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())
@@ -65,12 +59,23 @@ public class ConfigSyncSnapshotReader {
                                 : modelRepository.listGroupMembers(ownerUserId, model.id()))
                         .build())
             .toList();
+    List<Environment> ownerEnvironments = environmentRepository.listNewestFirst(ownerUserId);
+    List<Environment> environments =
+        ownerEnvironments.stream()
+            .filter(environment -> environment.getArchivedAt() == null)
+            .peek(environment -> environment.setRegistrationTokenHash(null))
+            .toList();
+    Set<String> archivedEnvironmentNames =
+        ownerEnvironments.stream()
+            .filter(environment -> environment.getArchivedAt() != null)
+            .map(Environment::getName)
+            .collect(Collectors.toSet());
     return new ConfigSyncSnapshot(
         providerRepository.listAll(ownerUserId),
         models,
-        agentRepository.listAll(ownerUserId).stream().filter(agent -> !agent.archived()).toList(),
-        environmentRepository.listAll(),
-        settings,
+        agentRepository.listAll(ownerUserId),
+        environments,
+        archivedEnvironmentNames,
         plugins);
   }
 }

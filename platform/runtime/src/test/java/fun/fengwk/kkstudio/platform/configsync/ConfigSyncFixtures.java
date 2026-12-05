@@ -57,17 +57,12 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRe
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
-import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -127,12 +122,7 @@ final class ConfigSyncFixtures {
   /** 同上，但带指定安装目录，用于插件条目的解析期校验。 */
   static ConfigSyncParser parser(ConfigSyncYaml yaml, PluginRegistry pluginRegistry) {
     return new ConfigSyncParser(
-        yaml,
-        PROVIDER_SERVICE,
-        MODEL_SERVICE,
-        AGENT_SERVICE,
-        new SystemSettingsCodec(),
-        pluginRegistry);
+        yaml, PROVIDER_SERVICE, MODEL_SERVICE, AGENT_SERVICE, pluginRegistry);
   }
 
   static ModelConfigDTO modelConfig() {
@@ -231,6 +221,7 @@ final class ConfigSyncFixtures {
         .kind(ModelKind.GROUP)
         .name(name)
         .groupConfigJson(GROUP_CONFIG_CODEC.encode(group))
+        .groupMembers(members)
         .version(0L)
         .build();
   }
@@ -245,7 +236,11 @@ final class ConfigSyncFixtures {
   static Agent agent(String name, String modelName, AgentConfigDTO config) {
     return Agent.builder()
         .name(name)
+        .driver("builtin")
         .execution(BuiltinExecution.of(new ModelSelection(modelName, null)))
+        .tools(new ArrayList<>(config.getTools()))
+        .skills(new ArrayList<>(config.getSkills()))
+        .subagentNames(new ArrayList<>(config.getSubagents()))
         .configJson(AGENT_CONFIG_CODEC.encode(config))
         .version(0L)
         .build();
@@ -263,11 +258,6 @@ final class ConfigSyncFixtures {
     return environment;
   }
 
-  static SystemSettingsRepository.SystemSettingsRecord settings(long version) {
-    return new SystemSettingsRepository.SystemSettingsRecord(
-        SystemSettingsTestFixture.DEFAULT, version, Instant.EPOCH, Instant.EPOCH);
-  }
-
   static ConfigSyncSnapshot snapshot(
       List<Provider> providers,
       List<Model> models,
@@ -282,7 +272,7 @@ final class ConfigSyncFixtures {
       List<Agent> agents,
       List<Environment> environments,
       List<PluginConfigurationRow> plugins) {
-    return new ConfigSyncSnapshot(providers, models, agents, environments, settings(1L), plugins);
+    return new ConfigSyncSnapshot(providers, models, agents, environments, Set.of(), plugins);
   }
 
   static final UUID OWNER_USER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -425,20 +415,8 @@ final class ConfigSyncFixtures {
 
   /** 通用「Provider p + Model m」文档基座；具体测试再追加 Agent 等段落。 */
   static String providerAndModelYaml() {
-    return "providers:\n  - name: p\n    providerType: openai\n" + resourceYaml("model-entry.yaml");
-  }
-
-  /** 当前六节 settings 的完整 DTO，便于测试按需改值后重新序列化。 */
-  static SystemSettingsSectionsDTO defaultSettings() {
-    return new SystemSettingsCodec().toSections(SystemSettingsTestFixture.DEFAULT);
-  }
-
-  /** 把完整 sections 序列化为 config sync YAML 文本；settings 出现时必须完整。 */
-  static String settingsYaml(SystemSettingsSectionsDTO sections) {
-    ConfigSyncYaml yaml = new ConfigSyncYaml();
-    Map<String, Object> document = new LinkedHashMap<>();
-    document.put("settings", yaml.toMap(sections, "settings"));
-    return yaml.dump(document);
+    return "format: kk-studio-user-config-v1\nproviders:\n  - name: p\n    providerType: openai\n"
+        + resourceYaml("model-entry.yaml");
   }
 
   static Map<String, Object> mapOf(Object... keyValues) {

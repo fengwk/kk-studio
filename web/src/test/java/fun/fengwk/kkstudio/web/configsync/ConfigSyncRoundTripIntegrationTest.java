@@ -1,0 +1,291 @@
+package fun.fengwk.kkstudio.web.configsync;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockCookie;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import tools.jackson.databind.JsonNode;
+
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.configsync.ConfigSyncYaml;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** PostgreSQL HTTP coverage for portable Local Agents and owner-local catalog references. */
+class ConfigSyncRoundTripIntegrationTest extends ConfigSyncTestSupport {
+
+  @Autowired private StudioAccountService accounts;
+  @Autowired private JdbcTemplate jdbc;
+
+  @Test
+  void localAgentRoundTripsBetweenOwnersWithFlatPortableFieldsAndRejectsBuiltinFields()
+      throws Exception {
+    User source = createUser("config-sync-local-source");
+    User destination = createUser("config-sync-local-destination");
+    String name = "portable_local_" + unique();
+    String sourceYaml = localAgentYaml(name);
+
+    JsonNode created = importYaml(source.cookie(), sourceYaml, false);
+    assertTrue(named(created.path("imported"), name));
+    assertEquals("local", agent(source.cookie(), name).path("driver").asText());
+
+    String portable = exportYaml(source.cookie(), "agents", name);
+    Map<String, Object> document = ConfigSyncTestSupport.parseYaml(portable);
+    assertEquals("kk-studio-user-config-v1", document.get("format"));
+    assertEquals(List.of("format", "agents"), List.copyOf(document.keySet()));
+    @SuppressWarnings("unchecked")
+    Map<String, Object> agent = ((List<Map<String, Object>>) document.get("agents")).getFirst();
+    assertEquals(
+        List.of(
+            "name",
+            "description",
+            "driver",
+            "runtime",
+            "model",
+            "effort",
+            "nativeAgent",
+            "launchArgs"),
+        List.copyOf(agent.keySet()));
+    assertEquals("local", agent.get("driver"));
+    assertEquals("claude", agent.get("runtime"));
+    assertEquals("sonnet", agent.get("model"));
+    assertEquals("high", agent.get("effort"));
+    assertEquals("general-purpose", agent.get("nativeAgent"));
+    assertEquals(List.of("--verbose"), agent.get("launchArgs"));
+
+    JsonNode copied = importYaml(destination.cookie(), portable, false);
+    assertTrue(named(copied.path("imported"), name));
+    JsonNode sourceAgent = agent(source.cookie(), name);
+    JsonNode destinationAgent = agent(destination.cookie(), name);
+    assertEquals("local", destinationAgent.path("driver").asText());
+    assertEquals("claude", destinationAgent.path("runtime").asText());
+    assertEquals("sonnet", destinationAgent.path("model").asText());
+    assertEquals("high", destinationAgent.path("effort").asText());
+    assertEquals("general-purpose", destinationAgent.path("nativeAgent").asText());
+    assertEquals(List.of("--verbose"), textList(destinationAgent.path("launchArgs")));
+    assertNotEquals(sourceAgent.path("id").asText(), destinationAgent.path("id").asText());
+
+    String invalid =
+        localAgentYaml(name + "_invalid")
+            .replace(
+                "    runtime: claude\n",
+                "    defaultModelName: foreign-model\n    runtime: claude\n");
+    mockMvc
+        .perform(
+            post("/api/me/config-sync/check-import")
+                .cookie(destination.cookie())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("yaml", invalid))))
+        .andExpect(status().isBadRequest());
+    assertNull(agent(destination.cookie(), name + "_invalid"));
+  }
+
+  @Test
+  void modelImportCannotResolveAnotherOwnersProvider() throws Exception {
+    User user = createUser("config-sync-model-owner");
+    String adminProvider = "other_owner_provider_" + unique();
+    importYaml(
+        null,
+        "format: kk-studio-user-config-v1\nproviders:\n"
+            + "  - name: "
+            + adminProvider
+            + "\n"
+            + "    providerType: openai\n",
+        false);
+
+    String modelName = "foreign_provider_model_" + unique();
+    Map<String, Object> model = new LinkedHashMap<>();
+    model.put("kind", "MODEL");
+    model.put("name", modelName);
+    model.put("providerName", adminProvider);
+    model.put("modelId", "wire-model");
+    var modelConfig = modelConfig("{}", "1.25");
+    modelConfig.getPricing().setRules(new ArrayList<>());
+    modelConfig.getPricing().setChanges(new ArrayList<>());
+    model.put("config", new ConfigSyncYaml().toMap(modelConfig, "model.config"));
+    String yaml =
+        new ConfigSyncYaml()
+            .dump(Map.of("format", "kk-studio-user-config-v1", "models", List.of(model)));
+
+    JsonNode result = importYaml(user.cookie(), yaml, true);
+
+    assertTrue(result.path("skipped").findValuesAsString("name").contains(modelName));
+    Integer foreignRows =
+        jdbc.queryForObject(
+            "select count(*) from model where owner_user_id = ? and name = ?",
+            Integer.class,
+            user.id(),
+            modelName);
+    assertEquals(0, foreignRows);
+    assertNull(findModel(user.cookie(), modelName));
+    assertNull(findProvider(user.cookie(), adminProvider));
+    assertNotNull(findProvider(null, adminProvider));
+  }
+
+  @Test
+  void environmentRoundTripPreservesOrdinaryMcpWithoutSecretsOrDaemonIdentity() throws Exception {
+    User target = createUser("config-sync-environment-target");
+    String name = "portable_mcp_" + unique();
+    String secret = "private-mcp-" + unique();
+    String sourceId =
+        postData(
+                "/api/platform/environments",
+                Map.of(
+                    "name", name,
+                    "daemonConfig",
+                        Map.of(
+                            "studioUrl",
+                            "https://studio.example.com",
+                            "mcpServers",
+                            Map.of("mcp", Map.of("type", "stdio", "command", "mcp-test"))),
+                    "mcpSecretPatch",
+                        Map.of(
+                            "mcp",
+                            Map.of(
+                                "env",
+                                Map.of(
+                                    "PRIVATE_VALUE",
+                                    Map.of("operation", "SET", "value", secret))))))
+            .path("id")
+            .asText();
+    String file = exportYaml(null, "environments", name);
+    assertTrue(file.contains("mcp-test"));
+    assertFalse(file.contains(secret));
+    assertFalse(file.contains("PRIVATE_VALUE"));
+    assertFalse(file.contains("registrationTokenHash"));
+    assertFalse(file.contains(sourceId));
+    JsonNode result = importYaml(target.cookie(), file, false);
+    assertTrue(named(result.path("imported"), name));
+    assertTrue(named(result.path("credentialsRequired"), name));
+    JsonNode imported = find(get("/api/platform/environments"), target.cookie(), name);
+    assertNotEquals(sourceId, imported.path("id").asText());
+    assertEquals("mcp-test", imported.at("/daemonConfig/mcpServers/mcp/command").asText());
+  }
+
+  private User createUser(String username) {
+    String password = "config-sync-test-password";
+    var created = accounts.create(username, password, StudioRole.USER);
+    String token = accounts.login(username, password).token();
+    return new User(created.id(), new MockCookie(StudioBrowserSession.COOKIE, token));
+  }
+
+  private JsonNode importYaml(Cookie cookie, String yaml, boolean allowPartial) throws Exception {
+    Map<String, Object> requestBody = new LinkedHashMap<>();
+    requestBody.put("yaml", yaml);
+    if (allowPartial) {
+      requestBody.put("allowPartial", true);
+    }
+    var request =
+        post("/api/me/config-sync/import")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(requestBody));
+    if (cookie != null) {
+      request.cookie(cookie);
+    }
+    return data(mockMvc.perform(request).andExpect(status().isOk()).andReturn());
+  }
+
+  private String exportYaml(Cookie cookie, String kind, String name) throws Exception {
+    var request =
+        post("/api/me/config-sync/export")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                objectMapper.writeValueAsString(
+                    Map.of("items", List.of(Map.of("kind", kind, "name", name)))));
+    if (cookie != null) {
+      request.cookie(cookie);
+    }
+    return data(mockMvc.perform(request).andExpect(status().isOk()).andReturn())
+        .path("yaml")
+        .asText();
+  }
+
+  private JsonNode agent(Cookie cookie, String name) throws Exception {
+    return find(get("/api/platform/agents"), cookie, name);
+  }
+
+  private JsonNode findProvider(Cookie cookie, String name) throws Exception {
+    return find(get("/api/platform/providers"), cookie, name);
+  }
+
+  private JsonNode findModel(Cookie cookie, String name) throws Exception {
+    JsonNode models = getDataWithCookie("/api/platform/models", cookie);
+    for (JsonNode model : models) {
+      if (name.equals(model.path("name").asText())) {
+        return model;
+      }
+    }
+    return null;
+  }
+
+  private JsonNode find(MockHttpServletRequestBuilder request, Cookie cookie, String name)
+      throws Exception {
+    if (cookie != null) {
+      request.cookie(cookie);
+    }
+    JsonNode results = data(mockMvc.perform(request).andExpect(status().isOk()).andReturn());
+    for (JsonNode result : results) {
+      if (name.equals(result.path("name").asText())) {
+        return result;
+      }
+    }
+    return null;
+  }
+
+  private JsonNode getDataWithCookie(String path, Cookie cookie) throws Exception {
+    var request = get(path);
+    if (cookie != null) {
+      request.cookie(cookie);
+    }
+    return data(mockMvc.perform(request).andExpect(status().isOk()).andReturn());
+  }
+
+  private static String localAgentYaml(String name) {
+    return "format: kk-studio-user-config-v1\nagents:\n"
+        + "  - name: "
+        + name
+        + "\n"
+        + "    description: portable local agent\n"
+        + "    driver: local\n"
+        + "    runtime: claude\n"
+        + "    model: sonnet\n"
+        + "    effort: high\n"
+        + "    nativeAgent: general-purpose\n"
+        + "    launchArgs: [--verbose]\n";
+  }
+
+  private static boolean named(JsonNode refs, String name) {
+    return refs.findValuesAsString("name").contains(name);
+  }
+
+  private static List<String> textList(JsonNode array) {
+    List<String> values = new ArrayList<>();
+    array.forEach(node -> values.add(node.asText()));
+    return values;
+  }
+
+  private record User(UUID id, Cookie cookie) {}
+
+  private static String unique() {
+    return UUID.randomUUID().toString().substring(0, 8);
+  }
+}

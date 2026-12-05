@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import org.springframework.stereotype.Component;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
@@ -10,10 +9,8 @@ import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
-import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
-import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,8 +24,7 @@ import java.util.UUID;
 /**
  * 导入计划：在事务外完成配置依赖判定。
  *
- * <p>文件条目的静态输入校验（缺必填、类型、有效值、未知字段与 settings 完整性）已在 {@link ConfigSyncParser} 解析期完成；Planner
- * 只负责与快照相关的依赖判定。
+ * <p>文件条目的静态输入校验（缺必填、类型、有效值与未知字段）已在 {@link ConfigSyncParser} 解析期完成；Planner 只负责与快照相关的依赖判定。
  *
  * <p>只做确定性决策，不写数据库；真正写入交给事务内 {@link ConfigSyncApplier}。
  *
@@ -41,9 +37,6 @@ import java.util.UUID;
  */
 @Component
 public final class ConfigSyncPlanner {
-
-  private static final String RESOURCE = "config_sync";
-  private static final String SETTINGS_NAME = "settings";
 
   private final ConfigSyncSnapshotReader snapshotReader;
   private final RuntimeToolCatalogSource toolCatalogSource;
@@ -87,7 +80,6 @@ public final class ConfigSyncPlanner {
       ConfigSyncParser.ParsedDocument document,
       ConfigSyncSnapshot snapshot,
       RuntimeToolCatalog toolCatalog) {
-    rejectEnvironmentTokenConflicts(document.environments(), snapshot);
     List<ConfigSyncSkipped> skipped = new ArrayList<>(document.skipped());
     List<ConfigSyncRef> imported = new ArrayList<>();
 
@@ -107,7 +99,6 @@ public final class ConfigSyncPlanner {
             imported);
     List<ConfigSyncPlan.PluginImport> pluginImports =
         planPlugins(document, snapshot, agents.pool(), skipped, imported);
-    ConfigSyncPlan.SettingsUpdate settingsUpdate = planSettings(document, snapshot, imported);
 
     return new ConfigSyncPlan(
         document.providers(),
@@ -115,7 +106,6 @@ public final class ConfigSyncPlanner {
         environments,
         agents.ordered(),
         pluginImports,
-        settingsUpdate,
         imported,
         skipped);
   }
@@ -190,46 +180,5 @@ public final class ConfigSyncPlanner {
       }
     }
     return null;
-  }
-
-  /** 设置按完整聚合直接生效；携带计划期读到的版本，apply 时以 CAS 写入。 */
-  private static ConfigSyncPlan.SettingsUpdate planSettings(
-      ConfigSyncParser.ParsedDocument document,
-      ConfigSyncSnapshot snapshot,
-      List<ConfigSyncRef> imported) {
-    SystemSettingsSectionsDTO sections = document.settings();
-    if (sections == null) {
-      return null;
-    }
-    // 配置包不是出站授权入口；CAS 同时保护计划期保留的放行规则。
-    sections
-        .getBackendNetwork()
-        .setAllowedPrivateDestinations(
-            snapshot.settings().settings().backendNetwork().allowedPrivateDestinations());
-    // 携带计划期读到的版本：apply 时以 CAS 写入，中间若有并发修改会正常冲突并整体回滚。
-    ConfigSyncPlan.SettingsUpdate settingsUpdate =
-        new ConfigSyncPlan.SettingsUpdate(sections, snapshot.settings().version());
-    imported.add(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, SETTINGS_NAME));
-    return settingsUpdate;
-  }
-
-  /** Environment 只判定与快照身份相关的凭证摘要冲突；摘要格式已由解析期校验。 */
-  private static void rejectEnvironmentTokenConflicts(
-      List<ConfigSyncParser.EnvironmentSpec> specs, ConfigSyncSnapshot snapshot) {
-    Map<String, String> ownerByToken = new LinkedHashMap<>();
-    for (ConfigSyncParser.EnvironmentSpec spec : specs) {
-      String owner = ownerByToken.putIfAbsent(spec.registrationTokenHash(), spec.name());
-      if (owner != null && !owner.equals(spec.name())) {
-        throw DomainException.validation(
-            RESOURCE, "environment registrationToken is used by multiple entries");
-      }
-      for (Environment existing : snapshot.environments()) {
-        if (spec.registrationTokenHash().equals(existing.getRegistrationTokenHash())
-            && !spec.name().equals(existing.getName())) {
-          throw DomainException.validation(
-              RESOURCE, "environment registrationToken is already in use");
-        }
-      }
-    }
   }
 }
