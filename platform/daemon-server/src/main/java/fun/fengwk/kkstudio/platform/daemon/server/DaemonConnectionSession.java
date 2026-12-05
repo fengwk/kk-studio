@@ -430,7 +430,9 @@ final class DaemonConnectionSession implements DaemonSession {
     try {
       result =
           Objects.requireNonNull(
-              executionCallHandler.handle(environmentId, work.call()), "execution call result");
+              executionCallHandler.handle(
+                  environmentId, work.invocationId().toString(), work.call()),
+              "execution call result");
       ControlProtocolCodec.validateBinary(
           Envelope.newBuilder()
               .setMessageType(MessageType.EXECUTION_RESULT)

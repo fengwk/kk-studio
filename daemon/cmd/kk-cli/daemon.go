@@ -13,27 +13,26 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
-	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 )
 
 type executionForwarder struct {
 	mu      sync.RWMutex
-	runtime *daemonruntime.Runtime
+	handler executionipc.Handler
 }
 
 func (f *executionForwarder) call(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
 	f.mu.RLock()
-	runtime := f.runtime
+	handler := f.handler
 	f.mu.RUnlock()
-	if runtime == nil {
+	if handler == nil {
 		return nil, executionipc.ErrUnavailable
 	}
-	return runtime.ForwardExecution(ctx, identity, request)
+	return handler(ctx, identity, request)
 }
 
-func (f *executionForwarder) attach(runtime *daemonruntime.Runtime) {
+func (f *executionForwarder) attach(handler executionipc.Handler) {
 	f.mu.Lock()
-	f.runtime = runtime
+	f.handler = handler
 	f.mu.Unlock()
 }
 

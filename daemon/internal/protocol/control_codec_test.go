@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"bytes"
+	"fmt"
+	"strings"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -168,6 +170,65 @@ func TestCodec_EnvironmentConfig(t *testing.T) {
 		if _, err := MarshalEnvelope(empty); err == nil {
 			t.Fatalf("empty extensions %v accepted", extensions)
 		}
+	}
+}
+
+func TestCodec_EnvironmentConfigMCP(t *testing.T) {
+	makeEnvelope := func(servers ...*McpServer) *Envelope {
+		return testEnvelope(
+			MessageType_ENVIRONMENT_CONFIG,
+			"",
+			&Envelope_EnvironmentConfig{
+				EnvironmentConfig: &EnvironmentConfig{
+					Version: proto.Int64(1),
+					Config:  &DaemonConfiguration{StudioUrl: "https://studio.example", McpServers: servers},
+				},
+			},
+		)
+	}
+	valid := makeEnvelope(
+		&McpServer{
+			Id: "stdio",
+			Transport: &McpServer_Stdio{Stdio: &McpStdio{
+				Command: []string{"mcp", "--stdio"}, Env: map[string]string{"TOKEN": "private-secret"},
+			}},
+		},
+		&McpServer{
+			Id: "http",
+			Transport: &McpServer_Http{Http: &McpHttp{
+				Url: "https://mcp.example/api", Headers: map[string]string{"Authorization": "private-header"},
+			}},
+		},
+	)
+	if _, err := MarshalEnvelope(valid); err != nil {
+		t.Fatalf("valid MCP transports rejected: %v", err)
+	}
+
+	badCases := map[string]*Envelope{
+		"missing transport":  makeEnvelope(&McpServer{Id: "missing"}),
+		"empty command":      makeEnvelope(&McpServer{Id: "empty", Transport: &McpServer_Stdio{Stdio: &McpStdio{}}}),
+		"unsupported scheme": makeEnvelope(&McpServer{Id: "scheme", Transport: &McpServer_Http{Http: &McpHttp{Url: "ftp://mcp.example/api"}}}),
+		"URL credentials":    makeEnvelope(&McpServer{Id: "credentials", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://user:private-secret@mcp.example/api"}}}),
+		"URL query":          makeEnvelope(&McpServer{Id: "query", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://mcp.example/api?token=private-secret"}}}),
+		"too many headers": makeEnvelope(&McpServer{Id: "headers", Transport: &McpServer_Http{Http: &McpHttp{Url: "https://mcp.example/api", Headers: func() map[string]string {
+			values := map[string]string{}
+			for i := 0; i <= maxMCPSecretEntries; i++ {
+				values[fmt.Sprintf("header-%d", i)] = "private-secret"
+			}
+			return values
+		}()}}}),
+		"duplicate ids": makeEnvelope(&McpServer{Id: "duplicate", Transport: &McpServer_Stdio{Stdio: &McpStdio{Command: []string{"mcp"}}}}, &McpServer{Id: "duplicate", Transport: &McpServer_Stdio{Stdio: &McpStdio{Command: []string{"mcp"}}}}),
+	}
+	for name, envelope := range badCases {
+		t.Run(name, func(t *testing.T) {
+			_, err := MarshalEnvelope(envelope)
+			if err == nil {
+				t.Fatal("invalid MCP configuration accepted")
+			}
+			if strings.Contains(err.Error(), "private-secret") {
+				t.Fatalf("validation error disclosed a secret: %v", err)
+			}
+		})
 	}
 }
 

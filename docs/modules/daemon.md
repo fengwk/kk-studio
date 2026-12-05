@@ -20,13 +20,22 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
 `plugin list|call`。命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
-以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 只在本机校验句柄，经当前 READY `control` 流转发执行 ID、回合 ID、
-操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
+以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
 在内存中签发绑定该调用的随机 256 位句柄。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
 调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 每次独立复核执行状态和当前权限。
 IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启恢复。
+
+### 宿主 MCP 与 Studio 插件工具
+
+Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`、`args`）或 Streamable HTTP（`url`）服务。stdio 从 Daemon 的运行环境启动，配置的 `env` 会覆盖同名变量；HTTP 请求使用配置的 `headers`，不跟随重定向。`env` 和 `headers` 只通过写入专用密钥更新设置，Studio 只在认证加密的 `control` 流下发；普通读取、导出、诊断和 Daemon 的设置缓存都不包含密钥。远程 HTTP 服务应使用 HTTPS。
+
+Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
+
+- `kk-cli mcp list [<server>]` 和 `kk-cli plugin list [<plugin>]` 输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。
+- `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。`--key @path` 读取本地 UTF-8 文本作为参数值，不上传文件原件。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。
+- 成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
 
 ## 控制会话与运行时
 

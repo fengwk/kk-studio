@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.protocol;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -8,6 +9,14 @@ import org.junit.jupiter.api.Test;
 
 /** 运行快照配置状态、LSP 列表与 host 结构的分支契约。 */
 class ControlProtocolValidatorSnapshotTest {
+
+  private static Envelope environmentConfig(DaemonConfiguration config) {
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.ENVIRONMENT_CONFIG)
+        .setEnvironmentId(ControlProtocolFixtures.ENVIRONMENT_ID)
+        .setEnvironmentConfig(EnvironmentConfig.newBuilder().setVersion(1).setConfig(config))
+        .build();
+  }
 
   private static Envelope runtimeStatus(RuntimeStatus status) {
     return Envelope.newBuilder()
@@ -31,6 +40,59 @@ class ControlProtocolValidatorSnapshotTest {
         .setRevision(1)
         .setStatus(
             RuntimeBody.newBuilder().setDaemonVersion("1.2.3").setConfiguration(configuration));
+  }
+
+  @Test
+  void validatesMcpTransportsDimensionsAndUrlsWithoutReflectingSecrets() {
+    DaemonConfiguration valid =
+        DaemonConfiguration.newBuilder()
+            .setStudioUrl("https://studio.example")
+            .addMcpServers(
+                McpServer.newBuilder()
+                    .setId("stdio")
+                    .setStdio(
+                        McpStdio.newBuilder()
+                            .addCommand("mcp")
+                            .addCommand("--stdio")
+                            .putEnv("TOKEN", "private-token")))
+            .addMcpServers(
+                McpServer.newBuilder()
+                    .setId("http")
+                    .setHttp(
+                        McpHttp.newBuilder()
+                            .setUrl("https://mcp.example/api")
+                            .putHeaders("Authorization", "private-header")))
+            .build();
+    assertDoesNotThrow(() -> ControlProtocolCodec.encodeBinary(environmentConfig(valid)));
+
+    Envelope invalidUrl =
+        environmentConfig(
+            DaemonConfiguration.newBuilder()
+                .setStudioUrl("https://studio.example")
+                .addMcpServers(
+                    McpServer.newBuilder()
+                        .setId("bad-url")
+                        .setHttp(
+                            McpHttp.newBuilder()
+                                .setUrl("https://mcp.example/api?token=private-token")))
+                .build());
+    ControlProtocolException urlError =
+        assertThrows(
+            ControlProtocolException.class, () -> ControlProtocolCodec.encodeBinary(invalidUrl));
+    assertFalse(urlError.getMessage().contains("private-token"));
+
+    McpHttp.Builder oversizedHeaders = McpHttp.newBuilder().setUrl("https://mcp.example/api");
+    for (int index = 0; index <= ControlProtocolValidator.MAX_MCP_SECRET_ENTRIES; index++) {
+      oversizedHeaders.putHeaders("header-" + index, "private-header");
+    }
+    DaemonConfiguration tooManyHeaders =
+        DaemonConfiguration.newBuilder()
+            .setStudioUrl("https://studio.example")
+            .addMcpServers(McpServer.newBuilder().setId("headers").setHttp(oversizedHeaders))
+            .build();
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolCodec.encodeBinary(environmentConfig(tooManyHeaders)));
   }
 
   @Test

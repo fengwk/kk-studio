@@ -331,13 +331,15 @@ class DaemonConfigCodecTest {
   void redactsAllMcpSecretsWithoutMutatingPersistedConfig() throws Exception {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(
-            "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"api\":{\"type\":\"http\","
-                + "\"url\":\"https://mcp.example/api\",\"headers\":{\"Authorization\":\"private-header\"},"
-                + "\"env\":{\"TOKEN\":\"private-env\"}}}}");
+            "{\"studioUrl\":\"https://host\",\"mcpServers\":{"
+                + "\"search\":{\"type\":\"stdio\",\"command\":\"mcp\","
+                + "\"env\":{\"TOKEN\":\"private-env\"}},"
+                + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
+                + "\"headers\":{\"Authorization\":\"private-header\"}}}}");
     DaemonConfigDTO publicConfig = DaemonConfigCodec.redact(config);
-    assertNull(publicConfig.getMcpServers().get("api").getEnv());
+    assertNull(publicConfig.getMcpServers().get("search").getEnv());
     assertNull(publicConfig.getMcpServers().get("api").getHeaders());
-    assertEquals("private-env", config.getMcpServers().get("api").getEnv().get("TOKEN"));
+    assertEquals("private-env", config.getMcpServers().get("search").getEnv().get("TOKEN"));
     assertEquals(
         "private-header", config.getMcpServers().get("api").getHeaders().get("Authorization"));
     String publicJson = DaemonConfigCodec.tree(config).toString();
@@ -350,22 +352,34 @@ class DaemonConfigCodecTest {
   @Test
   void appliesMcpSecretPatchesWithoutMutatingEitherConfig() {
     DaemonConfigDTO current = basic();
-    DaemonMcpServerConfiguration previousServer = new DaemonMcpServerConfiguration();
-    previousServer.setType("stdio");
-    previousServer.setCommand("mcp");
-    previousServer.setEnv(new LinkedHashMap<>());
-    previousServer.getEnv().put("KEEP", "old");
-    previousServer.getEnv().put("REMOVE", "old");
-    previousServer.setHeaders(new LinkedHashMap<>());
-    previousServer.getHeaders().put("KEEP_AUTH", "old");
-    previousServer.getHeaders().put("REMOVE_AUTH", "old");
-    current.setMcpServers(new LinkedHashMap<>(Map.of("server", previousServer)));
+    DaemonMcpServerConfiguration previousStdio = new DaemonMcpServerConfiguration();
+    previousStdio.setType("stdio");
+    previousStdio.setCommand("mcp");
+    previousStdio.setEnv(new LinkedHashMap<>());
+    previousStdio.getEnv().put("KEEP", "old");
+    previousStdio.getEnv().put("REMOVE", "old");
+    DaemonMcpServerConfiguration previousHttp = new DaemonMcpServerConfiguration();
+    previousHttp.setType("http");
+    previousHttp.setUrl("https://mcp.example/api");
+    previousHttp.setHeaders(new LinkedHashMap<>());
+    previousHttp.getHeaders().put("KEEP_AUTH", "old");
+    previousHttp.getHeaders().put("REMOVE_AUTH", "old");
+    Map<String, DaemonMcpServerConfiguration> previousServers = new LinkedHashMap<>();
+    previousServers.put("search", previousStdio);
+    previousServers.put("api", previousHttp);
+    current.setMcpServers(previousServers);
 
     DaemonConfigDTO input = basic();
-    DaemonMcpServerConfiguration inputServer = new DaemonMcpServerConfiguration();
-    inputServer.setType("stdio");
-    inputServer.setCommand("mcp");
-    input.setMcpServers(new LinkedHashMap<>(Map.of("server", inputServer)));
+    DaemonMcpServerConfiguration inputStdio = new DaemonMcpServerConfiguration();
+    inputStdio.setType("stdio");
+    inputStdio.setCommand("mcp");
+    DaemonMcpServerConfiguration inputHttp = new DaemonMcpServerConfiguration();
+    inputHttp.setType("http");
+    inputHttp.setUrl("https://mcp.example/api");
+    Map<String, DaemonMcpServerConfiguration> inputServers = new LinkedHashMap<>();
+    inputServers.put("search", inputStdio);
+    inputServers.put("api", inputHttp);
+    input.setMcpServers(inputServers);
     McpSecretUpdateDTO patch = new McpSecretUpdateDTO();
     patch.setEnv(
         new LinkedHashMap<>(
@@ -373,7 +387,8 @@ class DaemonConfigCodecTest {
                 "KEEP", SecretUpdate.keep(),
                 "UPDATE", SecretUpdate.set("new"),
                 "REMOVE", SecretUpdate.clear())));
-    patch.setHeaders(
+    McpSecretUpdateDTO httpPatch = new McpSecretUpdateDTO();
+    httpPatch.setHeaders(
         new LinkedHashMap<>(
             Map.of(
                 "KEEP_AUTH", SecretUpdate.keep(),
@@ -381,21 +396,21 @@ class DaemonConfigCodecTest {
                 "REMOVE_AUTH", SecretUpdate.clear())));
 
     DaemonConfigDTO updated =
-        DaemonConfigCodec.applySecretUpdates(input, current, Map.of("server", patch));
-    assertEquals("old", updated.getMcpServers().get("server").getEnv().get("KEEP"));
-    assertEquals("new", updated.getMcpServers().get("server").getEnv().get("UPDATE"));
-    assertFalse(updated.getMcpServers().get("server").getEnv().containsKey("REMOVE"));
-    assertEquals("old", updated.getMcpServers().get("server").getHeaders().get("KEEP_AUTH"));
-    assertEquals(
-        "header-new", updated.getMcpServers().get("server").getHeaders().get("UPDATE_AUTH"));
-    assertFalse(updated.getMcpServers().get("server").getHeaders().containsKey("REMOVE_AUTH"));
+        DaemonConfigCodec.applySecretUpdates(
+            input, current, Map.of("search", patch, "api", httpPatch));
+    assertEquals("old", updated.getMcpServers().get("search").getEnv().get("KEEP"));
+    assertEquals("new", updated.getMcpServers().get("search").getEnv().get("UPDATE"));
+    assertFalse(updated.getMcpServers().get("search").getEnv().containsKey("REMOVE"));
+    assertEquals("old", updated.getMcpServers().get("api").getHeaders().get("KEEP_AUTH"));
+    assertEquals("header-new", updated.getMcpServers().get("api").getHeaders().get("UPDATE_AUTH"));
+    assertFalse(updated.getMcpServers().get("api").getHeaders().containsKey("REMOVE_AUTH"));
     assertEquals(
         List.of("KEEP", "UPDATE"),
-        List.copyOf(updated.getMcpServers().get("server").getEnv().keySet()));
-    assertNull(input.getMcpServers().get("server").getEnv());
-    assertNull(input.getMcpServers().get("server").getHeaders());
-    assertEquals("old", current.getMcpServers().get("server").getEnv().get("REMOVE"));
-    assertEquals("old", current.getMcpServers().get("server").getHeaders().get("REMOVE_AUTH"));
+        List.copyOf(updated.getMcpServers().get("search").getEnv().keySet()));
+    assertNull(input.getMcpServers().get("search").getEnv());
+    assertNull(input.getMcpServers().get("api").getHeaders());
+    assertEquals("old", current.getMcpServers().get("search").getEnv().get("REMOVE"));
+    assertEquals("old", current.getMcpServers().get("api").getHeaders().get("REMOVE_AUTH"));
   }
 
   @Test
@@ -451,7 +466,9 @@ class DaemonConfigCodecTest {
         "{\"studioUrl\":\"https://host\",\"localAgent\":{\"maxConcurrentSessions\":4294967297}}",
         "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api?token=value\"}}}",
         "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\"}}}",
-        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"url\":\"https://host\"}}}"
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"url\":\"https://host\"}}}",
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"stdio\",\"command\":\"mcp\",\"headers\":{\"Authorization\":\"secret\"}}}}",
+        "{\"studioUrl\":\"https://host\",\"mcpServers\":{\"x\":{\"type\":\"http\",\"url\":\"https://host/api\",\"env\":{\"TOKEN\":\"secret\"}}}}"
       })
   void rejectsInvalidNewConfigShapes(String json) {
     assertThrows(IllegalArgumentException.class, () -> DaemonConfigCodec.read(json));

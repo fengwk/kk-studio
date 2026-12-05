@@ -21,13 +21,16 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 class ExecutionOperationsTest {
   private static final UUID ACTOR = UUID.randomUUID();
@@ -86,6 +89,41 @@ class ExecutionOperationsTest {
             EnvironmentId.parse(ENVIRONMENT.toString()),
             call(UUID.randomUUID(), ENVIRONMENT.toString(), "env.list"));
     assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
+  }
+
+  @Test
+  void dispatchesControlInvocationIdToOperation() {
+    var seenOperationId = new AtomicReference<String>();
+    var handler =
+        new ExecutionOperations(
+            lookup,
+            List.of(
+                new ExecutionOperations.Operation() {
+                  @Override
+                  public String name() {
+                    return "test";
+                  }
+
+                  @Override
+                  public ExecutionResult execute(
+                      ExecutionLookup.Execution execution, List<String> args) {
+                    return ExecutionOperations.success(json, Map.of("ok", true));
+                  }
+
+                  @Override
+                  public ExecutionResult execute(
+                      ExecutionLookup.Execution execution, List<String> args, String operationId) {
+                    seenOperationId.set(operationId);
+                    return ExecutionOperations.success(json, Map.of("ok", true));
+                  }
+                }));
+
+    handler.handle(
+        EnvironmentId.parse(ENVIRONMENT.toString()),
+        "daemon-message-id",
+        call(TURN, ENVIRONMENT.toString(), "test"));
+
+    assertEquals("daemon-message-id", seenOperationId.get());
   }
 
   @Test

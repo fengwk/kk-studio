@@ -24,6 +24,10 @@
 | `minimax-mavis` | MiniMax Mavis | DeepLink | 有（15 个独立工具） | 无 | MiniMax Mavis 网关工具集（搜索、多模态理解、语音与媒体生成） |
 | `opencli` | OpenCLI | StaticKey | 无 | 有（2 个图形适配器） | 桥接 OpenCLI Hub，提供 ChatGPT 图像生成与即梦视频生成节点 |
 
+## 执行期插件工具
+
+Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅签名，用 `kk-cli plugin call <plugin>.<tool>` 调用。Studio 根据执行记录解析 Actor 与 Session，以 `(ownerUserId, pluginId)` 租用 Actor 自己的实例，持有租约直到调用结束；命令不能指定或读取其他所有者的实例。参数和内联工具结果遵循 [Daemon 的工具命令约定](daemon.md#宿主-mcp-与-studio-插件工具)。当前执行期入口支持非文件参数和内联结果；需要操作范围 Blob 引用的文件参数、以及插件返回的 Blob 资源引用，不通过此命令传递。
+
 ---
 
 ## ComfyUI 插件

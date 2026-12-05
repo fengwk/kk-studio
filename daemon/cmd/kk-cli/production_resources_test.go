@@ -60,7 +60,7 @@ func TestProductionStartupRecoversFromLoginEnvironmentFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer cleanupNetworks()
-	manager, err := startEnvironmentConfig(initial, facade, networks, load)
+	manager, err := startEnvironmentConfig(initial, facade, networks, load, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

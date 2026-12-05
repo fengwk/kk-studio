@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/toolcli"
 )
 
 // Exercise the stdout/stderr boundary for a successful bind and malformed arguments.
@@ -110,8 +111,13 @@ func TestExecutionCommands(t *testing.T) {
 	if got.Operation != executionipc.EnvExec || !reflect.DeepEqual(got.Args, args[2:]) || out.String() != "{\"status\":\"ok\"}\n" {
 		t.Fatal("execution operation, operands, or output changed")
 	}
-	if err := run(ctx, []string{"mcp", "list"}, &out, nil); !errors.Is(err, executionipc.ErrUnavailable) {
-		t.Fatalf("expected unavailable error, got %v", err)
+	if err := run(ctx, []string{"mcp", "list"}, &out, nil); err == nil {
+		t.Fatal("expected unavailable error")
+	} else {
+		var cliErr *toolcli.CLIError
+		if !errors.As(err, &cliErr) || cliErr.Target != "mcp" || cliErr.Tool != "list" || cliErr.Issue != "tool operation is unavailable" {
+			t.Fatalf("expected structured unavailable error, got %#v (%v)", cliErr, err)
+		}
 	}
 	for _, action := range []string{"read", "edit", "search"} {
 		if err := run(ctx, []string{"env", action}, &out, nil); err == nil || !strings.Contains(err.Error(), "unknown subcommand") {

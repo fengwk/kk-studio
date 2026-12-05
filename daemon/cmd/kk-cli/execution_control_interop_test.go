@@ -12,6 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/coding"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -76,7 +77,9 @@ func TestExecutionControlPeer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forwarder.attach(core)
+	mcpServers := hostmcp.New(ctx)
+	defer mcpServers.Close()
+	forwarder.attach(executionTools(core.ForwardExecution, mcpServers, storage, data))
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
