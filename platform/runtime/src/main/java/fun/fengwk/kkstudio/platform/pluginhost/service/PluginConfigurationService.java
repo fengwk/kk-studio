@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationConfigurationException;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.FixedPluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginAuthAttemptRow;
@@ -331,6 +332,8 @@ public final class PluginConfigurationService {
         plugin.configure(
             config, contextFactory.create(new FixedPluginCredentialAccess(candidate)))) {
       // configure 成功即可；实例立即关闭。
+    } catch (DestinationConfigurationException error) {
+      throw DomainException.validation(RESOURCE, error.getMessage());
     } catch (RuntimeException error) {
       log.debug(
           "Plugin {} rejected the candidate configuration: {}",

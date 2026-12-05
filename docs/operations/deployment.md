@@ -226,7 +226,7 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 先在“设置 → 同步”导出配置，执行 reset 的 `--dry-run`，确认数据范围、备份与恢复方案，
 再批准停机和实际执行。初始化当前 Schema 后，通过当前用户 Config Sync 导入个人配置 YAML；配置文件不携带 Provider 凭据或 Environment 注册身份，因此须在目标实例通过凭据管理与正常绑定流程分别完成准备。
 会话、空间、画布、运行历史与 Blob 引用保留在冻结库/备份中，新的入口无法直接访问它们。
-管理员系统设置须通过独立 system-settings Config Sync 流程迁移；目标实例的 `backendNetwork`（包括出站 allowlist 和代理）保持本地现值。Plugin 认证秘密与部署级配置另行准备。ComfyUI/OpenCLI 启用配置在实际 runtime outbound policy 接入前 fail-closed，停用配置可以导入；不可手动绕过。结构调整仅允许通过配置导出备份后由数据所有者授权重建，严禁在已有部署或共享数据库上就地执行未授权改动。
+管理员系统设置须通过独立 system-settings Config Sync 流程迁移；目标实例的 `backendNetwork`（包括 `allowedPrivateDestinations` 出站 allowlist 和代理）保持本地现值。Plugin 认证秘密与部署级配置另行准备。ComfyUI/OpenCLI 启用配置在配置保存、Config Sync 预检/应用及运行时装配时执行出站目标校验；OpenCLI 连接检查也校验目标。部署须按需在目标实例 allowlist 中放行 ComfyUI/OpenCLI 的精确主机名或地址网段。结构调整仅允许通过配置导出备份后由数据所有者授权重建，严禁在已有部署或共享数据库上就地执行未授权改动。
 reset 不删除 S3 对象；这些对象仍受备份恢复策略保护，不能凭新库无引用就清理。
 
 验收完成且确认备份可恢复后，可用 `reset-database.sh --cleanup-snapshots --dry-run`
@@ -399,17 +399,11 @@ loopback proxy。供应链镜像扫描从宿主 `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_
 build 参数，并在设置 `SUPPLY_CHAIN_MAVEN_BUILD_OPTS` 时把它作为 `KK_STUDIO_MAVEN_BUILD_OPTS` 一并传入；
 报告中的这些值会被脱敏。这些 build 参数不会自动进入 App/Daemon runtime。
 
-Backend 的运行代理在 **系统设置 → 网络**（`backendNetwork`）保存，只配置一个无认证 HTTP 代理地址
-`http://host:port`；HTTPS 请求通过 CONNECT。地址留空即强制直连，不继承宿主环境变量。
-保存后新发起的 Backend HTTP 请求使用新代理，无需重启；在途请求和响应流继续完成，
-无模型、Git 或插件单独覆盖。绕过规则用逗号分隔，
-支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR，例如
-`localhost,127.*,::1,192.168.0.0/16,minio,*.internal`；CIDR 只按目标 URL 中的数值 IP 逐位匹配，
-不为域名解析 DNS，按域名访问的内网服务仍应写域名规则。不支持 SOCKS、代理认证或 TLS 到代理。
-代理失败不会自动改为直连。
-本机/内网 S3、Hub、ComfyUI 应纳入绕过规则；多节点代理地址必须对每个节点可达，
-容器里的 `127.0.0.1` 不是宿主机。公网媒体下载即使走代理也要求 Backend 正向解析
-并校验全部地址，CONNECT 固定到已校验 IP，不能用代理绕过公网地址准入。
+Backend 的运行网络策略在 **系统设置 → 网络**（`backendNetwork`）保存，分为目的地 allowlist 与代理设置。管理员使用 `allowedPrivateDestinations` 配置逗号分隔的精确主机名或 CIDR，授权需要访问的私网目标；未列出的私网、loopback、link-local 与特殊 IP 默认拒绝。规则不因用户配置或 Config Sync 而扩大。Provider/模型与服务端 Plugin 出站请求校验目标的全部 DNS 答案，并将连接固定到同次解析中已校验的地址。
+
+`proxyUrl` 配置一个无认证 HTTP 代理地址 `http://host:port`；HTTPS 请求通过 CONNECT。地址留空即强制直连，不继承宿主环境变量。保存后新发起的 Backend HTTP 请求使用新设置，无需重启；在途请求和响应流继续完成。不支持 SOCKS、代理认证或 TLS 到代理；代理失败不会自动改为直连。`noProxyHosts` 是独立的路由绕过规则，用逗号分隔，支持主机、域名后缀、IP、可选端口、`*` 与 IPv4/IPv6 CIDR，例如 `localhost,127.*,::1,192.168.0.0/16,minio,*.internal`；CIDR 只按目标 URL 中的数值 IP 逐位匹配，不为域名解析 DNS。
+
+Provider、ComfyUI、OpenCLI 与 Mavis API 需要直连；设置代理时，为这些目标配置 `noProxyHosts`。绕过代理不等于放行私网目的地。Media staging 的远端 GET 与预签名 Storage PUT 可直连，也可经固定到已校验 IP 的 HTTP CONNECT 隧道；私网 Storage 同样需要管理员放行。多节点代理地址必须对每个节点可达，容器里的 `127.0.0.1` 不是宿主机。相关 HTTP 请求不自动跟随重定向，目标只做策略校验，不联系或转发凭据。
 
 Daemon 的运行代理不来自该设置：每张卡片使用自己的 `daemonConfig.proxyUrl`，`null` 表示明确直连；
 Bash、LSP、code-server 与 IDE 终端保留宿主真实代理环境，不被卡片代理改写。安装/覆盖下载继承执行时的

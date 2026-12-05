@@ -82,7 +82,7 @@ class OpenCliHubClientTest {
     try {
       ProxySelector.setDefault(selector);
       OpenCliHubClient proxied =
-          new OpenCliHubClient(
+          OpenCliHubClientTestFixture.client(
               openCliSettings("http://unresolvable.invalid", 121_000), mapper, credentials);
       assertEquals(
           "/resources/proxy/source.png",
@@ -101,7 +101,7 @@ class OpenCliHubClientTest {
     server.start();
     settings = openCliSettings("http://127.0.0.1:" + server.getAddress().getPort(), 121_000);
     credentials = fakeCredentialAccess(API_KEY, "instance-1");
-    client = new OpenCliHubClient(settings, mapper, credentials);
+    client = OpenCliHubClientTestFixture.client(settings, mapper, credentials);
   }
 
   @AfterEach
@@ -260,7 +260,7 @@ class OpenCliHubClientTest {
           respond(exchange, 200, envelope(execution("exec-1", "PENDING", false, "", "[]")));
         });
     OpenCliHubClient anonymousClient =
-        new OpenCliHubClient(settings, mapper, fakeCredentialAccess(API_KEY, null));
+        OpenCliHubClientTestFixture.client(settings, mapper, fakeCredentialAccess(API_KEY, null));
     try {
       anonymousClient.execute(List.of("chatgpt-agent", "ask", "prompt"), 1000L);
     } finally {
@@ -411,7 +411,8 @@ class OpenCliHubClientTest {
 
     // IPv6 baseUrl 正常支持
     OpenCliHubClient ipv6Client =
-        new OpenCliHubClient(openCliSettings("http://[::1]:8080", 130_000), mapper, credentials);
+        OpenCliHubClientTestFixture.client(
+            openCliSettings("http://[::1]:8080", 130_000), mapper, credentials);
     ipv6Client.close();
   }
 

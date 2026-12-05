@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableReason;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
@@ -1121,7 +1122,11 @@ class StoragePluginResourceGatewayTest {
   void publicConstructorWiresRealTransportAndClosesIdempotently() throws IOException {
     StoragePluginResourceGateway publicGateway =
         new StoragePluginResourceGateway(
-            sessionBlobRefManager, storageBlobManager, storageUploadService, properties);
+            sessionBlobRefManager,
+            storageBlobManager,
+            storageUploadService,
+            properties,
+            mock(OutboundDestinationResolver.class));
     publicGateway.close();
     publicGateway.close();
   }

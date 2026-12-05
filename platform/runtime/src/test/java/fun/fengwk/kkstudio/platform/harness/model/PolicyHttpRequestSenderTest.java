@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
 import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.ProxySelector;
@@ -126,6 +129,93 @@ class PolicyHttpRequestSenderTest {
     }
   }
 
+  /** The three plugin API clients share this route; preflight never authorizes the next request. */
+  @Test
+  void pluginRequestsPinFreshCheckedAddressesAndNeverSendCredentialsToRedirectTargets()
+      throws Exception {
+    AtomicInteger lookups = new AtomicInteger();
+    AtomicInteger hits = new AtomicInteger();
+    AtomicInteger redirected = new AtomicInteger();
+    AtomicReference<String> hostHeader = new AtomicReference<>();
+    AtomicReference<String> authorization = new AtomicReference<>();
+    AtomicReference<String> redirectHost = new AtomicReference<>("untrusted.test");
+    InetAddress loopback = InetAddress.getByName("127.0.0.1");
+    InetAddress publicAddress = InetAddress.getByName("93.184.215.14");
+    HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+    int port = server.getAddress().getPort();
+    server.createContext(
+        "/",
+        exchange -> {
+          try (exchange) {
+            hits.incrementAndGet();
+            hostHeader.set(exchange.getRequestHeaders().getFirst("Host"));
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            exchange
+                .getResponseHeaders()
+                .set("Location", "http://" + redirectHost.get() + ":" + port + "/target");
+            exchange.sendResponseHeaders(302, -1);
+          }
+        });
+    server.createContext(
+        "/target",
+        exchange -> {
+          try (exchange) {
+            redirected.incrementAndGet();
+            exchange.sendResponseHeaders(204, -1);
+          }
+        });
+    server.start();
+    var allowlist = new AtomicReference<>("trusted.test,allowed-redirect.test");
+    var resolver =
+        new OutboundDestinationResolver(
+            () -> new OutboundDestinationPolicy(allowlist.get()),
+            host -> {
+              if (host.equals("trusted.test") && lookups.getAndIncrement() == 0) {
+                return new InetAddress[] {publicAddress};
+              }
+              return new InetAddress[] {loopback};
+            });
+    Duration budget = Duration.ofSeconds(3);
+    URI origin = URI.create("http://trusted.test:" + port);
+    HttpRequest request =
+        HttpRequest.newBuilder(origin)
+            .timeout(budget)
+            .header("Authorization", "Bearer test-fixture")
+            .build();
+    try (var sender = new PolicyHttpRequestSender(directProxySelector(), resolver)) {
+      var client = sender.pluginClient();
+      client.validate(origin);
+      allowlist.set("");
+      var blocked = assertThrows(DestinationException.class, () -> client.send(request, budget));
+      assertEquals("Outbound destination is not allowed", blocked.getMessage());
+      assertEquals(0, hits.get());
+
+      allowlist.set("trusted.test,allowed-redirect.test");
+      var redirectBlocked =
+          assertThrows(DestinationException.class, () -> client.send(request, budget));
+      assertEquals(
+          "Outbound redirect blocked: Outbound destination is not allowed",
+          redirectBlocked.getMessage());
+      assertEquals(
+          3, lookups.get()); // Validation and two sends, never a second lookup during connect.
+      assertEquals(1, hits.get());
+      assertEquals("trusted.test:" + port, hostHeader.get());
+      assertEquals("Bearer test-fixture", authorization.get());
+      assertEquals(0, redirected.get());
+
+      redirectHost.set("allowed-redirect.test");
+      var response = client.send(request, budget);
+      try (var body = response.body()) {
+        assertEquals(302, response.statusCode());
+        assertEquals(-1, body.read());
+      }
+      assertEquals(2, hits.get());
+      assertEquals(0, redirected.get());
+    } finally {
+      server.stop(0);
+    }
+  }
+
   private static PolicyHttpRequestSender sender(String allowedDestinations) {
     return sender(allowedDestinations, directProxySelector());
   }
@@ -133,7 +223,9 @@ class PolicyHttpRequestSenderTest {
   private static PolicyHttpRequestSender sender(
       String allowedDestinations, ProxySelector proxySelector) {
     return new PolicyHttpRequestSender(
-        proxySelector, () -> new OutboundDestinationPolicy(allowedDestinations));
+        proxySelector,
+        new OutboundDestinationResolver(
+            () -> new OutboundDestinationPolicy(allowedDestinations), InetAddress::getAllByName));
   }
 
   private static ProxySelector directProxySelector() {

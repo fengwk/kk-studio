@@ -1,7 +1,7 @@
 package fun.fengwk.kkstudio.platform.pluginhost.resource;
 
-import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.classic.methods.HttpPut;
 import org.apache.hc.client5.http.config.ConnectionConfig;
 import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
@@ -11,10 +11,14 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.client5.http.ssl.TlsSocketStrategy;
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.http.io.entity.InputStreamEntity;
 import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient.DestinationException;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 
 import java.io.FileNotFoundException;
 import java.io.FilterInputStream;
@@ -22,9 +26,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -32,38 +35,45 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
- * HTTP 媒体传输的生产实现：下载与预签名上传使用互不干扰的两条客户端路径。
+ * HTTP 媒体传输的生产实现：远端下载与预签名上传共享同一出站策略与连接路由。
  *
  * <ul>
- *   <li><b>GET</b>：使用 Apache HttpClient5，路由阶段通过 {@link PublicAddressDnsResolver} 单次解析并校验全部地址， 直连和代理
- *       CONNECT 都固定到已校验 IP，TLS/HTTP 名称保留原域名。代理自身使用普通系统 DNS； 禁用自动重定向与重试，连接/响应空闲超时由配置给出，总期限仍由网关看门狗施加。
- *   <li><b>PUT</b>：使用 JDK {@link HttpClient} 直传预签名地址。该地址由本部署的 Storage 签发，可信且可能位于内网，因此这里不施加公网地址策略；
- *       请求体直接从临时文件流式发出，不把内容读进内存。
+ *   <li>GET 与预签名 PUT 均使用 Apache HttpClient5，由共享 {@link OutboundDestinationResolver} 对实际 DNS
+ *       答案统一执行部署出站策略；直连和 HTTP 代理 CONNECT 都固定到已校验 IP，TLS/HTTP 名称保留原域名。代理自身使用普通系统
+ *       DNS。自动重定向与重试均禁用，文件上传保持流式。
  * </ul>
  */
 final class HttpRemoteMediaTransport implements RemoteMediaTransport {
 
   private final CloseableHttpClient downloadClient;
-  private final HttpClient uploadClient;
+  private final OutboundDestinationResolver destinationResolver;
 
-  HttpRemoteMediaTransport(Duration connectTimeout, DnsResolver dnsResolver) {
-    this(connectTimeout, dnsResolver, null, ProxySelector.getDefault());
+  HttpRemoteMediaTransport(
+      Duration connectTimeout, OutboundDestinationResolver destinationResolver) {
+    this(connectTimeout, destinationResolver, null, ProxySelector.getDefault());
   }
 
-  /** 测试装配：可额外注入只面向本地测试服务器的 socket 策略，生产装配不注入并使用 JDK 默认信任与主机名校验。 */
+  /** 测试装配：可注入只面向本地测试服务器的 TLS 策略；生产使用系统默认信任与主机名校验。 */
   HttpRemoteMediaTransport(
-      Duration connectTimeout, DnsResolver dnsResolver, TlsSocketStrategy tlsStrategy) {
-    this(connectTimeout, dnsResolver, tlsStrategy, ProxySelector.getDefault());
+      Duration connectTimeout,
+      OutboundDestinationResolver destinationResolver,
+      TlsSocketStrategy tlsStrategy) {
+    this(connectTimeout, destinationResolver, tlsStrategy, ProxySelector.getDefault());
   }
 
   HttpRemoteMediaTransport(
       Duration connectTimeout,
-      DnsResolver dnsResolver,
+      OutboundDestinationResolver destinationResolver,
       TlsSocketStrategy tlsStrategy,
       ProxySelector proxySelector) {
     Objects.requireNonNull(connectTimeout, "connectTimeout");
+    this.destinationResolver = Objects.requireNonNull(destinationResolver, "destinationResolver");
     PoolingHttpClientConnectionManagerBuilder connections =
         PoolingHttpClientConnectionManagerBuilder.create()
             .setDefaultConnectionConfig(
@@ -74,23 +84,18 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
     this.downloadClient =
         HttpClients.custom()
             .setConnectionManager(connections.build())
-            .setRoutePlanner(new PinnedMediaRoutePlanner(dnsResolver, proxySelector))
+            .setRoutePlanner(new PinnedMediaRoutePlanner(destinationResolver, proxySelector))
             .disableRedirectHandling()
             .disableAutomaticRetries()
-            .build();
-    this.uploadClient =
-        HttpClient.newBuilder()
-            .proxy(proxySelector)
-            .connectTimeout(connectTimeout)
-            .followRedirects(HttpClient.Redirect.NEVER)
+            .disableCookieManagement()
             .build();
   }
 
   /**
    * 发起一次 GET。
    *
-   * <p>地址解析与校验都由路由器使用注入的 {@link DnsResolver} 在选代理及建连前完成，私网地址、DNS rebinding 与解析失败都会在发出请求之前收敛为 {@link
-   * PluginResourceUnavailableException}；响应不可读时 response 会在本次调用内立即关闭。
+   * <p>地址解析与校验都由路由器使用共享目的地解析器在选代理及建连前完成，解析失败会在发出请求之前收敛为 {@link PluginResourceUnavailableException}；
+   * 响应不可读时 response 会在本次调用内立即关闭。
    *
    * <p>{@code responseTimeout} 只是响应空闲超时，不是整次下载的总期限；总期限由网关的看门狗施加，因此响应体被关闭时必须立刻中止仍在阻塞的读取。
    */
@@ -112,22 +117,41 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
       throw new PluginResourceUnavailableException("remote media request failed", error);
     }
     try {
+      validateRedirectLocation(uri, response);
       HttpEntity entity = response.getEntity();
       InputStream content = entity == null ? InputStream.nullInputStream() : entity.getContent();
       return new MediaResponse(
           response.getCode(),
           flatten(response.getHeaders()),
           new ResponseBodyStream(response, content));
+    } catch (PluginResourceUnavailableException error) {
+      closeResponse(response, error);
+      throw error;
     } catch (IOException | RuntimeException error) {
       // response 已经建立，任何后续失败都必须先把它释放掉，不能把连接留在未关闭状态。
-      response.close(CloseMode.IMMEDIATE);
+      closeResponse(response, error);
       throw new PluginResourceUnavailableException("remote media response is not readable", error);
     }
   }
 
   @Override
   public int put(URI uri, Map<String, String> headers, Path file, Duration timeout) {
-    HttpRequest.Builder builder = HttpRequest.newBuilder(uri).timeout(timeout);
+    try {
+      OutboundDestinationPolicy.validateUri(uri);
+    } catch (IllegalArgumentException error) {
+      throw new PluginResourceUnavailableException("presigned media upload destination is invalid");
+    }
+    if (Thread.currentThread().isInterrupted()) {
+      throw new PluginResourceUnavailableException(
+          "presigned media upload was interrupted", new InterruptedException());
+    }
+    HttpPut request = new HttpPut(uri);
+    request.setConfig(
+        RequestConfig.custom()
+            .setConnectionRequestTimeout(Timeout.of(timeout))
+            .setResponseTimeout(Timeout.of(timeout))
+            .setHardCancellationEnabled(true)
+            .build());
     if (headers != null) {
       for (Map.Entry<String, String> header : headers.entrySet()) {
         if (header.getKey() == null
@@ -135,38 +159,75 @@ final class HttpRemoteMediaTransport implements RemoteMediaTransport {
             || RemoteMediaTransport.isRestrictedHeader(header.getKey())) {
           continue;
         }
-        builder.header(header.getKey(), header.getValue());
+        request.setHeader(header.getKey(), header.getValue());
       }
     }
+    // Apache classic uses blocking IO. Keep the PUT cancellable even when its caller is a platform
+    // thread.
+    var upload = new FutureTask<>(() -> executePut(uri, request, file));
+    Thread.startVirtualThread(upload);
     try {
-      builder.PUT(HttpRequest.BodyPublishers.ofFile(file));
-    } catch (FileNotFoundException error) {
-      throw new PluginResourceUnavailableException("staged media temp file disappeared", error);
-    }
-    try {
-      return uploadClient
-          .send(builder.build(), HttpResponse.BodyHandlers.discarding())
-          .statusCode();
-    } catch (IOException error) {
-      throw new PluginResourceUnavailableException("presigned media upload failed", error);
+      return upload.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
     } catch (InterruptedException error) {
+      request.cancel();
+      upload.cancel(true);
       Thread.currentThread().interrupt();
       throw new PluginResourceUnavailableException("presigned media upload was interrupted", error);
+    } catch (TimeoutException error) {
+      request.cancel();
+      upload.cancel(true);
+      throw new PluginResourceUnavailableException("presigned media upload timed out");
+    } catch (ExecutionException error) {
+      if (error.getCause() instanceof PluginResourceUnavailableException unavailable) {
+        throw unavailable;
+      }
+      if (error.getCause() instanceof Error fatal) {
+        throw fatal;
+      }
+      throw new PluginResourceUnavailableException("presigned media upload failed");
     }
   }
 
-  /**
-   * 关闭下载与上传两个客户端。
-   *
-   * <p>JDK 21 的 {@link HttpClient} 同样持有连接与后台线程资源，必须一并释放；{@code shutdownNow} 立即回收而不等待在途请求，
-   * 避免应用关闭时的无界阻塞。下载客户端关闭失败也要保证上传客户端被关闭。
-   */
+  private int executePut(URI uri, HttpPut request, Path file) {
+    try (InputStream body = Files.newInputStream(file)) {
+      request.setEntity(new InputStreamEntity(body, Files.size(file), null));
+      CloseableHttpResponse response = downloadClient.execute(request);
+      try {
+        validateRedirectLocation(uri, response);
+        return response.getCode();
+      } finally {
+        response.close(CloseMode.IMMEDIATE);
+      }
+    } catch (IOException error) {
+      if (error instanceof FileNotFoundException || error instanceof NoSuchFileException) {
+        throw new PluginResourceUnavailableException("staged media temp file disappeared", error);
+      }
+      throw new PluginResourceUnavailableException("presigned media upload failed");
+    }
+  }
+
+  /** 关闭下载与上传共用的客户端与连接池。 */
   @Override
   public void close() throws IOException {
+    downloadClient.close();
+  }
+
+  private static void closeResponse(CloseableHttpResponse response, Throwable failure) {
     try {
-      downloadClient.close();
-    } finally {
-      uploadClient.shutdownNow();
+      response.close(CloseMode.IMMEDIATE);
+    } catch (RuntimeException closeFailure) {
+      failure.addSuppressed(closeFailure);
+    }
+  }
+
+  private void validateRedirectLocation(URI source, CloseableHttpResponse response) {
+    Header location = response.getFirstHeader("Location");
+    try {
+      destinationResolver.validateRedirect(
+          source, response.getCode(), location == null ? null : location.getValue());
+    } catch (DestinationException error) {
+      throw new PluginResourceUnavailableException(
+          "remote media redirect destination is not allowed", error);
     }
   }
 
