@@ -22,7 +22,27 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
@@ -48,6 +68,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -647,6 +669,226 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     }
     socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
   }
+
+  @Test
+  void realWebSocketSnapshotHidesPrivateDataAcrossMixedHistorySources() throws Exception {
+    HttpClient http = HttpClient.newHttpClient();
+    var spaceResponse =
+        http.send(
+            adminRequest(uri("/api/chat-spaces"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"title\":\"History privacy\"}"))
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, spaceResponse.statusCode(), spaceResponse.body());
+    UUID space = UUID.fromString(MAPPER.readTree(spaceResponse.body()).path("id").asText());
+    UUID actor =
+        jdbc.sql("select user_id from chat_space_member where chat_space_id = :space")
+            .param("space", space)
+            .query(UUID.class)
+            .single();
+    UUID environment = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id, owner_user_id, name, daemon_config) values (:id, :actor, 'History host', '{}'::jsonb)")
+        .param("id", environment)
+        .param("actor", actor)
+        .update();
+    UUID threadId = UUID.randomUUID();
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    jdbc.sql(
+            "insert into harness_session(id, name, created_at) values (:id, 'History', current_timestamp)")
+        .param("id", sessionId)
+        .update();
+    jdbc.sql(
+            """
+        insert into chat_space_item(chat_space_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+        values (:space, 0, :session, :environment, '/history', :actor)
+        """)
+        .param("space", space)
+        .param("session", sessionId)
+        .param("environment", environment)
+        .param("actor", actor)
+        .update();
+    var settings = new BranchSettings("history-agent", new ExecutionSelection("local", "{}"));
+    var codec = new HistoryEntryPayloadJsonCodec();
+    UUID systemId = UUID.randomUUID();
+    UUID turnId = UUID.randomUUID();
+    UUID userId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    UUID endId = UUID.randomUUID();
+    UUID followupStart = UUID.randomUUID();
+    UUID followupMessage = UUID.randomUUID();
+    var historical =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new TurnIdentity.AgentSnapshot(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "v1",
+                "local",
+                settings,
+                "{\"marker\":\"private frozen snapshot\"}"),
+            null,
+            "test",
+            systemId);
+    var current =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            actor,
+            new TurnIdentity.AgentSnapshot(UUID.randomUUID(), actor, "v2", "local", settings, "{}"),
+            null,
+            "test",
+            endId);
+    var entries =
+        List.of(
+            new TestHistoryEntry(rootId, null, new RootPayload(settings)),
+            new TestHistoryEntry(
+                systemId,
+                rootId,
+                new SystemPayload(
+                    Map.of("agent", "private system instruction"), List.of(), List.of(), true)),
+            new TestHistoryEntry(
+                turnId,
+                systemId,
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    settings,
+                    threadId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    historical)),
+            new TestHistoryEntry(
+                userId,
+                turnId,
+                new MessagePayload(
+                    AgentMessage.user("shared question"),
+                    null,
+                    null,
+                    "private injected context",
+                    List.of())),
+            new TestHistoryEntry(
+                assistantId,
+                userId,
+                new MessagePayload(
+                    new AgentMessage(
+                        AgentMessageRole.ASSISTANT,
+                        List.of(new TextMessageContent("shared answer"))),
+                    new AssistantMessageMetadata(
+                        GenerationStopReason.COMPLETE,
+                        new ModelUsage(1, 1, 0, 0, Map.of(), null, null),
+                        null,
+                        ModelSelection.model("test-model", "default"),
+                        null,
+                        null),
+                    null,
+                    null,
+                    List.of(
+                        new NativeToolCall(
+                            "shell",
+                            "private native input",
+                            "private native output",
+                            "completed",
+                            0,
+                            List.of("private path"))))),
+            new TestHistoryEntry(
+                endId,
+                assistantId,
+                new TurnEndPayload(turnId, TurnEndOutcome.COMPLETED, false, null, null)),
+            new TestHistoryEntry(
+                followupStart,
+                endId,
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    settings,
+                    threadId,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    current)),
+            new TestHistoryEntry(
+                followupMessage,
+                followupStart,
+                new MessagePayload(AgentMessage.user("shared follow-up"), null, null)));
+    for (TestHistoryEntry entry : entries) {
+      String payload = codec.encodeNode(entry.payload()).toString();
+      jdbc.sql(
+              "insert into harness_entry (id, session_id, parent_entry_id, entry_type, payload, created_at) "
+                  + "values (:id, :sessionId, :parentId, :type, cast(:payload as jsonb), clock_timestamp())")
+          .param("id", entry.id())
+          .param("sessionId", sessionId)
+          .param("parentId", entry.parentId())
+          .param("type", entry.payload().type().name())
+          .param("payload", payload)
+          .update();
+    }
+    jdbc.sql(
+            """
+        insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name, root_thread_id,
+            yolo_enabled, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
+        values (:thread, :session, :head, repeat('a',64), 'main', :thread, false, 'USER',
+            '{"maxOutputTokens":null,"allowAutoCompaction":true}'::jsonb, 'RUNNABLE', 1, 1, current_timestamp, current_timestamp)
+        """)
+        .param("thread", threadId)
+        .param("session", sessionId)
+        .param("head", followupMessage)
+        .update();
+
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
+    assertConnected(collector);
+    socket
+        .sendText(
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+                + threadId
+                + "\"},\"afterEntryId\":\""
+                + rootId
+                + "\"}",
+            true)
+        .get(10, TimeUnit.SECONDS);
+    assertEquals(
+        "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
+            + threadId
+            + "\"},\"cursor\":\"0\"}",
+        collector.nextText());
+    JsonNode snapshot = MAPPER.readTree(collector.nextText());
+    assertEquals("event", snapshot.path("type").asText(), snapshot::toString);
+    assertEquals("snapshot", snapshot.path("name").asText());
+    assertEquals(
+        threadId.toString(), snapshot.path("data").path("thread").path("threadId").asText());
+    assertEquals(rootId.toString(), snapshot.path("data").path("baseEntryId").asText());
+    assertTrue(snapshot.path("data").path("entries").isArray());
+    assertEquals(7, snapshot.path("data").path("entries").size());
+    String serialized = snapshot.path("data").path("entries").toString();
+    assertTrue(serialized.contains("shared question"));
+    assertTrue(serialized.contains("shared answer"));
+    assertTrue(serialized.contains("shared follow-up"));
+    assertFalse(serialized.contains("private frozen snapshot"));
+    assertFalse(serialized.contains(historical.agent().ownerId().toString()));
+    assertTrue(serialized.contains("Native tool operations: 1"));
+    assertFalse(serialized.contains("private system instruction"));
+    assertFalse(serialized.contains("private injected context"));
+    assertFalse(serialized.contains("private native input"));
+    assertFalse(serialized.contains("private native output"));
+    assertFalse(serialized.contains("private path"));
+    HttpResponse<String> delta =
+        http.send(
+            adminRequest(uri("/api/harness/threads/" + threadId + "?afterEntryId=" + rootId))
+                .GET()
+                .build(),
+            HttpResponse.BodyHandlers.ofString());
+    assertEquals(200, delta.statusCode());
+    assertEquals(MAPPER.readTree(delta.body()), snapshot.path("data"));
+    socket.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(10, TimeUnit.SECONDS);
+  }
+
+  private record TestHistoryEntry(UUID id, UUID parentId, EntryPayload payload) {}
 
   @Test
   void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {

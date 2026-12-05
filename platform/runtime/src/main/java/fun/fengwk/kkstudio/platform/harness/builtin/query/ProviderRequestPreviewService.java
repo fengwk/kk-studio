@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.harness.builtin.query;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
@@ -24,9 +25,20 @@ public final class ProviderRequestPreviewService {
       UUID actorId, UUID sessionId, UUID entryId) {
     EntryPath path = runtime.getSessionEntryPath(sessionId, entryId);
     var head = path.head();
-    if (!(head.payload() instanceof MessagePayload message)
-        || message.message().role() != AgentMessageRole.ASSISTANT
-        || !message.nativeToolCalls().isEmpty()) {
+    String modelName;
+    if (head.payload() instanceof MessagePayload message
+        && message.message().role() == AgentMessageRole.ASSISTANT
+        && message.nativeToolCalls().isEmpty()) {
+      modelName =
+          message.assistantMetadata() == null || message.assistantMetadata().model() == null
+              ? null
+              : message.assistantMetadata().model().modelName();
+    } else if (head.payload() instanceof CompactionPayload compaction) {
+      modelName =
+          compaction.assistantMetadata() == null || compaction.assistantMetadata().model() == null
+              ? null
+              : compaction.assistantMetadata().model().modelName();
+    } else {
       throw DomainException.conflict(
           "REQUEST_PREVIEW_UNAVAILABLE", "Entry has no supported model request preview");
     }
@@ -42,10 +54,7 @@ public final class ProviderRequestPreviewService {
     var dto = new HarnessProviderRequestPreviewDTO();
     dto.setKind(HarnessProviderRequestPreviewDTO.Kind.HISTORICAL_REQUEST_PREVIEW);
     dto.setGeneratedAt(head.createdAt());
-    dto.setModelName(
-        message.assistantMetadata().model() == null
-            ? null
-            : message.assistantMetadata().model().modelName());
+    dto.setModelName(modelName);
     dto.setBodyJson(body);
     dto.setBodyByteSize(body.getBytes(StandardCharsets.UTF_8).length);
     dto.setSourceHeadEntryId(prefix.head().id().toString());
