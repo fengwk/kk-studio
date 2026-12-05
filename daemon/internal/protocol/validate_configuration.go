@@ -21,6 +21,9 @@ func validateDaemonConfig(c *DaemonConfiguration) error {
 	if c.ProxyUrl != nil && !validProxyURL(*c.ProxyUrl) {
 		return invalid("environmentConfig.config.proxyUrl has invalid syntax")
 	}
+	if local := c.LocalAgent; local != nil && local.MaxConcurrentSessions != nil && (local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128) {
+		return invalid("environmentConfig.config.localAgent.maxConcurrentSessions must be in 1..128")
+	}
 	return nil
 }
 

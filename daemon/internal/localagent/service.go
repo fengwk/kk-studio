@@ -257,6 +257,10 @@ func (s *Service) start(ctx context.Context, route Route, out *p.LocalTurnResult
 			return out
 		}
 	}
+	if ctx.Err() != nil || s.now().Sub(time.UnixMilli(auth.IssuedAtMillis)) >= launchWindow {
+		out.ErrorCode = "AUTHORIZATION_EXPIRED"
+		return out
+	}
 	handle, revoke, err := executionipc.IssueForCall(context.Background(), s.registry, executionipc.Identity{ExecutionID: auth.ExecutionId, TurnID: out.TurnId}, ops...)
 	if err != nil {
 		out.ErrorCode = "INVALID_OPERATIONS"
@@ -347,8 +351,12 @@ func (s *Service) observe(id string, r *record, e Event) {
 	event := &p.AgentTurnEvent{}
 	if terminalEvent(e.Type) {
 		r.State, r.Question, r.Plan = logicalEnd, "", nil
-		// Bound reconciliation metadata independently of the stream body.
-		summary, _ := json.Marshal(Event{Type: e.Type, Code: e.Code, StreamEpoch: e.StreamEpoch, Seq: e.Seq})
+		// Keep the terminal outcome independently of replayable stream bodies.
+		fact := Event{Type: e.Type, Code: e.Code, StreamEpoch: e.StreamEpoch, Seq: e.Seq}
+		if len(e.Outcome) <= 4096 {
+			fact.Outcome = e.Outcome
+		}
+		summary, _ := json.Marshal(fact)
 		r.Terminal = &p.LocalTurnTerminal{EventJson: string(summary)}
 		event.Body = &p.AgentTurnEvent_Terminal{Terminal: &p.LocalTurnTerminal{EventJson: string(body)}}
 	} else {
