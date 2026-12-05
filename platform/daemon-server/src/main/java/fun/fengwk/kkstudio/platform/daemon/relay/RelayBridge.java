@@ -1,0 +1,47 @@
+package fun.fengwk.kkstudio.platform.daemon.relay;
+
+import fun.fengwk.kkstudio.mux.MuxTransport;
+
+import java.io.IOException;
+
+/** The two pumps own one small transfer buffer each; neither waits on the Mux reader thread. */
+public final class RelayBridge {
+  private static final int CHUNK = 16 * 1024;
+
+  private RelayBridge() {}
+
+  public static void run(MuxTransport first, MuxTransport second) {
+    Thread reverse = Thread.startVirtualThread(() -> pump(second, first));
+    pump(first, second);
+    try {
+      reverse.join();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private static void pump(MuxTransport from, MuxTransport to) {
+    try {
+      byte[] bytes = new byte[CHUNK];
+      var in = from.input();
+      var out = to.output();
+      int count;
+      while ((count = in.read(bytes)) != -1) {
+        out.write(bytes, 0, count);
+      }
+    } catch (IOException ended) {
+      // A reset, disconnected carrier, or failed write ends both directions.
+    } finally {
+      close(from);
+      close(to);
+    }
+  }
+
+  public static void close(MuxTransport transport) {
+    try {
+      transport.close();
+    } catch (IOException alreadyClosed) {
+      // Closure may race the other pump.
+    }
+  }
+}

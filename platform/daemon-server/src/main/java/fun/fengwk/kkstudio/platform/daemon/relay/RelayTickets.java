@@ -1,0 +1,148 @@
+package fun.fengwk.kkstudio.platform.daemon.relay;
+
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+/** One node reserves each issued ticket for at most one carrier. The responder consumes AUTH. */
+public final class RelayTickets {
+  private static final Duration TTL = Duration.ofSeconds(30);
+  private static final int MAX_PENDING = 4096;
+  private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
+  private static final SecureRandom RANDOM = new SecureRandom();
+  private final Clock clock;
+  private final Map<String, Grant> pending = new HashMap<>();
+
+  public RelayTickets(Clock clock) {
+    this.clock = Objects.requireNonNull(clock);
+  }
+
+  public enum Operation {
+    FILE,
+    EXEC
+  }
+
+  /** Identity read from the current READY lease and proved by the outer Noise session. */
+  public record Daemon(UUID environmentId, UUID instanceId, UUID generation, String publicKey) {
+    public Daemon {
+      Objects.requireNonNull(environmentId);
+      Objects.requireNonNull(instanceId);
+      Objects.requireNonNull(generation);
+      requireKey(publicKey);
+    }
+  }
+
+  public sealed interface Source permits BrowserSource, DaemonSource {}
+
+  public record BrowserSource(UUID userId, UUID connectionId) implements Source {}
+
+  public record DaemonSource(Daemon daemon, UUID executionId) implements Source {}
+
+  public record Issued(String ticket, String ticketRef, Daemon target) {}
+
+  public record Grant(
+      String ticketRef,
+      Source source,
+      UUID userId,
+      UUID spaceId,
+      String sourceKey,
+      Daemon target,
+      Operation operation,
+      long expiresAt) {}
+
+  /**
+   * Called only after resolving the authenticated user or execution and checking use eligibility.
+   */
+  public synchronized Issued issue(
+      Source source,
+      UUID userId,
+      UUID spaceId,
+      String sourceKey,
+      Daemon target,
+      Operation operation) {
+    requireKey(sourceKey);
+    Objects.requireNonNull(target);
+    Objects.requireNonNull(userId);
+    Objects.requireNonNull(operation);
+    switch (source) {
+      case BrowserSource browser -> {
+        if (!browser.userId().equals(userId) || operation != Operation.FILE) {
+          throw new IllegalArgumentException("Invalid browser relay grant");
+        }
+      }
+      case DaemonSource daemon -> {
+        if (!daemon.daemon().publicKey().equals(sourceKey)
+            || daemon.daemon().environmentId().equals(target.environmentId())) {
+          throw new IllegalArgumentException("Invalid daemon relay grant");
+        }
+      }
+    }
+    long now = clock.millis();
+    pending.values().removeIf(grant -> grant.expiresAt() <= now);
+    if (pending.size() >= MAX_PENDING) {
+      throw new IllegalStateException("Too many pending relay grants");
+    }
+    byte[] secret = new byte[32];
+    RANDOM.nextBytes(secret);
+    String reference = digest(secret);
+    pending.put(
+        reference,
+        new Grant(
+            reference,
+            source,
+            userId,
+            spaceId,
+            sourceKey,
+            target,
+            operation,
+            now + TTL.toMillis()));
+    return new Issued(ENCODER.encodeToString(secret), reference, target);
+  }
+
+  /** No secret is submitted here. Mismatched OPENs cannot reserve a rightful initiator's grant. */
+  public synchronized Grant reserve(String reference, UUID environmentId, Source source) {
+    Grant grant = pending.get(reference);
+    if (grant == null
+        || grant.expiresAt() <= clock.millis()
+        || !grant.target().environmentId().equals(environmentId)
+        || !sameConnection(grant.source(), source)) {
+      return null;
+    }
+    pending.remove(reference);
+    return grant;
+  }
+
+  private static boolean sameConnection(Source issued, Source opened) {
+    return switch (issued) {
+      case BrowserSource browser -> browser.equals(opened);
+      case DaemonSource daemon -> opened instanceof DaemonSource current
+          && daemon.daemon().equals(current.daemon());
+    };
+  }
+
+  public static String encode(byte[] bytes) {
+    return ENCODER.encodeToString(bytes);
+  }
+
+  private static void requireKey(String key) {
+    byte[] bytes = Base64.getUrlDecoder().decode(key);
+    if (bytes.length != 32 || !ENCODER.encodeToString(bytes).equals(key)) {
+      throw new IllegalArgumentException("Invalid relay public key");
+    }
+  }
+
+  private static String digest(byte[] secret) {
+    try {
+      return ENCODER.encodeToString(MessageDigest.getInstance("SHA-256").digest(secret));
+    } catch (NoSuchAlgorithmException unexpected) {
+      throw new AssertionError(unexpected);
+    }
+  }
+}
