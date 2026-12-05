@@ -41,18 +41,34 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
     UUID rootId = UUID.randomUUID();
     UUID turnId = UUID.randomUUID();
     UUID invocationId = UUID.randomUUID();
+    UUID ownerUserId = UUID.randomUUID();
+    UUID providerId = UUID.randomUUID();
+    UUID modelId = UUID.randomUUID();
+    UUID agentId = UUID.randomUUID();
     jdbc.update(
-        "insert into provider (name, provider_type, base_url, config)"
-            + " values ('cache-provider', 'openai', 'https://example.invalid/v1', '{}'::jsonb)");
+        "insert into studio_user (id, username, password_hash, role)"
+            + " values (?, ?, 'test', 'USER')",
+        ownerUserId,
+        "frozen-model-cache-" + ownerUserId.toString().substring(0, 8));
     jdbc.update(
-        "insert into model (name, kind, provider_name, model_id, config)"
-            + " values ('cache-model', 'MODEL', 'cache-provider', 'wire-model', ?::jsonb)",
+        "insert into provider (id, owner_user_id, name, provider_type, base_url, config)"
+            + " values (?, ?, 'cache-provider', 'openai', 'https://example.invalid/v1', '{}'::jsonb)",
+        providerId,
+        ownerUserId);
+    jdbc.update(
+        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+            + " values (?, ?, 'cache-model', 'MODEL', ?, 'wire-model', ?::jsonb)",
+        modelId,
+        ownerUserId,
+        providerId,
         config("SHORT"));
     jdbc.update(
-        "insert into agent (name, description, system_prompt, execution, config)"
-            + " values ('cache-agent', '', 'system',"
-            + " '{\"driver\":\"builtin\",\"settings\":{\"modelName\":\"cache-model\",\"variant\":\"default\"}}'::jsonb,"
-            + " '{\"tools\":[],\"skills\":[],\"subagents\":[]}'::jsonb)");
+        "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, config)"
+            + " values (?, ?, 'cache-agent', 'builtin', ?, 'system',"
+            + " '{\"tools\":[],\"skills\":[],\"subagents\":[],\"variant\":\"default\"}'::jsonb)",
+        agentId,
+        ownerUserId,
+        modelId);
 
     BranchSettings settings =
         new BranchSettings(
@@ -106,7 +122,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
         turnId,
         turnId,
         codec.encode(frozen));
-    jdbc.update("update model set config = ?::jsonb where name = 'cache-model'", config("LONG"));
+    jdbc.update("update model set config = ?::jsonb where id = ?", config("LONG"), modelId);
 
     ModelRequestSpec durable =
         codec.decode(
