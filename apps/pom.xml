@@ -18,5 +18,6 @@
         <module>canvas</module>
         <module>ide</module>
         <module>workspace</module>
+        <module>chat-space</module>
     </modules>
 </project>
