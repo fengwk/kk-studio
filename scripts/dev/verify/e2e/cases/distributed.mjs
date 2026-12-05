@@ -113,9 +113,9 @@ export async function ensureDistributedCRouteOwner(ctx, targetNode = 'a') {
 registerCase({
   id: 'distributed.shared_state',
   level: 'L5',
-  title: '双节点共享状态：跨节点 Environment 创建/编辑/token 轮换 CAS/删除与 404',
+  title: '双节点共享状态：跨节点 Environment 创建/编辑/绑定码签发 CAS/删除与 404',
   requires: ['distributed'],
-  docs: '在 node A 创建临时 Environment，在 node B 读取并轮换 registrationToken（CAS 推进 version、name 恒定），回 node A 用陈旧 version 轮换得 409、用新 version 轮换取到不同 token；node B 以最新 version PUT 完整 note+daemonConfig，node A 读取到新 version/note/config；向同一 PUT path（不使用 query expectedVersion）携带非法 name 得 400 validation 且不写入；再跨节点删除并在两节点验证 404；finally 尽力清理，禁止将一次性 registrationToken 写入 artifact/log',
+  docs: '在 node A 创建临时 Environment，在 node B 读取并签发一次性 bind code（不推进 version）；再次在 node A 签发使待兑换码替换，错误 expectedVersion 返回 409；node B 以当前 version PUT 完整 note+daemonConfig，node A 读取共享的新 version/note/config；向同一 PUT path 携带非法 name 得 400 validation 且不写入；再跨节点删除并在两节点验证 404；finally 尽力清理，禁止将绑定码写入 artifact/log',
   async run(ctx) {
     assertDistributedContext(ctx)
 
@@ -134,10 +134,7 @@ registerCase({
       const created = createRes.json
       assert(created?.id, 'expected created environment id')
       assert(created.name === envName, `expected name ${envName}, got ${created.name}`)
-      assert(
-        typeof created.registrationToken === 'string' && created.registrationToken.length > 0,
-        'expected non-empty registrationToken in create response',
-      )
+      assert(!Object.hasOwn(created, 'registrationToken'), 'create response must not expose a registration token')
       assertDecimalVersion(created.version, 'created.version')
       createdId = created.id
       latestVersion = created.version
@@ -150,50 +147,35 @@ registerCase({
       assert(fromB.version === latestVersion, 'node B get: version mismatch')
       assert(!fromB.registrationToken, 'GET must never expose registrationToken')
 
-      // 3. 在 node B 轮换 registrationToken：唯一的可变状态，CAS 推进 version，name 作为身份恒定不变
-      const rotateOnBRes = await ctx.callNode(
+      // 3. Bind-code issuance is owner-scoped and deliberately does not advance the config CAS version.
+      const bindCodeOnB = await ctx.callNode(
         'b',
         'POST',
-        `/api/platform/environments/${encodeURIComponent(createdId)}/rotate-token`,
+        `/api/platform/environments/${encodeURIComponent(createdId)}/bind-codes`,
         { expectedVersion: latestVersion },
       )
-      const rotatedOnB = rotateOnBRes.json
-      assert(rotatedOnB.name === envName, 'node B rotate: name must stay immutable')
-      assert(rotatedOnB.version !== latestVersion, 'node B rotate: version must advance')
-      assertDecimalVersion(rotatedOnB.version, 'rotatedOnB.version')
-      assert(
-        typeof rotatedOnB.registrationToken === 'string' && rotatedOnB.registrationToken.length > 0,
-        'node B rotate: expected freshly generated registrationToken',
-      )
-      const tokenFromB = rotatedOnB.registrationToken
-      latestVersion = rotatedOnB.version
+      assert(typeof bindCodeOnB.json?.code === 'string' && bindCodeOnB.json.code.length > 0, 'node B bind-code response must include code')
+      assert(bindCodeOnB.json.expiresAt != null, 'node B bind-code response must include expiresAt')
+      assert(!Object.hasOwn(bindCodeOnB.json, 'registrationToken'), 'bind-code response must not expose a registration token')
+      assert(bindCodeOnB.json.version === undefined, 'bind-code issuance must not return a changed card version')
 
-      // 4. 回 node A 验证跨节点 CAS：陈旧 version 必须 409，新 version 必须取到与 node B 不同的新 token
-      await expectHttpError(
-        () =>
-          ctx.callNode(
-            'a',
-            'POST',
-            `/api/platform/environments/${encodeURIComponent(createdId)}/rotate-token`,
-            { expectedVersion: created.version },
-          ),
-        { status: 409, code: 'version_conflict' },
-      )
-      const rotateOnARes = await ctx.callNode(
+      const replacementCodeOnA = await ctx.callNode(
         'a',
         'POST',
-        `/api/platform/environments/${encodeURIComponent(createdId)}/rotate-token`,
+        `/api/platform/environments/${encodeURIComponent(createdId)}/bind-codes`,
         { expectedVersion: latestVersion },
       )
-      const rotatedOnA = rotateOnARes.json
-      assert(rotatedOnA.name === envName, 'node A rotate: name must stay immutable')
-      assert(
-        rotatedOnA.registrationToken !== tokenFromB,
-        'node A rotate: token must differ from the one issued by node B',
+      assert(typeof replacementCodeOnA.json?.code === 'string' && replacementCodeOnA.json.code.length > 0, 'node A bind-code response must include code')
+      assert(replacementCodeOnA.json.code !== bindCodeOnB.json.code, 'new bind code must replace the previous pending code')
+      await expectHttpError(
+        () => ctx.callNode(
+          'a',
+          'POST',
+          `/api/platform/environments/${encodeURIComponent(createdId)}/bind-codes`,
+          { expectedVersion: '999999' },
+        ),
+        { status: 409, code: 'version_conflict' },
       )
-      assert(rotatedOnA.version !== latestVersion, 'node A rotate: version must advance again')
-      assertDecimalVersion(rotatedOnA.version, 'rotatedOnA.version')
-      latestVersion = rotatedOnA.version
 
       // 4b. node B 用最新 version PUT 完整 note+daemonConfig，node A 必须看到共享的新配置
       const updatedNote = 'distributed edited note'
@@ -222,7 +204,7 @@ registerCase({
       assert(afterUpdateOnA.note === updatedNote, 'node A after update: note mismatch')
       assertExactFields(
         afterUpdateOnA.daemonConfig,
-        ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl'],
+        ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'localAgent'],
         'node A after update daemonConfig',
       )
       assert(

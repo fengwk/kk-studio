@@ -90,16 +90,16 @@ export function EnvironmentsPage() {
     setUpdateTarget,
     updateError,
     setUpdateError,
-    rotateTarget,
-    setRotateTarget,
-    rotateError,
-    setRotateError,
+    archiveTarget,
+    setArchiveTarget,
+    archiveError,
+    setArchiveError,
     conflict,
     setConflict,
     clearAllTargets,
     updateMutation,
     updateReceipts,
-    rotateMutation,
+    archiveMutation,
     deleteMutation,
   } = useEnvironmentCardActions({ t })
 
@@ -251,14 +251,17 @@ export function EnvironmentsPage() {
                   icon={<Box aria-hidden="true" />}
                   title={environment.name}
                   subtitle={environment.note || undefined}
-                  badge={
+                  badge={environment.archivedAt ? (
+                    <Badge tone="warning">{t('ai.environment.archived')}</Badge>
+                  ) : (
                     <Badge tone={connectionBadgeTone(displayStatus)} title={displayStatus}>
                       {t(ENVIRONMENT_STATUS_LABEL_KEY[displayStatus])}
                     </Badge>
-                  }
+                  )}
                   meta={rows}
                   actions={
                     <>
+                      {!environment.archivedAt && <>
                       <Button
                         size="compact"
                         aria-label={`${t('ai.environment.installOverwrite')} ${environment.name}`}
@@ -283,6 +286,11 @@ export function EnvironmentsPage() {
                         onClick={() => setEditor({ mode: 'edit', environment })}>
                         {t('ai.environment.form.edit')}
                       </Button>
+                      <Button variant="secondary" size="compact" aria-label={`${t('ai.environment.archive')} ${environment.name}`}
+                        onClick={() => { setArchiveError(null); setArchiveTarget(environment) }}>
+                        {t('ai.environment.archive')}
+                      </Button>
+                      </>}
                       <Button variant="secondary" size="compact" danger aria-label={`${t('ai.environment.delete')} ${environment.name}`}
                         onClick={() => { setDeleteError(null); setDeleteTarget(environment) }}>
                         {t('ai.environment.delete')}
@@ -326,26 +334,19 @@ export function EnvironmentsPage() {
         />
       )}
 
-      {rotateTarget && (
+      {archiveTarget && (
         <ConfirmActionModal
           className="modal-touch-target"
           modal={{
-            title: t('ai.environment.rotateToken'),
-            description: t('ai.environment.rotateTokenConfirm', { name: rotateTarget.name }),
-            confirmLabel: t('ai.environment.rotateToken'),
-            icon: 'refresh',
-            error: rotateError,
-            onConfirm: () =>
-              rotateMutation.mutate({
-                id: rotateTarget.id,
-                expectedVersion: rotateTarget.version,
-              }),
+            title: t('ai.environment.archive'),
+            description: t('ai.environment.archiveConfirm', { name: archiveTarget.name }),
+            confirmLabel: t('ai.environment.archive'),
+            icon: 'delete',
+            error: archiveError,
+            onConfirm: () => archiveMutation.mutate({ id: archiveTarget.id, expectedVersion: archiveTarget.version }),
           }}
-          pending={rotateMutation.isPending}
-          onClose={() => {
-            setRotateTarget(null)
-            setRotateError(null)
-          }}
+          pending={archiveMutation.isPending}
+          onClose={() => { setArchiveTarget(null); setArchiveError(null) }}
         />
       )}
 
@@ -391,15 +392,15 @@ export function EnvironmentsPage() {
         <EnvironmentManagementModal
           environment={managedEnvironment}
           onClose={() => setManageId(null)}
-          actions={[
+          actions={managedEnvironment.archivedAt ? [] : [
             { label: t('ai.environment.update'), run: () => {
               setUpdateError(null)
               setUpdateTarget(managedEnvironment)
             } },
             { label: t('ai.environment.uninstall'), run: () => setUninstallTarget(managedEnvironment) },
-            { label: t('ai.environment.rotateToken'), run: () => {
-              setRotateError(null)
-              setRotateTarget(managedEnvironment)
+            { label: t('ai.environment.archive'), run: () => {
+              setArchiveError(null)
+              setArchiveTarget(managedEnvironment)
             } },
           ]}
         />

@@ -615,6 +615,14 @@ export interface DaemonConfigDTO {
   bashExecutable?: string | null
   lsp?: DaemonLspConfiguration | null
   proxyUrl?: string | null
+  mcpServers?: Record<string, DaemonMcpServerConfiguration> | null
+  builtinAgentsMdPath?: string | null
+  localAgent?: DaemonLocalAgentConfiguration | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration */
+export interface DaemonLocalAgentConfiguration {
+  maxConcurrentSessions: number
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration */
@@ -628,6 +636,14 @@ export interface DaemonLspServerConfiguration {
   extensions?: string[] | null
   rootMarkers?: string[] | null
   firstMatchMarkers?: string[] | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.DaemonMcpServerConfiguration */
+export interface DaemonMcpServerConfiguration {
+  type: string
+  command?: string | null
+  args?: string[] | null
+  url?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem */
@@ -678,11 +694,31 @@ export const ENTRY_TYPE_VALUES: readonly EntryType[] = [
   'FORK',
 ]
 
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO */
+export interface EnvironmentBindCodeDTO {
+  code: string
+  expiresAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeRequestDTO */
+export interface EnvironmentBindCodeRequestDTO {
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO */
+export interface EnvironmentBindResponseDTO {
+  environmentId: string
+  environmentName: string
+  daemonToken: string
+  studioPublicKey: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO */
 export interface EnvironmentCreateDTO {
   name: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
+  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO */
@@ -691,7 +727,7 @@ export interface EnvironmentDTO {
   name: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
-  registrationToken?: string | null
+  archivedAt?: number | null
   status: EnvironmentStatus
   ready: boolean
   statusExpiresAt: number | null
@@ -842,22 +878,6 @@ export const ENVIRONMENT_IDE_VIEW_STATE_VALUES: readonly EnvironmentIdeViewState
   'CLOSING',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeDTO */
-export interface EnvironmentInstallCodeDTO {
-  code: string
-  expiresAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeRequestDTO */
-export interface EnvironmentInstallCodeRequestDTO {
-  expectedVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRotateTokenDTO */
-export interface EnvironmentRotateTokenDTO {
-  expectedVersion: string
-}
-
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeConfigurationDTO */
 export interface EnvironmentRuntimeConfigurationDTO {
   appliedVersion?: string | null
@@ -936,6 +956,7 @@ export interface EnvironmentUpdateDTO {
   expectedVersion: string
   note?: string | null
   daemonConfig: DaemonConfigDTO
+  mcpSecretPatch?: Record<string, McpSecretUpdateDTO> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateProgressDTO */
@@ -1584,6 +1605,12 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
 export interface LiveEnvironmentCapabilityDTO {
   id: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
+export interface McpSecretUpdateDTO {
+  env?: Record<string, SecretUpdate> | null
+  headers?: Record<string, SecretUpdate> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO */
@@ -2968,7 +2995,7 @@ export interface ApiRoutes {
   }
   'GET /api/platform/environments/{environmentId}/install-script': {
     path: { environmentId: string }
-    query: { code: string; operatingSystem: DaemonOperatingSystem }
+    query: { os: DaemonOperatingSystem }
     response: string
     responseType: 'text'
   }
@@ -2978,7 +3005,7 @@ export interface ApiRoutes {
   }
   'GET /api/platform/environments/{environmentId}/uninstall-script': {
     path: { environmentId: string }
-    query: { operatingSystem: DaemonOperatingSystem }
+    query: { os: DaemonOperatingSystem }
     response: string
     responseType: 'text'
   }
@@ -3116,6 +3143,9 @@ export interface ApiRoutes {
     body: CanvasFunctionUnknownResolutionDTO
     response: CanvasFunctionRunDTO
   }
+  'POST /api/daemon/bind': {
+    response: EnvironmentBindResponseDTO
+  }
   'POST /api/harness/builtin/threads/{threadId}/model-request-debug': {
     path: { threadId: string }
     body: HarnessModelRequestDebugRequestDTO
@@ -3199,15 +3229,15 @@ export interface ApiRoutes {
     body: EnvironmentCreateDTO
     response: EnvironmentDTO
   }
-  'POST /api/platform/environments/{environmentId}/install-codes': {
+  'POST /api/platform/environments/{environmentId}/archive': {
     path: { environmentId: string }
-    body: EnvironmentInstallCodeRequestDTO
-    response: EnvironmentInstallCodeDTO
-  }
-  'POST /api/platform/environments/{environmentId}/rotate-token': {
-    path: { environmentId: string }
-    body: EnvironmentRotateTokenDTO
+    body: EnvironmentBindCodeRequestDTO
     response: EnvironmentDTO
+  }
+  'POST /api/platform/environments/{environmentId}/bind-codes': {
+    path: { environmentId: string }
+    body: EnvironmentBindCodeRequestDTO
+    response: EnvironmentBindCodeDTO
   }
   'POST /api/platform/environments/{environmentId}/update-daemon': {
     path: { environmentId: string }

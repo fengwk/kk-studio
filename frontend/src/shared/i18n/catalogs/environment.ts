@@ -322,13 +322,17 @@ export const environmentCatalog = {
     'en-US': 'e.g. local-dev',
     'zh-CN': '如 local-dev',
   },
-  'ai.environment.rotateToken': {
-    'en-US': 'Rotate Token',
-    'zh-CN': '重新生成 Token',
+  'ai.environment.archive': {
+    'en-US': 'Archive Environment',
+    'zh-CN': '归档环境',
   },
-  'ai.environment.rotateTokenConfirm': {
-    'en-US': 'Rotate the registration token for "{{name}}"? Existing connections stay online; the next connection must use the new token.',
-    'zh-CN': '确认为环境「{{name}}」重新生成 Token？已有连接保持在线，下一次连接必须使用新 Token。',
+  'ai.environment.archiveConfirm': {
+    'en-US': 'Archive environment "{{name}}"? It will no longer be available for new connections.',
+    'zh-CN': '确认归档环境「{{name}}」？归档后将无法建立新连接。',
+  },
+  'ai.environment.archived': {
+    'en-US': 'Archived',
+    'zh-CN': '已归档',
   },
   'ai.environment.delete': {
     'en-US': 'Delete Environment',
@@ -367,16 +371,40 @@ export const environmentCatalog = {
     'zh-CN': '命令会下载配套的官方安装器并启动该环境的服务。无需预装 JRE 或 Node；请确保 Bash 可用。覆盖安装会中断当前工具调用；本地配置和数据保留。',
   },
   'ai.environment.install.credentialNote': {
-    'en-US': 'The command contains a one-time credential. Do not share it.',
-    'zh-CN': '命令含一次性凭据，请勿分享。',
+    'en-US': 'Install the daemon first, then issue a one-time bind code and run the bind command on the host.',
+    'zh-CN': '请先安装 Daemon，再签发一次性绑定码并在主机上执行绑定命令。',
+  },
+  'ai.environment.install.issueBindCode': {
+    'en-US': 'Issue bind code',
+    'zh-CN': '签发绑定码',
+  },
+  'ai.environment.install.bindCodeLabel': {
+    'en-US': 'One-time bind code',
+    'zh-CN': '一次性绑定码',
+  },
+  'ai.environment.install.bindCommandLabel': {
+    'en-US': 'Run after installing kk-cli',
+    'zh-CN': '安装 kk-cli 后执行',
+  },
+  'ai.environment.install.copyBindCommand': {
+    'en-US': 'Copy bind command',
+    'zh-CN': '复制绑定命令',
+  },
+  'ai.environment.install.bindCommandCopied': {
+    'en-US': 'Bind command copied.',
+    'zh-CN': '绑定命令已复制。',
+  },
+  'ai.environment.install.bindCodeIssued': {
+    'en-US': 'Bind code issued. It expires in 5 minutes.',
+    'zh-CN': '绑定码已签发，5 分钟后过期。',
   },
   'ai.environment.install.uninstallNotice': {
     'en-US': 'Run the command on the host where this environment is installed. The service and program for this environment are removed, while local configuration, credentials and data are kept. The environment card in Studio is not deleted.',
     'zh-CN': '在安装该环境的主机上执行命令。该环境的服务与程序会被移除，本地配置、凭据和数据保留；Studio 中的环境卡片不会删除。',
   },
   'ai.environment.install.installCopied': {
-    'en-US': 'Installation command copied. Valid for 5 minutes.',
-    'zh-CN': '安装命令已复制，5 分钟内有效。',
+    'en-US': 'Installation command copied.',
+    'zh-CN': '安装命令已复制。',
   },
   'ai.environment.install.uninstallCopied': {
     'en-US': 'Uninstall command copied.',

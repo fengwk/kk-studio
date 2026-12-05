@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.environment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -10,13 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import tools.jackson.databind.JsonNode;
@@ -35,31 +36,29 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventLevel;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventType;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentStatus;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentEvent;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.environment.registry.LiveEnvironmentStatus;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 class EnvironmentServiceTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID OWNER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final Instant NOW = Instant.parse("2026-07-26T00:00:00Z");
   private static final Clock CLOCK =
       new Clock() {
@@ -88,15 +87,16 @@ class EnvironmentServiceTest {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
-    when(repo.existsByName("local-env")).thenReturn(false);
     when(repo.create(any())).thenReturn(true);
-    when(repo.getById(any()))
+    when(repo.findOwned(eq(OWNER_ID), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               Environment env = new Environment();
-              env.setId(invocation.getArgument(0));
+              env.setId(invocation.getArgument(1));
+              env.setOwnerUserId(OWNER_ID);
               env.setName("local-env");
               env.setRegistrationTokenHash(h("secret-token"));
+              env.setDaemonConfig(daemonConfig());
               env.setVersion(0L);
               env.setCreatedAt(NOW);
               env.setUpdatedAt(NOW);
@@ -104,12 +104,13 @@ class EnvironmentServiceTest {
             });
     when(registry.find(any())).thenReturn(Optional.empty());
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
     create.setDaemonConfig(daemonConfig());
-    EnvironmentDTO card = service.create(create);
+    EnvironmentDTO card = service.create(OWNER_ID, create);
 
     assertNotNull(card.getId());
     assertEquals(EnvironmentStatus.OFFLINE, card.getStatus());
@@ -129,56 +130,15 @@ class EnvironmentServiceTest {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
 
-    when(repo.existsByName("local-env")).thenReturn(false);
     when(repo.create(any())).thenReturn(false);
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("local-env");
     create.setDaemonConfig(daemonConfig());
-    IllegalStateException error =
-        assertThrows(IllegalStateException.class, () -> service.create(create));
-    assertTrue(error.getMessage().contains("create environment failed"), error.getMessage());
-  }
-
-  @Test
-  void createExposesRegistrationTokenOnce() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    AgentRepository agents = mock(AgentRepository.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-
-    when(repo.existsByName("local-env")).thenReturn(false);
-    when(repo.create(any())).thenReturn(true);
-    when(repo.getById(any()))
-        .thenAnswer(
-            invocation -> {
-              UUID id = invocation.getArgument(0);
-              Environment env = new Environment();
-              env.setId(id);
-              env.setName("local-env");
-              env.setRegistrationTokenHash(h("secret-token"));
-              env.setVersion(0L);
-              env.setCreatedAt(NOW);
-              env.setUpdatedAt(NOW);
-              return env;
-            });
-
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
-
-    EnvironmentCreateDTO create = new EnvironmentCreateDTO();
-    create.setName("local-env");
-    create.setDaemonConfig(daemonConfig());
-
-    EnvironmentDTO result = service.create(create);
-
-    assertEquals("local-env", result.getName());
-    ArgumentCaptor<Environment> created = ArgumentCaptor.forClass(Environment.class);
-    verify(repo).create(created.capture());
-    assertEquals(h(result.getRegistrationToken()), created.getValue().getRegistrationTokenHash());
-    assertEquals(0L, result.getVersion());
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, create));
   }
 
   @Test
@@ -199,8 +159,8 @@ class EnvironmentServiceTest {
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
 
-    when(repo.getById(ENV_ID)).thenReturn(env);
-    when(repo.listNewestFirst()).thenReturn(List.of(env));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
+    when(repo.listNewestFirst(OWNER_ID)).thenReturn(List.of(env));
 
     EnvironmentConnection conn =
         new EnvironmentConnection(
@@ -223,10 +183,12 @@ class EnvironmentServiceTest {
 
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(conn));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO single = service.get(EnvironmentId.of(ENV_ID));
-    assertNull(single.getRegistrationToken());
+    EnvironmentDTO single = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
+    assertFalse(single.toString().contains("secret-token"));
+    assertFalse(single.toString().contains(h("secret-token")));
     assertEquals(EnvironmentStatus.READY, single.getStatus());
     assertTrue(single.isReady());
     assertEquals(NOW.plusSeconds(60), single.getStatusExpiresAt());
@@ -235,9 +197,8 @@ class EnvironmentServiceTest {
     assertEquals("Card note", single.getNote());
     assertEquals("dev", single.getUserName());
     assertEquals("/home/dev", single.getHomeDirectory());
-    List<EnvironmentDTO> list = service.list();
+    List<EnvironmentDTO> list = service.list(OWNER_ID);
     assertEquals(1, list.size());
-    assertNull(list.get(0).getRegistrationToken());
     assertEquals(EnvironmentStatus.READY, list.get(0).getStatus());
   }
 
@@ -254,16 +215,18 @@ class EnvironmentServiceTest {
     env.setId(ENV_ID);
     env.setName("local-env");
     env.setRegistrationTokenHash(h("secret-token"));
+    env.setDaemonConfig(daemonConfig());
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
-    when(repo.getById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
     // 没有任何连接行：Environment 从未连接，无任何已保留事实。
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.empty());
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.OFFLINE, card.getStatus());
     assertFalse(card.isReady());
@@ -297,7 +260,7 @@ class EnvironmentServiceTest {
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
-    when(repo.getById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
 
     EnvironmentConnection conn =
         new EnvironmentConnection(
@@ -319,9 +282,10 @@ class EnvironmentServiceTest {
             NOW.plusSeconds(60));
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(conn));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.CONNECTING, card.getStatus());
     assertFalse(card.isReady());
@@ -332,169 +296,11 @@ class EnvironmentServiceTest {
     assertEquals("/home/dev", card.getHomeDirectory());
   }
 
-  /** 测试意图：兑换安装 code 由仓库原子清 code、轮换凭证并写入脚本；签发不推进版本，同一 code 无法再次兑换。 */
-  @Test
-  void installationScriptIssuesAFreshTokenAndConsumesTheCode() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentService service = service(repo);
-    Environment env = environment("secret-token", 4L);
-    env.setDaemonConfig(daemonConfig());
-    when(repo.getById(ENV_ID)).thenReturn(env);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
-
-    AtomicReference<String> savedCodeHash = new AtomicReference<>();
-    AtomicReference<String> savedTokenHash = new AtomicReference<>();
-    Instant expiresAt = NOW.plus(Duration.ofMinutes(5));
-    when(repo.saveInstallCode(eq(ENV_ID), eq(4L), any()))
-        .thenAnswer(
-            invocation -> {
-              savedCodeHash.set(invocation.getArgument(2));
-              return Optional.of(expiresAt);
-            });
-    when(repo.redeemInstallCode(eq(ENV_ID), eq(4L), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              String codeHash = invocation.getArgument(2);
-              String tokenHash = invocation.getArgument(3);
-              if (Objects.equals(savedCodeHash.get(), codeHash)) {
-                savedCodeHash.set(null);
-                savedTokenHash.set(tokenHash);
-                return Optional.of(5L);
-              }
-              return Optional.empty();
-            });
-
-    assertThrows(
-        DomainException.class, () -> service.issueInstallCode(EnvironmentId.of(ENV_ID), 3L));
-    EnvironmentInstallCodeDTO issued = service.issueInstallCode(EnvironmentId.of(ENV_ID), 4L);
-    assertEquals(expiresAt, issued.getExpiresAt());
-    verify(repo)
-        .saveInstallCode(eq(ENV_ID), eq(4L), eq(EnvironmentInstallCodes.hash(issued.getCode())));
-
-    String tampered =
-        (issued.getCode().charAt(0) == 'A' ? "B" : "A") + issued.getCode().substring(1);
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.installationScript(
-                EnvironmentId.of(ENV_ID), tampered, DaemonOperatingSystem.LINUX));
-
-    String script =
-        service.installationScript(
-            EnvironmentId.of(ENV_ID), issued.getCode(), DaemonOperatingSystem.LINUX);
-
-    assertTrue(script.contains("--environment-id '" + ENV_ID + "'"));
-    assertTrue(script.contains("\"version\":\"5\""), "script uses the post-redeem CAS version");
-    assertTrue(script.contains("v3.0.0/scripts/daemon/install.sh"));
-    assertTrue(script.contains("\"proxyUrl\":null"));
-    assertFalse(script.contains("secret-token"), "the old token is never recoverable");
-    verify(repo)
-        .redeemInstallCode(
-            eq(ENV_ID),
-            eq(4L),
-            eq(EnvironmentInstallCodes.hash(issued.getCode())),
-            eq(savedTokenHash.get()));
-    assertTrue(
-        script.contains(tokenFor(savedTokenHash.get(), script)),
-        "the script carries the plaintext whose hash is now stored");
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.installationScript(
-                EnvironmentId.of(ENV_ID), issued.getCode(), DaemonOperatingSystem.LINUX),
-        "a redeemed code cannot be reused");
-    verify(repo, never()).updateById(any(), anyLong());
-    verify(repo, never()).getByRegistrationTokenHash(any());
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.installationScript(
-                EnvironmentId.of(ENV_ID), null, DaemonOperatingSystem.LINUX));
-  }
-
-  /** 测试意图：未知身份或无效 code 都不能返回可执行的成功空脚本。 */
-  @Test
-  void installationScriptRejectsUnknownIdAndInvalidCode() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentService service = service(repo);
-    when(repo.lockById(ENV_ID)).thenReturn(null);
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.installationScript(
-                EnvironmentId.of(ENV_ID), "1.bad", DaemonOperatingSystem.LINUX));
-
-    Environment env = environment("saved", 1L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
-    assertThrows(
-        DomainException.class,
-        () ->
-            service.installationScript(
-                EnvironmentId.of(ENV_ID), "1.bad", DaemonOperatingSystem.LINUX));
-    verify(repo, never()).updateById(any(), anyLong());
-  }
-
-  /** 测试意图：卸载命令只定位本卡片并校验操作系统，不读取 token，也不轮换凭据。 */
-  @Test
-  void uninstallationScriptTargetsTheCardWithoutToken() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentService service = service(repo);
-    when(repo.getById(ENV_ID)).thenReturn(environment("saved", 1L));
-
-    String script =
-        service.uninstallationScript(EnvironmentId.of(ENV_ID), DaemonOperatingSystem.MACOS);
-    assertTrue(script.contains("uninstall --environment-id '" + ENV_ID + "'"));
-    assertTrue(script.contains("v3.0.0/scripts/daemon/install.sh"));
-    assertFalse(script.contains("daemon.token"));
-    assertThrows(
-        DomainException.class,
-        () -> service.uninstallationScript(EnvironmentId.of(ENV_ID), DaemonOperatingSystem.WSL));
-    verify(repo, never()).getByRegistrationTokenHash(any());
-
-    when(repo.getById(ENV_ID)).thenReturn(null);
-    assertThrows(
-        DomainException.class,
-        () -> service.uninstallationScript(EnvironmentId.of(ENV_ID), DaemonOperatingSystem.LINUX));
-  }
-
   private static EnvironmentService service(EnvironmentRepository repo) {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    return new EnvironmentService(repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, "3.0.0");
-  }
-
-  /** 测试意图：在线轮换被允许且不要求离线，既有连接不被主动断开；轮换只改变 token 并推进版本。 */
-  @Test
-  void rotateTokenAllowedWhileLeaseIsActive() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
-    AgentRepository agents = mock(AgentRepository.class);
-    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
-    when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-
-    Environment env = new Environment();
-    env.setId(ENV_ID);
-    env.setName("local-env");
-    env.setRegistrationTokenHash(h("old-token"));
-    env.setVersion(0L);
-    env.setCreatedAt(NOW);
-    env.setUpdatedAt(NOW);
-
-    when(repo.lockById(ENV_ID)).thenReturn(env);
-    when(repo.getById(ENV_ID)).thenReturn(env);
-    when(repo.updateById(any(), eq(0L))).thenReturn(true);
-    // 数据库中存在活跃租约：轮换成功且不得查询租约（在线轮换不要求离线）
-    when(registry.hasActiveLease(EnvironmentId.of(ENV_ID))).thenReturn(true);
-
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
-
-    EnvironmentDTO rotated = service.rotateToken(EnvironmentId.of(ENV_ID), 0L);
-
-    assertNotNull(rotated.getRegistrationToken());
-    assertNotEquals("old-token", rotated.getRegistrationToken());
-    assertEquals(h(rotated.getRegistrationToken()), env.getRegistrationTokenHash());
-    verify(registry, never()).hasActiveLease(any());
-    verify(registry, never()).disconnect(any(), any(), any());
+    return new EnvironmentService(
+        repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, mock(StudioNoiseKeys.class));
   }
 
   @Test
@@ -511,24 +317,31 @@ class EnvironmentServiceTest {
     env.setRegistrationTokenHash(h("token"));
     env.setVersion(0L);
 
-    when(repo.lockById(ENV_ID)).thenReturn(env);
-    when(repo.deleteById(ENV_ID, 0L)).thenReturn(true);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
+    when(repo.deleteById(OWNER_ID, ENV_ID, 0L)).thenReturn(true);
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
     // 1. Active lease in DB -> rejects
     when(registry.hasActiveLease(EnvironmentId.of(ENV_ID))).thenReturn(true);
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
+    assertThrows(
+        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
 
     // 2. Offline, but active work in durable_work -> rejects
     when(registry.hasActiveLease(EnvironmentId.of(ENV_ID))).thenReturn(false);
     when(repo.hasActiveWork(ENV_ID)).thenReturn(true);
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
+    doThrow(new DataIntegrityViolationException("referenced"))
+        .when(repo)
+        .deleteById(OWNER_ID, ENV_ID, 0L);
+    assertThrows(
+        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
 
     // 3. All clear -> succeeds
     when(repo.hasActiveWork(ENV_ID)).thenReturn(false);
-    service.delete(EnvironmentId.of(ENV_ID), 0L);
-    verify(repo).deleteById(ENV_ID, 0L);
+    doReturn(true).when(repo).deleteById(OWNER_ID, ENV_ID, 0L);
+    service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L);
+    verify(repo, times(2)).deleteById(OWNER_ID, ENV_ID, 0L);
   }
 
   /**
@@ -545,8 +358,9 @@ class EnvironmentServiceTest {
     Environment env = new Environment();
     env.setId(ENV_ID);
     env.setName("local-env");
+    env.setDaemonConfig(daemonConfig());
     env.setVersion(0L);
-    when(repo.getById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
 
     List<EnvironmentEvent> history =
         List.of(
@@ -562,9 +376,10 @@ class EnvironmentServiceTest {
                 "environment ready"));
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.of(connection(history)));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     // 卡片只投影当前连接状态，且序列化后不含任何历史事件字段。
     assertEquals(EnvironmentStatus.READY, card.getStatus());
     assertTrue(card.isReady());
@@ -573,7 +388,7 @@ class EnvironmentServiceTest {
     assertFalse(json.has("lastEvent"));
 
     // 历史事件仍按时间正序完整保留，供管理 Events 展示。
-    List<EnvironmentEventDTO> events = service.listEvents(EnvironmentId.of(ENV_ID));
+    List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(2, events.size());
     assertEquals(EnvironmentEventType.DISCONNECTED, events.get(0).getType());
     assertEquals(EnvironmentEventLevel.WARN, events.get(0).getLevel());
@@ -592,7 +407,7 @@ class EnvironmentServiceTest {
     env.setId(ENV_ID);
     env.setName("local-env");
     env.setVersion(0L);
-    when(repo.getById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(env);
 
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
@@ -610,9 +425,10 @@ class EnvironmentServiceTest {
                             EnvironmentEventType.DISCONNECTED,
                             "daemon connection lost")))));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    List<EnvironmentEventDTO> events = service.listEvents(EnvironmentId.of(ENV_ID));
+    List<EnvironmentEventDTO> events = service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(2, events.size());
     assertEquals(EnvironmentEventType.CONNECTING, events.get(0).getType());
     assertEquals(EnvironmentEventType.DISCONNECTED, events.get(1).getType());
@@ -620,25 +436,25 @@ class EnvironmentServiceTest {
 
     // 从未连接过（无连接行）的 Environment 事件窗口为空，而不是错误。
     when(registry.find(EnvironmentId.of(ENV_ID))).thenReturn(Optional.empty());
-    assertEquals(List.of(), service.listEvents(EnvironmentId.of(ENV_ID)));
+    assertEquals(List.of(), service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID)));
 
     // 未知 Environment 与详情查询一样是 404 语义错误。
-    when(repo.getById(ENV_ID)).thenReturn(null);
-    assertThrows(DomainException.class, () -> service.listEvents(EnvironmentId.of(ENV_ID)));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(null);
+    assertThrows(
+        DomainException.class, () -> service.listEvents(OWNER_ID, EnvironmentId.of(ENV_ID)));
   }
 
-  /** 意图：导入新 Environment 使用新 UUID 并保留导出的凭证摘要；导入不产生可回显的明文。 */
+  /** Ownerless configuration import fails closed without consulting or writing repository state. */
   @Test
-  void importEnvironmentCreatesNewUuidAndKeepsTheTokenHash() {
+  void ownerlessEnvironmentImportFailsClosed() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("imported")).thenReturn(false);
     when(repo.getByRegistrationTokenHash(h("token-1"))).thenReturn(null);
     when(repo.create(any())).thenReturn(true);
-    when(repo.getById(any()))
+    when(repo.findOwned(eq(OWNER_ID), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               Environment env = new Environment();
-              env.setId(invocation.getArgument(0));
+              env.setId(invocation.getArgument(1));
               env.setName("imported");
               env.setRegistrationTokenHash(h("token-1"));
               env.setVersion(0L);
@@ -652,38 +468,37 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card = service.importEnvironment("imported", null, h("token-1"), daemonConfig());
-
-    assertEquals("imported", card.getName());
-    assertNull(card.getRegistrationToken());
-    assertEquals(0L, card.getVersion());
+    assertThrows(
+        DomainException.class,
+        () -> service.importEnvironment("imported", null, h("token-1"), daemonConfig()));
+    verify(repo, never()).create(any());
+    verify(repo, never()).getByRegistrationTokenHash(any());
   }
 
-  /** 意图：同名的 Environment 导入必须拒绝（name 即身份）。 */
+  /** Ownerless import is rejected independently of name availability. */
   @Test
-  void importEnvironmentRejectsExistingName() {
+  void ownerlessEnvironmentImportIgnoresNameAvailability() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("dup")).thenReturn(true);
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () -> service.importEnvironment("dup", null, h("token"), daemonConfig()));
+    verify(repo, never()).create(any());
   }
 
-  /** 意图：registrationToken 已被占用时拒绝，且错误文本不回显 token 值。 */
+  /** Ownerless import neither looks up nor echoes a registration-token digest. */
   @Test
-  void importEnvironmentRejectsTokenConflictWithoutLeakingToken() {
+  void ownerlessEnvironmentImportDoesNotLookupOrEchoToken() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("fresh")).thenReturn(false);
     when(repo.getByRegistrationTokenHash(h("secret-token"))).thenReturn(new Environment());
     EnvironmentService service =
         new EnvironmentService(
@@ -691,7 +506,7 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     DomainException error =
         assertThrows(
@@ -699,11 +514,13 @@ class EnvironmentServiceTest {
             () -> service.importEnvironment("fresh", null, h("secret-token"), daemonConfig()));
 
     assertFalse(error.getMessage().contains("secret-token"));
+    verify(repo, never()).getByRegistrationTokenHash(any());
+    verify(repo, never()).create(any());
   }
 
-  /** 意图：同名 Environment 更新 token 用 lockById + CAS；过期预期版本冲突，不改写既有行。 */
+  /** Ownerless imported updates fail closed for both current and stale expected versions. */
   @Test
-  void updateImportedEnvironmentUsesCasAndConflictsOnStaleVersion() {
+  void ownerlessImportedEnvironmentUpdateFailsClosed() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = new Environment();
     env.setId(ENV_ID);
@@ -712,9 +529,9 @@ class EnvironmentServiceTest {
     env.setVersion(0L);
     env.setCreatedAt(NOW);
     env.setUpdatedAt(NOW);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(any(), eq(0L))).thenReturn(true);
-    when(repo.getById(ENV_ID))
+    when(repo.findOwned(OWNER_ID, ENV_ID, false))
         .thenAnswer(
             invocation -> {
               Environment updated = new Environment();
@@ -732,13 +549,13 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card =
-        service.updateImportedEnvironment(
-            EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L);
-    assertNull(card.getRegistrationToken());
-    assertEquals(1L, card.getVersion());
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.updateImportedEnvironment(
+                EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
 
     // 过期版本：既有行版本 2，预期 0，必须冲突。
     Environment stale = new Environment();
@@ -746,19 +563,19 @@ class EnvironmentServiceTest {
     stale.setName("local-env");
     stale.setRegistrationTokenHash(h("newer-token"));
     stale.setVersion(2L);
-    when(repo.lockById(ENV_ID)).thenReturn(stale);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(stale);
     assertThrows(
         DomainException.class,
         () ->
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("other-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
-  /** 意图：导入 create 返回 false 时冒泡，不留下半成品。 */
+  /** Ownerless import is rejected before attempting persistence, even if create would fail. */
   @Test
-  void importEnvironmentPropagatesCreateFailure() {
+  void ownerlessImportDoesNotAttemptCreate() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("imported")).thenReturn(false);
     when(repo.getByRegistrationTokenHash(h("token-1"))).thenReturn(null);
     when(repo.create(any())).thenReturn(false);
     EnvironmentService service =
@@ -767,18 +584,18 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
-        IllegalStateException.class,
+        DomainException.class,
         () -> service.importEnvironment("imported", null, h("token-1"), daemonConfig()));
+    verify(repo, never()).create(any());
   }
 
-  /** 意图：并发插入触发唯一约束竞争时映射为业务重复错误。 */
+  /** Ownerless import is rejected before it can reach a duplicate-key conflict. */
   @Test
-  void importEnvironmentMapsDuplicateKeyToDuplicate() {
+  void ownerlessImportDoesNotAttemptCreateOnDuplicate() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("imported")).thenReturn(false);
     when(repo.getByRegistrationTokenHash(h("token-1"))).thenReturn(null);
     when(repo.create(any())).thenThrow(new DuplicateKeyException("dup"));
     EnvironmentService service =
@@ -787,111 +604,114 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () -> service.importEnvironment("imported", null, h("token-1"), daemonConfig()));
+    verify(repo, never()).create(any());
   }
 
-  /** 意图：目标行不存在时 lockById 返回 null 必须 404。 */
+  /** Ownerless update does not rely on whether the addressed row exists. */
   @Test
-  void updateImportedEnvironmentRejectsMissingEnvironment() {
+  void ownerlessImportedUpdateRejectsMissingEnvironment() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.lockById(ENV_ID)).thenReturn(null);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(null);
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () ->
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
-  /** 意图：即便导入内容与当前值一致也走同一写入与版本推进，不做隐式幂等短路。 */
+  /** Ownerless update does not persist even when current content would otherwise be unchanged. */
   @Test
-  void updateImportedEnvironmentAlwaysAdvancesTheVersion() {
+  void ownerlessImportedUpdateDoesNotAdvanceVersion() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment existing = environment("old-token", 0L);
     Environment updated = environment("old-token", 1L);
-    when(repo.lockById(ENV_ID)).thenReturn(existing);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(existing);
     when(repo.updateById(existing, 0L)).thenReturn(true);
-    when(repo.getById(ENV_ID)).thenReturn(updated);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(updated);
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card =
-        service.updateImportedEnvironment(
-            EnvironmentId.of(ENV_ID), null, h("old-token"), daemonConfig(), 0L);
-
-    assertNull(card.getRegistrationToken());
-    assertEquals(1L, card.getVersion());
-    verify(repo).updateById(existing, 0L);
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.updateImportedEnvironment(
+                EnvironmentId.of(ENV_ID), null, h("old-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
-  /** 意图：CAS 失败且重读发现行已消失时按 404 语义失败。 */
+  /** Ownerless update is rejected before checking the addressed row's existence. */
   @Test
-  void updateImportedEnvironmentCasLossWithMissingRowThrowsNotFound() {
+  void ownerlessImportedUpdateIgnoresMissingRow() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = environment("old-token", 0L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(env, 0L)).thenReturn(false);
-    when(repo.getById(ENV_ID)).thenReturn(null);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(null);
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () ->
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
-  /** 意图：CAS 失败但行仍在（版本已前进）时按版本冲突失败。 */
+  /** Ownerless update is rejected independently of the addressed row version. */
   @Test
-  void updateImportedEnvironmentCasLossWithNewerVersionThrowsConflict() {
+  void ownerlessImportedUpdateIgnoresRowVersion() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = environment("old-token", 0L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(env, 0L)).thenReturn(false);
-    when(repo.getById(ENV_ID)).thenReturn(environment("newer-token", 2L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("newer-token", 2L));
     EnvironmentService service =
         new EnvironmentService(
             repo,
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () ->
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
-  /** 意图：唯一 token 竞争触发约束异常时映射为业务重复错误。 */
+  /** Ownerless update is rejected before a duplicate-key write can be attempted. */
   @Test
-  void updateImportedEnvironmentMapsDuplicateKeyToDuplicate() {
+  void ownerlessImportedUpdateDoesNotAttemptDuplicateWrite() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = environment("old-token", 0L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(env, 0L)).thenThrow(new DuplicateKeyException("dup"));
     EnvironmentService service =
         new EnvironmentService(
@@ -899,13 +719,14 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
     assertThrows(
         DomainException.class,
         () ->
             service.updateImportedEnvironment(
                 EnvironmentId.of(ENV_ID), null, h("new-token"), daemonConfig(), 0L));
+    verify(repo, never()).updateById(any(), anyLong());
   }
 
   /** 意图：CRUD 与配置同步共用的静态校验覆盖全部拒绝分支。 */
@@ -938,22 +759,21 @@ class EnvironmentServiceTest {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
     EnvironmentService service =
-        new EnvironmentService(repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, "3.0.0");
+        new EnvironmentService(
+            repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    assertThrows(DomainException.class, () -> service.create(null));
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, null));
 
-    when(repo.existsByName("dup")).thenReturn(true);
     EnvironmentCreateDTO duplicate = new EnvironmentCreateDTO();
     duplicate.setName("dup");
     duplicate.setDaemonConfig(daemonConfig());
-    assertThrows(DomainException.class, () -> service.create(duplicate));
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, duplicate));
 
-    when(repo.existsByName("fresh")).thenReturn(false);
     when(repo.create(any())).thenThrow(new DuplicateKeyException("dup"));
     EnvironmentCreateDTO fresh = new EnvironmentCreateDTO();
     fresh.setName("fresh");
     fresh.setDaemonConfig(daemonConfig());
-    assertThrows(DomainException.class, () -> service.create(fresh));
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, fresh));
   }
 
   /** 意图：详情查询未知 id 必须 404。 */
@@ -966,63 +786,35 @@ class EnvironmentServiceTest {
             mock(EnvironmentRegistry.class),
             mock(SystemSettingsSnapshot.class),
             CLOCK,
-            "3.0.0");
+            mock(StudioNoiseKeys.class));
 
-    assertThrows(DomainException.class, () -> service.get(EnvironmentId.of(ENV_ID)));
+    assertThrows(DomainException.class, () -> service.get(OWNER_ID, EnvironmentId.of(ENV_ID)));
   }
 
-  /** 意图：rotateToken 覆盖缺失行、过期版本与 CAS 丢失（行消失/版本前进）三条失败路径。 */
-  @Test
-  void rotateTokenFailurePaths() {
-    EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    EnvironmentService service =
-        new EnvironmentService(
-            repo,
-            mock(EnvironmentRegistry.class),
-            mock(SystemSettingsSnapshot.class),
-            CLOCK,
-            "3.0.0");
-
-    assertThrows(DomainException.class, () -> service.rotateToken(EnvironmentId.of(ENV_ID), 0L));
-
-    when(repo.lockById(ENV_ID)).thenReturn(environment("old", 2L));
-    assertThrows(DomainException.class, () -> service.rotateToken(EnvironmentId.of(ENV_ID), 0L));
-
-    when(repo.lockById(ENV_ID)).thenReturn(environment("old", 0L));
-    when(repo.updateById(any(), eq(0L))).thenReturn(false);
-    when(repo.getById(ENV_ID)).thenReturn(null);
-    assertThrows(DomainException.class, () -> service.rotateToken(EnvironmentId.of(ENV_ID), 0L));
-
-    when(repo.getById(ENV_ID)).thenReturn(environment("newer", 3L));
-    assertThrows(DomainException.class, () -> service.rotateToken(EnvironmentId.of(ENV_ID), 0L));
-  }
-
-  /** 意图：delete 覆盖缺失行、过期版本、CAS 丢失与引用完整性冲突的拒绝路径。 */
+  /** Delete rejects missing or stale rows, active connections, and database reference conflicts. */
   @Test
   void deleteFailurePaths() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
     EnvironmentService service =
-        new EnvironmentService(repo, registry, mock(SystemSettingsSnapshot.class), CLOCK, "3.0.0");
+        new EnvironmentService(
+            repo, registry, mock(SystemSettingsSnapshot.class), CLOCK, mock(StudioNoiseKeys.class));
 
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
+    assertThrows(
+        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
 
-    when(repo.lockById(ENV_ID)).thenReturn(environment("token", 2L));
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment("token", 2L));
+    assertThrows(
+        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
 
-    when(repo.lockById(ENV_ID)).thenReturn(environment("token", 0L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment("token", 0L));
     when(registry.hasActiveLease(EnvironmentId.of(ENV_ID))).thenReturn(false);
     when(repo.hasActiveWork(ENV_ID)).thenReturn(false);
 
-    when(repo.deleteById(ENV_ID, 0L)).thenReturn(false);
-    when(repo.getById(ENV_ID)).thenReturn(null);
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
-
-    when(repo.getById(ENV_ID)).thenReturn(environment("token", 5L));
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
-
-    when(repo.deleteById(ENV_ID, 0L)).thenThrow(new DataIntegrityViolationException("ref"));
-    assertThrows(DomainException.class, () -> service.delete(EnvironmentId.of(ENV_ID), 0L));
+    when(repo.deleteById(OWNER_ID, ENV_ID, 0L))
+        .thenThrow(new DataIntegrityViolationException("ref"));
+    assertThrows(
+        DomainException.class, () -> service.delete(OWNER_ID, EnvironmentId.of(ENV_ID), 0L));
   }
 
   /** 测试意图：租约/心跳窗口已过期的连接用同一时钟派生为 OFFLINE，不对外暴露可用能力。 */
@@ -1032,16 +824,17 @@ class EnvironmentServiceTest {
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    when(repo.getById(ENV_ID)).thenReturn(environment("token", 0L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("token", 0L));
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(
                 connectionAt(
                     LiveEnvironmentStatus.READY, NOW.minusSeconds(120), NOW.minusSeconds(60))));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
-    EnvironmentDTO card = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO card = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
 
     assertEquals(EnvironmentStatus.OFFLINE, card.getStatus());
     assertFalse(card.isReady());
@@ -1056,15 +849,16 @@ class EnvironmentServiceTest {
     EnvironmentRegistry registry = mock(EnvironmentRegistry.class);
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    when(repo.getById(ENV_ID)).thenReturn(environment("token", 0L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment("token", 0L));
 
-    EnvironmentService service = new EnvironmentService(repo, registry, snapshot, CLOCK, "3.0.0");
+    EnvironmentService service =
+        new EnvironmentService(repo, registry, snapshot, CLOCK, mock(StudioNoiseKeys.class));
 
     // 心跳窗口（默认 60s）先到：截止时间取 lastSeen + heartbeatTimeout，而不是更晚的租约。
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(connectionAt(LiveEnvironmentStatus.READY, NOW, NOW.plusSeconds(300))));
-    EnvironmentDTO heartbeatBound = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO heartbeatBound = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(EnvironmentStatus.READY, heartbeatBound.getStatus());
     assertEquals(NOW.plusSeconds(60), heartbeatBound.getStatusExpiresAt());
 
@@ -1072,14 +866,14 @@ class EnvironmentServiceTest {
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(connectionAt(LiveEnvironmentStatus.READY, NOW, NOW.plusSeconds(10))));
-    EnvironmentDTO leaseBound = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO leaseBound = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(NOW.plusSeconds(10), leaseBound.getStatusExpiresAt());
 
     // 未过期的 CONNECTING 也必须给出截止时间：否则一个永远不 READY 的连接会让浏览器无限期保留旧状态。
     when(registry.find(EnvironmentId.of(ENV_ID)))
         .thenReturn(
             Optional.of(connectionAt(LiveEnvironmentStatus.CONNECTING, NOW, NOW.plusSeconds(30))));
-    EnvironmentDTO connecting = service.get(EnvironmentId.of(ENV_ID));
+    EnvironmentDTO connecting = service.get(OWNER_ID, EnvironmentId.of(ENV_ID));
     assertEquals(EnvironmentStatus.CONNECTING, connecting.getStatus());
     assertEquals(NOW.plusSeconds(30), connecting.getStatusExpiresAt());
   }
