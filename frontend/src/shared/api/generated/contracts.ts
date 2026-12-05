@@ -523,6 +523,162 @@ export interface CanvasTransformDTO {
   height: number
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO */
+export interface ChatSpaceAgentDTO {
+  id: string
+  ownerId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO */
+export interface ChatSpaceArchiveDTO {
+  archived: boolean
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO */
+export interface ChatSpaceAssetDTO {
+  id: string
+  name: string
+  ownerId: string
+  online: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO */
+export interface ChatSpaceCanvasCreateDTO {
+  groupId?: string | null
+  title: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO */
+export interface ChatSpaceCanvasCreatedDTO {
+  canvasId: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO */
+export interface ChatSpaceCanvasPatchDTO {
+  title: string
+  expectedTreeVersion: string
+  expectedRevision: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCreateDTO */
+export interface ChatSpaceCreateDTO {
+  title: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceDTO */
+export interface ChatSpaceDTO {
+  id: string
+  title: string
+  defaultForUserId?: string | null
+  archivedAt?: number | null
+  version: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs.User */
+export interface ChatSpaceDirectoryInputsUser {
+  id: string
+  username: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
+export interface ChatSpaceGroupCreateDTO {
+  parentId?: string | null
+  name: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreatedDTO */
+export interface ChatSpaceGroupCreatedDTO {
+  id: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPatchDTO */
+export interface ChatSpaceGroupPatchDTO {
+  name: string
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupPositionDTO */
+export interface ChatSpaceGroupPositionDTO {
+  parentId?: string | null
+  position: number
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO */
+export interface ChatSpaceItemPositionDTO {
+  groupId?: string | null
+  position: number
+  expectedTreeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO */
+export interface ChatSpaceMemberDTO {
+  userId: string
+  role: ChatSpaceRelationsRole
+  username?: string | null
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO */
+export interface ChatSpaceMemberRequestDTO {
+  role: ChatSpaceRelationsRole
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO */
+export interface ChatSpacePatchDTO {
+  title: string
+  expectedVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role */
+export type ChatSpaceRelationsRole =
+  | 'OWNER'
+  | 'MEMBER'
+
+export const CHAT_SPACE_RELATIONS_ROLE_VALUES: readonly ChatSpaceRelationsRole[] = [
+  'OWNER',
+  'MEMBER',
+]
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO */
+export interface ChatSpaceTreeDTO {
+  treeVersion: string
+  groups: ChatSpaceTreeGroup[]
+  items: ChatSpaceTreeItem[]
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Group */
+export interface ChatSpaceTreeGroup {
+  id: string
+  parentId?: string | null
+  name: string
+  position: number
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO.Item */
+export interface ChatSpaceTreeItem {
+  id: string
+  groupId?: string | null
+  position: number
+  kind: string
+  harnessSessionId?: string | null
+  canvasId?: string | null
+  canvasTitle?: string | null
+  environmentId?: string | null
+  cwd?: string | null
+  createdByUserId: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO */
+export interface ChatSpaceTreeVersionDTO {
+  treeVersion: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO */
 export interface ConfigSyncExportDTO {
   yaml: string
@@ -808,6 +964,7 @@ export interface EnvironmentIdeOpenViewCreate {
   claimId: string
   intentRevision: string
   directory?: string | null
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Resume */
@@ -820,6 +977,7 @@ export interface EnvironmentIdeOpenViewResume {
   intentRevision: string
   expectedDaemonInstanceId: string
   expectedBindingEpoch: string
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO.Recover */
@@ -835,6 +993,7 @@ export interface EnvironmentIdeOpenViewRecover {
   originalConnectionId: string
   expectedDaemonInstanceId?: string | null
   expectedBindingEpoch?: string | null
+  chatSpaceId?: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.ide.dto.EnvironmentIdeOpenViewDTO */
@@ -2864,6 +3023,32 @@ export interface ApiRoutes {
     path: { userId: string; workspaceId: string }
     response: void
   }
+  'DELETE /api/chat-spaces/{spaceId}/agents/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/canvases/{id}': {
+    path: { id: string; spaceId: string }
+    query: { expectedRevision: string; expectedTreeVersion: string }
+    response: ChatSpaceTreeVersionDTO
+  }
+  'DELETE /api/chat-spaces/{spaceId}/environments/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/groups/{groupId}': {
+    path: { groupId: string; spaceId: string }
+    query: { expectedTreeVersion: string }
+    response: ChatSpaceTreeVersionDTO
+  }
+  'DELETE /api/chat-spaces/{spaceId}/members/{userId}': {
+    path: { spaceId: string; userId: string }
+    response: void
+  }
+  'DELETE /api/chat-spaces/{spaceId}/membership': {
+    path: { spaceId: string }
+    response: void
+  }
   'DELETE /api/platform/agents/{name}': {
     path: { name: string }
     query: { expectedVersion: string }
@@ -2937,6 +3122,29 @@ export interface ApiRoutes {
   }
   'GET /api/canvas/functions': {
     response: CanvasFunctionDefinitionDTO[]
+  }
+  'GET /api/chat-spaces': {
+    response: ChatSpaceDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/agents': {
+    path: { spaceId: string }
+    response: ChatSpaceAgentDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/environments': {
+    path: { spaceId: string }
+    response: ChatSpaceAssetDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/members': {
+    path: { spaceId: string }
+    response: ChatSpaceMemberDTO[]
+  }
+  'GET /api/chat-spaces/{spaceId}/tree': {
+    path: { spaceId: string }
+    response: ChatSpaceTreeDTO
+  }
+  'GET /api/chat-spaces/{spaceId}/user-directory': {
+    path: { spaceId: string }
+    response: ChatSpaceDirectoryInputsUser[]
   }
   'GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request': {
     path: { entryId: string; sessionId: string }
@@ -3077,6 +3285,21 @@ export interface ApiRoutes {
     body: WorkspacePatchDTO
     response: WorkspaceDTO
   }
+  'PATCH /api/chat-spaces/{spaceId}': {
+    path: { spaceId: string }
+    body: ChatSpacePatchDTO
+    response: ChatSpaceDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}/canvases/{id}': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceCanvasPatchDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PATCH /api/chat-spaces/{spaceId}/groups/{groupId}': {
+    path: { groupId: string; spaceId: string }
+    body: ChatSpaceGroupPatchDTO
+    response: ChatSpaceTreeVersionDTO
+  }
   'PATCH /api/users/{id}': {
     path: { id: string }
     body: UpdateStudioUserRequestDTO
@@ -3141,6 +3364,20 @@ export interface ApiRoutes {
     path: { canvasId: string; nodeId: string }
     body: CanvasFunctionUnknownResolutionDTO
     response: CanvasFunctionRunDTO
+  }
+  'POST /api/chat-spaces': {
+    body: ChatSpaceCreateDTO
+    response: ChatSpaceDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/canvases': {
+    path: { spaceId: string }
+    body: ChatSpaceCanvasCreateDTO
+    response: ChatSpaceCanvasCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/groups': {
+    path: { spaceId: string }
+    body: ChatSpaceGroupCreateDTO
+    response: ChatSpaceGroupCreatedDTO
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
@@ -3329,6 +3566,34 @@ export interface ApiRoutes {
   }
   'PUT /api/auth/password': {
     body: StudioPasswordRequestDTO
+    response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/agents/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/archive': {
+    path: { spaceId: string }
+    body: ChatSpaceArchiveDTO
+    response: ChatSpaceDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/environments/{id}': {
+    path: { id: string; spaceId: string }
+    response: void
+  }
+  'PUT /api/chat-spaces/{spaceId}/groups/{groupId}/position': {
+    path: { groupId: string; spaceId: string }
+    body: ChatSpaceGroupPositionDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/items/{id}/position': {
+    path: { id: string; spaceId: string }
+    body: ChatSpaceItemPositionDTO
+    response: ChatSpaceTreeVersionDTO
+  }
+  'PUT /api/chat-spaces/{spaceId}/members/{userId}': {
+    path: { spaceId: string; userId: string }
+    body: ChatSpaceMemberRequestDTO
     response: void
   }
   'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval': {

@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
 import type { TreeRow } from './resource-tree'
@@ -10,6 +10,11 @@ import { closePane, paneIds, usePaneState, type PaneState, type Rect } from './p
 export type OpenTarget = (target: PaneOpenTarget, anchor?: HTMLElement | null) => void
 
 type Bindings = PaneState<PaneTarget>
+
+function isSupportedPaneTarget(value: unknown): value is PaneTarget {
+  return isPaneTarget(value) && (value.kind === 'canvas' || value.kind === 'vscode')
+}
+
 function targetKey(target: PaneTarget) {
   switch (target.kind) {
     case 'draft': return `draft:${target.draftId}`
@@ -31,7 +36,7 @@ export function useWorkspacePanes({
   draftDirectoryItemId,
 }: {
   userId: string
-  space: WorkspaceDTO
+  space: ChatSpaceDTO & { defaultAgentName?: string | null; defaultEnvironmentId?: string | null; defaultYoloEnabled: boolean }
   rows: ReadonlyMap<string, TreeRow>
   roots?: readonly TreeRow[]
   renderers: Partial<PaneRenderers>
@@ -41,7 +46,7 @@ export function useWorkspacePanes({
   draftDirectoryItemId?: string
 }) {
   const { t } = useI18n()
-  const [stored, store] = usePaneState(userId, space.id, isPaneTarget)
+  const [stored, store] = usePaneState(userId, space.id, isSupportedPaneTarget)
   const [observedRows, observe] = useState<ReadonlyMap<string, TreeRow>>()
   const defaultDraftFolderId = resolveDraftFolderId(rows, roots, draftDirectoryItemId)
   const createImplicitDraft = useCallback(() => newDraft(defaultDraftFolderId), [defaultDraftFolderId])
@@ -255,14 +260,14 @@ export function useWorkspacePanes({
       }),
     }
     switch (target.kind) {
-      case 'thread': return { title: rows.get(target.threadId)?.name ?? t('pane.thread'), content: renderers.thread && <renderers.thread key={key} {...props} target={target} /> }
+      case 'thread': return { title: renderers.thread ? rows.get(target.threadId)?.name ?? t('pane.thread') : t('workspace.unavailable'), content: renderers.thread && <renderers.thread key={key} {...props} target={target} /> }
       case 'canvas': return { title: rows.get(target.canvasId)?.name ?? t('pane.canvas'), content: renderers.canvas && <renderers.canvas key={key} {...props} target={target} /> }
       case 'vscode': return { title: titles[id]?.key === key ? titles[id].title : 'VS Code', content: renderers.vscode && <renderers.vscode key={key} {...props} target={target} /> }
       case 'draft': {
         const resolvedTarget = target.folderId !== undefined || !defaultDraftFolderId
           ? target
           : { ...target, folderId: defaultDraftFolderId }
-        return { title: t('pane.newSession'), content: renderers.draft && <renderers.draft key={key} {...props} target={resolvedTarget} /> }
+        return { title: renderers.draft ? t('pane.newSession') : t('workspace.unavailable'), content: renderers.draft && <renderers.draft key={key} {...props} target={resolvedTarget} /> }
       }
     }
   }

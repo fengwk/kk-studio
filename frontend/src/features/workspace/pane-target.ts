@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react'
-import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 import { MAX_PANES } from './panes/model'
@@ -54,7 +54,7 @@ export type PaneFocusIntent = {
 
 /** What the workspace gives the component that renders one pane target. */
 export type PaneRendererProps<T extends PaneTarget> = {
-  space: WorkspaceDTO
+  space: ChatSpaceDTO & { defaultAgentName?: string | null; defaultEnvironmentId?: string | null; defaultYoloEnabled: boolean }
   target: T
   /** The pane is the focused pane. */
   active: boolean

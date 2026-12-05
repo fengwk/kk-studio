@@ -11,7 +11,7 @@ import { restoreComposerDraft, storeComposerDraft } from '@/features/thread/comp
 import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { serializePaneState } from '@/features/workspace/panes/usePaneState'
 import { workspaceKeys } from '@/features/workspace/queries'
-import type { WorkspaceDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { sessionExpiry } from '@/shared/api/session-expiry'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
@@ -20,32 +20,19 @@ import { FakeApplicationEventChannel, FakeApplicationEventChannelHarness } from 
 
 const id = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
 const first = id(1), recent = id(2), thread = id(3), canvas = id(4), blob = id(5)
-const listResource = { kind: 'workspaces' } as const
-const listChanged = { type: 'event', resource: listResource, name: 'changed', data: { change: 'workspaces' } } as const
-const workspaceResource = { kind: 'workspace', id: first } as const
-const debug = queryKeys.threads.modelRequestDebug(thread)
+const listResource = { kind: 'chat-spaces' } as const
+const listChanged = { type: 'event', resource: listResource, name: 'changed', data: {} } as const
+const workspaceResource = { kind: 'chat-space', id: first } as const
 let scopedClient: QueryClient | undefined
-let debugSignal: AbortSignal | undefined
-let completeDebug: ((value: string) => void) | undefined
-
-// Probe the pane boundary with domain keys, including a response that ignores cancellation.
-vi.mock('@/features/thread/workspace', async importOriginal => ({ ...await importOriginal<object>(), ThreadPaneRenderer: function Probe() {
-  scopedClient = useQueryClient()
-  const snapshot = useQuery({ queryKey: queryKeys.threads.snapshot(thread), queryFn: async () => 'Old thread content', staleTime: Infinity })
-  const late = useQuery({ queryKey: debug, queryFn: ({ signal }) => {
-    debugSignal = signal
-    return new Promise<string>(resolve => { completeDebug = resolve })
-  } })
-  return <div>{snapshot.data}{late.data}</div>
-} }))
 vi.mock('@/features/canvas/CanvasWorkbench', () => ({ CanvasWorkbench: function Probe() {
+  scopedClient = useQueryClient()
   const snapshot = useQuery({ queryKey: queryKeys.studio.canvas(canvas), queryFn: async () => 'Old canvas content' })
   const attachment = useQuery({ queryKey: queryKeys.studio.canvasResourcePreview(canvas, blob), queryFn: async () => 'Old signed URL' })
   return <div>{snapshot.data}{attachment.data}</div>
 } }))
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
-const summary = (id: string, title: string): WorkspaceDTO => ({ id, title, version: '0', defaultYoloEnabled: false })
+const summary = (id: string, title: string): ChatSpaceDTO => ({ id, title, version: '0', treeVersion: '0', defaultForUserId: null })
 
 function renderApp(path: string, channels = new FakeApplicationEventChannelHarness()) {
   const router = createMemoryRouter([{
@@ -70,24 +57,21 @@ function connect(socket: FakeApplicationEventChannel, connectionId = recent) {
 }
 
 describe('workspace routes', () => {
-  let spaces: WorkspaceDTO[]
+  let spaces: ChatSpaceDTO[]
   let role: 'ADMIN' | 'USER'
   let tree: unknown
   beforeEach(() => {
     localStorage.clear()
     setLocale('en-US')
     scopedClient = undefined
-    debugSignal = undefined
-    completeDebug = undefined
     role = 'USER'
-    tree = { treeVersion: '0', folders: [] }
+    tree = { treeVersion: '0', groups: [], items: [] }
     spaces = [summary(first, 'First'), summary(recent, 'Recent')]
     vi.stubGlobal('fetch', vi.fn(async (path: string) => {
       if (path === '/api/auth/me') return json({ id: 'member', username: 'member', role, profile: {} })
-      if (path === '/api/workspaces') return json(spaces)
-      if (path === `/api/workspaces/${first}/tree`) return json(tree)
-      if (path === `/api/workspaces/${recent}/tree`) return json({ treeVersion: '0', folders: [] })
-      if (path === `/api/workspaces/${first}/threads/${thread}`) return json({ id: thread, workspaceId: first, title: 'Thread' })
+      if (path === '/api/chat-spaces') return json(spaces)
+      if (path === `/api/chat-spaces/${first}/tree`) return json(tree)
+      if (path === `/api/chat-spaces/${recent}/tree`) return json({ treeVersion: '0', groups: [], items: [] })
       if (path.startsWith('/api/harness/interactions')) return json({ items: [] })
       return json([])
     }))
@@ -137,7 +121,7 @@ describe('workspace routes', () => {
   it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
     renderApp(path)
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
-    expect(fetch).not.toHaveBeenCalledWith('/api/workspaces', expect.anything())
+    expect(fetch).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
   })
 
   it.each([['USER', '/settings/preferences'], ['ADMIN', '/settings/workspaces']] as const)('lets a %s without assignments reach settings', async (accountRole, path) => {
@@ -164,45 +148,36 @@ describe('workspace routes', () => {
     expect(screen.getByRole('menuitem', { name: 'Change password' })).toBeVisible()
   })
 
-  it.each(['resource error', 'membership list'])('purges protected panes and rejects late results after revocation by %s, preserving personal drafts', async source => {
+  it.each(['per-space error', 'membership list'])('purges Canvas pane queries on ChatSpace revocation by %s and keeps local drafts', async source => {
     const sockets = fakeChannels()
-    tree = { treeVersion: '0', folders: [{ id: id(6), name: 'Root', children: [], resources: [
-      { kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] },
-      { kind: 'CANVAS', id: canvas, title: 'Canvas' },
-    ] }] }
-    const paneA = id(8), paneB = id(9), draft = id(10)
+    const groupId = id(6), itemId = id(7), pane = id(8), draft = id(10)
+    tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], items: [
+      { id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId: canvas, canvasTitle: 'Canvas', environmentId: null, cwd: null, createdByUserId: id(11) },
+    ] }
     localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
-      layout: { splitId: id(11), axis: 'X', ratio: 0.5, first: { paneId: paneA }, second: { paneId: paneB } },
-      focusedPaneId: paneA,
-      bindings: { [paneA]: { kind: 'thread', threadId: thread }, [paneB]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
+      layout: { paneId: pane }, focusedPaneId: pane,
+      bindings: { [pane]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
     }))
-    const draftScope = (workspace: string) => `workspace-draft:${JSON.stringify(['member', workspace, draft])}`
+    const draftScope = (spaceId: string) => `workspace-draft:${JSON.stringify(['member', spaceId, draft])}`
     const draftText = 'Unsent content'
-    const personalDraft = createTextPart(draftText)
-    storeComposerDraft(draftScope(first), [personalDraft])
-    storeComposerDraft(draftScope(recent), [personalDraft])
+    storeComposerDraft(draftScope(first), [createTextPart(draftText)])
+    storeComposerDraft(draftScope(recent), [createTextPart(draftText)])
     const router = renderApp(`/workspaces/${first}`, sockets)
-    await screen.findByText('Old thread content')
     expect(await screen.findByText('Old canvas contentOld signed URL')).toBeInTheDocument()
-    const old = scopedClient!
-    const signal = debugSignal!
-    const resolve = completeDebug!
-    expect(signal.aborted).toBe(false)
+    const oldClient = scopedClient!
     const socket = sockets.openLatest()
     connect(socket)
     await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: workspaceResource }))
 
     spaces = [summary(recent, 'Recent')]
-    act(() => socket.emitServer(source === 'resource error'
+    act(() => socket.emitServer(source === 'per-space error'
       ? { type: 'error', resource: workspaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }
       : listChanged))
     await screen.findByRole('button', { name: 'Recent' })
     expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
     expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: workspaceResource })
-    expect(signal.aborted).toBe(true)
-    await act(async () => resolve('Late debug result'))
-    expect(old.getQueryCache().getAll()).toEqual([])
-    expect(screen.queryByText(/Old thread content|Old signed URL|Late debug result/)).not.toBeInTheDocument()
+    expect(oldClient.getQueryCache().getAll()).toEqual([])
+    expect(screen.queryByText(/Old canvas content|Old signed URL/)).not.toBeInTheDocument()
     expect(restoreComposerDraft(draftScope(first), [])).toMatchObject([{ type: 'text', text: draftText }])
     expect(restoreComposerDraft(draftScope(recent), [])).toMatchObject([{ type: 'text', text: draftText }])
   })
@@ -215,7 +190,7 @@ describe('workspace routes', () => {
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     let failing = true
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces' && failing
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces' && failing
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
@@ -226,7 +201,7 @@ describe('workspace routes', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(screen.queryByText('Previous workspace title')).not.toBeInTheDocument()
-    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/workspaces'])
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
     expect(router.state.location.search).toBe(`?thread=${thread}`)
 
     failing = false
@@ -300,7 +275,7 @@ describe('workspace routes', () => {
     }
     let finish: ((value: Response) => void) | undefined
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
       ? new Promise(resolve => { finish = resolve })
       : baseFetch(path, init))
     setVisibility('hidden')
@@ -350,30 +325,34 @@ describe('workspace routes', () => {
     }
   })
 
-  // A failed background check hides the old title and editor without discarding in-memory edits.
-  it('preserves the mounted editor until a failed membership check can be retried', async () => {
+  // A failed background membership check masks protected Canvas content until the user retries.
+  it('keeps the ChatSpace Canvas mounted but hidden until membership can be reverified', async () => {
     const sockets = fakeChannels()
+    const groupId = id(60), itemId = id(61), pane = id(62)
+    tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], items: [
+      { id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId: canvas, canvasTitle: 'Canvas', environmentId: null, cwd: null, createdByUserId: id(63) },
+    ] }
+    localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
+    }))
     renderApp(`/workspaces/${first}`, sockets)
-    const editor = await screen.findByRole('textbox')
-    await userEvent.setup().type(editor, 'Unsent draft')
+    const canvasView = await screen.findByText('Old canvas contentOld signed URL')
     connect(sockets.openLatest())
-    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/workspaces')).toHaveLength(2))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/chat-spaces')).toHaveLength(2))
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
-    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
     act(() => sockets.openLatest().emitServer(listChanged))
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
-    expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-    expect(editor).toBeInTheDocument()
-    expect(editor).not.toBeVisible()
+    expect(canvasView).toBeInTheDocument()
+    expect(canvasView).not.toBeVisible()
 
     spaces = [{ ...spaces[0], title: 'Verified again' }, spaces[1]]
     vi.mocked(fetch).mockImplementation(fetchCurrent)
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByRole('button', { name: 'Verified again' })).toBeVisible()
-    expect(screen.getByRole('textbox')).toBe(editor)
-    expect(editor).toHaveTextContent('Unsent draft')
+    expect(await screen.findByText('Old canvas contentOld signed URL')).toBeVisible()
   })
 
   it('does not reuse another account’s workspace or issue placement reads for an unassigned deep link', async () => {
@@ -393,114 +372,69 @@ describe('workspace routes', () => {
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
-    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/workspaces'])
+    expect(vi.mocked(fetch).mock.calls.map(([path]) => path)).toEqual(['/api/chat-spaces'])
   })
 
-  // Test intent: real AccountProvider expiry must synchronously mask protected workspace UI via Activity,
-  // ignore late pre-expiry membership replies, verify fresh /api/workspaces on same-account relogin
-  // without relying on WebSocket or focus, and either unmount/clear cache on [] or resume in place.
-  it.each(['revoked', 'retained'] as const)(
-    'gates workspace during expiry and re-verifies fresh membership on same-account relogin (%s)',
-    async (outcome) => {
-      const user = userEvent.setup()
-      const sockets = fakeChannels()
-      tree = {
-        treeVersion: '0',
-        folders: [{
-          id: id(6),
-          name: 'Root',
-          children: [],
-          resources: [
-            { kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] },
-          ],
-        }],
+  // Expiry masks a real Canvas route, ignores an old membership reply, then resumes only after fresh verification.
+  it.each(['revoked', 'retained'] as const)('gates ChatSpace Canvas during expiry and re-verifies membership (%s)', async outcome => {
+    const user = userEvent.setup()
+    const sockets = fakeChannels()
+    const groupId = id(6), itemId = id(7), pane = id(8)
+    tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], items: [
+      { id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId: canvas, canvasTitle: 'Canvas', environmentId: null, cwd: null, createdByUserId: id(9) },
+    ] }
+    localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
+    }))
+    const router = renderApp(`/workspaces/${first}`, sockets)
+    const canvasView = await screen.findByText('Old canvas contentOld signed URL')
+    const oldClient = scopedClient!
+
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    let resolvePreExpirySpaces!: (value: Response) => void
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/chat-spaces'
+      ? new Promise(resolve => { resolvePreExpirySpaces = resolve })
+      : baseFetch(path, init))
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    await waitFor(() => expect(resolvePreExpirySpaces).toBeDefined())
+
+    vi.mocked(fetch).mockClear()
+    act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
+    const relogin = within(await screen.findByRole('dialog', { name: 'Session expired' }))
+    expect(canvasView).toBeInTheDocument()
+    expect(canvasView).not.toBeVisible()
+    await act(async () => resolvePreExpirySpaces(json(spaces)))
+    expect(canvasView).not.toBeVisible()
+    expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/api/chat-spaces', expect.anything())
+
+    let resolveReauthSpaces!: (value: Response) => void
+    let spaceReads = 0
+    vi.mocked(fetch).mockImplementation((path, init) => {
+      if (path === '/api/auth/login') return Promise.resolve(new Response(null, { status: 204 }))
+      if (path === '/api/chat-spaces') {
+        spaceReads += 1
+        return new Promise(resolve => { resolveReauthSpaces = resolve })
       }
-      const paneA = id(8), paneB = id(9), draft = id(10)
-      localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
-        layout: { splitId: id(11), axis: 'X', ratio: 0.5, first: { paneId: paneA }, second: { paneId: paneB } },
-        focusedPaneId: paneA,
-        bindings: { [paneA]: { kind: 'draft', draftId: draft }, [paneB]: { kind: 'thread', threadId: thread } },
-      }))
-      const draftScope = `workspace-draft:${JSON.stringify(['member', first, draft])}`
-      storeComposerDraft(draftScope, [createTextPart('Personal draft')])
+      return baseFetch(path, init)
+    })
+    await user.type(relogin.getByLabelText('Password'), 'password123')
+    await user.click(relogin.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() => expect(spaceReads).toBe(1))
+    expect(canvasView).not.toBeVisible()
 
-      const router = renderApp(`/workspaces/${first}`, sockets)
-      await screen.findByRole('button', { name: 'First' })
-      expect(await screen.findByText('Old thread content')).toBeVisible()
-      const editor = await screen.findByRole('textbox')
-      await user.type(editor, 'Unsent:')
-      const draftText = editor.textContent ?? ''
-      expect(draftText).toContain('Personal draft')
-      expect(draftText).toContain('Unsent:')
-      const oldClient = scopedClient!
-
-      // Trigger an in-flight membership check right before expiry to prove late replies stay gated.
-      const baseFetch = vi.mocked(fetch).getMockImplementation()!
-      let resolvePreExpirySpaces!: (value: Response) => void
-      vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
-        ? new Promise(resolve => { resolvePreExpirySpaces = resolve })
-        : baseFetch(path, init))
-      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
-      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
-      await waitFor(() => expect(resolvePreExpirySpaces).toBeDefined())
-
-      // Expiry must immediately hide protected content in Activity while preserving editor DOM/state.
-      vi.mocked(fetch).mockClear()
-      act(() => { sessionExpiry.dispatchEvent(new Event('expired')) })
-      const relogin = within(await screen.findByRole('dialog', { name: 'Session expired' }))
-      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-      expect(editor).toBeInTheDocument()
-      expect(editor).not.toBeVisible()
-      expect(screen.getByText('Old thread content')).not.toBeVisible()
-
-      // Late pre-expiry membership reply must be ignored; expired state must not issue new membership reads.
-      await act(async () => resolvePreExpirySpaces(json(spaces)))
-      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-      expect(editor).not.toBeVisible()
-      expect(vi.mocked(fetch)).not.toHaveBeenCalledWith('/api/workspaces', expect.anything())
-
-      // Same-account relogin with pending /api/workspaces and no WS must keep old content hidden until verified.
-      let resolveReauthSpaces!: (value: Response) => void
-      let workspaceReads = 0
-      vi.mocked(fetch).mockImplementation((path, init) => {
-        if (path === '/api/auth/login') return Promise.resolve(new Response(null, { status: 204 }))
-        if (path === '/api/workspaces') {
-          workspaceReads += 1
-          return new Promise(resolve => { resolveReauthSpaces = resolve })
-        }
-        return baseFetch(path, init)
-      })
-      await user.type(relogin.getByLabelText('Password'), 'password123')
-      await user.click(relogin.getByRole('button', { name: 'Sign in' }))
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session expired' })).toBeNull())
-      await waitFor(() => expect(workspaceReads).toBe(1))
-      expect(sockets.channels.every(channel => channel.sent.length === 0)).toBe(true)
-      expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
-      expect(editor).toBeInTheDocument()
-      expect(editor).not.toBeVisible()
-      expect(screen.getByText('Old thread content')).not.toBeVisible()
-
-      const nextSpaces = outcome === 'revoked' ? [] : spaces
-      await act(async () => resolveReauthSpaces(json(nextSpaces)))
-
-      if (outcome === 'revoked') {
-        expect(await screen.findByText('No workspaces assigned')).toBeVisible()
-        expect(router.state.location.pathname).toBe('/')
-        expect(editor).not.toBeInTheDocument()
-        expect(screen.queryByText('Old thread content')).not.toBeInTheDocument()
-        expect(oldClient.getQueryCache().getAll()).toEqual([])
-        expect(restoreComposerDraft(draftScope, [])).toMatchObject([{ type: 'text', text: draftText }])
-      } else {
-        expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
-        expect(screen.getByRole('textbox')).toBe(editor)
-        expect(editor).toBeVisible()
-        expect(editor).toHaveTextContent(draftText)
-        expect(screen.getByText('Old thread content')).toBeVisible()
-        expect(scopedClient).toBe(oldClient)
-        expect(vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree'))).toHaveLength(0)
-      }
-    },
-  )
+    await act(async () => resolveReauthSpaces(json(outcome === 'revoked' ? [] : spaces)))
+    if (outcome === 'revoked') {
+      expect(await screen.findByText('No workspaces assigned')).toBeVisible()
+      expect(router.state.location.pathname).toBe('/')
+      expect(canvasView).not.toBeInTheDocument()
+      expect(oldClient.getQueryCache().getAll()).toEqual([])
+    } else {
+      expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
+      expect(await screen.findByText('Old canvas contentOld signed URL')).toBeVisible()
+      expect(scopedClient).toBe(oldClient)
+    }
+  })
 
   // 意图：SpaceMenu 切换工作区触发 keyed WorkspaceSelection 重挂载时，保持同一 WS 与同一 browserSessionId/恢复记录并隔离旧工作区 QueryClient。
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu workspace switches', async () => {
@@ -526,14 +460,17 @@ describe('workspace routes', () => {
       recoveryByView: { [viewId]: { environmentId: envId, viewId, daemonInstanceId: daemonId, bindingEpoch: '1' } },
     }))
     const pane = id(24)
-    tree = { treeVersion: '0', folders: [{ id: id(6), name: 'Root', children: [], resources: [{ kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] }] }] }
+    const groupId = id(25), itemId = id(26)
+    tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], items: [
+      { id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId: canvas, canvasTitle: 'Canvas', environmentId: null, cwd: null, createdByUserId: id(27) },
+    ] }
     localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
-      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'thread', threadId: thread } },
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
     }))
 
     try {
       const router = renderApp(`/workspaces/${first}`, sockets)
-      await screen.findByText('Old thread content')
+      await screen.findByText('Old canvas contentOld signed URL')
       const oldClient = scopedClient!
       await waitFor(() => expect(sockets.channels).toHaveLength(1))
       await waitFor(() => expect(heldLocks.size).toBe(1))

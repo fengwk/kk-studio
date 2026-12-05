@@ -26,12 +26,13 @@ type WorkspaceSidebarProps = {
   environments: ReactNode
   account: () => ReactNode
   goToSettings: () => void
+  enabledTabs?: SidebarTab[]
 }
 
 export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab, onTabChange,
   storage: { key, initialWidth, expanded },
   drawer: { open: drawerOpen, close: closeDrawer, closeRef: drawerCloseRef }, spaceMenu, inbox,
-  panels, needsAttention, environments, account, goToSettings }: WorkspaceSidebarProps) {
+  panels, needsAttention, environments, account, goToSettings, enabledTabs }: WorkspaceSidebarProps) {
   const { t } = useI18n()
   const [width, setWidth] = useState(() => clampWidth(initialWidth))
   const resize = useRef<{ x: number; width: number }>(undefined)
@@ -62,7 +63,7 @@ export function WorkspaceSidebar({ fullscreen, collapsed, onCollapsedChange, tab
         { id: 'directory', label: t('workspace.directory') },
         { id: 'status', label: <span className="workspace-status-tab">{t('workspace.status')}{needsAttention && <i />}</span> },
         { id: 'schedules', label: t('workspace.schedules') },
-      ]} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('workspace.sidebar')} className="workspace-tabs" panelClassName="workspace-tab-panel">
+      ].filter(item => !enabledTabs || enabledTabs.includes(item.id as SidebarTab))} activeId={tab} onChange={next => onTabChange(next as SidebarTab)} ariaLabel={t('workspace.sidebar')} className="workspace-tabs" panelClassName="workspace-tab-panel">
         {tab === 'directory' ? panels.directory : tab === 'status' ? panels.status : panels.schedules}
       </Tabs>
       {environments && <div className="workspace-environments">{environments}</div>}

@@ -12,6 +12,8 @@ const canvasResource = { kind: 'canvas', id: CANVAS_ID } as const
 const treeResource = { kind: 'thread-tree', id: THREAD_ID } as const
 const interactionsResource = { kind: 'interactions' } as const
 const environmentsResource = { kind: 'environments' } as const
+const chatSpaceResource = { kind: 'chat-space', id: THREAD_ID } as const
+const chatSpacesResource = { kind: 'chat-spaces' } as const
 const EVENT_NODE_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const CONNECTION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 const BROWSER_SESSION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
@@ -80,6 +82,10 @@ describe('encodeClientMessage', () => {
         encodeClientMessage({ type: 'subscribe', resource: environmentsResource }),
       ),
     ).toEqual({ type: 'subscribe', resource: environmentsResource })
+    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: chatSpaceResource })))
+      .toEqual({ type: 'subscribe', resource: chatSpaceResource })
+    expect(JSON.parse(encodeClientMessage({ type: 'subscribe', resource: chatSpacesResource })))
+      .toEqual({ type: 'subscribe', resource: chatSpacesResource })
   })
 })
 
