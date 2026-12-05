@@ -42,8 +42,8 @@ class AgentConfigValidatorTest {
   private static final String CUSTOM_TOOL_NAME = "custom_tool";
   private static final String ENVIRONMENT_TOOL_NAME = "read";
 
-  /** 内置 subagent 工具是唯一 INTERNAL 工具：Agent 选择必须在配置阶段被拒绝。 */
-  private static final String INTERNAL_TOOL_NAME = "task";
+  /** compact 是内置 INTERNAL 工具：task 已是可选工具，Agent 不能在配置阶段选择 compact。 */
+  private static final String INTERNAL_TOOL_NAME = "compact";
 
   @Test
   void rejectsToolFromNonBuiltinContributor() {

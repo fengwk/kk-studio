@@ -47,11 +47,11 @@ class EnvironmentCapabilityContractTest {
     assertEquals(Duration.class, components[2].getType());
   }
 
-  /** 文件前置条件属于执行元数据；不把 workdir 或模型参数提升为第二份执行状态。 */
+  /** 文件前置条件与 process.exec 的执行身份属于执行元数据；不把 workdir 或模型参数提升为第二份执行状态。 */
   @Test
   void requestContainsOnlyCapabilityExecutionFields() {
     assertArrayEquals(
-        new String[] {"descriptor", "call", "timeout", "expectedFile"},
+        new String[] {"descriptor", "call", "timeout", "expectedFile", "execution"},
         componentNames(EnvironmentCapabilityExecutionRequest.class.getRecordComponents()));
   }
 
@@ -149,7 +149,7 @@ class EnvironmentCapabilityContractTest {
                 new EnvironmentCapabilityCall("call-1", "{\"path\":\"/srv/a\"}"),
                 Duration.ofSeconds(-1)));
     assertEquals(
-        List.of("descriptor", "call", "timeout", "expectedFile"),
+        List.of("descriptor", "call", "timeout", "expectedFile", "execution"),
         Arrays.stream(EnvironmentCapabilityExecutionRequest.class.getRecordComponents())
             .map(RecordComponent::getName)
             .toList());

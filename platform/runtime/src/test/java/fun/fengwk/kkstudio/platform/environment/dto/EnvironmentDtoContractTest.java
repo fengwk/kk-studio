@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 
 /** Environment wire 契约：字段名、封闭枚举取值与显式 null 的稳定形状。 */
@@ -42,21 +43,27 @@ class EnvironmentDtoContractTest {
     assertTrue(!json.has("daemonConfig"));
   }
 
-  /** 卡片稳定属性固定为 note + daemonConfig；更新请求不含不可变 name。 */
+  /**
+   * 卡片可编辑属性是 note 与 daemonConfig；创建与更新请求另带只写的 mcpSecretPatch，不把秘密放进读取 DTO。
+   */
   @Test
   void cardAndUpdateRequestsExposeOnlyEditableProperties() {
     assertEquals(
-        List.of("expectedVersion", "note", "daemonConfig"),
+        List.of("expectedVersion", "note", "daemonConfig", "mcpSecretPatch"),
         List.of(EnvironmentUpdateDTO.class.getDeclaredFields()).stream()
             .map(Field::getName)
             .toList());
     assertEquals(
         DaemonConfigDTO.class, EnvironmentUpdateDTO.class.getDeclaredFields()[2].getType());
     assertEquals(
-        List.of("name", "note", "daemonConfig"),
+        List.of("name", "note", "daemonConfig", "mcpSecretPatch"),
         List.of(EnvironmentCreateDTO.class.getDeclaredFields()).stream()
             .map(Field::getName)
             .toList());
+    assertTrue(
+        Arrays.stream(EnvironmentDTO.class.getDeclaredFields())
+            .noneMatch(field -> field.getName().equals("mcpSecretPatch")),
+        "read DTO must not expose the write-only secret patch");
     assertEquals(String.class, EnvironmentDTO.class.getDeclaredFields()[2].getType());
     assertEquals(DaemonConfigDTO.class, EnvironmentDTO.class.getDeclaredFields()[3].getType());
   }
