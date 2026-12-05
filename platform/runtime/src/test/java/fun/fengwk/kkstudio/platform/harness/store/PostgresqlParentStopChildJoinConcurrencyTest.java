@@ -307,11 +307,16 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                     (Function<HarnessStore.Transaction, Object>) args[0];
                 return delegate.transaction(
                     tx -> {
+                      BuiltinStore.Transaction rawTransaction = ((BuiltinStore) delegate).in(tx);
                       BuiltinStore.Transaction wrapped =
                           (BuiltinStore.Transaction)
                               wrap(
-                                  ((BuiltinStore) delegate).in(tx),
+                                  rawTransaction,
                                   (call, next) -> {
+                                    if ("driverStorage".equals(call.operation())) {
+                                      return tx.driverStorage(
+                                          (String) call.argument(0), (Class<?>) call.argument(1));
+                                    }
                                     Object res = next.invoke();
                                     if ("threads.lockTree".equals(call.operation())
                                         && targetRoot.equals(call.argument(0))) {

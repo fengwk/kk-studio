@@ -456,6 +456,10 @@ class PostgresqlJoinQuiescenceConcurrencyTest {
                             wrap(
                                 ((BuiltinStore) delegate).in(tx),
                                 (call, next) -> {
+                                  if ("driverStorage".equals(call.operation())) {
+                                    return tx.driverStorage(
+                                        (String) call.argument(0), (Class<?>) call.argument(1));
+                                  }
                                   Object result = next.invoke();
                                   if ("joins.update".equals(call.operation())
                                       && paused.compareAndSet(false, true)) {

@@ -656,7 +656,7 @@ class DatabaseProviderResolutionServiceTest {
     ModelDescriptor model =
         new ModelDescriptor(
             PROVIDER_NAME,
-            "model",
+            MODEL_NAME,
             "model",
             Set.of(ModelInputModality.TEXT),
             true,

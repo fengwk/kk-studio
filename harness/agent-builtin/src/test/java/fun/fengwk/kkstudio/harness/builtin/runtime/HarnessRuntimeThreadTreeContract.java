@@ -66,6 +66,7 @@ import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.time.Clock;
 import java.time.Instant;
@@ -335,6 +336,16 @@ public abstract class HarnessRuntimeThreadTreeContract {
                               String name = call.operation();
                               Object[] transactionArgs = call.arguments();
                               locks.add(name);
+                              if (name.equals("driverStorage")
+                                  && call.argument(1) == BuiltinStore.PrivateModels.class) {
+                                tx.driverStorage(
+                                    (String) call.argument(0), BuiltinStore.PrivateModels.class);
+                                // Bind the default adapter to the probe so private calls are
+                                // recorded too.
+                                return InvocationHandler.invokeDefault(
+                                    active.get().wrapped(),
+                                    BuiltinStore.Transaction.class.getMethod("privateModels"));
+                              }
                               if (name.equals("commands.listQueued")
                                   || name.equals("findModelInvocationByTurn")) {
                                 locks.add(name + ":" + transactionArgs[0]);
