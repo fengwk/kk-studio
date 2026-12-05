@@ -20,10 +20,20 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
+import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.RenameThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
@@ -48,6 +58,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -67,6 +78,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Autowired private StudioAccountService accounts;
   @Autowired private JdbcClient jdbc;
   @Autowired private HarnessRuntime runtime;
+  @Autowired private ChatSpaceService chatSpaces;
 
   @BeforeEach
   void resolveAdminId() {
@@ -96,7 +108,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void workspacesRejectsClientSuppliedResourceIdAndLegacyKind() throws Exception {
+  void rejectsGlobalResourceIdMissingScopedIdAndUnknownKind() throws Exception {
     FrameCollector collector = new FrameCollector();
     MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
@@ -122,17 +134,17 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         "INVALID_FRAME", MAPPER.readTree(missingIdCollector.nextText()).path("code").asText());
     assertTrue(missingIdCollector.awaitEventsEnd());
 
-    FrameCollector legacyCollector = new FrameCollector();
-    MuxWebSocketTestClient legacySocket = connect(legacyCollector);
-    assertConnected(legacyCollector);
-    legacySocket
+    FrameCollector unknownCollector = new FrameCollector();
+    MuxWebSocketTestClient unknownSocket = connect(unknownCollector);
+    assertConnected(unknownCollector);
+    unknownSocket
         .sendText(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
+            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"unknown-kind\",\"id\":\"11111111-1111-1111-1111-111111111111\"}}",
             true)
         .get(10, TimeUnit.SECONDS);
     assertEquals(
-        "INVALID_FRAME", MAPPER.readTree(legacyCollector.nextText()).path("code").asText());
-    assertTrue(legacyCollector.awaitEventsEnd());
+        "INVALID_FRAME", MAPPER.readTree(unknownCollector.nextText()).path("code").asText());
+    assertTrue(unknownCollector.awaitEventsEnd());
   }
 
   @Test
@@ -652,7 +664,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   void subscribeExistingThreadAcknowledgesBeforeDurableCatchUp() throws Exception {
     // 走真实 HTTP 首载和 WS 续接，验证 ACK 先于权威 snapshot，而不是 Thread version 通知。
     HttpClient http = HttpClient.newHttpClient();
-    String threadId = createThread(http, createSpace(http), "hello");
+    String threadId = createChatSpaceThread("hello");
     HttpResponse<String> initial =
         http.send(
             adminRequest(uri("/api/harness/threads/" + threadId)).GET().build(),
@@ -708,9 +720,8 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Test
   void oversizedThreadSnapshotBecomesSnapshotRefAndKeepsTheRealSocketHealthy() throws Exception {
     HttpClient http = HttpClient.newHttpClient();
-    String spaceId = createSpace(http);
-    String oversizedThread = createThread(http, spaceId, "o".repeat(20_000));
-    String healthyThread = createThread(http, spaceId, "hello");
+    String oversizedThread = createChatSpaceThread("o".repeat(20_000));
+    String healthyThread = createChatSpaceThread("hello");
     JsonNode oversizedSnapshot = getThreadSnapshot(http, oversizedThread);
     JsonNode healthySnapshot = getThreadSnapshot(http, healthyThread);
 
@@ -776,8 +787,55 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     return node.toString().getBytes(StandardCharsets.UTF_8).length;
   }
 
-  private String createSpace(HttpClient http) throws Exception {
-    return createSpace(http, "ws-oversize-" + UUID.randomUUID());
+  /** Creates a Thread whose Session placement uses ChatSpace rather than P2c Workspace storage. */
+  private String createChatSpaceThread(String userText) {
+    String title = "event-thread-" + UUID.randomUUID();
+    UUID spaceId = chatSpaces.create(adminId, title).id();
+    UUID environmentId = UUID.randomUUID();
+    jdbc.sql(
+            """
+            insert into environment(id, owner_user_id, name, daemon_config)
+            values (:id, :owner, :name, '{}'::jsonb)
+            """)
+        .param("id", environmentId)
+        .param("owner", adminId)
+        .param("name", title)
+        .update();
+
+    UUID sessionId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID commandId = UUID.randomUUID();
+    BranchSettings settings =
+        new BranchSettings(
+            "default-assistant", BuiltinExecution.of(ModelSelection.group("event-test")));
+    runtime.createSession(
+        sessionId,
+        threadId,
+        title,
+        settings,
+        null,
+        placedSessionId ->
+            jdbc.sql(
+                    """
+                    insert into chat_space_item (
+                        chat_space_id, harness_session_id, position, environment_id, cwd,
+                        created_by_user_id)
+                    values (:space, :session, 0, :environment, '/workspace', :creator)
+                    """)
+                .param("space", spaceId)
+                .param("session", placedSessionId)
+                .param("environment", environmentId)
+                .param("creator", adminId)
+                .update(),
+        AcceptancePreflight.IDENTITY);
+    runtime.acceptCommands(
+        new AcceptCommandsCommand(
+            new AcceptCommandsTarget.Thread(threadId),
+            List.of(
+                new NewThreadCommand(
+                    new UserMessageCommandPayload(AgentMessage.user(userText)), commandId))),
+        AcceptancePreflight.IDENTITY);
+    return threadId.toString();
   }
 
   private void patchSpace(
