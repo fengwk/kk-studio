@@ -51,6 +51,15 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 `read` 不接受额外 OPEN 参数，`READ` ACK 提供实际发布的大小与摘要，DATA 直接承载受租约保护的文件字节。缺失或清理过的条目返回 `REMOVED`，超过期限的条目返回 `EXPIRED`；有租约的读取不因 Temp 清理中断。上传与读取共享命令输出所用的单一 Temp Manager 和配额。
 
+#### `exec` 流契约
+
+[`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)可独立验证；当前生产 relay 尚未接入该处理器。线协议定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
+
+- 内层流类型为 `exec`、优先级为 2。OPEN 是至多 8 KiB 的 `ExecOpen`，包含 `operationId` 和 `start` 或 `status`。`start` 携带绝对工作目录、原样 argv、可选的有限字节 stdin；目标不拼接 shell 命令或传递执行句柄。ACK 无负载，只表示接受流，不证明进程已经启动。
+- 目标用票据方提供的执行 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
+- DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
+- 回执按执行 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
+
 ### 能力装配与运行时调度
 
 `internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP 与 IDE 实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。
