@@ -1,0 +1,106 @@
+// Package executionipc authorizes execution-scoped kk-cli calls on the local host.
+package executionipc
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"sync"
+)
+
+type Operation string
+
+const (
+	SpaceInspect   Operation = "space.inspect"
+	SessionHistory Operation = "session.history"
+	SessionExport  Operation = "session.export"
+	EnvList        Operation = "env.list"
+	EnvCopy        Operation = "env.cp"
+	EnvExec        Operation = "env.exec"
+	MCPList        Operation = "mcp.list"
+	MCPCall        Operation = "mcp.call"
+	PluginList     Operation = "plugin.list"
+	PluginCall     Operation = "plugin.call"
+)
+
+func (op Operation) valid() bool {
+	switch op {
+	case SpaceInspect, SessionHistory, SessionExport, EnvList, EnvCopy, EnvExec, MCPList, MCPCall, PluginList, PluginCall:
+		return true
+	default:
+		return false
+	}
+}
+
+type Identity struct {
+	ExecutionID string
+	TurnID      string
+}
+
+type grant struct {
+	identity Identity
+	allowed  map[Operation]struct{}
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+// Registry keeps grants only in memory. Its zero value is ready to use.
+type Registry struct {
+	mu     sync.RWMutex
+	grants map[string]*grant
+}
+
+// Issue creates a separate bearer for this invocation or turn and snapshots the allowed operations.
+func (r *Registry) Issue(identity Identity, operations ...Operation) (string, error) {
+	if identity.ExecutionID == "" || identity.TurnID == "" {
+		return "", errors.New("executionId and turnId are required")
+	}
+	allowed := make(map[Operation]struct{}, len(operations))
+	for _, op := range operations {
+		if !op.valid() {
+			return "", errors.New("unknown execution operation")
+		}
+		allowed[op] = struct{}{}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.grants == nil {
+		r.grants = make(map[string]*grant)
+	}
+	for {
+		var secret [32]byte
+		_, _ = rand.Read(secret[:]) // crypto/rand aborts if entropy is unavailable.
+		handle := base64.RawURLEncoding.EncodeToString(secret[:])
+		if r.grants[handle] == nil {
+			r.grants[handle] = &grant{identity: identity, allowed: allowed, ctx: ctx, cancel: cancel}
+			return handle, nil
+		}
+	}
+}
+
+// Revoke invalidates a bearer at logical completion, loss of authority, or abandoned waiting.
+// It also cancels handler contexts for calls already admitted under the grant.
+func (r *Registry) Revoke(handle string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if g := r.grants[handle]; g != nil {
+		delete(r.grants, handle)
+		g.cancel()
+	}
+}
+
+func (r *Registry) lookup(handle string) *grant {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.grants[handle]
+}
+
+func validHandle(value string) bool {
+	if len(value) != base64.RawURLEncoding.EncodedLen(32) {
+		return false
+	}
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(value)
+	return err == nil && len(decoded) == 32
+}
