@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
@@ -104,6 +105,26 @@ class HarnessRuntimeResponseMapperSnapshotTest {
 
     assertFalse(userProjection.has("injectedContext"));
     assertFalse(assistantProjection.has("nativeToolCalls"));
+    assertTrue(assistantProjection.toString().contains("Native tool operations: 1"));
+    assertFalse(assistantProjection.toString().contains("Bash"));
+  }
+
+  @Test
+  void privateSystemKeepsItsCursorWithoutThePayload() {
+    // Keep the WS/HTTP cursor chain intact without returning the private prompt.
+    Entry root = HarnessRuntimeTestFixtures.rootEntry();
+    Entry system =
+        new Entry(
+            id(80),
+            root.sessionId(),
+            root.id(),
+            new SystemPayload(Map.of("agent", "private instructions"), List.of(), List.of(), true),
+            NOW);
+    var dto = HarnessRuntimeResponseMapper.toEntryDto(system, null);
+    assertEquals(EntryType.SYSTEM, dto.getEntryType());
+    assertEquals(root.id().toString(), dto.getParentEntryId());
+    assertEquals(idText(80), dto.getEntryId());
+    assertTrue(dto.getPayload().isEmpty());
   }
 
   @Test
@@ -209,7 +230,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
             .getActiveAssistantOutput();
     assertEquals(GenerationStatus.FAILED, failedDto.getStatus());
     assertEquals("TRANSIENT", failedDto.getError().getCode());
-    assertEquals("provider unavailable", failedDto.getError().getMessage());
+    assertEquals("Execution failed", failedDto.getError().getMessage());
     assertTrue(failedDto.getContents().isEmpty());
     assertNull(failedDto.getResultEntryId());
   }
@@ -349,7 +370,7 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals("first partial", dto.getGenerationFailures().getFirst().getText());
     assertEquals("first thought", dto.getGenerationFailures().getFirst().getThinking());
     assertEquals("TRANSIENT", dto.getGenerationFailures().getFirst().getErrorCode());
-    assertEquals("retry", dto.getGenerationFailures().getFirst().getErrorMessage());
+    assertEquals("Execution failed", dto.getGenerationFailures().getFirst().getErrorMessage());
     assertEquals(NOW, dto.getGenerationFailures().getFirst().getFailedAt());
     assertEquals(NOW.plusSeconds(2), dto.getGenerationFailures().getFirst().getRetryAt());
     assertNull(dto.getBaseEntryId());

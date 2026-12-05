@@ -11,18 +11,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import java.time.Instant;
 import java.util.List;
 
-/**
- * Thread Debug 的结构化模型请求投影。
- *
- * <p>顶层是现算的下一次请求预览（{@code kind = NEXT_REQUEST_PREVIEW}）：它与正式 Turn 复用同一套
- * Agent/Environment/Tool/Skill 解析纯函数，不检查 branch HEAD、不发布 Package、不触发 Daemon sync，也绝不冒充历史请求。顶层
- * {@code model}/{@code environmentName} 来自本次请求的草稿选择，Agent 引用仍取自 branch settings；规划结果只按草稿选择
- * 现算，不写回任何持久事实。活动 ModelInvocation 的冻结 canonical ProviderRequest 只出现在可空的 {@link FrozenInvocationDTO}
- * 中，且始终按原始 snapshot 与原路径物化，与草稿选择无关；已结束 Turn 的 Invocation 行已被删除，因此那里 不会有残留。
- *
- * <p>完整 schema 与配置以 JSON 节点展示，Provider 请求体保持原文字符串；credential、Authorization header、对象存储内部地址与 Base64
- * 正文一律不进入本 DTO。
- */
+/** Thread Debug 的只读请求摘要。配置所有者身份来自当前开放回合的冻结事实。 */
 @Data
 public class HarnessModelRequestDebugDTO {
 
@@ -39,7 +28,7 @@ public class HarnessModelRequestDebugDTO {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String environmentName;
 
-  /** 本次请求唯一的 systemInstruction 全文。 */
+  /** 当前读取不公开私有指令正文。 */
   private String systemInstruction;
 
   /** 本次请求进入模型工具面的 Tool，按 Agent 配置顺序。 */
@@ -56,9 +45,13 @@ public class HarnessModelRequestDebugDTO {
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String planningError;
 
-  /** 活动 ModelInvocation 的冻结 canonical ProviderRequest；没有活动 Invocation 时为 null。 */
+  /** 当前读取不公开冻结的 Provider 请求。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable FrozenInvocationDTO frozenInvocation;
+
+  /** 仅配置所有者可见的结构摘要；不带消息正文或原生诊断。 */
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  private @Nullable JsonNode historySummary;
 
   /** 候选 Tool 的模型可见 definition 事实。 */
   @Data

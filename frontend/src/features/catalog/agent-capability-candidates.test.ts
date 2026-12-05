@@ -15,7 +15,7 @@ function agent(name: string, description: string | null, archived = false): Agen
   return {
     id, name, description, driver: 'builtin', systemPrompt: null, defaultModelId: null,
     variant: null, tools: [], skills: [], subagentIds: [], runtime: null, model: null,
-    effort: null, nativeAgent: null, launchArgs: [], archived, version: '1', createdAt: 0, updatedAt: 0,
+    effort: null, nativeAgent: null, launchArgs: [], archived, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
   }
 }
 

@@ -1,0 +1,313 @@
+package fun.fengwk.kkstudio.harness.runtime.history;
+
+import tools.jackson.databind.node.JsonNodeFactory;
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.SettingsPayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
+import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Disclosure policy for the Harness ledger. Callers must authorize access to the source first. */
+public final class VisibleHistory {
+  private static final HistoryEntryPayloadJsonCodec CODEC = new HistoryEntryPayloadJsonCodec();
+
+  private VisibleHistory() {}
+
+  /**
+   * Owner-scoped request diagnostics. Use structure rather than trying to redact arbitrary prompt,
+   * tool or Provider text, which may contain secrets even in the owner's view.
+   */
+  public static Optional<ObjectNode> requestSummary(EntryPath path, UUID viewerId) {
+    if (!ownsOpenTurnConfiguration(path, viewerId)) {
+      return Optional.empty();
+    }
+    var result = JsonNodeFactory.instance.objectNode();
+    var messages = result.putArray("messages");
+    for (Entry entry : path.entries()) {
+      if (entry.payload() instanceof MessagePayload source) {
+        MessagePayload shared = sharedMessage(source);
+        messages
+            .addObject()
+            .put("role", shared.message().role().name())
+            .put("contentCount", shared.message().contents().size());
+      }
+    }
+    return Optional.of(result);
+  }
+
+  /**
+   * An authenticated viewer may inspect diagnostic facts only for their own frozen configuration.
+   */
+  public static boolean ownsOpenTurnConfiguration(EntryPath path, UUID viewerId) {
+    TurnIdentity identity = openIdentity(path);
+    return identity != null && identity.agent().ownerId().equals(viewerId);
+  }
+
+  /**
+   * Internal model input: only the uninterrupted compatible suffix may carry private replay data.
+   * SYSTEM belongs to its immediate child TURN_START, not to the preceding turn. A model group can
+   * change Providers without a new TURN_START, so it always rebuilds from shared semantics and the
+   * current request spec.
+   */
+  public static EntryPath forExecution(EntryPath path, boolean modelGroup) {
+    TurnIdentity current = openIdentity(path);
+    if (current == null) {
+      // Identity-less requests are internal; the platform resolver cannot admit one. Do not
+      // inherit frozen platform history into such a request.
+      if (path.entries().stream()
+          .noneMatch(
+              entry ->
+                  entry.payload() instanceof TurnStartPayload start && start.identity() != null)) {
+        return path;
+      }
+    }
+    List<Entry> entries = path.entries();
+    int sharedThrough = 0;
+    boolean incompatible = false;
+    for (int i = 1; i < entries.size(); i++) {
+      if (entries.get(i).payload() instanceof TurnStartPayload start) {
+        incompatible = !sameExecution(current, start.identity());
+      }
+      if (incompatible && !(entries.get(i).payload() instanceof SystemPayload)) {
+        sharedThrough = i;
+      }
+    }
+    List<Entry> projected = new ArrayList<>(entries.size());
+    projected.add(path.root());
+    boolean hasBaseline = false;
+    for (int i = 1; i < entries.size(); i++) {
+      Entry entry = entries.get(i);
+      EntryPayload payload = entry.payload();
+      if (payload instanceof SystemPayload system) {
+        if (modelGroup
+            || i <= sharedThrough
+            || i + 1 >= entries.size()
+            || !(entries.get(i + 1).payload() instanceof TurnStartPayload start)
+            || !sameExecution(current, start.identity())
+            || (!system.baseline() && !hasBaseline)) {
+          continue;
+        }
+        hasBaseline = true;
+      } else if (modelGroup || i <= sharedThrough) {
+        if (payload instanceof MessagePayload message) {
+          payload = sharedMessage(message);
+        } else if (payload instanceof AssistantAbortedPayload) {
+          payload = sharedPayload(payload);
+        }
+      }
+      projected.add(
+          new Entry(
+              entry.id(), entry.sessionId(), projected.getLast().id(), payload, entry.createdAt()));
+    }
+    return projected.equals(entries) ? path : new EntryPath(projected);
+  }
+
+  private static TurnIdentity openIdentity(EntryPath path) {
+    return path.openTurnStart()
+        .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+        .orElse(null);
+  }
+
+  private static boolean sameExecution(TurnIdentity current, TurnIdentity source) {
+    return current != null
+        && source != null
+        && current.actorId().equals(source.actorId())
+        && current.agent().equals(source.agent())
+        && Objects.equals(current.placement(), source.placement())
+        && current.authorizationSource().equals(source.authorizationSource());
+  }
+
+  /** Public wire projection preserves entry coordinates, even for private control nodes. */
+  public static ObjectNode publicPayload(EntryPayload source) {
+    EntryPayload shared = sharedPayload(source);
+    if (shared == null) {
+      return JsonNodeFactory.instance.objectNode();
+    }
+    ObjectNode result = CODEC.encodeNode(shared);
+    if (shared instanceof TurnEndPayload) {
+      result.remove("closeRequestId");
+    }
+    return result;
+  }
+
+  /** Portable history facts; a null payload denotes an execution-private node, not a message. */
+  public static EntryPayload sharedPayload(EntryPayload source) {
+    return switch (source) {
+      case SystemPayload ignored -> null;
+      case NativeCompactionPayload ignored -> null;
+      case RootPayload root -> new RootPayload(sharedSettings(root.settings()));
+      case SettingsPayload settings -> new SettingsPayload(
+          sharedSettings(settings.settings()), settings.ownerThreadId());
+      case TurnStartPayload start -> new TurnStartPayload(
+          start.reason(),
+          sharedSettings(start.settings()),
+          start.ownerThreadId(),
+          start.contextWindow(),
+          start.maxOutputTokens(),
+          start.compaction() == null
+              ? null
+              : CompactionStart.pending(
+                  start.compaction().trigger(), start.compaction().cutEntryId()),
+          publicExecutedSelection(start),
+          null);
+      case MessagePayload message -> sharedMessage(message);
+      case AssistantAbortedPayload aborted -> new AssistantAbortedPayload(
+          sharedMessage(aborted.message(), 0));
+      case AssistantErrorPayload error -> new AssistantErrorPayload(
+          publicError(error.error()), publicAttempt(error.attempt()));
+      case ModelAttemptFailurePayload failure -> new ModelAttemptFailurePayload(
+          publicAttempt(failure.attempt()),
+          failure.model(),
+          failure.requestedAt(),
+          publicError(failure.error()),
+          failure.retryAt());
+      default -> source;
+    };
+  }
+
+  public static ExecutionSelection publicSelection(ExecutionSelection selection) {
+    var source = HarnessJson.STRICT_DECIMAL.readTree(selection.settingsJson());
+    var result = JsonNodeFactory.instance.objectNode();
+    List<String> fields =
+        switch (selection.driver()) {
+          case "builtin" -> List.of("modelName", "variant");
+          case "local" -> List.of("model", "effort");
+          default -> List.of();
+        };
+    for (String field : fields) {
+      var value = source.get(field);
+      if (value != null && (value.isString() || value.isNull())) {
+        result.set(field, value);
+      }
+    }
+    return new ExecutionSelection(selection.driver(), result.toString());
+  }
+
+  private static ExecutionSelection publicExecutedSelection(TurnStartPayload start) {
+    if (start.executedSelection() == null) {
+      return null;
+    }
+    ExecutionSelection selection = publicSelection(start.executedSelection());
+    return selection.equals(publicSelection(start.settings().execution())) ? null : selection;
+  }
+
+  public static BranchSettings sharedSettings(BranchSettings settings) {
+    return new BranchSettings(settings.agentName(), publicSelection(settings.execution()));
+  }
+
+  private static AssistantError publicError(AssistantError error) {
+    return new AssistantError(error.code(), publicErrorMessage(error.code()));
+  }
+
+  public static String publicErrorMessage(String code) {
+    return AssistantError.CANCELLED_CODE.equals(code) ? "Execution cancelled" : "Execution failed";
+  }
+
+  private static ModelAttemptSnapshot publicAttempt(ModelAttemptSnapshot attempt) {
+    return attempt == null
+        ? null
+        : new ModelAttemptSnapshot(attempt.attempt(), attempt.sequence(), attempt.text(), "");
+  }
+
+  private static MessagePayload sharedMessage(MessagePayload message) {
+    ToolResultMetadata tool = message.toolResultMetadata();
+    if (tool != null && tool.inputReceipt() != null) {
+      tool =
+          new ToolResultMetadata(
+              tool.invocationId(),
+              tool.assistantEntryId(),
+              tool.toolCallId(),
+              tool.callIndex(),
+              tool.status(),
+              tool.synthetic(),
+              tool.reason(),
+              null,
+              tool.toolName());
+    }
+    // Injected context has no independently shareable fields. Native records are not protocol
+    // calls.
+    return new MessagePayload(
+        sharedMessage(message.message(), message.nativeToolCalls().size()),
+        message.assistantMetadata(),
+        tool);
+  }
+
+  private static AgentMessage sharedMessage(AgentMessage message, int nativeCalls) {
+    return new AgentMessage(message.role(), sharedContents(message.contents(), nativeCalls));
+  }
+
+  private static List<AgentMessageContent> sharedContents(
+      List<AgentMessageContent> source, int nativeCalls) {
+    List<AgentMessageContent> contents = new ArrayList<>();
+    for (AgentMessageContent content : source) {
+      switch (content) {
+        case AttachmentMessageContent
+        ignored -> {} // Only retained Resource references are portable.
+        case NativeAssistantBlockContent ignored -> {}
+        case RedactedThinkingMessageContent ignored -> {}
+        case ThinkingMessageContent ignored -> {}
+        case TextMessageContent text -> contents.add(new TextMessageContent(text.text()));
+        case ToolCallMessageContent call -> contents.add(
+            new ToolCallMessageContent(
+                call.toolCallId(),
+                call.toolName(),
+                call.rendererKey(),
+                call.argumentsJson(),
+                call.historyAction()));
+        case ToolResultMessageContent result -> contents.add(
+            new ToolResultMessageContent(
+                result.toolCallId(),
+                result.toolName(),
+                result.rendererKey(),
+                sharedContents(result.contents(), 0),
+                result.error(),
+                result.detailsJson()));
+        default -> contents.add(content);
+      }
+    }
+    if (nativeCalls > 0) {
+      contents.add(new TextMessageContent("Native tool operations: " + nativeCalls));
+    }
+    if (contents.isEmpty()
+        || (contents.stream()
+            .allMatch(
+                content -> content instanceof TextMessageContent text && text.text().isEmpty()))) {
+      contents.add(new TextMessageContent("[No shared output]"));
+    }
+    return contents;
+  }
+}
