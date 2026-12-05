@@ -6,8 +6,8 @@
 // Protocol (stdin): the first line is the JSON configuration:
 //   {playwrightModule, baseUrl, accountCookie, environmentId, browserSessionId, workspaceDirectory,
 //    browserTempDirectory, entryUrl, viewId, bindingEpoch, scenario?, expectedTheme?}
-// later lines are {"continue":true} for synchronization; the refresh-preserves-dirty scenario
-// additionally accepts {"navigate":{"entryUrl":"..."}} after the IndexedDB backup is committed.
+// later lines are {"continue":true} for synchronization; the lease-expiry-dirty scenario
+// waits for the authoritative release before attempting to reload the expired view.
 // The native-ready scenario accepts the next {entryUrl, viewId, bindingEpoch} for each warm view.
 // Default configuration waits for a continuation after Java writes the new Explorer file.
 //
@@ -15,9 +15,7 @@
 //   {"event":"stage","stage":"<safe fixed name>"}
 //   {"event":"workbench-ready"}
 //   {"event":"editor-ready"}
-//   {"event":"dirty-backed-up","cookie":"<session-cookie>"}
-//   {"event":"entry-restored"}
-//   {"event":"reload-restored"}
+//   {"event":"dirty-ready","cookie":"<session-cookie>"}
 //   {"event":"terminal-success"}
 //   {"event":"websocket-duplex","sent":<n>,"received":<n>,"viewFrames":true}
 //   {"event":"file-saved"}
@@ -29,7 +27,7 @@
 //   {"event":"failure","stage":"<safe fixed name>","detail":"<error class or HTTP code>"}
 
 import { watch } from 'node:fs'
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -243,53 +241,6 @@ async function openEditableEditor(page, fileRow) {
   await editor.waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
   await waitForEditorText(page, 'initial text in workspace')
   return editor
-}
-
-/** Observe the remote workbench's working-copy backup, never save the edited file. */
-async function waitForWorkingCopyBackup(workspaceDirectory, marker) {
-  const userData = join(dirname(workspaceDirectory), 'distribution', 'data', 'ide', 'code-server', 'user-data')
-  const inspect = async () => {
-    const entries = await readdir(userData, { recursive: true, withFileTypes: true })
-    for (const entry of entries) {
-      const path = join(entry.parentPath, entry.name)
-      if (!entry.isFile() || !/[\\/]backups[\\/]/i.test(path)) continue
-      const content = await readFile(path, 'utf8')
-      if (content.includes('editable.txt') && content.includes(marker)) return true
-    }
-    return false
-  }
-  await new Promise((resolve, reject) => {
-    let settled = false
-    const finish = (error) => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      watcher.close()
-      if (error) reject(error)
-      else resolve()
-    }
-    const scan = () => {
-      void inspect().then((found) => { if (found) finish() }, finish)
-    }
-    const watcher = watch(userData, { recursive: true }, scan)
-    watcher.on('error', finish)
-    const timer = setTimeout(() => finish(namedError('WorkingCopyBackupTimeout')), EDITOR_TIMEOUT)
-    scan()
-  })
-}
-
-/**
- * Waits for a reloaded workbench to restore the dirty model and keep its dirty tab.
- */
-async function waitForRestoredEditor(page, marker) {
-  // Workbench editor-layout persistence is separate from working-copy backup. Reopen the
-  // same file through the UI so restoration does not depend on an unload-time layout write.
-  const fileRow = page
-    .locator('.explorer-folders-view .monaco-list-row', { hasText: 'editable.txt' }).first()
-  await fileRow.waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
-  await openEditableEditor(page, fileRow)
-  await waitForEditorText(page, marker)
-  await page.locator('.tab.dirty').first().waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
 }
 
 /**
@@ -736,10 +687,10 @@ async function run(config, lines) {
       return
     }
 
-    if (config.scenario === 'refresh-preserves-dirty') {
+    if (config.scenario === 'lease-expiry-dirty') {
       const editablePath = join(config.workspaceDirectory, 'editable.txt')
-      const initialText = 'initial text in workspace\n'
-      const marker = 'refresh-preserves-dirty'
+      const initialText = 'initial text in workspace'
+      const marker = 'lease-expiry-dirty'
 
       stage('editor-open-file')
       const editor = await openEditableEditor(page, fileRow)
@@ -754,62 +705,22 @@ async function run(config, lines) {
       await waitForEditorText(page, marker)
       await page.locator('.tab.dirty').first().waitFor({ state: 'visible', timeout: EDITOR_TIMEOUT })
 
-      // The remote workbench stores working-copy backups on its managed host.
-      stage('editor-backup')
-      await waitForWorkingCopyBackup(config.workspaceDirectory, marker)
       if ((await readFile(editablePath, 'utf8')) !== initialText) {
         throw namedError('DirtyFileWasSaved')
       }
       const cookies = await context.cookies()
       const cookie = cookies.find((item) => item.name === 'kk_ide_session')
       if (!cookie) throw namedError('MissingSessionCookie')
-      emit({ event: 'dirty-backed-up', cookie: cookie.value })
+      emit({ event: 'dirty-ready', cookie: cookie.value })
 
-      stage('await-refresh')
-      const refresh = await lines.next()
-      if (refresh.done || refresh.value.trim().length === 0) throw namedError('ProtocolError')
-      const refreshMessage = JSON.parse(refresh.value)
-      const refreshEntryUrl = refreshMessage?.navigate?.entryUrl
-      if (typeof refreshEntryUrl !== 'string' || refreshEntryUrl.length === 0) {
-        throw namedError('ProtocolError')
-      }
-
-      // Programmatic navigation can be guarded by the browser's beforeunload confirmation; the
-      // workbench's in-page dirty dialog is handled by the daemon path and is not involved here.
-      page.on('dialog', (dialog) => {
-        void dialog.accept()
-      })
-
-      stage('workbench-navigate')
-      await page.goto(new URL(refreshEntryUrl, config.baseUrl).toString(), {
-        waitUntil: 'domcontentloaded',
-        timeout: WORKBENCH_TIMEOUT,
-      })
-      await workbench.waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
-      await waitForRestoredEditor(page, marker)
-      if ((await readFile(editablePath, 'utf8')) !== initialText) {
-        throw namedError('DirtyFileWasSaved')
-      }
-      emit({ event: 'entry-restored' })
-
-      const afterEntry = await lines.next()
-      if (afterEntry.done || JSON.parse(afterEntry.value).continue !== true) {
-        throw namedError('ProtocolError')
-      }
-
-      stage('workbench-reload')
-      await page.reload({ waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT })
-      await workbench.waitFor({ state: 'visible', timeout: WORKBENCH_TIMEOUT })
-      await waitForRestoredEditor(page, marker)
-      if ((await readFile(editablePath, 'utf8')) !== initialText) {
-        throw namedError('DirtyFileWasSaved')
-      }
-      emit({ event: 'reload-restored' })
-
-      const afterReload = await lines.next()
-      if (afterReload.done || JSON.parse(afterReload.value).continue !== true) {
-        throw namedError('ProtocolError')
-      }
+      // Keep the dirty editor alive until the Daemon's lease timer reclaims this view.
+      stage('await-expiry')
+      const expired = await lines.next()
+      if (expired.done || JSON.parse(expired.value).continue !== true) throw namedError('ProtocolError')
+      page.on('dialog', (dialog) => { void dialog.accept() })
+      stage('reload-expired-view')
+      const response = await page.reload({ waitUntil: 'domcontentloaded', timeout: WORKBENCH_TIMEOUT })
+      if (response === null || response.status() < 400) throw namedError('ExpiredViewAuthorized')
       stage('closing-browser')
       await browser.close()
       browser = null

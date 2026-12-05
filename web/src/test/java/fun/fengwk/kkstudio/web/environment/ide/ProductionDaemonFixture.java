@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -227,6 +228,10 @@ final class ProductionDaemonFixture implements AutoCloseable {
   /** code-server 私有 user-data 目录；显式用户设置写入其 {@code User/settings.json}。 */
   Path ideUserDataDirectory() throws IOException {
     return ensureOwnerOnlyDirectory(privateCodeServerDirectory().resolve("user-data"));
+  }
+
+  Path ideRecoveryBackup(UUID viewId) {
+    return dataDir.resolve("ide/recovery").resolve(viewId + ".json");
   }
 
   private Path privateCodeServerDirectory() throws IOException {
