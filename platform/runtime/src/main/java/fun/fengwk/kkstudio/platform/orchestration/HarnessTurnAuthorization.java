@@ -50,12 +50,15 @@ public class HarnessTurnAuthorization {
             .orElseThrow(HarnessVisibility::notFound);
     UUID space = discovered.spaceId();
     UUID environmentId = discovered.environmentId();
-    if (environmentId == null || discovered.cwd() == null) {
-      throw HarnessVisibility.notFound();
-    }
     Asset agent = new Asset(AssetKind.AGENT, agentId);
-    Asset environment = new Asset(AssetKind.ENVIRONMENT, environmentId);
-    List<Qualification> grants = access.lockUse(actorId, space, List.of(environment, agent), false);
+    Asset environment =
+        environmentId == null ? null : new Asset(AssetKind.ENVIRONMENT, environmentId);
+    List<Qualification> grants =
+        access.lockUse(
+            actorId,
+            space,
+            environment == null ? List.of(agent) : List.of(environment, agent),
+            false);
     var placement =
         relations
             .lockPlacement(space, ItemKind.SESSION, root.sessionId())
@@ -64,13 +67,16 @@ public class HarnessTurnAuthorization {
       throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
     }
     Qualification agentGrant = qualification(grants, agent);
-    Qualification environmentGrant = qualification(grants, environment);
+    Qualification environmentGrant =
+        environment == null ? null : qualification(grants, environment);
     String source =
         HarnessJson.STRICT.writeValueAsString(
             new AuthorizationSource(space, agentGrant, environmentGrant));
     return new Grant(
         agentGrant.ownerId(),
-        new TurnIdentity.Placement(environmentId, Objects.requireNonNull(placement.cwd())),
+        environmentId == null
+            ? null
+            : new TurnIdentity.Placement(environmentId, Objects.requireNonNull(placement.cwd())),
         source);
   }
 
@@ -81,7 +87,7 @@ public class HarnessTurnAuthorization {
       throw HarnessVisibility.notFound();
     }
     Grant current = lockStart(actorId, rootThreadId, target.agent().agentId());
-    if (!current.placement().equals(target.placement())
+    if (!Objects.equals(current.placement(), target.placement())
         || !current.agentOwnerId().equals(target.agent().ownerId())
         || !current.authorizationSource().equals(target.authorizationSource())) {
       throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");

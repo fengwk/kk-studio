@@ -7,10 +7,11 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
@@ -41,7 +42,12 @@ class ThreadInputDemandTest {
             List.of(command(1L, notification(UUID.randomUUID()), null, null))));
     assertFalse(
         ThreadInputDemand.hasQueuedDemand(
-            List.of(command(1L, new SetEnvironmentCommandPayload("assistant"), null, null))));
+            List.of(
+                command(
+                    1L,
+                    new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+                    null,
+                    null))));
     assertFalse(ThreadInputDemand.hasQueuedDemand(List.of()));
   }
 
@@ -60,7 +66,10 @@ class ThreadInputDemandTest {
     InMemoryHarnessStore store = new InMemoryHarnessStore();
     HarnessRuntimeTestSupport.Baseline baseline = HarnessRuntimeTestSupport.seedBaseline(store);
     insertCommands(
-        store, baseline, command(1L, new SetEnvironmentCommandPayload("assistant"), null, null));
+        store,
+        baseline,
+        command(
+            1L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")), null, null));
     assertFalse(hasInputDemand(store, baseline.threadId()));
   }
 

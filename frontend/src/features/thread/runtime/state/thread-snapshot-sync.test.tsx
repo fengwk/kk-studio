@@ -53,7 +53,6 @@ function snapshot(version = '1'): HarnessThreadSnapshotDTO {
       branchSettings: {
         agentName: 'agent',
         execution: { driver: 'builtin', settings: {} },
-        environmentName: null,
       },
       createdAt: 0,
       updatedAt: 0,
@@ -113,7 +112,7 @@ let queryClient: QueryClient
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>
     <AccountContext.Provider value={{
-      user: { id: 'u-test', username: 'tester', role: 'USER', profile: {} },
+      user: { id: 'u-test', username: 'tester', role: 'USER' },
       refresh: async () => {},
       signOut: async () => {},
     }}>
@@ -264,7 +263,7 @@ describe('useThreadSnapshotSync', () => {
       useThreadSnapshotSync(healthyId, true)
       const noop = () => {}
       return show ? <MemoryRouter><ThreadPaneRenderer
-        space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
+        space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1', defaultYoloEnabled: false }}
         target={{ kind: 'thread', threadId: THREAD }} active
         replace={noop} open={noop} openBeside={noop} onUnsentChange={noop}
       /></MemoryRouter> : null

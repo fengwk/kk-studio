@@ -17,19 +17,19 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 /**
  * 插件普通配置声明的 Agent 依赖的宿主唯一入口。
  *
- * <p>普通配置保存、Agent 删除、配置同步的依赖图/计划/事务内重检都必须通过同一份 {@link Plugin#requiredAgentNames(PluginConfig)}
- * 声明解析引用的 Agent 名称，绝不按 pluginId 或字段路径猜测；普通值先经插件自身 Schema
+ * <p>普通配置保存与配置同步的事务内重检通过同一份 {@link Plugin#requiredAgentNames(PluginConfig)} 声明解析引用的 Agent 名称，绝不按
+ * pluginId 或字段路径猜测；普通值先经插件自身 Schema
  * 归一化，只有安装目录中的插件才可解析（权威目录与安装集合本应一致，漂移即失败）。声明解析是纯解析：不访问数据库、不读取秘密、不访问外部资源。
  *
  * <p>插件拒绝自身普通配置时抛出的 {@link IllegalArgumentException} 是已知的输入边界：统一收敛为固定去敏的 {@link
  * DomainException}，不串联 cause、不回显配置值。其它异常（含未知运行时错误与致命错误）照常上抛，绝不伪装成校验失败。
  *
- * <p>锁序固定为 Agent 行锁 → catalog/credential：需要引用 Agent 的保存先按稳定顺序对声明去重后的 Agent 取 {@code for update}
- * 行锁，删 Agent 先取自身行锁再读权威声明，因此并发两侧最多一方成功，绝不提交悬空引用。
+ * <p>需要引用 Agent 的配置保存先按所有者与稳定名称顺序对声明去重后的 Agent 取 {@code for update} 行锁；每个 Actor 只锁定并解析自己名下的 Agent。
  */
 @Service
 @AllArgsConstructor
@@ -82,18 +82,22 @@ public class PluginAgentDependencies {
   /**
    * 事务内核验一个插件声明的 Agent 依赖仍存在：按稳定顺序对去重后的 Agent 取行锁，锁一直持有到事务结束。
    *
+   * @param ownerUserId Actor / 配置所有者；只在其个人目录解析并锁定 Agent
    * @throws DomainException 声明无效或引用的 Agent 不存在（固定去敏 400）
    */
-  public void requireDeclaredAgents(String pluginId, long version, String valuesJson) {
-    requireDeclaredAgents(List.of(new Declaration(pluginId, version, valuesJson)));
+  public void requireDeclaredAgents(
+      UUID ownerUserId, String pluginId, long version, String valuesJson) {
+    requireDeclaredAgents(ownerUserId, List.of(new Declaration(pluginId, version, valuesJson)));
   }
 
   /**
    * 事务内批量预锁入口：先解析全部声明，再对合并去重后的 Agent 按稳定顺序逐个加锁，因此开始任何写入前全部引用都已确认存在。
    *
+   * @param ownerUserId Actor / 配置所有者；只在其个人目录解析并锁定 Agent
    * @throws DomainException 任一声明无效或引用的 Agent 不存在（固定去敏 400）
    */
-  public void requireDeclaredAgents(List<Declaration> declarations) {
+  public void requireDeclaredAgents(UUID ownerUserId, List<Declaration> declarations) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Collection<String> required = new TreeSet<>();
     for (Declaration declaration : declarations) {
       required.addAll(
@@ -101,30 +105,22 @@ public class PluginAgentDependencies {
               declaration.pluginId(), declaration.version(), declaration.valuesJson()));
     }
     for (String agent : required) {
-      if (agentRepository.getByNameForUpdate(agent) == null) {
+      if (agentRepository.getByNameForUpdate(ownerUserId, agent) == null) {
         throw DomainException.validation(RESOURCE, MISSING_AGENT);
       }
     }
   }
 
-  /**
-   * 权威 desired manifest 与其匹配的当前配置行中声明引用该 Agent 的插件 ID（按插件 ID 升序、去重、不可变）。
-   *
-   * <p>只读 desired 事实：不读取本节点已应用的目录、不解析秘密、不猜字段。desired 声明引用了该 Agent 就绝不允许删除它。
-   *
-   * @throws IllegalStateException 权威目录缺失（宿主未正确初始化，绝不视为「无引用」而放行）
-   */
-  public Set<String> pluginsDeclaringAgent(String agentName) {
+  /** 给定所有者当前配置中声明引用该 Agent 的插件 ID（按插件 ID 升序、去重、不可变）。 */
+  public Set<String> pluginsDeclaringAgent(UUID ownerUserId, String agentName) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(agentName, "agentName");
     TreeSet<String> referencing = new TreeSet<>();
-    // The current Agent catalog is global; this is an integrity check, not a user projection.
-    for (var ownerUserId : configurationRepository.configuredOwners()) {
-      for (PluginConfigurationRow row : configurationRepository.findAll(ownerUserId)) {
-        if (registry.find(row.pluginId()).isPresent()
-            && declaredAgentNames(row.pluginId(), row.version(), row.valuesJson())
-                .contains(agentName)) {
-          referencing.add(row.pluginId());
-        }
+    for (PluginConfigurationRow row : configurationRepository.findAll(ownerUserId)) {
+      if (registry.find(row.pluginId()).isPresent()
+          && declaredAgentNames(row.pluginId(), row.version(), row.valuesJson())
+              .contains(agentName)) {
+        referencing.add(row.pluginId());
       }
     }
     return Collections.unmodifiableSortedSet(referencing);

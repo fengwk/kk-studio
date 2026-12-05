@@ -67,7 +67,7 @@ class ThreadContextProbeTest {
                       SESSION_ID,
                       null,
                       new RootPayload(
-                          new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null)),
+                          new BranchSettings("agent", new ExecutionSelection("fake", "{}"))),
                       NOW));
           tx.threads().insert(thread);
           return null;

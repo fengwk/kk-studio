@@ -153,7 +153,14 @@ public final class ConfigSyncParser {
   }
 
   public record AgentSpec(
-      String name, ModelSelection builtinModel, AgentEditablePropertiesDTO properties) {}
+      String name,
+      ModelSelection builtinModel,
+      AgentEditablePropertiesDTO properties,
+      List<String> subagentNames) {
+    public AgentSpec {
+      subagentNames = List.copyOf(subagentNames);
+    }
+  }
 
   public record EnvironmentSpec(
       String name, String note, String registrationTokenHash, DaemonConfigDTO daemonConfig) {}

@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.platform.orchestration;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.branchSettings;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -68,6 +69,24 @@ class HarnessTurnAuthorizationTest {
     order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
     assertEquals(AGENT_OWNER, grant.agentOwnerId());
     assertEquals(new TurnIdentity.Placement(ENVIRONMENT, "/test"), grant.placement());
+  }
+
+  /**
+   * A placed session can execute without an Environment, while retaining its space and Agent grant.
+   */
+  @Test
+  void locksOnlyAgentWhenPlacementHasNoEnvironment() {
+    var placement = Optional.of(new Placement(SPACE, null, null));
+    when(relations.placement(ItemKind.SESSION, SESSION)).thenReturn(placement);
+    when(relations.lockPlacement(SPACE, ItemKind.SESSION, SESSION)).thenReturn(placement);
+    when(access.lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false))
+        .thenReturn(List.of(new Qualification(AGENT_ASSET, AGENT_OWNER, Source.SHARED)));
+    var grant = authorization.lockStart(ACTOR, ROOT, AGENT);
+    var order = inOrder(access, relations);
+    order.verify(access).lockUse(ACTOR, SPACE, List.of(AGENT_ASSET), false);
+    order.verify(relations).lockPlacement(SPACE, ItemKind.SESSION, SESSION);
+    assertEquals(AGENT_OWNER, grant.agentOwnerId());
+    assertNull(grant.placement());
   }
 
   /** A new share dependency must not replace the dependency frozen for the actor's turn. */

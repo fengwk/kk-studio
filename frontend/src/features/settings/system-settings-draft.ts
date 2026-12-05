@@ -55,6 +55,7 @@ interface SystemSettingsEnvironmentDraft {
 interface SystemSettingsBackendNetworkDraft {
   proxyUrl: string
   noProxyHosts: string
+  allowedPrivateDestinations: string
 }
 
 interface SystemSettingsMuxDraft {
@@ -140,6 +141,7 @@ export function settingsSectionsToDraft(dto: SystemSettingsSectionsDTO): SystemS
     backendNetwork: {
       proxyUrl: dto.backendNetwork.proxyUrl ?? '',
       noProxyHosts: dto.backendNetwork.noProxyHosts,
+      allowedPrivateDestinations: dto.backendNetwork.allowedPrivateDestinations,
     },
     mux: {
       stunUrls: [...dto.mux.stunUrls],
@@ -281,6 +283,7 @@ export function assembleSettingsUpdate(
     backendNetwork: {
       proxyUrl: nullableText(draft.backendNetwork.proxyUrl),
       noProxyHosts: draft.backendNetwork.noProxyHosts.trim(),
+      allowedPrivateDestinations: draft.backendNetwork.allowedPrivateDestinations,
     },
     mux: {
       stunUrls: [...draft.mux.stunUrls],

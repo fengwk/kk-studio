@@ -53,10 +53,10 @@ class ConfigSyncSnapshotReaderTest {
               new ConfigSyncFixtures.AgentDependencyPlugin("beta.plugin")));
 
   private void stubBaseFacts() {
-    when(definitionRepository.listAll()).thenReturn(List.of());
+    when(definitionRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(environmentRepository.listAll()).thenReturn(List.of());
-    when(providerRepository.listAll()).thenReturn(List.of());
-    when(modelRepository.listAll()).thenReturn(List.of());
+    when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
+    when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
   }
 
   @Test
@@ -66,9 +66,10 @@ class ConfigSyncSnapshotReaderTest {
     var environment = environment("env");
     var settings = settings(3L);
     when(systemSettingsRepository.get()).thenReturn(settings);
-    when(providerRepository.listAll()).thenReturn(List.of(provider));
-    when(modelRepository.listAll()).thenReturn(List.of(model));
-    when(definitionRepository.listAll()).thenReturn(List.of());
+    when(providerRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID))
+        .thenReturn(List.of(provider));
+    when(modelRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of(model));
+    when(definitionRepository.listAll(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(List.of());
     when(environmentRepository.listAll()).thenReturn(List.of(environment));
 
     ConfigSyncSnapshot snapshot = reader.read(ConfigSyncFixtures.OWNER_USER_ID);

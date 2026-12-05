@@ -201,33 +201,29 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 `PaneTarget` 有四种状态：`draft`（新会话草稿，携带 `draftId` 与可选 `folderId`）、
 `thread`（既有 Thread，携带 `threadId`）、
 `canvas`（画布视图，携带 `canvasId` 与 `viewSlot`）与 `vscode`（受管环境 IDE 视图，携带 `environmentId` 与 `viewId`）。
-新会话草稿使用空间默认 Agent 与模型、变体、环境及 YOLO 配置；已有 Session 固定 Agent，
-仅执行根 Thread 可调整模型、变体、环境与 YOLO，子任务 Thread 只读。
-配置差异按 `SET_EXECUTION` → `SET_ENVIRONMENT`
-前缀发送。忙碌 Thread 的选择立即作为 standalone SET-only 批提交并显示“待生效”，空闲或停止状态保留本地草稿随下一条输入提交；YOLO 走独立控制入口。
-执行根仍有正在运行的子代理时，环境菜单提示切换对正在运行的子 Agent 同样生效；
-提示只说明生效范围，不改变切换与提交路径。窗格标题由 `PaneHeader` 呈现。子 Thread 的查看头部显示实际 Agent、
+新会话草稿使用空间默认 Agent、模型、变体与 YOLO 配置，并从 Workspace 放置读取 Environment；已有 Session 固定 Agent，
+仅执行根 Thread 可调整模型、变体与 YOLO，并选择执行放置使用的 Environment，子任务 Thread 只读。
+回合输入不再通过公开命令批提交：新回合发送 `expectedHeadEntryId`、`agentId` 与可选 `modelOverride`，活动回合追加只发送 `turnId` 与消息内容。模型变更保留为本地草稿并在可开始新回合时纳入 Start；YOLO 走独立的回合范围控制入口。Environment 与 cwd 是 Workspace 放置事实，不属于 `BranchSettings`。
+执行根仍有子代理时，环境菜单提示放置选择的作用范围；已接受的回合继续使用冻结的 Environment/cwd placement，后续回合按新放置解析。提示只说明生效范围，不改变放置路径。窗格标题由 `PaneHeader` 呈现。子 Thread 的查看头部显示实际 Agent、
 `modelName (variant)`、可复制的 Thread ID 与只读状态；返回时恢复前一层。
 模型与变体组合统一使用括号格式，包括输入区底栏及其提示、设置变更记录、执行树和 Agent 卡片；
 变体来自实际选择，不换算为 reasoningEffort。模型引用和单独选择模型的选项都使用全局逻辑
 `modelName`，不拼接 `providerName`；名称本身可以包含斜杠。GROUP 选择不带组级 Variant。
 
-对话按持久 ROOT、SETTINGS 与普通 TURN_START 的设置快照计算 Agent、模型及环境变更。
+对话按持久 ROOT、SETTINGS 与普通 TURN_START 的设置快照计算 Agent 与模型变更；Environment 与 cwd 来自 Workspace 放置及冻结的回合 placement，不属于 `BranchSettings` 的比较字段。
 回合间的 SETTINGS 成为最新 head 时立即展示变化；后续相同快照不重复展示。
-无效快照明确提示并中断差值基准，Debug 仍保留一条已识别的 SETTINGS 事件及完整原始数据。
+无效设置快照明确提示并中断差值基准，Debug 仍保留一条已识别的 SETTINGS 事件及完整原始数据。
 
 [`ThreadPaneRenderer`](../../frontend/src/features/thread/workspace/ThreadPaneRenderer.tsx) 通过 `useThreadProjection` 读取投影：根 Thread 渲染 [`RootThreadControlArea`](../../frontend/src/features/thread/runtime/panes/RootThreadControlArea.tsx) 与根交互区，子代理查看层由 [`ChildThreadView`](../../frontend/src/features/thread/runtime/panes/ChildThreadView.tsx)（`ConnectedThreadView`）读取自己的投影。
-`ThreadPane` 与命令控制 Hook 只消费必填投影；命令批直接从该投影构建。
+`ThreadPane` 与控制 Hook 消费必填投影；已有 Thread 的输入通过 `POST /api/harness/threads/{threadId}/turns` 提交。Start 冻结 `expectedHeadEntryId`、`agentId`、可选 `modelOverride` 与内容；Append 冻结活动 `turnId` 与内容。每次接受使用 `Idempotency-Key`，200 回执包含 `sessionId`、`threadId`、`commandSequence` 与 `turnId`。
 
 草稿窗格在首条发送前，把请求体和幂等键保存在当前标签页的 `sessionStorage`，键由用户、Workspace 和 `draftId` 组成。写入失败则不发送；未知结果锁定编辑，在同一标签页刷新并确认仍有访问权限后可手动重试，不自动重发。明确返回校验失败时允许修正，幂等键明确被不同请求占用时保留输入并在用户再次发送时换新键；登录失效不改变未决状态。收到接受回执后只清除本次发送的记录与匹配的输入，并在当前窗格打开新 Thread。
 
-已有 Thread 的命令批在发送前冻结幂等键、payload 与顺序；设置批次还冻结 cursor。
-`pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
+已有 Thread 在发送前冻结 Idempotency-Key、请求体与目标回合；`pending-request-store`、`pending-stop-sidecar` 与 `thread-draft-store` 均按 `(userId, threadId)` 隔离未决请求、停止对账与离线草稿，Composer 编辑状态也纳入 `userId` 作用域。写入失败中止发送；未知结果保留相同请求供精确重试或显式放弃。
 恢复与清理核对 request identity，避免常规路径覆盖其他 Pane 的记录；先读后写并非跨标签页原子操作。
-放弃只清理本地记录，不撤销服务端可能已经接受的请求。
-单条纯 USER_MESSAGE 不依赖 cursor，过期 cursor 不会被客户端重算或重试；设置批次仍以精确 cursor 提交，明确 409 保留草稿并交给既有控制面处理。
+放弃只清理本地记录，不撤销服务端可能已经接受的请求。Start 冲突时读取最新 Snapshot，由用户确认后再发起新请求。
 
-Stop 复用 stopRequestId 处理未知结果，覆盖当前 Thread 与完整后代。
+Stop 复用 stopRequestId 处理未知结果，并绑定发起时的 `turnId` 与 `expectedVersion`，覆盖当前 Thread 与完整后代。
 `stoppedThreads` 保留逐 Thread 取消事实，根 Composer 与目标编辑区只恢复该根的
 人工 `USER_MESSAGE`，子代理不建立人工草稿；
 `CUSTOM_MESSAGE`、`NOTIFICATION` 与配置命令不恢复草稿。

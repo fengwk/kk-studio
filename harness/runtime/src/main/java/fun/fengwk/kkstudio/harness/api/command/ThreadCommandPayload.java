@@ -9,7 +9,6 @@ public sealed interface ThreadCommandPayload
     permits UserMessageCommandPayload,
         CustomMessageCommandPayload,
         SetExecutionCommandPayload,
-        SetEnvironmentCommandPayload,
         NotificationCommandPayload {
 
   /** 返回该 payload 所代表的 command type。 */

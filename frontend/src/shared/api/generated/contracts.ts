@@ -6,29 +6,42 @@
  * 漂移门禁：TsContractArtifactTest（mvn verify 覆盖）
  */
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO */
-export interface AgentConfigDTO {
-  tools: string[]
-  skills: string[]
-  subagents: string[]
-}
-
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO */
 export interface AgentCreateDTO {
   description?: string | null
+  driver: string
   systemPrompt?: string | null
-  execution?: HarnessExecutionSelectionDTO | null
-  config: AgentConfigDTO
+  defaultModelId?: string | null
+  variant?: string | null
+  tools: string[]
+  skills: string[]
+  subagentIds: string[]
+  runtime?: string | null
+  model?: string | null
+  effort?: string | null
+  nativeAgent?: string | null
+  launchArgs: string[]
   name: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO */
 export interface AgentDTO {
+  id: string
   name: string
   description?: string | null
+  driver: string
   systemPrompt?: string | null
-  execution: HarnessExecutionSelectionDTO | null
-  config: AgentConfigDTO
+  defaultModelId?: string | null
+  variant?: string | null
+  tools: string[]
+  skills: string[]
+  subagentIds: string[]
+  runtime?: string | null
+  model?: string | null
+  effort?: string | null
+  nativeAgent?: string | null
+  launchArgs: string[]
+  archived: boolean
   version: string
   createdAt: number
   updatedAt: number
@@ -46,9 +59,18 @@ export interface AgentSummaryDTO {
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO */
 export interface AgentUpdateDTO {
   description?: string | null
+  driver: string
   systemPrompt?: string | null
-  execution?: HarnessExecutionSelectionDTO | null
-  config: AgentConfigDTO
+  defaultModelId?: string | null
+  variant?: string | null
+  tools: string[]
+  skills: string[]
+  subagentIds: string[]
+  runtime?: string | null
+  model?: string | null
+  effort?: string | null
+  nativeAgent?: string | null
+  launchArgs: string[]
   expectedVersion: string
 }
 
@@ -1191,15 +1213,6 @@ export const GENERATION_STATUS_VALUES: readonly GenerationStatus[] = [
   'BLOCKED',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessAcceptedCommandsDTO */
-export interface HarnessAcceptedCommandsDTO {
-  session: HarnessSessionDTO
-  rootEntry: HarnessSessionEntryDTO
-  thread: HarnessThreadDTO
-  acceptedCommands: HarnessThreadCommandDTO[]
-  replayed: boolean
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO */
 export interface HarnessActiveAssistantOutputDTO {
   generationId: string
@@ -1241,7 +1254,6 @@ export interface HarnessAssistantErrorDTO {
 export interface HarnessBranchSettingsDTO {
   agentName: string
   execution: HarnessExecutionSelectionDTO
-  environmentName: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCancelledInputDTO */
@@ -1251,33 +1263,6 @@ export interface HarnessCancelledInputDTO {
   type: ThreadCommandType
   payload: unknown
 }
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO.UserMessageDTO */
-export interface HarnessCommandCreateUserMessageDTO {
-  type: 'USER_MESSAGE'
-  idempotencyKey: string
-  contents: HarnessUserMessageContentDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO.SetExecutionDTO */
-export interface HarnessCommandCreateSetExecutionDTO {
-  type: 'SET_EXECUTION'
-  idempotencyKey: string
-  execution: HarnessExecutionSelectionDTO
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO.SetEnvironmentDTO */
-export interface HarnessCommandCreateSetEnvironmentDTO {
-  type: 'SET_ENVIRONMENT'
-  idempotencyKey: string
-  environmentName?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO */
-export type HarnessCommandCreateDTO =
-  | HarnessCommandCreateUserMessageDTO
-  | HarnessCommandCreateSetExecutionDTO
-  | HarnessCommandCreateSetEnvironmentDTO
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO */
 export interface HarnessExecutionAbandonDTO {
@@ -1424,13 +1409,6 @@ export const HARNESS_PROVIDER_REQUEST_PREVIEW_KIND_VALUES: readonly HarnessProvi
   'HISTORICAL_REQUEST_PREVIEW',
 ]
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionDTO */
-export interface HarnessSessionDTO {
-  sessionId: string
-  name: string
-  createdAt: number
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryDTO */
 export interface HarnessSessionEntryDTO {
   entryId: string
@@ -1449,13 +1427,6 @@ export interface HarnessStoppedThreadReceiptDTO {
   stoppedTurnEndEntryId: string | null
   cancelledCommandCount: number
   cancelledInputs: HarnessCancelledInputDTO[]
-}
-
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandBatchDTO */
-export interface HarnessThreadCommandBatchDTO {
-  expectedHeadEntryId?: string | null
-  expectedNextCommandSequence?: string | null
-  commands: HarnessCommandCreateDTO[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandDTO */
@@ -1504,6 +1475,8 @@ export interface HarnessThreadDTO {
 export interface HarnessThreadSnapshotDTO {
   version: string
   thread: HarnessThreadDTO
+  activeTurnId?: string | null
+  currentActorId?: string | null
   baseEntryId: string | null
   entries: HarnessSessionEntryDTO[]
   queuedCommands: HarnessThreadCommandDTO[]
@@ -1516,6 +1489,7 @@ export interface HarnessThreadSnapshotDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO */
 export interface HarnessThreadStopDTO {
+  turnId: string
   stopRequestId: string
   expectedVersion: string
 }
@@ -1561,11 +1535,13 @@ export interface HarnessThreadTreeNodeDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO */
 export interface HarnessThreadYoloUpdateDTO {
+  turnId: string
   yoloEnabled: boolean
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO */
 export interface HarnessToolApprovalDTO {
+  turnId: string
   decision: HarnessToolApprovalDecision
   decisionId: string
   reason?: string | null
@@ -1585,6 +1561,8 @@ export const HARNESS_TOOL_APPROVAL_DECISION_VALUES: readonly HarnessToolApproval
 export interface HarnessToolInputAnswer {
   type: 'ANSWER'
   submissionId: string
+  turnId: string
+  questionId: string
   answers: (string[])[]
 }
 
@@ -1592,6 +1570,7 @@ export interface HarnessToolInputAnswer {
 export interface HarnessToolInputDecline {
   type: 'DECLINE'
   submissionId: string
+  turnId: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO */
@@ -1607,6 +1586,23 @@ export interface HarnessToolInputResultDTO {
   actor: string
   acceptedAt: number
   materialized: boolean
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO */
+export interface HarnessTurnReceiptDTO {
+  sessionId: string
+  threadId: string
+  commandSequence: string
+  turnId: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO */
+export interface HarnessTurnSubmissionDTO {
+  expectedHeadEntryId?: string | null
+  agentId?: string | null
+  modelOverride?: HarnessExecutionSelectionDTO | null
+  turnId?: string | null
+  contents: HarnessUserMessageContentDTO[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO */
@@ -1862,6 +1858,7 @@ export type ModelCreateDTO =
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.SingleModelDTO */
 export interface SingleModelDTO {
   type: 'MODEL'
+  id: string
   name: string
   description?: string | null
   providerName: string
@@ -1875,6 +1872,7 @@ export interface SingleModelDTO {
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupDTO */
 export interface ModelGroupDTO {
   type: 'GROUP'
+  id: string
   name: string
   description?: string | null
   group: ModelGroupConfigDTO
@@ -2220,6 +2218,7 @@ export interface ProviderCreateDTO {
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO */
 export interface ProviderDTO {
+  id: string
   name: string
   description?: string | null
   providerType: ProviderType
@@ -2594,6 +2593,7 @@ export interface SystemSettingsAiRuntimeDTO {
 export interface SystemSettingsBackendNetworkDTO {
   proxyUrl?: string | null
   noProxyHosts: string
+  allowedPrivateDestinations: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO */
@@ -2740,14 +2740,12 @@ export type ThreadCommandType =
   | 'USER_MESSAGE'
   | 'CUSTOM_MESSAGE'
   | 'SET_EXECUTION'
-  | 'SET_ENVIRONMENT'
   | 'NOTIFICATION'
 
 export const THREAD_COMMAND_TYPE_VALUES: readonly ThreadCommandType[] = [
   'USER_MESSAGE',
   'CUSTOM_MESSAGE',
   'SET_EXECUTION',
-  'SET_ENVIRONMENT',
   'NOTIFICATION',
 ]
 
@@ -3237,6 +3235,10 @@ export interface ApiRoutes {
     query: { modelId: string; providerName: string }
     response: ModelCapabilitiesDTO
   }
+  'GET /api/platform/models/{*name}': {
+    path: { name: string }
+    response: ModelDTO
+  }
   'GET /api/platform/providers': {
     response: ProviderDTO[]
   }
@@ -3400,11 +3402,6 @@ export interface ApiRoutes {
     path: { blobId: string; sessionId: string }
     response: StoragePresignedUrlDTO
   }
-  'POST /api/harness/threads/{threadId}/command-batches': {
-    path: { threadId: string }
-    body: HarnessThreadCommandBatchDTO
-    response: HarnessAcceptedCommandsDTO
-  }
   'POST /api/harness/threads/{threadId}/compact': {
     path: { threadId: string }
     body: HarnessThreadCompactDTO
@@ -3424,6 +3421,11 @@ export interface ApiRoutes {
     path: { threadId: string; toolInvocationId: string }
     body: HarnessToolInputDTO
     response: HarnessToolInputResultDTO
+  }
+  'POST /api/harness/threads/{threadId}/turns': {
+    path: { threadId: string }
+    body: HarnessTurnSubmissionDTO
+    response: HarnessTurnReceiptDTO
   }
   'POST /api/ide/environments/{environmentId}/views/{viewId}/apply-mobile-layout': {
     path: { environmentId: string; viewId: string }
@@ -3463,6 +3465,11 @@ export interface ApiRoutes {
   'POST /api/platform/agents': {
     body: AgentCreateDTO
     response: AgentDTO
+  }
+  'POST /api/platform/agents/{name}/archive': {
+    path: { name: string }
+    query: { expectedVersion: string }
+    response: void
   }
   'POST /api/platform/config-sync/check-import': {
     body: ConfigSyncImportCheckRequestDTO

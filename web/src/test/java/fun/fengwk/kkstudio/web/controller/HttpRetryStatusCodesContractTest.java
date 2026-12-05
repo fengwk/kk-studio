@@ -23,6 +23,10 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
@@ -35,6 +39,7 @@ import fun.fengwk.kkstudio.platform.settings.http.SystemSettingsController;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 
 import java.util.List;
+import java.util.UUID;
 
 /**
  * provider 与 system settings HTTP 边界上的 {@code modelHttpRetryStatusCodes} 契约。
@@ -51,11 +56,13 @@ class HttpRetryStatusCodesContractTest {
   private ProviderService providerService;
   private SystemSettingsService settingsService;
   private MockMvc mockMvc;
+  private StudioPrincipal principal;
 
   @BeforeEach
   void setUp() {
     providerService = mock(ProviderService.class);
     settingsService = mock(SystemSettingsService.class);
+    principal = new StudioPrincipal(UUID.randomUUID(), "retry-contract-owner", StudioRole.USER);
     mockMvc =
         MockMvcBuilders.standaloneSetup(
                 new ProviderController(providerService),
@@ -64,6 +71,9 @@ class HttpRetryStatusCodesContractTest {
                     mock(SystemSettingsSchemaProvider.class),
                     mock(SystemSettingsSnapshot.class),
                     mock(ModelImageCountLimitResolver.class)))
+            .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
+            .defaultRequest(
+                post("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal))
             .setMessageConverters(new JacksonJsonHttpMessageConverter(strictHttpMapper()))
             .build();
   }
@@ -75,7 +85,8 @@ class HttpRetryStatusCodesContractTest {
     created.setName("p");
     created.setProviderType(ProviderType.OPENAI);
     created.setVersion(1L);
-    when(providerService.createProvider(any())).thenReturn(created);
+    when(providerService.createProvider(any(UUID.class), any(ProviderCreateDTO.class)))
+        .thenReturn(created);
 
     mockMvc
         .perform(
@@ -90,7 +101,8 @@ class HttpRetryStatusCodesContractTest {
   /** 合法整数数组与显式 null 都必须被接受：null 表示继承系统名单。 */
   @Test
   void providerCreateAcceptsStrictIntegerListAndExplicitNull() throws Exception {
-    when(providerService.createProvider(any())).thenReturn(new ProviderDTO());
+    when(providerService.createProvider(any(UUID.class), any(ProviderCreateDTO.class)))
+        .thenReturn(new ProviderDTO());
 
     mockMvc
         .perform(
@@ -110,7 +122,7 @@ class HttpRetryStatusCodesContractTest {
         .andExpect(status().is2xxSuccessful());
 
     ArgumentCaptor<ProviderCreateDTO> captor = ArgumentCaptor.forClass(ProviderCreateDTO.class);
-    verify(providerService, times(2)).createProvider(captor.capture());
+    verify(providerService, times(2)).createProvider(any(UUID.class), captor.capture());
     List<ProviderCreateDTO> values = captor.getAllValues();
     assertEquals(List.of(500, 503), values.get(0).getModelHttpRetryStatusCodes());
     assertNull(values.get(1).getModelHttpRetryStatusCodes());

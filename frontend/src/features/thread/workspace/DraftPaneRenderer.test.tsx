@@ -8,7 +8,7 @@ import { DraftPaneRenderer } from '@/features/thread/workspace'
 import type { PaneOpenTarget } from '@/features/workspace/pane-target'
 import { ApiError, request } from '@/shared/api/client'
 import type {
-  AgentSummaryDTO,
+  AgentDTO,
   EnvironmentSummaryDTO,
   HarnessThreadSnapshotDTO,
   ModelSummaryDTO,
@@ -27,8 +27,12 @@ const mockedRequest = vi.mocked(request)
 const draftId = '10000000-0000-4000-8000-000000000003'
 const sendStorageKey = `kk-studio.session-send:workspace-draft:${JSON.stringify(['u1', 'space-1', draftId])}`
 
-const READY_AGENTS: AgentSummaryDTO[] = [
-  { name: 'default-agent', description: null, modelName: 'gpt-test', variant: 'high', driver: 'builtin' },
+const READY_AGENTS: AgentDTO[] = [
+  {
+    id: 'agent-default', name: 'default-agent', description: null, driver: 'builtin',
+    tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false,
+    version: '1', createdAt: 0, updatedAt: 0, defaultModelId: 'model-gpt-test', variant: 'high',
+  },
 ]
 
 const READY_MODELS: ModelSummaryDTO[] = [
@@ -56,7 +60,7 @@ function createdThreadSnapshot(sessionId: string, threadId: string): HarnessThre
       status: 'IDLE',
       executionControl: 'RUNNABLE',
       branchSettings: {
-        agentName: 'default-agent', execution: { driver: 'builtin', settings: {} }, environmentName: null,
+        agentName: 'default-agent', execution: { driver: 'builtin', settings: {} },
       },
       createdAt: 0,
       updatedAt: 0,
@@ -76,7 +80,7 @@ function createdThreadSnapshot(sessionId: string, threadId: string): HarnessThre
 }
 
 function renderDraftPane({
-  user = { id: 'u1', username: 'alice', role: 'USER', profile: {} },
+  user = { id: 'u1', username: 'alice', role: 'USER' },
   defaultAgentName = 'default-agent' as string | null,
   defaultEnvironmentId = 'env-1' as string | null,
   replace = vi.fn<(next: PaneOpenTarget) => void>(),
@@ -103,6 +107,7 @@ function renderDraftPane({
                 archivedAt: null,
                 title: 'Workspace',
                 version: '1',
+                treeVersion: '1',
                 defaultAgentName,
                 defaultEnvironmentId,
                 defaultYoloEnabled: false,
@@ -137,7 +142,7 @@ describe('DraftPaneRenderer', () => {
     const user = userEvent.setup()
     const snapshot = createdThreadSnapshot('sess-1', 'thread-new')
     mockedRequest.mockImplementation((async (endpoint: string, params: { body?: unknown }) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') {
@@ -151,8 +156,6 @@ describe('DraftPaneRenderer', () => {
 
     const { replace, onUnsentChange, queryClient } = renderDraftPane()
     const editor = await screen.findByRole('textbox')
-    await waitFor(() => expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('local-env'))
-
     await user.type(editor, 'Hello workspace')
     await waitFor(() => expect(onUnsentChange).toHaveBeenCalledWith(true))
     await user.click(screen.getByRole('button', { name: '发送消息' }))
@@ -162,14 +165,15 @@ describe('DraftPaneRenderer', () => {
     expect(sessionStorage.getItem(sendStorageKey)).toBeNull()
     // Ensure prefetch used the current endpoint and produced a full, cached baseline.
     await waitFor(() => expect(queryClient.getQueryData(queryKeys.threads.snapshot('thread-new'))).toEqual(snapshot))
+    expect(mockedRequest).toHaveBeenCalledWith('GET /api/platform/agents', {})
     expect(mockedRequest).toHaveBeenCalledWith(
       'POST /api/workspaces/{workspaceId}/sessions',
       expect.objectContaining({
         path: { workspaceId: 'space-1' },
         body: expect.objectContaining({
           folderId: 'folder-1',
-          agentName: 'default-agent',
-          modelSelection: { modelName: 'gpt-test', variant: 'high' },
+          agentName: 'agent-default',
+          modelSelection: null,
           yoloEnabled: false,
         }),
       }),
@@ -191,14 +195,14 @@ describe('DraftPaneRenderer', () => {
     expect(onUnsentChange).toHaveBeenCalledWith(true)
     unmount()
 
-    renderDraftPane({ user: { id: 'u3', username: 'charlie', role: 'USER', profile: {} } })
+    renderDraftPane({ user: { id: 'u3', username: 'charlie', role: 'USER' } })
     expect(await screen.findByRole('textbox')).toHaveTextContent('')
   })
 
   it('does not send when saving the replay record fails', async () => {
     const user = userEvent.setup()
     mockedRequest.mockImplementation(async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       throw new Error(`Unexpected endpoint: ${endpoint}`)
@@ -226,14 +230,13 @@ describe('DraftPaneRenderer', () => {
     new ApiError('unavailable', 503),
     // 非应用 400 在 client 中只有 HTTP fallback code，不代表业务明确拒绝。
     new ApiError('generic bad request', 400, 'validation'),
-    // A generic 409 (or the same reason at another status) is not a proven key conflict.
-    new ApiError('other conflict', 409, 'conflict', undefined, 'OTHER_CONFLICT'),
-    new ApiError('proxy failure', 502, undefined, undefined, 'IDEMPOTENCY_KEY_REUSED'),
+    // 未知冲突码在非 409 状态下不构成明确拒绝。
+    new ApiError('other conflict', 502, 'conflict', undefined, 'OTHER_CONFLICT'),
   ])('shows retry after $message and unlocks on INVALID_FOLDER', async (failure) => {
     const user = userEvent.setup()
     let sessionCall = 0
     mockedRequest.mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') {
@@ -273,8 +276,35 @@ describe('DraftPaneRenderer', () => {
     expect(corrected[2]).toEqual([
       'POST /api/workspaces/{workspaceId}/sessions',
       expect.objectContaining({ body: expect.objectContaining({ message: [{ type: 'TEXT', text: 'Test retry corrected' }] }) }),
-      { idempotencyKey: draftId },
+      { idempotencyKey: expect.any(String) },
     ])
+    expect(corrected[2]![2]).not.toEqual({ idempotencyKey: draftId })
+  })
+
+  it('rotates the key after a confirmed idempotency conflict', async () => {
+    const user = userEvent.setup()
+    const post = vi.fn()
+      .mockRejectedValueOnce(new ApiError('key reused', 409, 'conflict', undefined, 'IDEMPOTENCY_KEY_REUSED'))
+      .mockResolvedValueOnce({ sessionId: 'sess-conflict', threadId: 'thread-conflict', commandId: 'cmd-conflict', treeVersion: '1' })
+    mockedRequest.mockImplementation((async (endpoint: string, params: unknown, options: unknown) => {
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
+      if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
+      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') return post(params, options)
+      throw new Error(`Unexpected endpoint: ${endpoint}`)
+    }) as typeof request)
+    const { replace } = renderDraftPane()
+    const editor = await screen.findByRole('textbox')
+    await user.type(editor, 'Original message')
+    await user.click(screen.getByRole('button', { name: '发送消息' }))
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem(sendStorageKey)!).conflicted).toBe(true))
+
+    await user.type(editor, ' corrected')
+    await user.click(screen.getByRole('button', { name: '发送消息' }))
+    await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'thread-conflict' }))
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(post.mock.calls[0]![1]).toEqual({ idempotencyKey: draftId })
+    expect(post.mock.calls[1]![1]).not.toEqual({ idempotencyKey: draftId })
   })
 
   // The frozen key can be the original draft ID or one rotated after a confirmed conflict.
@@ -286,7 +316,7 @@ describe('DraftPaneRenderer', () => {
       .mockRejectedValueOnce(new ApiError('login required', 401, 'unauthorized', undefined, 'NOT_AUTHENTICATED'))
       .mockResolvedValueOnce({ threadId: 'thread-recovered' })
     mockedRequest.mockImplementation((async (endpoint: string, params: unknown, options: unknown) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') return post(params, options)
@@ -297,7 +327,6 @@ describe('DraftPaneRenderer', () => {
     const { replace } = renderDraftPane()
     const picker = await screen.findByRole('button', { name: '会话 Agent' })
     expect(picker).toBeDisabled()
-    expect(picker).toHaveTextContent('removed-agent')
     await user.click(await screen.findByRole('button', { name: '重试' }))
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
     const retry = await screen.findByRole('button', { name: '重试' })
@@ -315,12 +344,13 @@ describe('DraftPaneRenderer', () => {
     const user = userEvent.setup()
     let failAgents = true
     mockedRequest.mockImplementation(async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') {
+      if (endpoint === 'GET /api/platform/agents') {
         if (failAgents) throw new Error('agents down')
-        return [...READY_AGENTS,
-          { ...READY_AGENTS[0]!, name: 'unavailable-agent', driver: null },
-          { ...READY_AGENTS[0]!, name: 'reviewer', variant: 'low' },
-          { name: 'external-agent', description: null, modelName: null, variant: null, driver: 'codex' },
+        return [
+          ...READY_AGENTS,
+          { ...READY_AGENTS[0]!, id: 'agent-unavailable', name: 'unavailable-agent', archived: true },
+          { ...READY_AGENTS[0]!, id: 'agent-reviewer', name: 'reviewer', variant: 'low' },
+          { ...READY_AGENTS[0]!, id: 'agent-external', name: 'external-agent', driver: 'codex', defaultModelId: null, variant: null },
         ]
       }
       if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions') throw new ApiError('unavailable', 503)
@@ -344,24 +374,24 @@ describe('DraftPaneRenderer', () => {
     expect(screen.getByRole('button', { name: '模型与预设' })).toBeDisabled()
     await user.click(picker)
     await user.click(screen.getByRole('option', { name: 'reviewer' }))
-    expect(screen.getByRole('button', { name: '模型与预设' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '模型与预设' })).toBeDisabled()
     await user.click(send)
     expect(await screen.findByRole('alert')).toHaveTextContent('未收到发送结果')
     expect(picker).toBeDisabled()
     expect(JSON.parse(sessionStorage.getItem(sendStorageKey)!)).toMatchObject({
-      key: draftId, body: { agentName: 'reviewer', modelSelection: { modelName: 'gpt-test', variant: 'low' } },
+      key: draftId, body: { agentName: 'agent-reviewer', modelSelection: null },
     })
   })
 
   it('offers Agent settings to an admin when the directory is empty', async () => {
     mockedRequest.mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return []
+      if (endpoint === 'GET /api/platform/agents') return []
       if (endpoint === 'GET /api/platform/model-summaries') return []
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       return {}
     }) as unknown as typeof request)
     renderDraftPane({
-      user: { id: 'admin-1', username: 'admin', role: 'ADMIN', profile: {} },
+      user: { id: 'admin-1', username: 'admin', role: 'ADMIN' },
       defaultAgentName: null,
       defaultEnvironmentId: null,
     })
@@ -372,7 +402,7 @@ describe('DraftPaneRenderer', () => {
     const user = userEvent.setup()
     const focusTree = vi.fn()
     mockedRequest.mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       throw new Error(`Unexpected endpoint: ${endpoint}`)
@@ -396,7 +426,7 @@ describe('DraftPaneRenderer', () => {
   it('never sends /tree as a regular message when focusTree is unavailable', async () => {
     const user = userEvent.setup()
     mockedRequest.mockImplementation((async (endpoint: string) => {
-      if (endpoint === 'GET /api/platform/agent-summaries') return READY_AGENTS
+      if (endpoint === 'GET /api/platform/agents') return READY_AGENTS
       if (endpoint === 'GET /api/platform/model-summaries') return READY_MODELS
       if (endpoint === 'GET /api/platform/environment-summaries') return READY_ENVS
       throw new Error(`Unexpected endpoint: ${endpoint}`)

@@ -17,6 +17,10 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.http.ProviderController;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
@@ -32,6 +36,7 @@ import java.net.InetSocketAddress;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.UUID;
 
 class ProviderModelDiscoveryProblemWireTest {
 
@@ -51,10 +56,14 @@ class ProviderModelDiscoveryProblemWireTest {
         });
     upstream.start();
     try (HttpClient client = HttpClient.newHttpClient()) {
+      UUID ownerUserId = UUID.randomUUID();
+      StudioPrincipal principal =
+          new StudioPrincipal(ownerUserId, "provider-owner", StudioRole.USER);
       ProviderRepository repository = mock(ProviderRepository.class);
-      when(repository.getByName("fixture"))
+      when(repository.getByName(ownerUserId, "fixture"))
           .thenReturn(
               Provider.builder()
+                  .ownerUserId(ownerUserId)
                   .name("fixture")
                   .providerType(ProviderType.OPENAI)
                   .baseUrl("http://127.0.0.1:" + upstream.getAddress().getPort() + "/v1")
@@ -70,10 +79,13 @@ class ProviderModelDiscoveryProblemWireTest {
               new ModelRuntimeConfigParser(mapper));
       MockMvc mvc =
           MockMvcBuilders.standaloneSetup(new ProviderController(service))
+              .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
               .setControllerAdvice(new ProblemAdvice(new MessageService()))
               .build();
 
-      mvc.perform(get("/api/platform/providers/fixture/remote-models"))
+      mvc.perform(
+              get("/api/platform/providers/fixture/remote-models")
+                  .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal))
           .andExpect(status().isBadGateway())
           .andExpect(jsonPath("$.code").value("upstream_failed"))
           .andExpect(jsonPath("$.detail").value("Provider model list returned HTTP 401"))

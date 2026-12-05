@@ -38,6 +38,7 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
   } satisfies HarnessThreadSnapshotDTO['entries'][number]
   return {
     version: '1',
+    activeTurnId: null,
     thread: {
       threadId: THREAD,
       name: 'Thread',
@@ -53,7 +54,6 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
       branchSettings: {
         agentName: 'agent',
         execution: { driver: 'builtin', settings: {} },
-        environmentName: null,
       },
       createdAt: 0,
       updatedAt: 0,
@@ -126,14 +126,14 @@ function renderThreadPane({
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
-        user: { id: 'u-test', username: 'tester', role: 'USER', profile: {} },
+        user: { id: 'u-test', username: 'tester', role: 'USER' },
         refresh: async () => {},
         signOut: async () => {},
       }}>
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}
+              space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1', defaultYoloEnabled: false }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -346,7 +346,7 @@ describe('ThreadPaneRenderer', () => {
     })
     const compactSpy = vi.spyOn(harnessService, 'compactThread')
       .mockRejectedValueOnce(new ApiError('stale', 409, 'conflict', undefined, 'STALE_VERSION'))
-    const batchSpy = vi.spyOn(harnessService, 'acceptThreadCommandBatch')
+    const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn')
 
     renderThreadPane()
     const editor = await screen.findByRole('textbox')
@@ -357,7 +357,7 @@ describe('ThreadPaneRenderer', () => {
     await user.click(option)
 
     await waitFor(() => expect(compactSpy).toHaveBeenCalledWith(THREAD, { expectedVersion: '1' }))
-    expect(batchSpy).not.toHaveBeenCalled()
+    expect(sendSpy).not.toHaveBeenCalled()
     // 409 冲突不得静默丢失，必须打开 ConflictPresenter alertdialog。
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('STALE_VERSION')
@@ -370,7 +370,7 @@ describe('ThreadPaneRenderer', () => {
     treeTarget.textContent = 'Tree row'
     document.body.appendChild(treeTarget)
     focusTree.mockImplementation(() => treeTarget.focus())
-    const batchSpy = vi.spyOn(harnessService, 'acceptThreadCommandBatch')
+    const sendSpy = vi.spyOn(harnessService, 'sendThreadTurn')
 
     try {
       await saveThreadDraftParts('u-test', THREAD, [createTextPart('keep this draft')], [])
@@ -382,7 +382,7 @@ describe('ThreadPaneRenderer', () => {
       await user.click(await screen.findByRole('option', { name: /tree/i }))
 
       expect(focusTree).toHaveBeenCalledTimes(1)
-      expect(batchSpy).not.toHaveBeenCalled()
+      expect(sendSpy).not.toHaveBeenCalled()
       expect(editor).toHaveTextContent('keep this draft')
       await waitFor(() => expect(treeTarget).toHaveFocus())
     } finally {
@@ -396,6 +396,7 @@ describe('ThreadPaneRenderer', () => {
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
       version: '4',
+      activeTurnId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,
         headEntryId: TURN_END_ENTRY,
@@ -461,6 +462,7 @@ describe('ThreadPaneRenderer', () => {
     const runningSnapshot: HarnessThreadSnapshotDTO = {
       ...baseSnapshot,
       version: '4',
+      activeTurnId: 'turn-running',
       thread: {
         ...baseSnapshot.thread,
         headEntryId: TURN_END_ENTRY,

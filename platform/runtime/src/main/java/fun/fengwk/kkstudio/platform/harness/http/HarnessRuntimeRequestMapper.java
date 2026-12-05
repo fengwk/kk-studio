@@ -6,16 +6,10 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.common.json.StrictJson;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
-import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -28,19 +22,18 @@ import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandBatchDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
 import java.util.ArrayList;
@@ -58,6 +51,17 @@ public final class HarnessRuntimeRequestMapper {
     requireNonNull(dto, "compactDTO");
     return new CompactThreadCommand(
         parseUuid(threadId, "threadId"),
+        requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
+  }
+
+  public static TurnStopCommand toTurnStopCommand(
+      String threadId, HarnessThreadStopDTO dto, UUID actorId) {
+    requireNonNull(dto, "stopDTO");
+    return new TurnStopCommand(
+        parseUuid(threadId, "threadId"),
+        actorId,
+        parseUuid(dto.getTurnId(), "turnId"),
+        parseUuid(dto.getStopRequestId(), "stopRequestId"),
         requireNonNegative(dto.getExpectedVersion(), "expectedVersion"));
   }
 
@@ -82,6 +86,11 @@ public final class HarnessRuntimeRequestMapper {
   /** 已校验的放弃退出确认目标。 */
   public record AbandonExecutionTarget(UUID threadId, UUID executionId, long expectedVersion) {}
 
+  public static UUID toTurnYoloTurnId(HarnessThreadYoloUpdateDTO dto) {
+    requireNonNull(dto, "yoloUpdateDTO");
+    return parseUuid(dto.getTurnId(), "turnId");
+  }
+
   public static SetThreadYoloCommand toSetThreadYoloCommand(
       String threadId, HarnessThreadYoloUpdateDTO dto) {
     requireNonNull(dto, "yoloUpdateDTO");
@@ -89,7 +98,58 @@ public final class HarnessRuntimeRequestMapper {
         parseUuid(threadId, "threadId"), requireBoolean(dto.getYoloEnabled(), "yoloEnabled"));
   }
 
+  public static TurnToolInputSubmissionCommand toTurnToolInputCommand(
+      HarnessToolInputDTO dto, UUID threadId, UUID invocationId, UUID actorId) {
+    requireNonNull(dto, "toolInputDTO");
+    return validation(
+        "toolInput",
+        () ->
+            switch (dto) {
+              case HarnessToolInputDTO.Answer answer -> {
+                requireRequired(answer.turnId(), "turnId");
+                requireRequired(answer.questionId(), "questionId");
+                if (!invocationId.equals(answer.questionId())) {
+                  throw DomainException.validation(
+                      "questionId", "questionId must equal toolInvocationId in the path");
+                }
+                yield new TurnToolInputSubmissionCommand(
+                    threadId,
+                    actorId,
+                    answer.turnId(),
+                    answer.questionId(),
+                    requireRequired(answer.submissionId(), "submissionId"),
+                    actorId.toString(),
+                    false,
+                    requireList(answer.answers(), "answers"));
+              }
+              case HarnessToolInputDTO.Decline decline -> new TurnToolInputSubmissionCommand(
+                  threadId,
+                  actorId,
+                  requireRequired(decline.turnId(), "turnId"),
+                  invocationId,
+                  requireRequired(decline.submissionId(), "submissionId"),
+                  actorId.toString(),
+                  true,
+                  List.of());
+            });
+  }
+
+  private static <T> T requireRequired(T value, String field) {
+    if (value == null) {
+      throw DomainException.validation("request", field + " must not be null");
+    }
+    return value;
+  }
+
   /** 把审批请求映射为命令。操作者身份由调用方从认证上下文解析后显式传入，绝不读取请求体中的身份字段。 */
+  public static TurnToolApprovalCommand toTurnToolApprovalCommand(
+      String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, String actor) {
+    return new TurnToolApprovalCommand(
+        parseUuid(actor, "actor"),
+        parseUuid(dto == null ? null : dto.getTurnId(), "turnId"),
+        toToolApprovalCommand(threadId, toolInvocationId, dto, actor));
+  }
+
   public static ToolApprovalCommand toToolApprovalCommand(
       String threadId, String toolInvocationId, HarnessToolApprovalDTO dto, String actor) {
     requireNonNull(dto, "approvalDTO");
@@ -110,37 +170,38 @@ public final class HarnessRuntimeRequestMapper {
                 dto.getReason()));
   }
 
-  /**
-   * 映射既有 Thread 的通用命令批：target 由 path 的 {@code threadId} 与请求体的 cursor 组合，不带 owner；附件物化与 Session
-   * 归属校验由接受服务的 preflight 完成。单条纯 USER_MESSAGE 批次必须省略 cursor（给出即 400）；其余批次必须显式给出两个 cursor 字段。
-   */
-  public static AcceptCommandsCommand toAcceptThreadCommandsCommand(
-      String threadId, HarnessThreadCommandBatchDTO dto) {
-    requireNonNull(dto, "threadCommandBatchDTO");
-    // 既有 Thread 允许纯设置批次（0 条 user-like）；最多一条且必须位于末尾，由 Core 在应用边界保证。
-    List<NewThreadCommand> commands = toHttpCommands(dto.getCommands(), "commands");
-    boolean cursorRequired = !AcceptCommandsCommand.isPureUserMessageBatch(commands);
-    String headEntryId = dto.getExpectedHeadEntryId();
-    Long nextCommandSequence = dto.getExpectedNextCommandSequence();
-    if (cursorRequired) {
-      if (headEntryId == null || nextCommandSequence == null) {
-        throw DomainException.validation(
-            "request",
-            "expectedHeadEntryId and expectedNextCommandSequence are required for this command batch");
+  record TurnSubmission(
+      UUID threadId,
+      UUID key,
+      UUID expectedHeadEntryId,
+      UUID agentId,
+      ExecutionSelection modelOverride,
+      UUID turnId,
+      AgentMessage message) {}
+
+  static TurnSubmission toTurnSubmission(
+      String threadId, String key, HarnessTurnSubmissionDTO dto) {
+    requireNonNull(dto, "turnSubmission");
+    UUID thread = parseUuid(threadId, "threadId");
+    UUID requestKey = parseUuid(key, "Idempotency-Key");
+    var message = new AgentMessage(AgentMessageRole.USER, toUserMessageContents(dto.contents()));
+    if (dto.turnId() != null) {
+      if (dto.expectedHeadEntryId() != null
+          || dto.agentId() != null
+          || dto.modelOverride() != null) {
+        throw DomainException.validation("request", "An append must not include start fields");
       }
-    } else if (headEntryId != null || nextCommandSequence != null) {
-      throw DomainException.validation(
-          "request",
-          "expectedHeadEntryId and expectedNextCommandSequence must be omitted for a single USER_MESSAGE batch");
+      return new TurnSubmission(
+          thread, requestKey, null, null, null, parseUuid(dto.turnId(), "turnId"), message);
     }
-    AcceptCommandsTarget target =
-        new AcceptCommandsTarget.Thread(
-            parseUuid(threadId, "threadId"),
-            headEntryId == null ? null : parseUuid(headEntryId, "expectedHeadEntryId"),
-            nextCommandSequence == null
-                ? null
-                : requirePositive(nextCommandSequence, "expectedNextCommandSequence"));
-    return validation("commands", () -> new AcceptCommandsCommand(target, commands));
+    return new TurnSubmission(
+        thread,
+        requestKey,
+        parseUuid(dto.expectedHeadEntryId(), "expectedHeadEntryId"),
+        parseUuid(dto.agentId(), "agentId"),
+        dto.modelOverride() == null ? null : toExecutionSelection(dto.modelOverride()),
+        null,
+        message);
   }
 
   private static ExecutionSelection toExecutionSelection(HarnessExecutionSelectionDTO dto) {
@@ -163,97 +224,16 @@ public final class HarnessRuntimeRequestMapper {
                 requireText(dto.getModelName(), "model.modelName"), dto.getVariant()));
   }
 
-  /**
-   * Model Request Debug 的草稿选择：{@code model} 必填并复用 canonical {@link ModelSelection} 校验；{@code
-   * environmentName} 可空但复用 branch settings 的 canonical Environment name 规则（null 明确表示未选择）。
-   */
+  /** Legacy preview dimensions; the resolver fails closed without a trusted actor. */
   public static ModelRequestDebugSelection toModelRequestDebugSelection(
       HarnessModelRequestDebugRequestDTO dto) {
     requireNonNull(dto, "modelRequestDebugRequest");
     return new ModelRequestDebugSelection(
-        toModelSelection(dto.getModel()),
-        validation(
-            "environmentName",
-            () ->
-                BranchSettings.requireCanonicalEnvironmentName(
-                    dto.getEnvironmentName(), "environmentName")));
+        toModelSelection(dto.getModel()), dto.getEnvironmentName());
   }
 
   /** Model Request Debug 的草稿选择：canonical model selection 与可空 Environment name。 */
   public record ModelRequestDebugSelection(ModelSelection model, String environmentName) {}
-
-  private static NewThreadCommand toNewHttpCommand(HarnessCommandCreateDTO dto) {
-    requireNonNull(dto, "command");
-    ThreadCommandPayload payload = toPayload(dto);
-    return new NewThreadCommand(
-        payload,
-        parseUuid(dto.idempotencyKey(), "command.idempotencyKey"),
-        ThreadCommandPayloadJsonCodec.requestHash(payload));
-  }
-
-  private static ThreadCommandPayload toPayload(HarnessCommandCreateDTO dto) {
-    return validation(
-        "command",
-        () ->
-            switch (dto) {
-              case HarnessCommandCreateDTO.UserMessageDTO command -> new UserMessageCommandPayload(
-                  new AgentMessage(
-                      AgentMessageRole.USER, toUserMessageContents(command.contents())));
-              case HarnessCommandCreateDTO.SetExecutionDTO
-              command -> new SetExecutionCommandPayload(
-                  toExecutionSelection(requireNonNull(command.execution(), "command.execution")));
-              case HarnessCommandCreateDTO.SetEnvironmentDTO
-              command -> new SetEnvironmentCommandPayload(command.environmentName());
-            });
-  }
-
-  /** 映射非空、有序的既有 Thread HTTP 命令批。 */
-  private static List<NewThreadCommand> toHttpCommands(
-      List<HarnessCommandCreateDTO> requestCommands, String field) {
-    List<HarnessCommandCreateDTO> required = requireList(requestCommands, field);
-    if (required.isEmpty()) {
-      throw DomainException.validation("request", "commands must not be empty");
-    }
-    List<NewThreadCommand> commands = new ArrayList<>(required.size());
-    for (HarnessCommandCreateDTO command : required) {
-      commands.add(toNewHttpCommand(command));
-    }
-    validateHttpCommandShape(commands);
-    return List.copyOf(commands);
-  }
-
-  /**
-   * 既有 Thread HTTP 命令批的 shape admission：SET_EXECUTION 与 SET_ENVIRONMENT
-   * 按固定顺序出现，各至多一次且位于消息之前；user-like 输入（USER_MESSAGE）至多一条且必须位于末尾。
-   */
-  private static void validateHttpCommandShape(List<NewThreadCommand> commands) {
-    List<ThreadCommandType> prefixOrder =
-        List.of(ThreadCommandType.SET_EXECUTION, ThreadCommandType.SET_ENVIRONMENT);
-    int lastSetOrder = -1;
-    int userLikeCount = 0;
-    for (int i = 0; i < commands.size(); i++) {
-      ThreadCommandType type = commands.get(i).payload().type();
-      if (type == ThreadCommandType.USER_MESSAGE) {
-        // USER_MESSAGE 是 user-like 终止输入：至多一条且必须在最后。
-        userLikeCount++;
-        if (i != commands.size() - 1) {
-          throw DomainException.validation(
-              "request", "the terminal user-like command must be the final HTTP command");
-        }
-        continue;
-      }
-      int order = prefixOrder.indexOf(type);
-      if (order <= lastSetOrder) {
-        throw DomainException.validation(
-            "request", "HTTP commands must use SET_EXECUTION, SET_ENVIRONMENT order");
-      }
-      lastSetOrder = order;
-    }
-    if (userLikeCount > 1) {
-      throw DomainException.validation(
-          "request", "HTTP command batch may contain at most one USER_MESSAGE command");
-    }
-  }
 
   public static List<AgentMessageContent> toUserMessageContents(
       List<HarnessUserMessageContentDTO> contents) {
@@ -352,16 +332,6 @@ public final class HarnessRuntimeRequestMapper {
     }
     if (value < 0) {
       throw DomainException.validation("request", field + " must be non-negative");
-    }
-    return value;
-  }
-
-  private static long requirePositive(Long value, String field) {
-    if (value == null) {
-      throw DomainException.validation("request", field + " must not be null");
-    }
-    if (value <= 0) {
-      throw DomainException.validation("request", field + " must be positive");
     }
     return value;
   }

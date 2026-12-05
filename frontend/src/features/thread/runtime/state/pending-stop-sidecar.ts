@@ -10,6 +10,7 @@ export interface PendingStopOperation {
   expectedVersion: string
   requestHeadEntryId: string
   basisVersion: string
+  turnId: string
 }
 
 export function pendingStopStorageKey(userId: string, threadId: string): string {
@@ -49,7 +50,7 @@ export function loadPendingStop(
     const parsed: unknown = JSON.parse(raw)
     if (
       !validOperation(parsed)
-      || Object.keys(parsed).length !== 4
+      || Object.keys(parsed).length !== 5
     ) {
       storage.removeItem(key)
       return null
@@ -89,5 +90,6 @@ function validOperation(value: unknown): value is PendingStopOperation {
     && nonBlank(value.expectedVersion)
     && nonBlank(value.requestHeadEntryId)
     && nonBlank(value.basisVersion)
+    && nonBlank(value.turnId)
   )
 }

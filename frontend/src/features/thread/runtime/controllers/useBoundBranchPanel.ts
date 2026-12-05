@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { useApplicationEvents } from '@/shared/app-events'
+import { useQuery } from '@tanstack/react-query'
+import { useAccount } from '@/features/account/account-context'
 import {
   branchDraftFromThread,
   branchDraftsEqual,
-  buildBranchDiffCommands,
   projectPendingTarget,
   type BranchDraft,
 } from '@/features/thread/thread-settings'
 import {
   buildMessageBatchPlan,
-  createCommandId,
   type CommandBatchPlan,
 } from '@/features/thread/thread-commands-plan'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
@@ -18,34 +16,17 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
-import { buildThreadCommandBatchRequest } from '@/features/thread/thread-commands-request'
+import { agentService } from '@/shared/api/agent-service'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import { harnessService } from '@/shared/api/harness-service'
-import { isConflictReason } from '@/shared/api/client'
-import { queryKeys } from '@/shared/lib/query-keys'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
 import { translate } from '@/shared/i18n'
-import {
-  mergeThreadSnapshotCache,
-  requestThreadSnapshotRefresh,
-} from '@/features/thread/runtime/state/thread-snapshot-cache'
-import {
-  activeSettingsOverlay,
-  compareDecimalVersions,
-  isBusyThread,
-  mergeQueuedCommands,
-  MAX_STALE_SETTINGS_CURSOR_RETRIES,
-  type SettingsOverlayEntry,
-} from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
+import { compareDecimalVersions } from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
 import {
   presentConflict,
   type ConflictPresentation,
 } from '@/shared/conflict/conflict-presenter'
-import type {
-  HarnessThreadCommandDTO,
-  HarnessThreadDTO,
-  HarnessThreadSnapshotDTO,
-} from '@/shared/api/generated/contracts'
+import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
 
 /**
  * 面板本地 branch draft：从持久化的 Thread snapshot 初始化，面板本地编辑，
@@ -59,6 +40,7 @@ interface BoundBranchState {
   threadId: string
   base: BranchDraft
   draft: BranchDraft
+  selectedAgentId?: string
 }
 
 /** 请求失败时把原始错误映射为可读 message（与 controller 同风格）。 */
@@ -101,32 +83,28 @@ export function useBoundBranchPanel({
   const [yoloConflict, setYoloConflict] = useState<ConflictPresentation | null>(null)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const [settingsConflict, setSettingsConflict] = useState<ConflictPresentation | null>(null)
-  const [settingsOverlay, setSettingsOverlay] = useState<SettingsOverlayEntry[]>([])
   const boundThreadIdRef = useRef<string | null>(null)
-  const queryClient = useQueryClient()
-  const applicationEvents = useApplicationEvents()
+  const { user } = useAccount()
+  const agentIdentities = useQuery({
+    queryKey: ['thread-agent-identities', user?.id],
+    queryFn: () => agentService.listAgents(),
+    enabled: user != null,
+  })
   // YOLO 直接控制面的权威 Thread 状态（version + yolo policy）：来自 /yolo 成功
   // 响应，或非回退的 snapshot。后续每次 CAS 都基于它，而不是可能滞后的
   // controller snapshot —— 连续切换不会因 version 过期而互相踩踏。
   const authoritativeThreadRef = useRef<HarnessThreadDTO | null>(null)
   // 串行并合并快速连点：yoloPendingRef 只保留最新用户意图；每个写请求开始时读取
   // 最新权威 version，上一次响应返回后再发下一次，latest wins。
-  const yoloPendingRef = useRef<boolean | null>(null)
+  const yoloPendingRef = useRef<{ enabled: boolean; turnId: string } | null>(null)
   const yoloDrainingRef = useRef(false)
   // YOLO 更新 generation：每次重新绑定到另一个 Thread 时递增，使旧 Thread 的迟到
   // 成功/失败都无法污染新面板（不改 draft、不设 yoloError）。
   const yoloGenerationRef = useRef(0)
-  // 设置即时提交：与 YOLO 同构的串行 latest-intent 结构（独立，不与 composer 输入
-  // 的 pending message 合并）。settingsIntentRef 只保留最新目标选择。
-  const settingsIntentRef = useRef<BranchDraft | null>(null)
-  const settingsDrainingRef = useRef(false)
-  const settingsGenerationRef = useRef(0)
-  // 每次 render 同步最新值，供 drain 的 await 之后读取（避免闭包/迟到渲染读数过期）。
-  const boundThreadRef = useRef<HarnessThreadDTO | null>(null)
-  const baseRef = useRef<BranchDraft | null>(null)
+  const activeTurnIdRef = useRef<string | null>(null)
+  activeTurnIdRef.current = projection.snapshotQuery.data?.activeTurnId ?? null
+  // 每次 render 同步当前 Thread 与 draft，供事件处理读取最新值。
   const draftRef = useRef<BranchDraft | null>(null)
-  const queuedCommandsRef = useRef<readonly HarnessThreadCommandDTO[]>([])
-  const overlayRef = useRef<SettingsOverlayEntry[]>([])
 
   // 重新绑定到另一个 Thread 时清空面板本地 draft，并从新 snapshot 重新初始化
   //（controller 也会重置其 stop/decision replay 状态）。Interaction/错误/确认等
@@ -137,17 +115,13 @@ export function useBoundBranchPanel({
       return
     }
     boundThreadIdRef.current = threadId
-    // 使旧 Thread 的在途 YOLO / 设置请求全部失效，并丢弃陈旧权威 version / 未发意图 / overlay。
+    // 使旧 Thread 的在途 YOLO 请求失效，并丢弃陈旧权威 version。
     yoloGenerationRef.current += 1
     authoritativeThreadRef.current = null
     yoloPendingRef.current = null
-    settingsGenerationRef.current += 1
-    settingsIntentRef.current = null
-    overlayRef.current = []
     setBranchState(null)
     setYoloError(null)
     setYoloConflict(null)
-    setSettingsOverlay([])
     setSettingsError(null)
     setSettingsConflict(null)
   }, [threadId])
@@ -185,73 +159,37 @@ export function useBoundBranchPanel({
   // render-time fail-closed：state 与 snapshot 必须都属于当前 threadId。
   const boundThread = projection.thread?.threadId === threadId ? projection.thread : null
   const boundBranchState = branchState?.threadId === threadId ? branchState : null
-
-  // overlay 只在快照尚未达到其水位时有效：达到后服务器排队命令即权威事实。
-  const boundThreadVersion = boundThread?.version
-  const activeOverlay = useMemo(
-    () => activeSettingsOverlay(settingsOverlay, threadId, boundThreadVersion),
-    [boundThreadVersion, settingsOverlay, threadId],
-  )
   useEffect(() => {
-    if (settingsOverlay.length === 0) {
-      return
-    }
-    const next = activeSettingsOverlay(settingsOverlay, threadId, boundThreadVersion)
-    if (next.length !== settingsOverlay.length) {
-      setSettingsOverlay(next)
-    }
-  }, [boundThreadVersion, settingsOverlay, threadId])
+    draftRef.current = boundBranchState?.draft ?? null
+  }, [boundBranchState])
 
-  // 服务器排队命令 + 尚未回读的本地 overlay：连续选择在 snapshot 刷新前也不会重复携带同一 diff。
-  const queuedForProjection = useMemo(
-    () => mergeQueuedCommands(projection.queuedCommands, activeOverlay, threadId),
-    [activeOverlay, projection.queuedCommands, threadId],
-  )
+  const queuedForProjection = projection.queuedCommands
 
   const effectiveBase = useMemo(
     () => (boundBranchState == null || boundThread == null
       ? null
-      : projectPendingTarget(boundBranchState.base, queuedForProjection)),
+      : projectPendingTarget(boundBranchState.base, [...queuedForProjection])),
     [boundBranchState, boundThread, queuedForProjection],
   )
-
-  useEffect(() => {
-    boundThreadRef.current = boundThread
-    baseRef.current = boundBranchState?.base ?? null
-    draftRef.current = boundBranchState?.draft ?? null
-    queuedCommandsRef.current = projection.queuedCommands
-    overlayRef.current = activeOverlay
-  })
-
-  /**
-   * drain 在 await 之后按最新镜像重算 effective base（服务器排队命令 + 尚未回读的 overlay），
-   * 不依赖上一次 render 的闭包值，连续提交之间不会重复携带同一 SET diff。
-   */
-  function computeEffectiveBase(): BranchDraft | null {
-    const base = baseRef.current
-    const currentThreadId = boundThreadIdRef.current
-    if (base == null || currentThreadId == null) {
-      return null
-    }
-    return projectPendingTarget(
-      base,
-      mergeQueuedCommands(queuedCommandsRef.current, overlayRef.current, currentThreadId),
-    )
-  }
 
   const buildBatch = useCallback(
     (parts: ComposerPart[]): CommandBatchPlan | null => {
       if (boundThread == null || boundBranchState == null || effectiveBase == null) {
         return null
       }
+      const agentId = agentIdentities.data?.find(({ id, archived, name }) => !archived
+        && (boundBranchState.selectedAgentId ? id === boundBranchState.selectedAgentId : name === boundBranchState.draft.agentName))?.id
+      if (!agentId && !activeTurnIdRef.current) return null
       return buildMessageBatchPlan({
         thread: boundThread,
         effectiveBase,
         draft: boundBranchState.draft,
         parts,
+        agentId,
+        activeTurnId: activeTurnIdRef.current,
       })
     },
-    [boundBranchState, boundThread, effectiveBase],
+    [agentIdentities.data, boundBranchState, boundThread, effectiveBase],
   )
   const controller = useAgentThreadController(
     projection,
@@ -299,20 +237,6 @@ export function useBoundBranchPanel({
   }
 
   /**
-   * 应用一次面板本地选择：busy Thread 立即提交 standalone SET-only 批次（等待安全点生效，
-   * 以 pending 展示）；idle/uncreated/stopped 保持本地草稿，随下一条输入一起提交。
-   */
-  function commitDraft(next: BranchDraft) {
-    applyDraft(next)
-    if (boundThread == null || !isBusyThread(boundThread)) {
-      return
-    }
-    setSettingsError(null)
-    settingsIntentRef.current = next
-    void drainSettings()
-  }
-
-  /**
    * 尝试接受一个新的权威 Thread 快照：只接受同线程且不使 version 回退的值
    * （精确十进制比较），避免迟到的 /yolo 前 snapshot 覆盖已确认的新 version。
    * 返回是否被采纳；调用方在拒绝时应整体忽略该 snapshot，避免用回退值改写 base。
@@ -340,10 +264,15 @@ export function useBoundBranchPanel({
     if (boundBranchState == null || boundThread == null) {
       return
     }
+    const turnId = activeTurnIdRef.current
+    if (!turnId) {
+      setYoloError(translate('ai.runtime.action.threadNotLoaded'))
+      return
+    }
     setYoloError(null)
     setYoloConflict(null)
     editDraft({ yoloEnabled: enabled })
-    yoloPendingRef.current = enabled
+    yoloPendingRef.current = { enabled, turnId }
     void drainYolo()
   }
 
@@ -364,7 +293,7 @@ export function useBoundBranchPanel({
           // setYoloEnabled 会以新 generation 重新入队。
           continue
         }
-        await writeYolo(generation, authoritative, target)
+        await writeYolo(generation, authoritative, target.enabled, target.turnId)
       }
     } finally {
       yoloDrainingRef.current = false
@@ -376,10 +305,12 @@ export function useBoundBranchPanel({
     generation: number,
     authoritative: HarnessThreadDTO,
     enabled: boolean,
+    turnId: string,
   ) {
     try {
       const updated = await harnessService.setThreadYolo(authoritative.threadId, {
         yoloEnabled: enabled,
+        turnId,
       })
       if (
         generation !== yoloGenerationRef.current
@@ -447,122 +378,7 @@ export function useBoundBranchPanel({
     if (current == null) {
       return
     }
-    commitDraft({ ...current, execution: createBuiltinExecution(model) })
-  }
-
-  function selectEnvironment(environmentName: string | null) {
-    const current = draftRef.current
-    if (current == null) {
-      return
-    }
-    commitDraft({ ...current, environmentName })
-  }
-
-  /** 串行执行设置提交：同一时刻至多一个在途请求，快速连续选择合并到最新目标（latest intent wins）。 */
-  async function drainSettings() {
-    if (settingsDrainingRef.current) {
-      return
-    }
-    settingsDrainingRef.current = true
-    try {
-      while (settingsIntentRef.current != null) {
-        const generation = settingsGenerationRef.current
-        const target = settingsIntentRef.current
-        settingsIntentRef.current = null
-        await writeSettings(generation, target)
-      }
-    } finally {
-      settingsDrainingRef.current = false
-    }
-  }
-
-  /**
-   * 发出一次 standalone SET-only 批次。cursor 复用权威 Thread（含 /yolo 与上次接受响应）；
-   * 仅 STALE_COMMAND_CURSOR 借既有冲突回读机制重建 diff 基准与 cursor 后重试，绝不任意重试。
-   * 失败时保留用户选择为本地草稿（随下一条输入提交），并暴露错误。
-   */
-  async function writeSettings(generation: number, target: BranchDraft) {
-    const originThreadId = boundThreadIdRef.current
-    for (let attempt = 0; ; attempt += 1) {
-      if (generation !== settingsGenerationRef.current || boundThreadIdRef.current !== originThreadId) {
-        return
-      }
-      const sourceThread = authoritativeThreadRef.current ?? boundThreadRef.current
-      const base = computeEffectiveBase()
-      if (
-        originThreadId == null
-        || sourceThread == null
-        || base == null
-        || sourceThread.threadId !== originThreadId
-      ) {
-        return
-      }
-      const commands = buildBranchDiffCommands(base, target, createCommandId)
-      if (commands.length === 0) {
-        return
-      }
-      const request = buildThreadCommandBatchRequest(sourceThread, commands)
-      try {
-        const response = await harnessService.acceptThreadCommandBatch(originThreadId, request)
-        if (generation !== settingsGenerationRef.current || boundThreadIdRef.current !== originThreadId) {
-          return
-        }
-        adoptAuthoritative(response.thread)
-        const accepted = response.acceptedCommands.filter((command) => command.type.startsWith('SET_'))
-        if (accepted.length > 0) {
-          const entries = accepted.map((command) => ({
-            threadId: originThreadId,
-            command,
-            watermarkVersion: response.thread.version,
-          }))
-          overlayRef.current = [...overlayRef.current, ...entries]
-          setSettingsOverlay((current) => [...current, ...entries])
-        }
-        setSettingsError(null)
-        setSettingsConflict(null)
-        await requestThreadSnapshotRefresh(queryClient, applicationEvents, originThreadId)
-        return
-      } catch (error) {
-        if (generation !== settingsGenerationRef.current || boundThreadIdRef.current !== originThreadId) {
-          return
-        }
-        if (attempt < MAX_STALE_SETTINGS_CURSOR_RETRIES && isConflictReason(error, 'STALE_COMMAND_CURSOR')) {
-          let latest: HarnessThreadSnapshotDTO | null
-          try {
-            latest = await harnessService.getThreadSnapshot(originThreadId)
-          } catch {
-            latest = null
-          }
-          if (
-            latest != null
-            && generation === settingsGenerationRef.current
-            && boundThreadIdRef.current === originThreadId
-          ) {
-            const authoritative = latest
-            queryClient.setQueryData<HarnessThreadSnapshotDTO>(
-              queryKeys.threads.snapshot(originThreadId),
-              (cached) => mergeThreadSnapshotCache(cached, authoritative) ?? { ...authoritative, baseEntryId: null },
-            )
-            adoptAuthoritative(latest.thread)
-            // 用服务端最新事实重建 diff 基准：下一次尝试读取新 cursor 与已回读的排队命令。
-            baseRef.current = branchDraftFromThread(latest.thread)
-            queuedCommandsRef.current = latest.queuedCommands
-            boundThreadRef.current = latest.thread
-            continue
-          }
-        }
-        // 失败：保留用户选择为本地草稿（绝不丢输入），并暴露错误/冲突提示。
-        const presentation = presentConflict(error)
-        if (presentation != null) {
-          setSettingsConflict(presentation)
-          setSettingsError(null)
-        } else {
-          setSettingsConflict(null)
-          setSettingsError(errorMessage(error))
-        }
-        return
-      }
-    }
+    applyDraft({ ...current, execution: createBuiltinExecution(model) })
   }
 
   /**
@@ -601,7 +417,16 @@ export function useBoundBranchPanel({
     },
     setYoloEnabled,
     selectModel,
-    selectEnvironment,
+    selectAgent: (agentId: string) => {
+      const agent = agentIdentities.data?.find(({ id, archived }) => id === agentId && !archived)
+      if (!agent || !boundBranchState || agentId === boundBranchState.selectedAgentId) return
+      const draft = { ...boundBranchState.draft, agentName: agent.name, execution: boundBranchState.base.execution }
+      draftRef.current = draft
+      setBranchState((current) => current?.threadId === threadId
+        ? { ...current, draft, selectedAgentId: agent.id } : current)
+    },
+    agentOptions: agentIdentities.data?.filter(({ archived }) => !archived)
+      .map(({ id, name }) => ({ value: id, label: name })) ?? [],
     resetDraftFromThread,
     buildBatch,
   }

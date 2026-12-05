@@ -222,7 +222,7 @@ class HarnessStreamCatchupServiceTest {
     when(foreignThread.id()).thenReturn(foreignThreadId);
     when(foreignThread.headEntryId()).thenReturn(foreignTurnId);
     BranchSettings settings =
-        new BranchSettings("agent", BuiltinExecution.of(new ModelSelection("model", "v1")), null);
+        new BranchSettings("agent", BuiltinExecution.of(new ModelSelection("model", "v1")));
     Entry foreignTurn = mock(Entry.class);
     when(foreignTurn.id()).thenReturn(foreignTurnId);
     when(foreignTurn.payload())

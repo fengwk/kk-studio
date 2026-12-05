@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -26,13 +27,14 @@ import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjecti
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -48,7 +50,8 @@ abstract class HarnessThreadControllerTestSupport {
   protected UsageCostProjectionService usageCostProjectionService;
   protected EnvironmentService environmentService;
   protected HarnessVisibility visibility;
-  protected ResourceAccess resourceAccess;
+  protected HarnessTurnAuthorization turnAuthorization;
+  protected TurnIdentity activeTurn;
   protected PlatformTransactionManager transactionManager;
   protected MockMvc mockMvc;
   protected static final StudioPrincipal PRINCIPAL =
@@ -62,7 +65,10 @@ abstract class HarnessThreadControllerTestSupport {
     usageCostProjectionService = mock(UsageCostProjectionService.class);
     environmentService = mock(EnvironmentService.class);
     visibility = mock(HarnessVisibility.class);
-    resourceAccess = mock(ResourceAccess.class);
+    turnAuthorization = mock(HarnessTurnAuthorization.class);
+    activeTurn = mock(TurnIdentity.class);
+    when(activeTurn.turnId()).thenReturn(id(500));
+    when(runtime.findActiveTurn(any(UUID.class))).thenReturn(Optional.of(activeTurn));
     transactionManager = mock(PlatformTransactionManager.class);
     when(transactionManager.getTransaction(any()))
         .thenAnswer(call -> new SimpleTransactionStatus());
@@ -74,7 +80,7 @@ abstract class HarnessThreadControllerTestSupport {
                 usageCostProjectionService,
                 new EnvironmentWaitProjectionService(runtime, environmentService),
                 visibility,
-                resourceAccess,
+                turnAuthorization,
                 transactionManager),
             interactionService);
     mockMvc =

@@ -1616,8 +1616,7 @@ class ModelExecutionStreamFlushTest {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        "agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null);
+    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   }
 
   private record Baseline(UUID sessionId, UUID rootEntryId, UUID turnStartEntryId, UUID threadId) {}

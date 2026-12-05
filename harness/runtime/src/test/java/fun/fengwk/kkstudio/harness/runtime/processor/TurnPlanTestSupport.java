@@ -88,7 +88,7 @@ final class TurnPlanTestSupport {
   }
 
   private static BranchSettings settings() {
-    return new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+    return new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
   }
 
   private static ThreadState threadState(UUID threadId, UUID sessionId, UUID headEntryId) {

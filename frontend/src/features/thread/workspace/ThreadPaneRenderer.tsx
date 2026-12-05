@@ -33,6 +33,7 @@ import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { Button } from '@/shared/ui/controls/Button'
+import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
 import { TurnCutDialog } from './TurnCutDialog'
@@ -108,13 +109,14 @@ function RootPane({
   const cache = useQueryClient()
   const applicationEvents = useApplicationEvents()
   const { threadId, timeline, sessionId } = projection
-  const { controller, draft, settingsStatus, selectModel, selectEnvironment, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
+  const { controller, draft, settingsStatus, selectModel, setYoloEnabled, ...settings } = useBoundBranchPanel({ projection })
   const views = useBoundThreadPanelViews(threadId, projection)
   const { user } = useAccount()
   const composerRef = useRef<ThreadComposerHandle>(null)
   const tree = useActiveThreadTree(threadId)
   const models = useComposerModels()
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [agentPickerOpen, setAgentPickerOpen] = useState(false)
   const [cut, setCut] = useState<{ kind: 'branch' | 'fork'; endEntryId: string; initialName: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
@@ -159,6 +161,10 @@ function RootPane({
     includeTree: focusTree != null,
     stopAvailability,
   })
+  const agentCommand: ThreadCommand = {
+    id: 'agent', label: 'agent', description: t('ai.runtime.draft.selectAgent'),
+    disabled: settings.agentOptions.length === 0,
+  }
   const combinedConflict = controller.conflict ?? settings.conflict
   const dismissCombinedConflict = () => {
     controller.dismissConflict()
@@ -202,6 +208,7 @@ function RootPane({
       : t('ai.runtime.branch.suggestedFork', { title }) })
   }
   function handleCommand({ id }: ThreadCommand) {
+    if (id === 'agent') setAgentPickerOpen((open) => !open)
     if (id === 'debug') views.switchMode('debug')
     if (id === 'stop') void controller.stopThread()
     if (id === 'compact') void controller.compactThread()
@@ -245,10 +252,17 @@ function RootPane({
               }}
               controls={<RootThreadControlArea rootThreadId={threadId} messages={timeline.messages} queuedMessages={timeline.queuedMessages}
                 hidden={debug || covered}
-                notice={controller.pendingMessage?.unknownOutcome && <div className="thread-draft-notice">
-                  <Button disabled={controller.pending} onClick={() => void controller.retryPendingMessage()}>{t('shared.conflict.retry')}</Button>
-                  <Button variant="secondary" disabled={controller.pending} onClick={controller.abandonPendingMessage}>{t('shared.cancel')}</Button>
-                </div>}
+                notice={<>
+                  {agentPickerOpen && <Select compact aria-label={t('ai.runtime.draft.agent')}
+                    placeholder={t('ai.runtime.draft.selectAgent')}
+                    value={settings.agentOptions.find(({ label }) => label === draft?.agentName)?.value ?? ''}
+                    options={settings.agentOptions} disabled={composerDisabled}
+                    onChange={(id) => { settings.selectAgent(id); setAgentPickerOpen(false) }} />}
+                  {controller.pendingMessage?.unknownOutcome && <div className="thread-draft-notice">
+                    <Button disabled={controller.pending} onClick={() => void controller.retryPendingMessage()}>{t('shared.conflict.retry')}</Button>
+                    <Button variant="secondary" disabled={controller.pending} onClick={controller.abandonPendingMessage}>{t('shared.cancel')}</Button>
+                  </div>}
+                </>}
                 composer={{
                   composerRef,
                   parts: controller.draft,
@@ -259,7 +273,7 @@ function RootPane({
                   onPartsChange: controller.setDraft,
                   onHistoryPartsChange: (parts) => controller.setDraft(parts, 'history'),
                   onSubmit: (payload, localDraft) => void controller.submitMessage(payload, localDraft),
-                  commands,
+                  commands: [...commands, agentCommand],
                   onCommand: handleCommand,
                   onCommandPaletteVisibilityChange: setPaletteOpen,
                   settings: draft && {
@@ -270,7 +284,7 @@ function RootPane({
                     yoloEnabled: draft.yoloEnabled,
                     status: settingsStatus,
                     onModelChange: selectModel,
-                    onEnvironmentChange: selectEnvironment,
+                    onEnvironmentChange: () => {},
                     onYoloChange: setYoloEnabled,
                   },
                 }} />}

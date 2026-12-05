@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
@@ -31,31 +32,37 @@ public class ProviderController {
   }
 
   @GetMapping
-  public List<ProviderDTO> listProviders() {
-    return providerService.listProviders();
+  public List<ProviderDTO> listProviders(StudioPrincipal principal) {
+    return providerService.listProviders(principal.userId());
   }
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  public ProviderDTO createProvider(@RequestBody ProviderCreateDTO createDTO) {
-    return providerService.createProvider(createDTO);
+  public ProviderDTO createProvider(
+      @RequestBody ProviderCreateDTO createDTO, StudioPrincipal principal) {
+    return providerService.createProvider(principal.userId(), createDTO);
   }
 
   @PutMapping("/{name}")
   public ProviderDTO updateProvider(
-      @PathVariable("name") String name, @RequestBody ProviderUpdateDTO updateDTO) {
-    return providerService.updateProvider(name, updateDTO);
+      @PathVariable("name") String name,
+      @RequestBody ProviderUpdateDTO updateDTO,
+      StudioPrincipal principal) {
+    return providerService.updateProvider(principal.userId(), name, updateDTO);
   }
 
   @GetMapping("/{name}/remote-models")
-  public List<String> listRemoteModels(@PathVariable("name") String name) {
-    return providerService.listRemoteModelIds(name);
+  public List<String> listRemoteModels(
+      @PathVariable("name") String name, StudioPrincipal principal) {
+    return providerService.listRemoteModelIds(principal.userId(), name);
   }
 
   @DeleteMapping("/{name}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteProvider(
-      @PathVariable("name") String name, @RequestParam("expectedVersion") long expectedVersion) {
-    providerService.deleteProvider(name, expectedVersion);
+      @PathVariable("name") String name,
+      @RequestParam("expectedVersion") long expectedVersion,
+      StudioPrincipal principal) {
+    providerService.deleteProvider(principal.userId(), name, expectedVersion);
   }
 }

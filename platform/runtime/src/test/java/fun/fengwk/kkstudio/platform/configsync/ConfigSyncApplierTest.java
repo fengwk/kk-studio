@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
-import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.jsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -36,7 +35,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
@@ -180,22 +178,31 @@ class ConfigSyncApplierTest {
 
   @Test
   void agentTwoStageWriteResolvesCyclicSubagents() {
-    Agent existingA = Agent.builder().name("a").version(0L).build();
-    Agent existingB = Agent.builder().name("b").version(0L).build();
+    UUID agentAId = UUID.randomUUID();
+    UUID agentBId = UUID.randomUUID();
+    UUID modelId = UUID.randomUUID();
+    Agent existingA = Agent.builder().id(agentAId).name("a").version(0L).build();
+    Agent existingB = Agent.builder().id(agentBId).name("b").version(0L).build();
+    Model model = Model.builder().id(modelId).name("m").kind(ModelKind.MODEL).build();
     // 阶段一每个名字返回 null（尚不存在），阶段二返回已创建的行。
-    when(definitionRepository.getByName("a")).thenReturn(null, existingA);
-    when(definitionRepository.getByName("b")).thenReturn(null, existingB);
+    when(definitionRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "a"))
+        .thenReturn(null, existingA);
+    when(definitionRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "b"))
+        .thenReturn(null, existingB);
+    when(modelRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "m")).thenReturn(model);
 
     ConfigSyncParser.AgentSpec specA =
         new ConfigSyncParser.AgentSpec(
             "a",
             new ModelSelection("m", "default"),
-            agentProperties(agentConfig(List.of(), List.of(), List.of("b"))));
+            agentProperties(agentConfig(List.of(), List.of(), List.of("b"))),
+            List.of("b"));
     ConfigSyncParser.AgentSpec specB =
         new ConfigSyncParser.AgentSpec(
             "b",
             new ModelSelection("m", "default"),
-            agentProperties(agentConfig(List.of(), List.of(), List.of("a"))));
+            agentProperties(agentConfig(List.of(), List.of(), List.of("a"))),
+            List.of("a"));
 
     applier.apply(
         ConfigSyncFixtures.OWNER_USER_ID,
@@ -203,27 +210,27 @@ class ConfigSyncApplierTest {
         Set.of());
 
     ArgumentCaptor<AgentCreateDTO> createCaptor = ArgumentCaptor.forClass(AgentCreateDTO.class);
-    verify(definitionService, times(2)).createAgent(createCaptor.capture());
-    // 阶段一创建时 subagents 必须为空，否则循环引用无目标行。
+    verify(definitionService, times(2))
+        .createAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), createCaptor.capture());
+    // Stage one creates empty references so cyclic subagent IDs can resolve in stage two.
     for (AgentCreateDTO created : createCaptor.getAllValues()) {
-      assertTrue(created.getConfig().getSubagents().isEmpty());
-      assertEquals("builtin", created.getExecution().getDriver());
-      assertEquals(
-          jsonObject(Map.of("modelName", "m", "variant", "default")),
-          created.getExecution().getSettings());
+      assertTrue(created.getSubagentIds().isEmpty());
+      assertEquals("builtin", created.getDriver());
+      assertEquals(modelId, created.getDefaultModelId());
+      assertEquals("default", created.getVariant());
     }
 
     ArgumentCaptor<AgentUpdateDTO> updateCaptor = ArgumentCaptor.forClass(AgentUpdateDTO.class);
-    verify(definitionService, times(2)).updateAgent(any(), updateCaptor.capture());
-    List<List<String>> subagents =
-        updateCaptor.getAllValues().stream().map(dto -> dto.getConfig().getSubagents()).toList();
-    assertTrue(subagents.contains(List.of("b")));
-    assertTrue(subagents.contains(List.of("a")));
+    verify(definitionService, times(2))
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), anyString(), updateCaptor.capture());
+    List<List<UUID>> subagents =
+        updateCaptor.getAllValues().stream().map(AgentUpdateDTO::getSubagentIds).toList();
+    assertTrue(subagents.contains(List.of(agentBId)));
+    assertTrue(subagents.contains(List.of(agentAId)));
     for (AgentUpdateDTO updated : updateCaptor.getAllValues()) {
-      assertEquals("builtin", updated.getExecution().getDriver());
-      assertEquals(
-          jsonObject(Map.of("modelName", "m", "variant", "default")),
-          updated.getExecution().getSettings());
+      assertEquals("builtin", updated.getDriver());
+      assertEquals(modelId, updated.getDefaultModelId());
+      assertEquals("default", updated.getVariant());
     }
   }
 
@@ -233,7 +240,7 @@ class ConfigSyncApplierTest {
     ConfigSyncParser.ProviderSpec charlie = providerSpec("charlie");
     ConfigSyncParser.ModelSpec zetaModel = modelSpec("zeta-model", "bravo");
     ConfigSyncParser.ModelSpec alphaModel = modelSpec("alpha-model", "alpha");
-    when(providerRepository.getByNameForUpdate("bravo"))
+    when(providerRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "bravo"))
         .thenReturn(Provider.builder().name("bravo").build());
 
     applier.apply(
@@ -254,16 +261,22 @@ class ConfigSyncApplierTest {
     order.verify(jdbcClient).sql(contains("pg_advisory_xact_lock"));
     order
         .verify(providerService)
-        .importProvider(alpha.properties(), Set.of("zeta-model", "alpha-model"));
-    order.verify(providerRepository).getByNameForUpdate("bravo");
+        .importProvider(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            alpha.properties(),
+            Set.of("zeta-model", "alpha-model"));
+    order.verify(providerRepository).getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "bravo");
     order
         .verify(providerService)
-        .importProvider(charlie.properties(), Set.of("zeta-model", "alpha-model"));
-    order.verify(modelRepository).getByName("zeta-model");
-    order.verify(modelRepository).getByName("alpha-model");
+        .importProvider(
+            ConfigSyncFixtures.OWNER_USER_ID,
+            charlie.properties(),
+            Set.of("zeta-model", "alpha-model"));
+    order.verify(modelRepository).getByName(ConfigSyncFixtures.OWNER_USER_ID, "zeta-model");
+    order.verify(modelRepository).getByName(ConfigSyncFixtures.OWNER_USER_ID, "alpha-model");
     verifyNoMoreInteractions(providerRepository, modelRepository);
-    verify(providerService, never()).createProvider(any());
-    verify(providerService, never()).updateProvider(any(), any());
+    verify(providerService, never()).createProvider(any(), any());
+    verify(providerService, never()).updateProvider(any(), any(), any());
     verify(importLock).param(ConfigSyncApplier.IMPORT_LOCK_NAMESPACE);
     verify(importLock).param(ConfigSyncApplier.IMPORT_LOCK_KEY);
   }
@@ -324,8 +337,9 @@ class ConfigSyncApplierTest {
 
   @Test
   void modelImportCreatesNewModel() {
-    when(providerRepository.getByNameForUpdate("p")).thenReturn(mock(Provider.class));
-    when(modelRepository.getByName("m")).thenReturn(null);
+    when(providerRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "p"))
+        .thenReturn(mock(Provider.class));
+    when(modelRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "m")).thenReturn(null);
     SingleModelCreateDTO properties = new SingleModelCreateDTO();
     properties.setProviderName("p");
     properties.setName("m");
@@ -340,7 +354,7 @@ class ConfigSyncApplierTest {
         Set.of());
 
     ArgumentCaptor<ModelCreateDTO> captor = ArgumentCaptor.forClass(ModelCreateDTO.class);
-    verify(modelService).createModel(captor.capture());
+    verify(modelService).createModel(eq(ConfigSyncFixtures.OWNER_USER_ID), captor.capture());
     assertEquals("p", ((SingleModelCreateDTO) captor.getValue()).getProviderName());
     assertEquals("m", captor.getValue().getName());
   }
@@ -349,7 +363,8 @@ class ConfigSyncApplierTest {
   @Test
   void pluginsAreAppliedInOrderWithTheirPlannedRevisions() {
     String values = "{\"promptAgentName\":\"h3\"}";
-    when(definitionRepository.getByNameForUpdate("h3")).thenReturn(existingAgent("h3"));
+    when(definitionRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "h3"))
+        .thenReturn(existingAgent("h3"));
 
     applier.apply(
         ConfigSyncFixtures.OWNER_USER_ID,
@@ -409,7 +424,8 @@ class ConfigSyncApplierTest {
   @Test
   void pluginAgentDependenciesAreRecheckedBeforeAnyPluginWrite() {
     String values = "{\"promptAgentName\":\"dep-agent\"}";
-    when(definitionRepository.getByNameForUpdate("dep-agent")).thenReturn(null);
+    when(definitionRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "dep-agent"))
+        .thenReturn(null);
 
     DomainException error =
         assertThrows(
@@ -436,8 +452,8 @@ class ConfigSyncApplierTest {
   /** 意图：依赖池里的既有 Agent 满足插件依赖；重检按稳定顺序去重，每个名称只锁一次。 */
   @Test
   void pluginAgentDependenciesAcceptExistingAgentsInStableOrder() {
-    when(definitionRepository.getByNameForUpdate(anyString()))
-        .thenAnswer(invocation -> existingAgent(invocation.getArgument(0)));
+    when(definitionRepository.getByNameForUpdate(eq(ConfigSyncFixtures.OWNER_USER_ID), anyString()))
+        .thenAnswer(invocation -> existingAgent(invocation.getArgument(1)));
     String values = "{\"promptAgentName\":\"%s\"}";
 
     applier.apply(
@@ -458,17 +474,24 @@ class ConfigSyncApplierTest {
         Set.of());
 
     InOrder order = Mockito.inOrder(definitionRepository);
-    order.verify(definitionRepository).getByNameForUpdate("alpha");
-    order.verify(definitionRepository).getByNameForUpdate("zeta");
-    verify(definitionRepository, times(2)).getByNameForUpdate(anyString());
+    order
+        .verify(definitionRepository)
+        .getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "alpha");
+    order.verify(definitionRepository).getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "zeta");
+    verify(definitionRepository, times(2))
+        .getByNameForUpdate(eq(ConfigSyncFixtures.OWNER_USER_ID), anyString());
   }
 
   /** 意图：重检发生在 Agent 两阶段写入之后、任何 plugin configure 之前。 */
   @Test
   void pluginAgentDependenciesAreRecheckedAfterAgentsAndBeforePlugins() {
     Agent existing = existingAgent("dep-agent");
-    when(definitionRepository.getByName("dep-agent")).thenReturn(existing);
-    when(definitionRepository.getByNameForUpdate("dep-agent")).thenReturn(existing);
+    when(definitionRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "dep-agent"))
+        .thenReturn(existing);
+    when(definitionRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "dep-agent"))
+        .thenReturn(existing);
+    when(modelRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "m"))
+        .thenReturn(Model.builder().id(UUID.randomUUID()).name("m").kind(ModelKind.MODEL).build());
 
     applier.apply(
         ConfigSyncFixtures.OWNER_USER_ID,
@@ -482,7 +505,8 @@ class ConfigSyncApplierTest {
                 new ConfigSyncParser.AgentSpec(
                     "dep-agent",
                     new ModelSelection("m", "default"),
-                    agentProperties(agentConfig(List.of(), List.of(), List.of())))),
+                    agentProperties(agentConfig(List.of(), List.of(), List.of())),
+                    List.of())),
             List.of(
                 new ConfigSyncPlan.PluginImport(
                     DEPENDENT_PLUGIN_ID, 1L, "{\"promptAgentName\":\"dep-agent\"}")),
@@ -491,8 +515,12 @@ class ConfigSyncApplierTest {
 
     InOrder order =
         Mockito.inOrder(definitionService, definitionRepository, pluginConfigurationService);
-    order.verify(definitionService).updateAgent(eq("dep-agent"), any());
-    order.verify(definitionRepository).getByNameForUpdate("dep-agent");
+    order
+        .verify(definitionService)
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("dep-agent"), any());
+    order
+        .verify(definitionRepository)
+        .getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "dep-agent");
     order
         .verify(pluginConfigurationService)
         .configure(
@@ -556,11 +584,10 @@ class ConfigSyncApplierTest {
 
   private static AgentEditablePropertiesDTO agentProperties(AgentConfigDTO config) {
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
-    HarnessExecutionSelectionDTO execution = new HarnessExecutionSelectionDTO();
-    execution.setDriver("builtin");
-    execution.setSettings(jsonObject(Map.of("modelName", "m", "variant", "default")));
-    properties.setExecution(execution);
-    properties.setConfig(config);
+    properties.setDriver("builtin");
+    properties.setVariant("default");
+    properties.setTools(config.getTools());
+    properties.setSkills(config.getSkills());
     return properties;
   }
 
@@ -569,8 +596,9 @@ class ConfigSyncApplierTest {
   void existingModelIsUpdatedWithExistingVersionCas() {
     Model existing =
         Model.builder().kind(ModelKind.MODEL).providerName("p").name("m").version(4L).build();
-    when(providerRepository.getByNameForUpdate("p")).thenReturn(mock(Provider.class));
-    when(modelRepository.getByName("m")).thenReturn(existing);
+    when(providerRepository.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "p"))
+        .thenReturn(mock(Provider.class));
+    when(modelRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "m")).thenReturn(existing);
     SingleModelCreateDTO properties = new SingleModelCreateDTO();
     properties.setProviderName("p");
     properties.setName("m");
@@ -585,30 +613,36 @@ class ConfigSyncApplierTest {
         Set.of());
 
     ArgumentCaptor<ModelUpdateDTO> captor = ArgumentCaptor.forClass(ModelUpdateDTO.class);
-    verify(modelService).updateModel(eq("m"), captor.capture());
+    verify(modelService)
+        .updateModel(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("m"), captor.capture());
     assertEquals(4L, captor.getValue().getExpectedVersion());
-    verify(modelService, never()).createModel(any());
+    verify(modelService, never()).createModel(any(), any());
   }
 
   /** 意图：已存在的 Agent 不再创建，直接进入第二阶段用既有版本 CAS 更新完整配置。 */
   @Test
   void existingAgentIsUpdatedWithoutCreate() {
     Agent existing = Agent.builder().name("a").version(7L).build();
-    when(definitionRepository.getByName("a")).thenReturn(existing);
+    Model model = Model.builder().id(UUID.randomUUID()).name("m").kind(ModelKind.MODEL).build();
+    when(definitionRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "a"))
+        .thenReturn(existing);
+    when(modelRepository.getByName(ConfigSyncFixtures.OWNER_USER_ID, "m")).thenReturn(model);
     ConfigSyncParser.AgentSpec spec =
         new ConfigSyncParser.AgentSpec(
             "a",
             new ModelSelection("m", "default"),
-            agentProperties(agentConfig(List.of(), List.of(), List.of())));
+            agentProperties(agentConfig(List.of(), List.of(), List.of())),
+            List.of());
 
     applier.apply(
         ConfigSyncFixtures.OWNER_USER_ID,
         plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(spec), null),
         Set.of());
 
-    verify(definitionService, never()).createAgent(any());
+    verify(definitionService, never()).createAgent(any(), any());
     ArgumentCaptor<AgentUpdateDTO> captor = ArgumentCaptor.forClass(AgentUpdateDTO.class);
-    verify(definitionService).updateAgent(eq("a"), captor.capture());
+    verify(definitionService)
+        .updateAgent(eq(ConfigSyncFixtures.OWNER_USER_ID), eq("a"), captor.capture());
     assertEquals(7L, captor.getValue().getExpectedVersion());
   }
 }

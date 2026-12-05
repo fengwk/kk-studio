@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMa
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.id;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.idText;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.modelSnapshot;
+import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.snapshot;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.toolInvocation;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.toolSnapshot;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.withToolSiblings;
@@ -20,17 +21,17 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.generation.FailureProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationStatus;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
@@ -59,11 +60,10 @@ import java.util.UUID;
 class HarnessRuntimeResponseMapperSnapshotTest {
 
   @Test
-  void projectsEntriesAndEveryCommandState() {
-    // Entry parent 与 Command terminal marker 的 nullable 投影必须保持 domain 事实。
+  void projectsEntriesAndQueuedCommandsFromSnapshot() {
+    // Entry parent、费用投影与快照内仍待处理的命令都保持 durable facts。
     HarnessSessionEntryDTO root =
         HarnessRuntimeResponseMapper.toEntryDto(HarnessRuntimeTestFixtures.rootEntry(), null);
-    // 读取时费用是入口参数而不是 payload：没有投影时显式为 null，绝不会从 payloadJson 里被「解析」出来。
     HarnessUsageCostDTO usageCost = new HarnessUsageCostDTO();
     usageCost.setCurrency("USD");
     usageCost.setAmount("0.010000000000");
@@ -78,36 +78,30 @@ class HarnessRuntimeResponseMapperSnapshotTest {
     assertEquals("USD", user.getUsageCost().getCurrency());
     assertEquals("0.010000000000", user.getUsageCost().getAmount());
 
-    ThreadCommand queued = HarnessRuntimeTestFixtures.queuedUserMessageCommand();
-    ThreadCommand applied = queued.markApplied(id(2));
-    ThreadCommand cancelled = queued.cancel(id(90), NOW.plusSeconds(1));
-    HarnessThreadCommandDTO queuedDto = acceptedCommand(queued);
-    HarnessThreadCommandDTO appliedDto = acceptedCommand(applied);
-    HarnessThreadCommandDTO cancelledDto = acceptedCommand(cancelled);
+    var queued = HarnessRuntimeTestFixtures.queuedUserMessageCommand();
+    ThreadSnapshot source = HarnessRuntimeTestFixtures.idleSnapshot();
+    ThreadSnapshot withQueued =
+        snapshot(
+            source.thread(),
+            new EntryPath(List.of(HarnessRuntimeTestFixtures.rootEntry())),
+            List.of(queued),
+            null,
+            List.of(),
+            ThreadLiveState.IDLE_OR_HISTORICAL,
+            List.of(),
+            0,
+            false,
+            List.of(),
+            false);
+    HarnessThreadCommandDTO queuedDto =
+        HarnessRuntimeResponseMapper.toSnapshotDto(withQueued, Map.of())
+            .getQueuedCommands()
+            .getFirst();
 
     assertEquals(ThreadCommandState.QUEUED, queuedDto.getState());
     assertNull(queuedDto.getCancelledAt());
-    assertEquals(ThreadCommandState.APPLIED, appliedDto.getState());
-    assertEquals(ThreadCommandState.CANCELLED, cancelledDto.getState());
-    assertEquals(NOW.plusSeconds(1), cancelledDto.getCancelledAt());
     assertEquals(4L, queuedDto.getSequence());
     assertEquals(NOW, queuedDto.getCreatedAt());
-  }
-
-  /** 重放回执可以包含已应用或取消的命令，而快照的 queuedCommands 只能包含排队命令。 */
-  private static HarnessThreadCommandDTO acceptedCommand(ThreadCommand command) {
-    AcceptedCommands accepted =
-        new AcceptedCommands(
-            HarnessRuntimeTestFixtures.session(),
-            HarnessRuntimeTestFixtures.rootEntry(),
-            HarnessRuntimeTestFixtures.thread(id(1)),
-            List.of(command),
-            true,
-            false);
-    return HarnessRuntimeResponseMapper.toAcceptedCommandsDto(
-            accepted, HarnessRuntimeTestFixtures.idleSnapshot())
-        .getAcceptedCommands()
-        .getFirst();
   }
 
   @Test

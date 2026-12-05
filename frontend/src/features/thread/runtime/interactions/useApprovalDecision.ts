@@ -5,6 +5,7 @@ import { isConflictError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
+import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { createUuid } from '@/shared/lib/uuid'
 import { reconcileInteractionConflict } from './interaction-conflict'
@@ -64,10 +65,16 @@ export function useApprovalDecision({
     }
 
     try {
+      const snapshotKey = queryKeys.threads.snapshot(threadId)
+      const snapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(snapshotKey)
+        ?? await harnessService.getThreadSnapshot(threadId)
+      const turnId = (snapshot as HarnessThreadSnapshotDTO & { activeTurnId?: string | null }).activeTurnId
+      if (!turnId) throw new Error(t('ai.runtime.action.threadNotLoaded'))
       await harnessService.decideApproval(threadId, invocationId, {
         decision,
         decisionId,
         reason: decision === 'DENY' ? denyReason.trim() || null : null,
+        turnId,
       })
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.interactions.all }),

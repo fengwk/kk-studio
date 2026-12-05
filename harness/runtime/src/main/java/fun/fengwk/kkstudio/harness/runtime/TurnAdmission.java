@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -101,7 +102,7 @@ final class TurnAdmission {
                   .equals(tx.commands().findLatestTurnSubmitter(root.id()).orElse(null));
     } else {
       var append = (TurnCommand.Append) command;
-      TurnIdentity active = current(root, state, queued);
+      TurnIdentity active = TurnIdentity.active(root, state, queued);
       if (active == null
           || !active.turnId().equals(append.turnId())
           || !active.actorId().equals(append.actorId())) {
@@ -145,6 +146,18 @@ final class TurnAdmission {
     return receipt(root, accepted, durable);
   }
 
+  static Optional<TurnIdentity> acceptedAppendAuthorization(
+      HarnessStore.Transaction tx, TurnCommand.Append append) {
+    return tx.commands()
+        .findByIdempotencyKey(append.threadId(), append.idempotencyKey())
+        .filter(command -> append.actorId().equals(command.submittedBy()))
+        .map(ThreadCommand::payload)
+        .filter(UserMessageCommandPayload.class::isInstance)
+        .map(UserMessageCommandPayload.class::cast)
+        .filter(payload -> append.turnId().equals(payload.appendToTurnId()))
+        .map(UserMessageCommandPayload::identity);
+  }
+
   private static boolean busyAtHead(ThreadState root, EntryCurrentState state) {
     return state.openTurnStart().isPresent()
         || (!root.executionControl().isStopped()
@@ -162,7 +175,7 @@ final class TurnAdmission {
   }
 
   static TurnIdentity current(HarnessStore.Transaction tx, ThreadState root) {
-    return current(
+    return TurnIdentity.active(
         root, tx.entries().loadCurrent(root.headEntryId()), tx.commands().listQueued(root.id()));
   }
 
@@ -174,25 +187,6 @@ final class TurnAdmission {
           HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
     }
     return active;
-  }
-
-  private static TurnIdentity current(
-      ThreadState root, EntryCurrentState state, List<ThreadCommand> queued) {
-    if (root.executionControl().isStopped()) {
-      return null;
-    }
-    if (busyAtHead(root, state)) {
-      TurnStartPayload start =
-          ownedStart(root, state.openTurnStart().orElse(state.referencedTurnStartEntry()));
-      return start == null ? null : start.identity();
-    }
-    for (ThreadCommand command : queued) {
-      if (command.payload() instanceof UserMessageCommandPayload message
-          && message.identity() != null) {
-        return message.identity();
-      }
-    }
-    return null;
   }
 
   private static TurnReceipt receipt(

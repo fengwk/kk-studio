@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget.NewRootSession;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -250,8 +251,8 @@ class WorkspaceCorePostgresIntegrationTest {
     var owner = testUser(jdbc, "cross-actor-owner");
     var member = testMember(jdbc, "cross-actor-member");
     var spaces = workspaceService(jdbc);
-    String defaultAgent = "default-agent-" + UUID.randomUUID();
-    String explicitAgent = "explicit-agent-" + UUID.randomUUID();
+    String defaultAgent = UUID.randomUUID().toString();
+    String explicitAgent = UUID.randomUUID().toString();
     jdbc.sql("insert into agent (name, config) values (:name, '{}'::jsonb)")
         .param("name", defaultAgent)
         .update();
@@ -294,8 +295,10 @@ class WorkspaceCorePostgresIntegrationTest {
     var explicitBranch = mock(BranchSettings.class);
     when(defaultBranch.agentName()).thenReturn(defaultAgent);
     when(explicitBranch.agentName()).thenReturn(explicitAgent);
-    when(settings.resolve(eq(defaultAgent), isNull(), isNull())).thenReturn(defaultBranch);
-    when(settings.resolve(eq(explicitAgent), isNull(), isNull())).thenReturn(explicitBranch);
+    when(settings.resolveBuiltin(eq(UUID.fromString(defaultAgent)), eq(owner.userId()), isNull()))
+        .thenReturn(agentSnapshot(defaultAgent, owner.userId(), defaultBranch));
+    when(settings.resolveBuiltin(eq(UUID.fromString(explicitAgent)), eq(member.userId()), isNull()))
+        .thenReturn(agentSnapshot(explicitAgent, member.userId(), explicitBranch));
     var acceptance = mock(HarnessCommandAcceptanceOrchestrator.class);
     when(acceptance.createSession(any(), any()))
         .thenAnswer(
@@ -339,8 +342,14 @@ class WorkspaceCorePostgresIntegrationTest {
             .param("id", memberSession.sessionId())
             .query(String.class)
             .single());
-    verify(settings).resolve(defaultAgent, null, null);
-    verify(settings).resolve(explicitAgent, null, null);
+    verify(settings).resolveBuiltin(UUID.fromString(defaultAgent), owner.userId(), null);
+    verify(settings).resolveBuiltin(UUID.fromString(explicitAgent), member.userId(), null);
+  }
+
+  private static TurnIdentity.AgentSnapshot agentSnapshot(
+      String agentName, UUID ownerId, BranchSettings settings) {
+    return new TurnIdentity.AgentSnapshot(
+        UUID.fromString(agentName), ownerId, "v1", "builtin", settings, "{}");
   }
 
   private static JdbcClient jdbc() {

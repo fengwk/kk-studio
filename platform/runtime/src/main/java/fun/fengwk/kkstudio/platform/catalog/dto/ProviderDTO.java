@@ -10,10 +10,14 @@ import fun.fengwk.kkstudio.platform.secret.SecretConfiguredDTO;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 /** 不含凭据的 Provider 公开表示。 */
 @Data
 public class ProviderDTO {
+
+  /** Stable provider ID. */
+  private UUID id;
 
   /** Provider 唯一名（资源路由身份）：非空白、不得包含 {@code '/'}、≤64 字符。 */
   private String name;

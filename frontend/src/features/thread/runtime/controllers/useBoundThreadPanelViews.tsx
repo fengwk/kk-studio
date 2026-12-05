@@ -42,7 +42,7 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
   const rawDebugModel = getBuiltinModelSelection(controller.thread?.branchSettings?.execution)
   const debugModelName = rawDebugModel?.modelName ?? null
   const debugModelVariant = rawDebugModel?.variant ?? null
-  const debugEnvironmentName = controller.thread?.branchSettings?.environmentName ?? null
+  const debugEnvironmentName = null
 
   const debugRequest = useMemo<HarnessModelRequestDebugRequestDTO | null>(() => {
     if (!debugModelName) {
@@ -63,9 +63,7 @@ export function useBoundThreadPanelViews(threadId: string, controller: BoundThre
   const debugRevision = useMemo(() => {
     const settings = controller.thread?.branchSettings
     const model = debugRequest?.model ?? getBuiltinModelSelection(settings?.execution)
-    const environmentName = debugRequest !== null
-      ? debugRequest.environmentName
-      : (settings?.environmentName ?? null)
+    const environmentName = debugRequest?.environmentName ?? null
     const catalog = controller.models
       .map((item) => item.name)
       .join(',')

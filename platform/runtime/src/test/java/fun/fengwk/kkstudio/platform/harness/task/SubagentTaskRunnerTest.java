@@ -22,9 +22,9 @@ import org.springframework.beans.factory.ObjectProvider;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -62,12 +62,14 @@ import java.util.UUID;
 class SubagentTaskRunnerTest {
 
   private static final String AGENT = "alpha";
+  private static final UUID OWNER_ID = UUID.randomUUID();
+  private static final UUID TARGET_AGENT_ID = UUID.randomUUID();
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
   private static final ModelSelection MODEL = new ModelSelection("model", "v1");
   private final UUID parentThreadId = UUID.randomUUID();
   private final UUID invocationId = UUID.randomUUID();
   private final UUID parentHeadEntryId = UUID.randomUUID();
-  private final BranchSettings target = new BranchSettings(AGENT, BuiltinExecution.of(MODEL), null);
+  private final BranchSettings target = new BranchSettings(AGENT, BuiltinExecution.of(MODEL));
 
   private final HarnessRuntime runtime = mock(HarnessRuntime.class);
   private final AgentBranchSettingsMaterializer materializer =
@@ -94,7 +96,7 @@ class SubagentTaskRunnerTest {
     return new SubagentConfig(3, 4, 0, 10);
   }
 
-  /** 父快照：存在冻结的 Model 调用，允许 AGENT 委派，environment 为 env。 */
+  /** 父快照：存在冻结的 Model 调用，允许 AGENT 委派。 */
   private void stubParent(List<String> allowedSubagents) {
     ThreadSnapshot parent = mock(ThreadSnapshot.class);
     ToolInvocation tool = mock(ToolInvocation.class);
@@ -127,9 +129,28 @@ class SubagentTaskRunnerTest {
         allowedSubagents.stream().map(name -> new SubagentBinding(name, name)).toList();
     when(turnStartEntry.payload()).thenReturn(turnStart);
     when(turnStart.capabilities()).thenReturn(new TurnCapabilities(allowed));
+    when(turnStart.identity())
+        .thenReturn(
+            new TurnIdentity(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                new TurnIdentity.AgentSnapshot(
+                    UUID.randomUUID(),
+                    OWNER_ID,
+                    "1",
+                    "builtin",
+                    target,
+                    "{\"subagents\":[{\"id\":\""
+                        + TARGET_AGENT_ID
+                        + "\",\"name\":\""
+                        + AGENT
+                        + "\",\"description\":\"alpha\"}]}"),
+                null,
+                "test",
+                UUID.randomUUID()));
     when(parentState.openTurnStart()).thenReturn(Optional.of(turnStartEntry));
     when(runtime.getThreadSnapshot(parentThreadId)).thenReturn(parent);
-    when(materializer.materialize(AGENT)).thenReturn(target);
+    when(materializer.materialize(OWNER_ID, TARGET_AGENT_ID, AGENT)).thenReturn(target);
   }
 
   private static AcceptedCommands accepted(UUID sessionId, UUID threadId, boolean replayed) {
@@ -161,6 +182,7 @@ class SubagentTaskRunnerTest {
 
     SubagentTaskAcceptance result = runner(config()).accept(request(null, null), ignored -> {});
 
+    verify(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
     assertEquals(childThreadId, result.childThreadId());
     verify(runtime, never()).projectJoinReceipt(invocationId);
     ArgumentCaptor<SpawnRequest> spawn = ArgumentCaptor.forClass(SpawnRequest.class);
@@ -345,7 +367,7 @@ class SubagentTaskRunnerTest {
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
-        .thenReturn(new BranchSettings("beta", BuiltinExecution.of(MODEL), "child-env"));
+        .thenReturn(new BranchSettings("beta", BuiltinExecution.of(MODEL)));
     when(child.entryState()).thenReturn(childState);
     when(runtime.getThreadSnapshot(childThreadId)).thenReturn(child);
 
@@ -360,7 +382,7 @@ class SubagentTaskRunnerTest {
 
   @Test
   void busyChildAcceptsAdditionalPromptWithoutPriorDeliveryAndWithFixedPrefix() {
-    // resume 不要求前一次 join 已交付，也不要求子线程 idle：只追加 execution/prompt，绝不改写既有子环境。
+    // resume 不要求前一次 join 已交付，也不要求子线程 idle：只追加 execution/prompt，不改写子 agent。
     stubParent(List.of(AGENT));
     UUID childThreadId = UUID.randomUUID();
     ThreadSnapshot child = child(childThreadId, parentThreadId, 9L);
@@ -382,10 +404,6 @@ class SubagentTaskRunnerTest {
     assertEquals(
         new SetExecutionCommandPayload(BuiltinExecution.of(MODEL)), commands.get(0).payload());
     assertTrue(commands.get(1).payload() instanceof CustomMessageCommandPayload);
-    // 环境由执行根持有，续接绝不向子线程发送 SET_ENVIRONMENT。
-    assertTrue(
-        commands.stream().noneMatch(c -> c.payload() instanceof SetEnvironmentCommandPayload),
-        commands.toString());
   }
 
   @Test
@@ -741,7 +759,7 @@ class SubagentTaskRunnerTest {
     // 物化配置不属于 Harness 控制面，其他领域失败不能包装成 task 拒绝。
     stubParent(List.of(AGENT));
     DomainException failure = DomainException.notFound("model", "model missing");
-    doThrow(failure).when(materializer).materialize(AGENT);
+    doThrow(failure).when(materializer).materialize(OWNER_ID, TARGET_AGENT_ID, AGENT);
     assertSame(
         failure,
         assertThrows(
@@ -878,7 +896,7 @@ class SubagentTaskRunnerTest {
                 NOW));
     EntryCurrentState childState = mock(EntryCurrentState.class);
     when(childState.baseSettings())
-        .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL), "child-env"));
+        .thenReturn(new BranchSettings(AGENT, BuiltinExecution.of(MODEL)));
     when(child.entryState()).thenReturn(childState);
     return child;
   }

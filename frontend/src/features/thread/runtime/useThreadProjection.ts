@@ -127,7 +127,7 @@ function resolveRuntimeLabels(
   const builtinModel = getBuiltinModelSelection(settings?.execution)
   const model = builtinModel ? models.find((item) => item.name === builtinModel.modelName) : undefined
   const contextWindow = extractContextWindow(model)
-  const environmentName = settings?.environmentName ?? null
+  const environmentName = null
   return {
     environmentName,
     contextWindow,

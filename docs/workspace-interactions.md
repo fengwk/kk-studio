@@ -75,6 +75,8 @@
 
 ## 会话与 Thread
 
+P2c 当前仍由 Workspace 负责 Session 创建与初始放置；新建 Session 的首条消息继续随 Session、ROOT、main Thread 与资源放置在同一接受事务中创建，不改走 Harness turns 接口。
+
 **发送首条消息**
 
 - 前端：窗格目标是 `PaneTarget` 的 `{ kind: 'draft', draftId, folderId? }`。发送前保存本次请求，发送期间锁定输入；收到接受回执后将目标替换为 `{ kind: 'thread', threadId }` 并清除草稿。未收到结果时，在同一标签页刷新仍显示「重试」；不自动重发，手动重试沿用原请求。可为本次会话选择 Agent；未选择时使用 Workspace 默认 Agent，不改变该默认值。
@@ -85,9 +87,9 @@
 
 **在 Thread 里发送、排队和停止**
 
-- 前端：`ThreadPanel` 的 Composer。运行中发送的消息进入服务端队列；停止会撤回队列。
-- 接口：`POST /api/harness/threads/{id}/command-batches`；停止为 `POST /api/harness/threads/{id}/stop`，带 `expectedVersion`。
-- 事务：发送取执行树锁 → Session 共享锁 → 祖先链上的 Thread 行锁，写入命令、推进 Thread 版本并请求执行。停止取同一棵执行树的锁，锁住目标及其全部后代，撤回排队命令后按 Driver → 工具 → 执行的顺序结束执行。
+- 前端：`ThreadPanel` 的 Composer。没有活动回合时以 Start 提交；活动回合中发送以 Append 排队到后续输入；Stop 绑定发起时的回合并撤回其队列。
+- 接口：`POST /api/harness/threads/{threadId}/turns` 必带 `Idempotency-Key`。Start 请求为 `{expectedHeadEntryId, agentId, modelOverride?, contents}`，Append 为 `{turnId, contents}`；成功返回 200 和 `{sessionId, threadId, commandSequence, turnId}`，精确重试沿用原键和请求体。停止为 `POST /api/harness/threads/{threadId}/stop`，请求含 `{turnId, stopRequestId, expectedVersion}`，返回 202。
+- 事务：平台先锁定并校验目标授权与放置，再由 Runtime 在接受事务内校验 Start 的 head 或 Append 的活动 turn/Actor，写入命令、冻结身份并请求执行。停止校验 turn 与 expectedVersion，取同一执行树的锁，锁住目标及其全部后代，撤回排队命令后按 Driver → 工具 → 执行的顺序结束执行。
 - 事件：正文走 `thread`；状态变化发 `threads`，载荷为 `{change:'threads',treeVersion,thread}`，其中 `thread` 是一个公开执行根的 `WorkspaceThreadDTO`。目录版本相同且目标已存在时，用完整摘要替换旧行，无须补齐中间 Thread 版本。子执行可以在相同根版本下改变状态或最近活动时间。没有基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或重连时全量读取目录恢复。结构或可见树投影变化递增 `treeVersion`，只在新版本高于本地版本时触发完整读取。
 - 失败：命令要求更换 Agent 时拒绝；版本冲突时重新读取快照。
 
@@ -96,8 +98,8 @@
 - 发现：侧栏顶部的「待处理」通过 `GET /api/harness/interactions` 汇总当前用户被分配的 Workspace（含归档）中的交互，按执行根合并记录，每行显示所属空间。「状态」的「需要你」只列当前空间，来自目录树的状态投影。
 - 打开：点击待处理条目时，先复验成员关系及 Thread 归属，进入该空间并恢复其布局，再走统一的窗格打开流程；已归档时保持归档状态，不取消归档。子 Agent 发起的交互显示在所属执行根的卡片里，提交仍使用实际发起的 Thread 和工具调用 ID。
 - 处理：只在 Thread 输入框上方的交互卡片提交。发送后暂时禁用卡片；收到冲突时回读实际待办，移除已处理的项，仍待处理时解锁。
-- 接口：审批为 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，回答为同一路径下的 `POST …/input`。
-- 事务：只锁目标 Thread 行，再锁同一批工具调用，写入决定并请求后续执行；不锁执行根。
+- 接口：审批为 `PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval`，回答为同一路径下的 `POST …/input`；二者都提交所属 `turnId`，审批用 `decisionId` 幂等，问卷用 `submissionId` 幂等。
+- 事务：校验 turn 与原始工具调用身份后，只锁目标 Thread 行，再锁同一批工具调用，写入决定并请求后续执行；不锁执行根。
 - 事件：当前 Thread 走 `thread`；空间状态发 `threads`，增量更新公开执行根摘要；「待处理」用 `interactions` 刷新同一登录用户的待办，重连后重新读取。处理完根下全部人工交互后移出待办。
 - 插件后台任务：只在管理员的「待处理」末尾显示，打开后在窗格里处理。它们不属于任何空间，没有深链。
 

@@ -44,7 +44,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 | 类型 | 语义 |
 | --- | --- |
-| `ROOT` | 唯一根，保存初始 [`BranchSettings`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/BranchSettings.java)：agent、[`ExecutionSelection`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/ExecutionSelection.java)（`driver` + `settings` JSON 对象）与可空的 Environment name |
+| `ROOT` | 唯一根，保存初始 [`BranchSettings`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/BranchSettings.java)：agent 与 [`ExecutionSelection`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/ExecutionSelection.java)（`driver` + `settings` JSON 对象）；Environment 不属于分支设置 |
 | `TURN_START` | 打开回合，冻结完整 settings、实际执行配置 `executedSelection`、owner Thread、启动原因（`INPUT` / `CONTINUATION` / `COMPACTION` / `STOP`）与解析出的上下文窗口和输出预算 |
 | `SYSTEM` | 回合间的系统上下文基线或增量，保存具名 prompt sections 与模型可见工具定义 |
 | `MESSAGE` | USER / ASSISTANT / TOOL 消息；assistant 原生 Provider 数据保存在各自内容块上 |
@@ -58,7 +58,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 | `SETTINGS` | 回合间安全边界上的 settings 应用快照，不调度模型 |
 | `FORK` | 分支事实节点 `{mode, sourceEntryId, sourceThreadId}`，模型可见文本是固定英文通知 |
 
-执行父子关系不进历史，而是 Thread 行上不可变的 `parentThreadId`，因此 Entry Tree 始终是对话历史而不是运行树。Environment 是执行根的设置；子 Agent 的初始 settings 不带环境，也不能接受 `SET_ENVIRONMENT`。每次子回合规划在执行树事务内读取执行根已生效的当前环境，并将当时的 name 冻结在回合快照中，再解析为内部路由身份。环境切换在根的安全边界生效后，后续子回合使用新环境；已冻结的模型请求与工具调用继续使用原环境。目录只出现在每次工具调用自己的 arguments 里，历史中没有目录状态。
+执行父子关系不进历史，而是 Thread 行上不可变的 `parentThreadId`，因此 Entry Tree 始终是对话历史而不是运行树。Environment 与 cwd 是执行放置（`TurnIdentity.Placement`）的一部分，不属于 ROOT 或 `BranchSettings`；平台在回合准入时解析并冻结放置事实，执行后端再将环境 ID 解析为内部路由身份。目录只出现在每次工具调用自己的 arguments 里，历史中没有目录状态。
 
 [`EntryPath`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntryPath.java) 是从 `ROOT` 到 head 的不可变连续路径（同 Session、父链相接、ID 不重复、首节点是唯一的 `ROOT`）。[`EntrySlice`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/EntrySlice.java) 是同一条链的读取视图：`baseEntryId` 为空时就是这条完整路径；非空时只含该祖先之后、不含游标本身的连续子链，空列表表示游标就是 head。增量不满足 `EntryPath` 的 ROOT 约束，不能当作完整路径使用。[`TurnPathValidator`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnPathValidator.java) 在其上校验回合文法：
 
@@ -84,20 +84,20 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 ## 命令邮箱
 
-内核的 `submitTurn` 在既有执行根上区分两个意图：`TurnCommand.Start` 比较预期 head，并在执行根锁内拒绝忙碌的根；`TurnCommand.Append` 只能由目标活动回合的 Actor 提交，排队到后续回合，不能替换 Agent。平台先完成授权和放置、Agent 快照解析，再把结果作为值传入。接受事务写入命令、冻结的回合身份与 Work；`TURN_START` 沿用同一份身份，继续推理沿用逻辑回合 ID。回执由 Session、Thread、命令序号与目标回合 ID 组成，精确重放不运行附件物化。`setTurnYolo` 在执行根锁内复核目标回合与 Actor；新 Actor 接手时，开轮事务关闭 YOLO。
+内核的 `submitTurn` 在既有执行根上区分两个意图：`TurnCommand.Start` 比较预期 head，并在执行根锁内拒绝忙碌的根；`TurnCommand.Append` 只能由目标活动回合的 Actor 提交，排队到后续回合，不能替换 Agent。平台先完成授权、解析放置与 Agent 快照，再把结果作为值传入。接受事务写入命令、冻结的回合身份与 Work；`TURN_START` 沿用同一份身份，继续推理沿用逻辑回合 ID。回执由 Session、Thread、命令序号与目标回合 ID 组成；按 Thread 查找的幂等键只有在提交者、请求摘要与目标身份一致时才精确重放，附件不会二次物化。`setTurnYolo` 在执行根锁内复核目标回合与 Actor；新 Actor 接手时，开轮事务关闭 YOLO。
 
-现有 HTTP 批命令通过 `acceptCommands`；该入口接收一批有序命令与一个 sealed target：
+产品 HTTP 不再暴露命令批接受接口，而由 turn submission 承载用户输入。Runtime 的 `acceptCommands` 仍是内部应用入口，供 Workspace 创建 Session 与首条输入、定时消息及受信系统流程等调用；该入口接收有序命令与 sealed target：
 
 - `NEW_ROOT_SESSION`：调用方预分配 Session/Thread ID，同一事务创建 Session、ROOT、Thread、Commands 与 THREAD Work；同一 `threadId` 携带相同创建哈希为精确重放，不同哈希为 `THREAD_ID_REUSED`。
-- `THREAD`：续写既有 Thread。精确的有序重放先于一切游标与 preflight 准入；单条纯 `USER_MESSAGE` 不带游标、按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
+- `THREAD`：供内部调用方续写既有 Thread。精确的有序重放先于 preflight 准入；单条纯 `USER_MESSAGE` 不带游标并按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。
 
 Workspace 使用 `createIdleBranch` 从已结算的回合切点派生同 Session 的分支，或使用 `createIdleFork` 将切点前的有效上下文复制到独立 Session。两个入口都不提交命令，也不移动源 Thread 的 head；新 Session 的 Fork 总是以关闭 YOLO 开始。
 
-命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）与系统通知 `NOTIFICATION`。配置命令 `SET_EXECUTION -> SET_ENVIRONMENT` 按此顺序位于消息之前，每种至多一次；`TurnPlanBuilder` 只把生效配置冻结进 `TURN_START.settings`，不向模型注入配置提醒。约束如下：
+内部命令类型包括人工输入 `USER_MESSAGE`、可信调用方输入 `CUSTOM_MESSAGE`（task、自动业务、运行时注入的 `SystemReminder`）、系统通知 `NOTIFICATION` 与设置命令 `SET_EXECUTION`；Environment 不再是命令或 `BranchSettings` 字段，而由回合放置携带。`TurnPlanBuilder` 只把生效 Agent/Execution 设置冻结进 `TURN_START.settings`，不向模型注入配置提醒。约束如下：
 
 - 创建型 target 与统一 `spawn` 批次必须以恰好一条 user-like 任务输入结尾。
 - 既有 Thread 接受纯设置批次：在回合间的安全边界上立即归约为一条 `SETTINGS` Entry，不打开回合、不调度模型、不恢复 `STOPPED`。
-- 产品 HTTP 面只接受 `USER_MESSAGE` 与三个 `SET_*` 前缀；`SystemReminder` 必须有完整的开闭定界符，普通消息伪造前缀不会被当作 steering。YOLO 不走邮箱。
+- 这些邮箱命令由内部接受路径使用；产品 HTTP 用户输入走 Start/Append turn API，人工审批、问卷、Stop 与 YOLO 走各自的 turn-scoped 控制入口。`SystemReminder` 必须有完整的开闭定界符，普通消息伪造前缀不会被当作 steering。YOLO 不走邮箱。
 
 平台在授权后从已认证账号绑定提交者；PostgreSQL 命令记录的 `submitted_by` 不随命令状态改变。内部命令可没有提交者。同一 Thread 的幂等键必须匹配原提交者与请求摘要才能重放；冲突不返回其他提交者的回执。
 
@@ -117,7 +117,7 @@ RUNNING          -> WAITING_CHILD（已接受 task Join）/ SUCCEEDED / FAILED /
 WAITING_CHILD    -> SUCCEEDED（Join receipt）/ FAILED（Join superseded）/ CANCELLED（父 Stop）
 ```
 
-`attempt` 同样在副作用之前持久化；普通 RUNNING 工具的旧租约恢复绝不重放，只在能够重新挂接在途远端调用时继续等待结果，否则收敛为 `UNKNOWN`（见下文）。已存在对应持久 Join 的 `task` 是例外：RUNNING 恢复只重读 Join，不重放委派，并进入 `WAITING_CHILD` 或从冻结 receipt 结算。`WAITING_CHILD` 持久记录已接受的 task、没有执行租约；Join 匹配请求父 TOOL Work，丢失通知由持久状态和 Work 扫描恢复。`WAITING_INPUT` 与 `WAITING_APPROVAL` 刻意分离：问卷不能授权工具，审批也不能代替回答，两者都只占 durable 行，不占 Worker。`ToolBinding` 冻结执行所需的工具定义、Contributor 归属、环境支持级别与 Environment id/name；branch 未选择 Environment 时 `REQUIRED` binding 仍以空环境身份冻结并保留在模型工具面，调用返回确定性的 needs-Environment 未执行结果。网关对已移除或定义已变化的 binding 返回确定性失败。真实工具的终态在结果 metadata 中保留 `toolName`；模型可见工具定义由 SYSTEM 历史承载，执行路由由调用时的冻结 binding 保留，删除临时行或 fork 不会丢失调用时定义。
+`attempt` 同样在副作用之前持久化；普通 RUNNING 工具的旧租约恢复绝不重放，只在能够重新挂接在途远端调用时继续等待结果，否则收敛为 `UNKNOWN`（见下文）。已存在对应持久 Join 的 `task` 是例外：RUNNING 恢复只重读 Join，不重放委派，并进入 `WAITING_CHILD` 或从冻结 receipt 结算。`WAITING_CHILD` 持久记录已接受的 task、没有执行租约；Join 匹配请求父 TOOL Work，丢失通知由持久状态和 Work 扫描恢复。`WAITING_INPUT` 与 `WAITING_APPROVAL` 刻意分离：问卷不能授权工具，审批也不能代替回答，两者都只占 durable 行，不占 Worker。`ToolBinding` 冻结执行所需的工具定义、Contributor 归属、环境支持级别与 Environment id/name；当前回合未带 Environment 放置时，`REQUIRED` binding 仍以空环境身份冻结并保留在模型工具面，调用返回确定性的 needs-Environment 未执行结果。网关对已移除或定义已变化的 binding 返回确定性失败。真实工具的终态在结果 metadata 中保留 `toolName`；模型可见工具定义由 SYSTEM 历史承载，执行路由由调用时的冻结 binding 保留，删除临时行或 fork 不会丢失调用时定义。
 
 [`ToolOutcomeQuery`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ToolOutcomeQuery.java) 按 Thread 和 invocation 身份查询稳定终态：调用行仍在时读取 terminal Invocation，物化后从当前路径的 ToolResult Entry 读取，并校验所属 Thread 与 Turn。返回的 [`ToolOutcomeView`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/ToolOutcomeView.java) 保留调用身份、终态与稳定内容；`resultError` 是模型可见的业务错误标志，与生命周期 `status` 正交，执行 `SUCCEEDED` 也可能携带业务错误。
 

@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.NOW;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.id;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.idText;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeResponseMapperTestSupport.snapshot;
@@ -14,7 +13,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.json.JsonValues;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
@@ -23,13 +21,11 @@ import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
-import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadLiveState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessAcceptedCommandsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessManualCompactionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactResultDTO;
@@ -52,37 +48,6 @@ class HarnessRuntimeResponseMapperResultTest {
 
     assertFalse(dto.getAvailable());
     assertEquals("THREAD_STOPPED", dto.getDisabledReason());
-  }
-
-  @Test
-  void projectsAcceptedCommandsAndRejectsThreadMismatch() {
-    // Durable acceptance 结果与随后回读 snapshot 必须属于同一 Thread。
-    AcceptedCommands accepted =
-        new AcceptedCommands(
-            HarnessRuntimeTestFixtures.session(),
-            HarnessRuntimeTestFixtures.rootEntry(),
-            HarnessRuntimeTestFixtures.thread(id(1)),
-            List.of(HarnessRuntimeTestFixtures.queuedUserMessageCommand()),
-            true,
-            false);
-
-    HarnessAcceptedCommandsDTO dto =
-        HarnessRuntimeResponseMapper.toAcceptedCommandsDto(
-            accepted, HarnessRuntimeTestFixtures.idleSnapshot());
-
-    assertEquals(idText(1), dto.getSession().getSessionId());
-    assertEquals("session", dto.getSession().getName());
-    assertEquals(NOW, dto.getSession().getCreatedAt());
-    assertEquals(EntryType.ROOT, dto.getRootEntry().getEntryType());
-    assertEquals(idText(1), dto.getThread().getThreadId());
-    assertEquals("thread", dto.getThread().getName());
-    assertEquals(idText(50), dto.getAcceptedCommands().getFirst().getIdempotencyKey());
-    assertTrue(dto.isReplayed());
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            HarnessRuntimeResponseMapper.toAcceptedCommandsDto(
-                accepted, HarnessRuntimeTestFixtures.idleSnapshot(id(99))));
   }
 
   @Test

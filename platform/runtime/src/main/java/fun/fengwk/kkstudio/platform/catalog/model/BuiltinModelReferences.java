@@ -2,68 +2,39 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/**
- * Builtin execution 中的模型引用。
- *
- * <p>改名在调用方已锁定模型行的同一事务内先按 name 锁定引用 Agent，再以一条 UPDATE 同步全部引用；存在性检查只读，不加行锁。
- */
+/** Owner-scoped reference checks for Builtin Agent default models and variants. */
 public final class BuiltinModelReferences {
+
   private final JdbcClient jdbcClient;
 
   public BuiltinModelReferences(JdbcClient jdbcClient) {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  /** 按 name 升序锁定引用该模型的 Builtin Agent，直到外层事务结束。 */
-  public List<String> lockAgents(String modelName) {
+  public boolean hasAgents(UUID ownerUserId, UUID modelId) {
     return jdbcClient
         .sql(
-            "select name from agent where execution ->> 'driver' = 'builtin'"
-                + " and execution -> 'settings' ->> 'modelName' = :name order by name for update")
-        .param("name", modelName)
-        .query(String.class)
-        .list();
-  }
-
-  /** 一条 UPDATE 改写全部已锁定 Agent 的模型引用，并各自递增版本。 */
-  public void renameLockedAgents(List<String> agents, String modelName) {
-    if (agents.isEmpty()) {
-      return;
-    }
-    jdbcClient
-        .sql(
-            "update agent set execution = jsonb_set(execution,"
-                + " '{settings,modelName}', to_jsonb(cast(:modelName as text))),"
-                + " version = version + 1,"
-                + " updated_at = greatest(updated_at, current_timestamp)"
-                + " where name in (:agentNames)")
-        .param("modelName", modelName)
-        .param("agentNames", agents)
-        .update();
-  }
-
-  public boolean hasAgents(String modelName) {
-    return jdbcClient
-        .sql(
-            "select exists (select 1 from agent"
-                + " where execution ->> 'driver' = 'builtin'"
-                + " and execution -> 'settings' ->> 'modelName' = :name)")
-        .param("name", modelName)
+            "select exists(select 1 from agent where owner_user_id = :owner and default_model_id = :id)")
+        .param("owner", ownerUserId)
+        .param("id", modelId)
         .query(Boolean.class)
         .single();
   }
 
-  public boolean hasVariant(String modelName, String variant) {
+  public boolean hasVariant(UUID ownerUserId, UUID modelId, String variant) {
     return jdbcClient
         .sql(
-            "select exists (select 1 from agent"
-                + " where execution ->> 'driver' = 'builtin'"
-                + " and execution -> 'settings' ->> 'modelName' = :name"
-                + " and execution -> 'settings' ->> 'variant' = :variant)")
-        .param("name", modelName)
+            """
+        select exists (
+          select 1 from agent
+          where owner_user_id = :owner and default_model_id = :id and config ->> 'variant' = :variant
+        )
+        """)
+        .param("owner", ownerUserId)
+        .param("id", modelId)
         .param("variant", variant)
         .query(Boolean.class)
         .single();

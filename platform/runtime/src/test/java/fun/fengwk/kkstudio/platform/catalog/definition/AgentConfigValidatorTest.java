@@ -46,9 +46,8 @@ class AgentConfigValidatorTest {
   private static final String INTERNAL_TOOL_NAME = "task";
 
   @Test
-  void acceptsEnvironmentToolsAndAgentConfigWithNoEnvironment() {
-    // Agent 与 Environment 解耦：没有 Agent environment 也能保存只能在环境执行的工具，
-    // 具体环境由执行期按 branch 选择判定。
+  void rejectsToolFromNonBuiltinContributor() {
+    // Contributor tools are not part of a Builtin Agent's selectable capabilities.
     Tool fixedEnvironmentTool =
         tool(hostDescriptor(CUSTOM_TOOL_NAME), ToolRequirements.environment());
     try (Fixture fixture = new Fixture(List.of(hostTool("host_tool"), fixedEnvironmentTool))) {
@@ -57,7 +56,8 @@ class AgentConfigValidatorTest {
       config.setSkills(List.of("dev", "ops"));
       config.setSubagents(List.of("reviewer"));
 
-      assertDoesNotThrow(() -> fixture.validator.validate(config));
+      var error = assertThrows(DomainException.class, () -> fixture.validator.validate(config));
+      assertTrue(error.getMessage().contains("tool is not builtin: host_tool"));
     }
   }
 

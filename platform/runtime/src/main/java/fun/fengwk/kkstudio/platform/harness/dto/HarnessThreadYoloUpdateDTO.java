@@ -6,6 +6,9 @@ import lombok.Data;
 @Data
 public class HarnessThreadYoloUpdateDTO {
 
+  /** 必填活动回合 ID（canonical UUID string）。 */
+  private String turnId;
+
   /** 必填目标 YOLO 策略。 */
   private Boolean yoloEnabled;
 }

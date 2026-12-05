@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.ski
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncEntrySupport.validateEntry;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
@@ -168,15 +169,24 @@ final class ConfigSyncCatalogEntries {
     Object cleanedConfig =
         yaml.removeUnknownProperties(
             AgentConfigDTO.class, configNode, entry.path() + ".config", removed);
+    HarnessExecutionSelectionDTO execution =
+        yaml.convert(
+            executionNode, HarnessExecutionSelectionDTO.class, entry.path() + ".execution");
+    AgentConfigDTO config =
+        yaml.convert(cleanedConfig, AgentConfigDTO.class, entry.path() + ".config");
+    ModelSelection modelSelection = BuiltinConfigSyncAdapter.model(execution);
+    if (modelSelection == null) {
+      throw DomainException.validation(
+          RESOURCE, entry.path() + ".execution must select a builtin model");
+    }
     AgentEditablePropertiesDTO properties = new AgentEditablePropertiesDTO();
     properties.setDescription(description);
+    properties.setDriver("builtin");
     properties.setSystemPrompt(systemPrompt);
-    properties.setExecution(
-        yaml.convert(
-            executionNode, HarnessExecutionSelectionDTO.class, entry.path() + ".execution"));
-    properties.setConfig(
-        yaml.convert(cleanedConfig, AgentConfigDTO.class, entry.path() + ".config"));
-    // 先用写入路径校验 known 字段（含嵌套 config 缺必填/非法值），未知字段不能绕过硬错误。
+    properties.setVariant(modelSelection.variant());
+    properties.setTools(config.getTools());
+    properties.setSkills(config.getSkills());
+    // Legacy portable subagent names are resolved to owner-local IDs only at the write seam.
     validateEntry(ConfigSyncKind.AGENTS, name, () -> agentService.validateImport(name, properties));
     if (skipUnknown(entry, ConfigSyncKind.AGENTS, name, skipped)) {
       return null;
@@ -185,6 +195,9 @@ final class ConfigSyncCatalogEntries {
       return null;
     }
     return new AgentSpec(
-        name, BuiltinConfigSyncAdapter.model(properties.getExecution()), properties);
+        name,
+        modelSelection,
+        properties,
+        config.getSubagents() == null ? List.of() : config.getSubagents());
   }
 }

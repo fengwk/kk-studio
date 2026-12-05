@@ -53,7 +53,7 @@ class CompactionHistoryTest {
   private static final UUID COMPACTION_START_ID = id(6);
   private static final Instant NOW = Instant.parse("2026-09-05T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
 
   @Test
   void closedTurnNavigationAndTurnResultFollowThePath() {

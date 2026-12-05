@@ -297,10 +297,9 @@ public final class ThreadProcessor {
   }
 
   /**
-   * 安全边界上应用 queued 的全部 standalone 设置（SET_MODEL / SET_ENVIRONMENT）：从整段 queued snapshot 按原序
-   * 提取这些命令，归约成完整 {@link BranchSettings} 快照并 append 一个 {@link SettingsPayload} Entry，标记命令
-   * applied（指向该 SETTINGS Entry）后推进 head。绝不打开 / 关闭 Turn、绝不发起 Driver generation，也绝不 resume STOPPED
-   * Thread——只有显式新输入才会 恢复 RUNNABLE。
+   * 安全边界上应用 queued 的全部 standalone 设置（SET_EXECUTION）：从整段 queued snapshot 按原序 提取这些命令，归约成完整 {@link
+   * BranchSettings} 快照并 append 一个 {@link SettingsPayload} Entry，标记命令 applied（指向该 SETTINGS Entry）后推进
+   * head。绝不打开 / 关闭 Turn、绝不发起 Driver generation，也绝不 resume STOPPED Thread——只有显式新输入才会 恢复 RUNNABLE。
    *
    * <p>从整段 snapshot 提取而非前导前缀：{@code [USER, SET_MODEL]} 这类交错必须让设置先于任何 input / 压缩生效，同时保留设置内部
    * 相对顺序；其它输入仍 queued 且输入水位不前进，随后的 INPUT / CONTINUATION 按原序消费，绝不跳过尚未处理的输入。
@@ -525,12 +524,6 @@ public final class ThreadProcessor {
     // 最小事实：INPUT 可以没有任何 queued 输入，只要本 Thread 有尚未接纳的已物化通知；这些通知已在历史里，不重复写 entry。
     boolean pendingNotificationInput =
         reason == TurnStartReason.INPUT && ThreadInputDemand.hasUnconsumedNotification(tx, thread);
-    boolean childThread = !thread.id().equals(thread.rootThreadId());
-    String rootEnvironmentName = null;
-    if (childThread) {
-      ThreadState root = tx.threads().find(thread.rootThreadId()).orElseThrow();
-      rootEnvironmentName = tx.entries().loadBranchSettings(root.headEntryId()).environmentName();
-    }
     TurnStartReason plannedReason =
         thread.kind() == ThreadKind.COMPACTION
             ? switch (reason) {
@@ -558,9 +551,7 @@ public final class ThreadProcessor {
             tx::nextId,
             now,
             preparation,
-            pendingNotificationInput,
-            childThread,
-            rootEnvironmentName);
+            pendingNotificationInput);
     resolveAndCommitTx(tx, claim, thread, path, plan, now);
   }
 

@@ -24,7 +24,6 @@ export function ComposerControlSettingsButtons({
   const permissionLabel = settings.yoloEnabled
     ? t('ai.runtime.composer.permissionYolo')
     : t('ai.runtime.composer.permissionDefault')
-  const environmentLabel = settings.environmentName ?? settings.defaultEnvironmentLabel ?? t('ai.runtime.composer.environmentNone')
   const settingsStatus = settings.status ?? null
   return (
     <>
@@ -40,20 +39,6 @@ export function ComposerControlSettingsButtons({
           onClick={() => onMenuChange(menu === 'permission' ? null : 'permission')}
         >
           <span>{permissionLabel}</span>
-          <ChevronDown aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className="thread-composer-control thread-composer-environment-control"
-          data-ui-focus="control"
-          title={environmentLabel}
-          aria-label={t('ai.runtime.composer.environment')}
-          aria-haspopup="listbox"
-          aria-expanded={menu === 'environment'}
-          disabled={disabled}
-          onClick={() => onMenuChange(menu === 'environment' ? null : 'environment')}
-        >
-          <span>{environmentLabel}</span>
           <ChevronDown aria-hidden="true" />
         </button>
         {settingsStatus === 'pending' ? (

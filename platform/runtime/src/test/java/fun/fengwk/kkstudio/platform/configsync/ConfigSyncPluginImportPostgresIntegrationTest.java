@@ -96,6 +96,8 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
   private static final String MODEL_PROVIDER = "configsync-model-provider";
   private static final String MODEL_NAME = "configsync-model";
   private static final UUID OWNER_USER_ID = new UUID(0L, 1L);
+  private static final UUID MODEL_PROVIDER_ID = new UUID(0L, 2L);
+  private static final UUID MODEL_ID = new UUID(0L, 3L);
 
   /** 已补齐默认值的规范普通值文本：与 schema.resolveValues 输出恒等。 */
   private static final String VALUES_V1 =
@@ -212,7 +214,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
 
     // provider 服务是唯一真实库写入的替身：只在同一事务内真插一行 provider，用于证明它随插件失败一起回滚。
     providerService = mock(ProviderService.class);
-    when(providerService.importProvider(any(), any()))
+    when(providerService.importProvider(any(), any(), any()))
         .thenAnswer(
             invocation -> {
               jdbcClient
@@ -221,7 +223,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
                           + " (id, owner_user_id, name, provider_type, config)"
                           + " values (gen_random_uuid(), :ownerUserId, :name, 'openai', '{}'::jsonb)")
                   .param("ownerUserId", OWNER_USER_ID)
-                  .param("name", invocation.getArgument(0, ProviderCreateDTO.class).getName())
+                  .param("name", invocation.getArgument(1, ProviderCreateDTO.class).getName())
                   .update();
               return null;
             });
@@ -259,7 +261,9 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
                     "{\"promptAgentName\":\"" + DEPENDENCY_AGENT + "\"}")));
 
     // 计划与写入之间删除依赖：插件配置版本不变，CAS 无法发现它。
-    assertTrue(definitionRepository.deleteByName(DEPENDENCY_AGENT, 0L));
+    var dependency = definitionRepository.getByName(OWNER_USER_ID, DEPENDENCY_AGENT);
+    assertTrue(
+        definitionRepository.deleteById(OWNER_USER_ID, dependency.id(), dependency.version()));
 
     DomainException error = assertThrows(DomainException.class, () -> applyInTransaction(plan));
 
@@ -403,14 +407,19 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
   private static void seedAgentModel() {
     jdbcClient
         .sql(
-            "insert into provider (name, provider_type, config) values (:name, 'openai', '{}'::jsonb)")
+            "insert into provider (id, owner_user_id, name, provider_type, config)"
+                + " values (:id, :ownerUserId, :name, 'openai', '{}'::jsonb)")
+        .param("id", MODEL_PROVIDER_ID)
+        .param("ownerUserId", OWNER_USER_ID)
         .param("name", MODEL_PROVIDER)
         .update();
     jdbcClient
         .sql(
-            "insert into model (kind, provider_name, name, model_id, config)"
-                + " values ('MODEL', :provider, :name, :modelId, '{}'::jsonb)")
-        .param("provider", MODEL_PROVIDER)
+            "insert into model (id, owner_user_id, kind, provider_id, name, model_id, config)"
+                + " values (:id, :ownerUserId, 'MODEL', :providerId, :name, :modelId, '{}'::jsonb)")
+        .param("id", MODEL_ID)
+        .param("ownerUserId", OWNER_USER_ID)
+        .param("providerId", MODEL_PROVIDER_ID)
         .param("name", MODEL_NAME)
         .param("modelId", "synthetic-model")
         .update();
@@ -419,7 +428,11 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
   private static Agent agent(String name) {
     Agent agent =
         Agent.builder()
+            .id(UUID.randomUUID())
+            .ownerUserId(OWNER_USER_ID)
             .name(name)
+            .driver(BuiltinExecution.DRIVER)
+            .defaultModelId(MODEL_ID)
             .systemPrompt("prompt " + name)
             .execution(BuiltinExecution.of(new ModelSelection(MODEL_NAME, null)))
             .configJson("{\"tools\":[],\"skills\":[],\"subagents\":[]}")

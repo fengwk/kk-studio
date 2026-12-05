@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.harness.runtime.processor;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -53,9 +52,7 @@ final class TurnPlanBuilder {
       Supplier<UUID> idAllocator,
       Instant now,
       CompactionPreparation preparation,
-      boolean pendingNotificationInput,
-      boolean childThread,
-      String rootEnvironmentName) {
+      boolean pendingNotificationInput) {
     Objects.requireNonNull(sourcePath, "sourcePath");
     Objects.requireNonNull(reason, "reason");
     Objects.requireNonNull(plannedCommands, "plannedCommands");
@@ -83,12 +80,7 @@ final class TurnPlanBuilder {
     BranchSettings settings =
         identity != null
             ? identity.agent().settings()
-            : plannedSettings(
-                threadId,
-                sourcePath.baseSettings(),
-                consumedCommands,
-                childThread,
-                rootEnvironmentName);
+            : harvestReducer.reduce(threadId, sourcePath.baseSettings(), consumedCommands);
     UUID sessionId = sourcePath.root().sessionId();
     CandidateEntries candidates =
         new CandidateEntries(sessionId, sourcePath.head().id(), idAllocator, now);
@@ -140,21 +132,6 @@ final class TurnPlanBuilder {
           "INPUT plan requires at least one queued message or notification");
     }
     return consumedCommands;
-  }
-
-  /** 归约本轮 SET_*；子线程没有环境选择，本次 turn 仅冻结规划时执行根的环境。 */
-  private BranchSettings plannedSettings(
-      UUID threadId,
-      BranchSettings baseSettings,
-      List<ThreadCommand> consumedCommands,
-      boolean childThread,
-      String rootEnvironmentName) {
-    BranchSettings settings = harvestReducer.reduce(threadId, baseSettings, consumedCommands);
-    if (childThread) {
-      // 历史调用不随之后的切换改变，因此把执行根环境冻结进本次 turn 的配置。
-      settings = settings.withEnvironmentName(rootEnvironmentName);
-    }
-    return settings;
   }
 
   private static TurnIdentity identityForTurn(
@@ -228,7 +205,6 @@ final class TurnPlanBuilder {
                       value.sourceThreadId(),
                       value.message())));
           case SetExecutionCommandPayload ignored -> {}
-          case SetEnvironmentCommandPayload ignored -> {}
         }
       }
     }

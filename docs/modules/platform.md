@@ -53,8 +53,8 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 | --- | --- |
 | [catalog](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog) | Provider/Model/Agent 的名称寻址与 CAS；以 record、`JdbcClient` Repository（SQL、行锁与 CAS）和 Service（校验、引用保护与 DTO 投影）为主；`catalog/model` 另含模型配置的严格 codec、组配置与其能力派生、Variant 解析 |
 | [harness/model](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model) | Provider 解析、资源物化、Model admission 与流式网关 |
-| [harness/dto](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto) | Harness HTTP 请求/响应 DTO：command、target 与用户消息均为 `type` discriminator 的 sealed union；固定取值使用最终枚举，实体创建/更新时间字段为 `createdAt` / `updatedAt`，事件时刻使用各自语义化名称 |
-| [harness/http](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http) | Harness HTTP 边界：`/api/harness` 下的命令、Thread、模型请求调试与历史 Provider 请求；UUID/枚举参数类型化，命令接受返回 202 |
+| [harness/dto](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dto) | Harness HTTP 请求/响应 DTO：turn submission/receipt 定义公开用户输入；内部 command、target 与用户消息仍用 `type` discriminator 的 sealed union；固定取值使用最终枚举，实体创建/更新时间字段为 `createdAt` / `updatedAt`，事件时刻使用各自语义化名称 |
+| [harness/http](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http) | Harness HTTP 边界：`/api/harness` 下的 turns、Thread 控制、模型请求调试与历史 Provider 请求；turn submission 必须带 `Idempotency-Key` 并返回接受回执，HTTP 参数类型化 |
 | [catalog/tool](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/tool) | `RuntimeToolCatalog` 提供运行时工具目录查询 |
 | [harness/tool](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool) | 执行网关校验冻结绑定并终态化结果 |
 | [harness/tool/permission](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission) | Tool permission 的规则模型与有序求值、Bash 静态 surface 分析，以及部署范围 permission 快照的现读端口 `ToolSettingsProvider`；只产出策略候选 |
@@ -82,7 +82,7 @@ Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNoti
 
 Harness HTTP DTO 的 wire 契约由
 [`HarnessHttpDtoContractTest`](../../platform/runtime/src/test/java/fun/fengwk/kkstudio/platform/harness/dto/HarnessHttpDtoContractTest.java)
-锁定：sealed union 的 discriminator 与 explicit null、固定枚举、最终字段名，以及请求未知字段的 fail-closed 行为。
+锁定：turn submission 的 Start/Append 字段与 receipt、内部 sealed union 的 discriminator 与 explicit null、固定枚举、最终字段名，以及请求未知字段的 fail-closed 行为。公开用户输入使用 `/threads/{threadId}/turns`，不再通过 command-batch endpoint；该 POST 要求 `Idempotency-Key`，成功返回 200 和 `{sessionId, threadId, commandSequence, turnId}`。
 HTTP 上 Entry、命令与取消输入的 `payload`、工具调用的 `result` / `error` / `approval`、
 交互的 `approval`、Debug 的 `inputSchema` / `configuration`，以及 Agent/`ExecutionSelection` 的
 `settings` 均为 JSON 节点，结构由 Harness 的 canonical codec 定义；模型产生的
@@ -323,15 +323,7 @@ revision 不同但状态内容相同的快照不发布。发布失败或围栏�
 
 ## Catalog
 
-Provider 与 Agent 以不可变 `name` 寻址。Provider 的 `name` 与 `providerType` 只在创建时设置，
-更新请求不携带二者；换协议必须新建 Provider，再让模型改指向它。MODEL 与 MODEL GROUP 共用全局唯一的逻辑 `name`
-命名空间，并以 `type`（`MODEL`/`GROUP`）判别：MODEL 另以 `providerName` 指向 Provider，用独立的 `modelId` 保存发往上游的 wire
-模型标识；GROUP 只保存有序成员、`fallbackStatusCodes` 与 `cooldownSeconds`，不得携带
-`providerName`、`modelId` 或单模型配置。两类资源都通过 `/api/platform/models` 创建和查询，
-PUT/DELETE 使用 `/api/platform/models/{*name}`；列表直接返回数组。名称可以包含斜杠，客户端必须把逻辑名作为
-路径 tail 按 `/` 分段编码，保留层级分隔。变更携带 `expectedVersion`。PUT 整体替换可编辑属性；MODEL 更新请求体的 `name` 支持改名，同一事务更新
-引用，任何 CAS、类型变更或引用校验失败整体回滚。删除 MODEL 前校验 Agent 与 GROUP 入边，
-删除 GROUP 前校验 Agent 入边；Builtin Agent 引用由应用在持有模型行锁的同一事务中校验和更新。
+[个人目录](catalog.md)中的 Provider、Model、Model Group 与 Agent 按所有者隔离；数据库用 UUID 保存同所有者引用。模型改名不改变引用 ID。HTTP 变更使用 `expectedVersion`；模型逻辑名允许包含斜杠，客户端按 `/` 分段编码路径。
 
 GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Variant 必须已在该 MODEL 声明；
 禁止重复成员和嵌套组。`fallbackStatusCodes` 是必需但可为空的 HTTP 400–599 集合，元素去重；
@@ -339,10 +331,10 @@ GROUP 的成员顺序就是 Fill First 顺序，成员只能是 MODEL 且其 Var
 冻结的组版本隔离成员列表与冷却状态，调用开始后的组更新不混入本次调用。GROUP 的公开
 `config` 只是成员能力的只读派生摘要：上下文/输出取最小值（输出再受上下文约束），工具与推理
 能力取与、输入模态取交集；它不包含组级 pricing、variants 或 defaultVariant。
-Agent 被其它 Agent 的 subagents、插件普通配置、Workspace 默认设置、Session 或定时任务引用时不能删除，返回 `409 RESOURCE_IN_USE`。前两类引用在 Catalog 删除事务内核验；Workspace、Session 与定时任务由数据库外键约束并发写入。
+Agent 被其它 Agent 委派或被定时任务引用时不能硬删除，返回 `409 RESOURCE_IN_USE`。
 
 Provider credential 通过创建请求的可空 `SecretUpdate`（只接受 `SET`）或 PUT 的必填
-`SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入，常规响应只给 `{configured}` 安全投影；配置同步导出显式包含原值。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
+`SecretUpdate`（`KEEP`/`SET`/`CLEAR`）写入；目录响应只给 `{configured}` 安全投影。`promptCacheRetentions` 由 `providerType` 派生且只读。运行时类型取自
 [`ProviderType`](../../harness/model/src/main/java/fun/fengwk/kkstudio/harness/model/provider/ProviderType.java)：
 `openai`、`openai_responses`、`anthropic`、`google`，按精确 wire value 解析。`GET /api/platform/models/capabilities?providerName&modelId` 以 Provider 当前协议与端点、草稿 wire model ID 返回缓存选项、已知 TTL/写入倍率、默认档位及 `promptCacheState`（可配置、上游管理、由端点决定或不支持）；查询不要求先保存模型。模型创建、更新和配置导入均要求每个 variant 使用当前能力返回的可选档位；没有可选档位时，只接受能力返回的默认档位。切换 Provider 或模型后，编辑器保留草稿值，由用户明确选择有效档位；新变体使用当前默认档位。
 Provider 改址时，PUT 拒绝使已保存模型的档位失效的地址；配置同步的检查与导入按最终配置校验，可在同一份 YAML 中更新端点并修正受影响的模型。
@@ -374,22 +366,16 @@ TTL 缓存价和其他有效倍率，并提示统计费用可能低于实际账�
 非法价格与倍率仍拒绝整份候选价格；`region` 规则不支持。价格不支持的候选仍可填入其他模型信息，
 并保留已有价格，不用零价覆盖。
 
-Agent 定义以 `execution: {driver, settings}` 选择执行后端，格式与 Thread 的
-`ExecutionSelection` 相同。写入和导入预检先根据实际注册的 Driver 校验 settings；
-当前提供 `builtin`，其 settings 精确为 `{modelName, variant}`，`variant: null` 表示
-使用单 MODEL 的默认 Variant，GROUP 不允许指定组级 Variant。Builtin 适配在写事务中
-锁定并校验模型和显式 Variant；模型改名仅更新指向它的 Builtin Agent 并推进其版本，
-模型或 Variant 被引用时阻止删除，不解释其他 Driver 的 settings。
-Agent 的 `config` 另保存工具名、Agent Skills 名称列表和 subagents；工具候选在写入时校验，技能名称只校验格式和唯一性。子 Agent 使用执行根当前 Environment。
-
-Agent 没有系统持有的所有权类型：目录中的每个 Agent 都由用户创建、编辑与删除，`execution` 必须配置。
+Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。
 
 ## 命令接受、产品归属与派发
 
+[`HarnessTurnSubmissionService`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessTurnSubmissionService.java)
+在产品授权与放置锁之后调用 Runtime 接受 Start/Append turn，检查 `Idempotency-Key` 并返回稳定接受回执；回合输入不再经公开 command-batch endpoint。
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
-在同一物理事务内接受命令：`createSession` 供 Workspace 创建 Session 并接受首条命令，`acceptOnThread` 供既有 Thread 续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
+仍在同一物理事务内提供内部命令接受：`createSession` 供 Workspace 原子创建 Session、ROOT、Thread 并接受首条命令，`acceptOnThread` 供定时及其它内部调用续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；需要获取 Harness 行锁的读取先锁定可见放置。不具备成员资格与目标不存在返回相同的 404。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread 快照、执行控制和 Session 附件访问，不提供 Session CRUD。
+Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受由 `HarnessTurnAuthorization` 在 Workspace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
 
 

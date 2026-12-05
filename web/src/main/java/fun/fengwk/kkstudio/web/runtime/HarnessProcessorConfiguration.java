@@ -31,6 +31,7 @@ import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
@@ -41,7 +42,6 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -81,15 +81,12 @@ public class HarnessProcessorConfiguration {
       SystemSettingsSnapshot systemSettingsSnapshot,
       ProviderRepository agentProviderRepository,
       ProviderConfigurationCodec providerConfigurationCodec) {
-    return providerName -> {
-      // live 路径绝不允许 null/blank：冻结 Provider 身份来自 Invocation；未知名称才按“继承系统名单”处理。
-      Objects.requireNonNull(providerName, "providerName");
-      if (providerName.isBlank()) {
-        throw new IllegalArgumentException("providerName must not be blank");
-      }
+    return providerKey -> {
+      var identity = FrozenModelIdentity.decode(providerKey);
       SystemSettings.AiRuntime aiRuntime = systemSettingsSnapshot.get().aiRuntime();
       List<Integer> effective = aiRuntime.modelHttpRetryStatusCodes();
-      Provider provider = agentProviderRepository.getByName(providerName);
+      Provider provider =
+          agentProviderRepository.getById(identity.ownerUserId(), identity.assetId());
       if (provider != null) {
         List<Integer> override =
             providerConfigurationCodec.readHttpRetryStatusCodes(provider.configJson());

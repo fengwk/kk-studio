@@ -1,6 +1,4 @@
 import {
-  type HarnessCommandCreateDTO,
-  copyExecutionSettings,
   createBuiltinExecution,
   getBuiltinModelSelection,
   isSameExecution,
@@ -35,7 +33,7 @@ export function branchDraftFromBranchSettings(
   return {
     agentName: settings.agentName,
     execution: settings.execution,
-    environmentName: settings.environmentName,
+    environmentName: null,
     yoloEnabled,
   }
 }
@@ -45,35 +43,6 @@ export function branchDraftsEqual(left: BranchDraft, right: BranchDraft): boolea
     && isSameExecution(left.execution, right.execution)
     && left.environmentName === right.environmentName
     && left.yoloEnabled === right.yoloEnabled
-}
-
-/**
- * 构建 effective base 与 draft 之间的最小执行与环境 settings command diff。
- */
-export function buildBranchDiffCommands(
-  base: BranchDraft,
-  draft: BranchDraft,
-  createCommandId: () => string,
-): HarnessCommandCreateDTO[] {
-  const commands: HarnessCommandCreateDTO[] = []
-  if (!isSameExecution(base.execution, draft.execution)) {
-    commands.push({
-      type: 'SET_EXECUTION',
-      idempotencyKey: createCommandId(),
-      execution: {
-        driver: draft.execution.driver,
-        settings: copyExecutionSettings(draft.execution.settings),
-      },
-    })
-  }
-  if (base.environmentName !== draft.environmentName) {
-    commands.push({
-      type: 'SET_ENVIRONMENT',
-      idempotencyKey: createCommandId(),
-      environmentName: draft.environmentName,
-    })
-  }
-  return commands
 }
 
 /**
@@ -131,17 +100,6 @@ function applySettingCommand(base: BranchDraft, command: HarnessThreadCommandDTO
                 : base.execution.settings,
             },
           }
-        }
-      }
-      return base
-    }
-    case 'SET_ENVIRONMENT': {
-      if (Object.hasOwn(payload, 'environmentName')) {
-        if (typeof payload.environmentName === 'string') {
-          return { ...base, environmentName: payload.environmentName }
-        }
-        if (payload.environmentName === null) {
-          return { ...base, environmentName: null }
         }
       }
       return base

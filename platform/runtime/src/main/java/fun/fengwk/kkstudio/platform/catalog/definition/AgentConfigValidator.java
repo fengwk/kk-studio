@@ -4,6 +4,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
+import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
@@ -42,6 +43,9 @@ public final class AgentConfigValidator {
         ToolContribution contribution = lease.catalog().findTool(toolName).orElse(null);
         if (contribution == null) {
           throw DomainException.validation("agent", "unknown agent tool: " + toolName);
+        }
+        if (!BuiltinHarnessContributor.ID.equals(contribution.id().contributorId())) {
+          throw DomainException.validation("agent", "tool is not builtin: " + toolName);
         }
         if (contribution.definition().visibility() != ToolVisibility.SELECTABLE) {
           throw DomainException.validation(

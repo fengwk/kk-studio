@@ -9,19 +9,23 @@ import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.List;
+import java.util.UUID;
 
-/** {@code agent} 读取路径的真实 SQL 覆盖：listAll 排序、count 与 jsonb 引用检查。 */
+/**
+ * PostgreSQL checks for owner isolation, active references, archive filtering and safe projection.
+ */
 class AgentRepositoryIntegrationTest {
-
   private static JdbcClient jdbcClient;
-
-  private AgentRepository store;
+  private AgentRepository repository;
+  private UUID owner;
+  private UUID otherOwner;
+  private UUID modelId;
+  private UUID childId;
 
   @BeforeAll
   static void beforeAll() {
@@ -40,53 +44,88 @@ class AgentRepositoryIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
-    store = new AgentRepository(jdbcClient);
-  }
-
-  /** listAll 按 name 升序列出全部行。 */
-  @Test
-  void listAllOrdersByName() {
-    insert("alpha", "{\"subagents\":[\"beta\"]}");
-    insert("beta", "{}");
-
-    assertThat(store.listAll()).extracting(Agent::name).containsExactly("alpha", "beta");
-  }
-
-  /** existsReferencingSubagent 按 config jsonb 形状判定。 */
-  @Test
-  void referenceChecksMatchJsonbShape() {
-    insert("parent", "{\"subagents\":[\"target\"],\"skills\":[\"skill\"]}");
-    insert("target", "{}");
-
-    assertThat(store.existsReferencingSubagent("target")).isTrue();
-    assertThat(store.existsReferencingSubagent("parent")).isFalse();
-  }
-
-  private void insert(String name, String configJson) {
-    long id = System.nanoTime();
-    String providerName = "prov-" + id;
-    String modelName = "mod-" + id;
+    repository = new AgentRepository(jdbcClient);
+    owner = UUID.randomUUID();
+    otherOwner = UUID.randomUUID();
+    modelId = UUID.randomUUID();
+    childId = UUID.randomUUID();
+    insertUser(owner, "owner" + owner.toString().substring(0, 8));
+    insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    UUID providerId = UUID.randomUUID();
     jdbcClient
         .sql(
-            "insert into provider (name, provider_type, config) values (:name, 'openai', '{}'::jsonb)")
-        .param("name", providerName)
+            "insert into provider(id,owner_user_id,name,provider_type,config) values"
+                + " (:id,:owner,'provider','openai','{}'::jsonb)")
+        .param("id", providerId)
+        .param("owner", owner)
         .update();
     jdbcClient
         .sql(
-            "insert into model (name, kind, provider_name, model_id, config)"
-                + " values (:model, 'MODEL', :provider, :modelId, '{}'::jsonb)")
-        .param("provider", providerName)
-        .param("model", modelName)
-        .param("modelId", "wire-" + id)
+            "insert into model(id,owner_user_id,name,kind,provider_id,model_id,config) values"
+                + " (:id,:owner,'default','MODEL',:provider,'wire-model','{}'::jsonb)")
+        .param("id", modelId)
+        .param("owner", owner)
+        .param("provider", providerId)
         .update();
+  }
 
-    assertThat(
-            store.create(
-                Agent.builder()
-                    .name(name)
-                    .execution(BuiltinExecution.of(ModelSelection.model(modelName, null)))
-                    .configJson(configJson)
-                    .build()))
-        .isTrue();
+  @Test
+  void ownerReferencesArchiveAndProjectionAreScoped() {
+    Agent child = local(childId, owner, "child");
+    repository.create(child);
+    UUID parentId = UUID.randomUUID();
+    Agent parent =
+        Agent.builder()
+            .id(parentId)
+            .ownerUserId(owner)
+            .name("parent")
+            .driver("builtin")
+            .defaultModelId(modelId)
+            .systemPrompt("prompt")
+            .tools(List.of("read"))
+            .skills(List.of("skill"))
+            .subagentIds(List.of(childId))
+            .version(0L)
+            .build();
+    repository.create(parent);
+
+    assertThat(repository.getByName(owner, "PARENT").subagentIds()).containsExactly(childId);
+    assertThat(repository.getByName(otherOwner, "parent")).isNull();
+    assertThat(repository.lockReferences(owner, modelId, List.of(childId))).isTrue();
+    assertThat(repository.lockReferences(otherOwner, modelId, List.of(childId))).isFalse();
+    assertThat(repository.sharedProjection(owner, parentId))
+        .isEqualTo(new AgentSharedProjection(parentId, "parent", null, "builtin", null));
+
+    assertThat(repository.archive(owner, parentId, 0L)).isTrue();
+    assertThat(repository.listAll(owner))
+        .extracting(Agent::name)
+        .containsExactly("child", "parent");
+    assertThat(repository.sharedProjection(owner, parentId)).isNull();
+  }
+
+  private void insertUser(UUID id, String username) {
+    jdbcClient
+        .sql(
+            "insert into studio_user(id,username,password_hash,role) values"
+                + " (:id,:name,'test-hash','USER')")
+        .param("id", id)
+        .param("name", username)
+        .update();
+  }
+
+  private static Agent local(UUID id, UUID owner, String name) {
+    return Agent.builder()
+        .id(id)
+        .ownerUserId(owner)
+        .name(name)
+        .description(name)
+        .driver("local")
+        .runtime("pi")
+        .tools(List.of())
+        .skills(List.of())
+        .subagentIds(List.of())
+        .launchArgs(List.of())
+        .version(0L)
+        .build();
   }
 }

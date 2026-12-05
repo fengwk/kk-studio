@@ -27,7 +27,7 @@ import java.util.List;
 class CompactionTurnsTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.EPOCH;
 
   @Test

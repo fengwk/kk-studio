@@ -317,8 +317,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     var settings =
         new BranchSettings(
             "default-assistant",
-            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")),
-            null);
+            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")));
     UUID start =
         insertEntry(session, head, new TurnStartPayload(TurnStartReason.INPUT, settings, thread));
     UUID cut =
@@ -434,8 +433,7 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     var settings =
         new BranchSettings(
             "default-assistant",
-            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")),
-            null);
+            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")));
     UUID start =
         insertEntry(session, head, new TurnStartPayload(TurnStartReason.INPUT, settings, thread));
     UUID input =

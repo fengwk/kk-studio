@@ -38,7 +38,6 @@ function snapshot(
       branchSettings: {
         agentName: 'agent',
         execution: { driver: 'builtin', settings: {} },
-        environmentName: null,
       },
       createdAt: 0,
       updatedAt: 0,

@@ -1,12 +1,12 @@
 import { request } from '@/shared/api/client'
+import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import type {
-  HarnessAcceptedCommandsDTO,
   HarnessExecutionAbandonDTO,
   HarnessManualCompactionDTO,
   HarnessModelRequestDebugDTO,
   HarnessModelRequestDebugRequestDTO,
   HarnessProviderRequestPreviewDTO,
-  HarnessThreadCommandBatchDTO,
+  HarnessTurnReceiptDTO,
   HarnessThreadCompactDTO,
   HarnessThreadCompactResultDTO,
   HarnessThreadDTO,
@@ -18,6 +18,23 @@ import type {
   HarnessToolApprovalDTO,
   ToolInvocationDTO,
 } from '@/shared/api/generated/contracts'
+
+import type {
+  HarnessModelSelectionDTO,
+  HarnessUserMessageContentDTO,
+} from '@/shared/api/generated/contracts'
+
+export type HarnessThreadTurnRequest =
+  | {
+      expectedHeadEntryId: string
+      agentId: string
+      modelOverride?: HarnessModelSelectionDTO
+      contents: HarnessUserMessageContentDTO[]
+    }
+  | {
+      turnId: string
+      contents: HarnessUserMessageContentDTO[]
+    }
 
 interface GetThreadSnapshotOptions {
   afterEntryId?: string | null
@@ -34,18 +51,20 @@ interface GetCompactionAvailabilityOptions {
 
 /** Harness runtime 的 UI 调用入口；路由、参数与响应类型全部来自生成契约。 */
 export const harnessService = {
-  /**
-   * 既有 Thread 的通用命令写入口：服务端从 path 解析 Session 与 owner 之外的授权，
-   * 客户端只提交 CAS 游标与命令，不包含产品 owner。
-   */
-  acceptThreadCommandBatch: (
+  /** 既有执行根的开轮与追加；写授权来自认证账号和服务端的会话放置。 */
+  sendThreadTurn: (
     threadId: string,
-    data: HarnessThreadCommandBatchDTO,
-  ): Promise<HarnessAcceptedCommandsDTO> =>
-    request('POST /api/harness/threads/{threadId}/command-batches', {
-      path: { threadId },
-      body: data,
-    }),
+    data: HarnessThreadTurnRequest,
+    idempotencyKey: string,
+  ): Promise<HarnessTurnReceiptDTO> => {
+    const body = 'turnId' in data ? data : {
+      expectedHeadEntryId: data.expectedHeadEntryId,
+      agentId: data.agentId,
+      ...(data.modelOverride ? { modelOverride: createBuiltinExecution(data.modelOverride) } : {}),
+      contents: data.contents,
+    }
+    return request('POST /api/harness/threads/{threadId}/turns', { path: { threadId }, body }, { idempotencyKey })
+  },
 
   getThreadSnapshot: (
     threadId: string,
@@ -109,21 +128,19 @@ export const harnessService = {
 
   setThreadYolo: (
     threadId: string,
-    data: HarnessThreadYoloUpdateDTO,
+    data: HarnessThreadYoloUpdateDTO & { turnId: string },
   ): Promise<HarnessThreadDTO> =>
-    request('PUT /api/harness/threads/{threadId}/yolo', {
-      path: { threadId },
-      body: data,
-    }),
+    (request as unknown as (route: string, args: { path: { threadId: string }; body: typeof data }) => Promise<HarnessThreadDTO>)(
+      'PUT /api/harness/threads/{threadId}/yolo', { path: { threadId }, body: data },
+    ),
 
   stopThread: (
     threadId: string,
-    data: HarnessThreadStopDTO,
+    data: HarnessThreadStopDTO & { turnId: string },
   ): Promise<HarnessThreadStopResultDTO> =>
-    request('POST /api/harness/threads/{threadId}/stop', {
-      path: { threadId },
-      body: data,
-    }),
+    (request as unknown as (route: string, args: { path: { threadId: string }; body: typeof data }) => Promise<HarnessThreadStopResultDTO>)(
+      'POST /api/harness/threads/{threadId}/stop', { path: { threadId }, body: data },
+    ),
 
   /**
    * 显式放弃等待一个未确认退出事实。服务端按 `(threadId, executionId, expectedVersion)`
@@ -142,10 +159,11 @@ export const harnessService = {
   decideApproval: (
     threadId: string,
     toolInvocationId: string,
-    data: HarnessToolApprovalDTO,
+    data: HarnessToolApprovalDTO & { turnId: string },
   ): Promise<ToolInvocationDTO> =>
-    request('PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval', {
-      path: { threadId, toolInvocationId },
-      body: data,
-    }),
+    (request as unknown as (route: string, args: { path: { threadId: string; toolInvocationId: string }; body: typeof data }) => Promise<ToolInvocationDTO>)(
+      'PUT /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/approval', {
+        path: { threadId, toolInvocationId }, body: data,
+      },
+    ),
 }

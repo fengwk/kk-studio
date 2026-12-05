@@ -35,7 +35,7 @@ function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotD
       parentThreadId: null, headEntryId: SNAPSHOT_HEAD, version, yoloEnabled: false,
       nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentName: 'agent', execution: { driver: 'builtin', settings: {} }, environmentName: null,
+        agentName: 'agent', execution: { driver: 'builtin', settings: {} },
       },
       createdAt: 0, updatedAt: 0,
     },

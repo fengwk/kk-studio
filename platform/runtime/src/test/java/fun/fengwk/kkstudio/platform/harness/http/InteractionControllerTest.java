@@ -22,7 +22,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -47,6 +47,7 @@ class InteractionControllerTest {
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(ACTOR, "tester", StudioRole.USER);
   private static final UUID SUBMISSION = new UUID(0L, 102);
+  private static final UUID TURN = new UUID(0L, 103);
 
   private InteractionQueryService queryService;
   private InteractionService interactionService;
@@ -159,9 +160,9 @@ class InteractionControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"type":"ANSWER","submissionId":"%s","answers":[["optionA","optionB"],["optionC"]]}
+                    {"type":"ANSWER","submissionId":"%s","turnId":"%s","questionId":"%s","answers":[["optionA","optionB"],["optionC"]]}
                     """
-                        .formatted(SUBMISSION))
+                        .formatted(SUBMISSION, TURN, INVOCATION))
                 .requestAttr(
                     StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
                     new StudioPrincipal(ACTOR, "alice", StudioRole.USER)))
@@ -172,13 +173,14 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.actor").value(ACTOR.toString()))
         .andExpect(jsonPath("$.materialized").value(false));
 
-    ArgumentCaptor<ToolInputSubmissionCommand> captor =
-        ArgumentCaptor.forClass(ToolInputSubmissionCommand.class);
+    ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
+        ArgumentCaptor.forClass(TurnToolInputSubmissionCommand.class);
     verify(interactionService)
         .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
-    ToolInputSubmissionCommand command = captor.getValue();
+    TurnToolInputSubmissionCommand command = captor.getValue();
     assertEquals(THREAD, command.threadId());
-    assertEquals(INVOCATION, command.toolInvocationId());
+    assertEquals(INVOCATION, command.questionId());
+    assertEquals(TURN, command.turnId());
     assertEquals(SUBMISSION, command.submissionId());
     assertEquals(ACTOR.toString(), command.actor());
     assertFalse(command.declined());
@@ -205,9 +207,9 @@ class InteractionControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"type":"DECLINE","submissionId":"%s"}
+                    {"type":"DECLINE","submissionId":"%s","turnId":"%s"}
                     """
-                        .formatted(SUBMISSION))
+                        .formatted(SUBMISSION, TURN))
                 .requestAttr(
                     StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
                     new StudioPrincipal(ACTOR, "alice", StudioRole.USER)))
@@ -215,11 +217,11 @@ class InteractionControllerTest {
         .andExpect(jsonPath("$.actor").value(ACTOR.toString()))
         .andExpect(jsonPath("$.materialized").value(true));
 
-    ArgumentCaptor<ToolInputSubmissionCommand> captor =
-        ArgumentCaptor.forClass(ToolInputSubmissionCommand.class);
+    ArgumentCaptor<TurnToolInputSubmissionCommand> captor =
+        ArgumentCaptor.forClass(TurnToolInputSubmissionCommand.class);
     verify(interactionService)
         .submitInput(eq(new StudioPrincipal(ACTOR, "alice", StudioRole.USER)), captor.capture());
-    ToolInputSubmissionCommand command = captor.getValue();
+    TurnToolInputSubmissionCommand command = captor.getValue();
     assertTrue(command.declined());
     assertEquals(List.of(), command.answers());
     assertEquals(ACTOR.toString(), command.actor());

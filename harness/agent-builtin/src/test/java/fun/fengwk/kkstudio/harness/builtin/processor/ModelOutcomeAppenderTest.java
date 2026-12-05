@@ -55,8 +55,7 @@ class ModelOutcomeAppenderTest {
   private static final UUID REQUEST_HEAD_ID = id(4);
   private static final Instant NOW = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          "agent", BuiltinExecution.of(ModelSelection.model("model", "default")), null);
+      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "default")));
 
   @Test
   void appendsEffortFromDurableGroupMemberAndStoresOffAsNull() {

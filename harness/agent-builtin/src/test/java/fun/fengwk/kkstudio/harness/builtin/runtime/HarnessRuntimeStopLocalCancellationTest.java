@@ -212,7 +212,7 @@ class HarnessRuntimeStopLocalCancellationTest {
     InMemoryBuiltinHarnessStore store = new InMemoryBuiltinHarnessStore();
     FakeAgentDriver fakeDriver = new FakeAgentDriver("fake-driver");
     BranchSettings fakeSettings =
-        new BranchSettings("fake-agent", new ExecutionSelection(fakeDriver.id(), "{}"), null);
+        new BranchSettings("fake-agent", new ExecutionSelection(fakeDriver.id(), "{}"));
     HarnessRuntimeTestSupport.ModelFreeMultiToolBaseline baseline =
         HarnessRuntimeTestSupport.seedModelFreeToolBaseline(store, 2, fakeSettings);
     List<UUID> ids = baseline.toolIds();

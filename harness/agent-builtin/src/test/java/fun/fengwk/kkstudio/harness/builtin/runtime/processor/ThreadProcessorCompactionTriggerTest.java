@@ -76,7 +76,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
             4096L,
             CONTEXT_WINDOW,
             MAX_OUTPUT_TOKENS,
-            new BranchSettings("compaction", compactor, null)));
+            new BranchSettings("compaction", compactor)));
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
@@ -138,7 +138,7 @@ class ThreadProcessorCompactionTriggerTest extends ThreadProcessorTestBase {
             4096L,
             CONTEXT_WINDOW,
             MAX_OUTPUT_TOKENS,
-            new BranchSettings("compaction", compactor, null)));
+            new BranchSettings("compaction", compactor)));
 
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(threadId));
 

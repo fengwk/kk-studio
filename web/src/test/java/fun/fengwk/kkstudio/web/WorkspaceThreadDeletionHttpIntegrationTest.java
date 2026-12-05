@@ -80,8 +80,7 @@ class WorkspaceThreadDeletionHttpIntegrationTest extends WebPostgresTestSupport 
     BranchSettings settings =
         new BranchSettings(
             "default-assistant",
-            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")),
-            null);
+            BuiltinExecution.of(ModelSelection.model("acceptance-stub", "default")));
     UUID start =
         insertEntry(
             session,

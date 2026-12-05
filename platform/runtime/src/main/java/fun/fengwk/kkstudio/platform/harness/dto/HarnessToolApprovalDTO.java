@@ -11,6 +11,9 @@ import org.jspecify.annotations.Nullable;
  */
 @Data
 public class HarnessToolApprovalDTO {
+  /** 必填活动回合 ID（canonical UUID string）。 */
+  private String turnId;
+
   /** 必填审批决策：ALLOW 放行并恢复 invocation，DENY 终止 invocation。 */
   private Decision decision;
 

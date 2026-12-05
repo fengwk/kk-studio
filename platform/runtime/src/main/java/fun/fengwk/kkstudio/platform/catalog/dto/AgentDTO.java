@@ -1,37 +1,32 @@
 package fun.fengwk.kkstudio.platform.catalog.dto;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
-/** 全局 Agent 的公开表示。 */
+/** Public Agent projection. Provider credentials are never included. */
 @Data
 public class AgentDTO {
-
-  /** Agent 唯一名（资源路由身份）：非空白、不得包含 {@code '/'}、≤64 字符。 */
+  private UUID id;
   private String name;
-
-  /** 可空描述（text，无长度上限）。 */
   private @Nullable String description;
-
-  /** 可空系统提示词。 */
+  private String driver;
   private @Nullable String systemPrompt;
-
-  /** 当前执行选择。 */
-  @JsonInclude(JsonInclude.Include.ALWAYS)
-  private @Nullable HarnessExecutionSelectionDTO execution;
-
-  /** 结构化执行配置（tools/skills/subagents），来自持久化的 config JSONB 列。 */
-  private AgentConfigDTO config;
-
-  /** 非负版本号；客户端每次更新时必须回传。 */
+  private @Nullable UUID defaultModelId;
+  private @Nullable String variant;
+  private List<String> tools = List.of();
+  private List<String> skills = List.of();
+  private List<UUID> subagentIds = List.of();
+  private @Nullable String runtime;
+  private @Nullable String model;
+  private @Nullable String effort;
+  private @Nullable String nativeAgent;
+  private List<String> launchArgs = List.of();
+  private boolean archived;
   private Long version;
-
-  /** 创建时间（UTC Instant）。 */
   private Instant createdAt;
-
-  /** 更新时间（UTC Instant）。 */
   private Instant updatedAt;
 }

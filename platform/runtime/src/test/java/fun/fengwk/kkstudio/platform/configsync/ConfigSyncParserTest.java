@@ -614,7 +614,7 @@ class ConfigSyncParserTest {
 
     assertEquals(
         List.of("missing-skill", "another-name"),
-        document.agents().getFirst().properties().getConfig().getSkills());
+        document.agents().getFirst().properties().getSkills());
     assertTrue(document.skipped().isEmpty());
   }
 

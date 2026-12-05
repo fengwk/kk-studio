@@ -19,7 +19,6 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CommandValueValidation;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -36,8 +35,7 @@ import java.util.UUID;
  * Typed Thread command payload 的严格、确定性 JSON codec。
  *
  * <p>command type 本身不编码：durable {@code command_type} 单列与 HTTP DTO 外层 discriminator 负责类型。
- * USER/CUSTOM 的 {@code message} 子树委派 {@link AgentMessageJsonCodec}；SET_EXECUTION 携带 Driver
- * 与设置；SET_ENVIRONMENT 携带 nullable Environment 名（null 表示解除 环境选择）。
+ * USER/CUSTOM 的 {@code message} 子树委派 {@link AgentMessageJsonCodec}；SET_EXECUTION 携带 Driver 与设置。
  *
  * <p>codec 边界拒绝：未知 / 缺失 / 错误类型 / 显式 JSON null（除规定 optional 字段）；trailing token（共享 {@link
  * ObjectMapper} 启用 {@link DeserializationFeature#FAIL_ON_TRAILING_TOKENS}）；duplicate field（启用
@@ -52,7 +50,6 @@ public final class ThreadCommandPayloadJsonCodec {
   private static final Set<String> USER_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> CUSTOM_MESSAGE_FIELDS = orderedSet("message");
   private static final Set<String> SET_EXECUTION_FIELDS = orderedSet("execution");
-  private static final Set<String> SET_ENVIRONMENT_FIELDS = orderedSet("environmentName");
   private static final Set<String> NOTIFICATION_FIELDS =
       orderedSet("notificationId", "kind", "sourceThreadId", "message");
 
@@ -115,7 +112,6 @@ public final class ThreadCommandPayloadJsonCodec {
       case USER_MESSAGE -> decodeUserMessage(root);
       case CUSTOM_MESSAGE -> decodeCustomMessage(root);
       case SET_EXECUTION -> decodeSetExecution(root);
-      case SET_ENVIRONMENT -> decodeSetEnvironment(root);
       case NOTIFICATION -> decodeNotification(root);
     };
   }
@@ -160,16 +156,6 @@ public final class ThreadCommandPayloadJsonCodec {
       case SetExecutionCommandPayload value -> NODES
           .objectNode()
           .set("execution", ExecutionSelectionJsonCodec.encode(value.execution()));
-      case SetEnvironmentCommandPayload value -> {
-        ObjectNode node = NODES.objectNode();
-        // environmentName 必须显式存在：null 表示解除环境选择，与「字段缺失」严格区分。
-        if (value.environmentName() == null) {
-          node.putNull("environmentName");
-        } else {
-          node.put("environmentName", value.environmentName());
-        }
-        yield node;
-      }
       case NotificationCommandPayload value -> {
         ObjectNode node = NODES.objectNode();
         node.put("notificationId", value.notificationId().toString());
@@ -203,26 +189,6 @@ public final class ThreadCommandPayloadJsonCodec {
     requireFields(node, SET_EXECUTION_FIELDS, "SET_EXECUTION");
     return new SetExecutionCommandPayload(
         ExecutionSelectionJsonCodec.decode(node.get("execution"), "SET_EXECUTION.execution"));
-  }
-
-  private static SetEnvironmentCommandPayload decodeSetEnvironment(JsonNode value) {
-    ObjectNode node = object(value, "SET_ENVIRONMENT");
-    requireFields(node, SET_ENVIRONMENT_FIELDS, "SET_ENVIRONMENT");
-    return new SetEnvironmentCommandPayload(
-        nullableEnvironmentName(node, "environmentName", "SET_ENVIRONMENT"));
-  }
-
-  /** 解码可空 Environment 名：text 或 null；其他类型（含对象/数组）确定性拒绝。 */
-  private static String nullableEnvironmentName(ObjectNode node, String field, String context) {
-    JsonNode value = node.get(field);
-    if (value.isNull()) {
-      return null;
-    }
-    if (!value.isString()) {
-      throw new IllegalArgumentException(context + "." + field + " must be text or null");
-    }
-    return CommandValueValidation.requireCanonicalEnvironmentName(
-        value.stringValue(), context + "." + field);
   }
 
   private static NotificationCommandPayload decodeNotification(JsonNode value) {

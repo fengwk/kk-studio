@@ -871,7 +871,7 @@ public final class ThreadProcessorTestSupport {
   }
 
   static BranchSettings branchSettings() {
-    return new BranchSettings("agent", BuiltinExecution.of(builtinExecutionModel()), null);
+    return new BranchSettings("agent", BuiltinExecution.of(builtinExecutionModel()));
   }
 
   /** Resolver 成功后的 INPUT TurnStart：owner 为创建 Thread，contextWindow 已冻结。 */
@@ -1317,7 +1317,7 @@ public final class ThreadProcessorTestSupport {
               4096L,
               CONTEXT_WINDOW,
               MAX_OUTPUT_TOKENS,
-              new BranchSettings("compaction", compactorExecution, null));
+              new BranchSettings("compaction", compactorExecution));
         }
         return new TurnResolver.Resolved(
             requestFor(path.baseSettings()), CONTEXT_WINDOW, MAX_OUTPUT_TOKENS);

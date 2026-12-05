@@ -13,20 +13,29 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheState;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelCapabilitiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.PromptCacheOptionDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelPricingPreviewService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 
 import java.util.List;
+import java.util.UUID;
 
 /** Verifies the read-only draft capability endpoint and its query parameter contract. */
 class ModelControllerTest {
 
+  private final UUID ownerUserId = UUID.randomUUID();
+  private final StudioPrincipal principal =
+      new StudioPrincipal(ownerUserId, "model-owner", StudioRole.USER);
   private final ModelService modelService = mock(ModelService.class);
   private final MockMvc mvc =
       MockMvcBuilders.standaloneSetup(
               new ModelController(modelService, new ModelPricingPreviewService()))
+          .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
           .build();
 
   @Test
@@ -35,10 +44,12 @@ class ModelControllerTest {
     capabilities.setPromptCacheOptions(List.of());
     capabilities.setDefaultPromptCacheRetention(PromptCacheRetention.NONE);
     capabilities.setPromptCacheState(PromptCacheState.PROVIDER_MANAGED);
-    when(modelService.capabilities("gemini", "gemini-2.5-pro")).thenReturn(capabilities);
+    when(modelService.capabilities(ownerUserId, "gemini", "gemini-2.5-pro"))
+        .thenReturn(capabilities);
 
     mvc.perform(
             get("/api/platform/models/capabilities")
+                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal)
                 .param("providerName", "gemini")
                 .param("modelId", "gemini-2.5-pro"))
         .andExpect(status().isOk())
@@ -46,7 +57,7 @@ class ModelControllerTest {
         .andExpect(jsonPath("$.defaultPromptCacheRetention").value("NONE"))
         .andExpect(jsonPath("$.promptCacheState").value("PROVIDER_MANAGED"));
 
-    verify(modelService).capabilities("gemini", "gemini-2.5-pro");
+    verify(modelService).capabilities(ownerUserId, "gemini", "gemini-2.5-pro");
   }
 
   @Test
@@ -59,10 +70,11 @@ class ModelControllerTest {
     capabilities.setPromptCacheOptions(List.of(option));
     capabilities.setDefaultPromptCacheRetention(PromptCacheRetention.SHORT);
     capabilities.setPromptCacheState(PromptCacheState.CONFIGURABLE);
-    when(modelService.capabilities("p", "gpt-5.6")).thenReturn(capabilities);
+    when(modelService.capabilities(ownerUserId, "p", "gpt-5.6")).thenReturn(capabilities);
 
     mvc.perform(
             get("/api/platform/models/capabilities")
+                .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal)
                 .param("providerName", "p")
                 .param("modelId", "gpt-5.6"))
         .andExpect(status().isOk())
@@ -72,6 +84,6 @@ class ModelControllerTest {
         .andExpect(jsonPath("$.defaultPromptCacheRetention").value("SHORT"))
         .andExpect(jsonPath("$.promptCacheState").value("CONFIGURABLE"));
 
-    verify(modelService).capabilities("p", "gpt-5.6");
+    verify(modelService).capabilities(ownerUserId, "p", "gpt-5.6");
   }
 }

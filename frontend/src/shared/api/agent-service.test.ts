@@ -42,10 +42,9 @@ describe('agentService', () => {
   })
 
   /**
-   * 测试意图：验证 Provider、Model 和 Agent 的增删改端点，
-   * 特别验证 Model 的 PUT/DELETE 端点使用尾段通配身份。
+   * Tests resource mutations, including UUID-based Agent fields and versioned archive routing.
    */
-  it('maps provider, model and agent mutations to name-based CRUD endpoints', async () => {
+  it('maps provider, model and agent mutations to their catalog endpoints', async () => {
     const providerBody: ProviderCreateDTO = {
       name: 'minimax',
       providerType: 'openai',
@@ -75,9 +74,18 @@ describe('agentService', () => {
     const agentBody: AgentCreateDTO = {
       name: 'default-assistant',
       description: null,
+      driver: 'builtin',
       systemPrompt: null,
-      execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-      config: { tools: [], skills: [], subagents: [] },
+      defaultModelId: '00000000-0000-4000-8000-000000000001',
+      variant: 'default',
+      tools: [],
+      skills: [],
+      subagentIds: [],
+      runtime: null,
+      model: null,
+      effort: null,
+      nativeAgent: null,
+      launchArgs: [],
     }
     const updateProviderBody: ProviderUpdateDTO = {
       credential: { operation: 'KEEP' },
@@ -108,9 +116,18 @@ describe('agentService', () => {
     const updateAgentBody: AgentUpdateDTO = {
       description: 'updated',
       expectedVersion: '9',
+      driver: 'builtin',
       systemPrompt: null,
-      execution: { driver: 'builtin', settings: { modelName: 'MiniMax-M2.7', variant: 'default' } },
-      config: { tools: [], skills: [], subagents: [] },
+      defaultModelId: '00000000-0000-4000-8000-000000000001',
+      variant: 'default',
+      tools: [],
+      skills: [],
+      subagentIds: [],
+      runtime: null,
+      model: null,
+      effort: null,
+      nativeAgent: null,
+      launchArgs: [],
     }
     await agentService.createProvider(providerBody)
     await agentService.updateProvider('minimax', updateProviderBody)
@@ -120,7 +137,7 @@ describe('agentService', () => {
     await agentService.deleteModel('vendor/MiniMax M2.7', '10')
     await agentService.createAgent(agentBody)
     await agentService.updateAgent('default-assistant', updateAgentBody)
-    await agentService.deleteAgent('default-assistant', '11')
+    await agentService.archiveAgent('default-assistant', '11')
 
     expect(catalogRequest).toHaveBeenNthCalledWith(1, 'POST /api/platform/providers', { body: providerBody })
     expect(catalogRequest).toHaveBeenNthCalledWith(2, 'PUT /api/platform/providers/{name}', {
@@ -152,7 +169,7 @@ describe('agentService', () => {
       path: { name: 'default-assistant' },
       body: updateAgentBody,
     })
-    expect(catalogRequest).toHaveBeenNthCalledWith(9, 'DELETE /api/platform/agents/{name}', {
+    expect(catalogRequest).toHaveBeenNthCalledWith(9, 'POST /api/platform/agents/{name}/archive', {
       path: { name: 'default-assistant' },
       query: { expectedVersion: '11' },
     })

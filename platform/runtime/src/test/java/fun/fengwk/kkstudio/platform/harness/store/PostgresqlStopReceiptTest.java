@@ -12,7 +12,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -193,7 +192,7 @@ class PostgresqlStopReceiptTest {
                 receipt.threadId(),
                 sequence++,
                 UUID.randomUUID(),
-                new SetEnvironmentCommandPayload("ignored-cancelled-command")));
+                new UserMessageCommandPayload(AgentMessage.user("ignored cancelled command"))));
       }
       tx.commands().insert(commands);
       List<ThreadCommand> cancelled = new ArrayList<>(commands.size());

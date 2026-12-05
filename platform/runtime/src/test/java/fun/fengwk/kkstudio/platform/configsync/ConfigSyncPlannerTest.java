@@ -106,7 +106,7 @@ class ConfigSyncPlannerTest {
     DomainException imported = assertThrows(DomainException.class, () -> plan(unsupported));
 
     ProviderRepository providers = mock(ProviderRepository.class);
-    when(providers.getByNameForUpdate("p"))
+    when(providers.getByNameForUpdate(ConfigSyncFixtures.OWNER_USER_ID, "p"))
         .thenReturn(Provider.builder().name("p").providerType(ProviderType.GOOGLE).build());
     ModelService service =
         new ModelService(
@@ -122,7 +122,10 @@ class ConfigSyncPlannerTest {
     create.setName("m");
     create.setModelId("gpt");
     create.setConfig(config);
-    DomainException saved = assertThrows(DomainException.class, () -> service.createModel(create));
+    DomainException saved =
+        assertThrows(
+            DomainException.class,
+            () -> service.createModel(ConfigSyncFixtures.OWNER_USER_ID, create));
     assertEquals(saved.code(), imported.code());
     assertEquals(saved.resource(), imported.resource());
     assertEquals(saved.getMessage(), imported.getMessage());

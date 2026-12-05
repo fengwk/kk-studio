@@ -92,7 +92,7 @@ public final class HarnessRuntimeTestFixtures {
 
   public static BranchSettings settings() {
     return new BranchSettings(
-        "default-assistant", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null);
+        "default-assistant", BuiltinExecution.of(new ModelSelection("gpt-5", "default")));
   }
 
   public static Entry rootEntry() {

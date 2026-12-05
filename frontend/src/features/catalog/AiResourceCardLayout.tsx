@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Cpu, Pencil, Server, ServerCog, Trash2 } from 'lucide-react'
+import { Bot, ChevronRight, Cpu, Pencil, Server, ServerCog, Trash2, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { useI18n } from '@/shared/i18n'
 import { ResourceCard, type ResourceCardMetaRow } from '@/shared/ui/cards/ResourceCard'
@@ -32,6 +32,8 @@ export function ResourceCardLayout({
   onDelete,
   deletePending,
   deleteDisabled = false,
+  deleteLabel,
+  deleteIcon: DeleteIcon = Trash2,
   editAriaLabel,
   deleteAriaLabel,
 }: {
@@ -46,6 +48,8 @@ export function ResourceCardLayout({
   deletePending: boolean
   /** 受保护资源（如系统内置）禁止删除时保持按钮可见但不可用。 */
   deleteDisabled?: boolean
+  deleteLabel?: string
+  deleteIcon?: LucideIcon
   editAriaLabel?: string
   deleteAriaLabel?: string
 }) {
@@ -88,8 +92,8 @@ export function ResourceCardLayout({
             onClick={onDelete}
             disabled={deletePending || deleteDisabled}
           >
-            <Trash2 aria-hidden="true" />
-            {t('ai.catalog.action.delete')}
+            <DeleteIcon aria-hidden="true" />
+            {deleteLabel ?? t('ai.catalog.action.delete')}
           </Button>
         </>
       }

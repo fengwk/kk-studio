@@ -99,14 +99,15 @@ public class WorkspaceSessions {
     if (request.message() == null || request.message().isEmpty()) {
       throw WorkspaceInput.invalid("Message is required");
     }
-    var model = request.modelSelection();
-    var branch =
-        settings.resolve(
-            request.agentName() == null ? space.defaultAgentName() : request.agentName(),
-            request.environmentId() == null
-                ? space.defaultEnvironmentId()
-                : request.environmentId(),
-            modelSelection(model));
+    var model = modelSelection(request.modelSelection());
+    String selection = request.agentName() == null ? space.defaultAgentName() : request.agentName();
+    UUID agentId;
+    try {
+      agentId = UUID.fromString(selection == null ? "" : selection);
+    } catch (IllegalArgumentException invalid) {
+      throw WorkspaceInput.invalid("Agent ID is required");
+    }
+    var branch = settings.resolveBuiltin(agentId, actor.userId(), model).settings();
     boolean yolo =
         request.yoloEnabled() == null ? space.defaultYoloEnabled() : request.yoloEnabled();
     var message =

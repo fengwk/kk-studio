@@ -97,9 +97,12 @@ public class StudioAccountFilter extends OncePerRequestFilter {
               || (under(path, "/api/platform")
                   && !under(path, "/api/platform/environments")
                   && !under(path, "/api/platform/storage/uploads")
+                  && !isPersonalCatalog(path)
                   && !(read
                       && (DIRECTORIES.contains(path)
-                          || path.equals("/api/platform/settings/image-input"))));
+                          || path.equals("/api/platform/settings/image-input")
+                          || path.equals("/api/platform/tools")
+                          || path.equals("/api/platform/model-catalog"))));
       if (admin && principal.role() != StudioRole.ADMIN) {
         reject(
             request,
@@ -110,6 +113,12 @@ public class StudioAccountFilter extends OncePerRequestFilter {
       request.setAttribute(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, principal);
     }
     chain.doFilter(request, response);
+  }
+
+  private static boolean isPersonalCatalog(String path) {
+    return under(path, "/api/platform/providers")
+        || under(path, "/api/platform/models")
+        || under(path, "/api/platform/agents");
   }
 
   private static boolean under(String path, String root) {

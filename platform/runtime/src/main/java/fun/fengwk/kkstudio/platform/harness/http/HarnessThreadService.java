@@ -5,12 +5,15 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -24,13 +27,14 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
@@ -46,7 +50,7 @@ public class HarnessThreadService {
   private final UsageCostProjectionService usageCostProjectionService;
   private final EnvironmentWaitProjectionService environmentWaitProjectionService;
   private final HarnessVisibility visibility;
-  private final ResourceAccess access;
+  private final HarnessTurnAuthorization turnAuthorization;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
 
@@ -55,13 +59,13 @@ public class HarnessThreadService {
       UsageCostProjectionService usageCostProjectionService,
       EnvironmentWaitProjectionService environmentWaitProjectionService,
       HarnessVisibility visibility,
-      ResourceAccess access,
+      HarnessTurnAuthorization turnAuthorization,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
     this.environmentWaitProjectionService = environmentWaitProjectionService;
     this.visibility = visibility;
-    this.access = access;
+    this.turnAuthorization = turnAuthorization;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     reads.setReadOnly(true);
@@ -138,7 +142,7 @@ public class HarnessThreadService {
   public HarnessThreadSnapshotDTO abandonExecution(
       StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
     ThreadSnapshot snapshot =
-        withThreadLock(
+        withVisibleThread(
             actor,
             threadId,
             () -> runtime.abandonExecution(threadId, executionId, expectedVersion));
@@ -155,22 +159,63 @@ public class HarnessThreadService {
   }
 
   /** 更新 YOLO policy 并回读权威当前 Thread。 */
-  public HarnessThreadDTO updateYolo(StudioPrincipal actor, SetThreadYoloCommand command) {
+  public HarnessThreadDTO updateYolo(
+      StudioPrincipal actor, SetThreadYoloCommand command, UUID turnId) {
+    TurnIdentity target = turnIdentity(command.threadId(), turnId);
     ThreadState updated =
-        writeOnRoot(actor, command.threadId(), () -> runtime.setThreadYolo(command));
+        withTurnLock(
+            actor,
+            command.threadId(),
+            target,
+            () ->
+                runtime.setTurnYolo(command.threadId(), turnId, actor.userId(), command.enabled()));
     return HarnessRuntimeResponseMapper.toThreadDto(readSnapshot(actor, updated.id(), null));
   }
 
   /** 停止目标 Thread 与完整后代，并回读 Stop 后的权威快照。 */
-  public HarnessThreadStopResultDTO stop(StudioPrincipal actor, StopCommand command) {
-    StopResult result = writeOnRoot(actor, command.threadId(), () -> runtime.stop(command));
+  public HarnessThreadStopResultDTO stop(StudioPrincipal actor, TurnStopCommand command) {
+    TurnIdentity target = turnIdentity(command.threadId(), command.turnId());
+    StopResult result =
+        withTurnLock(actor, command.threadId(), target, () -> runtime.stopTurn(command));
     return HarnessRuntimeResponseMapper.toStopResultDto(
         result, readSnapshot(actor, result.thread().id(), null));
   }
 
+  private TurnIdentity turnIdentity(UUID threadId, UUID turnId) {
+    TurnIdentity active =
+        runtime
+            .findActiveTurn(threadId)
+            .filter(identity -> identity.turnId().equals(turnId))
+            .orElse(null);
+    if (active != null) {
+      return active;
+    }
+    return runtime.getThreadHistory(threadId).path().entries().stream()
+        .filter(entry -> entry.payload() instanceof TurnStartPayload)
+        .map(entry -> (TurnStartPayload) entry.payload())
+        .filter(start -> start.ownerThreadId().equals(threadId))
+        .map(TurnStartPayload::identity)
+        .filter(Objects::nonNull)
+        .filter(identity -> identity.turnId().equals(turnId))
+        .findFirst()
+        .orElseThrow(
+            () ->
+                DomainException.conflict(
+                    "TURN_TARGET_INACTIVE", "turn is not active or available for replay"));
+  }
+
+  private <T> T withTurnLock(
+      StudioPrincipal actor, UUID threadId, TurnIdentity target, Supplier<T> action) {
+    return lockingTransactions.execute(
+        status -> {
+          turnAuthorization.lockActive(actor.userId(), threadId, target);
+          return action.get();
+        });
+  }
+
   // Commit the admitted write before calling the Runtime's independent snapshot transaction.
   private <T> T writeOnRoot(StudioPrincipal actor, UUID threadId, Supplier<T> write) {
-    return withThreadLock(
+    return withVisibleThread(
         actor,
         threadId,
         () -> {
@@ -184,14 +229,6 @@ public class HarnessThreadService {
     return lockingTransactions.execute(
         status -> {
           visibility.lockThread(actor, threadId);
-          return action.get();
-        });
-  }
-
-  private <T> T withThreadLock(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
-    return lockingTransactions.execute(
-        status -> {
-          access.lockThread(actor, threadId);
           return action.get();
         });
   }

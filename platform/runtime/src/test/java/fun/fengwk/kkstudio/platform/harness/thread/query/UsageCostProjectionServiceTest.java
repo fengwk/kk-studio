@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -41,6 +42,7 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingRuleDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -48,6 +50,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +66,8 @@ class UsageCostProjectionServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-08-17T00:00:00Z");
   private static final UUID THREAD_ID = new UUID(0L, 1L);
+  private static final UUID OWNER_ID = new UUID(0L, 90L);
+  private static final UUID AGENT_ID = new UUID(0L, 91L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
   private static final UUID ROOT_ID = new UUID(0L, 2L);
   private static final UUID TURN_A_ID = new UUID(0L, 3L);
@@ -131,8 +136,8 @@ class UsageCostProjectionServiceTest {
     assertThrows(UnsupportedOperationException.class, () -> costs.put(USER_A_ID, costA));
 
     // 每个出现过的模型只查一次 catalog，且绝不写入。
-    verify(modelRepository).getByName("model-a");
-    verify(modelRepository).getByName("model-b");
+    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
+    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -161,7 +166,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
-    verify(modelRepository).getByName("member-a");
+    verify(modelRepository).getById(OWNER_ID, modelId("member-a"));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -169,7 +174,7 @@ class UsageCostProjectionServiceTest {
   @Test
   void keepsUnpricedEntriesAbsentInsteadOfFakingZero() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
-    when(modelRepository.getByName("model-b")).thenReturn(null);
+    when(modelRepository.getById(OWNER_ID, modelId("model-b"))).thenReturn(null);
 
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
@@ -199,8 +204,14 @@ class UsageCostProjectionServiceTest {
   @Test
   void keepsEntriesAbsentWhenTheExecutedModelNameNowBelongsToAGroup() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
-    when(modelRepository.getByName("model-b"))
-        .thenReturn(Model.builder().kind(ModelKind.GROUP).name("model-b").build());
+    when(modelRepository.getById(OWNER_ID, modelId("model-b")))
+        .thenReturn(
+            Model.builder()
+                .id(modelId("model-b"))
+                .ownerUserId(OWNER_ID)
+                .kind(ModelKind.GROUP)
+                .name("model-b")
+                .build());
 
     Map<UUID, HarnessUsageCostDTO> costs =
         service.project(
@@ -249,7 +260,7 @@ class UsageCostProjectionServiceTest {
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
-    verify(modelRepository).getByName("model-b");
+    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -278,13 +289,13 @@ class UsageCostProjectionServiceTest {
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertNull(costs.get(ASSISTANT_B_ID));
     assertEquals(1, costs.size());
-    verify(modelRepository).getByName("model-b");
+    verify(modelRepository).getById(OWNER_ID, modelId("model-b"));
     verifyNoMoreInteractions(modelRepository);
   }
 
-  /** 没有 TURN_START 时也必须按实际型号而非 ROOT 的选择计价。 */
+  /** Without the frozen turn identity a mutable model name is insufficient for pricing. */
   @Test
-  void pricesRecordedModelWhenNoTurnPrecedesTheAssistant() {
+  void doesNotPriceAnAssistantWithoutFrozenTurnIdentity() {
     stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 
     Map<UUID, HarnessUsageCostDTO> costs =
@@ -298,8 +309,33 @@ class UsageCostProjectionServiceTest {
                     MODEL_A,
                     new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L))));
 
+    assertNull(costs.get(ASSISTANT_A_ID));
+    assertTrue(costs.isEmpty());
+    verifyNoInteractions(modelRepository);
+  }
+
+  @Test
+  void resolvesEncodedExecutionIdentityOnlyWithinTheFrozenTurnOwner() {
+    stubModel("provider-a", "model-a", pricing(BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO));
+    ModelSelection encoded =
+        new ModelSelection(
+            new FrozenModelIdentity(OWNER_ID, modelId("model-a")).encode(), "default");
+    Entry assistant =
+        assistant(
+            ASSISTANT_A_ID,
+            USER_A_ID,
+            encoded,
+            new ModelUsage(1_000_000, 0, 0, 0, Map.of(), 0L, 1_000_000L));
+
+    Map<UUID, HarnessUsageCostDTO> costs =
+        service.project(
+            List.of(
+                root(settings("provider-a", "model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                assistant));
+
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
-    verify(modelRepository).getByName("model-a");
+    verify(modelRepository).getById(OWNER_ID, modelId("model-a"));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -328,7 +364,7 @@ class UsageCostProjectionServiceTest {
 
     assertEquals("1", costs.get(ASSISTANT_A_ID).getAmount());
     assertEquals("2", costs.get(ASSISTANT_B_ID).getAmount());
-    verify(modelRepository, times(1)).getByName("model-a");
+    verify(modelRepository, times(1)).getById(OWNER_ID, modelId("model-a"));
     verifyNoMoreInteractions(modelRepository);
   }
 
@@ -398,12 +434,14 @@ class UsageCostProjectionServiceTest {
   void propagatesMalformedCatalogConfigInsteadOfUnpricingTheEntry() {
     Model broken =
         Model.builder()
+            .id(modelId("model-a"))
+            .ownerUserId(OWNER_ID)
             .kind(ModelKind.MODEL)
             .providerName("provider-a")
             .name("model-a")
             .configJson("{}")
             .build();
-    when(modelRepository.getByName("model-a")).thenReturn(broken);
+    when(modelRepository.getById(OWNER_ID, modelId("model-a"))).thenReturn(broken);
 
     List<Entry> entries =
         List.of(
@@ -436,7 +474,12 @@ class UsageCostProjectionServiceTest {
     ModelUsage usage = new ModelUsage(1_000_000, 0, 0, 0, Map.of(), null, null);
     Entry assistant = assistantWithPricing(new UUID(0L, 20L), USER_A_ID, usage);
 
-    Map<UUID, HarnessUsageCostDTO> costs = service.project(List.of(assistant));
+    Map<UUID, HarnessUsageCostDTO> costs =
+        service.project(
+            List.of(
+                root(settings("provider-a", "model-a")),
+                turnStart(TURN_A_ID, ROOT_ID, settings("provider-a", "model-a")),
+                assistant));
 
     assertEquals("2", costs.get(assistant.id()).getAmount());
   }
@@ -457,12 +500,14 @@ class UsageCostProjectionServiceTest {
   private void stubModel(String providerName, String modelName, ModelPricingDTO pricing) {
     Model model =
         Model.builder()
+            .id(modelId(modelName))
+            .ownerUserId(OWNER_ID)
             .kind(ModelKind.MODEL)
             .providerName(providerName)
             .name(modelName)
             .configJson(configParser.encode(config(pricing)))
             .build();
-    when(modelRepository.getByName(modelName)).thenReturn(model);
+    when(modelRepository.getById(OWNER_ID, modelId(modelName))).thenReturn(model);
   }
 
   private static ModelPricingDTO pricing(
@@ -507,7 +552,7 @@ class UsageCostProjectionServiceTest {
 
   private static BranchSettings settings(String providerName, String modelName) {
     return new BranchSettings(
-        "assistant", BuiltinExecution.of(new ModelSelection(modelName, "default")), null);
+        "assistant", BuiltinExecution.of(new ModelSelection(modelName, "default")));
   }
 
   private static Entry root(BranchSettings settings) {
@@ -533,7 +578,9 @@ class UsageCostProjectionServiceTest {
                 ROOT_ID,
                 new UUID(0L, 50L),
                 new UUID(0L, 51L)),
-            null),
+            null,
+            null,
+            turnIdentity(settings("provider-a", "model-b"))),
         NOW);
   }
 
@@ -542,8 +589,54 @@ class UsageCostProjectionServiceTest {
         id,
         SESSION_ID,
         parentEntryId,
-        new TurnStartPayload(TurnStartReason.INPUT, settings, THREAD_ID),
+        new TurnStartPayload(
+            TurnStartReason.INPUT,
+            settings,
+            THREAD_ID,
+            null,
+            null,
+            null,
+            null,
+            null,
+            turnIdentity(settings)),
         NOW);
+  }
+
+  private static TurnIdentity turnIdentity(BranchSettings settings) {
+    String selected = BuiltinExecution.model(settings.execution()).modelName();
+    String model;
+    if ("model-group".equals(selected)) {
+      model =
+          "{\"id\":\""
+              + modelId(selected)
+              + "\",\"ownerId\":\""
+              + OWNER_ID
+              + "\",\"name\":\""
+              + selected
+              + "\",\"kind\":\"GROUP\",\"members\":["
+              + "{\"modelId\":\""
+              + modelId("member-a")
+              + "\",\"ownerId\":\""
+              + OWNER_ID
+              + "\",\"name\":\"member-a\"}]}";
+    } else {
+      model =
+          "{\"id\":\""
+              + modelId(selected)
+              + "\",\"ownerId\":\""
+              + OWNER_ID
+              + "\",\"name\":\""
+              + selected
+              + "\",\"kind\":\"MODEL\"}";
+    }
+    String parameters = "{\"model\":" + model + "}";
+    TurnIdentity.AgentSnapshot agent =
+        new TurnIdentity.AgentSnapshot(AGENT_ID, OWNER_ID, "1", "builtin", settings, parameters);
+    return new TurnIdentity(TURN_A_ID, OWNER_ID, agent, null, "accepted", ROOT_ID);
+  }
+
+  private static UUID modelId(String name) {
+    return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
   }
 
   private static Entry user(UUID id, UUID parentEntryId) {

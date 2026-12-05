@@ -50,7 +50,7 @@ import java.util.UUID;
 class CompactionPlannerTest {
 
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
   private static final Instant NOW = Instant.ofEpochSecond(1000L);
   private static final long CONTEXT_WINDOW = 200L;
 

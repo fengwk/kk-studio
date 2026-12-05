@@ -88,7 +88,7 @@ class ModelAttemptMaterializationTest {
   private static final EnvironmentId ENVIRONMENT =
       EnvironmentId.parse("11111111-1111-1111-1111-111111111111");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null);
+      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
 
   @Test
   void acceptsExactFailedAttemptAndTerminalPartial() {

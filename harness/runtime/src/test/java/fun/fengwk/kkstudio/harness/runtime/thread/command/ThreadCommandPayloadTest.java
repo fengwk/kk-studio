@@ -2,14 +2,12 @@ package fun.fengwk.kkstudio.harness.runtime.thread.command;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -33,15 +31,11 @@ class ThreadCommandPayloadTest {
         List.of(
             ThreadCommandType.USER_MESSAGE,
             ThreadCommandType.CUSTOM_MESSAGE,
-            ThreadCommandType.SET_ENVIRONMENT,
-            ThreadCommandType.SET_EXECUTION,
-            ThreadCommandType.SET_ENVIRONMENT),
+            ThreadCommandType.SET_EXECUTION),
         List.of(
                 new UserMessageCommandPayload(user("hello")),
                 new CustomMessageCommandPayload(user("custom")),
-                new SetEnvironmentCommandPayload("coding"),
-                new SetExecutionCommandPayload(EXECUTION),
-                new SetEnvironmentCommandPayload(null))
+                new SetExecutionCommandPayload(EXECUTION))
             .stream()
             .map(ThreadCommandPayload::type)
             .toList());
@@ -63,18 +57,11 @@ class ThreadCommandPayloadTest {
     assertThrows(NullPointerException.class, () -> new UserMessageCommandPayload(null));
   }
 
-  /** SET_* payload 只接受 canonical 取值；execution selection 作为整体原子替换；环境名允许 null。 */
+  /** SET_EXECUTION 保存完整的 execution selection，缺失选择必须拒绝。 */
   @Test
   void settingPayloadsEnforceCanonicalValuesAndAtomicExecution() {
     assertEquals(EXECUTION, new SetExecutionCommandPayload(EXECUTION).execution());
     assertThrows(NullPointerException.class, () -> new SetExecutionCommandPayload(null));
-    assertEquals("local", new SetEnvironmentCommandPayload("local").environmentName());
-    assertNull(new SetEnvironmentCommandPayload(null).environmentName());
-    assertThrows(IllegalArgumentException.class, () -> new SetEnvironmentCommandPayload(" "));
-    assertThrows(IllegalArgumentException.class, () -> new SetEnvironmentCommandPayload(" a"));
-    assertThrows(IllegalArgumentException.class, () -> new SetEnvironmentCommandPayload("a/b"));
-    assertThrows(
-        IllegalArgumentException.class, () -> new SetEnvironmentCommandPayload("e".repeat(65)));
   }
 
   /** 消息类命令是 user-like 终止输入，绝不是 SET_* prefix 设置命令。 */
@@ -82,11 +69,9 @@ class ThreadCommandPayloadTest {
   void classifiesMessageAndSettingCommandTypes() {
     assertTrue(ThreadCommandType.USER_MESSAGE.isMessage());
     assertTrue(ThreadCommandType.CUSTOM_MESSAGE.isMessage());
-    assertFalse(ThreadCommandType.SET_ENVIRONMENT.isMessage());
     assertFalse(ThreadCommandType.SET_EXECUTION.isMessage());
     assertFalse(ThreadCommandType.USER_MESSAGE.isSetting());
     assertFalse(ThreadCommandType.CUSTOM_MESSAGE.isSetting());
-    assertTrue(ThreadCommandType.SET_ENVIRONMENT.isSetting());
     assertTrue(ThreadCommandType.SET_EXECUTION.isSetting());
   }
 

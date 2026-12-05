@@ -1,0 +1,217 @@
+package fun.fengwk.kkstudio.platform.catalog.definition;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.postgresql.Driver;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.SimpleDriverDataSource;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+
+/** PostgreSQL service checks for LocalAgent constraints, owner isolation and archive lifecycle. */
+class AgentServicePostgresIntegrationTest {
+  private static JdbcClient jdbcClient;
+  private UUID owner;
+  private UUID otherOwner;
+  private AgentRepository repository;
+  private AgentService service;
+
+  @BeforeAll
+  static void beforeAll() {
+    jdbcClient =
+        JdbcClient.create(
+            new SimpleDriverDataSource(
+                new Driver(),
+                PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
+                PostgresSchemaSupport.POSTGRES.getUsername(),
+                PostgresSchemaSupport.POSTGRES.getPassword()));
+  }
+
+  @BeforeEach
+  void setUp() throws SQLException {
+    try (Connection conn = PostgresSchemaSupport.newConnection()) {
+      PostgresSchemaSupport.resetDatabase(conn);
+      PostgresSchemaSupport.applyBaseline(conn);
+    }
+    owner = UUID.randomUUID();
+    otherOwner = UUID.randomUUID();
+    insertUser(owner, "owner" + owner.toString().substring(0, 8));
+    insertUser(otherOwner, "other" + otherOwner.toString().substring(0, 8));
+    repository = new AgentRepository(jdbcClient);
+    ObjectMapper mapper = JsonMapper.builder().build();
+    service =
+        new AgentService(
+            repository,
+            new AgentReferenceResolver(repository),
+            new ModelRepository(jdbcClient),
+            new ModelRuntimeConfigParser(mapper),
+            new AgentConfigValidator(mock(RuntimeToolCatalogSource.class)),
+            new AgentConfigCodec(mapper),
+            new AgentAccessQuery(jdbcClient));
+    service.setProductAccessRevocation(
+        new ProductAccessRevocation() {
+          @Override
+          public void archiveAsset(
+              UUID ownerId, AssetKind kind, UUID assetId, Runnable archiveWrite) {
+            assertThat(ownerId).isEqualTo(owner);
+            assertThat(kind).isEqualTo(AssetKind.AGENT);
+            archiveWrite.run();
+          }
+
+          @Override
+          public void disableAccount(UUID userId, Runnable disableWrite) {
+            throw new UnsupportedOperationException();
+          }
+        });
+  }
+
+  @Test
+  void localAgentIsOwnerScopedAndArchiveRemovesSelectionAndProjection() {
+    var mine = service.createAgent(owner, local("shared", "claude", "assistant", List.of()));
+    var theirs = service.createAgent(otherOwner, local("shared", "pi", null, List.of()));
+    AgentUpdateDTO update = new AgentUpdateDTO();
+    update.setExpectedVersion(mine.getVersion());
+    update.setDriver("local");
+    update.setRuntime("claude");
+    update.setDescription("updated description");
+    var edited = service.updateAgent(owner, "shared", update);
+
+    assertThat(edited.getName()).isEqualTo("shared");
+    assertThat(edited.getDescription()).isEqualTo("updated description");
+    assertThat(edited.getVersion()).isEqualTo(mine.getVersion() + 1);
+    assertThat(edited.getDriver()).isEqualTo("local");
+    assertThat(edited.getRuntime()).isEqualTo("claude");
+    assertThat(edited.getNativeAgent()).isNull();
+    assertThat(theirs.getId()).isNotEqualTo(edited.getId());
+    assertThat(service.listAgents(owner))
+        .extracting(dto -> dto.getId())
+        .containsExactly(edited.getId());
+    assertThat(service.listAgents(otherOwner))
+        .extracting(dto -> dto.getId())
+        .containsExactly(theirs.getId());
+    assertThat(repository.lockReferences(owner, null, List.of(theirs.getId()))).isFalse();
+    assertThrows(
+        DomainException.class,
+        () -> service.resolveSnapshot(edited.getId(), otherOwner, edited.getVersion()));
+
+    var snapshot = service.resolveSnapshot(edited.getId(), owner, edited.getVersion());
+    assertThat(snapshot.ownerUserId()).isEqualTo(owner);
+    assertThat(snapshot.version()).isEqualTo(edited.getVersion());
+    assertThat(snapshot.agent().runtime()).isEqualTo("claude");
+    assertThat(service.sharedProjection(owner, edited.getId()).runtime()).isEqualTo("claude");
+
+    var frozen =
+        new CatalogAgentSnapshotAdapter(
+                service,
+                repository,
+                new AgentAccessQuery(jdbcClient),
+                jdbcClient,
+                JsonMapper.builder().build())
+            .resolve(edited.getId(), null);
+    assertThat(frozen.agentId()).isEqualTo(edited.getId());
+    assertThat(frozen.ownerId()).isEqualTo(owner);
+    assertThat(frozen.version()).isEqualTo(edited.getVersion().toString());
+    assertThat(frozen.driverId()).isEqualTo("local");
+    assertThat(frozen.settings().execution().driver()).isEqualTo("local");
+    assertThat(frozen.effectiveParameters()).contains("\"runtime\":\"claude\"");
+    assertThat(frozen.effectiveParameters()).contains("\"subagents\":[]");
+    assertThat(frozen.effectiveParameters()).doesNotContain("credential", "password");
+
+    service.archiveAgent(owner, "shared", edited.getVersion());
+    assertThat(service.sharedProjection(owner, edited.getId())).isNull();
+    assertThrows(
+        DomainException.class,
+        () -> service.resolveSnapshot(edited.getId(), owner, edited.getVersion() + 1));
+    assertThat(service.listAgents(owner)).extracting(dto -> dto.isArchived()).containsExactly(true);
+    assertThrows(
+        DomainException.class, () -> service.deleteAgent(owner, "shared", edited.getVersion()));
+    service.deleteAgent(owner, "shared", edited.getVersion() + 1);
+  }
+
+  @Test
+  void hardDeleteReportsInboundSubagentUseAsResourceConflict() {
+    var target = service.createAgent(owner, local("target", "pi", null, List.of()));
+    var parent = service.createAgent(owner, local("parent", "pi", null, List.of()));
+    jdbcClient
+        .sql(
+            "insert into agent_subagent(owner_user_id,agent_id,subagent_id) values"
+                + " (:owner,:parent,:child)")
+        .param("owner", owner)
+        .param("parent", parent.getId())
+        .param("child", target.getId())
+        .update();
+
+    DomainException conflict =
+        assertThrows(
+            DomainException.class, () -> service.deleteAgent(owner, "target", target.getVersion()));
+    assertThat(conflict.reason()).isEqualTo("RESOURCE_IN_USE");
+
+    service.deleteAgent(owner, "parent", parent.getVersion());
+    service.deleteAgent(owner, "target", target.getVersion());
+  }
+
+  @Test
+  void localRuntimeCapabilitiesRejectUnsupportedArguments() {
+    assertThrows(
+        DomainException.class,
+        () -> service.createAgent(owner, local("pi-args", "pi", null, List.of("--flag"))));
+    assertThrows(
+        DomainException.class,
+        () -> service.createAgent(owner, local("codex-native", "codex", "worker", List.of())));
+  }
+
+  @Test
+  void nullItemsInRequestListsAreValidationErrors() {
+    AgentCreateDTO withNullArgument =
+        local("null-arg", "claude", null, Arrays.asList((String) null));
+    assertThrows(DomainException.class, () -> service.createAgent(owner, withNullArgument));
+
+    AgentCreateDTO withNullSubagent = local("null-subagent", "claude", null, List.of());
+    withNullSubagent.setSubagentIds(Arrays.asList((UUID) null));
+    assertThrows(DomainException.class, () -> service.createAgent(owner, withNullSubagent));
+  }
+
+  private void insertUser(UUID id, String username) {
+    jdbcClient
+        .sql(
+            "insert into studio_user(id,username,password_hash,role) values"
+                + " (:id,:name,'test-hash','USER')")
+        .param("id", id)
+        .param("name", username)
+        .update();
+  }
+
+  private static AgentCreateDTO local(
+      String name, String runtime, String nativeAgent, List<String> args) {
+    AgentCreateDTO dto = new AgentCreateDTO();
+    dto.setName(name);
+    dto.setDriver("local");
+    dto.setRuntime(runtime);
+    dto.setNativeAgent(nativeAgent);
+    dto.setLaunchArgs(args);
+    return dto;
+  }
+}

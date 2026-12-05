@@ -2,10 +2,12 @@ package fun.fengwk.kkstudio.platform.catalog.provider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,25 +15,37 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-/** Provider 仓库契约仅以不可变的全局名称为键。 */
+/** Owner-scoped provider persistence and compare-and-set repository contract. */
 public class ProviderRepositoryTest extends PostgresSpringTestSupport {
+
+  private static final UUID OWNER = UUID.randomUUID();
 
   @Autowired private ProviderRepository agentProviderRepository;
   @Autowired private JdbcTemplate jdbc;
 
+  @BeforeEach
+  void insertOwnerFixture() {
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
+        OWNER,
+        "provider-test-" + OWNER.toString().substring(0, 8),
+        "unused");
+  }
+
   @Test
-  public void shouldPersistQueryUpdateAndDeleteGlobalProvider() {
+  public void shouldPersistQueryUpdateAndDeleteProvider() {
     String name = "repository-provider-" + System.nanoTime();
     Provider provider = provider(name);
     assertTrue(agentProviderRepository.create(provider));
 
-    Provider stored = agentProviderRepository.getByName(name);
+    Provider stored = agentProviderRepository.getByName(OWNER, name);
     assertNotNull(stored);
     assertEquals(name, stored.name());
     assertEquals(ProviderType.OPENAI, stored.providerType());
@@ -44,24 +58,63 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     assertNotNull(stored.createdAt());
     assertNotNull(stored.updatedAt());
     assertTrue(
-        agentProviderRepository.listAll().stream()
+        agentProviderRepository.listAll(OWNER).stream()
             .anyMatch(candidate -> candidate.name().equals(name)));
 
     Provider edited = withDescription(stored, "updated");
-    assertTrue(agentProviderRepository.updateByName(edited, 0L));
-    Provider updated = agentProviderRepository.getByName(name);
+    assertTrue(agentProviderRepository.updateById(edited, 0L));
+    Provider updated = agentProviderRepository.getByName(OWNER, name);
     assertEquals("updated", updated.description());
     assertEquals(Long.valueOf(1L), updated.version());
 
-    assertFalse(agentProviderRepository.updateByName(edited, 0L));
-    assertTrue(agentProviderRepository.updateByName(edited, 1L));
-    Provider reread = agentProviderRepository.getByName(name);
+    assertFalse(agentProviderRepository.updateById(edited, 0L));
+    assertTrue(agentProviderRepository.updateById(edited, 1L));
+    Provider reread = agentProviderRepository.getByName(OWNER, name);
     assertEquals(Long.valueOf(2L), reread.version());
 
-    assertFalse(agentProviderRepository.deleteByName(name, 0L));
-    assertTrue(agentProviderRepository.deleteByName(name, 2L));
-    assertNull(agentProviderRepository.getByName(name));
-    assertFalse(agentProviderRepository.deleteByName(name, 3L));
+    assertFalse(agentProviderRepository.deleteById(OWNER, provider.id(), 0L));
+    assertTrue(agentProviderRepository.deleteById(OWNER, provider.id(), 2L));
+    assertNull(agentProviderRepository.getByName(OWNER, name));
+    assertFalse(agentProviderRepository.deleteById(OWNER, provider.id(), 3L));
+  }
+
+  @Test
+  public void shouldIsolateSameNameProvidersByOwner() {
+    UUID otherOwner = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'ADMIN')",
+        otherOwner,
+        "provider-owner-" + otherOwner.toString().substring(0, 8),
+        "unused");
+    String name = "owner-scoped-provider-" + System.nanoTime();
+    Provider first = provider(name);
+    Provider second =
+        new Provider(
+            UUID.randomUUID(),
+            otherOwner,
+            name,
+            null,
+            ProviderType.OPENAI,
+            null,
+            null,
+            "{}",
+            null,
+            null,
+            null);
+
+    assertTrue(agentProviderRepository.create(first));
+    assertTrue(agentProviderRepository.create(second));
+    assertNotEquals(first.id(), second.id());
+    assertEquals(first.id(), agentProviderRepository.getByName(OWNER, name).id());
+    assertEquals(second.id(), agentProviderRepository.getByName(otherOwner, name).id());
+    // Admin is not a catalog owner bypass, even when the UUID is known.
+    assertNull(agentProviderRepository.getById(otherOwner, first.id()));
+    assertFalse(agentProviderRepository.deleteById(otherOwner, first.id(), 0L));
+    assertFalse(
+        agentProviderRepository.updateById(first.toBuilder().ownerUserId(otherOwner).build(), 0L));
+    assertEquals(
+        1,
+        agentProviderRepository.listAll(OWNER).stream().filter(p -> p.name().equals(name)).count());
   }
 
   @Test
@@ -69,7 +122,7 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
     String name = "concurrent-provider-" + System.nanoTime();
     assertTrue(agentProviderRepository.create(provider(name)));
 
-    Provider current = agentProviderRepository.getByName(name);
+    Provider current = agentProviderRepository.getByName(OWNER, name);
     Provider first = withDescription(current, "first");
     Provider second = withDescription(current, "second");
 
@@ -82,21 +135,21 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
               () -> {
                 ready.countDown();
                 start.await();
-                return agentProviderRepository.updateByName(first, 0L);
+                return agentProviderRepository.updateById(first, 0L);
               });
       Future<Boolean> secondResult =
           executor.submit(
               () -> {
                 ready.countDown();
                 start.await();
-                return agentProviderRepository.updateByName(second, 0L);
+                return agentProviderRepository.updateById(second, 0L);
               });
       assertTrue(ready.await(5, TimeUnit.SECONDS));
       start.countDown();
 
       int successfulUpdates = (firstResult.get() ? 1 : 0) + (secondResult.get() ? 1 : 0);
       assertEquals(1, successfulUpdates);
-      Provider reread = agentProviderRepository.getByName(name);
+      Provider reread = agentProviderRepository.getByName(OWNER, name);
       assertEquals(Long.valueOf(1L), reread.version());
       assertTrue("first".equals(reread.description()) || "second".equals(reread.description()));
     } finally {
@@ -105,11 +158,24 @@ public class ProviderRepositoryTest extends PostgresSpringTestSupport {
   }
 
   private Provider provider(String name) {
-    return new Provider(name, null, ProviderType.OPENAI, null, null, "{}", null, null, null);
+    return new Provider(
+        UUID.randomUUID(),
+        OWNER,
+        name,
+        null,
+        ProviderType.OPENAI,
+        null,
+        null,
+        "{}",
+        null,
+        null,
+        null);
   }
 
   private static Provider withDescription(Provider source, String description) {
     return new Provider(
+        source.id(),
+        source.ownerUserId(),
         source.name(),
         description,
         source.providerType(),

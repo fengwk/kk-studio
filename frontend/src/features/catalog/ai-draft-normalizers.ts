@@ -5,7 +5,6 @@ import {
   trimValue,
   variantOptionsFromDraft,
 } from '@/features/catalog/ai-draft-variant-options'
-import { variantOptionsFromModel } from '@/shared/lib/model-variant-options'
 
 export { variantOptionsFromDraft } from '@/features/catalog/ai-draft-variant-options'
 
@@ -52,30 +51,12 @@ export function normalizeEditModelDraftProvider(
     : { ...draft, providerName: immutableProviderName }
 }
 
-export function normalizeAgentDraftDefaultVariant(draft: AgentDraft, models: ModelDTO[]): AgentDraft {
-  const selectedModel = models.find((model) => model.name === draft.model)
-  if (!selectedModel) {
-    // 模型不在当前页时不丢弃持久化选择，等待详情/下一页重新校验；仅归一化空白值。
-    const variant = trimValue(draft.variant)
-    return variant === draft.variant ? draft : { ...draft, variant }
-  }
-  if (selectedModel.type === 'GROUP') {
-    // 组没有默认 Variant 覆盖；也绝不伪造一个组级 variant。
-    const variant = ''
-    return variant === draft.variant ? draft : { ...draft, variant }
-  }
-
-  const options = variantOptionsFromModel(selectedModel)
-  const currentVariant = trimValue(draft.variant)
-  // 空覆盖是有意为之：runtime 使用 model.defaultVariant。
-  if (!currentVariant) {
-    return currentVariant === draft.variant ? draft : { ...draft, variant: '' }
-  }
-  // 丢弃无效覆盖，以便表单回退到 model 默认值。
-  if (!options.includes(currentVariant)) {
-    return draft.variant === '' ? draft : { ...draft, variant: '' }
-  }
-  return currentVariant === draft.variant ? draft : { ...draft, variant: currentVariant }
+export function normalizeAgentDraftDefaultVariant(draft: AgentDraft, _models: ModelDTO[]): AgentDraft {
+  const defaultModelId = trimValue(draft.defaultModelId)
+  const variant = trimValue(draft.variant)
+  return defaultModelId === draft.defaultModelId && variant === draft.variant
+    ? draft
+    : { ...draft, defaultModelId, variant }
 }
 
 export function normalizeCreateAgentDraftSelection(
@@ -83,35 +64,19 @@ export function normalizeCreateAgentDraftSelection(
   models: ModelDTO[],
   preferredModel?: string | null,
 ): AgentDraft {
-  if (models.some((model) => model.name === draft.model)) {
+  if (models.some((model) => model.id === draft.defaultModelId)) {
     return normalizeAgentDraftDefaultVariant(draft, models)
   }
-
-  const preferredModelValue = preferredModel?.trim()
-  const preferred = preferredModelValue
-    ? models.find((model) => model.name === preferredModelValue)
+  const preferredValue = preferredModel?.trim()
+  const preferred = preferredValue
+    ? models.find((model) => model.id === preferredValue || model.name === preferredValue)
     : undefined
-  if (preferred) {
-    return normalizeAgentDraftDefaultVariant(
-      {
-        ...draft,
-        model: preferred.name,
-        // 切换默认 model 时清空覆盖，以便应用新 model 的默认值。
-        variant: '',
-      },
-      models,
-    )
-  }
-
-  const fallback = models[0]
-  if (!fallback) {
-    return normalizeAgentDraftDefaultVariant(draft, models)
-  }
+  const fallback = preferred ?? models[0]
   return normalizeAgentDraftDefaultVariant(
     {
       ...draft,
-      model: fallback.name,
-      variant: '',
+      defaultModelId: fallback?.id ?? '',
+      variant: fallback?.id === draft.defaultModelId ? draft.variant : '',
     },
     models,
   )
@@ -119,17 +84,13 @@ export function normalizeCreateAgentDraftSelection(
 
 export function applyAgentModelSelection(
   draft: AgentDraft,
-  model: string,
+  modelId: string,
   models: ModelDTO[],
 ): AgentDraft {
-  const selectedModel = models.find((item) => item.name === model)
-  if (!selectedModel) {
-    return { ...draft, model, variant: '' }
-  }
+  const selectedModel = models.find((item) => item.id === modelId)
   return {
     ...draft,
-    model: selectedModel.name,
-    // model 切换时清空覆盖；组本身没有组级 Variant。
-    variant: '',
+    defaultModelId: modelId,
+    variant: selectedModel?.type === 'GROUP' || modelId !== draft.defaultModelId ? '' : draft.variant,
   }
 }

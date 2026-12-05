@@ -897,7 +897,7 @@ public final class HarnessRuntimeTestSupport {
   }
 
   static BranchSettings settings() {
-    return new BranchSettings("agent", executionSelection(), null);
+    return new BranchSettings("agent", executionSelection());
   }
 
   static ToolInvocationError toolError() {

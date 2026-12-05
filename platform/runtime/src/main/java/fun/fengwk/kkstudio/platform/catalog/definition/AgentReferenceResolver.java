@@ -6,69 +6,43 @@ import org.springframework.stereotype.Component;
 import fun.fengwk.kkstudio.common.error.DomainException;
 
 import java.util.List;
-import java.util.TreeSet;
+import java.util.UUID;
 
-/** Resolves Agent and subagent references. */
+/** Owner-scoped Agent reference lookup and deterministic active-reference locking. */
 @AllArgsConstructor
 @Component
 public final class AgentReferenceResolver {
+  private static final String RESOURCE = "agent";
+  private final AgentRepository repository;
 
-  private static final String AGENT_RESOURCE = "agent";
-
-  private final AgentRepository agentRepository;
-
-  Agent requireAgent(String name) {
-    Agent definition = agentRepository.getByName(name);
-    if (definition == null) {
-      throw DomainException.notFound(AGENT_RESOURCE);
+  Agent requireAgent(UUID owner, String name) {
+    Agent agent = repository.getByName(owner, name);
+    if (agent == null || agent.archived()) {
+      throw DomainException.notFound(RESOURCE);
     }
-    return definition;
+    return agent;
   }
 
-  Agent requireAgentForUpdate(String name) {
-    Agent definition = agentRepository.getByNameForUpdate(name);
-    if (definition == null) {
-      throw DomainException.notFound(AGENT_RESOURCE);
+  Agent requireAgentForUpdate(UUID owner, UUID id) {
+    Agent agent = repository.getByIdForUpdate(owner, id);
+    if (agent == null || agent.archived()) {
+      throw DomainException.notFound(RESOURCE);
     }
-    return definition;
+    return agent;
   }
 
-  /**
-   * 创建 Agent 时锁定并校验 subagents allowlist 中的既有 Agent。
-   *
-   * <p>自身引用无需预先存在：目标行将在同一事务中插入；其它名称仍必须存在并加锁。
-   */
-  void requireSubagentsForCreate(String agentName, List<String> names) {
-    for (String name : names.stream().sorted().toList()) {
-      if (!name.equals(agentName)) {
-        requireAgentForUpdate(name);
-      }
-    }
+  boolean lockAndValidateReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
+    return repository.lockReferences(owner, modelId, subagentIds);
   }
 
-  /**
-   * 以统一名称顺序锁定待更新 Agent 与其新 allowlist，避免交叉引用更新形成反向行锁顺序。
-   *
-   * @return 已锁定的待更新 Agent
-   */
-  Agent requireAgentAndSubagentsForUpdate(String agentName, List<String> subagentNames) {
-    TreeSet<String> names = new TreeSet<>(subagentNames);
-    names.add(agentName);
-    Agent target = null;
-    for (String name : names) {
-      Agent definition = requireAgentForUpdate(name);
-      if (name.equals(agentName)) {
-        target = definition;
-      }
-    }
-    return target;
+  boolean lockMutationReferences(UUID owner, UUID id, UUID modelId, List<UUID> subagentIds) {
+    return repository.lockMutationReferences(owner, id, modelId, subagentIds);
   }
 
-  void ensureNotReferencedAsSubagent(String name) {
-    if (agentRepository.existsReferencingSubagent(name)) {
-      throw DomainException.inUse(
-          AGENT_RESOURCE,
-          AGENT_RESOURCE + " is referenced by another agent subagents allowlist: " + name);
+  void ensureNotReferencedAsSubagent(UUID owner, UUID id) {
+    if (repository.existsReferencingSubagent(owner, id)) {
+      throw DomainException.conflict(
+          "RESOURCE_IN_USE", "Agent is referenced by another Agent as a subagent");
     }
   }
 }

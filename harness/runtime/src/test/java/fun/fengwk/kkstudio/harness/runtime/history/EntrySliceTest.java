@@ -26,7 +26,7 @@ class EntrySliceTest {
   private static final UUID SESSION_ID = id(1L);
   private static final Instant BASE = Instant.parse("2026-10-31T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
 
   @Test
   void nullBaseRequiresCompleteEntryPathAndEmptyBaseIsHead() {

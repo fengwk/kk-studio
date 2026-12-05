@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 
 import java.sql.Connection;
-import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -36,6 +35,11 @@ import java.util.concurrent.TimeUnit;
 
 /** 真实 PostgreSQL 组冷却版本围栏、并发延长与跨 store 共享语义。 */
 class PostgresqlGroupCooldownTest {
+
+  private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID GROUP_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
+  private static final UUID MODEL_ID = UUID.fromString("00000000-0000-0000-0000-000000000004");
+  private static final UUID MODEL2_ID = UUID.fromString("00000000-0000-0000-0000-000000000005");
 
   private HarnessStore store;
   private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
@@ -59,8 +63,8 @@ class PostgresqlGroupCooldownTest {
     // 模拟 catalog writer 的合法 group config 修改事务：升版本并清除旧冷却。
     execute(
         "update model set version = 1, updated_at = updated_at + interval '1 millisecond'"
-            + " where name = 'group'",
-        "delete from model_group_cooldown where group_name = 'group'");
+            + " where owner_user_id = '00000000-0000-0000-0000-000000000001' and id = '00000000-0000-0000-0000-000000000003'",
+        "delete from model_group_cooldown where group_model_id = '00000000-0000-0000-0000-000000000003'");
 
     freeze("model", now.plusSeconds(60));
 
@@ -85,9 +89,9 @@ class PostgresqlGroupCooldownTest {
                     statement.executeUpdate(
                         "update model set version = 1,"
                             + " updated_at = updated_at + interval '1 millisecond'"
-                            + " where name = 'group'");
+                            + " where owner_user_id = '00000000-0000-0000-0000-000000000001' and id = '00000000-0000-0000-0000-000000000003'");
                     statement.executeUpdate(
-                        "delete from model_group_cooldown where group_name = 'group'");
+                        "delete from model_group_cooldown where group_model_id = '00000000-0000-0000-0000-000000000003'");
                   }
                   updated.countDown();
                   if (!release.await(10, TimeUnit.SECONDS)) {
@@ -164,8 +168,8 @@ class PostgresqlGroupCooldownTest {
         () ->
             store.transaction(
                 tx -> {
-                  cooldowns.freeze(tx, "group", 0L, "model", "v1", now.plusSeconds(30));
-                  assertTrue(cooldowns.isCooling(tx, "group", 0L, "model", "v1"));
+                  cooldowns.freeze(OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1", now.plusSeconds(30));
+                  assertTrue(cooldowns.isCooling(OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1"));
                   throw new IllegalStateException("rollback");
                 }));
     assertEquals(0, cooldownRows());
@@ -209,7 +213,8 @@ class PostgresqlGroupCooldownTest {
                   tx.threads().lock(turn.threadId()).orElseThrow();
                   var model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
                   tx.work().lockClaimed(claim).orElseThrow();
-                  cooldowns.freeze(tx, "group", 0L, "model", "v1", tx.now().plusSeconds(30));
+                  cooldowns.freeze(
+                      OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1", tx.now().plusSeconds(30));
                   builtin(store, tx).updateModelInvocation(model.markRunning(tx.now()));
                   tx.work().reschedule(claim, Duration.ofSeconds(5));
                   throw new IllegalStateException("rollback");
@@ -235,7 +240,14 @@ class PostgresqlGroupCooldownTest {
                   tx.threads().lock(turn.threadId()).orElseThrow();
                   tx.work().request(target);
                   try {
-                    cooldowns.freeze(tx, "group", 0L, "missing", "v1", tx.now().plusSeconds(30));
+                    cooldowns.freeze(
+                        OWNER_ID,
+                        tx,
+                        GROUP_ID,
+                        0L,
+                        UUID.randomUUID(),
+                        "v1",
+                        tx.now().plusSeconds(30));
                   } catch (IllegalArgumentException expected) {
                     // 故意吞掉失败，事务核心仍必须拒绝提交。
                   }
@@ -248,13 +260,18 @@ class PostgresqlGroupCooldownTest {
   private void freeze(String member, Instant until) {
     store.transaction(
         tx -> {
-          cooldowns.freeze(tx, "group", 0L, member, "v1", until);
+          cooldowns.freeze(OWNER_ID, tx, GROUP_ID, 0L, memberId(member), "v1", until);
           return null;
         });
   }
 
   private boolean cooling(HarnessStore target, String member) {
-    return target.transaction(tx -> cooldowns.isCooling(tx, "group", 0L, member, "v1"));
+    return target.transaction(
+        tx -> cooldowns.isCooling(OWNER_ID, tx, GROUP_ID, 0L, memberId(member), "v1"));
+  }
+
+  private static UUID memberId(String member) {
+    return "model2".equals(member) ? MODEL2_ID : MODEL_ID;
   }
 
   private static int cooldownRows() {
@@ -274,7 +291,8 @@ class PostgresqlGroupCooldownTest {
         ResultSet result =
             statement.executeQuery(
                 "select cooldown_until from model_group_cooldown"
-                    + " where group_name = 'group' and member_model_name = 'model'")) {
+                    + " where group_model_id = '00000000-0000-0000-0000-000000000003'"
+                    + " and member_model_id = '00000000-0000-0000-0000-000000000004'")) {
       assertTrue(result.next());
       return result.getTimestamp(1).toInstant();
     } catch (SQLException error) {
@@ -283,23 +301,21 @@ class PostgresqlGroupCooldownTest {
   }
 
   private static void seedCatalog() {
-    try (Connection connection = PostgresqlHarnessStoreFixture.dataSource().getConnection()) {
-      try (PreparedStatement provider =
-          connection.prepareStatement(
-              "insert into provider (name, provider_type, config)"
-                  + " values ('provider', 'openai', '{}'::jsonb)")) {
-        provider.executeUpdate();
-      }
-      execute(
-          "insert into model (name, kind, provider_name, model_id, config)"
-              + " values ('model', 'MODEL', 'provider', 'model', '{}'::jsonb)",
-          "insert into model (name, kind, provider_name, model_id, config)"
-              + " values ('model2', 'MODEL', 'provider', 'model2', '{}'::jsonb)",
-          "insert into model (name, kind, group_config)"
-              + " values ('group', 'GROUP', '{}'::jsonb)");
-    } catch (SQLException error) {
-      throw new IllegalStateException(error);
-    }
+    execute(
+        "insert into studio_user (id, username, password_hash, role)"
+            + " values ('00000000-0000-0000-0000-000000000001', 'cooldown-owner', 'test', 'USER')",
+        "insert into provider (id, owner_user_id, name, provider_type, config)"
+            + " values ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'provider', 'openai', '{}'::jsonb)",
+        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+            + " values ('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000001', 'model', 'MODEL', '00000000-0000-0000-0000-000000000002', 'model', '{}'::jsonb)",
+        "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config)"
+            + " values ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000001', 'model2', 'MODEL', '00000000-0000-0000-0000-000000000002', 'model2', '{}'::jsonb)",
+        "insert into model (id, owner_user_id, name, kind, group_config)"
+            + " values ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'group', 'GROUP', '{}'::jsonb)",
+        "insert into model_group_member (group_model_id, position, owner_user_id, member_model_id, variant)"
+            + " values ('00000000-0000-0000-0000-000000000003', 0, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000004', 'v1')",
+        "insert into model_group_member (group_model_id, position, owner_user_id, member_model_id, variant)"
+            + " values ('00000000-0000-0000-0000-000000000003', 1, '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000005', 'v1')");
   }
 
   private static void execute(String... statements) {

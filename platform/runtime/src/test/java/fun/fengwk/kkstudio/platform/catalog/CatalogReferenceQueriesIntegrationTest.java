@@ -10,16 +10,19 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
-import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.UUID;
 
-/** 目录仓库的存在性检查直接按 JSONB 引用判断，不依赖 count 查询。 */
+/** Owner-scoped catalog reference queries against the current V1 schema. */
 class CatalogReferenceQueriesIntegrationTest {
 
   private JdbcClient fixture;
+  private UUID ownerId;
+  private UUID providerId;
+  private UUID modelId;
 
   @BeforeEach
   void setUp() throws SQLException {
@@ -34,85 +37,85 @@ class CatalogReferenceQueriesIntegrationTest {
             PostgresSchemaSupport.POSTGRES.getUsername(),
             PostgresSchemaSupport.POSTGRES.getPassword());
     fixture = JdbcClient.create(dataSource);
+    ownerId = UUID.randomUUID();
+    providerId = UUID.randomUUID();
+    modelId = UUID.randomUUID();
+    fixture
+        .sql(
+            "insert into studio_user (id, username, password_hash, role) values (:id, :username, 'test', 'USER')")
+        .param("id", ownerId)
+        .param("username", "catalog-query-" + ownerId.toString().substring(0, 8))
+        .update();
   }
 
   @Test
-  void existenceChecksMatchJsonbReferencesWithoutCounting() {
-    insertProvider("provider");
-    insertProvider("unused-provider");
-    insertModel("member", "provider");
-    insertGroup("group", "member", "default");
-    insertDefinition("builtin-agent", "member", "fast", "builtin");
-    insertDefinition("other-agent", "member", "fast", "other");
-    ProviderRepository providers = new ProviderRepository(fixture);
+  void existenceChecksAreScopedToTheModelOwnerAndNormalizedReferences() {
+    UUID unusedProviderId = UUID.randomUUID();
+    UUID groupId = UUID.randomUUID();
+    UUID agentId = UUID.randomUUID();
+    insertProvider(providerId, "provider");
+    insertProvider(unusedProviderId, "unused-provider");
+    insertModel(modelId, "member", "MODEL", providerId, "wire-member", "{}", null);
+    insertModel(groupId, "group", "GROUP", null, null, null, "{\"cooldownSeconds\":0}");
+    fixture
+        .sql(
+            "insert into model_group_member (group_model_id, position, owner_user_id, member_model_id, variant) values (:group, 0, :owner, :member, 'fast')")
+        .param("group", groupId)
+        .param("owner", ownerId)
+        .param("member", modelId)
+        .update();
+    fixture
+        .sql(
+            "insert into agent (id, owner_user_id, name, driver, default_model_id, system_prompt, config) values (:id, :owner, 'builtin-agent', 'builtin', :model, '', '{\"variant\":\"default\"}'::jsonb)")
+        .param("id", agentId)
+        .param("owner", ownerId)
+        .param("model", modelId)
+        .update();
+
     ModelRepository models = new ModelRepository(fixture);
-
-    assertTrue(providers.hasModels("provider"));
-    assertFalse(providers.hasModels("unused-provider"));
-    assertTrue(models.hasGroupsReferencing("member"));
-    assertFalse(models.hasGroupsReferencing("unknown"));
-    assertTrue(models.hasVariantReferences("member", "default"));
-    assertTrue(models.hasVariantReferences("member", "fast"));
-    assertFalse(models.hasVariantReferences("member", "other"));
-    assertTrue(models.hasAgents("member"));
-    assertFalse(models.hasAgents("unknown"));
+    assertTrue(
+        models.listByProvider(ownerId, providerId).stream()
+            .anyMatch(model -> model.id().equals(modelId)));
+    assertTrue(models.listByProvider(ownerId, unusedProviderId).isEmpty());
+    assertTrue(models.hasGroupsReferencing(ownerId, modelId));
+    assertFalse(models.hasGroupsReferencing(ownerId, UUID.randomUUID()));
+    assertTrue(models.hasVariantReferences(ownerId, modelId, "fast"));
+    assertTrue(models.hasVariantReferences(ownerId, modelId, "default"));
+    assertFalse(models.hasVariantReferences(ownerId, modelId, "missing"));
+    assertTrue(models.hasAgents(ownerId, modelId));
+    assertFalse(models.hasAgents(ownerId, UUID.randomUUID()));
+    assertTrue(models.listByProvider(UUID.randomUUID(), providerId).isEmpty());
   }
 
-  private void insertProvider(String name) {
+  private void insertProvider(UUID id, String name) {
     fixture
         .sql(
-            """
-            insert into provider (name, provider_type, config)
-            values (:name, 'openai', '{}'::jsonb)
-            """)
+            "insert into provider (id, owner_user_id, name, provider_type, config) values (:id, :owner, :name, 'openai', '{}'::jsonb)")
+        .param("id", id)
+        .param("owner", ownerId)
         .param("name", name)
         .update();
   }
 
-  private void insertModel(String name, String providerName) {
+  private void insertModel(
+      UUID id,
+      String name,
+      String kind,
+      UUID provider,
+      String modelId,
+      String config,
+      String groupConfig) {
     fixture
         .sql(
-            """
-            insert into model (name, kind, provider_name, model_id, config)
-            values (:name, 'MODEL', :providerName, :modelId, '{}'::jsonb)
-            """)
+            "insert into model (id, owner_user_id, name, kind, provider_id, model_id, config, group_config) values (:id, :owner, :name, :kind, :provider, :modelId, cast(:config as jsonb), cast(:groupConfig as jsonb))")
+        .param("id", id)
+        .param("owner", ownerId)
         .param("name", name)
-        .param("providerName", providerName)
-        .param("modelId", "wire-" + name)
-        .update();
-  }
-
-  private void insertGroup(String name, String memberName, String variant) {
-    fixture
-        .sql(
-            """
-            insert into model (name, kind, group_config)
-            values (:name, 'GROUP',
-                    jsonb_build_object('members',
-                        jsonb_build_array(jsonb_build_object(
-                            'modelName', :memberName, 'variant', :variant))))
-            """)
-        .param("name", name)
-        .param("memberName", memberName)
-        .param("variant", variant)
-        .update();
-  }
-
-  private void insertDefinition(String name, String modelName, String variant, String driverName) {
-    fixture
-        .sql(
-            """
-            insert into agent (name, execution, config)
-            values (:name,
-                    jsonb_build_object('driver', :driver,
-                        'settings', jsonb_build_object(
-                            'modelName', :modelName, 'variant', :variant)),
-                    '{}'::jsonb)
-            """)
-        .param("name", name)
-        .param("driver", driverName)
-        .param("modelName", modelName)
-        .param("variant", variant)
+        .param("kind", kind)
+        .param("provider", provider)
+        .param("modelId", modelId)
+        .param("config", config)
+        .param("groupConfig", groupConfig)
         .update();
   }
 }

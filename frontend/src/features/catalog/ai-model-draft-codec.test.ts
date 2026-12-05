@@ -61,6 +61,7 @@ function fullConfig(): ModelConfigDTO {
 
 function model(configOverride?: ModelConfigDTO): ModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000001',
     providerName: 'provider-1',
     type: 'MODEL',
     name: 'model-a',
@@ -263,6 +264,7 @@ describe('ai-model-draft-codec', () => {
     ])
 
     const savedModel: ModelDTO = {
+      id: '00000000-0000-4000-8000-000000000001',
       providerName: createPayload.providerName,
       type: 'MODEL',
       name: createPayload.name,

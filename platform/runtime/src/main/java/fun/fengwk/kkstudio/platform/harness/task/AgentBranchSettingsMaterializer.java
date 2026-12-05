@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinAgentExecutionMaterializer;
 
 import java.util.Objects;
+import java.util.UUID;
 
 /** 按最新 Agent 配置为新建或恢复的 Agent branch 物化路由 settings。 */
 @Component
@@ -24,28 +25,41 @@ public final class AgentBranchSettingsMaterializer {
     this.builtinMaterializer = Objects.requireNonNull(builtinMaterializer, "builtinMaterializer");
   }
 
-  /** 只物化执行选择；环境由执行根持有，子 Agent 不持有自己的选择。 */
-  public BranchSettings materialize(String agentName) {
-    return materialize(agentName, requireAgent(agentName));
-  }
-
-  private Agent requireAgent(String agentName) {
-    Agent agent = agentRepository.getByName(agentName);
-    if (agent == null) {
-      throw new IllegalArgumentException("subagent not found: " + agentName);
+  /** Resolve only inside the explicitly supplied owner's private Catalog. */
+  public BranchSettings materialize(UUID ownerUserId, String agentName) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Objects.requireNonNull(agentName, "agentName");
+    Agent agent = agentRepository.getByName(ownerUserId, agentName);
+    if (agent == null || agent.archived()) {
+      throw new IllegalArgumentException("subagent is unavailable: " + agentName);
     }
-    return agent;
+    return materialize(ownerUserId, agent);
   }
 
-  private BranchSettings materialize(String agentName, Agent agent) {
+  /** Resolve a frozen Agent edge only inside the explicitly supplied owner's Catalog. */
+  public BranchSettings materialize(UUID ownerUserId, UUID agentId, String expectedName) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Objects.requireNonNull(agentId, "agentId");
+    Objects.requireNonNull(expectedName, "expectedName");
+    Agent agent = agentRepository.getById(ownerUserId, agentId);
+    if (agent == null || agent.archived() || !agent.name().equals(expectedName)) {
+      throw new IllegalArgumentException("subagent is unavailable: " + expectedName);
+    }
+    return materialize(ownerUserId, agent);
+  }
+
+  private BranchSettings materialize(UUID ownerUserId, Agent agent) {
+    String agentName = agent.name();
     ExecutionSelection execution = agent.execution();
     if (execution == null) {
       // 未配置的内置 Agent 不能被普通调用当作路由来源：明确拒绝，不猜测或回退。
       throw new IllegalArgumentException("agent execution is not configured: " + agentName);
     }
     if (BuiltinExecution.DRIVER.equals(execution.driver())) {
-      execution = builtinMaterializer.materialize(agentName, execution);
+      execution =
+          builtinMaterializer.materialize(
+              ownerUserId, agent.defaultModelId(), agentName, execution);
     }
-    return new BranchSettings(agent.name(), execution, null);
+    return new BranchSettings(agent.name(), execution);
   }
 }

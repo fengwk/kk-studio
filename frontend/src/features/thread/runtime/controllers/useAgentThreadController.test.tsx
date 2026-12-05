@@ -6,7 +6,6 @@ import { AccountContext } from '@/features/account/account-context'
 import { useAgentThreadController } from '@/features/thread/runtime/controllers/useAgentThreadController'
 import { retireStaleStopPending } from '@/features/thread/runtime/thread-draft/useThreadStopOperation'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import { isCursorFreeThreadBatch } from '@/features/thread/thread-commands-request'
 import {
   buildMessageBatchPlan,
   type CommandBatchPlan,
@@ -50,7 +49,7 @@ import { harnessService } from '@/shared/api/harness-service'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import type {
   AgentDTO,
-  HarnessAcceptedCommandsDTO,
+  HarnessTurnReceiptDTO,
   HarnessBranchSettingsDTO,
   HarnessCancelledInputDTO,
   HarnessSessionEntryDTO,
@@ -66,6 +65,7 @@ import type {
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
 const THREAD_ID_2 = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
 const WIRE_HEAD_ID = '11111111-2222-4333-8444-555555555556'
+const WIRE_ACTIVE_TURN_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
 
 vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
@@ -77,7 +77,7 @@ vi.mock('@/shared/api/agent-service', () => ({
 vi.mock('@/shared/api/harness-service', () => ({
   harnessService: {
     getThreadSnapshot: vi.fn(),
-    acceptThreadCommandBatch: vi.fn(),
+    sendThreadTurn: vi.fn(),
     compactThread: vi.fn(),
     stopThread: vi.fn(),
     decideApproval: vi.fn(),
@@ -111,7 +111,6 @@ function branchSettings(
   return {
     agentName: 'assistant',
     execution: createBuiltinExecution('MiniMax', 'default'),
-    environmentName: null,
     ...overrides,
   }
 }
@@ -145,6 +144,7 @@ function snapshotOf(
 ): HarnessThreadSnapshotDTO {
   return {
     version: currentThread.version,
+    activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     thread: currentThread,
     baseEntryId: null,
     entries: [],
@@ -183,21 +183,12 @@ function wireSnapshotOf(
   }
 }
 
-function acceptedResponse(currentThread = threadFixture()): HarnessAcceptedCommandsDTO {
+function acceptedResponse(currentThread = threadFixture()): HarnessTurnReceiptDTO {
   return {
-    session: { sessionId: currentThread.sessionId, name: 'Session', createdAt: 0 },
-    rootEntry: {
-      entryId: 'root-1',
-      sessionId: currentThread.sessionId,
-      parentEntryId: null,
-      entryType: 'ROOT',
-      payload: {},
-      createdAt: 0,
-      usageCost: null,
-    },
-    thread: currentThread,
-    acceptedCommands: [],
-    replayed: false,
+    sessionId: currentThread.sessionId,
+    threadId: currentThread.threadId,
+    commandSequence: '1',
+    turnId: 'turn-1',
   }
 }
 
@@ -231,11 +222,16 @@ function toolInvocationFixture(overrides: Partial<ToolInvocationDTO> = {}): Tool
 }
 
 const assistantAgentEntry: AgentDTO = {
+  id: 'assistant-id',
   name: 'assistant',
-  description: null,
-  systemPrompt: null,
-  execution: { driver: 'builtin', settings: { modelName: 'minimax/MiniMax', variant: 'default' } },
-  config: { tools: [], skills: [], subagents: [] },
+  driver: 'builtin',
+  defaultModelId: 'minimax-model-id',
+  variant: 'default',
+  tools: [],
+  skills: [],
+  subagentIds: [],
+  launchArgs: [],
+  archived: false,
   version: '0',
   createdAt: 0,
   updatedAt: 0,
@@ -285,7 +281,7 @@ function buildBatchFor(
   draft: BranchDraft,
 ): (parts: ComposerPart[]) => CommandBatchPlan | null {
   return (parts) =>
-    buildMessageBatchPlan({ thread: currentThread, effectiveBase: base, draft, parts })
+    buildMessageBatchPlan({ thread: currentThread, effectiveBase: base, draft, parts, agentId: 'assistant-id' })
 }
 
 /** 可控 promise：用于确定性地让回执合并晚于重绑或用户编辑完成。 */
@@ -344,11 +340,14 @@ async function deliverReceipt(
     throw new Error('Thread snapshot socket is not available')
   }
   await act(async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
+      wireSnapshotOf(threadFixture({ threadId: forThreadId, version: '1' }), { stopReceipts: [receipt] }),
+    )
+    socket.open()
     socket.emitServer({
-      type: 'event',
+      type: 'snapshot-ref',
       resource: { kind: 'thread', id: forThreadId },
-      name: 'snapshot',
-      data: wireSnapshotOf(threadFixture({ threadId: forThreadId }), { stopReceipts: [receipt] }),
+      version: '1',
     })
     await Promise.resolve()
   })
@@ -389,6 +388,7 @@ async function resetControllerTestEnvironment() {
   vi.mocked(agentService.listAgents).mockResolvedValue([assistantAgentEntry])
   vi.mocked(agentService.listModels).mockResolvedValue([
       {
+        id: 'minimax-model-id',
         providerName: 'minimax',
         type: 'MODEL',
         name: 'MiniMax',
@@ -412,7 +412,7 @@ async function resetControllerTestEnvironment() {
   ])
   vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (threadId) =>
     snapshotOf(threadFixture({ threadId })))
-  vi.mocked(harnessService.acceptThreadCommandBatch).mockResolvedValue(
+  vi.mocked(harnessService.sendThreadTurn).mockResolvedValue(
     acceptedResponse(),
   )
   vi.mocked(harnessService.compactThread).mockResolvedValue({
@@ -443,7 +443,7 @@ describe('useAgentThreadController', () => {
     await waitFor(() => expect(partsToText(result.current.draft)).toBe('saved draft'))
   })
 
-  it('submits a USER_MESSAGE plus a SET_* diff batch via the snapshot CAS cursors', async () => {
+  it('submits a turn with the snapshot cursor and selected model without owner or target fields', async () => {
     const currentThread = threadFixture({
       branchSettings: branchSettings({ agentName: 'assistant' }),
     })
@@ -471,35 +471,31 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
 
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-    const calls = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+    const calls = vi.mocked(harnessService.sendThreadTurn).mock.calls
     expect(calls[0]?.[0]).toBe(THREAD_ID)
     const batchArg = calls[0]?.[1]
     expect(batchArg).toBeDefined()
     if (batchArg == null) {
       return
     }
-    expect(batchArg.expectedHeadEntryId).toBe('h1')
-    expect(batchArg.expectedNextCommandSequence).toBe('1')
-    // 既有 Thread 的写入不携带 owner/target。
-    expect(batchArg).not.toHaveProperty('owner')
-    expect(batchArg).not.toHaveProperty('target')
-    const types = batchArg.commands.map((command) => command.type)
-    expect(types).toContain('SET_EXECUTION')
-    // YOLO 是 Thread 直接控制面，绝不进入 message batch。
-    expect(types).not.toContain('SET_YOLO')
-    expect(types[types.length - 1]).toBe('USER_MESSAGE')
-    const userMessage = batchArg.commands[batchArg.commands.length - 1]!
-    expect(userMessage).toMatchObject({
+    expect(batchArg).toMatchObject({
+      expectedHeadEntryId: 'h1',
+      agentId: 'assistant-id',
+      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
       contents: [{ type: 'TEXT', text: 'hello world' }],
     })
-    // 严格的协议载荷：USER_MESSAGE 永远不会携带 role 字段。
-    expect(userMessage).not.toHaveProperty('role')
+    // 既有 Thread 的写入不携带产品 owner 或 target。
+    expect(batchArg).not.toHaveProperty('owner')
+    expect(batchArg).not.toHaveProperty('target')
+    expect(batchArg).not.toHaveProperty('commands')
+    const idempotencyKey = calls[0]?.[2]
+    expect(idempotencyKey).toBeTruthy()
     expect(partsToText(result.current.draft)).toBe('')
   })
 
   it('reports a 409 from send as threadStateChanged and invalidates the snapshot', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new ApiError('expected version mismatch', 409),
     )
     const currentThread = threadFixture()
@@ -539,7 +535,7 @@ describe('useAgentThreadController', () => {
 
   it('sends a pure USER_MESSAGE without cursor and never auto-retries a stale response', async () => {
     const currentThread = threadFixture()
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new ApiError('stale', 409, 'conflict', undefined, 'STALE_COMMAND_CURSOR'),
     )
     const base = branchDraftFromThread(currentThread)
@@ -555,55 +551,40 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
 
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
-    const request = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]
-    expect(request).toEqual({ commands: [expect.objectContaining({ type: 'USER_MESSAGE' })] })
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+    const [sentThreadId, request, idempotencyKey] = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]!
+    expect(sentThreadId).toBe(THREAD_ID)
+    expect(request).toMatchObject({
+      expectedHeadEntryId: 'h1',
+      agentId: 'assistant-id',
+      contents: [{ type: 'TEXT', text: 'cursorless' }],
+    })
+    expect(idempotencyKey).toBeTruthy()
     expect(partsToText(result.current.draft)).toBe('cursorless')
   })
 
-  it('treats persisted cursor-free request shapes as retryable after reload', () => {
+  it('builds a turn submission with cursor, model selection, and an idempotency key', () => {
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const plan = buildMessageBatchPlan({
       thread: currentThread,
       effectiveBase: base,
-      draft: base,
-      parts: [createTextPart('reload me')],
-      createCommandId: () => 'reload-id',
-    })
-    expect(plan.request).toEqual({ commands: [expect.objectContaining({ idempotencyKey: 'reload-id' })] })
-  })
-
-  it('distinguishes cursor-free pure messages from cursor-bound settings batches', () => {
-    const currentThread = threadFixture()
-    const base = branchDraftFromThread(currentThread)
-    const messagePlan = buildMessageBatchPlan({
-      thread: currentThread,
-      effectiveBase: base,
-      draft: base,
-      parts: [createTextPart('hello')],
-      createCommandId: () => 'message-id',
-    })
-    expect(isCursorFreeThreadBatch(messagePlan.request.commands)).toBe(true)
-    expect(messagePlan.request).not.toHaveProperty('expectedHeadEntryId')
-    expect(messagePlan.request).not.toHaveProperty('expectedNextCommandSequence')
-
-    const settingsPlan = buildMessageBatchPlan({
-      thread: currentThread,
-      effectiveBase: base,
       draft: { ...base, execution: createBuiltinExecution('MiniMax', 'thinking') },
       parts: [createTextPart('hello')],
-      createCommandId: () => 'settings-id',
+      createCommandId: () => 'turn-idempotency',
+      agentId: 'assistant-id',
     })
-    expect(isCursorFreeThreadBatch(settingsPlan.request.commands)).toBe(false)
-    expect(settingsPlan.request).toMatchObject({
+    expect(plan.turnRequest).toEqual({
       expectedHeadEntryId: 'h1',
-      expectedNextCommandSequence: '1',
+      agentId: 'assistant-id',
+      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
+      contents: [{ type: 'TEXT', text: 'hello' }],
     })
+    expect(plan.idempotencyKey).toBe('turn-idempotency')
   })
 
   it('restores the local-id draft, not the resolved payload, after a send failure with attachments', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new ApiError('network down', 0),
     )
     const currentThread = threadFixture()
@@ -633,12 +614,9 @@ describe('useAgentThreadController', () => {
       expect.objectContaining({ type: 'text', text: 'hello' }) as Record<string, string>,
       expect.objectContaining({ type: 'attachment', uploadId: 'local-1', filename: 'a.png' }) as Record<string, string>,
     ])
-    // batch 中序列化的是有序 contents（含 ATTACHMENT uploadId）。
-    const batch = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]
-    const message = batch?.commands[batch.commands.length - 1] as {
-      contents?: Array<Record<string, unknown>>
-    }
-    expect(message.contents).toEqual([
+    // Turn payload preserves content ordering and attachment upload handles.
+    const turnRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
+    expect(turnRequest?.contents).toEqual([
       { type: 'TEXT', text: 'hello' },
       { type: 'ATTACHMENT', uploadId: 'local-1' },
     ])
@@ -648,7 +626,7 @@ describe('useAgentThreadController', () => {
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const draft = base
-    vi.mocked(harnessService.acceptThreadCommandBatch)
+    vi.mocked(harnessService.sendThreadTurn)
       .mockRejectedValueOnce(new Error('queue full'))
       .mockResolvedValueOnce(acceptedResponse(currentThread))
 
@@ -667,16 +645,16 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-    const firstBatch = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+    const firstBatch = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
     expect(firstBatch).toBeDefined()
     expect(partsToText(result.current.draft)).toBe('retry me')
 
     await act(async () => {
       await result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(2))
-    const secondBatch = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[1]?.[1]
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
+    const secondBatch = vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[1]
     // 身份匹配：完全复用上一次提交的 batch 对象（逐字节相同）。
     expect(secondBatch).toBe(firstBatch)
   })
@@ -697,8 +675,9 @@ describe('useAgentThreadController', () => {
         effectiveBase: projectionApplied ? draftB : baseA,
         draft: draftB,
         parts,
+        agentId: 'assistant-id',
       })
-    vi.mocked(harnessService.acceptThreadCommandBatch)
+    vi.mocked(harnessService.sendThreadTurn)
       .mockRejectedValueOnce(new Error('queue full'))
       .mockImplementationOnce(async () => {
         projectionApplied = true
@@ -720,25 +699,29 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-    const firstBatch = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]
-    expect(firstBatch?.commands).toHaveLength(2) // SET_EXECUTION + USER_MESSAGE
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
+    const firstRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]
+    expect(firstRequest).toMatchObject({
+      modelOverride: { modelName: 'MiniMax', variant: 'thinking' },
+      contents: [{ type: 'TEXT', text: 'retry me' }],
+    })
 
     await act(async () => {
       await result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(2))
-    const secondBatch = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[1]?.[1]
-    // 精确回放：必须复用同一个 batch 对象（SET_EXECUTION + USER_MESSAGE），不能退化为只含消息的 batch。
-    expect(secondBatch).toBe(firstBatch)
-    expect(secondBatch?.commands).toHaveLength(2)
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2))
+    const secondRequest = vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[1]
+    // A retry reuses the exact turn payload and idempotency key.
+    expect(secondRequest).toBe(firstRequest)
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2])
+      .toBe(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[2])
   })
 
   it('mints a new batch when the draft diverges from the failed replay', async () => {
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const draft = base
-    vi.mocked(harnessService.acceptThreadCommandBatch)
+    vi.mocked(harnessService.sendThreadTurn)
       .mockRejectedValueOnce(new Error('queue full'))
       .mockResolvedValue(acceptedResponse(currentThread))
 
@@ -757,8 +740,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    const firstId = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]
-      .commands[0]?.idempotencyKey
+    const firstId = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[2]
 
     // unknown 状态下不允许直接通过修改草稿解锁原回放身份（勿用生成新 key 解锁）；
     // 用户必须先显式调用 abandonPendingMessage 放弃旧未决消息，然后再提交新内容铸造新 key。
@@ -769,14 +751,13 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    const secondId = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[1]?.[1]
-      .commands[0]?.idempotencyKey
+    const secondId = vi.mocked(harnessService.sendThreadTurn).mock.calls[1]?.[2]
     expect(secondId).toBeTruthy()
     expect(secondId).not.toBe(firstId)
   })
 
   it('surfaces non-conflict send failures with the draft restored', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(new Error('queue full'))
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('queue full'))
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const draft = base
@@ -820,7 +801,7 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     expect(partsToText(result.current.draft)).toBe('')
   })
 
@@ -998,8 +979,8 @@ describe('useAgentThreadController', () => {
     // 挂载时的拉取读取的是 Turn 1；由失败 Stop 触发的失效拉取会读取
     // 已前进的 Turn 2 snapshot（说明那次含糊的 Stop 实际上已经在服务端落地）。
     vi.mocked(harnessService.getThreadSnapshot)
-      .mockResolvedValueOnce(snapshotOf(turn1))
-      .mockResolvedValue(snapshotOf(turn2))
+      .mockResolvedValueOnce(wireSnapshotOf(turn1))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1013,11 +994,11 @@ describe('useAgentThreadController', () => {
 
     // 权威 snapshot 推进到 Turn 2（head + version 均已变化）：含糊的
     // 操作自动失效；realtime version 信号触发一次 refetch。
+    realtimeSockets.openLatest()
     act(() => realtimeSockets.latest?.emitServer({
-      type: 'event',
+      type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
-      name: 'snapshot',
-      data: wireSnapshotOf(turn2),
+      version: '2',
     }))
     await waitFor(() => expect(result.current.thread?.version).toBe('2'))
     await waitFor(() => expect(result.current.stopReplayPending).toBe(false))
@@ -1094,6 +1075,7 @@ describe('useAgentThreadController', () => {
     const pending = {
       stopRequestId: 's-1',
       expectedVersion: '0',
+      turnId: 'turn-1',
       requestHeadEntryId: 'h1',
       basisVersion: '0',
     }
@@ -1121,8 +1103,8 @@ describe('useAgentThreadController', () => {
     const turn1 = threadFixture()
     const turn2 = threadFixture({ headEntryId: 'e-turn1-end', version: '2' })
     vi.mocked(harnessService.getThreadSnapshot)
-      .mockResolvedValueOnce(snapshotOf(turn1))
-      .mockResolvedValue(snapshotOf(turn2))
+      .mockResolvedValueOnce(wireSnapshotOf(turn1))
+      .mockResolvedValue(wireSnapshotOf(turn2, { activeTurnId: WIRE_ACTIVE_TURN_ID }))
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })
     await waitFor(() => expect(result.current.disabled).toBe(false))
 
@@ -1137,11 +1119,11 @@ describe('useAgentThreadController', () => {
     // 不得依赖被动清理 effect 的 flush：它自身的同步栅栏会失效陈旧 basis，
     // 并基于当前 version 派生一个新的 id。（在 RTL 下 effect 会随 commit 一同 flush，
     // 因此上述栅栏契约由前面的 retireStaleStopPending 单元测试固化。）
+    realtimeSockets.openLatest()
     act(() => realtimeSockets.latest?.emitServer({
-      type: 'event',
+      type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
-      name: 'snapshot',
-      data: wireSnapshotOf(turn2),
+      version: '2',
     }))
     await waitFor(() => expect(result.current.thread?.version).toBe('2'))
     vi.mocked(harnessService.stopThread).mockResolvedValue({
@@ -1304,21 +1286,23 @@ describe('useAgentThreadController', () => {
   it('exposes runtime facts from the snapshot branch settings', async () => {
     vi.mocked(agentService.listAgents).mockResolvedValue([
       {
+        id: 'assistant-id',
         name: 'assistant',
-        description: null,
-        systemPrompt: null,
-        execution: { driver: 'builtin', settings: { modelName: 'minimax/MiniMax', variant: 'default' } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: 'minimax-model-id',
+        variant: 'default',
+        tools: [],
+        skills: [],
+        subagentIds: [],
+        launchArgs: [],
+        archived: false,
         version: '1',
         createdAt: 0,
         updatedAt: 0,
       },
     ])
     const currentThread = threadFixture({
-      branchSettings: branchSettings({
-        agentName: 'assistant',
-        environmentName: 'dev-cluster',
-      }),
+      branchSettings: branchSettings({ agentName: 'assistant' }),
     })
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(currentThread))
 
@@ -1328,7 +1312,7 @@ describe('useAgentThreadController', () => {
       wrapper: clientWrapper(client),
     })
     await waitFor(() => expect(result.current.disabled).toBe(false))
-    expect(result.current.runtimeLabels.environmentName).toBe('dev-cluster')
+    expect(result.current.runtimeLabels.environmentName).toBeNull()
     expect(result.current.runtimeLabels.contextWindow).toBe(128000)
     expect(result.current.thread?.headEntryId).toBe('h1')
     expect(result.current.thread?.nextCommandSequence).toBe('1')
@@ -1394,11 +1378,11 @@ describe('useAgentThreadController', () => {
   })
 
   it('clears the exact replay on 409 so the retry mints fresh command ids without cursors', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new ApiError('conflict', 409, 'conflict', undefined, 'IDEMPOTENCY_KEY_REUSED'),
     )
     const currentThread = threadFixture()
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockResolvedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockResolvedValueOnce(
       acceptedResponse(currentThread),
     )
     const base = branchDraftFromThread(currentThread)
@@ -1415,13 +1399,12 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
 
-    const calls = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls
+    const calls = vi.mocked(harnessService.sendThreadTurn).mock.calls
     expect(calls).toHaveLength(2)
-    const first = calls[0]?.[1]
     const second = calls[1]?.[1]
-    expect(second).not.toHaveProperty('expectedHeadEntryId')
+    expect(second).toHaveProperty('expectedHeadEntryId', 'h1')
     expect(second).not.toHaveProperty('expectedNextCommandSequence')
-    expect(second?.commands[0]?.idempotencyKey).not.toBe(first?.commands[0]?.idempotencyKey)
+    expect(calls[1]?.[2]).not.toBe(calls[0]?.[2])
   })
 
   it('mints a new decision id when the user switches ALLOW -> DENY for the same invocation', async () => {
@@ -1460,7 +1443,7 @@ describe('useAgentThreadController', () => {
   })
 
   it('falls back to the generic requestFailed message for a non-Error, non-string send rejection', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(null)
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(null)
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const { result } = renderHook(
@@ -1536,11 +1519,14 @@ describe('useAgentThreadController', () => {
     expect(result.current.stopPhase).toBe('accepted')
     expect(result.current.stopPending).toBe(true)
 
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
+      wireSnapshotOf(acceptedThread, { activeTurnId: null }),
+    )
+    realtimeSockets.openLatest()
     act(() => realtimeSockets.latest?.emitServer({
-      type: 'event',
+      type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
-      name: 'snapshot',
-      data: wireSnapshotOf(acceptedThread),
+      version: '5',
     }))
 
     await waitFor(() => expect(result.current.thread?.version).toBe('5'))
@@ -1561,7 +1547,7 @@ describe('useAgentThreadController', () => {
       await result.current.submitMessage()
     })
     expect(result.current.actionError).toContain('Thread')
-    expect(harnessService.acceptThreadCommandBatch).not.toHaveBeenCalled()
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
 
     // buildBatch 返回 null（不可构建的 payload）：静默 no-op，draft 原样保留。
     const { result: nullPlan } = renderHook(
@@ -1580,11 +1566,11 @@ describe('useAgentThreadController', () => {
     })
     expect(nullPlan.current.actionError).toBeNull()
     expect(partsToText(nullPlan.current.draft)).toBe('keep me')
-    expect(harnessService.acceptThreadCommandBatch).not.toHaveBeenCalled()
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
   })
 
   it('never overwrites a newer composer draft when an earlier send fails', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(new Error('queue full'))
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(new Error('queue full'))
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const { result } = renderHook(
@@ -1614,11 +1600,11 @@ describe('useAgentThreadController', () => {
   })
 
   it('blocks overlapping in-flight submission and prevents second submit from overwriting first pending', async () => {
-    let releaseFirst!: (val: HarnessAcceptedCommandsDTO) => void
-    vi.mocked(harnessService.acceptThreadCommandBatch)
+    let releaseFirst!: (val: HarnessTurnReceiptDTO) => void
+    vi.mocked(harnessService.sendThreadTurn)
       .mockImplementationOnce(
         () =>
-          new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+          new Promise<HarnessTurnReceiptDTO>((resolve) => {
             releaseFirst = resolve
           }),
       )
@@ -1640,14 +1626,14 @@ describe('useAgentThreadController', () => {
       // 启动第一个请求进入飞行状态
       void result.current.submitMessage()
     })
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
 
     // 在第一个请求飞行中：试图发送第二个请求，被同步 ref 阻止，不能覆盖首请求
     act(() => result.current.setDraft([createTextPart('second')]))
     act(() => {
       void result.current.submitMessage()
     })
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
 
     // 释放首个请求成功返回
     await act(async () => {
@@ -1659,11 +1645,11 @@ describe('useAgentThreadController', () => {
     await act(async () => {
       await result.current.submitMessage()
     })
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(2)
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the exact cursor-free request in the unknown-outcome sidecar', async () => {
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new TypeError('Network drop'),
     )
     const currentThread = threadFixture()
@@ -1680,8 +1666,9 @@ describe('useAgentThreadController', () => {
     })
 
     expect(result.current.pendingMessage?.unknownOutcome).toBe(true)
-    expect(result.current.pendingMessage?.request).toEqual({
-      commands: [expect.objectContaining({ type: 'USER_MESSAGE' })],
+    expect(result.current.pendingMessage?.turnRequest).toMatchObject({
+      expectedHeadEntryId: 'h1',
+      contents: [{ type: 'TEXT', text: 'unknown request' }],
     })
   })
 
@@ -1705,7 +1692,7 @@ describe('useAgentThreadController', () => {
     )
   })
 
-  it('never adds owner/target or cursors to a pure bound request', () => {
+  it('starts a pure bound turn with its snapshot cursor and no owner/target', () => {
     const currentThread = threadFixture()
     const base = branchDraftFromThread(currentThread)
     const messagePlan = buildMessageBatchPlan({
@@ -1714,11 +1701,12 @@ describe('useAgentThreadController', () => {
       draft: base,
       parts: [createTextPart('hello')],
       createCommandId: () => 'message-id',
+      agentId: 'assistant-id',
     })
-    expect(messagePlan.request).not.toHaveProperty('owner')
-    expect(messagePlan.request).not.toHaveProperty('target')
-    expect(messagePlan.request).not.toHaveProperty('expectedHeadEntryId')
-    expect(messagePlan.request).not.toHaveProperty('expectedNextCommandSequence')
+    expect(messagePlan.turnRequest).not.toHaveProperty('owner')
+    expect(messagePlan.turnRequest).not.toHaveProperty('target')
+    expect(messagePlan.turnRequest).toHaveProperty('expectedHeadEntryId', 'h1')
+    expect(messagePlan.turnRequest).not.toHaveProperty('expectedNextCommandSequence')
   })
 
   it('runs manual compaction with authoritative expectedVersion, blocks non-root and concurrent re-entry, and surfaces localized 409 conflict', async () => {
@@ -1960,15 +1948,15 @@ describe('useAgentThreadController', () => {
     const baseB = branchDraftFromThread(threadB)
 
     let resolveSendA!: () => void
-    const sendPromiseA = new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+    const sendPromiseA = new Promise<HarnessTurnReceiptDTO>((resolve) => {
       resolveSendA = () => resolve(acceptedResponse(threadA))
     })
     let resolveSendB!: () => void
-    const sendPromiseB = new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+    const sendPromiseB = new Promise<HarnessTurnReceiptDTO>((resolve) => {
       resolveSendB = () => resolve(acceptedResponse(threadB))
     })
 
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation(async (threadId) => {
+    vi.mocked(harnessService.sendThreadTurn).mockImplementation(async (threadId) => {
       if (threadId === THREAD_ID) {
         return sendPromiseA
       }
@@ -2044,11 +2032,11 @@ describe('useAgentThreadController', () => {
     })
 
     let rejectSendA!: (err: unknown) => void
-    const sendPromiseA = new Promise<HarnessAcceptedCommandsDTO>((_resolve, reject) => {
+    const sendPromiseA = new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => {
       rejectSendA = reject
     })
 
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation(async (threadId) => {
+    vi.mocked(harnessService.sendThreadTurn).mockImplementation(async (threadId) => {
       if (threadId === THREAD_ID) {
         return sendPromiseA
       }
@@ -2110,11 +2098,11 @@ describe('useAgentThreadController', () => {
     })
 
     let rejectSendA!: (err: unknown) => void
-    const sendPromiseA = new Promise<HarnessAcceptedCommandsDTO>((_resolve, reject) => {
+    const sendPromiseA = new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => {
       rejectSendA = reject
     })
 
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation(async (threadId) => {
+    vi.mocked(harnessService.sendThreadTurn).mockImplementation(async (threadId) => {
       if (threadId === THREAD_ID) {
         return sendPromiseA
       }
@@ -2167,7 +2155,7 @@ describe('useAgentThreadController', () => {
     vi.mocked(harnessService.getThreadSnapshot).mockImplementation(async (tid) =>
       snapshotOf(tid === THREAD_ID_2 ? threadB : threadA))
 
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
+    vi.mocked(harnessService.sendThreadTurn).mockRejectedValueOnce(
       new ApiError('stale cursor', 409, 'conflict', undefined, 'STALE_COMMAND_CURSOR'),
     )
 
@@ -2186,15 +2174,15 @@ describe('useAgentThreadController', () => {
     act(() => {
       submitPromise = result.current.submitMessage()
     })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1))
     rerender({ tid: THREAD_ID_2 })
     await waitFor(() => expect(result.current.thread?.threadId).toBe(THREAD_ID_2))
     await act(async () => {
       await submitPromise.catch(() => undefined)
     })
 
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
-    expect(vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]?.[1]).not.toHaveProperty('expectedHeadEntryId')
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]?.[1]).toHaveProperty('expectedHeadEntryId', 'h1')
   })
 
   it('A -> B -> A switching: stale operation from epoch 0 does not clear or overwrite new state in epoch 2', async () => {
@@ -2207,16 +2195,16 @@ describe('useAgentThreadController', () => {
     })
 
     let resolveSendEpoch0!: () => void
-    const sendPromiseEpoch0 = new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+    const sendPromiseEpoch0 = new Promise<HarnessTurnReceiptDTO>((resolve) => {
       resolveSendEpoch0 = () => resolve(acceptedResponse(threadA))
     })
     let resolveSendEpoch2!: () => void
-    const sendPromiseEpoch2 = new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+    const sendPromiseEpoch2 = new Promise<HarnessTurnReceiptDTO>((resolve) => {
       resolveSendEpoch2 = () => resolve(acceptedResponse(threadA))
     })
 
     let callCount = 0
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation(async () => {
+    vi.mocked(harnessService.sendThreadTurn).mockImplementation(async () => {
       callCount += 1
       if (callCount === 1) {
         return sendPromiseEpoch0
@@ -2308,16 +2296,16 @@ describe('useAgentThreadController', () => {
     })
 
     let rejectSendEpoch0!: (err: unknown) => void
-    const sendPromiseEpoch0 = new Promise<HarnessAcceptedCommandsDTO>((_resolve, reject) => {
+    const sendPromiseEpoch0 = new Promise<HarnessTurnReceiptDTO>((_resolve, reject) => {
       rejectSendEpoch0 = reject
     })
     let resolveSendEpoch2!: () => void
-    const sendPromiseEpoch2 = new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
+    const sendPromiseEpoch2 = new Promise<HarnessTurnReceiptDTO>((resolve) => {
       resolveSendEpoch2 = () => resolve(acceptedResponse(threadA))
     })
 
     let callCount = 0
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation(async () => {
+    vi.mocked(harnessService.sendThreadTurn).mockImplementation(async () => {
       callCount += 1
       if (callCount === 1) {
         return sendPromiseEpoch0
@@ -2745,11 +2733,13 @@ describe('useAgentThreadController draft restore', () => {
     })
     expect(partsToText(result.current.draft)).toBe('cancelled\n\ndraft before stop')
     expect(applyStopReceiptMock).toHaveBeenCalledTimes(1)
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValueOnce(
+      wireSnapshotOf(threadFixture({ version: '1' }), { stopReceipts: [receipt] }),
+    )
     act(() => socket.emitServer({
-      type: 'event',
+      type: 'snapshot-ref',
       resource: { kind: 'thread', id: THREAD_ID },
-      name: 'snapshot',
-      data: wireSnapshotOf(threadFixture(), { stopReceipts: [receipt] }),
+      version: '1',
     }))
     await waitFor(() => expect(applyStopReceiptMock).toHaveBeenCalledTimes(2))
     // 重复投递仍在途时用户继续编辑。

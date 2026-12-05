@@ -237,6 +237,9 @@ class PostgresqlCommandSubmitterTest {
             .orElseThrow();
     assertEquals(initial.identity(), persisted.identity());
     assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
+    assertEquals(
+        start.authorizationSource(),
+        runtime.findAcceptedAppendAuthorization(append).orElseThrow().authorizationSource());
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
         "TURN_HEAD_CHANGED",

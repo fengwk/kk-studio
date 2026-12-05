@@ -8,6 +8,7 @@ import type { AgentDTO, ProviderDTO, SingleModelDTO } from '@/shared/api/generat
 
 function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000020',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax',
@@ -38,15 +39,22 @@ function model(overrides: Partial<SingleModelDTO> = {}): SingleModelDTO {
 
 function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000010',
     name: 'assistant',
     description: 'agent description',
+    driver: 'builtin',
     systemPrompt: 'prompt',
-    execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'quality' } },
-    config: {
-      tools: ['read', 'bash', 'grep'],
-      skills: ['dev'],
-      subagents: ['writer'],
-    },
+    defaultModelId: '00000000-0000-4000-8000-000000000020',
+    variant: 'quality',
+    tools: ['read', 'bash', 'grep'],
+    skills: ['dev'],
+    subagentIds: ['00000000-0000-4000-8000-000000000030'],
+    runtime: null,
+    model: null,
+    effort: null,
+    nativeAgent: null,
+    launchArgs: [],
+    archived: false,
     version: '1',
     createdAt: 0,
     updatedAt: 0,
@@ -56,6 +64,7 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
 
 function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000040',
     name: 'minimax',
     description: null,
     providerType: 'openai',
@@ -73,20 +82,19 @@ function provider(overrides: Partial<ProviderDTO> = {}): ProviderDTO {
 }
 
 describe('AI resource cards', () => {
-  it('shows an unknown execution driver without presenting it as an unconfigured model', () => {
-    // 非 builtin settings 不应被解释成模型配置。
-    render(<AgentResourceCard agent={agent({ execution: { driver: 'future', settings: { opaque: true } } })}
+  it('shows the flat driver and reports an unconfigured default Model', () => {
+    render(<AgentResourceCard agent={agent({ driver: 'future', defaultModelId: null })}
       models={[]} onEdit={vi.fn()} onDelete={vi.fn()} deletePending={false} />)
     expect(screen.getByText('future')).toBeInTheDocument()
-    expect(screen.getByText('执行驱动')).toBeInTheDocument()
-    expect(screen.queryByText('生效模型')).not.toBeInTheDocument()
-    expect(screen.queryByText('未配置')).not.toBeInTheDocument()
+    expect(screen.getByText('驱动')).toBeInTheDocument()
+    expect(screen.getByText('生效模型')).toBeInTheDocument()
+    expect(screen.getByText('未配置')).toBeInTheDocument()
   })
 
   it('uses parentheses for inherited variants and explicit overrides on unresolved models', () => {
     const { rerender } = render(
       <AgentResourceCard
-        agent={agent({ execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: null } } })}
+        agent={agent({ defaultModelId: '00000000-0000-4000-8000-000000000020', variant: null })}
         models={[model()]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -95,10 +103,10 @@ describe('AI resource cards', () => {
     )
     expect(screen.getByText('MiniMax (quality) · 模型默认预设')).toBeInTheDocument()
     expect(screen.getByText('生效模型')).toBeInTheDocument()
-    expect(screen.queryByText('执行驱动')).not.toBeInTheDocument()
+    expect(screen.getByText('驱动')).toBeInTheDocument()
     rerender(
       <AgentResourceCard
-        agent={agent({ execution: { driver: 'builtin', settings: { modelName: 'xai/grok-4.7', variant: 'xhigh' } } })}
+        agent={agent({ defaultModelId: 'xai/grok-4.7', variant: 'xhigh' })}
         models={[]}
         onEdit={vi.fn()}
         onDelete={vi.fn()}
@@ -126,7 +134,7 @@ describe('AI resource cards', () => {
     // 卡片对 tools 和 skills 做截断展示；超出部分（3 个中的 2 个）折叠为 +1。
     expect(screen.getByText('+1')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '编辑 assistant' }))
-    await user.click(screen.getByRole('button', { name: '删除 assistant' }))
+    await user.click(screen.getByRole('button', { name: '归档 assistant' }))
     expect(onEdit).toHaveBeenCalledOnce()
     expect(onDelete).toHaveBeenCalledOnce()
   })
@@ -135,11 +143,7 @@ describe('AI resource cards', () => {
     render(
       <AgentResourceCard
         agent={agent({
-          config: {
-            tools: [],
-            skills: ['skill-alpha', 'skill-beta', 'skill-gamma'],
-            subagents: [],
-          },
+          tools: [], skills: ['skill-alpha', 'skill-beta', 'skill-gamma'], subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -157,11 +161,7 @@ describe('AI resource cards', () => {
     const { rerender } = render(
       <AgentResourceCard
         agent={agent({
-          config: {
-            tools: [],
-            skills: [],
-            subagents: ['helper', 'writer', 'architect'],
-          },
+          tools: [], skills: [], subagentIds: ['helper', 'writer', 'architect'],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -181,7 +181,7 @@ describe('AI resource cards', () => {
     rerender(
       <AgentResourceCard
         agent={agent({
-          config: { tools: [], skills: [], subagents: [] },
+          tools: [], skills: [], subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -199,12 +199,7 @@ describe('AI resource cards', () => {
       <AgentResourceCard
         agent={agent({
           description: null,
-          execution: { driver: 'builtin', settings: { modelName: 'missing-model', variant: null } },
-          config: {
-            tools: [],
-            skills: [],
-            subagents: [],
-          },
+          defaultModelId: 'missing-model', variant: null, tools: [], skills: [], subagentIds: [],
         })}
         models={[]}
         onEdit={() => undefined}
@@ -215,7 +210,7 @@ describe('AI resource cards', () => {
 
     expect(screen.getByText(/missing-model · (未解析|unresolved)/)).toBeInTheDocument()
     expect(screen.getByText('prompt')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '删除 assistant' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '归档 assistant' })).toBeDisabled()
 
     // 在运行时边界注入非法 providerName，验证回退展示。
     const orphanedModel = model()

@@ -1,15 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import {
-  emptyAgentDraft,
-  toAgentDraft,
-  toEditableAgent,
-  toEditableAgentUpdate,
-} from '@/features/catalog/ai-agent-draft-codec'
+import { emptyAgentDraft, toAgentDraft, toEditableAgent, toEditableAgentUpdate } from '@/features/catalog/ai-agent-draft-codec'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
 import type { AgentDTO, ModelDTO } from '@/shared/api/generated/contracts'
 
+const modelId = '00000000-0000-4000-8000-000000000001'
+const agentId = '00000000-0000-4000-8000-000000000002'
+
 function model(): ModelDTO {
   return {
+    id: modelId,
     providerName: 'minimax',
     type: 'MODEL',
     name: 'model',
@@ -19,10 +18,9 @@ function model(): ModelDTO {
       limit: { context: 128000, output: 8192 },
       abilities: { tools: true, reasoning: false, midConversationSystemMessages: false, messageLevelEffort: false, inputModalities: ['TEXT'] },
       pricing: {
-      base: { input: '0', output: '0', cacheRead: '0', cacheWrite: '0', cacheWriteByTtl: {}, reasoning: null },
-      rules: [],
-      changes: []
-    },
+        base: { input: '0', output: '0', cacheRead: '0', cacheWrite: '0', cacheWriteByTtl: {}, reasoning: null },
+        rules: [], changes: [],
+      },
       defaultVariant: 'quality',
       variants: [{ id: 'quality', promptCacheRetention: 'NONE' }],
     },
@@ -41,164 +39,90 @@ function draft(overrides: Partial<AgentDraft> = {}): AgentDraft {
     variant: 'quality',
     tools: [' read ', 'bash'],
     skills: ['dev'],
-    subagents: [' helper '],
+    subagentIds: [agentId],
+    runtime: 'node',
+    model: 'runtime-model',
+    effort: 'high',
+    nativeAgent: 'native',
+    launchArgs: ['--one', ' --two '],
     ...overrides,
   }
 }
 
+const baseAgent = (): AgentDTO => ({
+  id: agentId,
+  name: 'assistant',
+  description: null,
+  driver: 'builtin',
+  systemPrompt: null,
+  defaultModelId: modelId,
+  variant: 'quality',
+  tools: [' read ', ''],
+  skills: [' dev '],
+  subagentIds: [agentId],
+  runtime: null,
+  model: null,
+  effort: null,
+  nativeAgent: null,
+  launchArgs: [],
+  archived: false,
+  version: '1',
+  createdAt: 0,
+  updatedAt: 0,
+})
+
 describe('ai-agent-draft-codec', () => {
-  it('creates empty drafts from an optional model without inventing a variant', () => {
-    expect(emptyAgentDraft(model())).toMatchObject({
-      model: 'model',
-      variant: '',
-      subagents: [],
-      skills: [],
-    })
-    expect(emptyAgentDraft()).toMatchObject({
-      model: '',
-      variant: '',
-      subagents: [],
-      skills: [],
+  it('seeds the default Model by UUID and handles an empty catalog', () => {
+    expect(emptyAgentDraft(model())).toMatchObject({ driver: 'builtin', defaultModelId: modelId })
+    expect(emptyAgentDraft()).toMatchObject({ driver: 'builtin', defaultModelId: '', subagentIds: [] })
+  })
+
+  it('projects flat Agent DTOs into editable drafts', () => {
+    expect(toAgentDraft(baseAgent())).toEqual({
+      name: 'assistant', description: '', driver: 'builtin', systemPrompt: '',
+      defaultModelId: modelId, variant: 'quality', tools: ['read'], skills: ['dev'],
+      subagentIds: [agentId], runtime: '', model: '', effort: '',
+      nativeAgent: '', launchArgs: [],
     })
   })
 
-  it('normalizes tool and skill names and rejects duplicate values in create payloads', () => {
-    expect(toEditableAgent(draft()).config).toMatchObject({
-      tools: ['read', 'bash'],
-      skills: ['dev'],
-      subagents: ['helper'],
+  it('creates flat UUID-based create and update bodies', () => {
+    expect(toEditableAgent(draft())).toEqual({
+      name: 'assistant', description: 'description', driver: 'builtin', systemPrompt: 'prompt',
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'bash'], skills: ['dev'],
+      subagentIds: [agentId], runtime: null, model: null, effort: null,
+      nativeAgent: null, launchArgs: [],
     })
-    expect(() => toEditableAgent(draft({ tools: ['read', 'read'] }))).toThrow(
-      /名称不能重复/,
-    )
-    expect(() => toEditableAgent(draft({ subagents: ['helper', 'helper'] }))).toThrow(
-      /名称不能重复/,
-    )
-    expect(() =>
-      toEditableAgent(
-        draft({
-          skills: [
-            'dev',
-            'dev',
-          ],
-        }),
-      ),
-    ).toThrow(/名称不能重复/)
-  })
-
-  it('projects persisted definitions and normalizes nullable values', () => {
-    const agent: AgentDTO = {
-      name: 'assistant',
-      description: null,
-      systemPrompt: null,
-      execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
-      config: {
-        tools: [' read ', ''],
-        skills: [' dev '],
-        subagents: [' writer ', ''],
-      },
-      version: '1',
-      createdAt: 0,
-      updatedAt: 0,
-    }
-
-    expect(toAgentDraft(agent)).toEqual({
-      name: 'assistant',
-      description: '',
-      systemPrompt: '',
-      execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
-      model: 'model',
-      variant: 'quality',
-      tools: ['read'],
-      skills: ['dev'],
-      subagents: ['writer'],
-    })
-
-    expect(
-      toAgentDraft({
-        ...agent,
-        execution: { driver: 'builtin', settings: { modelName: 'model', variant: null } },
-      }),
-    ).toMatchObject({ variant: '' })
-  })
-
-  it('builds complete create and update bodies without environmentId', () => {
-    const expected = {
-      name: 'assistant',
-      description: 'description',
-      systemPrompt: 'prompt',
-      execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
-      config: {
-        tools: ['read', 'bash'],
-        skills: ['dev'],
-        subagents: ['helper'],
-      },
-    }
-    expect(toEditableAgent(draft())).toEqual(expected)
     expect(toEditableAgentUpdate(draft())).toEqual({
-      description: 'description',
-      systemPrompt: 'prompt',
-      execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
-      config: {
-        tools: ['read', 'bash'],
-        skills: ['dev'],
-        subagents: ['helper'],
-      },
-    })
-
-    expect(
-      toEditableAgent(
-        draft({ description: '', systemPrompt: '' }),
-      ),
-    ).toMatchObject({
-      description: null,
-      systemPrompt: null,
-      config: {
-        tools: ['read', 'bash'],
-        skills: ['dev'],
-        subagents: ['helper'],
-      },
-    })
-    expect(toEditableAgent(draft({ variant: ' ' })).execution).toEqual({
-      driver: 'builtin', settings: { modelName: 'model', variant: null },
+      description: 'description', driver: 'builtin', systemPrompt: 'prompt',
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'bash'], skills: ['dev'],
+      subagentIds: [agentId], runtime: null, model: null, effort: null,
+      nativeAgent: null, launchArgs: [],
     })
   })
 
-  it('preserves unknown driver settings until explicitly changed', () => {
-    const execution = { driver: 'future', settings: { opaque: 'value' } }
-    expect(toEditableAgentUpdate(draft({ execution, model: '' })).execution).toEqual(execution)
-  })
-
-  it('preserves embedded newlines in multiline description payloads', () => {
-    const multiline = '执行环境内的 shell 命令\n并返回捕获的输出'
-    // trimToNull 只裁剪首尾空白，绝不折叠内部换行。
-    expect(toEditableAgent(draft({ description: multiline })).description).toBe(multiline)
-    expect(
-      toEditableAgentUpdate(draft({ description: ` ${multiline}\n ` })).description,
-    ).toBe(multiline)
-  })
-
-  it.each([
-    [{ name: ' ' }, /name/],
-    [{ model: ' ' }, /model/],
-    [{ tools: ['read', 'read'] }, /tools/],
-    [{ skills: ['dev', 'dev'] }, /skills/],
-    [{ subagents: ['helper', 'helper'] }, /subagents/],
-  ] as Array<[Partial<AgentDraft>, RegExp]>)(
-    'rejects invalid complete bodies %#',
-    (patch, message) => {
-      expect(() => toEditableAgent(draft(patch))).toThrow(message)
-      if ('model' in patch) {
-        expect(() => toEditableAgentUpdate(draft(patch))).toThrow(message)
-      }
-    },
-  )
-
-  it('writes skill names as strings in the config shape', () => {
-    expect(toEditableAgent(draft()).config).toEqual({
-      tools: ['read', 'bash'],
-      skills: ['dev'],
-      subagents: ['helper'],
+  it('strips built-in fields from local Agent payloads and preserves launch argument literals', () => {
+    const local = draft({
+      driver: 'local', defaultModelId: '', variant: '', systemPrompt: '', tools: [], skills: [], subagentIds: [],
+      runtime: 'claude', launchArgs: [' --keep-space ', ''],
     })
+    expect(toEditableAgent(local)).toEqual({
+      name: 'assistant', description: 'description', driver: 'local', systemPrompt: null,
+      defaultModelId: null, variant: null, tools: [], skills: [], subagentIds: [],
+      runtime: 'claude', model: 'runtime-model', effort: 'high', nativeAgent: 'native',
+      launchArgs: [' --keep-space ', ''],
+    })
+    expect(toAgentDraft({ ...baseAgent(), driver: 'local', runtime: 'claude', launchArgs: [' --keep-space ', ''] }).launchArgs)
+      .toEqual([' --keep-space ', ''])
+  })
+
+  it('normalizes blank optional fields and rejects invalid or duplicate references', () => {
+    expect(toEditableAgent(draft({ driver: 'local', defaultModelId: '', description: '', systemPrompt: '', tools: [], skills: [], subagentIds: [], runtime: 'claude' }))).toMatchObject({
+      description: null, defaultModelId: null,
+    })
+    expect(() => toEditableAgent(draft({ name: ' ' }))).toThrow(/name/)
+    expect(() => toEditableAgent(draft({ defaultModelId: 'not-a-uuid' }))).toThrow(/UUID/)
+    expect(() => toEditableAgent(draft({ tools: ['read', 'read'] }))).toThrow(/名称不能重复/)
+    expect(() => toEditableAgent(draft({ subagentIds: [agentId, agentId] }))).toThrow(/名称不能重复/)
   })
 })

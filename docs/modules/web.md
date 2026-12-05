@@ -71,8 +71,8 @@ health、资源下载和 WebSocket 使用各自传输形式。业务路由按所
 | Catalog | `/api/platform/{providers,models,model-catalog,tools,agents}` | Provider/MODEL/GROUP/Agent CRUD、工具候选、Provider 远端模型 ID（`providers/{name}/remote-models`）、新建模型的目录候选与手动刷新（`model-catalog`、`model-catalog/refresh`）；Provider credential 用 SecretUpdate 且只回 `configured`；Provider/Model/Agent 列表直接返回数组，Model 的 PUT/DELETE 为 `/models/{*name}`，名称可含斜杠；变更使用 expectedVersion |
 | Plugin | `/api/me/plugins` | 登录用户本人范围内的安全投影、普通配置 PUT、auth/prepare、auth/complete、删除 auth；ADMIN 与 USER 使用相同 user scope；`{pluginId}/check-connection` 按 expected 版本执行一次显式只读连接检查 |
 | Workspace | `GET/POST /api/admin/workspaces`、`PATCH /api/admin/workspaces/{workspaceId}`、`GET /api/admin/workspaces/{workspaceId}/members`、`PUT/DELETE /api/admin/workspaces/{workspaceId}/members/{userId}`、`GET /api/workspaces`、`/api/workspaces/{workspaceId}/…` | 管理空间与成员、读取我的空间及访问空间资源；成员关系 PUT/DELETE 成功返回 204。Session/Canvas 与其空间放置由 Workspace 入口负责 |
-| Harness command | `/api/harness/threads/{threadId}/command-batches` | 既有 Thread 续写，返回 202；Session 与 Thread 的创建由 Workspace 入口负责 |
-| Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；不提供 Session CRUD 或 Thread 改名 |
+| Harness turn | `POST /api/harness/threads/{threadId}/turns` | 既有 Thread 的 Start/Append 回合输入；必带 `Idempotency-Key`，返回 200 接受回执。新 Session 与首条输入仍由 Workspace 入口原子创建 |
+| Thread | `/api/harness/threads/{threadId}` | Snapshot、执行树、compact、yolo、stop、tool approval；YOLO、Stop、approval 与 input 控制均携带目标 `turnId`；不提供 Session CRUD 或 Thread 改名 |
 | Session resource | `/api/harness/sessions/{sessionId}/blobs/{blobId}/{download-url,preview-url}`、`/api/harness/sessions/{sessionId}/resources/{resourceId}` | 按 Session 归属和持有边提供预签名取址，以及 Markdown 资源链接的同源流式预览／下载 |
 | Builtin | `/api/harness/builtin/...` | Model Request Debug、历史 Provider 请求重建与活动模型请求追帧 |
 | Interaction | `/api/harness/interactions`、`/api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input` | 等待分页（条目是 `INPUT`/`APPROVAL`/`ENVIRONMENT_WAIT` 判别联合，`total` 是同一过滤条件下真实可见的待处理计数）；来源用 `source.kind` 区分 `WORKSPACE` 与 `AGENT_TASK`；问卷回答/拒答提交 |
@@ -100,12 +100,9 @@ Session 的 `GET /api/harness/sessions/{sessionId}/entries?cursor&limit` 按存�
 同一 Session 内父节点必先于子节点出现；`cursor` 是上一页最后一条 Entry 的 canonical UUID，
 `limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。
 
-命令 202 表示数据库已接受，执行由 dispatcher 异步推进。
-`/api/harness/threads/{threadId}/command-batches` 服务既有 Thread 的续写（path `threadId`，body 不带 owner 与 target）：单条纯 `USER_MESSAGE` 批次不带 cursor（带了为 400），其余批次必须带精确 cursor。新 Session 与首条命令经 Workspace 的空间 Session 入口创建。
-人工审批/问卷通过交互入口。
-审批和问卷 actor 来自服务端认证主体；本地无认证模式使用固定 local-user。
+Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。附件在接受事务转为 Resource，图片档位随消息冻结。
 
-Harness 续写命令与消息内容使用 sealed union，未知 variant/字段由严格 HTTP mapper 拒绝；既有 Thread 的命令批按 SET_EXECUTION → SET_ENVIRONMENT 可选前缀与末尾 USER_MESSAGE 校验，游标规则依批次类型执行。新 Session 的创建型命令经 Workspace 创建入口接受；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 面。附件在接受事务转为 Resource，图片档位随消息冻结。Thread 名称经 Workspace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
+新 Session 与首条输入仍经 Workspace 的空间 Session 入口原子创建。Runtime 的 `acceptCommands`、命令批次和内部命令仍供 Workspace 创建、定时或受信运行时流程使用；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 Workspace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
 完整执行语义见 [Harness Runtime](harness-runtime.md)。
 
 Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread 的产品归属拒绝。
@@ -118,10 +115,10 @@ Thread 控制面按认证、资源权限与请求格式收紧，不按 Thread �
 Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/compaction-availability` 按需返回 `available` 与可空的
 `disabledReason`，按完整历史判断 token 阈值、ownership 与模型。它只是提示；`POST /api/harness/threads/{threadId}/compact`
 仍以 `expectedVersion` 与服务端判断为准。`THREAD_STOPPED` 表示执行退出或子任务结算尚未完成；收敛后可显式压缩，成功保存摘要但不恢复父 Thread。
-`POST /api/harness/threads/{threadId}/stop` 以 root `expectedVersion` + 稳定 `stopRequestId` 执行精确 CAS，
+`POST /api/harness/threads/{threadId}/stop` 以当前 `turnId`、root `expectedVersion` + 稳定 `stopRequestId` 执行精确 CAS，
 回执 `status` 为 `STOPPED` / `REPLAYED`、`thread` 是目标权威投影、`stoppedThreads` 是本次完整受影响集合的
 逐 Thread 持久回执（`threadId`、`stopRequestId`、`stoppedTurnEndEntryId`、`cancelledCommandCount`、
-仅含 `USER_MESSAGE` 的 `cancelledInputs`）。
+仅含 `USER_MESSAGE` 的 `cancelledInputs`）。YOLO、approval 与 input 请求也绑定其目标 `turnId`；迟到或重放的旧回合控制不会作用到后续回合。
 `POST /api/harness/threads/{threadId}/executions/{executionId}/abandon` 接受 `{"expectedVersion":"<bigint>"}`，显式放弃一个具体执行代次并返回最新 Snapshot；
 它与 Snapshot 使用相同的认证与资源读取边界，子 Thread 也可放弃，首次放弃要求 `STOPPED` 与精确 version，重复放弃或已确认真实退出是安全 replay。
 

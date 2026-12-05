@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
@@ -20,35 +21,47 @@ import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 
 import java.util.List;
 
-/** Agent 目录的 HTTP 契约。 */
+/** Owner-scoped Agent catalog HTTP contract. */
 @AllArgsConstructor
 @RequestMapping("/api/platform/agents")
 @RestController
 public class AgentController {
-
   private final AgentService agentService;
 
   @GetMapping
-  public List<AgentDTO> listAgents() {
-    return agentService.listAgents();
+  public List<AgentDTO> listAgents(StudioPrincipal principal) {
+    return agentService.listAgents(principal.userId());
   }
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  public AgentDTO createAgent(@RequestBody AgentCreateDTO createDTO) {
-    return agentService.createAgent(createDTO);
+  public AgentDTO createAgent(StudioPrincipal principal, @RequestBody AgentCreateDTO createDTO) {
+    return agentService.createAgent(principal.userId(), createDTO);
   }
 
   @PutMapping("/{name}")
   public AgentDTO updateAgent(
-      @PathVariable("name") String name, @RequestBody AgentUpdateDTO updateDTO) {
-    return agentService.updateAgent(name, updateDTO);
+      StudioPrincipal principal,
+      @PathVariable("name") String name,
+      @RequestBody AgentUpdateDTO updateDTO) {
+    return agentService.updateAgent(principal.userId(), name, updateDTO);
   }
 
   @DeleteMapping("/{name}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteAgent(
-      @PathVariable("name") String name, @RequestParam("expectedVersion") long expectedVersion) {
-    agentService.deleteAgent(name, expectedVersion);
+      StudioPrincipal principal,
+      @PathVariable("name") String name,
+      @RequestParam("expectedVersion") long expectedVersion) {
+    agentService.deleteAgent(principal.userId(), name, expectedVersion);
+  }
+
+  @PostMapping("/{name}/archive")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void archiveAgent(
+      StudioPrincipal principal,
+      @PathVariable("name") String name,
+      @RequestParam("expectedVersion") long expectedVersion) {
+    agentService.archiveAgent(principal.userId(), name, expectedVersion);
   }
 }

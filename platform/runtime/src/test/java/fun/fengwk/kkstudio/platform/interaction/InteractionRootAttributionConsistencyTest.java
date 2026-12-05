@@ -12,9 +12,11 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
@@ -29,9 +31,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.time.Instant;
 import java.util.List;
@@ -50,7 +52,7 @@ class InteractionRootAttributionConsistencyTest {
 
   private static final StudioPrincipal ACTOR =
       new StudioPrincipal(new UUID(0, 1), "tester", StudioRole.ADMIN);
-  private ResourceAccess access;
+  private HarnessTurnAuthorization turnAuthorization;
   private HarnessVisibility visibility;
   private EnvironmentService environmentService;
   private ObjectProvider<HarnessRuntime> runtimes;
@@ -69,12 +71,13 @@ class InteractionRootAttributionConsistencyTest {
     when(runtimes.getIfAvailable()).thenReturn(runtime);
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(), false));
-    access = mock(ResourceAccess.class);
+    turnAuthorization = mock(HarnessTurnAuthorization.class);
     visibility = mock(HarnessVisibility.class);
     placementQuery = mock(HarnessPlacementQuery.class);
     queryService =
         new InteractionQueryService(visibility, environmentService, runtimes, placementQuery);
-    interactionService = new InteractionService(runtimes, access);
+    interactionService =
+        new InteractionService(runtimes, turnAuthorization, mock(PlatformTransactionManager.class));
   }
 
   /** 测试意图：查询只做一次可见 Thread 批量解析；提交独立验证同一后代来源的真实根。 */
@@ -121,17 +124,27 @@ class InteractionRootAttributionConsistencyTest {
     assertEquals("Chat space", dto.source().getTitle());
 
     // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
-    ToolInputSubmissionCommand command =
-        new ToolInputSubmissionCommand(
-            childThreadId, id(102), id(103), "alice", false, List.of(List.of("ans")));
-    when(runtime.submitToolInput(any(ToolInputSubmissionCommand.class)))
+    TurnIdentity turn = mock(TurnIdentity.class);
+    when(turn.turnId()).thenReturn(id(103));
+    when(runtime.findActiveTurn(childThreadId)).thenReturn(Optional.of(turn));
+    TurnToolInputSubmissionCommand command =
+        new TurnToolInputSubmissionCommand(
+            childThreadId,
+            ACTOR.userId(),
+            id(103),
+            id(102),
+            id(104),
+            "spoofed",
+            false,
+            List.of(List.of("ans")));
+    when(runtime.submitTurnToolInput(any(TurnToolInputSubmissionCommand.class)))
         .thenReturn(mock(ToolInputAcceptance.class));
 
     interactionService.submitInput(ACTOR, command);
 
-    // 查询仅批量解析一次可见性；写入在同一后代的真实根上实施权限围栏。
+    // 查询仍通过可见性投影；写入另行锁定根 Session 的 Chat Space 授权。
     verify(visibility, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
-    verify(access).lockThread(ACTOR, childThreadId);
+    verify(turnAuthorization).lockActive(ACTOR.userId(), rootThreadId, turn);
     verify(runtime, times(1)).findRootThreadId(childThreadId);
   }
 

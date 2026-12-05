@@ -548,8 +548,7 @@ class WorkHeartbeatTest {
                             sessionId,
                             null,
                             new RootPayload(
-                                new BranchSettings(
-                                    "agent", new ExecutionSelection("fake", "{}"), null)),
+                                new BranchSettings("agent", new ExecutionSelection("fake", "{}"))),
                             NOW));
                 tx.threads()
                     .insert(

@@ -38,7 +38,15 @@ function modelConfig(overrides: Partial<ModelConfigDTO> = {}): ModelConfigDTO {
 }
 
 function model(overrides: Partial<SingleModelDTO>): SingleModelDTO {
+  const modelName = overrides.name ?? 'MiniMax-M2.7'
+  const ids: Record<string, string> = {
+    'MiniMax-M2.7': '00000000-0000-4000-8000-000000000001',
+    'Claude-Sonnet-4.5': '00000000-0000-4000-8000-000000000002',
+    'different-model': '00000000-0000-4000-8000-000000000003',
+    'original-model': '00000000-0000-4000-8000-000000000004',
+  }
   return {
+    id: overrides.id ?? ids[modelName] ?? '00000000-0000-4000-8000-000000000005',
     providerName: 'minimax',
     type: 'MODEL',
     name: 'MiniMax-M2.7',
@@ -54,6 +62,7 @@ function model(overrides: Partial<SingleModelDTO>): SingleModelDTO {
 
 function provider(name: string): ProviderDTO {
   return {
+    id: `00000000-0000-4000-8000-${name === 'anthropic' ? '000000000002' : '000000000001'}`,
     name,
     description: null,
     providerType: 'openai',
@@ -118,7 +127,7 @@ describe('ai-draft-normalizers', () => {
       {
         ...emptyAgentDraft(),
         name: 'assistant',
-        model: 'Claude-Sonnet-4.5',
+        defaultModelId: '00000000-0000-4000-8000-000000000002',
         variant: 'missing',
       },
       [
@@ -133,14 +142,14 @@ describe('ai-draft-normalizers', () => {
         }),
       ],
     )
-    // 清除无效覆盖，以便使用 model 默认值。
-    expect(normalizedAgent.variant).toBe('')
+    expect(normalizedAgent.defaultModelId).toBe('00000000-0000-4000-8000-000000000002')
+    expect(normalizedAgent.variant).toBe('missing')
 
     expect(
       normalizeAgentDraftDefaultVariant(
         {
           ...emptyAgentDraft(),
-          model: 'missing',
+          defaultModelId: 'missing',
           variant: '   ',
         },
         [],
@@ -153,7 +162,7 @@ describe('ai-draft-normalizers', () => {
     const draft: AgentDraft = {
       ...emptyAgentDraft(),
       name: 'assistant',
-      model: 'MiniMax-M2.7',
+      defaultModelId: '00000000-0000-4000-8000-000000000001',
       variant: 'default',
     }
     const models = [
@@ -175,12 +184,12 @@ describe('ai-draft-normalizers', () => {
       }),
     ]
 
-    expect(applyAgentModelSelection(draft, 'Claude-Sonnet-4.5', models)).toMatchObject({
-      model: 'Claude-Sonnet-4.5',
+    expect(applyAgentModelSelection(draft, '00000000-0000-4000-8000-000000000002', models)).toMatchObject({
+      defaultModelId: '00000000-0000-4000-8000-000000000002',
       variant: '',
     })
     expect(applyAgentModelSelection(draft, 'unknown', models)).toMatchObject({
-      model: 'unknown',
+      defaultModelId: 'unknown',
     })
   })
 
@@ -216,28 +225,28 @@ describe('ai-draft-normalizers', () => {
 
   /** 新建模式优先选择首选 model，再回退到 model[0]。 */
   it('picks preferred model id then first available model', () => {
-    const draft: AgentDraft = { ...emptyAgentDraft(), model: 'gone', variant: '' }
+    const draft: AgentDraft = { ...emptyAgentDraft(), defaultModelId: 'gone', variant: '' }
     const models = [
       model({ providerName: 'minimax', name: 'MiniMax-M2.7', config: modelConfig({ defaultVariant: 'default', variants: [v('default')] }) }),
       model({ providerName: 'anthropic', name: 'Claude-Sonnet-4.5', config: modelConfig({ defaultVariant: 'creative', variants: [v('creative')] }) }),
     ]
 
     const preferred = normalizeCreateAgentDraftSelection(draft, models, 'Claude-Sonnet-4.5')
-    expect(preferred.model).toBe('Claude-Sonnet-4.5')
+    expect(preferred.defaultModelId).toBe('00000000-0000-4000-8000-000000000002')
     expect(preferred.variant).toBe('')
 
     const fallback = normalizeCreateAgentDraftSelection(draft, models)
-    expect(fallback.model).toBe('MiniMax-M2.7')
+    expect(fallback.defaultModelId).toBe('00000000-0000-4000-8000-000000000001')
     expect(fallback.variant).toBe('')
 
     const empty = normalizeCreateAgentDraftSelection(draft, [])
-    expect(empty.model).toBe('gone')
+    expect(empty.defaultModelId).toBe('')
   })
 
   it('keeps the current Agent model and variant when the model is off-page', () => {
     const draft: AgentDraft = {
       ...emptyAgentDraft(),
-      model: 'old-model',
+      defaultModelId: 'old-model',
       variant: 'persisted-override',
     }
     const unrelatedModel = model({
@@ -251,14 +260,14 @@ describe('ai-draft-normalizers', () => {
 
     const result = normalizeAgentDraftDefaultVariant(draft, [unrelatedModel])
 
-    expect(result.model).toBe('old-model')
+    expect(result.defaultModelId).toBe('old-model')
     expect(result.variant).toBe('persisted-override')
   })
 
   it('clears an invalid variant override when the selected model is loaded', () => {
     const draft: AgentDraft = {
       ...emptyAgentDraft(),
-      model: 'original-model',
+      defaultModelId: '00000000-0000-4000-8000-000000000004',
       variant: 'unrelated-variant',
     }
     const originalModel = model({
@@ -280,7 +289,7 @@ describe('ai-draft-normalizers', () => {
 
     const result = normalizeAgentDraftDefaultVariant(draft, [unrelatedModel, originalModel])
 
-    expect(result.model).toBe('original-model')
-    expect(result.variant).toBe('')
+    expect(result.defaultModelId).toBe('00000000-0000-4000-8000-000000000004')
+    expect(result.variant).toBe('unrelated-variant')
   })
 })

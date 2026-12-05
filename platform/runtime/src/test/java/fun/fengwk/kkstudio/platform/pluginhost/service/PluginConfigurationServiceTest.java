@@ -106,7 +106,7 @@ class PluginConfigurationServiceTest {
   void savesOrdinaryValuesWithoutTouchingCredentials() {
     assertEquals(4L, service.configure(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A, Map.of(), false));
 
-    verify(agentDependencies).requireDeclaredAgents(STATIC_ID, 4L, VALUES_A);
+    verify(agentDependencies).requireDeclaredAgents(OWNER_USER_ID, STATIC_ID, 4L, VALUES_A);
     verify(configurations).update(OWNER_USER_ID, STATIC_ID, 3L, VALUES_A);
     verify(notificationBus).publish("plugin_changed", OWNER_USER_ID.toString());
     verify(credentials, never()).delete(any(), anyString());

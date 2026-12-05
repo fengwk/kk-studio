@@ -54,7 +54,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
             child.updatedAt());
     BranchSettings settings =
         new BranchSettings(
-            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null);
+            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")));
     List<ThreadTreeNode> completeTree =
         List.of(
             treeNode(root),
@@ -142,7 +142,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
     return new ThreadTreeNode(
         thread,
         new BranchSettings(
-            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null),
+            "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
         ThreadRuntimeStatus.IDLE,
         null,
         new EntryPathMetrics(0, 0));

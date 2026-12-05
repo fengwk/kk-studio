@@ -597,8 +597,7 @@ class HarnessRuntimeTreeLockTest {
                 4096L,
                 100_000,
                 16_384,
-                new BranchSettings(
-                    "compaction", HarnessRuntimeTestSupport.executionSelection(), null));
+                new BranchSettings("compaction", HarnessRuntimeTestSupport.executionSelection()));
           }
           return new TurnResolver.Resolved(
               HarnessRuntimeTestSupport.modelRequest(), 100_000, 16_384);

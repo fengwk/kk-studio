@@ -9,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 
 import java.util.Collections;
 import java.util.List;
@@ -18,26 +19,27 @@ class ModelGroupConfigCodecTest {
   private final ModelGroupConfigCodec codec =
       new ModelGroupConfigCodec(JsonMapper.builder().build());
 
-  /** 已存配置和 DTO 往返保留成员顺序、回退状态码及冷却，存储形状不依赖 DTO。 */
+  /**
+   * Group policy JSON excludes normalized members; relation rows supply their ordered DTO
+   * projection.
+   */
   @Test
-  void roundTripsStoredGroup() {
-    String json =
-        """
-        {"members":[{"modelName":"first","variant":"fast"},{"modelName":"second","variant":"safe"}],
-         "fallbackStatusCodes":[429,503],"cooldownSeconds":60}
-        """;
-    ModelGroupConfigDTO dto = codec.decode(json);
+  void decodesPolicyWithOrderedMembersAndEncodesPolicyOnly() throws Exception {
+    String json = "{\"fallbackStatusCodes\":[429,503],\"cooldownSeconds\":60}";
+    List<ModelGroupMemberDTO> members = List.of(member("first", "fast"), member("second", "safe"));
+    ModelGroupConfigDTO dto = codec.decode(json, members);
+
     assertEquals(
-        List.of("first", "second"), dto.getMembers().stream().map(m -> m.getModelName()).toList());
+        List.of("first", "second"),
+        dto.getMembers().stream().map(ModelGroupMemberDTO::getModelName).toList());
     assertEquals(List.of(429, 503), dto.getFallbackStatusCodes());
     assertEquals(60, dto.getCooldownSeconds());
-    assertEquals(dto, codec.decode(codec.encode(dto)));
     assertEquals(
         JsonMapper.builder().build().readTree(json),
         JsonMapper.builder().build().readTree(codec.encode(dto)));
   }
 
-  /** 损坏或不符合业务约束的存储 JSON 仍被拒绝，不因转换层而绕过严格校验。 */
+  /** Strict decoding and policy validation reject malformed persisted content. */
   @Test
   void rejectsInvalidStoredGroups() {
     for (String json :
@@ -45,49 +47,27 @@ class ModelGroupConfigCodecTest {
             "",
             "null",
             "{\"members\":[],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[null],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"},{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[399],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":-1}",
-            "{\"members\":[{\"modelName\":\" a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0,\"extra\":1}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\",\"extra\":1}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[429,429],\"cooldownSeconds\":0}",
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":1.5}",
-            "{\"members\":[],\"members\":[],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}")) {
-      assertThrows(DomainException.class, () -> codec.decode(json), json);
+            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}",
+            "{\"fallbackStatusCodes\":[399],\"cooldownSeconds\":0}",
+            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":-1}",
+            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0,\"extra\":1}",
+            "{\"fallbackStatusCodes\":[429,429],\"cooldownSeconds\":0}",
+            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":1.5}",
+            "{\"fallbackStatusCodes\":[],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}")) {
+      assertThrows(
+          DomainException.class, () -> codec.decode(json, List.of(member("a", "v"))), json);
     }
   }
 
-  /** 未知字段由 FAIL_ON_UNKNOWN_PROPERTIES 统一拒绝，错误消息保留具体字段名。 */
+  /**
+   * The membership DTO still validates its shape even though membership is persisted separately.
+   */
   @Test
-  void rejectsUnknownFieldsThroughStrictDeserialization() {
-    DomainException groupError =
-        assertThrows(
-            DomainException.class,
-            () ->
-                codec.decode(
-                    "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0,\"extra\":1}"));
-    assertTrue(groupError.getMessage().contains("extra"), groupError.getMessage());
-
-    DomainException memberError =
-        assertThrows(
-            DomainException.class,
-            () ->
-                codec.decode(
-                    "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\",\"extra\":1}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}"));
-    assertTrue(memberError.getMessage().contains("extra"), memberError.getMessage());
-  }
-
-  /** 写入 DTO 同样拒绝无效引用和超长成员列表，而不是序列化成不可读取的记录。 */
-  @Test
-  void rejectsInvalidDtosBeforeEncoding() {
+  void rejectsInvalidMembersBeforeEncoding() {
     ModelGroupConfigDTO group =
         codec.decode(
-            "{\"members\":[{\"modelName\":\"a\",\"variant\":\"v\"}],\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}");
-    var member = group.getMembers().getFirst();
+            "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0}", List.of(member("a", "v")));
+    ModelGroupMemberDTO member = group.getMembers().getFirst();
     member.setModelName("x".repeat(129));
     assertEquals(
         "group.members[0].modelName must be <= 128 characters",
@@ -97,5 +77,25 @@ class ModelGroupConfigCodecTest {
     assertEquals(
         "group.members must not exceed 64",
         assertThrows(DomainException.class, () -> codec.encode(group)).getMessage());
+  }
+
+  /** Unknown stored policy fields retain the field name for diagnosis. */
+  @Test
+  void rejectsUnknownPolicyFields() {
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                codec.decode(
+                    "{\"fallbackStatusCodes\":[],\"cooldownSeconds\":0,\"extra\":1}",
+                    List.of(member("a", "v"))));
+    assertTrue(error.getMessage().contains("extra"), error.getMessage());
+  }
+
+  private static ModelGroupMemberDTO member(String name, String variant) {
+    ModelGroupMemberDTO member = new ModelGroupMemberDTO();
+    member.setModelName(name);
+    member.setVariant(variant);
+    return member;
   }
 }

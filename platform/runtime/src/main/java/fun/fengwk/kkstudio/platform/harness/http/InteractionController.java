@@ -9,7 +9,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolInputResultDTO;
@@ -17,7 +16,6 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -68,32 +66,12 @@ public class InteractionController {
       @PathVariable UUID toolInvocationId,
       @RequestBody HarnessToolInputDTO request,
       StudioPrincipal principal) {
-    String actor = principal.userId().toString();
     ToolInputAcceptance acceptance =
         interactionService.submitInput(
-            principal, toCommand(request, threadId, toolInvocationId, actor));
+            principal,
+            HarnessRuntimeRequestMapper.toTurnToolInputCommand(
+                request, threadId, toolInvocationId, principal.userId()));
     return toResultDto(acceptance);
-  }
-
-  /** 问卷回答与拒答的唯一差别在于命令中的 declined 与答案集合。 */
-  private static ToolInputSubmissionCommand toCommand(
-      HarnessToolInputDTO request, UUID threadId, UUID toolInvocationId, String actor) {
-    // 必填字段由 HTTP 边界的 JSON 消息转换器拒绝；这里只为客户端值构造做单点窄范围转换，
-    // 只翻译构造器抛出的 IllegalArgumentException，不捕获 NullPointerException。
-    return HarnessRuntimeRequestMapper.validation(
-        "toolInput",
-        () ->
-            switch (request) {
-              case HarnessToolInputDTO.Answer answer -> new ToolInputSubmissionCommand(
-                  threadId,
-                  toolInvocationId,
-                  answer.submissionId(),
-                  actor,
-                  false,
-                  answer.answers());
-              case HarnessToolInputDTO.Decline decline -> new ToolInputSubmissionCommand(
-                  threadId, toolInvocationId, decline.submissionId(), actor, true, List.of());
-            });
   }
 
   private static HarnessToolInputResultDTO toResultDto(ToolInputAcceptance acceptance) {

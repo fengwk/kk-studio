@@ -21,7 +21,7 @@ systemSettingsService.update = async (update) => {
 }
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={new QueryClient()}>
-    <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN', profile: {} }, refresh: async () => {}, signOut: async () => {} }}>
+    <AccountContext.Provider value={{ user: { id: 'admin', username: 'admin', role: 'ADMIN' }, refresh: async () => {}, signOut: async () => {} }}>
       <MemoryRouter initialEntries={['/settings/preferences']}><Routes><Route path="/settings/:section" element={<SettingsRoute />} /></Routes></MemoryRouter>
     </AccountContext.Provider>
   </QueryClientProvider>,

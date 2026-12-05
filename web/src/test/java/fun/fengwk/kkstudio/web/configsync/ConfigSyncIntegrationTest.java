@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
@@ -75,11 +76,12 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     String envName = "no_store_env_" + suffix;
     JsonNode providerDto = createProvider(provider, "no store provider");
     JsonNode envDto = createEnvironment(envName);
-    String token = envDto.path("registrationToken").asText();
+    String token = "config-sync-token-" + unique();
+    setEnvironmentRegistrationTokenHash(envDto, token);
     String credential = "sk-configsync-" + provider;
 
-    // 直接写入的 credential 在公开 DTO 中不可读；inventory 更不得包含任何配置值。
-    assertTrue(token.length() > 0);
+    // Environment 公开 DTO 不签发或回显注册凭据；由独立绑定码入口管理。
+    assertFalse(envDto.has("registrationToken"));
     assertFalse(
         providerDto.path("credential").has("value"),
         "provider public DTO must expose only credential.configured, never the value");
@@ -108,7 +110,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         inventoryText.contains("credential"), "inventory must not contain credential field");
     assertFalse(inventoryText.contains("registrationToken"));
 
-    // export 成功也 no-store，且按契约导出凭据原值。
+    // Export 成功也 no-store；Provider 秘密只存在于写接口，不进入配置文件。
     MvcResult exportResult =
         mockMvc
             .perform(
@@ -120,9 +122,18 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             .andReturn();
     String yaml = data(exportResult).path("yaml").asText();
     assertTrue(yaml.contains(provider));
-    assertTrue(yaml.contains(credential), "export must include the original credential");
+    assertFalse(yaml.contains(credential), "export must not contain the Provider secret");
+    assertFalse(yaml.contains("credential:"));
 
-    // import 成功 no-store。
+    // Environment export carries only its hash; it never carries the token value.
+    String environmentYaml =
+        postData("/api/platform/config-sync/export", exportRequest(ref("environments", envName)))
+            .path("yaml")
+            .asText();
+    assertTrue(environmentYaml.contains(RegistrationTokens.hash(token)));
+    assertFalse(environmentYaml.contains(token));
+
+    // Import succeeds without-store while applying the exported, credential-free Provider facts.
     mockMvc
         .perform(
             post("/api/platform/config-sync/import")
@@ -130,6 +141,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
                 .content(objectMapper.writeValueAsString(Map.of("yaml", yaml))))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    assertFalse(findProvider(provider).path("credential").path("configured").asBoolean());
 
     // import 错误同样 no-store，且不回显 YAML/凭据。
     String badYaml = "providers: 5\n";
@@ -347,7 +359,8 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   void checkEndpointRejectsEnvironmentTokenConflict() throws Exception {
     JsonNode envDto =
         createEnvironment("ck_env_existing_" + UUID.randomUUID().toString().substring(0, 8));
-    String token = envDto.path("registrationToken").asText();
+    String token = "config-sync-conflict-token-" + unique();
+    setEnvironmentRegistrationTokenHash(envDto, token);
     String name = "ck_env_new_" + unique();
     String yaml =
         "environments:\n  - name: "
@@ -511,9 +524,9 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
   // ---------------------------------------------------------------- resource round trip
 
-  /** 导出→删除→导入往返：可编辑资源、凭据、循环 Agent 与 Environment token 都恢复。 */
+  /** 导出可移植 Catalog 字段并往返；秘密不导出，ownerless Environment 导入被拒绝。 */
   @Test
-  void exportImportRoundTripRecreatesConfiguredResources() throws Exception {
+  void exportImportRoundTripRecreatesPortableCatalogResources() throws Exception {
     String suffix = unique();
     String provider = "rt_provider_" + suffix;
     String model = "rt_model_" + suffix;
@@ -525,7 +538,8 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     JsonNode providerDto = createProvider(provider, "roundtrip provider");
     JsonNode modelDto = createModel(provider, model, "1.25", protocolOptions);
     JsonNode envDto = createEnvironment(envName);
-    String token = envDto.path("registrationToken").asText();
+    String token = "roundtrip-environment-token-" + suffix;
+    setEnvironmentRegistrationTokenHash(envDto, token);
 
     // 先建 B 再无环 A，最后把 B 的 subagents 指向 A，形成互相引用的 Agent。
     createAgent(agentB, model, List.of(), List.of("not-installed-skill"), List.of());
@@ -535,8 +549,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     AgentUpdateDTO link = new AgentUpdateDTO();
     link.setDescription("agent " + agentB);
     link.setSystemPrompt("prompt " + agentB);
-    link.setExecution(execution(model, "default"));
-    link.setConfig(agentConfig(List.of(), List.of("not-installed-skill"), List.of(agentA)));
+    setAgentProperties(link, model, List.of(), List.of("not-installed-skill"), List.of(agentA));
     link.setExpectedVersion(Long.parseLong(agentBPage.path("version").asText()));
     putData("/api/platform/agents/" + agentB, link);
 
@@ -548,12 +561,20 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             ref("agents", agentB),
             ref("environments", envName),
             ref("settings", "settings"));
+    List<Map<String, String>> catalogSelection =
+        List.of(
+            ref("providers", provider),
+            ref("models", model),
+            ref("agents", agentA),
+            ref("agents", agentB));
     String yaml =
         postData("/api/platform/config-sync/export", exportRequest(selection))
             .path("yaml")
             .asText();
-    // 凭据原值随导出；Environment 只导出凭证摘要。
-    assertTrue(yaml.contains("sk-configsync-" + provider), "provider credential must be exported");
+    // Provider 秘密不进入文件，Environment 只导出凭证摘要。
+    assertFalse(
+        yaml.contains("sk-configsync-" + provider), "provider credential must stay private");
+    assertFalse(yaml.contains("credential:"));
     assertTrue(
         yaml.contains(RegistrationTokens.hash(token)),
         "export must carry the environment registration token hash");
@@ -564,8 +585,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     AgentUpdateDTO unlinkA = new AgentUpdateDTO();
     unlinkA.setDescription("agent " + agentA);
     unlinkA.setSystemPrompt("prompt " + agentA);
-    unlinkA.setExecution(execution(model, "default"));
-    unlinkA.setConfig(agentConfig(List.of(), List.of("not-installed-skill"), List.of()));
+    setAgentProperties(unlinkA, model, List.of(), List.of("not-installed-skill"), List.of());
     unlinkA.setExpectedVersion(Long.parseLong(agentADto.path("version").asText()));
     JsonNode unlinkedA = putData("/api/platform/agents/" + agentA, unlinkA);
     deleteOk("/api/platform/agents/" + agentB, findAgent(agentB).path("version").asText());
@@ -577,7 +597,24 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     deleteOk("/api/platform/providers/" + provider, providerDto.path("version").asText());
     assertNull(findAgent(agentA), "agent must be gone before import");
 
-    JsonNode importResult = importYaml(yaml);
+    MvcResult rejectedOwnerlessEnvironmentImport = importRejected(yaml);
+    assertFalse(
+        body(rejectedOwnerlessEnvironmentImport).contains(RegistrationTokens.hash(token)),
+        "rejected import must not echo the Environment token hash");
+    assertNull(
+        findProvider(provider), "an Environment import failure must roll back catalog writes");
+    assertNull(findModel(provider, model));
+    assertNull(findAgent(agentA));
+    assertNull(findEnvironment(envName));
+
+    String catalogYaml =
+        mutateYaml(
+            yaml,
+            document -> {
+              document.remove("environments");
+              document.remove("settings");
+            });
+    JsonNode importResult = importYaml(catalogYaml);
     List<String> imported = new ArrayList<>();
     importResult
         .path("imported")
@@ -588,8 +625,8 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(imported.contains("models/" + model), "model must be recreated: " + imported);
     assertTrue(imported.contains("agents/" + agentA));
     assertTrue(imported.contains("agents/" + agentB));
-    assertTrue(imported.contains("environments/" + envName));
-    assertTrue(imported.contains("settings/settings"));
+    assertFalse(imported.contains("environments/" + envName));
+    assertFalse(imported.contains("settings/settings"));
 
     // 模型可编辑事实与 protocolOptionsJson 原样恢复。
     JsonNode reModel = findModel(provider, model);
@@ -598,32 +635,30 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         protocolOptions,
         reModel.path("config").path("variants").get(0).path("protocolOptionsJson").asText());
 
-    // Agent skill 名称与循环 subagent 配置恢复。
+    // Catalog response uses flat Agent fields and owner-scoped model/subagent IDs.
     JsonNode reA = findAgent(agentA);
-    assertEquals("builtin", reA.path("execution").path("driver").asText());
-    assertEquals(model, reA.path("execution").path("settings").path("modelName").asText());
-    assertEquals("default", reA.path("execution").path("settings").path("variant").asText());
-    assertEquals(List.of(), listText(reA.path("config").path("tools")));
-    assertEquals(List.of("not-installed-skill"), listText(reA.path("config").path("skills")));
-    assertEquals(List.of(agentB), listText(reA.path("config").path("subagents")));
-    assertEquals(List.of(agentA), listText(findAgent(agentB).path("config").path("subagents")));
+    JsonNode reB = findAgent(agentB);
+    assertEquals("builtin", reA.path("driver").asText());
+    assertEquals(findModelByName(model).path("id").asText(), reA.path("defaultModelId").asText());
+    assertEquals("default", reA.path("variant").asText());
+    assertEquals(List.of(), listText(reA.path("tools")));
+    assertEquals(List.of("not-installed-skill"), listText(reA.path("skills")));
+    assertEquals(List.of(reB.path("id").asText()), listText(reA.path("subagentIds")));
+    assertEquals(List.of(reA.path("id").asText()), listText(reB.path("subagentIds")));
 
-    // Environment 重建后获得新 UUID，token 原值保留。
-    JsonNode reEnv = findEnvironment(envName);
-    assertNotNull(reEnv, "environment must be recreated after import");
     assertFalse(
-        envDto.path("id").asText().equals(reEnv.path("id").asText()),
-        "re-created environment must receive a new UUID");
-    assertEquals(RegistrationTokens.hash(token), storedTokenHash(reEnv.path("id").asText()));
-    // 再次导出逐字段比对，而不是只证明同名条目存在或 imported 列表非空。
+        findProvider(provider).path("credential").path("configured").asBoolean(),
+        "the exported portable Provider facts contain no credential to restore");
+    assertNull(findEnvironment(envName), "ownerless Environment imports are rejected");
+    // 再次导出逐字段比对 Catalog 条目，避免把秘密或运行态身份算作可移植事实。
     String restoredYaml =
-        postData("/api/platform/config-sync/export", exportRequest(selection))
+        postData("/api/platform/config-sync/export", exportRequest(catalogSelection))
             .path("yaml")
             .asText();
     assertEquals(
-        parseYaml(yaml),
+        parseYaml(catalogYaml),
         parseYaml(restoredYaml),
-        "all portable categories must preserve editable facts");
+        "portable Catalog categories must preserve editable facts");
   }
 
   // ---------------------------------------------------------------- closure / no reverse
@@ -698,12 +733,13 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     // provider 更新走 PUT，expectedVersion 来自创建响应。
     updateProviderPut(name, providerDto.path("version").asText(), update);
     assertEquals("changed later", findProvider(name).path("description").asText());
-    assertTrue(
+    assertEquals("sk-updated", storedProviderCredential(name));
+    String updatedYaml =
         postData("/api/platform/config-sync/export", exportRequest(providerRef(name)))
             .path("yaml")
-            .asText()
-            .contains("credential: sk-updated"),
-        "the ordinary update fixture must actually change the credential");
+            .asText();
+    assertFalse(updatedYaml.contains("sk-updated"), "export must not expose the Provider secret");
+    assertFalse(updatedYaml.contains("credential:"));
 
     importYaml(yaml);
     assertEquals(
@@ -716,14 +752,17 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             postData("/api/platform/config-sync/export", exportRequest(providerRef(name)))
                 .path("yaml")
                 .asText()),
-        "same-name import must restore all file facts, including the original credential");
+        "same-name import must restore all portable file facts");
+    assertFalse(
+        findProvider(name).path("credential").path("configured").asBoolean(),
+        "the exported file has no Provider secret to restore");
     assertNotNull(findProvider(survivor), "configuration absent from the file must be preserved");
     assertNotNull(survivorDto);
   }
 
   // ---------------------------------------------------------------- settings
 
-  /** 普通编辑保留缺失凭据，导入则清空或恢复文件中的凭据事实。 */
+  /** 普通编辑保留凭据；导入不含秘密的文件时清空目标凭据。 */
   @Test
   void sameNameProviderWithoutCredentialClearsTheTargetCredential() throws Exception {
     String name = "clear_credential_" + unique();
@@ -741,12 +780,13 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     keepCredential.setModelCallIdleTimeoutMillis(30000L);
     putData("/api/platform/providers/" + name, keepCredential, created.path("version").asText());
     assertTrue(findProvider(name).path("credential").path("configured").asBoolean());
-    assertTrue(
+    assertEquals("sk-configsync-" + name, storedProviderCredential(name));
+    String exportedWithCredential =
         postData("/api/platform/config-sync/export", exportRequest(providerRef(name)))
             .path("yaml")
-            .asText()
-            .contains("sk-configsync-" + name),
-        "ordinary editing without a credential must preserve the existing value");
+            .asText();
+    assertFalse(exportedWithCredential.contains("sk-configsync-" + name));
+    assertFalse(exportedWithCredential.contains("credential:"));
 
     importYaml("providers:\n  - name: " + name + "\n    providerType: openai\n");
 
@@ -759,14 +799,14 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
         exported.contains("credential:"),
         "an unconfigured provider must not retain the target credential");
     importYaml(originalYaml);
-    assertTrue(findProvider(name).path("credential").path("configured").asBoolean());
+    assertFalse(findProvider(name).path("credential").path("configured").asBoolean());
     assertEquals(
         parseYaml(originalYaml),
         parseYaml(
             postData("/api/platform/config-sync/export", exportRequest(providerRef(name)))
                 .path("yaml")
                 .asText()),
-        "importing the original file must restore the credential and other editable facts");
+        "importing the original file restores portable facts without credentials");
   }
 
   /** 准备期间出现并发设置写入时，旧计划必须 CAS 冲突，之前写入的 Provider 同事务回滚。 */
@@ -963,7 +1003,8 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   void environmentTokenCollisionIsRejectedBeforeAnyWrite() throws Exception {
     JsonNode envDto =
         createEnvironment("rb_env_existing_" + UUID.randomUUID().toString().substring(0, 8));
-    String collidingToken = envDto.path("registrationToken").asText();
+    String collidingToken = "collision-token-" + unique();
+    setEnvironmentRegistrationTokenHash(envDto, collidingToken);
     JsonNode settingsBefore = getData("/api/platform/settings");
 
     String yaml =
@@ -1153,9 +1194,27 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     dto.setName(name);
     dto.setDescription("agent " + name);
     dto.setSystemPrompt("prompt " + name);
-    dto.setExecution(execution(model, "default"));
-    dto.setConfig(agentConfig(tools, skills, subagents));
+    setAgentProperties(dto, model, tools, skills, subagents);
     return postData("/api/platform/agents", dto);
+  }
+
+  private void setAgentProperties(
+      AgentEditablePropertiesDTO dto,
+      String model,
+      List<String> tools,
+      List<String> skills,
+      List<String> subagents)
+      throws Exception {
+    dto.setDriver("builtin");
+    dto.setDefaultModelId(UUID.fromString(findModelByName(model).path("id").asText()));
+    dto.setVariant("default");
+    dto.setTools(tools);
+    dto.setSkills(skills);
+    List<UUID> subagentIds = new ArrayList<>();
+    for (String name : subagents) {
+      subagentIds.add(UUID.fromString(findAgent(name).path("id").asText()));
+    }
+    dto.setSubagentIds(subagentIds);
   }
 
   private JsonNode createEnvironment(String name) throws Exception {
@@ -1229,6 +1288,23 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     return (Map<String, Object>) settingsMap(document).get(section);
   }
 
+  private void setEnvironmentRegistrationTokenHash(JsonNode environment, String token) {
+    assertEquals(
+        1,
+        jdbcTemplate.update(
+            "update environment set registration_token_hash = ? where id = ?",
+            RegistrationTokens.hash(token),
+            UUID.fromString(environment.path("id").asText())));
+  }
+
+  private String storedProviderCredential(String name) {
+    return jdbcTemplate.queryForObject(
+        "select credential from provider where owner_user_id = ? and name = ?",
+        String.class,
+        testAdminUserId(),
+        name);
+  }
+
   private String storedTokenHash(String id) {
     return jdbcTemplate.queryForObject(
         "select registration_token_hash from environment where id = ?",
@@ -1242,6 +1318,15 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
   private JsonNode findProvider(String name) throws Exception {
     return findByName(getData("/api/platform/providers"), name);
+  }
+
+  private JsonNode findModelByName(String name) throws Exception {
+    for (JsonNode node : getData("/api/platform/models")) {
+      if (name.equals(node.path("name").asText())) {
+        return node;
+      }
+    }
+    return null;
   }
 
   private JsonNode findModel(String providerName, String name) throws Exception {

@@ -20,10 +20,11 @@ import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -391,7 +392,8 @@ class ExecutionExitSettlementTest {
                   parentId, current.headEntryId(), current.nextCommandSequence()),
               List.of(
                   new NewThreadCommand(
-                      new SetEnvironmentCommandPayload("assistant"), TestIds.id(92)))),
+                      new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
+                      TestIds.id(92)))),
           AcceptancePreflight.IDENTITY);
       assertEquals(
           ThreadExecutionControl.STOPPED,

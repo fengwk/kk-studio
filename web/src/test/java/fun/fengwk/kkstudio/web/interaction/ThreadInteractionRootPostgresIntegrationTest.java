@@ -34,7 +34,8 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
-import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -156,8 +157,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
   private static final BranchSettings SETTINGS =
       new BranchSettings(
           "default-assistant",
-          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")),
-          null);
+          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")));
 
   private static final String AGENT = "default-assistant";
   private static final String HASH = "a".repeat(64);
@@ -430,7 +430,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     ToolInvocation decided =
         interactionService.decideApproval(
             PRINCIPAL,
-            new ToolApprovalCommand(
+            approvalCommand(
                 tree.c(), cInvocation, ToolApprovalDecision.ALLOWED, decisionId, ACTOR, null));
     assertEquals(ToolApprovalDecision.ALLOWED, decided.approval().decision());
     assertEquals(decisionId, decided.approval().decisionId());
@@ -460,7 +460,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     ToolInvocation replayed =
         interactionService.decideApproval(
             PRINCIPAL,
-            new ToolApprovalCommand(
+            approvalCommand(
                 tree.c(), cInvocation, ToolApprovalDecision.ALLOWED, decisionId, ACTOR, null));
     assertEquals(decisionId, replayed.approval().decisionId());
     assertEquals(
@@ -475,7 +475,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             () ->
                 interactionService.decideApproval(
                     PRINCIPAL,
-                    new ToolApprovalCommand(
+                    approvalCommand(
                         tree.c(),
                         cInvocation,
                         ToolApprovalDecision.DENIED,
@@ -493,7 +493,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             () ->
                 interactionService.decideApproval(
                     PRINCIPAL,
-                    new ToolApprovalCommand(
+                    approvalCommand(
                         tree.c(),
                         cInvocation,
                         ToolApprovalDecision.ALLOWED,
@@ -521,8 +521,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     ToolInputAcceptance accepted =
         interactionService.submitInput(
             PRINCIPAL,
-            new ToolInputSubmissionCommand(
-                tree.c(), cInvocation, submissionId, ACTOR, false, answers));
+            inputCommand(
+                PRINCIPAL.userId(), tree.c(), cInvocation, submissionId, ACTOR, false, answers));
     assertEquals(tree.c(), accepted.threadId());
     assertEquals(cInvocation, accepted.toolInvocationId());
     assertEquals(submissionId, accepted.receipt().submissionId());
@@ -541,8 +541,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     ToolInputAcceptance replayed =
         interactionService.submitInput(
             PRINCIPAL,
-            new ToolInputSubmissionCommand(
-                tree.c(), cInvocation, submissionId, ACTOR, false, answers));
+            inputCommand(
+                PRINCIPAL.userId(), tree.c(), cInvocation, submissionId, ACTOR, false, answers));
     assertEquals(submissionId, replayed.receipt().submissionId());
     assertEquals(versionAfterAccept, threadState(tree.c()).version());
 
@@ -557,7 +557,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             () ->
                 interactionService.submitInput(
                     otherPrincipal,
-                    new ToolInputSubmissionCommand(
+                    inputCommand(
+                        otherPrincipal.userId(),
                         tree.c(),
                         cInvocation,
                         submissionId,
@@ -575,7 +576,8 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             () ->
                 interactionService.submitInput(
                     PRINCIPAL,
-                    new ToolInputSubmissionCommand(
+                    inputCommand(
+                        PRINCIPAL.userId(),
                         tree.c(),
                         cInvocation,
                         submissionId,
@@ -592,8 +594,14 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
             () ->
                 interactionService.submitInput(
                     PRINCIPAL,
-                    new ToolInputSubmissionCommand(
-                        tree.c(), cInvocation, UUID.randomUUID(), ACTOR, false, answers)));
+                    inputCommand(
+                        PRINCIPAL.userId(),
+                        tree.c(),
+                        cInvocation,
+                        UUID.randomUUID(),
+                        ACTOR,
+                        false,
+                        answers)));
     assertEquals(DomainErrorCode.CONFLICT, otherSubmission.code());
     assertEquals(HarnessConflictReason.INPUT_SUBMISSION_MISMATCH.name(), otherSubmission.reason());
 
@@ -887,8 +895,7 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     Seed seed =
         seedStandaloneRoot(false, "{}", false, false, true, EnvironmentId.of(environmentId));
     bindWorkspace(seed.sessionId());
-    // 当前 Thread 设置没有环境，Work 冻结的环境仍应完整呈现。
-    assertNull(SETTINGS.environmentName());
+    // Work freezes its required environment independently from the branch execution settings.
     MockMvc mvc = MockMvcBuilders.webAppContextSetup(webContext).build();
     var offline = snapshotHttp(mvc, seed.threadId());
     var tool = offline.path("toolInvocations").get(0);
@@ -1362,6 +1369,33 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
       tx.work().request(new WorkTarget(WorkTargetType.TOOL, toolId), requiredEnvironmentId);
     }
     return toolId;
+  }
+
+  private static final UUID TEST_TURN_ID = UUID.fromString("00000000-0000-0000-0000-000000000100");
+
+  private static TurnToolApprovalCommand approvalCommand(
+      UUID threadId,
+      UUID invocationId,
+      ToolApprovalDecision decision,
+      UUID decisionId,
+      String actor,
+      String reason) {
+    return new TurnToolApprovalCommand(
+        PRINCIPAL.userId(),
+        TEST_TURN_ID,
+        new ToolApprovalCommand(threadId, invocationId, decision, decisionId, actor, reason));
+  }
+
+  private static TurnToolInputSubmissionCommand inputCommand(
+      UUID actorId,
+      UUID threadId,
+      UUID invocationId,
+      UUID submissionId,
+      String actor,
+      boolean declined,
+      List<List<String>> answers) {
+    return new TurnToolInputSubmissionCommand(
+        threadId, actorId, TEST_TURN_ID, invocationId, submissionId, actor, declined, answers);
   }
 
   private static MessagePayload userMessage() {

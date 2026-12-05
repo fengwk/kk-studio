@@ -75,6 +75,10 @@ export const resourcesCatalog = {
     'en-US': 'Delete',
     'zh-CN': '删除',
   },
+  'ai.catalog.action.archive': {
+    'en-US': 'Archive',
+    'zh-CN': '归档',
+  },
   'ai.catalog.action.confirmCreate': {
     'en-US': 'Create',
     'zh-CN': '创建',
@@ -87,6 +91,7 @@ export const resourcesCatalog = {
     'en-US': 'Delete',
     'zh-CN': '删除',
   },
+  'ai.catalog.action.confirmArchive': { 'en-US': 'Archive', 'zh-CN': '归档' },
   'ai.catalog.card.effectiveModel': {
     'en-US': 'Effective Model',
     'zh-CN': '生效模型',
@@ -368,6 +373,15 @@ export const resourcesCatalog = {
     'en-US': 'Default Model',
     'zh-CN': '默认模型',
   },
+  'ai.catalog.form.noDefaultModel': { 'en-US': 'No default model', 'zh-CN': '不设置默认模型' },
+  'ai.catalog.form.agentDriver': { 'en-US': 'Driver', 'zh-CN': '驱动' },
+  'ai.catalog.form.agentDriverBuiltin': { 'en-US': 'Built-in', 'zh-CN': '内置' },
+  'ai.catalog.form.agentDriverLocal': { 'en-US': 'Local runtime', 'zh-CN': '本地运行时' },
+  'ai.catalog.form.agentRuntime': { 'en-US': 'Runtime', 'zh-CN': '运行时' },
+  'ai.catalog.form.agentModel': { 'en-US': 'Runtime model', 'zh-CN': '运行时模型' },
+  'ai.catalog.form.agentEffort': { 'en-US': 'Effort', 'zh-CN': '推理强度' },
+  'ai.catalog.form.agentNativeAgent': { 'en-US': 'Native agent', 'zh-CN': '原生 Agent' },
+  'ai.catalog.form.agentLaunchArgs': { 'en-US': 'Launch arguments', 'zh-CN': '启动参数' },
   'ai.catalog.form.defaultVariantOverride': {
     'en-US': 'Default Variant Override',
     'zh-CN': '模型预设覆盖',
@@ -787,13 +801,13 @@ export const resourcesCatalog = {
     'en-US': 'Model {{name}} will be deleted.',
     'zh-CN': '将删除模型 {{name}}。',
   },
-  'ai.catalog.deleteAgentTitle': {
-    'en-US': 'Delete Agent: {{name}}',
-    'zh-CN': '删除 Agent：{{name}}',
+  'ai.catalog.archiveAgentTitle': {
+    'en-US': 'Archive Agent: {{name}}',
+    'zh-CN': '归档 Agent：{{name}}',
   },
-  'ai.catalog.deleteAgentDescription': {
-    'en-US': 'Agent {{name}} will be deleted. Existing sessions remain, but new runs cannot use this Agent.',
-    'zh-CN': '将删除 Agent {{name}}。已有会话会保留，但不能再用该 Agent 新建运行。',
+  'ai.catalog.archiveAgentDescription': {
+    'en-US': 'Agent {{name}} will be archived and removed from new selections. Existing sessions remain available.',
+    'zh-CN': 'Agent {{name}} 将被归档并从新选择项中移除。已有会话仍可使用。',
   },
   'ai.catalog.validation.saveForm': {
     'en-US': 'Save failed. Check the form and try again.',
@@ -972,6 +986,7 @@ export const resourcesCatalog = {
     'en-US': 'Select a Model',
     'zh-CN': '请选择模型',
   },
+  'ai.catalog.validation.localRuntime': { 'en-US': 'Select a local runtime', 'zh-CN': '请选择本地运行时' },
   'ai.catalog.validation.groupMembers': {
     'en-US': 'Add at least one model',
     'zh-CN': '请至少添加一个模型',
