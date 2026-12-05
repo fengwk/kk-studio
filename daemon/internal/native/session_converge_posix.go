@@ -19,10 +19,11 @@ func convergeSessionExcept(ctx context.Context, sid int, grace time.Duration, ex
 }
 
 type posixConvergenceAPI struct {
-	members func(int) ([]sessionMember, error)
-	kill    func(int, syscall.Signal) error
-	now     func() time.Time
-	wait    func(context.Context, time.Duration) error
+	members       func(int) ([]sessionMember, error)
+	allowDetached bool // the members reader fences sampled descendants by start identity
+	kill          func(int, syscall.Signal) error
+	now           func() time.Time
+	wait          func(context.Context, time.Duration) error
 }
 
 func nativePOSIXConvergenceAPI() posixConvergenceAPI {
@@ -125,7 +126,7 @@ func signalScopeMembers(sid int, members []sessionMember, anchor *trackedSession
 		}
 		verified := false
 		for _, item := range current {
-			if item.PID == member.PID && item.Session == sid && item.Identity == member.Identity {
+			if item.PID == member.PID && item.Identity == member.Identity && (item.Session == sid || api.allowDetached) {
 				verified = true
 				break
 			}

@@ -171,6 +171,7 @@ func (h *host) start(ctx context.Context, operation string, plan Plan, observe f
 
 	spec := h.spec()
 	spec.Directory = plan.Cwd
+	spec.TrackDetachedDescendants = true
 	path := h.cliDir
 	if inherited := os.Getenv("PATH"); inherited != "" {
 		path += string(os.PathListSeparator) + inherited

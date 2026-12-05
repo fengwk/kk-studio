@@ -17,29 +17,30 @@ import (
 )
 
 type posixProcess struct {
-	supervisor           *PosixSupervisor
-	cmd                  *exec.Cmd
-	pid                  int
-	sid                  int
-	stateDir             string
-	owner                *os.File
-	stdin                io.WriteCloser
-	stdout               io.ReadCloser
-	stderr               io.ReadCloser
-	baselinePIDs         []int
-	baselineKnown        bool
-	trackedSessions      map[int]trackedSession
-	processGroupID       func(int) (int, error)
-	scopeConfirmed       bool
-	killHelper           func() error
-	convergeScope        func(context.Context, int, time.Duration) error
-	done                 chan struct{}
-	waitErr              error
-	mu                   sync.Mutex
-	settled              bool
-	terminateInterrupted bool
-	streamErr            error
-	termErr              error
+	supervisor              *PosixSupervisor
+	cmd                     *exec.Cmd
+	pid                     int
+	sid                     int
+	stateDir                string
+	owner                   *os.File
+	stdin                   io.WriteCloser
+	stdout                  io.ReadCloser
+	stderr                  io.ReadCloser
+	baselinePIDs            []int
+	baselineKnown           bool
+	trackedSessions         map[int]trackedSession
+	helperTracksDescendants bool
+	processGroupID          func(int) (int, error)
+	scopeConfirmed          bool
+	killHelper              func() error
+	convergeScope           func(context.Context, int, time.Duration) error
+	done                    chan struct{}
+	waitErr                 error
+	mu                      sync.Mutex
+	settled                 bool
+	terminateInterrupted    bool
+	streamErr               error
+	termErr                 error
 }
 
 func (p *posixProcess) PID() int { return p.pid }
@@ -71,9 +72,7 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 	if p.settled {
 		return readExitFallback(p.stateDir, p.waitErr), nil
 	}
-	clean, err := readCleanup(p.stateDir)
-	if err != nil || clean == nil || !*clean {
-		cause := errors.New("the process scope helper did not prove cleanup")
+	if cause := p.helperCleanupError(); cause != nil {
 		if p.terminateInterrupted {
 			return ProcessExit{}, &ProcessScopeNotConvergedError{Cause: errors.Join(cause, p.streamErr)}
 		}
@@ -99,6 +98,14 @@ func (p *posixProcess) Wait(ctx context.Context) (ProcessExit, error) {
 	delete(p.supervisor.processes, p.pid)
 	p.supervisor.mu.Unlock()
 	return exit, nil
+}
+
+func (p *posixProcess) helperCleanupError() error {
+	clean, err := readCleanup(p.stateDir)
+	if err != nil || clean == nil || !*clean {
+		return errors.New("the process scope helper did not prove cleanup")
+	}
+	return nil
 }
 
 func (p *posixProcess) closeStreams() error {
@@ -151,13 +158,22 @@ func (p *posixProcess) Terminate(ctx context.Context, grace time.Duration) error
 		grace = 0
 	}
 	started := time.Now()
-	if err := p.converge(ctx, p.sid, grace); err != nil {
-		return p.failTerminateLocked(ctx, err)
+	// Closing the owner pipe asks the sampling helper to stop the scope.
+	// Killing the helper with the original session would lose its registry.
+	if !p.helperTracksDescendants {
+		if err := p.converge(ctx, p.sid, grace); err != nil {
+			return p.failTerminateLocked(ctx, err)
+		}
 	}
 	select {
 	case <-ctx.Done():
 		return p.failTerminateLocked(ctx, ctx.Err())
 	case <-p.done:
+	}
+	if p.helperTracksDescendants {
+		if err := p.helperCleanupError(); err != nil {
+			return p.failTerminateLocked(ctx, err)
+		}
 	}
 	if err := p.convergeAdoptedChildren(ctx, remainingGrace(started, grace)); err != nil {
 		return p.failTerminateLocked(ctx, err)
@@ -272,11 +288,19 @@ func (p *posixProcess) killUnestablishedHelper() error {
 
 func (p *posixProcess) cleanupFailedStart(cause error) error {
 	cause = errors.Join(cause, p.closeStreams())
-	ctx, cancel := context.WithTimeout(context.Background(), posixForceKillBudget)
+	budget := posixForceKillBudget
+	if p.scopeConfirmed && p.helperTracksDescendants {
+		budget += scopeConvergeBudget
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
 	defer cancel()
 	if p.scopeConfirmed {
-		if err := p.converge(ctx, p.sid, 0); err != nil {
-			return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
+		// A sampling helper may already have launched the command. Let it
+		// converge its recorded descendants on owner-pipe EOF.
+		if !p.helperTracksDescendants {
+			if err := p.converge(ctx, p.sid, 0); err != nil {
+				return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
+			}
 		}
 	} else if p.cmd != nil {
 		if err := p.killUnestablishedHelper(); err != nil {
@@ -289,6 +313,11 @@ func (p *posixProcess) cleanupFailedStart(cause error) error {
 	case <-p.done:
 	case <-ctx.Done():
 		return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, ctx.Err())}
+	}
+	if p.scopeConfirmed && p.helperTracksDescendants {
+		if err := p.helperCleanupError(); err != nil {
+			return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}
+		}
 	}
 	if err := p.convergeAdoptedChildren(ctx, 0); err != nil {
 		return &ProcessScopeNotConvergedError{Cause: errors.Join(cause, err)}

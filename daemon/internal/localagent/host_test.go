@@ -116,8 +116,9 @@ func TestTurnLifecycle(t *testing.T) {
 	if inherited := os.Getenv("PATH"); inherited != "" {
 		path += string(os.PathListSeparator) + inherited
 	}
-	if spec.Directory != plan.Cwd || !reflect.DeepEqual(spec.Env, []string{path, "KK_IPC_ADDR=" + plan.IPCAddr, "KK_EXECUTION_HANDLE=" + plan.ExecutionHandle}) {
-		t.Fatal("bridge did not receive the turn environment")
+	if spec.Directory != plan.Cwd || !spec.TrackDetachedDescendants ||
+		!reflect.DeepEqual(spec.Env, []string{path, "KK_IPC_ADDR=" + plan.IPCAddr, "KK_EXECUTION_HANDLE=" + plan.ExecutionHandle}) {
+		t.Fatal("bridge did not receive the turn environment or descendant tracking")
 	}
 	reader := json.NewDecoder(bridge.fromHost)
 	read := func(kind string) command {

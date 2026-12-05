@@ -13,6 +13,10 @@ type ProcessSpec struct {
 	Args       []string
 	Directory  string
 	Env        []string
+	// TrackDetachedDescendants enables descendant sampling on macOS for commands
+	// that intentionally create separate sessions. Linux and Windows already
+	// have OS-level mechanisms for those descendants.
+	TrackDetachedDescendants bool
 }
 
 // ProcessExit is the direct process exit status; nil fields mean the status is unknown.

@@ -22,8 +22,9 @@ const (
 )
 
 type launchSpec struct {
-	Cwd  string   `json:"cwd"`
-	Args []string `json:"args"`
+	Cwd                      string   `json:"cwd"`
+	Args                     []string `json:"args"`
+	TrackDetachedDescendants bool     `json:"trackDetachedDescendants,omitempty"`
 }
 
 type exitReport struct {

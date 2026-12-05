@@ -4,11 +4,11 @@ The daemon starts `dist/bridge.mjs` with Node 24 in a fresh native process scope
 
 The host reports logical end and invalidates the handle before it reports native scope settlement. After logical end the bridge disposes its OAR session and exits; the daemon waits for supervisor evidence, with bounded forced cleanup if needed. A failed convergence report is not proof of exit. The daemon caches each admitted ID and its plan fingerprint for its lifetime. Repeating the same start returns the original `Turn` and does not replace the stream observer; a conflicting plan is rejected. `Turn.Snapshot`, `LogicalDone`, `ExitDone` and `HandleValid` are the caller's state/authorization inputs. Cross-restart admission, session handoff and the IPC service are owned by the caller.
 
-Execution is enabled on Linux (native subreaper) and Windows (Job Objects). On macOS the bridge refuses to open a session: OAR creates detached POSIX sessions, and the native supervisor cannot prove the exit of untracked orphan sessions on macOS. Version-only probing is independent of execution placement.
+Execution is enabled on Linux (native subreaper), Windows (Job Objects), and macOS. On macOS the native helper snapshots its descendants via sysctl every 200 ms and records each observed PID with its start time, including descendants that change session or process group. The helper waits for the original session and all recorded descendants to stop before it confirms scope exit. A detached descendant can escape observation if it loses its link to the tracked tree before any snapshot sees it (for example, by double-forking between snapshots). macOS exit evidence only covers the sampled scope and the original session.
 
 ## Stdio protocol
 
-Use one UTF-8 JSON object per line on stdin/stdout. Stderr is for diagnostics. Every command has a positive numeric `id`, unique within the process. The first command also carries the daemon-generated `streamEpoch` and `plan`:
+Use one UTF-8 JSON object per line on stdin/stdout. Stderr is for diagnostics. Every command has a positive numeric `id`, unique within the process. A duplicate stops the operation with `duplicate_command_id` without dispatching the duplicate. The first command also carries the daemon-generated `streamEpoch` and `plan`:
 
 ```json
 {"type":"start","id":1,"streamEpoch":"unique-epoch","plan":{"turnId":"turn-id","runtime":"claude","cwd":"/absolute/path","nativeSessionId":"saved-native-id","input":"message"}}
@@ -29,6 +29,8 @@ Stream frames have `type`, `streamEpoch` and a strictly increasing bridge `seq` 
 | `compact_ended` | `outcome`: native compaction result; `completed` requires OAR's native evidence. |
 | `input_handled` | `outcome`: native input disposition without a model turn. |
 | `error` | `code` and optional `message` or `outcome`: the operation failed without a root native turn end. |
+
+Stdout frames are written in order and wait for `drain` when blocked. The bridge buffers up to 8 MiB (including pending stdout bytes) and 1,024 queued frames; overflow closes stdout and stops the operation rather than silently dropping stream events.
 
 Control receipts are separate `{"type":"result","id":2,"outcome":{"kind":"accepted"}}` frames without stream cursors. They can arrive after logical end. In particular, accepting `abort` is not evidence of logical end or process exit. EOF without a terminal frame is a host failure; the supervisor reports exit separately. Do not retry a command solely because its receipt was lost.
 
