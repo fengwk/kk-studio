@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
@@ -46,6 +47,7 @@ public class AgentService {
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
+  private ChatSpaceRelations chatSpaces;
   private ProductAccessRevocation revocation;
 
   public AgentService(
@@ -63,6 +65,11 @@ public class AgentService {
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
+  }
+
+  @Autowired(required = false)
+  void setChatSpaceRelations(ChatSpaceRelations chatSpaces) {
+    this.chatSpaces = chatSpaces;
   }
 
   public List<AgentDTO> listAgents(UUID owner) {
@@ -157,6 +164,30 @@ public class AgentService {
             AssetKind.AGENT,
             agent.id(),
             () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
+  }
+
+  @Transactional
+  public AgentDTO restoreAgent(UUID owner, UUID agentId, long expectedVersion) {
+    Agent locked = repository.getByIdForUpdate(owner, agentId);
+    if (locked == null) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(locked, expectedVersion);
+    if (!locked.archived()) {
+      throw DomainException.conflict("AGENT_NOT_ARCHIVED", "Agent is not archived");
+    }
+    try {
+      if (!repository.restore(owner, agentId, expectedVersion)) {
+        Agent actual = repository.getById(owner, agentId);
+        if (actual == null) {
+          throw DomainException.notFound(RESOURCE);
+        }
+        throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
+      }
+    } catch (DuplicateKeyException ex) {
+      throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
+    }
+    return toDto(repository.getById(owner, agentId));
   }
 
   private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
@@ -300,6 +331,9 @@ public class AgentService {
     dto.setNativeAgent(agent.nativeAgent());
     dto.setLaunchArgs(agent.launchArgs());
     dto.setArchived(agent.archived());
+    if (!agent.archived() && chatSpaces != null) {
+      dto.setSharedSpaceCount(chatSpaces.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
+    }
     dto.setVersion(agent.version());
     dto.setCreatedAt(agent.createdAt());
     dto.setUpdatedAt(agent.updatedAt());

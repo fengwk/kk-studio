@@ -42,9 +42,15 @@ export interface AgentDTO {
   nativeAgent?: string | null
   launchArgs: string[]
   archived: boolean
+  sharedSpaceCount: number
   version: string
   createdAt: number
   updatedAt: number
+}
+
+/** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentRestoreRequestDTO */
+export interface AgentRestoreRequestDTO {
+  version: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentSummaryDTO */
@@ -836,6 +842,7 @@ export interface DaemonMcpServerConfiguration {
   command?: string | null
   args?: string[] | null
   url?: string | null
+  secretConfigured?: Record<string, boolean> | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem */
@@ -3502,6 +3509,11 @@ export interface ApiRoutes {
   }
   'POST /api/platform/agents': {
     body: AgentCreateDTO
+    response: AgentDTO
+  }
+  'POST /api/platform/agents/{agentId}/restore': {
+    path: { agentId: string }
+    body: AgentRestoreRequestDTO
     response: AgentDTO
   }
   'POST /api/platform/agents/{name}/archive': {

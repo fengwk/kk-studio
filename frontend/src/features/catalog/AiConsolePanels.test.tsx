@@ -37,6 +37,7 @@ describe('AiConsolePanels', () => {
     const onCreate = vi.fn()
     const onEdit = vi.fn()
     const onDelete = vi.fn()
+    const onRestore = vi.fn()
     const model = modelWithProvider()
     render(
       <>
@@ -48,12 +49,21 @@ describe('AiConsolePanels', () => {
               defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
               tools: ['shell'], skills: [], subagentIds: [], runtime: null, model: null,
               effort: null, nativeAgent: null, launchArgs: [], archived: false,
+              sharedSpaceCount: 2,
               version: '1',
               createdAt: 0,
               updatedAt: 0,
             },
+            {
+              id: '00000000-0000-4000-8000-000000000004',
+              name: 'old-assistant', driver: 'local', runtime: 'pi', tools: [], skills: [],
+              subagentIds: [], launchArgs: [], archived: true, sharedSpaceCount: 0,
+              version: '4', createdAt: 0, updatedAt: 0,
+            },
           ]}
           models={[model]}
+          restorePending={false}
+          onRestore={onRestore}
           deletePending={false}
           onCreate={onCreate}
           onEdit={onEdit}
@@ -92,6 +102,11 @@ describe('AiConsolePanels', () => {
       </>,
     )
     expect(screen.getByText('assistant')).toBeInTheDocument()
+    expect(screen.getAllByText('已共享空间数')).toHaveLength(2)
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '恢复 assistant' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '恢复 old-assistant' }))
+    expect(onRestore).toHaveBeenCalledWith(expect.objectContaining({ name: 'old-assistant', version: '4' }))
     // Model 卡片使用全局唯一逻辑名。
     expect(screen.getAllByText('MiniMax').length).toBeGreaterThan(0)
     expect(screen.getByText('上下文 128000 · 输出 8192')).toBeInTheDocument()

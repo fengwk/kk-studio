@@ -173,6 +173,7 @@ const agents: AgentDTO[] = [
   version: '0',
   createdAt: 0,
   updatedAt: 0,
+  sharedSpaceCount: 0,
   defaultModelId: null,
   variant: null,
   systemPrompt: null,

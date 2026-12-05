@@ -177,6 +177,19 @@ public class AgentRepository {
         == 1;
   }
 
+  public boolean restore(UUID owner, UUID id, long expectedVersion) {
+    return jdbcClient
+            .sql(
+                "update agent set archived_at=null,updated_at=greatest(updated_at,current_timestamp),"
+                    + "version=version+1 where owner_user_id=:owner and id=:id and archived_at is not null"
+                    + " and version=:version")
+            .param("owner", owner)
+            .param("id", id)
+            .param("version", expectedVersion)
+            .update()
+        == 1;
+  }
+
   /** Lock owner-scoped Agent references in stable UUID order, then lock and validate the model. */
   public boolean lockReferences(UUID owner, UUID modelId, List<UUID> subagentIds) {
     return lockReferenceRows(owner, null, modelId, subagentIds, true);

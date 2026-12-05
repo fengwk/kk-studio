@@ -324,7 +324,7 @@ public class EnvironmentService {
     dto.setId(env.getId().toString());
     dto.setName(env.getName());
     dto.setNote(env.getNote());
-    dto.setDaemonConfig(DaemonConfigCodec.redact(env.getDaemonConfig()));
+    dto.setDaemonConfig(DaemonConfigCodec.redactForOwner(env.getDaemonConfig()));
     dto.setArchivedAt(env.getArchivedAt());
     dto.setVersion(env.getVersion());
     dto.setCreatedAt(env.getCreatedAt());

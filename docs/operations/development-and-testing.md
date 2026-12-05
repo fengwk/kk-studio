@@ -485,6 +485,8 @@ API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选�
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
 
+个人设置的 L1 契约用例 `crud.agent.archive_restore` 验证 Agent 恢复版本和共享计数，`environment.mcp_secret_status` 验证 MCP 已配置状态和秘密值不回显。两项均不依赖模型或 Daemon，可用 `--only` 单独运行。
+
 阅读 case 结果时还需保留两个边界：
 
 - 无 READY owner 的 IDE 用例验证无 query 的视图集合读取及视图读写（含仅带实例围栏的 recover）在路由层以 `409 unavailable + DAEMON_NOT_READY` 拒绝，且不伪造视图或绑定。它不覆盖 READY 后的绑定或续租。已提交 resume 的只读重放和跨连接恢复由 Java 三节点回环测试 `IdeThreeNodeHttpFixtureTest` 覆盖，无需真实 Daemon。

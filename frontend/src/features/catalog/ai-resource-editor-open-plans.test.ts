@@ -71,7 +71,7 @@ function agent(name: string, modelName: string): AgentDTO {
     defaultModelId: modelName === 'MiniMax' ? '00000000-0000-4000-8000-000000000001' : '00000000-0000-4000-8000-000000000003',
     variant: 'default',
     tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null, nativeAgent: null,
-    launchArgs: [], archived: false,
+    launchArgs: [], archived: false, sharedSpaceCount: 0,
     version: '1',
     createdAt: 0,
     updatedAt: 0,
