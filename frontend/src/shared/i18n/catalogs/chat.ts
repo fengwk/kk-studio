@@ -12,6 +12,12 @@ export const chatCatalog = {
   },
   'ai.runtime.draft.agent': { 'en-US': 'Session Agent', 'zh-CN': '会话 Agent' },
   'ai.runtime.draft.selectAgent': { 'en-US': 'Select an Agent', 'zh-CN': '选择 Agent' },
+  'ai.runtime.draft.ownAgent': { 'en-US': 'Personal', 'zh-CN': '个人' },
+  'ai.runtime.draft.sharedAgent': { 'en-US': 'Shared', 'zh-CN': '共享' },
+  'ai.runtime.draft.queuedNextTurn': { 'en-US': 'Sends in the next turn', 'zh-CN': '将在下一回合发送' },
+  'ai.runtime.action.turnHeadChanged': { 'en-US': 'The thread history has changed. Your draft is ready to review and send again.', 'zh-CN': 'Thread 历史已更新。草稿已保留，可检查后重新发送。' },
+  'ai.runtime.action.turnBusy': { 'en-US': 'The thread is busy. Your draft is ready when this turn ends.', 'zh-CN': 'Thread 正在执行。草稿已保留，可在回合结束后发送。' },
+  'ai.runtime.action.turnInactive': { 'en-US': 'The target turn has ended or stopped. Your draft is ready to send again.', 'zh-CN': '目标回合已结束或停止。草稿已保留，可重新发送。' },
   'ai.chat.history.liveUpdatesStopped': {
     'en-US': 'Live updates stopped. This thread may be out of date. Reload to reconnect.',
     'zh-CN': '实时更新已停止，此 Thread 的内容可能已过期。请重新加载页面以恢复连接。',

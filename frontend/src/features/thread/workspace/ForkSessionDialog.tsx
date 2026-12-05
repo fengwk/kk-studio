@@ -1,28 +1,31 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { normalizeThreadName } from '@/features/thread/thread-name'
+import { isAbsoluteSessionCwd } from '@/features/workspace/session-creation'
+import { listChatSpaceEnvironments, listChatSpaces } from '@/features/workspace/workspace-api'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { apiErrorDetail, request } from '@/shared/api/client'
-import type { ChatSpaceForksRequest } from '@/shared/api/generated/contracts'
+import { ApiError, apiErrorDetail, request } from '@/shared/api/client'
+import type { ChatSpaceDTO, ChatSpaceForksRequest } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
 import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
+import { Select } from '@/shared/ui/controls/Select'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 
-export function ForkSessionDialog({ spaceId, sourceSessionId, sourceThreadId, turnEndEntryId, title, placement,
+export function ForkSessionDialog({ space, sourceSessionId, sourceThreadId, turnEndEntryId, title, placement,
   hasUnsent, onCreated, onClose }: {
-  spaceId: string
+  space: ChatSpaceDTO
   sourceSessionId: string
   sourceThreadId: string
   turnEndEntryId: string
   title: string
   placement: { environmentId: string; cwd: string }
   hasUnsent: boolean
-  onCreated: (threadId: string) => void
+  onCreated: (threadId: string, targetSpace: ChatSpaceDTO) => void
   onClose: () => void
 }) {
   const { t } = useI18n()
@@ -30,36 +33,84 @@ export function ForkSessionDialog({ spaceId, sourceSessionId, sourceThreadId, tu
   const inputRef = useRef<HTMLInputElement>(null)
   const cache = useQueryClient()
   const [name, setName] = useState(title)
+  const [targetSpaceId, setTargetSpaceId] = useState(space.id)
+  const [environmentId, setEnvironmentId] = useState(placement.environmentId)
+  const [cwd, setCwd] = useState(placement.cwd)
   const [continueWithoutDraft, setContinueWithoutDraft] = useState(false)
-  const [frozen, setFrozen] = useState<{ body: ChatSpaceForksRequest; key: string }>()
+  const [frozen, setFrozen] = useState<{ body: ChatSpaceForksRequest; key: string; targetSpace: ChatSpaceDTO }>()
   const normalizedTitle = normalizeThreadName(name)
+  const spaces = useQuery({
+    queryKey: ['chat-spaces', 'fork-targets'],
+    queryFn: ({ signal }) => listChatSpaces(signal),
+    enabled: true,
+  })
+  const targetSpaces = useMemo(() => {
+    const active = (spaces.data ?? []).filter(item => item.archivedAt == null)
+    if (!active.some(item => item.id === space.id)) active.unshift(space)
+    return active
+  }, [space, spaces.data])
+  const targetSpace = targetSpaces.find(item => item.id === targetSpaceId) ?? space
+  const environments = useQuery({
+    queryKey: [...workspaceKeys.space(targetSpaceId), 'environments'],
+    queryFn: ({ signal }) => listChatSpaceEnvironments(targetSpaceId, signal),
+    enabled: Boolean(targetSpaceId),
+  })
+  const onlineEnvironments = useMemo(() => (environments.data ?? []).filter(item => item.online), [environments.data])
   const mutation = useMutation({
-    mutationFn: ({ body, key }: { body: ChatSpaceForksRequest; key: string }) => request(
-      'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId }, body }, { idempotencyKey: key },
+    mutationFn: ({ body, key, targetSpace: selectedSpace }: { body: ChatSpaceForksRequest; key: string; targetSpace: ChatSpaceDTO }) => request(
+      'POST /api/chat-spaces/{spaceId}/forks', { path: { spaceId: selectedSpace.id }, body }, { idempotencyKey: key },
     ),
     retry: false,
-    onSuccess: () => { void cache.invalidateQueries({ queryKey: workspaceKeys.tree(spaceId) }) },
+    onSuccess: (_result, variables) => { void cache.invalidateQueries({ queryKey: workspaceKeys.tree(variables.targetSpace.id) }) },
+    onError: failure => {
+      if (failure instanceof ApiError && failure.status != null && failure.status >= 400 && failure.status < 500) {
+        setFrozen(undefined)
+      }
+    },
   })
   useEffect(() => { inputRef.current?.select() }, [])
+  useEffect(() => {
+    if (targetSpaceId !== space.id && !environmentId && onlineEnvironments[0]) {
+      setEnvironmentId(onlineEnvironments[0].id)
+    }
+  }, [environmentId, onlineEnvironments, space.id, targetSpaceId])
 
   const error = frozen ? t('workspace.createOutcomeUnknown')
-    : mutation.error ? apiErrorDetail(mutation.error) ?? mutation.error.message : null
+    : mutation.error ? apiErrorDetail(mutation.error) ?? mutation.error.message
+      : null
   const canCreate = normalizedTitle != null && (!hasUnsent || continueWithoutDraft)
+    && Boolean(environmentId) && isAbsoluteSessionCwd(cwd.trim())
+    && onlineEnvironments.some(item => item.id === environmentId)
+  const disabled = mutation.isPending || frozen != null
+
+  function changeTargetSpace(id: string) {
+    if (id === targetSpaceId) return
+    setTargetSpaceId(id)
+    setEnvironmentId('')
+    setCwd('/')
+    mutation.reset()
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (mutation.isPending) return
+    if (!frozen && !isAbsoluteSessionCwd(cwd.trim())) return
+    if (!frozen && !environmentId) return
     const attempt = frozen ?? (canCreate && normalizedTitle ? {
       body: {
         sourceSessionId, sourceThreadId, turnEndEntryId, title: normalizedTitle,
-        environmentId: placement.environmentId, cwd: placement.cwd,
+        environmentId, cwd: cwd.trim(),
       },
       key: createUuid(),
+      targetSpace,
     } : undefined)
     if (!attempt) return
     setFrozen(attempt)
-    mutation.mutate(attempt, { onSuccess: ({ threadId }) => onCreated(threadId) })
+    mutation.mutate(attempt, { onSuccess: ({ threadId }, variables) => onCreated(threadId, variables.targetSpace) })
   }
+
+  const spaceOptions = targetSpaces.map(item => ({ value: item.id, label: item.title }))
+  const environmentOptions = onlineEnvironments.map(item => ({ value: item.id, label: item.name }))
 
   return <Dialog className="turn-cut-dialog" ariaLabelledBy={`${inputId}-title`}
     onClose={onClose} pending={mutation.isPending} initialFocusSelector="input">
@@ -67,16 +118,39 @@ export function ForkSessionDialog({ spaceId, sourceSessionId, sourceThreadId, tu
       <h2 id={`${inputId}-title`}>{t('ai.chat.branch.forkSession')}</h2>
       <div className="turn-cut-field">
         <FieldLabel htmlFor={inputId}>{t('ai.runtime.branch.sessionName')}</FieldLabel>
-        <TextInput ref={inputRef} id={inputId} value={name} required disabled={mutation.isPending || frozen != null}
+        <TextInput ref={inputRef} id={inputId} value={name} required disabled={disabled}
           aria-invalid={error != null} aria-describedby={error ? `${inputId}-error` : undefined}
           onChange={event => setName(event.target.value)} />
-        {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       </div>
+      <div className="turn-cut-field">
+        <FieldLabel htmlFor={`${inputId}-space`}>{t('ai.runtime.branch.forkSpace')}</FieldLabel>
+        <Select id={`${inputId}-space`} aria-label={t('ai.runtime.branch.forkSpace')} value={targetSpaceId}
+          options={spaceOptions} disabled={disabled || spaces.isError} placeholder={t('workspace.loading')}
+          onChange={changeTargetSpace} />
+      </div>
+      <div className="turn-cut-field">
+        <FieldLabel htmlFor={`${inputId}-environment`}>{t('ai.runtime.branch.forkEnvironment')}</FieldLabel>
+        <Select id={`${inputId}-environment`} aria-label={t('ai.runtime.branch.forkEnvironment')} value={environmentId}
+          options={environmentOptions} disabled={disabled || environments.isPending || environments.isError}
+          placeholder={t('workspace.scheduleChooseEnvironment')} onChange={setEnvironmentId} />
+      </div>
+      <div className="turn-cut-field">
+        <FieldLabel htmlFor={`${inputId}-cwd`}>{t('ai.runtime.branch.forkCwd')}</FieldLabel>
+        <TextInput id={`${inputId}-cwd`} value={cwd} disabled={disabled} placeholder="/path/to/project"
+          aria-invalid={!isAbsoluteSessionCwd(cwd.trim())}
+          aria-describedby={!isAbsoluteSessionCwd(cwd.trim()) ? `${inputId}-cwd-error` : undefined}
+          onChange={event => setCwd(event.target.value)} />
+        {!isAbsoluteSessionCwd(cwd.trim()) && <FieldError id={`${inputId}-cwd-error`}>{t('workspace.sessionAbsoluteCwd')}</FieldError>}
+      </div>
+      <p className="workspace-space-hint">{t('ai.runtime.branch.yoloStartsOff')}</p>
       {hasUnsent && <Checkbox checked={continueWithoutDraft} onChange={setContinueWithoutDraft}
-        disabled={mutation.isPending || frozen != null} label={t('ai.runtime.branch.continueWithoutDraft')} />}
+        disabled={disabled} label={t('ai.runtime.branch.continueWithoutDraft')} />}
+      {spaces.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+      {environments.isError && <FieldError role="alert">{t('shared.requestFailed')}</FieldError>}
+      {error && <FieldError id={`${inputId}-error`} role="alert">{error}</FieldError>}
       <div className="turn-cut-actions">
         <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>{t('shared.cancel')}</Button>
-        <Button type="submit" disabled={!frozen && !canCreate} loading={mutation.isPending}>
+        <Button type="submit" disabled={!frozen && (!canCreate || spaces.isPending || environments.isPending || spaces.isError || environments.isError)} loading={mutation.isPending}>
           {t(frozen ? 'workspace.retryCreation' : 'ai.runtime.branch.create')}
         </Button>
       </div>

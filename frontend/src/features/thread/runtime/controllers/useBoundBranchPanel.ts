@@ -16,11 +16,12 @@ import type { ThreadProjection } from '@/features/thread/runtime/useThreadProjec
 import {
   useAgentThreadController,
 } from '@/features/thread/runtime/controllers/useAgentThreadController'
+import { request } from '@/shared/api/client'
 import { agentService } from '@/shared/api/agent-service'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import { harnessService } from '@/shared/api/harness-service'
 import { errorDetailMessage } from '@/shared/lib/user-facing-error'
-import { translate } from '@/shared/i18n'
+import { translate, useI18n } from '@/shared/i18n'
 import { compareDecimalVersions } from '@/features/thread/runtime/controllers/bound-branch-settings-overlay'
 import {
   presentConflict,
@@ -72,7 +73,9 @@ export function useBoundBranchPanel({
   threadId: explicitThreadId,
   initialParts = [],
   projection,
+  spaceId,
 }: {
+  spaceId?: string
   threadId?: string
   initialParts?: ComposerPart[]
   projection: ThreadProjection
@@ -90,6 +93,20 @@ export function useBoundBranchPanel({
     queryFn: () => agentService.listAgents(),
     enabled: user != null,
   })
+  const { t } = useI18n()
+  const sharedAgents = useQuery({
+    queryKey: ['thread-shared-agents', user?.id, spaceId],
+    queryFn: ({ signal }) => request('GET /api/chat-spaces/{spaceId}/agents', { path: { spaceId: spaceId! } }, { signal }),
+    enabled: user != null && spaceId != null,
+  })
+  const agents = useMemo(() => {
+    const own = (agentIdentities.data ?? []).filter(({ archived }) => !archived)
+    const ownIds = new Set(own.map(({ id }) => id))
+    return [
+      ...own.map(agent => ({ ...agent, owned: true })),
+      ...(sharedAgents.data ?? []).filter(({ id }) => !ownIds.has(id)).map(agent => ({ ...agent, owned: false })),
+    ]
+  }, [agentIdentities.data, sharedAgents.data])
   // YOLO 直接控制面的权威 Thread 状态（version + yolo policy）：来自 /yolo 成功
   // 响应，或非回退的 snapshot。后续每次 CAS 都基于它，而不是可能滞后的
   // controller snapshot —— 连续切换不会因 version 过期而互相踩踏。
@@ -172,24 +189,30 @@ export function useBoundBranchPanel({
     [boundBranchState, boundThread, queuedForProjection],
   )
 
+  const matchingAgents = agents.filter(({ name }) => name === boundBranchState?.draft.agentName)
+  const selectedAgent = boundBranchState?.selectedAgentId
+    ? agents.find(({ id }) => id === boundBranchState.selectedAgentId)
+    : matchingAgents.length === 1 ? matchingAgents[0] : undefined
+  const selectedAgentId = selectedAgent?.id
+
   const buildBatch = useCallback(
     (parts: ComposerPart[]): CommandBatchPlan | null => {
       if (boundThread == null || boundBranchState == null || effectiveBase == null) {
         return null
       }
-      const agentId = agentIdentities.data?.find(({ id, archived, name }) => !archived
-        && (boundBranchState.selectedAgentId ? id === boundBranchState.selectedAgentId : name === boundBranchState.draft.agentName))?.id
-      if (!agentId && !activeTurnIdRef.current) return null
+      const activeTurnId = activeTurnIdRef.current
+      if (boundThread.status !== 'IDLE' && (!activeTurnId || boundThread.executionControl === 'STOPPED' || boundThread.status === 'EXIT_PENDING')) return null
+      if (!selectedAgentId && !activeTurnId) return null
       return buildMessageBatchPlan({
         thread: boundThread,
         effectiveBase,
         draft: boundBranchState.draft,
         parts,
-        agentId,
-        activeTurnId: activeTurnIdRef.current,
+        agentId: selectedAgentId,
+        activeTurnId,
       })
     },
-    [agentIdentities.data, boundBranchState, boundThread, effectiveBase],
+    [selectedAgentId, boundBranchState, boundThread, effectiveBase],
   )
   const controller = useAgentThreadController(
     projection,
@@ -418,15 +441,18 @@ export function useBoundBranchPanel({
     setYoloEnabled,
     selectModel,
     selectAgent: (agentId: string) => {
-      const agent = agentIdentities.data?.find(({ id, archived }) => id === agentId && !archived)
+      const agent = agents.find(({ id }) => id === agentId)
       if (!agent || !boundBranchState || agentId === boundBranchState.selectedAgentId) return
       const draft = { ...boundBranchState.draft, agentName: agent.name, execution: boundBranchState.base.execution }
       draftRef.current = draft
       setBranchState((current) => current?.threadId === threadId
         ? { ...current, draft, selectedAgentId: agent.id } : current)
     },
-    agentOptions: agentIdentities.data?.filter(({ archived }) => !archived)
-      .map(({ id, name }) => ({ value: id, label: name })) ?? [],
+    selectedAgent,
+    agentOptions: agents.map(({ id, name, driver, runtime, owned }) => ({
+      value: id,
+      label: `${name} · ${driver === 'local' ? ['Local', runtime].filter(Boolean).join(' / ') : 'Builtin'} · ${t(owned ? 'ai.runtime.draft.ownAgent' : 'ai.runtime.draft.sharedAgent')}`,
+    })),
     resetDraftFromThread,
     buildBatch,
   }
