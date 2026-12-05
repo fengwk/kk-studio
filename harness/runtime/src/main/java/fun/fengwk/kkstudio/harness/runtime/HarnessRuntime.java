@@ -261,6 +261,33 @@ public final class HarnessRuntime {
                 driverRegistry));
   }
 
+  /**
+   * Creates a new idle session from the source turn's visible history. The placement hook runs only
+   * for a new session, after its row exists and before copied entries are retained.
+   */
+  public ThreadState createForkedSession(
+      UUID sessionId,
+      UUID threadId,
+      String sessionName,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement,
+      BiConsumer<UUID, List<Entry>> retainCopied) {
+    Objects.requireNonNull(insertPlacement, "insertPlacement");
+    Objects.requireNonNull(retainCopied, "retainCopied");
+    return store.transaction(
+        tx ->
+            NewExecutionRoots.createForkedSession(
+                tx,
+                sessionId,
+                threadId,
+                sessionName,
+                sourceThreadId,
+                turnEndEntryId,
+                insertPlacement,
+                retainCopied));
+  }
+
   /** Creates a same-session execution root at the specified cut and accepts its first turn. */
   public TurnReceipt createExecutionBranch(
       UUID sourceThreadId,

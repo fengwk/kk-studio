@@ -30,9 +30,6 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -91,7 +88,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
   private final Map<UUID, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
-  private final ResourceAccess access;
   private final WorkspaceService spaces;
   private final ChatSpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
@@ -107,7 +103,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
-      ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
@@ -121,7 +116,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         heartbeatScheduler,
         System::nanoTime,
         accounts,
-        access,
         spaces,
         chatSpaces,
         harnessVisibility,
@@ -137,7 +131,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
@@ -149,7 +142,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.settingsProvider = Objects.requireNonNull(settingsProvider, "settingsProvider");
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
-    this.access = Objects.requireNonNull(access, "access");
     this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
     this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
@@ -172,7 +164,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
@@ -186,7 +177,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         heartbeatScheduler,
         nanoClock,
         accounts,
-        access,
         spaces,
         chatSpaces,
         harnessVisibility,
@@ -378,7 +368,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             token,
             principal.userId(),
             accounts,
-            access,
             spaces,
             chatSpaces,
             harnessVisibility,
@@ -492,7 +481,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final String token;
     private final UUID userId;
     private final StudioAccountService accounts;
-    private final ResourceAccess access;
     private final WorkspaceService spaces;
     private final ChatSpaceAccess chatSpaces;
     private final HarnessVisibility harnessVisibility;
@@ -524,7 +512,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         String token,
         UUID userId,
         StudioAccountService accounts,
-        ResourceAccess access,
         WorkspaceService spaces,
         ChatSpaceAccess chatSpaces,
         HarnessVisibility harnessVisibility,
@@ -539,7 +526,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.token = token;
       this.userId = userId;
       this.accounts = accounts;
-      this.access = access;
       this.spaces = spaces;
       this.chatSpaces = chatSpaces;
       this.harnessVisibility = harnessVisibility;
@@ -1052,19 +1038,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private UUID workspaceOf(ResourceKey resource) {
-      return switch (resource.kind()) {
-        case WORKSPACE -> resource.id();
-        case THREAD, THREAD_TREE -> workspaceOfThread(resource.id());
-        case CANVAS, CHAT_SPACE, WORKSPACES, CHAT_SPACES, INTERACTIONS, ENVIRONMENTS -> null;
-      };
-    }
-
-    private UUID workspaceOfThread(UUID threadId) {
-      return access
-          .rootSession(threadId)
-          .flatMap(sessionId -> access.placement(Kind.SESSION, sessionId))
-          .map(Placement::workspaceId)
-          .orElse(null);
+      return resource.kind() == ResourceKind.WORKSPACE ? resource.id() : null;
     }
 
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {

@@ -289,10 +289,22 @@ Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一�
 在读快照内按会话放置与当前成员、Agent 和 Environment 使用资格复核 Actor。未知、已停止、已退出或失去资格的执行返回空。
 `ExecutionOperations` 比对源 Environment 和回合 ID 后按操作名分发。操作通过 `ExecutionOperations.Operation` Spring Bean 注册，
 `env.list` 仅列出当前 Actor 自有或共享到当前空间的可用 Environment，在线状态由 READY 租约判定。
+`session.history` 默认读取当前执行根 Thread，也可用 `--thread` 读取同一 Chat Space 中可见的用户 Thread；
+结果按 Thread 历史路径每页 100 条返回，游标必须位于该路径上。`session.export [<session-id>]` 在开始时捕获指定可见 Session 的用户 Thread heads，
+仅导出各 head 对应的可见 Markdown 历史，并通过 `HistoryTempMaterializer` 发布至当前执行环境的受管 Temp，返回宿主绝对路径。
+宿主交接使用同一服务的 `publishHandoff(execution, cutEntryId)`，从已获准执行的 Session 切点生成 `history.md`；不寻址或恢复历史 Temp 附件。
 
 `env.exec` 对不同的目标 Environment 复核同一资格，并按目标 READY 的操作系统验证绝对工作目录。Studio 在签发启动票据前，以 `operationId` 在发起 Tool 的同一执行代次下登记一个目标 `REMOTE` 事实。票据绑定执行 ID、回合 ID、操作 ID 和 `exec`，启动与仅查询两种许可不可互换。命令、输入和输出走[点对点 exec 流](daemon.md#exec-流契约)，不经 Studio 控制消息转发。
 
 切线后仍有执行资格的源只申请查询票据，不重发启动。源 Daemon 仅在取得退出证据时确认该账本事实；证据提交允许晚于执行结束，但不能签发新票据。无退出证据的事实保持未确认，发起执行的物理退出结算仍需等待或显式放弃。
+
+## Chat Space Fork
+
+`POST /api/chat-spaces/{spaceId}/forks` 的 `spaceId` 是目标空间。请求以 `sourceSessionId`、`sourceThreadId` 和
+`turnEndEntryId` 指定源切点，以 `title`、`environmentId` 和 `cwd` 指定新会话，携带 `Idempotency-Key`。
+发起人必须能读取源会话、是目标空间成员且有权使用目标 Environment。Studio 在事务外检查宿主在线并探测绝对目录，
+随后锁定两侧的成员资格与放置授权，通过 Harness 的新会话创建流程设置复制后的 head。投影、放置和正式附件 retain
+在同一事务提交；不转移执行授权、YOLO 或 Temp 访问资格。响应包含 `sessionId`、`threadId` 和 `treeVersion`。
 
 ## 待处理交互
 

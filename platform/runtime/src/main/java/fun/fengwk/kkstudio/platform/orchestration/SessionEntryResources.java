@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.resource.ResourceUri;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
@@ -12,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 
 import java.util.Collection;
 import java.util.List;
@@ -23,6 +25,19 @@ import java.util.UUID;
 final class SessionEntryResources {
 
   private SessionEntryResources() {}
+
+  static void retainCopied(
+      SessionBlobRefManager refs, UUID source, UUID target, List<Entry> entries) {
+    var blobs = blobIds(entries);
+    for (UUID blob : blobs) {
+      if (!refs.contains(source, blob)) {
+        throw DomainException.notFound("resource", "resource is not held by the source session");
+      }
+    }
+    for (UUID blob : blobs) {
+      refs.retainRef(target, blob);
+    }
+  }
 
   /** Scans structured resources and links registered by tool-result materialization. */
   static List<UUID> blobIds(Collection<Entry> entries) {

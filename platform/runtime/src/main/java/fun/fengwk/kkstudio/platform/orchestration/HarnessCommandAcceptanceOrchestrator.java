@@ -18,6 +18,7 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
@@ -142,6 +143,32 @@ public class HarnessCommandAcceptanceOrchestrator {
             firstTurn,
             insertPlacement,
             openingPreflight(firstTurn, protocolMaxImages));
+  }
+
+  /** Joins the product transaction and copies only visible history into the new session. */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public ThreadState createForkedSession(
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      UUID sourceSessionId,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement) {
+    var runtime = requireRuntime();
+    runtime
+        .findThreadState(sourceThreadId)
+        .filter(source -> sourceSessionId.equals(source.sessionId()))
+        .orElseThrow(() -> DomainException.notFound("thread"));
+    return runtime.createForkedSession(
+        sessionId,
+        threadId,
+        name,
+        sourceThreadId,
+        turnEndEntryId,
+        insertPlacement,
+        (target, entries) ->
+            SessionEntryResources.retainCopied(refManager, sourceSessionId, target, entries));
   }
 
   /** Joins the product transaction; the caller has already authorized the source and assets. */

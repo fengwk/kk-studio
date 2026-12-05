@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -26,10 +27,13 @@ import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
+import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
@@ -172,6 +176,71 @@ class VisibleHistoryTest {
     assertTrue(projected.contains("shared result"));
     assertFalse(projected.contains("private reasoning"));
     assertFalse(projected.contains("operator"));
+  }
+
+  @Test
+  void projectsPublicSettingsFailuresAndEmptySharedMessages() {
+    var builtin =
+        VisibleHistory.publicSelection(
+            new ExecutionSelection(
+                "builtin", "{\"modelName\":\"m\",\"variant\":null,\"apiKey\":\"secret\"}"));
+    assertEquals("{\"modelName\":\"m\",\"variant\":null}", builtin.settingsJson());
+    var local =
+        VisibleHistory.publicSelection(
+            new ExecutionSelection(
+                "local", "{\"model\":\"lm\",\"effort\":\"high\",\"secret\":\"x\"}"));
+    assertEquals("{\"effort\":\"high\",\"model\":\"lm\"}", local.settingsJson());
+    assertEquals(
+        "{}",
+        VisibleHistory.publicSelection(new ExecutionSelection("other", "{\"secret\":1}"))
+            .settingsJson());
+    assertEquals(
+        "{\"modelName\":\"m\"}",
+        VisibleHistory.publicSelection(
+                new ExecutionSelection("builtin", "{\"modelName\":\"m\",\"variant\":3}"))
+            .settingsJson());
+    assertEquals(
+        "Execution cancelled", VisibleHistory.publicErrorMessage(AssistantError.CANCELLED_CODE));
+    assertEquals("Execution failed", VisibleHistory.publicErrorMessage("OTHER"));
+    assertTrue(VisibleHistory.sharedPayload(baseline("private system")) == null);
+    assertEquals(
+        new RootPayload(VisibleHistory.sharedSettings(BUILTIN)),
+        VisibleHistory.sharedPayload(new RootPayload(BUILTIN)));
+    assertTrue(
+        VisibleHistory.publicPayload(
+                new TurnEndPayload(
+                    uuid(1), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, uuid(2)))
+            .path("closeRequestId")
+            .isMissingNode());
+
+    var message =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.USER,
+                List.of(
+                    new AttachmentMessageContent(uuid(3)),
+                    new RedactedThinkingMessageContent("secret"),
+                    new ThinkingMessageContent("private"),
+                    new TextMessageContent(""))),
+            null,
+            null);
+    assertEquals(
+        List.of(new TextMessageContent(""), new TextMessageContent("[No shared output]")),
+        ((MessagePayload) VisibleHistory.sharedPayload(message)).message().contents());
+    var aborted =
+        new AssistantAbortedPayload(
+            new AgentMessage(
+                AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("aborted"))));
+    assertEquals(
+        new AssistantAbortedPayload(
+            new AgentMessage(
+                AgentMessageRole.ASSISTANT, List.of(new TextMessageContent("aborted")))),
+        VisibleHistory.sharedPayload(aborted));
+    assertEquals(
+        "{}",
+        VisibleHistory.publicPayload(
+                new NativeCompactionPayload("auto", 1L, 1L, null, null, null, null, null))
+            .toString());
   }
 
   @Test

@@ -15,14 +15,19 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -58,25 +63,89 @@ final class NewExecutionRoots {
     if (tx.sessions().find(sessionId).isPresent()) {
       throw conflict(HarnessConflictReason.THREAD_ID_REUSED, "Session ID is already in use");
     }
-    var now = tx.now();
-    tx.sessions().insert(new Session(sessionId, name, now));
-    // V1 checks the foreign key immediately. The caller already holds the product locks;
-    // this hook may only insert the new placement, not acquire earlier authorization locks.
-    insertPlacement.accept(sessionId);
-    UUID head = tx.nextId();
     var settings =
         firstTurn == null
             ? Objects.requireNonNull(initialSettings, "initialSettings")
             : firstTurn.agent().settings();
-    tx.entries().insert(new Entry(head, sessionId, null, new RootPayload(settings), now));
     var thread =
-        ThreadCreations.insertIdleRoot(
-            tx, sessionId, threadId, head, Names.rootThreadName(), hash, false, now);
+        createSession(
+            tx, sessionId, threadId, name, hash, settings, insertPlacement, (head, now) -> head);
     return firstTurn == null
         ? Optional.empty()
         : Optional.of(
             TurnAdmission.submitFirst(
-                tx, thread, firstTurn.at(threadId, head), preflight, drivers));
+                tx, thread, firstTurn.at(threadId, thread.headEntryId()), preflight, drivers));
+  }
+
+  /**
+   * Creates an idle target session whose head is the visible source history. Replay returns the
+   * original thread and does not copy or retain again.
+   */
+  static ThreadState createForkedSession(
+      HarnessStore.Transaction tx,
+      UUID sessionId,
+      UUID threadId,
+      String sessionName,
+      UUID sourceThreadId,
+      UUID turnEndEntryId,
+      Consumer<UUID> insertPlacement,
+      BiConsumer<UUID, List<Entry>> retainCopied) {
+    String name = Names.normalize(sessionName);
+    String hash =
+        ThreadCreationRequestHash.forIdleRoot(
+            sourceThreadId,
+            turnEndEntryId,
+            Objects.requireNonNull(sessionId, "sessionId"),
+            threadId,
+            name);
+    var replay =
+        ThreadCreations.lockAndReplayIdleRoot(tx, sourceThreadId, threadId, sessionId, hash);
+    if (replay != null) {
+      return replay;
+    }
+    if (tx.sessions().find(sessionId).isPresent()) {
+      throw ThreadCreations.idleRootIdReused();
+    }
+    var source = ThreadCreations.lockIdleSource(tx, sourceThreadId);
+    Entry cut = ThreadCreations.requireTurnEndCut(tx, source, turnEndEntryId);
+    var settings = VisibleHistory.sharedSettings(tx.entries().loadBranchSettings(cut.id()));
+    return createSession(
+        tx,
+        sessionId,
+        threadId,
+        name,
+        hash,
+        settings,
+        insertPlacement,
+        (root, now) -> {
+          List<Entry> copied =
+              SessionForkCopy.copyEffectiveContext(
+                  tx, sessionId, root, tx.entries().loadPath(cut.id()), now);
+          retainCopied.accept(sessionId, copied);
+          return copied.getLast().id();
+        });
+  }
+
+  private static ThreadState createSession(
+      HarnessStore.Transaction tx,
+      UUID sessionId,
+      UUID threadId,
+      String name,
+      String hash,
+      BranchSettings settings,
+      Consumer<UUID> insertPlacement,
+      BiFunction<UUID, Instant, UUID> initialHead) {
+    var now = tx.now();
+    if (!tx.sessions().insertIfAbsent(new Session(sessionId, name, now))) {
+      throw ThreadCreations.idleRootIdReused();
+    }
+    // The placement foreign key is checked immediately. Product locks precede this call.
+    insertPlacement.accept(sessionId);
+    UUID root = tx.nextId();
+    tx.entries().insert(new Entry(root, sessionId, null, new RootPayload(settings), now));
+    UUID head = initialHead.apply(root, now);
+    return ThreadCreations.insertIdleRoot(
+        tx, sessionId, threadId, head, Names.rootThreadName(), hash, false, now);
   }
 
   static TurnReceipt createBranch(

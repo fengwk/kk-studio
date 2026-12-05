@@ -1,0 +1,84 @@
+package fun.fengwk.kkstudio.platform.harness;
+
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Component;
+
+import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
+import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionTempPublisher;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
+
+/** Publishes only the Markdown projection, never the raw Harness ledger. */
+@Component
+public class HistoryTempMaterializer {
+  private final ObjectProvider<HarnessRuntime> runtimes;
+  private final ExecutionTempPublisher temp;
+
+  public HistoryTempMaterializer(
+      ObjectProvider<HarnessRuntime> runtimes, @Lazy ExecutionTempPublisher temp) {
+    this.runtimes = runtimes;
+    this.temp = temp;
+  }
+
+  /** For a trusted execution, writes its own Session's immutable prefix at the specified cut. */
+  public String publishHandoff(Execution execution, UUID cutEntryId) {
+    var path = runtimes.getObject().getSessionEntryPath(execution.session(), cutEntryId);
+    return publish(execution, "history.md", List.of(new Section("Conversation", path.entries())));
+  }
+
+  /** Call only with fixed cuts whose source read access has already been checked. */
+  public String publish(Execution execution, String name, List<Section> sections) {
+    return temp.publish(execution, name, render(sections).getBytes(StandardCharsets.UTF_8));
+  }
+
+  public record Section(String title, List<Entry> entries) {
+    public Section {
+      entries = List.copyOf(entries);
+    }
+  }
+
+  private static String render(List<Section> sections) {
+    var output = new StringBuilder("# Session history\n");
+    for (Section section : sections) {
+      output.append("\n## ").append(section.title()).append('\n');
+      for (Entry entry : section.entries()) {
+        var payload = VisibleHistory.sharedPayload(entry.payload());
+        if (payload instanceof MessagePayload message) {
+          appendMessage(output, message.message());
+        } else if (payload instanceof AssistantAbortedPayload aborted) {
+          appendMessage(output, aborted.message());
+        } else if (payload instanceof CompactionPayload compaction) {
+          output.append("\n### Summary\n\n").append(compaction.summaryText()).append("\n\n");
+        }
+      }
+    }
+    return output.toString();
+  }
+
+  private static void appendMessage(StringBuilder output, AgentMessage message) {
+    output.append("\n### ").append(message.role()).append("\n\n");
+    for (var content : message.contents()) {
+      if (content instanceof TextMessageContent text) {
+        output.append(text.text()).append("\n\n");
+      } else if (content instanceof ToolResultMessageContent tool) {
+        for (var nested : tool.contents()) {
+          if (nested instanceof TextMessageContent text) {
+            output.append(text.text()).append("\n\n");
+          }
+        }
+      }
+    }
+  }
+}

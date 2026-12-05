@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
@@ -52,12 +53,13 @@ public final class VisibleHistory {
    * tool or Provider text, which may contain secrets even in the owner's view.
    */
   public static Optional<ObjectNode> requestSummary(EntryPath path, UUID viewerId) {
-    if (!ownsOpenTurnConfiguration(path, viewerId)) {
+    EntryPath requestPath = requestSummaryPath(path, viewerId).orElse(null);
+    if (requestPath == null) {
       return Optional.empty();
     }
     var result = JsonNodeFactory.instance.objectNode();
     var messages = result.putArray("messages");
-    for (Entry entry : path.entries()) {
+    for (Entry entry : requestPath.entries()) {
       if (entry.payload() instanceof MessagePayload source) {
         MessagePayload shared = sharedMessage(source);
         messages
@@ -67,6 +69,26 @@ public final class VisibleHistory {
       }
     }
     return Optional.of(result);
+  }
+
+  /** Restricts a compaction summary to its frozen cut, after authorizing the request owner. */
+  private static Optional<EntryPath> requestSummaryPath(EntryPath path, UUID viewerId) {
+    if (!ownsOpenTurnConfiguration(path, viewerId)) {
+      return Optional.empty();
+    }
+    TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
+    if (start.reason() != TurnStartReason.COMPACTION) {
+      return Optional.of(path);
+    }
+    List<Entry> entries = path.entries();
+    for (int i = 1; i < entries.size(); i++) {
+      Entry entry = entries.get(i);
+      if (entry.id().equals(start.compaction().cutEntryId())
+          && entry.payload() instanceof TurnEndPayload) {
+        return Optional.of(new EntryPath(entries.subList(0, i + 1)));
+      }
+    }
+    return Optional.empty();
   }
 
   /**

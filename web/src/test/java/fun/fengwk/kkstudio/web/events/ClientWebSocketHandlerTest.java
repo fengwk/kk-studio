@@ -47,7 +47,6 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -123,7 +122,6 @@ class ClientWebSocketHandlerTest {
   private SentRecorder recorder;
   private AtomicLong nowNanos;
   private StudioAccountService accounts;
-  private ResourceAccess access;
   private ScheduledExecutorService heartbeatScheduler;
   private ScheduledExecutorService snapshotScheduler;
 
@@ -202,7 +200,6 @@ class ClientWebSocketHandlerTest {
     accounts = mock(StudioAccountService.class);
     var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
-    access = mock(ResourceAccess.class);
     workspaces = mock(WorkspaceService.class);
     chatSpaceAccess = mock(ChatSpaceAccess.class);
     harnessVisibility = mock(HarnessVisibility.class);
@@ -226,7 +223,6 @@ class ClientWebSocketHandlerTest {
             heartbeatScheduler,
             nowNanos::get,
             accounts,
-            access,
             workspaces,
             chatSpaceAccess,
             harnessVisibility,
@@ -448,7 +444,6 @@ class ClientWebSocketHandlerTest {
         recorder.sent.stream().anyMatch(frame -> frame.contains(newRoot.toString())),
         recorder.sent.toString());
     verify(harnessVisibility, never()).allowsInteractionRoot(any(), eq(oldRoot));
-    verify(access, never()).rootSession(any());
     verify(release, never()).run();
   }
 
@@ -558,7 +553,6 @@ class ClientWebSocketHandlerTest {
 
     assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
     verify(harnessVisibility).visibleThreads(any(), eq(List.of(THREAD)));
-    verify(access, never()).allowsThread(any(), eq(THREAD));
     verify(threadSnapshotSource, never()).subscribe(any(), any());
   }
 

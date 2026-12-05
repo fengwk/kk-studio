@@ -12,7 +12,7 @@ import { workspaceKeys } from '@/features/workspace/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { HarnessThreadSnapshotDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceTreeDTO, HarnessThreadSnapshotDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -161,6 +161,12 @@ function placeCaretAtStart(editor: HTMLElement) {
 }
 
 describe('ThreadPaneRenderer', () => {
+  it('hides the fork entry when the source session has no current placement', async () => {
+    renderThreadPane()
+    expect(await screen.findByRole('button', { name: '从此处分支' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '从此处新建会话' })).toBeNull()
+  })
+
   it('keeps the stored Thread draft when the user browses sent messages with ArrowUp', async () => {
     // 浏览历史只改变编辑区显示；刷新后应恢复的是用户自己写的草稿，而不是召回的旧消息。
     await saveThreadDraftParts('u-test', THREAD, [createTextPart('my unsent draft')], [])
@@ -214,6 +220,10 @@ describe('ThreadPaneRenderer', () => {
       }],
     }
     queryClient.setQueryData(workspaceKeys.tree('space'), treeData)
+    queryClient.setQueryData([...workspaceKeys.tree('space'), 'temp-placement'], {
+      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', harnessSessionId: SESSION,
+        environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
+    } satisfies ChatSpaceTreeDTO)
     queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
       ...idleThreadWithSentMessage(),
       thread: {
@@ -259,7 +269,12 @@ describe('ThreadPaneRenderer', () => {
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
+      if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
+        treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', harnessSessionId: SESSION,
+          environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
+      }
       if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches') return { sessionId: SESSION, threadId: 'new-branch' }
+      if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') return { sessionId: 'fork-session', threadId: 'fork-thread', treeVersion: '2' }
       return {}
     }) as unknown as typeof apiClient.request)
 
@@ -276,6 +291,15 @@ describe('ThreadPaneRenderer', () => {
     // Open fork dialog -> suggested title uses session title
     await user.click(screen.getByRole('button', { name: '从此处新建会话' }))
     expect(screen.getByLabelText('会话名称')).toHaveValue('My Session · 分叉')
+    await user.click(screen.getByRole('button', { name: '创建' }))
+    await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'fork-thread' }))
+    expect(reqSpy).toHaveBeenCalledWith('POST /api/chat-spaces/{spaceId}/forks', {
+      path: { spaceId: 'space' },
+      body: {
+        sourceSessionId: SESSION, sourceThreadId: THREAD, turnEndEntryId: TURN_END_ENTRY,
+        title: 'My Session · 分叉', environmentId: 'env-current', cwd: '/workspace',
+      },
+    }, { idempotencyKey: expect.any(String) })
     await user.click(screen.getByRole('button', { name: '取消' }))
 
     // Switch to debug mode via command palette button and close debug mode

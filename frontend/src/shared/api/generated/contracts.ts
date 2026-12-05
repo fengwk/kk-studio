@@ -616,6 +616,23 @@ export interface ChatSpaceDirectoryInputsUser {
   username: string
 }
 
+/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Created */
+export interface ChatSpaceForksCreated {
+  sessionId: string
+  threadId: string
+  treeVersion: string
+}
+
+/** Java：fun.fengwk.kkstudio.chatspace.ChatSpaceForks.Request */
+export interface ChatSpaceForksRequest {
+  sourceSessionId: string
+  sourceThreadId: string
+  turnEndEntryId: string
+  title: string
+  environmentId: string
+  cwd: string
+}
+
 /** Java：fun.fengwk.kkstudio.chatspace.dto.ChatSpaceGroupCreateDTO */
 export interface ChatSpaceGroupCreateDTO {
   parentId?: string | null
@@ -3442,6 +3459,11 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceCanvasCreateDTO
     response: ChatSpaceCanvasCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/forks': {
+    path: { spaceId: string }
+    body: ChatSpaceForksRequest
+    response: ChatSpaceForksCreated
   }
   'POST /api/chat-spaces/{spaceId}/groups': {
     path: { spaceId: string }

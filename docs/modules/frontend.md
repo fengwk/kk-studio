@@ -177,7 +177,7 @@ view 绑定（`PaneTarget`）与布局，不复制 Thread、draft 或执行状�
 
 已关闭 `TURN_END` 回合 footer 提供“从此处分支”与“从此处新建会话”入口，
 分别经 `EntryBranchContext` / `EntryForkContext` 打开 [`TurnCutDialog`](../../frontend/src/features/thread/workspace/TurnCutDialog.tsx)。名称须通过规范化校验；当前窗格有未发送内容时，还须确认不把这些内容带入新 Thread。
-提交 `POST /api/workspaces/{workspaceId}/sessions/{id}/branches` 或 `POST /api/workspaces/{workspaceId}/sessions/{id}/forks`，创建成功后在当前窗格打开返回的 Thread；
+分支提交 `POST /api/workspaces/{workspaceId}/sessions/{id}/branches`；fork 提交 `POST /api/chat-spaces/{spaceId}/forks`，两者均携带 `Idempotency-Key`，创建成功后在当前窗格打开返回的 Thread。Fork 使用当前 Chat Space Tree 中该 Session 的 `environmentId` 与 `cwd`；没有完整 placement 时不显示 Fork 入口，也不允许提交。当前 UI 只对正在查看的来源 Session 提供同空间 fork；HTTP 契约可接收独立的来源 Session 与目标 Space。
 409 `THREAD_NAME_EXISTS` 与校验错误留在弹窗中原地反馈。
 隐藏或窄屏位置有在途接受、队列或未发送附件时，
 其控制层保持挂载但不可聚焦、不可响应快捷键，隐藏布局不解除 busy 门禁。缩小布局不改变同一页面内的草稿：
