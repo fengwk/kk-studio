@@ -693,7 +693,8 @@ final class DispatcherTestSupport {
         List.of(),
         List.of(),
         null,
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        ImageInputTier.P1080);
   }
 
   /** 带 bash binding 的机械请求（与 {@link #toolRequest()} 的 binding renderer 全等）。 */
@@ -708,7 +709,8 @@ final class DispatcherTestSupport {
         List.of(toolRequest().binding()),
         List.of(),
         base.groupExecution(),
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        base.imageInputTier());
   }
 
   private static ProviderResponse toolResponse() {

@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
@@ -35,6 +36,7 @@ final class HistoryTurnStartJsonCodec {
 
   private static final Set<String> TURN_CAPABILITIES_FIELDS =
       orderedSet("subagentBindings", "mediaCapabilities");
+  private static final Set<String> TURN_CAPABILITIES_OPTIONAL = orderedSet("imageInputTier");
   private static final Set<String> SUBAGENT_BINDING_FIELDS = orderedSet("name", "description");
   private static final Set<String> TURN_MEDIA_CAPABILITIES_FIELDS =
       orderedSet("inputModalities", "userModalities", "toolResultModalities");
@@ -58,6 +60,7 @@ final class HistoryTurnStartJsonCodec {
       item.put("description", binding.description());
     }
     node.set("mediaCapabilities", encodeTurnMediaCapabilities(value.mediaCapabilities()));
+    node.put("imageInputTier", value.imageInputTier().wireName());
     return node;
   }
 
@@ -77,7 +80,8 @@ final class HistoryTurnStartJsonCodec {
 
   static TurnCapabilities decodeTurnCapabilities(JsonNode value) {
     ObjectNode node = object(value, "TURN_START.capabilities");
-    JsonCodecSupport.requireFields(node, TURN_CAPABILITIES_FIELDS, "TURN_START.capabilities");
+    JsonCodecSupport.requireFields(
+        node, TURN_CAPABILITIES_FIELDS, TURN_CAPABILITIES_OPTIONAL, "TURN_START.capabilities");
     ArrayNode subagentValues =
         array(node.get("subagentBindings"), "TURN_START.capabilities.subagentBindings");
     List<SubagentBinding> subagentBindings = new ArrayList<>(subagentValues.size());
@@ -90,8 +94,15 @@ final class HistoryTurnStartJsonCodec {
               HistoryValueCodecs.requiredText(subagent, "name", context),
               HistoryValueCodecs.requiredText(subagent, "description", context)));
     }
+    ImageInputTier imageInputTier =
+        node.has("imageInputTier")
+            ? ImageInputTier.fromWireName(
+                HistoryValueCodecs.requiredText(node, "imageInputTier", "TURN_START.capabilities"))
+            : ImageInputTier.P1080;
     return new TurnCapabilities(
-        subagentBindings, decodeTurnMediaCapabilities(node.get("mediaCapabilities")));
+        subagentBindings,
+        decodeTurnMediaCapabilities(node.get("mediaCapabilities")),
+        imageInputTier);
   }
 
   static TurnMediaCapabilities decodeTurnMediaCapabilities(JsonNode value) {

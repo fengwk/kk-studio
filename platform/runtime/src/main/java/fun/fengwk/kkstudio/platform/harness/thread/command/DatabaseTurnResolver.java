@@ -20,6 +20,7 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderFactory;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
@@ -36,11 +37,13 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.SelectionSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /** Builds a Builtin request only from the current open turn's accepted identity and snapshot. */
 @Component
@@ -53,6 +56,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final CompactionConfigProvider compactionConfigProvider;
   private final DatabaseAgentTurnContextResolver contextResolver;
   private final RequestTokenEstimator requestTokenEstimator;
+  private final Supplier<ImageInputTier> imageInputTier;
 
   public DatabaseTurnResolver(
       AgentRepository agentRepository,
@@ -64,7 +68,34 @@ public final class DatabaseTurnResolver implements TurnResolver {
       CompactionConfigProvider compactionConfigProvider,
       CompactionModelProvider compactionModelProvider,
       DatabaseAgentTurnContextResolver contextResolver,
-      RequestTokenEstimator requestTokenEstimator) {
+      RequestTokenEstimator requestTokenEstimator,
+      SystemSettingsSnapshot settings) {
+    this(
+        agentRepository,
+        modelRepository,
+        providerRepository,
+        modelConfigParser,
+        groupConfigCodec,
+        providerFactories,
+        compactionConfigProvider,
+        compactionModelProvider,
+        contextResolver,
+        requestTokenEstimator,
+        () -> Objects.requireNonNull(settings, "settings").get().storageMedia().imageTier());
+  }
+
+  DatabaseTurnResolver(
+      AgentRepository agentRepository,
+      ModelRepository modelRepository,
+      ProviderRepository providerRepository,
+      ModelRuntimeConfigParser modelConfigParser,
+      ModelGroupConfigCodec groupConfigCodec,
+      Map<ProviderType, ProviderFactory> providerFactories,
+      CompactionConfigProvider compactionConfigProvider,
+      CompactionModelProvider compactionModelProvider,
+      DatabaseAgentTurnContextResolver contextResolver,
+      RequestTokenEstimator requestTokenEstimator,
+      Supplier<ImageInputTier> imageInputTier) {
     this.selectionResolver =
         new TurnModelSelectionResolver(modelConfigParser, groupConfigCodec, providerFactories);
     this.compactionConfigProvider =
@@ -72,6 +103,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     this.contextResolver = Objects.requireNonNull(contextResolver, "contextResolver");
     this.requestTokenEstimator =
         Objects.requireNonNull(requestTokenEstimator, "requestTokenEstimator");
+    this.imageInputTier = Objects.requireNonNull(imageInputTier, "imageInputTier");
   }
 
   @Override
@@ -249,7 +281,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
                 context.toolBindings(),
                 context.subagentBindings(),
                 resolved.group(),
-                context.systemSections()),
+                context.systemSections(),
+                imageInputTier.get()),
             contextWindow,
             context.candidateTools()),
         estimatedInputTokens,
@@ -346,7 +379,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
             List.of(),
             List.of(),
             resolved.group(),
-            inherited.sections()),
+            inherited.sections(),
+            imageInputTier.get()),
         resolved.contextWindow(),
         outputTokens);
   }

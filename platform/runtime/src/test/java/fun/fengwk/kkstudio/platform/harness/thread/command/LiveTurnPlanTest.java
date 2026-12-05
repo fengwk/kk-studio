@@ -59,7 +59,8 @@ class LiveTurnPlanTest {
         List.of(),
         List.of(),
         null,
-        Map.of("system", "system instruction"));
+        Map.of("system", "system instruction"),
+        ImageInputTier.P1080);
   }
 
   private static LiveTurnPlan.CandidateTool candidate(String name) {

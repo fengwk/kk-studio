@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationError;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityUnavailableException;
 import fun.fengwk.kkstudio.harness.environment.capability.ExpectedFile;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.tool.ToolResult;
 import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
@@ -82,7 +83,8 @@ public interface ToolGateway {
       UUID assistantEntryId,
       TurnMediaCapabilities mediaCapabilities,
       UUID turnId,
-      UUID turnStartEntryId) {
+      UUID turnStartEntryId,
+      ImageInputTier imageInputTier) {
 
     public ExecutionScope {
       Objects.requireNonNull(threadId, "threadId");
@@ -92,6 +94,7 @@ public interface ToolGateway {
       Objects.requireNonNull(assistantEntryId, "assistantEntryId");
       mediaCapabilities = Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");
       Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
+      imageInputTier = Objects.requireNonNull(imageInputTier, "imageInputTier");
     }
   }
 

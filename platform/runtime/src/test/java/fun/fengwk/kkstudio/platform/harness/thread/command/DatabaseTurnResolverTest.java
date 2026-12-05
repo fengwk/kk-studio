@@ -2500,7 +2500,8 @@ class DatabaseTurnResolverTest {
               (path, systemMessages) -> {
                 estimatedSystemMessages = List.copyOf(systemMessages);
                 return TokenEstimator.estimateRequestTokens(path, systemMessages);
-              });
+              },
+              () -> ImageInputTier.P1080);
     }
 
     /** 把 branch 可见的不可变 Environment name 注册为内部路由身份。 */

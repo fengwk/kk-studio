@@ -97,7 +97,8 @@ final class ToolGatewayTestSupport {
         ASSISTANT_ENTRY_ID,
         TurnMediaCapabilities.NONE,
         TURN_ID,
-        TURN_START_ENTRY_ID);
+        TURN_START_ENTRY_ID,
+        ImageInputTier.P1080);
   }
 
   /** 固定 busy/overload 延迟 supplier。 */

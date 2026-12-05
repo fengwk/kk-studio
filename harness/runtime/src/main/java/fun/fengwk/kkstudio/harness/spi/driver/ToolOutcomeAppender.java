@@ -2,8 +2,10 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -36,10 +38,19 @@ public final class ToolOutcomeAppender {
     if (!invocation.status().isTerminal()) {
       throw new IllegalArgumentException("tool outcome append requires a terminal invocation");
     }
-    MessagePayload payload = PAYLOAD_MAPPER.toolResultPayload(invocation);
+    MessagePayload payload =
+        PAYLOAD_MAPPER.toolResultPayload(invocation, frozenImageTier(tx, invocation));
     UUID headEntryId = tx.nextId();
     tx.entries().insert(new Entry(headEntryId, sessionId, parentEntryId, payload, now));
     return new Applied(headEntryId);
+  }
+
+  private static ImageInputTier frozenImageTier(
+      HarnessStore.Transaction tx, ToolInvocation invocation) {
+    Entry start = tx.entries().find(invocation.turnStartEntryId()).orElse(null);
+    return start != null && start.payload() instanceof TurnStartPayload turn
+        ? turn.capabilities().imageInputTier()
+        : ImageInputTier.P1080;
   }
 
   /** append 操作的返回值：包含追加后最新的 head entry id。 */

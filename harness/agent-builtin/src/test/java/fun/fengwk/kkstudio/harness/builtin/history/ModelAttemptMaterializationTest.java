@@ -690,7 +690,8 @@ class ModelAttemptMaterializationTest {
             List.of(),
             List.of(),
             groupExecution,
-            Map.of("system", "Test system instruction."));
+            Map.of("system", "Test system instruction."),
+            ImageInputTier.P1080);
     ProviderResponse response =
         new ProviderResponse(
             "complete",

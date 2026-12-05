@@ -1738,7 +1738,8 @@ class PostgresqlCompactionChildTest {
         base.toolBindings(),
         base.subagentBindings(),
         base.groupExecution(),
-        base.systemSections());
+        base.systemSections(),
+        base.imageInputTier());
   }
 
   /** 父路径上冻结的压缩输出预算。 */
@@ -2439,6 +2440,7 @@ class PostgresqlCompactionChildTest {
         List.of(),
         List.of(),
         null,
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        ImageInputTier.P1080);
   }
 }

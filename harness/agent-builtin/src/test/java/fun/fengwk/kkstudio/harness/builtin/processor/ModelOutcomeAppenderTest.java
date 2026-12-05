@@ -102,7 +102,8 @@ class ModelOutcomeAppenderTest {
             List.of(),
             List.of(),
             group,
-            Map.of("system", "system"));
+            Map.of("system", "system"),
+            ImageInputTier.P1080);
     return invocation(request, new ModelGroupProgress("group", 1, 1, 0));
   }
 
@@ -117,7 +118,8 @@ class ModelOutcomeAppenderTest {
             List.of(),
             List.of(),
             null,
-            Map.of("system", "system")),
+            Map.of("system", "system"),
+            ImageInputTier.P1080),
         progress);
   }
 

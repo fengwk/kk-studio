@@ -9,10 +9,12 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.codec.InvocationJsonSupport;
 import fun.fengwk.kkstudio.harness.codec.ToolBindingJsonCodec;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.codec.ModelDescriptorJsonCodec;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -52,6 +54,7 @@ public final class ModelRequestSpecJsonCodec {
     if (spec.groupExecution() != null) {
       node.set("groupExecution", encodeGroup(spec.groupExecution()));
     }
+    node.put("imageInputTier", spec.imageInputTier().wireName());
     return node;
   }
 
@@ -61,31 +64,24 @@ public final class ModelRequestSpecJsonCodec {
 
   public ModelRequestSpec decodeNode(JsonNode value) {
     ObjectNode node = InvocationJsonSupport.object(value, CONTEXT);
-    InvocationJsonSupport.requireFields(
-        node,
-        CONTEXT,
-        node.has("groupExecution")
-            ? new String[] {
-              "providerType",
-              "model",
-              "variant",
-              "outputTokens",
-              "systemInstruction",
-              "systemSections",
-              "toolBindings",
-              "subagentBindings",
-              "groupExecution"
-            }
-            : new String[] {
-              "providerType",
-              "model",
-              "variant",
-              "outputTokens",
-              "systemInstruction",
-              "systemSections",
-              "toolBindings",
-              "subagentBindings"
-            });
+    List<String> fields =
+        new ArrayList<>(
+            Arrays.asList(
+                "providerType",
+                "model",
+                "variant",
+                "outputTokens",
+                "systemInstruction",
+                "systemSections",
+                "toolBindings",
+                "subagentBindings"));
+    if (node.has("groupExecution")) {
+      fields.add("groupExecution");
+    }
+    if (node.has("imageInputTier")) {
+      fields.add("imageInputTier");
+    }
+    InvocationJsonSupport.requireFields(node, CONTEXT, fields.toArray(String[]::new));
     ArrayNode toolNodes =
         JsonCodecSupport.array(
             InvocationJsonSupport.required(node, "toolBindings", CONTEXT), "toolBindings");
@@ -122,7 +118,11 @@ public final class ModelRequestSpecJsonCodec {
         toolBindings,
         subagentBindings,
         node.has("groupExecution") ? decodeGroup(node.get("groupExecution")) : null,
-        systemSections);
+        systemSections,
+        node.has("imageInputTier")
+            ? ImageInputTier.fromWireName(
+                InvocationJsonSupport.text(node, "imageInputTier", CONTEXT))
+            : ImageInputTier.P1080);
   }
 
   private static ObjectNode encodeGroup(ModelGroupExecution group) {
