@@ -201,7 +201,9 @@ heartbeat 按固定间隔复核 Actor 资格并续租；失权或续租失败即
 
 ### 撤权
 
-Canvas 订阅 `chat_space_access` 的移除成员与停用账号通知，并在监听重连时复核活跃 Run。恢复、heartbeat 和 adapter 轮询不依赖通知必达；提交意图、检查点及最终结果交付还在写入事务中锁定当前资格。系统确认撤权后停止 Run、删除 `CANVAS_RUN` Work 并推进 revision，不构造用户身份或调用其插件取消钩子。尚未提交的 Run 明确失败；已经写入提交意图或提交确认的 Run 保持 `UNKNOWN`、保留 pin 供原操作核查，禁止自动重新提交。系统停止不保证已经发出的外部请求物理取消。Canvas revision 提示通过 `NotificationBus` 与事务一并发布。
+Run 以 Actor 的账号状态和 Canvas 所在空间的成员资格准入，不依赖共享 Agent 或 Environment。成员移除与账号停用在撤权事务内停止受影响的 Run、删除 `CANVAS_RUN` Work 并推进 revision。未写入提交意图的 Run 明确失败；可能已经提交的 Run 保留 `UNKNOWN` 和 pin 供核查。重新授权也不能恢复已撤权的 Run；`UNKNOWN` 可以核查后标记失败或取消，不能恢复调度。
+
+提交意图、检查点及最终交付在写入事务中锁定资格。调度器和 Worker 以持久化状态及租约为准；通知和重连复核只加速失效。租约失效不保证已经发出的外部请求物理取消。系统停止不冒充原 Actor，也不调用其插件取消钩子。
 
 ## 宿主适配
 

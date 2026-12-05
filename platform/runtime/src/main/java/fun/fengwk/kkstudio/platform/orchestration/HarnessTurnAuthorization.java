@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -92,6 +93,26 @@ public class HarnessTurnAuthorization {
         || !current.authorizationSource().equals(target.authorizationSource())) {
       throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");
     }
+  }
+
+  /** Matches the exact direct share frozen at admission, not an asset the Actor owns. */
+  public static boolean dependsOnShare(
+      TurnIdentity identity,
+      UUID spaceId,
+      AssetKind kind,
+      UUID ownerId,
+      Collection<UUID> assetIds) {
+    if (assetIds.isEmpty()) {
+      return false;
+    }
+    var source =
+        HarnessJson.STRICT.readValue(identity.authorizationSource(), AuthorizationSource.class);
+    Qualification grant = kind == AssetKind.AGENT ? source.agent() : source.environment();
+    return spaceId.equals(source.spaceId())
+        && grant != null
+        && grant.source() == ChatSpaceAccess.Source.SHARED
+        && ownerId.equals(grant.ownerId())
+        && assetIds.contains(grant.asset().id());
   }
 
   private static Qualification qualification(List<Qualification> grants, Asset asset) {

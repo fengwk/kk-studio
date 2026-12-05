@@ -29,6 +29,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
@@ -43,23 +44,51 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResou
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.Session;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
+import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -106,6 +135,9 @@ class ChatSpacePostgresIntegrationTest {
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
         ChatSpaceDirectoryInputs.class,
+        ChatSpaceAccess.class,
+        HarnessPlacementQuery.class,
+        HarnessTurnAuthorization.class,
         CanvasDocuments.class,
         CanvasDocumentJdbcStore.class,
         CanvasNodeJdbcStore.class,
@@ -120,10 +152,24 @@ class ChatSpacePostgresIntegrationTest {
         PostgresqlCanvasFunctionResourcePinRepository.class,
         PostgresqlCanvasFunctionRunRepository.class,
         CanvasResourceLifecycle.class);
+    JdbcTransactionManager transactionManager = new JdbcTransactionManager(dataSource);
     context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
-    context.registerBean(
-        JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
+    context.registerBean(JdbcTransactionManager.class, () -> transactionManager);
     context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    HarnessStore harnessStore =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource, transactionManager, UUID::randomUUID, mock(NotificationBus.class));
+    HarnessRuntime harnessRuntime =
+        new HarnessRuntime(
+            harnessStore,
+            new DriverRegistry(
+                new BuiltinAgentDriver(
+                    (BuiltinStore) harnessStore, (threadId, sessionId, path, preparation) -> null)),
+            () -> new CompactionConfig(20_000));
+    context.registerBean(HarnessRuntime.class, () -> harnessRuntime);
+    context.registerBean(HarnessStore.class, () -> harnessStore);
+    context.registerBean(
+        CanvasFunctionRunTransactions.class, () -> mock(CanvasFunctionRunTransactions.class));
     context.registerBean(
         CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
     context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
@@ -616,6 +662,134 @@ class ChatSpacePostgresIntegrationTest {
             .single());
   }
 
+  /** Revocation waits for admission, then stops the queued turn of a surviving borrower. */
+  @Test
+  void memberRemovalStopsQueuedTurnAuthorizedByRemovedMembersSharedAgent() throws Exception {
+    UUID spaceOwner = user("revocation-space-owner", false);
+    UUID removedMember = user("revocation-asset-owner", false);
+    UUID survivingMember = user("revocation-turn-actor", false);
+    UUID space = spaces.create(spaceOwner, "Revocation").id();
+    spaces.putMember(spaceOwner, space, removedMember, Role.MEMBER);
+    spaces.putMember(spaceOwner, space, survivingMember, Role.MEMBER);
+
+    UUID agent = agent(removedMember, "revoked-agent");
+    UUID environment = environment(removedMember, "revoked-environment");
+    shares.share(removedMember, space, AssetKind.AGENT, agent);
+    shares.share(removedMember, space, AssetKind.ENVIRONMENT, environment);
+
+    BranchSettings settings =
+        new BranchSettings(
+            "revoked-agent",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}"));
+    UUID sessionId = UUID.randomUUID();
+    UUID rootEntryId = UUID.randomUUID();
+    UUID rootThreadId = UUID.randomUUID();
+    seedHarnessRoot(sessionId, rootEntryId, rootThreadId, settings);
+    jdbc.sql(
+            """
+            insert into chat_space_item
+              (chat_space_id, group_id, position, harness_session_id, environment_id, cwd, created_by_user_id)
+            values (:space, null, 0, :session, :environment, '/immutable-placement', :creator)
+            """)
+        .param("space", space)
+        .param("session", sessionId)
+        .param("environment", environment)
+        .param("creator", survivingMember)
+        .update();
+
+    UUID explicitTurnKey = UUID.randomUUID();
+    var tx = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+    var accepted = new CountDownLatch(1);
+    var commitAdmission = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2);
+        var monitor = dataSource.getConnection()) {
+      var turn =
+          pool.submit(
+              () ->
+                  tx.execute(
+                      status -> {
+                        var grant =
+                            context
+                                .getBean(HarnessTurnAuthorization.class)
+                                .lockStart(survivingMember, rootThreadId, agent);
+                        assertEquals(
+                            new TurnIdentity.Placement(environment, "/immutable-placement"),
+                            grant.placement());
+                        var snapshot =
+                            new TurnIdentity.AgentSnapshot(
+                                agent, removedMember, "v1", "builtin", settings, "{}");
+                        var receipt =
+                            harness()
+                                .submitTurn(
+                                    new TurnCommand.Start(
+                                        rootThreadId,
+                                        survivingMember,
+                                        explicitTurnKey,
+                                        rootEntryId,
+                                        agent,
+                                        null,
+                                        message("queued explicit turn"),
+                                        snapshot,
+                                        grant.placement(),
+                                        grant.authorizationSource()),
+                                    AcceptancePreflight.IDENTITY);
+                        assertNotNull(receipt);
+                        accepted.countDown();
+                        await(commitAdmission);
+                        return receipt;
+                      }));
+      try {
+        if (!accepted.await(5, TimeUnit.SECONDS)) {
+          turn.get(1, TimeUnit.SECONDS);
+          throw new AssertionError("turn admission did not reach commit barrier");
+        }
+        var removal = pool.submit(() -> spaces.removeMember(spaceOwner, space, removedMember));
+        assertTrue(awaitBlockedSpaceLock(monitor));
+        commitAdmission.countDown();
+        assertNotNull(turn.get(10, TimeUnit.SECONDS));
+        removal.get(10, TimeUnit.SECONDS);
+      } finally {
+        commitAdmission.countDown();
+      }
+    }
+
+    var stopped =
+        harnessStore()
+            .transaction(
+                storeTx -> {
+                  ThreadState thread = storeTx.threads().find(rootThreadId).orElseThrow();
+                  var receipt = storeTx.stops().loadByThread(rootThreadId).getLast();
+                  assertTrue(thread.executionControl().isStopped());
+                  assertTrue(storeTx.commands().listQueued(rootThreadId).isEmpty());
+                  assertTrue(receipt.cancelledCommandCount() > 0);
+                  assertTrue(
+                      receipt.cancelledInputs().stream()
+                          .anyMatch(input -> input.idempotencyKey().equals(explicitTurnKey)));
+                  assertTrue(
+                      storeTx
+                          .work()
+                          .find(new WorkTarget(WorkTargetType.THREAD, rootThreadId))
+                          .isEmpty());
+                  return receipt;
+                });
+    assertEquals(rootThreadId, stopped.threadId());
+
+    var denied =
+        assertThrows(
+            DomainException.class,
+            () ->
+                tx.execute(
+                    status ->
+                        context
+                            .getBean(HarnessTurnAuthorization.class)
+                            .lockStart(survivingMember, rootThreadId, agent)));
+    assertEquals(DomainErrorCode.NOT_FOUND, denied.code());
+    spaces.putMember(spaceOwner, space, removedMember, Role.MEMBER);
+    shares.share(removedMember, space, AssetKind.AGENT, agent);
+    shares.share(removedMember, space, AssetKind.ENVIRONMENT, environment);
+    assertTrue(harness().findActiveTurn(rootThreadId).isEmpty());
+  }
+
   @Test
   void directoryOrdersSiblingsRejectsCyclesAndStaleVersionsAndPreservesItemBindings() {
     UUID owner = user("directory-owner", false);
@@ -688,6 +862,52 @@ class ChatSpacePostgresIntegrationTest {
     assertEquals(
         original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
     assertEquals(moved, directory.list(member, space).treeVersion());
+  }
+
+  private HarnessRuntime harness() {
+    return context.getBean(HarnessRuntime.class);
+  }
+
+  private static AgentMessage message(String text) {
+    return new AgentMessage(AgentMessageRole.USER, List.of(new TextMessageContent(text)));
+  }
+
+  private void seedHarnessRoot(
+      UUID sessionId, UUID rootEntryId, UUID rootThreadId, BranchSettings settings) {
+    harnessStore()
+        .transaction(
+            storeTx -> {
+              Instant now = storeTx.now();
+              storeTx.sessions().insert(new Session(sessionId, "revocation", now));
+              storeTx
+                  .entries()
+                  .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(settings), now));
+              storeTx
+                  .threads()
+                  .insert(
+                      new ThreadState(
+                          rootThreadId,
+                          sessionId,
+                          null,
+                          rootEntryId,
+                          "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                          "main",
+                          rootThreadId,
+                          false,
+                          ThreadKind.USER,
+                          ThreadConstraints.NONE,
+                          ThreadExecutionControl.RUNNABLE,
+                          0,
+                          1,
+                          0,
+                          now,
+                          now));
+              return null;
+            });
+  }
+
+  private HarnessStore harnessStore() {
+    return context.getBean(HarnessStore.class);
   }
 
   private boolean departAfter(CyclicBarrier barrier, UUID actor, UUID space) throws Exception {
