@@ -200,6 +200,18 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
   const iframeLoaded = entryUrl != null && Boolean(view?.iframeLoaded)
   const workbenchReady = entryUrl != null && Boolean(view?.workbenchReady)
   const interactive = workbenchReady && view?.status === 'ready'
+  useLayoutEffect(() => {
+    const iframe = frame.current
+    if (iframe == null) return
+    // JSX starts the frame inert; only an active layout effect may enable input.
+    iframe.toggleAttribute('inert', !interactive)
+    return () => {
+      // Activity disconnects layout effects before hiding the workspace. The frame and
+      // its focused editor can outlive that transition, so block input before it is hidden.
+      iframe.setAttribute('inert', '')
+      if (iframe.ownerDocument.activeElement === iframe) iframe.blur()
+    }
+  }, [entryUrl, interactive])
   const stage = computeIdeWorkbenchStage(view)
   const overlayFailureKey: TranslationKey | null = entryUrl != null && !workbenchReady
     ? view?.cookieStatus === 'expired'
@@ -252,7 +264,7 @@ function Workbench({ target, open, replace, onTitleChange }: PaneRendererProps<V
             data-ide-view={viewId}
             data-loaded={iframeLoaded ? 'true' : undefined}
             data-ready={interactive ? 'true' : undefined}
-            inert={!interactive}
+            inert
             title={paneTitle}
             src={entryUrl}
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads allow-modals"

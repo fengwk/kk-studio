@@ -1,4 +1,4 @@
-import { ApiError, isNotFoundError } from '@/shared/api/client'
+import { ApiError } from '@/shared/api/client'
 import type { IdeViewStatus } from '@/features/environment/ide/ide-view-state'
 
 /** 服务端冻结的结构化 IDE 失败原因；客户端只读 reason，不解析 message/detail。 */
@@ -42,10 +42,6 @@ export function isUnknownIdeFailure(error: unknown): boolean {
     return error.code === 'timeout' || error.code === 'network_error'
   }
   return true
-}
-
-export function isViewGone(error: unknown): boolean {
-  return ideFailureReason(error) === 'VIEW_GONE' || isNotFoundError(error)
 }
 
 function hasSensitivePath(value: string): boolean {

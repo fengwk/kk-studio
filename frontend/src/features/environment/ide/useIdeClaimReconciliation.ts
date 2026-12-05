@@ -3,6 +3,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { ApiError } from '@/shared/api/client'
 import { useApplicationEvents } from '@/shared/app-events'
 import type { ApplicationEventIdeUseAck } from '@/shared/app-events/manager'
 import type { ApplicationEventConnectionIdentity } from '@/shared/app-events/protocol'
@@ -46,7 +47,6 @@ import {
   failureStatus,
   ideFailureReason,
   isUnknownIdeFailure,
-  isViewGone,
   safeIdeError,
 } from '@/features/environment/ide/ide-failure'
 import {
@@ -517,7 +517,7 @@ export function useIdeClaimReconciliation({
       registerUsageQuiet()
       return
     }
-    const gone = isViewGone(error)
+    const gone = reason === 'VIEW_GONE'
     if (gone || reason === 'VIEW_OWNED_BY_OTHER_SESSION') {
       clearWorkbenchTimeout(viewId)
       clearViewSessionTimer(viewId)
@@ -538,7 +538,9 @@ export function useIdeClaimReconciliation({
       registerUsageQuiet()
       return
     }
-    const unknown = reason === 'IDE_OUTCOME_UNKNOWN' || isUnknownIdeFailure(error)
+    // An unclassified HTTP 404 can come from routing, not from the authoritative view.
+    const unclassified404 = kind === 'open' && error instanceof ApiError && error.status === 404 && error.reason == null
+    const unknown = unclassified404 || isUnknownIdeFailure(error)
     if (kind === 'open' && (reason === 'STALE_BINDING' || unknown) && options.allowRebind) {
       if (
         reason !== 'STALE_BINDING'
