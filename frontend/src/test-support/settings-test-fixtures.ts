@@ -17,7 +17,7 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
       permission: {
         'write': [{ pattern: '*', action: 'ask' }],
         'edit': [{ pattern: '*', action: 'ask' }],
-        'bash': [{ pattern: '*', action: 'ask' }],
+        'shell': [{ pattern: '*', action: 'ask' }],
       },
       maxOutputMib: 16,
       modelGatewayBusyRetryMillis: '5000',

@@ -253,9 +253,13 @@ public final class StoreTestSupport {
 
   /** ASSISTANT MESSAGE payload；{@code toolCallIds} 会按顺序变成 ToolCall 内容。 */
   public static EntryPayload assistantPayload(String... toolCallIds) {
+    return assistantPayloadForTool("bash", toolCallIds);
+  }
+
+  public static EntryPayload assistantPayloadForTool(String toolName, String... toolCallIds) {
     List<AgentMessageContent> contents = new ArrayList<>();
     for (String toolCallId : toolCallIds) {
-      contents.add(new ToolCallMessageContent(toolCallId, "bash", "bash", "{}"));
+      contents.add(new ToolCallMessageContent(toolCallId, toolName, toolName, "{}"));
     }
     contents.add(new TextMessageContent("assistant reply"));
     GenerationStopReason stopReason =

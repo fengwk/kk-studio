@@ -46,8 +46,8 @@ import java.util.stream.Collectors;
 /**
  * BuiltinHarnessContributor 的全面目录冻结与完整能力清单测试。
  *
- * <p>验证 exact inventory (11 tools: 5 file + 4 environment + 1 internal task + 1 ask_user),
- * visibility/requirements/capability 映射, 稳定模型可见 name 和全局唯一性。
+ * <p>验证 exact inventory (12 tools: 5 file + 4 environment + 1 selectable task + 1 ask_user + 1
+ * internal compact), visibility/requirements/capability 映射, 稳定模型可见 name 和全局唯一性。
  */
 class BuiltinHarnessContributorTest {
 
@@ -128,10 +128,9 @@ class BuiltinHarnessContributorTest {
     List<ToolContribution> tools = catalog.tools();
     assertEquals(12, tools.size(), "exact total 12 tools expected");
 
-    // Selectable tools: 5 file + 4 environment + 1 ask_user = 10 tools (task and compact are
-    // INTERNAL)
+    // Selectable tools: 5 file + 4 environment + task + ask_user; compact remains internal.
     List<ToolContribution> selectables = catalog.selectableTools();
-    assertEquals(10, selectables.size(), "exact 10 selectable tools expected");
+    assertEquals(11, selectables.size(), "exact 11 selectable tools expected");
 
     // 5 个文件工具（SELECTABLE, localName=name；read 为 ROUTED，其余为 REQUIRED）
     assertFileTool(
@@ -173,8 +172,8 @@ class BuiltinHarnessContributorTest {
     // 4 个只能在环境执行的工具（SELECTABLE, REQUIRED, EnvironmentCapabilityTool 实例）
     assertEnvironmentTool(
         catalog,
-        "bash",
-        "environment.bash",
+        "shell",
+        "environment.shell",
         EnvironmentCapabilityIds.PROCESS_EXEC,
         ToolSideEffect.NON_IDEMPOTENT,
         Duration.ofMinutes(5));
@@ -200,8 +199,8 @@ class BuiltinHarnessContributorTest {
         ToolSideEffect.READ_ONLY,
         Duration.ofMinutes(3));
 
-    // 2 个 Internal 工具 (INTERNAL visibility, NONE requirements)
-    assertInternalTool(catalog, "task", "runtime.task", ToolRequirements.none());
+    // task can be enabled explicitly from the Agent configuration.
+    assertSelectableTool(catalog, "task", "runtime.task", ToolRequirements.none());
     assertInternalTool(catalog, "compact", "runtime.compact", ToolRequirements.none());
 
     // 人工输入工具：Runtime 的 provenance 判据是 (contributor=builtin, name=ask_user)，因此身份必须在目录里冻结。
@@ -267,7 +266,7 @@ class BuiltinHarnessContributorTest {
             "read",
             "write",
             "edit",
-            "bash",
+            "shell",
             "grep",
             "find",
             "lsp_goto_definition",
@@ -340,8 +339,11 @@ class BuiltinHarnessContributorTest {
     assertEquals(sideEffect, descriptor.sideEffect());
     assertEquals(defaultTimeout, descriptor.defaultTimeout());
     assertFalse(descriptor.description().isBlank());
-    if (capability.inputSchema().required().contains("workdir")) {
-      // 模型提示词必须与 schema 的必填绝对 workdir 契约一致，避免生成必然被服务端拒绝的相对或缺省目录调用。
+    if ("shell".equals(toolName)) {
+      assertTrue(capability.inputSchema().required().contains("workdir"));
+      assertFalse(descriptor.inputSchema().required().contains("workdir"));
+      assertTrue(descriptor.description().contains("frozen Environment directory"));
+    } else if (capability.inputSchema().required().contains("workdir")) {
       assertTrue(descriptor.description().contains("Every call must include `workdir`"));
       assertTrue(descriptor.description().contains("expanded absolute directory"));
       assertFalse(descriptor.description().contains("workdir` defaults"));
@@ -351,11 +353,25 @@ class BuiltinHarnessContributorTest {
           toolName + " prompt must not contain workdir");
     }
 
-    assertEquals(capability.inputSchema(), descriptor.inputSchema());
+    if (!"shell".equals(toolName)) {
+      assertEquals(capability.inputSchema(), descriptor.inputSchema());
+    }
     assertEquals(capability.defaultTimeout(), descriptor.defaultTimeout());
     assertEquals(capability, envCapabilityTool.capability());
 
     // Lookup by model-visible name and ContributionId
+    assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
+  }
+
+  private static void assertSelectableTool(
+      HarnessCatalog catalog,
+      String toolName,
+      String localName,
+      ToolRequirements expectedRequirements) {
+    ToolContribution tool = catalog.findTool(toolName).orElseThrow();
+    assertEquals(ToolVisibility.SELECTABLE, tool.definition().visibility());
+    assertEquals(new ContributionId(new ContributorId("builtin"), localName), tool.id());
+    assertEquals(expectedRequirements, tool.requirements());
     assertEquals(tool, catalog.findTool(tool.id()).orElseThrow());
   }
 
@@ -413,7 +429,7 @@ class BuiltinHarnessContributorTest {
    * <p>提示词中的占位符必须完全渲染，不得以字面量进入模型指令。
    */
   @Test
-  void bashPromptDescribesConfiguredShellWithoutTemplatePlaceholders() {
+  void shellPromptDescribesConfiguredShellWithoutTemplatePlaceholders() {
     HarnessCatalog catalog =
         HarnessCatalog.from(
             List.of(
@@ -421,7 +437,7 @@ class BuiltinHarnessContributorTest {
                     stubFileTools(), stubTool("task", ToolRequirements.none()))));
 
     String description =
-        catalog.findTool("bash").orElseThrow().definition().descriptor().description();
+        catalog.findTool("shell").orElseThrow().definition().descriptor().description();
 
     assertFalse(description.contains("${"), "环境工具提示词不得残留占位符：" + description);
     assertTrue(description.contains("bash -lc <command>"), description);

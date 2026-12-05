@@ -477,11 +477,11 @@ class DatabaseTurnResolverTest {
   @Test
   void declaresRequiredAndOptionalToolsWhenBranchHasNoEnvironment() {
     // 未选择 Environment 的 branch：REQUIRED bash 仍声明给模型，调用时由工具返回 needs-Environment 结果。
-    Fixture fixture = new Fixture(List.of("bash", "read"), List.of(), List.of());
+    Fixture fixture = new Fixture(List.of("shell", "read"), List.of(), List.of());
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(unboundSettings("default")));
 
     assertEquals(
-        List.of("bash", "read"),
+        List.of("shell", "read"),
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertEquals(
         EnvironmentSupport.REQUIRED, requestSpec.toolBindings().getFirst().environmentSupport());
@@ -573,14 +573,15 @@ class DatabaseTurnResolverTest {
   /** 测试意图：显式 draft settings 与正式入口共用同一 planner，只替换模型选择；候选 Tool 始终声明，且规划绝不写回 path。 */
   @Test
   void explicitDraftSettingsReuseTheSharedPlannerWithoutTouchingThePath() {
-    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("host-defined-name"), List.of());
+    Fixture fixture =
+        new Fixture(List.of("shell", "read"), List.of("host-defined-name"), List.of());
     fixture.readyEnvironment(ENV_A);
     EntryPath path = fixture.path(unboundSettings("default"));
 
     // Configured skill names are host-owned and do not expand the Platform tool surface.
     LiveTurnPlan.Planned unbound = fixture.plannedWithSettings(path, unboundSettings("default"));
     assertEquals(
-        List.of("bash", "read"),
+        List.of("shell", "read"),
         unbound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
     assertTrue(
         unbound.spec().toolBindings().stream()
@@ -590,7 +591,7 @@ class DatabaseTurnResolverTest {
     // Draft settings 不包含 Environment placement，环境工具保持未绑定。
     LiveTurnPlan.Planned bound = fixture.plannedWithSettings(path, settings("default"));
     assertEquals(
-        List.of("bash", "read"),
+        List.of("shell", "read"),
         bound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
     assertNull(bound.spec().toolBindings().getFirst().environmentId());
 
@@ -608,7 +609,7 @@ class DatabaseTurnResolverTest {
 
   @Test
   void bindsToolsInExactLatestAgentOrder() {
-    Fixture fixture = new Fixture(List.of("bash", BUSINESS_TOOL, "read"), List.of(), List.of());
+    Fixture fixture = new Fixture(List.of("shell", BUSINESS_TOOL, "read"), List.of(), List.of());
     fixture.readyEnvironment(ENV_A);
     BranchSettings settings = settings("default");
 
@@ -616,12 +617,12 @@ class DatabaseTurnResolverTest {
 
     List<String> boundNames =
         requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList();
-    assertEquals(List.of("bash", BUSINESS_TOOL, "read"), boundNames);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), boundNames);
     assertEquals(
         List.of(EnvironmentSupport.REQUIRED, EnvironmentSupport.NONE, EnvironmentSupport.ROUTED),
         requestSpec.toolBindings().stream().map(ToolBinding::environmentSupport).toList());
     // Provider tools 与 bindings 一一对应且顺序一致。
-    assertEquals(List.of("bash", BUSINESS_TOOL, "read"), boundNames);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), boundNames);
 
     Fixture missingFixture =
         new Fixture(List.of("missing"), List.of(), List.of(), HarnessCatalog.from(List.of()));
@@ -844,7 +845,7 @@ class DatabaseTurnResolverTest {
    */
   @Test
   void previewPlanAndRuntimeResolutionShareTheExactSpec() {
-    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("host-skill-name"), List.of());
+    Fixture fixture = new Fixture(List.of("shell", "read"), List.of("host-skill-name"), List.of());
     fixture.readyEnvironment(ENV_A);
     EntryPath path = fixture.path(settings("default"));
 
@@ -867,7 +868,7 @@ class DatabaseTurnResolverTest {
     HarnessCatalog fixedCatalog = fixedEnvironmentCatalog("fixed_tool");
     Fixture fixture =
         new Fixture(
-            List.of("bash", "fixed_tool", BUSINESS_TOOL, "read"),
+            List.of("shell", "fixed_tool", BUSINESS_TOOL, "read"),
             List.of(),
             List.of(),
             fixedCatalog);
@@ -876,11 +877,11 @@ class DatabaseTurnResolverTest {
 
     List<LiveTurnPlan.CandidateTool> candidates = planned.candidateTools();
     assertEquals(
-        List.of("bash", "fixed_tool", BUSINESS_TOOL, "read"),
+        List.of("shell", "fixed_tool", BUSINESS_TOOL, "read"),
         candidates.stream().map(LiveTurnPlan.CandidateTool::name).toList());
     // 最终模型工具面的顺序与 Agent 配置及候选投影一致。
     assertEquals(
-        List.of("bash", "fixed_tool", BUSINESS_TOOL, "read"),
+        List.of("shell", "fixed_tool", BUSINESS_TOOL, "read"),
         planned.spec().toolBindings().stream()
             .map(binding -> binding.descriptor().name())
             .toList());
@@ -1567,13 +1568,13 @@ class DatabaseTurnResolverTest {
 
   @Test
   void selectableToolsPreserveOrderAndBindings() {
-    Fixture fixture = new Fixture(List.of("bash", BUSINESS_TOOL, "read"), List.of(), List.of());
+    Fixture fixture = new Fixture(List.of("shell", BUSINESS_TOOL, "read"), List.of(), List.of());
     fixture.readyEnvironment(ENV_A);
 
     ModelRequestSpec spec = fixture.resolved(fixture.path(settings("default")));
 
     List<String> names = spec.toolBindings().stream().map(b -> b.descriptor().name()).toList();
-    assertEquals(List.of("bash", BUSINESS_TOOL, "read"), names);
+    assertEquals(List.of("shell", BUSINESS_TOOL, "read"), names);
     assertEquals(
         List.of(EnvironmentSupport.REQUIRED, EnvironmentSupport.NONE, EnvironmentSupport.ROUTED),
         spec.toolBindings().stream().map(ToolBinding::environmentSupport).toList());
@@ -2449,7 +2450,7 @@ class DatabaseTurnResolverTest {
                   registrar -> {
                     for (ToolDescriptor descriptor : hostDescriptors) {
                       if (descriptor.name().equals("task")
-                          || descriptor.name().equals("bash")
+                          || descriptor.name().equals("shell")
                           || descriptor.name().equals("read")
                           || descriptor.name().equals("write")
                           || descriptor.name().equals("edit")
@@ -2480,13 +2481,7 @@ class DatabaseTurnResolverTest {
               : TestRuntimeToolCatalogSource.of(catalog);
 
       DatabaseAgentTurnContextResolver contextResolver =
-          new DatabaseAgentTurnContextResolver(
-              agents,
-              agentConfigCodec,
-              toolCatalogSource,
-              environmentRegistry,
-              environmentRepository,
-              new AgentPromptComposer(() -> subagentConfig));
+          new DatabaseAgentTurnContextResolver(toolCatalogSource, new AgentPromptComposer());
 
       resolver =
           new DatabaseTurnResolver(

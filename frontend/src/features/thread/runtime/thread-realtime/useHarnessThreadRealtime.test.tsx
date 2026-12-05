@@ -266,7 +266,7 @@ describe('useHarnessThreadRealtime', () => {
         entryId: output.resultEntryId, parentEntryId: output.requestHeadEntryId, sessionId: 'session',
         entryType: 'MESSAGE' as const, createdAt: output.createdAt, usageCost: null,
         payload: { message: { role: 'ASSISTANT', contents: [{
-          type: 'tool_call', toolCallId: 'frozen-call', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}',
+          type: 'tool_call', toolCallId: 'frozen-call', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}',
         }] } },
       }] : []
       const timeline = buildThreadTimeline(entries, [], [], modelStream, null, [], output)
@@ -280,7 +280,7 @@ describe('useHarnessThreadRealtime', () => {
     emitRealtime(sockets, realtime(1, 'old streamed text'))
     emitRealtime(sockets, JSON.stringify({
       threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: 'inv-1', attempt: 1, sequence: 2,
-      type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: null, name: 'bash', argumentsJson: '{}' },
+      type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: null, name: 'shell', argumentsJson: '{}' },
       createdAt: '2026-01-01T00:00:00Z',
     }))
     await waitFor(() => expect(result.current.modelStream?.toolCalls[0]?.id).toBe(''))
@@ -1457,11 +1457,11 @@ describe('useHarnessThreadRealtime', () => {
     // sameModelStream/sameToolCallDrafts 命中，ref 对象保持稳定（无重渲染抖动）。
     emitRealtime(sockets, JSON.stringify({
       threadId: THREAD_ID, subjectKind: 'MODEL_INVOCATION', subjectId: 'inv-1', attempt: 1, sequence: 1,
-      type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: 'call-1', name: 'bash', argumentsJson: '{"cmd":"ls"}' }, createdAt: '2026-01-01T00:00:00Z',
+      type: 'MODEL_DELTA', payload: { kind: 'TOOL_CALL_DELTA', index: 0, id: 'call-1', name: 'shell', argumentsJson: '{"cmd":"ls"}' }, createdAt: '2026-01-01T00:00:00Z',
     }))
     await waitFor(() =>
       expect(result.current?.modelStream?.toolCalls).toEqual([
-        { index: 0, id: 'call-1', name: 'bash', argumentsJson: '{"cmd":"ls"}' },
+        { index: 0, id: 'call-1', name: 'shell', argumentsJson: '{"cmd":"ls"}' },
       ]),
     )
     const before = result.current?.modelStream
@@ -1728,8 +1728,8 @@ describe('useHarnessThreadRealtime', () => {
   it('handles process.output streaming with contiguous APPEND, duplicate/overlap dedup, and gap healing via SNAPSHOT', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const active = toolInvocation({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       argumentsJson: '{"command":"build.sh"}',
     })
     const { result, sockets } = renderRealtime(client, { invocations: [active] })
@@ -1775,8 +1775,8 @@ describe('useHarnessThreadRealtime', () => {
   it('handles high-volume process.output chunks batching and keeps UI budget bounded', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const active = toolInvocation({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       argumentsJson: '{"command":"generate-lots-of-logs.sh"}',
     })
     const { result, sockets } = renderRealtime(client, { invocations: [active] })
@@ -1811,8 +1811,8 @@ describe('useHarnessThreadRealtime', () => {
   it('replaces transient process.output progress immediately when durable terminal result arrives and ignores late progress', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const active = toolInvocation({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       argumentsJson: '{"command":"test.sh"}',
     })
     const { result, rerender, sockets } = renderRealtime(client, { invocations: [active] })

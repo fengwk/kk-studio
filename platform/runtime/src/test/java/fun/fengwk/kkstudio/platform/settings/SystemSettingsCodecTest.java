@@ -193,7 +193,7 @@ class SystemSettingsCodecTest {
   void preservesPermissionRuleOrderThroughJsonRoundTrip() {
     Map<String, List<PermissionRule>> permission = new LinkedHashMap<>();
     permission.put(
-        "bash",
+        "shell",
         List.of(
             new PermissionRule("*", PermissionAction.ASK),
             new PermissionRule("git ?", PermissionAction.ALLOW),
@@ -206,14 +206,14 @@ class SystemSettingsCodecTest {
             new PermissionRule("*", PermissionAction.ASK),
             new PermissionRule("git ?", PermissionAction.ALLOW),
             new PermissionRule("secret/**", PermissionAction.DENY)),
-        decoded.tool().permission().get("bash"));
+        decoded.tool().permission().get("shell"));
   }
 
   @Test
   void preservesGlobalAndToolNamePermissionKeysThroughJsonAndDtoRoundTrips() {
     Map<String, List<PermissionRule>> permission = new LinkedHashMap<>();
     permission.put("*", List.of(new PermissionRule("*", PermissionAction.ASK)));
-    permission.put("bash", List.of(new PermissionRule("git *", PermissionAction.ALLOW)));
+    permission.put("shell", List.of(new PermissionRule("git *", PermissionAction.ALLOW)));
     SystemSettings settings = withToolPermission(permission);
 
     assertEquals(settings, codec.decode(codec.encode(settings)));

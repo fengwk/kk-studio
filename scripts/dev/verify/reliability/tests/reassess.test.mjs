@@ -18,7 +18,7 @@ test('offline reassessment accepts an intact case-local absolute write path', ()
     turnStarted: true,
     tests: { precheck: 'expected-fail-confirmed', postcheck: 'pass', diffCheck: 'pass' },
   }
-  const toolNames = ['find', 'grep', 'read', 'edit', 'bash', 'write']
+  const toolNames = ['find', 'grep', 'read', 'edit', 'shell', 'write']
   const trace = {
     events: [
       ...toolNames.map((toolName, index) => ({
@@ -26,7 +26,7 @@ test('offline reassessment accepts an intact case-local absolute write path', ()
         toolCallId: `call-${index}`,
         toolName,
         arguments:
-          toolName === 'bash'
+          toolName === 'shell'
             ? { command: repair.targetTestCommand, workdir: repair.casePath }
             : toolName === 'write'
               ? { path: `${repair.casePath}/${WRITE_PROOF_PATH}` }

@@ -23,7 +23,7 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 只在本机校验句柄，经当前 READY `control` 流转发执行 ID、回合 ID、
 操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
-Builtin `bash` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
+Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
 在内存中签发绑定该调用的随机 256 位句柄。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
 调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 每次独立复核执行状态和当前权限。
 IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启恢复。

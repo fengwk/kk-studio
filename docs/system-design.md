@@ -422,7 +422,7 @@ Daemon 自身的请求，`null` 表示明确直连。Daemon 不读环境变量�
   ──▶ ThreadProcessor 选择下一项 durable action
   ──▶ TurnResolver（平台）解析 Agent、环境、技能、工具与 system prompt
   ──▶ Driver（Builtin 为 ModelProcessor）──▶ ModelGateway ──▶ Provider
-  ──▶ 工具调用 ──▶ ToolGateway ──▶ ResourceReadGateway（resource:// URI）或环境能力（本地绝对路径、bash、LSP）
+  ──▶ 工具调用 ──▶ ToolGateway ──▶ ResourceReadGateway（resource:// URI）或环境能力（本地绝对路径、shell、LSP）
   ──▶ 围栏写回 checkpoint 或终态 ──▶ Thread Snapshot 推送
 ```
 

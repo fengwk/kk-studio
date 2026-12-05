@@ -188,8 +188,8 @@ describe('buildToolMessageView', () => {
   it('keeps execution output streaming after the call entry is durable', () => {
     // 调用已持久化不代表日志结束；最终结果出现后才关闭尾部跟随。
     const call = message({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       subjectEntryId: 'assistant-1',
       status: 'streaming',
       partialContents: [{ type: 'text', text: 'running' }],

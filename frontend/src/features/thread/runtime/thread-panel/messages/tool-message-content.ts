@@ -39,7 +39,7 @@ export function joinTextContents(contents: ToolContent[]): string {
 }
 
 /** Daemon 的结构化结果把退出说明和落盘信息附在日志后；它们不属于输出行。 */
-export function bashOutput(raw: string, details: ToolDialogueMessage['details'], failed: boolean) {
+export function shellOutput(raw: string, details: ToolDialogueMessage['details'], failed: boolean) {
   const process = asRecord(details?.process)
   const note = failed && typeof process.outcome === 'string'
     ? /(?:^|\n)(\[(?:Command (?:timed out after |exited with code |was terminated by signal )|Operation cancelled by the caller\.)[^\n]*\])$/.exec(raw)
@@ -71,9 +71,9 @@ export function bashOutput(raw: string, details: ToolDialogueMessage['details'],
 export function withoutExactError(
   message: ToolDialogueMessage,
   errorText: string,
-  isBash: boolean,
+  isShell: boolean,
 ): ToolDialogueMessage {
-  if (isBash || errorText === '') {
+  if (isShell || errorText === '') {
     return message
   }
   const contents = message.contents.filter((content) =>
@@ -151,7 +151,7 @@ export function windowMutationPreview(
  * - ask_user 的问答整体由只读记录承载，body 为空；
  * - write/edit 成功时只保留附件（文本已在审查预览中），失败时完整展示；
  * - task 有回执时正文由回执报告承载；
- * - bash 的文本由宿主分配到预览与详情，不在通用结果区重复渲染。
+ * - shell 的文本由宿主分配到预览与详情，不在通用结果区重复渲染。
  */
 export function toolBodyContents(
   contents: ToolContent[],

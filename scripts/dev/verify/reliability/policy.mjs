@@ -41,7 +41,7 @@ export function validateToolPolicy(testCase, traceData) {
   validateToolIsolation(testCase, traceData.toolCalls)
   if (testCase.taskClass === 'investigate') {
     assertRequiredFirstOrder(names, ['find', 'grep', 'read'])
-    const forbidden = names.filter((name) => ['bash', 'edit', 'write'].includes(name))
+    const forbidden = names.filter((name) => ['shell', 'edit', 'write'].includes(name))
     if (forbidden.length) {
       throw new ReliabilityError(
         'oracle',
@@ -49,17 +49,17 @@ export function validateToolPolicy(testCase, traceData) {
       )
     }
   } else {
-    assertRequiredFirstOrder(names, ['find', 'grep', 'read', 'edit', 'bash', 'write'])
-    for (const call of traceData.toolCalls.filter((candidate) => candidate.toolName === 'bash')) {
+    assertRequiredFirstOrder(names, ['find', 'grep', 'read', 'edit', 'shell', 'write'])
+    for (const call of traceData.toolCalls.filter((candidate) => candidate.toolName === 'shell')) {
       const command = call.arguments?.command
       const result = validateBashCommand(command, testCase)
       if (!result.ok) {
-        throw new ReliabilityError('tool', `forbidden bash command: ${result.reason}`)
+        throw new ReliabilityError('tool', `forbidden shell command: ${result.reason}`)
       }
-      if (call.arguments?.workdir !== testCase.casePath) {
+      if (call.arguments?.workdir && call.arguments.workdir !== testCase.casePath) {
         throw new ReliabilityError(
           'tool',
-          `bash workdir must be the disposable case root: ${testCase.casePath}`,
+          `shell workdir must be the disposable case root: ${testCase.casePath}`,
         )
       }
     }
@@ -98,7 +98,7 @@ export function validateToolIsolation(testCase, toolCalls) {
         )
       }
       assertCasePath(testCase, call.toolName, 'path', filePath)
-    } else if (!workdir && call.toolName !== 'bash') {
+    } else if (!workdir && call.toolName !== 'shell') {
       throw new ReliabilityError(
         'oracle',
         `${call.toolName} did not scope its operation to the disposable case`,

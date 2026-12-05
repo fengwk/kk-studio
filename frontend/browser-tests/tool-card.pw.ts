@@ -49,16 +49,16 @@ async function flushLayout(page: Page): Promise<void> {
 }
 
 const dialogue = (page: Page): Locator => page.locator('.thread-dialogue')
-const bashCard = (page: Page): Locator => page.locator('.thread-turn-tool').first()
+const shellCard = (page: Page): Locator => page.locator('.thread-turn-tool').first()
 /** 稳定的尾部短窗口：收起与展开都只显示最后 10 个逻辑行，自身不纵向滚动。 */
-const bashPreview = (page: Page): Locator =>
-  bashCard(page).locator('.thread-disclosure-preview .thread-tool-output').first()
+const shellPreview = (page: Page): Locator =>
+  shellCard(page).locator('.thread-disclosure-preview .thread-tool-output').first()
 /** 静态省略提示：只是说明文字，不是第二个展开入口。 */
-const bashHint = (page: Page): Locator =>
-  bashCard(page).locator('.thread-disclosure-preview .thread-disclosure-hint').first()
+const shellHint = (page: Page): Locator =>
+  shellCard(page).locator('.thread-disclosure-preview .thread-disclosure-hint').first()
 /** 完整日志只在展开后的详情区出现；它是卡片内唯一的有界滚动视口。 */
-const bashDetails = (page: Page): Locator =>
-  bashCard(page).locator('.thread-disclosure-body .thread-tool-details').first()
+const shellDetails = (page: Page): Locator =>
+  shellCard(page).locator('.thread-disclosure-body .thread-tool-details').first()
 const toggle = (page: Page): Locator => page.locator('.thread-disclosure-toggle').first()
 
 /** 详情区自己声明有界滚动，并且真的在卡片内滚动，而不是撑开外层 transcript。 */
@@ -194,18 +194,18 @@ test('follows streaming growth, keeps the tail window, pauses on user scroll-up,
   const outerDistance = () =>
     scrollMetrics(body).then((m) => m.scrollHeight - m.scrollTop - m.clientHeight)
 
-  // 挂载即贴底；bash 收起时只显示最后 10 个逻辑行，省略行数写在短窗口上方。
+  // 挂载即贴底；shell 收起时只显示最后 10 个逻辑行，省略行数写在短窗口上方。
   await expect.poll(outerDistance).toBeLessThanOrEqual(1)
-  await expect(bashPreview(page)).toContainText('build step 20')
-  expect((await bashPreview(page).textContent())!.split('\n')).not.toContain('build step 1')
-  await expect(bashHint(page)).toHaveText('… 上方还有 10 行')
+  await expect(shellPreview(page)).toContainText('build step 20')
+  expect((await shellPreview(page).textContent())!.split('\n')).not.toContain('build step 1')
+  await expect(shellHint(page)).toHaveText('… 上方还有 10 行')
 
   // 流式增长：外层继续贴底，尾部窗口继续跟随。
   await harness(page, 'grow', 60)
   await expect.poll(outerDistance).toBeLessThanOrEqual(1)
-  await expect(bashPreview(page)).toContainText('build step 60')
-  await expect(bashPreview(page)).not.toContainText('build step 1')
-  await expect(bashHint(page)).toHaveText('… 上方还有 50 行')
+  await expect(shellPreview(page)).toContainText('build step 60')
+  await expect(shellPreview(page)).not.toContainText('build step 1')
+  await expect(shellHint(page)).toHaveText('… 上方还有 50 行')
 
   // 用户用真实滚轮向历史方向滚动：立即暂停跟随，后续增长不得把手势拉回底部。
   await scrollTranscript(page, -240)
@@ -225,7 +225,7 @@ test('keeps the outer reading anchor when a tool card is expanded manually while
   // 卡片位于中间、下方仍有内容：如果展开触发了强制贴底，下方内容就会被拉走。
   await harness(page, 'idleMid', 40)
   const body = dialogue(page)
-  const card = bashCard(page)
+  const card = shellCard(page)
 
   await scrollTranscript(page, -100)
   await expect(body).toHaveAttribute('data-following', 'false')
@@ -241,9 +241,9 @@ test('keeps the outer reading anchor when a tool card is expanded manually while
   await toggle(page).click()
   await flushLayout(page)
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true')
-  await expect(bashPreview(page)).toBeVisible()
-  await expect(bashDetails(page)).toBeVisible()
-  await expect(bashPreview(page)).not.toHaveClass(/is-bounded/)
+  await expect(shellPreview(page)).toBeVisible()
+  await expect(shellDetails(page)).toBeVisible()
+  await expect(shellPreview(page)).not.toHaveClass(/is-bounded/)
 
   const cardBoxAfter = await card.boundingBox()
   expect(cardBoxAfter?.y).toBeCloseTo(cardBoxBefore?.y ?? 0, 0)
@@ -283,7 +283,7 @@ test('keeps the restored reading position while a tool card image loads', async 
 
 test('keeps one card through draft, invocation and empty durable result', async ({ page }) => {
   await harness(page, 'handoff', 0)
-  const card = bashCard(page)
+  const card = shellCard(page)
   await card.evaluate((element: HTMLElement) => { element.dataset.handoffProbe = 'draft' })
   for (const stage of [1, 2, 3, 4, 5, 6]) {
     await harness(page, 'handoff', stage)
@@ -300,7 +300,7 @@ test('keeps one card through draft, invocation and empty durable result', async 
       await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true')
       await expect(toggle(page)).toBeFocused()
     } else if (stage >= 5) {
-      await expect(card).toContainText('bash')
+      await expect(card).toContainText('shell')
       await expect(card.locator('.thread-tool-output')).toHaveCount(0)
     }
   }
@@ -344,9 +344,9 @@ test('follows geometry-only growth and preserves the visible anchor when prepend
 
 test('preserves the short preview and expanded details across stream settlement', async ({ page }) => {
   await harness(page, 'handoff', 3)
-  const card = bashCard(page)
-  const preview = bashPreview(page)
-  const details = bashDetails(page)
+  const card = shellCard(page)
+  const preview = shellPreview(page)
+  const details = shellDetails(page)
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')
   await toggle(page).click()
   await expect(preview).toContainText('build step 40')
@@ -364,17 +364,17 @@ test('preserves the short preview and expanded details across stream settlement'
   await expect(preview).not.toHaveClass(/is-bounded/)
 })
 
-test('keeps the collapsed bash preview stable and opens the full log in a bounded details region', async ({ page }) => {
+test('keeps the collapsed shell preview stable and opens the full log in a bounded details region', async ({ page }) => {
   await harness(page, 'idleMid', 80)
-  const preview = bashPreview(page)
-  const hint = bashHint(page)
-  const details = bashDetails(page)
+  const preview = shellPreview(page)
+  const hint = shellHint(page)
+  const details = shellDetails(page)
   const tail = Array.from({ length: 10 }, (_, index) => `build step ${index + 71} completed`).join('\n')
 
-  // 终态 bash 收起为最后 10 行；提示只是静态说明，唯一展开入口是 Header chevron。
+  // 终态 shell 收起为最后 10 行；提示只是静态说明，唯一展开入口是 Header chevron。
   expect(await preview.textContent()).toBe(tail)
   await expect(hint).toHaveText('… 上方还有 70 行')
-  await expect(bashCard(page).locator('button.thread-disclosure-hint')).toHaveCount(0)
+  await expect(shellCard(page).locator('button.thread-disclosure-hint')).toHaveCount(0)
   await expect(details).toHaveCount(0)
   // 短窗口是普通正文：不创建内部纵向滚动。
   expect(await preview.evaluate((element) => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
@@ -406,7 +406,7 @@ test('keeps the collapsed bash preview stable and opens the full log in a bounde
 
 test('keeps read text collapsed, previews read images after expanding, and keeps unknown attachments collapsed', async ({ page }) => {
   await harness(page, 'idle', 20)
-  await expect(bashPreview(page)).toBeVisible()
+  await expect(shellPreview(page)).toBeVisible()
   await expect(page.locator('.thread-disclosure-toggle')).toHaveCount(1)
 
   await harness(page, 'readUnknown')
@@ -425,27 +425,27 @@ test('keeps read text collapsed, previews read images after expanding, and keeps
 
 test('exposes the collapse toggle to keyboard users with an explicit state', async ({ page }) => {
   await harness(page, 'idle', 40)
-  const card = bashCard(page)
+  const card = shellCard(page)
   await card.scrollIntoViewIfNeeded()
 
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')
   await toggle(page).focus()
   await page.keyboard.press('Enter')
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true')
-  await expect(bashDetails(page)).toContainText('build step 1')
-  await expect(bashPreview(page)).toContainText('build step 40')
+  await expect(shellDetails(page)).toContainText('build step 1')
+  await expect(shellPreview(page)).toContainText('build step 40')
 
   await page.keyboard.press('Space')
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false')
-  await expect(bashPreview(page)).toBeVisible()
-  await expect(bashPreview(page)).not.toContainText('build step 1')
-  await expect(bashPreview(page)).toContainText('build step 40')
+  await expect(shellPreview(page)).toBeVisible()
+  await expect(shellPreview(page)).not.toContainText('build step 1')
+  await expect(shellPreview(page)).toContainText('build step 40')
 })
 
 test('expanding details and loading media do not pause following', async ({ page }) => {
   await harness(page, 'streamingTail', 40)
   const body = dialogue(page)
-  const bash = bashCard(page)
+  const shell = shellCard(page)
   const readCard = page.locator('.thread-turn-tool').nth(1)
   const readToggle = readCard.locator('.thread-disclosure-toggle')
   const outerDistance = () =>
@@ -458,10 +458,10 @@ test('expanding details and loading media do not pause following', async ({ page
   await scrollTranscript(page, -240)
   await expect.poll(outerDistance).toBeGreaterThan(1)
   const pausedTop = await scrollTop(body)
-  const pausedBashTop = await topEdge(bash)
+  const pausedShellTop = await topEdge(shell)
   await harness(page, 'growTail', 90)
   expect(await scrollTop(body)).toBe(pausedTop)
-  expect(await topEdge(bash)).toBeCloseTo(pausedBashTop, 0)
+  expect(await topEdge(shell)).toBeCloseTo(pausedShellTop, 0)
 
   // 回底后展开详情不会暂停跟随。
   await scrollTranscript(page, 10_000)
@@ -532,7 +532,7 @@ test('does not reopen following when a shrink clamps the outer position to the b
 
 test('uses the header chevron as the only collapse control for long expanded cards', async ({ page }) => {
   await harness(page, 'longExpanded', 120)
-  const card = bashCard(page)
+  const card = shellCard(page)
   const headerToggle = toggle(page)
   await card.scrollIntoViewIfNeeded()
 
@@ -633,7 +633,7 @@ test.describe('narrow pane header', () => {
 
   test('long paths start after the tool name on the same line and wrap without losing tail icons', async ({ page }) => {
     await page.evaluate(() => window.toolCardHarness.longPath())
-    const card = bashCard(page)
+    const card = shellCard(page)
     const metrics = await card.evaluate((element) => {
       const name = element.querySelector('.thread-tool-name')!
       const detail = element.querySelector('.thread-tool-summary-detail')!
@@ -664,7 +664,7 @@ test('all durable states keep accessible labels and a neutral shell without stat
   const states = ['queued', 'approval', 'input', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']
   for (const state of states) {
     await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveCount(1)
-    await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveAttribute('aria-label', /bash: .+/)
+    await expect(page.locator(`[data-invocation-state="${state}"]`)).toHaveAttribute('aria-label', /shell: .+/)
   }
   // 成功不再用对勾表达，外壳对所有状态都是中性色；空输出不创建详情区。
   await expect(page.locator('.thread-tool-success-icon')).toHaveCount(0)

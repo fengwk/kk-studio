@@ -72,7 +72,7 @@ function createDebugData(): ThreadModelRequestDebugData {
         provenance: 'builtin:read',
       },
       {
-        name: 'bash',
+        name: 'shell',
         description: 'Execute shell commands inside the safe execution environment.',
         inputSchema: {
           type: 'object',
@@ -82,7 +82,7 @@ function createDebugData(): ThreadModelRequestDebugData {
           required: ['command'],
         },
         environmentSupport: 'REQUIRED',
-        provenance: 'builtin:bash',
+        provenance: 'builtin:shell',
       },
       {
         name: 'eval',

@@ -13,7 +13,7 @@ function createRecord(overrides: Partial<ThreadEventRecord> = {}): ThreadEventRe
     kind: 'ACTIVE_TOOL_INVOCATION',
     status: 'completed',
     title: 'ACTIVE_TOOL_INVOCATION',
-    summary: 'bash · 已完成',
+    summary: 'shell · 已完成',
     createdAt: 1785232800000,
     details: [
       { label: '状态', value: '已完成' },

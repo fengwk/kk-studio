@@ -50,7 +50,7 @@ describe('useInteractionsController', () => {
     sessionId: 'sess-2',
     source: { kind: 'WORKSPACE', id: 'space-1', title: 'Workspace', link: '/workspaces/space-1' },
     toolCallId: 'call-2',
-    toolName: 'bash',
+    toolName: 'shell',
     argumentsJson: '{"command":"ls"}',
     approval: { required: true },
     queuedSameFileCount: 0,

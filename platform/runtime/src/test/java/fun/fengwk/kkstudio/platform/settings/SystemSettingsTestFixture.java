@@ -17,7 +17,7 @@ public final class SystemSettingsTestFixture {
           Map.of(
               "write", List.of(new PermissionRule("*", PermissionAction.ASK)),
               "edit", List.of(new PermissionRule("*", PermissionAction.ASK)),
-              "bash", List.of(new PermissionRule("*", PermissionAction.ASK))),
+              "shell", List.of(new PermissionRule("*", PermissionAction.ASK))),
           16,
           5_000L,
           5_000L);

@@ -29,22 +29,22 @@ function sampleDebug(overrides: Partial<ThreadModelRequestDebugData> = {}): Thre
         provenance: 'builtin:read',
       },
       {
-        name: 'bash',
+        name: 'shell',
         description: 'Execute shell commands',
         inputSchema: { type: 'object', properties: { command: { type: 'string' } } },
         environmentSupport: 'REQUIRED',
-        provenance: 'builtin:bash',
+        provenance: 'builtin:shell',
       },
     ],
     subagents: [
       {
         name: 'helper',
         description: 'Isolated helper',
-        tools: ['read', 'bash'],
+        tools: ['read', 'shell'],
         skills: ['dev'],
         subagents: ['explorer'],
         configuration: {
-          tools: ['read', 'bash'],
+          tools: ['read', 'shell'],
           skills: ['dev'],
           subagents: ['explorer'],
         },
@@ -115,9 +115,9 @@ describe('ThreadModelRequestDebug & Inspector', () => {
     expect(readBadge).toHaveTextContent('P+E')
 
     // 需要 Environment 的工具仍进入模型工具面并保留能力徽章。
-    expect(screen.getByText('bash')).toBeInTheDocument()
-    const bashBadge = screen.getByTitle('需要环境 · REQUIRED')
-    expect(bashBadge).toHaveTextContent('E')
+    expect(screen.getByText('shell')).toBeInTheDocument()
+    const shellBadge = screen.getByTitle('需要环境 · REQUIRED')
+    expect(shellBadge).toHaveTextContent('E')
 
     // 元数据与缓存
     expect(screen.getByText('子 Agent：')).toBeInTheDocument()

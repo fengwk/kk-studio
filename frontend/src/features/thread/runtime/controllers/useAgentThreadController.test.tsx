@@ -1217,7 +1217,7 @@ describe('useAgentThreadController', () => {
     vi.mocked(harnessService.decideApproval)
       .mockRejectedValueOnce(new Error('network unavailable'))
       .mockResolvedValueOnce(
-        toolInvocationFixture({ id: 'tool-child', toolName: 'bash', rendererKey: 'bash' }),
+        toolInvocationFixture({ id: 'tool-child', toolName: 'shell', rendererKey: 'shell' }),
       )
 
     const { result } = renderHook(() => useTestController(THREAD_ID), { wrapper })

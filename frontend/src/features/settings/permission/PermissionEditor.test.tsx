@@ -54,7 +54,7 @@ function patternInputs(scope: HTMLElement = document.body) {
 describe('PermissionEditor UI', () => {
   beforeEach(() => {
     vi.mocked(agentService.listTools).mockResolvedValue([
-      tool('bash'),
+      tool('shell'),
       tool('write'),
       tool('edit'),
     ])
@@ -63,18 +63,18 @@ describe('PermissionEditor UI', () => {
   it('renders tool groups with their ordered rules', async () => {
     const user = userEvent.setup()
     renderEditor([
-      { tool: 'bash', rules: [{ pattern: '*', action: 'ask' }] },
+      { tool: 'shell', rules: [{ pattern: '*', action: 'ask' }] },
       { tool: 'write', rules: [{ pattern: 'node_modules/**', action: 'deny' }] },
     ])
-    const bashGroup = screen.getByLabelText('权限分组 bash')
+    const shellGroup = screen.getByLabelText('权限分组 shell')
     const writeGroup = screen.getByLabelText('权限分组 write')
     await waitFor(() => {
-      expect(within(bashGroup).getByLabelText('工具')).toHaveAttribute('data-value', 'bash')
+      expect(within(shellGroup).getByLabelText('工具')).toHaveAttribute('data-value', 'shell')
     })
-    expect(within(bashGroup).getByDisplayValue('*')).toBeInTheDocument()
+    expect(within(shellGroup).getByDisplayValue('*')).toBeInTheDocument()
     expect(within(writeGroup).getByDisplayValue('node_modules/**')).toBeInTheDocument()
-    await user.click(within(bashGroup).getByLabelText('工具'))
-    expect(screen.getByRole('option', { name: 'bash' })).toBeInTheDocument()
+    await user.click(within(shellGroup).getByLabelText('工具'))
+    expect(screen.getByRole('option', { name: 'shell' })).toBeInTheDocument()
   })
 
   it('retains a persisted tool ID missing from the catalog as an unavailable option', async () => {
@@ -90,7 +90,7 @@ describe('PermissionEditor UI', () => {
 
   it('edits the action of a rule via the select', async () => {
     const user = userEvent.setup()
-    renderEditor([{ tool: 'bash', rules: [{ pattern: '*', action: 'ask' }] }])
+    renderEditor([{ tool: 'shell', rules: [{ pattern: '*', action: 'ask' }] }])
     const select = screen.getByLabelText('第 1 条规则的动作')
     expect(select).toHaveAttribute('data-value', 'ask')
     await chooseSelectOption(user, '第 1 条规则的动作', '拒绝')
@@ -99,8 +99,8 @@ describe('PermissionEditor UI', () => {
 
   it('adds and removes rules for a tool', async () => {
     const user = userEvent.setup()
-    renderEditor([{ tool: 'bash', rules: [{ pattern: '*', action: 'ask' }] }])
-    const group = screen.getByLabelText('权限分组 bash')
+    renderEditor([{ tool: 'shell', rules: [{ pattern: '*', action: 'ask' }] }])
+    const group = screen.getByLabelText('权限分组 shell')
     expect(patternInputs(group)).toHaveLength(1)
 
     await user.click(within(group).getByRole('button', { name: '添加规则' }))
@@ -116,14 +116,14 @@ describe('PermissionEditor UI', () => {
     const user = userEvent.setup()
     renderEditor([
       {
-        tool: 'bash',
+        tool: 'shell',
         rules: [
           { pattern: 'first', action: 'ask' },
           { pattern: 'second', action: 'allow' },
         ],
       },
     ])
-    const group = screen.getByLabelText('权限分组 bash')
+    const group = screen.getByLabelText('权限分组 shell')
     const inputs = patternInputs(group)
     expect(inputs[0]).toHaveValue('first')
 
@@ -145,16 +145,16 @@ describe('PermissionEditor UI', () => {
   it('merges rules deterministically when renaming a tool onto an existing tool', async () => {
     const user = userEvent.setup()
     renderEditor([
-      { tool: 'bash', rules: [{ pattern: 'scripts/*', action: 'deny' }] },
+      { tool: 'shell', rules: [{ pattern: 'scripts/*', action: 'deny' }] },
       { tool: 'write', rules: [{ pattern: '*', action: 'ask' }] },
     ])
-    const bashGroup = await screen.findByLabelText('权限分组 bash')
+    const shellGroup = await screen.findByLabelText('权限分组 shell')
     await waitFor(() => {
-      expect(within(bashGroup).getByLabelText('工具')).toHaveAttribute('data-value', 'bash')
+      expect(within(shellGroup).getByLabelText('工具')).toHaveAttribute('data-value', 'shell')
     })
-    await chooseSelectOption(user, '工具', 'write', within(bashGroup))
+    await chooseSelectOption(user, '工具', 'write', within(shellGroup))
 
-    expect(screen.queryByLabelText('权限分组 bash')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('权限分组 shell')).not.toBeInTheDocument()
     const writeGroup = screen.getByLabelText('权限分组 write')
     const patterns = patternInputs(writeGroup).map((input) => input.getAttribute('value'))
     expect(patterns).toEqual(['*', 'scripts/*'])
@@ -168,7 +168,7 @@ describe('PermissionEditor UI', () => {
 
   it('adds a new empty tool group', async () => {
     const user = userEvent.setup()
-    renderEditor([{ tool: 'bash', rules: [] }])
+    renderEditor([{ tool: 'shell', rules: [] }])
     expect(screen.getAllByLabelText(/^权限分组/)).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: '添加工具' }))
     const groups = screen.getAllByLabelText(/^权限分组/)
@@ -178,9 +178,9 @@ describe('PermissionEditor UI', () => {
 
   it('removes an entire tool group', async () => {
     const user = userEvent.setup()
-    renderEditor([{ tool: 'bash', rules: [{ pattern: '*', action: 'ask' }] }])
-    await user.click(screen.getByRole('button', { name: '移除工具 bash' }))
-    expect(screen.queryByLabelText('权限分组 bash')).not.toBeInTheDocument()
+    renderEditor([{ tool: 'shell', rules: [{ pattern: '*', action: 'ask' }] }])
+    await user.click(screen.getByRole('button', { name: '移除工具 shell' }))
+    expect(screen.queryByLabelText('权限分组 shell')).not.toBeInTheDocument()
     expect(screen.getByText('尚未配置权限规则。')).toBeInTheDocument()
   })
 })

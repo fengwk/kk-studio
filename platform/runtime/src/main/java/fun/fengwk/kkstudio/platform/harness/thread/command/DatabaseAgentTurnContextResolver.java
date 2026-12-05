@@ -1,6 +1,5 @@
 package fun.fengwk.kkstudio.platform.harness.thread.command;
 
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 
@@ -12,24 +11,18 @@ import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
-import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
-import fun.fengwk.kkstudio.platform.environment.Environment;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentConnection;
-import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptInput;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -42,44 +35,21 @@ import java.util.UUID;
  * Builtin 规划共用的 Agent Turn 目录解析：冻结 Agent metadata、placement-selected Environment、Subagent
  * bindings、tool bindings 与 system instruction。
  *
- * <p>Agent metadata and placement are supplied by the accepted turn identity. This class reads the
- * Environment row and READY host facts, then rents one runtime tool catalog. Model, Provider,
- * cache, and budget resolution remain outside this class.
+ * <p>The accepted turn identity supplies Agent metadata, placement and host facts. Only configured
+ * tools require a runtime tool catalog lease.
  */
 @Component
 public final class DatabaseAgentTurnContextResolver {
 
   private final RuntimeToolCatalogSource toolCatalogSource;
-  private final EnvironmentRegistry environmentRegistry;
-  private final EnvironmentRepository environmentRepository;
   private final AgentPromptComposer promptComposer;
   private final SchemaJsonCodec schemaCodec;
 
-  @Autowired
   public DatabaseAgentTurnContextResolver(
-      RuntimeToolCatalogSource toolCatalogSource,
-      EnvironmentRegistry environmentRegistry,
-      EnvironmentRepository environmentRepository,
-      AgentPromptComposer promptComposer) {
+      RuntimeToolCatalogSource toolCatalogSource, AgentPromptComposer promptComposer) {
     this.toolCatalogSource = Objects.requireNonNull(toolCatalogSource, "toolCatalogSource");
-    this.environmentRegistry = Objects.requireNonNull(environmentRegistry, "environmentRegistry");
-    this.environmentRepository =
-        Objects.requireNonNull(environmentRepository, "environmentRepository");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
     this.schemaCodec = new SchemaJsonCodec();
-  }
-
-  /** Retained for source compatibility with callers being migrated to frozen turn identity. */
-  public DatabaseAgentTurnContextResolver(
-      AgentRepository agentRepository,
-      AgentConfigCodec agentConfigCodec,
-      RuntimeToolCatalogSource toolCatalogSource,
-      EnvironmentRegistry environmentRegistry,
-      EnvironmentRepository environmentRepository,
-      AgentPromptComposer promptComposer) {
-    this(toolCatalogSource, environmentRegistry, environmentRepository, promptComposer);
-    Objects.requireNonNull(agentRepository, "agentRepository");
-    Objects.requireNonNull(agentConfigCodec, "agentConfigCodec");
   }
 
   /**
@@ -105,37 +75,51 @@ public final class DatabaseAgentTurnContextResolver {
     AgentConfigDTO agentConfig = frozenAgentConfig(agentNode, effectiveParameters);
     List<SubagentBinding> subagentBindings = frozenSubagents(effectiveParameters);
 
-    Environment selectedEnvironment = null;
     TurnIdentity.Placement placement = identity.placement();
-    if (placement != null) {
-      selectedEnvironment = environmentRepository.getById(placement.environmentId());
-      if (selectedEnvironment == null || selectedEnvironment.getArchivedAt() != null) {
-        throw rejection("environment not found: " + placement.environmentId());
-      }
+    var frozen = BuiltinHostPreparation.from(effectiveParameters);
+    if (placement != null
+        && (frozen == null
+            || !EnvironmentId.of(placement.environmentId())
+                .equals(frozen.environment().environmentId()))) {
+      throw rejection("frozen host context is unavailable for the selected Environment");
     }
-    CurrentEnvironmentContext currentEnvironment = currentEnvironment(selectedEnvironment);
-    EnvironmentId environmentId = currentEnvironment.environmentId();
+    CurrentEnvironmentContext environment =
+        frozen == null ? CurrentEnvironmentContext.none() : frozen.environment();
+    PlannedTools tools = planTools(agentConfig, environment);
+    var source = HarnessJson.STRICT.readTree(identity.authorizationSource());
+    Map<String, String> systemSections =
+        promptComposer.composeSections(
+            new AgentPromptInput(
+                agent.systemPrompt(),
+                environment,
+                tools.bindings().stream().map(binding -> binding.descriptor().name()).toList(),
+                subagentBindings,
+                nullableUuid(source, "spaceId"),
+                rootSessionId,
+                threadId,
+                placement == null ? null : placement.cwd(),
+                frozen == null ? null : frozen.architecture(),
+                frozen == null ? List.of() : frozen.pluginNames(),
+                frozen == null ? HostAgentContext.EMPTY : frozen.hostContext()));
+    return new AgentTurnContext(
+        agent,
+        agentConfig,
+        environment,
+        subagentBindings,
+        tools.bindings(),
+        tools.candidates(),
+        String.join("\n\n", systemSections.values()),
+        systemSections);
+  }
 
+  private PlannedTools planTools(
+      AgentConfigDTO agentConfig, CurrentEnvironmentContext environment) {
+    if (agentConfig.getTools().isEmpty()) {
+      return new PlannedTools(List.of(), List.of());
+    }
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
-      List<String> toolNames = resolveToolNames(lease.catalog(), agentConfig);
-      PlannedTools tools =
-          resolveTools(lease.catalog(), environmentId, selectedEnvironment, toolNames);
-      Map<String, String> systemSections =
-          systemSections(
-              agent.systemPrompt(),
-              currentEnvironment,
-              tools.bindings().stream().map(binding -> binding.descriptor().name()).toList(),
-              subagentBindings);
-      String systemInstruction = String.join("\n\n", systemSections.values());
-      return new AgentTurnContext(
-          agent,
-          agentConfig,
-          currentEnvironment,
-          subagentBindings,
-          tools.bindings(),
-          tools.candidates(),
-          systemInstruction,
-          systemSections);
+      return resolveTools(
+          lease.catalog(), environment, resolveToolNames(lease.catalog(), agentConfig));
     }
   }
 
@@ -296,10 +280,6 @@ public final class DatabaseAgentTurnContextResolver {
         throw rejection("duplicate agent tool name: " + toolName);
       }
     }
-    if (!config.getSubagents().isEmpty()) {
-      // task 只由非空 subagents allowlist 声明：递归深度是调用期 gate，绝不动态裁剪工具面。
-      toolNames.add(TaskTool.NAME);
-    }
     return List.copyOf(toolNames);
   }
 
@@ -312,13 +292,11 @@ public final class DatabaseAgentTurnContextResolver {
    * <p>候选按 Agent 配置顺序返回，与冻结的模型工具面顺序一致。
    */
   private PlannedTools resolveTools(
-      RuntimeToolCatalog catalog,
-      EnvironmentId environmentId,
-      Environment selectedEnvironment,
-      List<String> toolNames) {
+      RuntimeToolCatalog catalog, CurrentEnvironmentContext environment, List<String> toolNames) {
     List<ToolBinding> bindings = new ArrayList<>(toolNames.size());
     List<LiveTurnPlan.CandidateTool> candidates = new ArrayList<>(toolNames.size());
-    String environmentName = selectedEnvironment == null ? null : selectedEnvironment.getName();
+    EnvironmentId environmentId = environment.environmentId();
+    String environmentName = environment.environmentName();
     for (String toolName : toolNames) {
       ToolContribution contribution = catalog.findTool(toolName).orElse(null);
       if (contribution == null) {
@@ -354,40 +332,6 @@ public final class DatabaseAgentTurnContextResolver {
         inputSchemaJson,
         contribution.requirements().environmentSupport(),
         contribution.id().toString());
-  }
-
-  /**
-   * 当前 Environment 的宿主事实只来自最近一次被接受的 READY payload：连接行从未 READY 时所有可选事实保持 null，绝不伪造或回退到 Platform
-   * 主机。未选择 Environment 时上下文不携带任何宿主事实。
-   */
-  private CurrentEnvironmentContext currentEnvironment(Environment selected) {
-    if (selected == null) {
-      return CurrentEnvironmentContext.none();
-    }
-    EnvironmentId environmentId = EnvironmentId.of(selected.getId());
-    EnvironmentConnection connection = environmentRegistry.find(environmentId).orElse(null);
-    return CurrentEnvironmentContext.selected(
-        environmentId, selected.getName(), selected.getNote(), hostFacts(connection));
-  }
-
-  private static DaemonHostInfo hostFacts(EnvironmentConnection connection) {
-    DaemonReadyMetadata ready = connection == null ? null : connection.readyMetadata();
-    return ready == null ? null : ready.hostInfo();
-  }
-
-  /** 本轮请求唯一的系统指令由 Agent 正文、Environment、工具与 Subagents 组合，不写入会话消息。 */
-  private Map<String, String> systemSections(
-      String systemPrompt,
-      CurrentEnvironmentContext currentEnvironment,
-      List<String> toolNames,
-      List<SubagentBinding> subagentBindings) {
-    Map<String, String> sections =
-        promptComposer.composeSections(
-            new AgentPromptInput(systemPrompt, currentEnvironment, toolNames, subagentBindings));
-    if (sections.isEmpty()) {
-      throw rejection("system instruction must not be blank");
-    }
-    return sections;
   }
 
   private static AgentTurnContextException rejection(String message) {

@@ -11,8 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 class BashSurfaceAnalyzerTest {
-  private static final String BASH = "bash";
-  private static final String CUSTOM_BASH = "custom_exec";
+  private static final String SHELL = "shell";
+  private static final String CUSTOM_EXEC = "custom_exec";
 
   private final BashSurfaceAnalyzer analyzer = new BashSurfaceAnalyzer();
   private final PermissionEvaluator evaluator = new PermissionEvaluator(analyzer);
@@ -128,12 +128,12 @@ class BashSurfaceAnalyzerTest {
     ToolSettings settings =
         new ToolSettings(
             Map.of(
-                CUSTOM_BASH,
+                CUSTOM_EXEC,
                 List.of(
                     new PermissionRule("*", PermissionAction.ASK),
                     new PermissionRule("echo *", PermissionAction.ALLOW),
                     new PermissionRule("rm *", PermissionAction.DENY)),
-                BASH,
+                SHELL,
                 List.of(
                     new PermissionRule("*", PermissionAction.ASK),
                     new PermissionRule("echo *", PermissionAction.ALLOW),
@@ -142,10 +142,10 @@ class BashSurfaceAnalyzerTest {
 
     assertEquals(
         PermissionAction.DENY,
-        evaluator.evaluate(new PermissionEvaluationContext(BASH, arguments, settings)));
+        evaluator.evaluate(new PermissionEvaluationContext(SHELL, arguments, settings)));
     assertEquals(
         PermissionAction.DENY,
-        evaluator.evaluate(new PermissionEvaluationContext(CUSTOM_BASH, arguments, settings)));
+        evaluator.evaluate(new PermissionEvaluationContext(CUSTOM_EXEC, arguments, settings)));
   }
 
   /** malformed surface ASK；若完整命令被 wildcard deny，则仍然确定性 DENY。 */
@@ -168,7 +168,7 @@ class BashSurfaceAnalyzerTest {
 
   private PermissionAction evaluate(String command, ToolSettings settings) {
     String arguments = "{\"command\":" + quote(command) + ",\"workdir\":\"/tmp/environment\"}";
-    return evaluator.evaluate(new PermissionEvaluationContext(BASH, arguments, settings));
+    return evaluator.evaluate(new PermissionEvaluationContext(SHELL, arguments, settings));
   }
 
   private String quote(String value) {
@@ -180,6 +180,6 @@ class BashSurfaceAnalyzerTest {
   }
 
   private static ToolSettings settings(List<PermissionRule> bashRules) {
-    return new ToolSettings(Map.of(BASH, bashRules));
+    return new ToolSettings(Map.of(SHELL, bashRules));
   }
 }

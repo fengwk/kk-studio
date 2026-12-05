@@ -46,7 +46,7 @@ function agent(overrides: Partial<AgentDTO> = {}): AgentDTO {
     systemPrompt: 'prompt',
     defaultModelId: '00000000-0000-4000-8000-000000000020',
     variant: 'quality',
-    tools: ['read', 'bash', 'grep'],
+    tools: ['read', 'shell', 'grep'],
     skills: ['dev'],
     subagentIds: ['00000000-0000-4000-8000-000000000030'],
     runtime: null,

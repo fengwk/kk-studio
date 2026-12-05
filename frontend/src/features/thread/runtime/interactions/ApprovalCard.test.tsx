@@ -25,7 +25,7 @@ function wrapper({ children }: { children: ReactNode }) {
   )
 }
 const args = '{"command":"pwd\\nls -la","workdir":"/srv/完整目录","timeout":3000}'
-const props = { threadId: 'source-child', invocationId: 'original-invocation', toolName: 'bash',
+const props = { threadId: 'source-child', invocationId: 'original-invocation', toolName: 'shell',
   argumentsJson: args, approval: { required: true, reason: 'Permission rules require approval' } }
 
 it('write 审批默认显示完整待写正文，新文件仍接受 null SHA', () => {

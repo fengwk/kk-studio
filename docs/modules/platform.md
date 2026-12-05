@@ -285,7 +285,7 @@ Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一�
 内容为 JSON 对象或结构化错误码。请求只携带执行 ID、回合 ID、操作名和参数；源 Environment 取自认证会话，
 不接受额外的 Actor 或 ChatSpace 身份。
 
-`ExecutionLookup.find(UUID)` 从仍活跃的 Builtin `bash` 退出账本和 Tool Invocation 读取冻结回合身份，
+`ExecutionLookup.find(UUID)` 从仍活跃的 Builtin `shell` 退出账本和 Tool Invocation 读取冻结回合身份，
 在读快照内按会话放置与当前成员、Agent 和 Environment 使用资格复核 Actor。未知、已停止、已退出或失去资格的执行返回空。
 `ExecutionOperations` 比对源 Environment 和回合 ID 后按操作名分发。操作通过 `ExecutionOperations.Operation` Spring Bean 注册，
 `env.list` 仅列出当前 Actor 自有或共享到当前空间的可用 Environment，在线状态由 READY 租约判定。
@@ -386,7 +386,7 @@ Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
 仍在同一物理事务内提供内部命令接受：`createSession` 供 Workspace 原子创建 Session、ROOT、Thread 并接受首条命令，`acceptOnThread` 供定时及其它内部调用续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受由 `HarnessTurnAuthorization` 在 Workspace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
+Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；回合接受由 `HarnessTurnAuthorization` 在 Workspace 放置与成员授权锁内复核，不具备成员资格与目标不存在返回相同的 404。Environment 与 cwd 从放置关系解析并作为 turn placement 传入，不写入 `BranchSettings`。现有 Thread 的 Builtin 开轮先在短事务校验选择和授权，再在事务外调用 `agent.context`。成功后短事务重新校验授权、放置和配置快照，Harness 在执行根锁内复核 head 并接受冻结上下文；宿主不可用或超时则不接受。忙时追加和模型续作沿用已经冻结的身份。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread turns、快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
 
 
@@ -600,7 +600,7 @@ SSLContext；留空时使用 JVM 默认信任库，指定的 bundle 名不存在
 安装集合随发行物构建确定；`Plugin`、安装目录以及凭据与资源端口的纯契约见
 [Platform Plugin API](platform-plugin-api.md)。
 
-`PluginCatalogRuntime` 按 `(ownerUserId, pluginId)` 分别租用插件实例；每次新租用都读取该所有者当前持久配置版本，缺少配置行时以 Schema 默认值作为版本 1 惰性构建实例，不为其创建数据库行。实例只获得该用户、该插件的 scoped context。目录快照冻结每个插件的 `contributions(PluginTool.class)` 列表与宿主 Harness 目录；插件工具名只要求在所属插件内唯一，不并入 Harness 目录。产品目录视图由产品模块提供，在同一构建窗口中冻结。配置、贡献或产品目录校验失败时释放未发布实例；已租用的旧实例继续存活到租用释放。
+`PluginCatalogRuntime` 按 `(ownerUserId, pluginId)` 分别租用插件实例；每次新租用都读取该所有者当前持久配置版本，缺少配置行时以 Schema 默认值作为版本 1 惰性构建实例，不为其创建数据库行。实例只获得该用户、该插件的 scoped context。插件目录快照仅冻结每个插件的 `contributions(PluginTool.class)` 列表；插件工具名只要求在所属插件内唯一。宿主 Harness 工具目录单独租用，不随配置插件装配。产品目录视图由产品模块提供，在同一构建窗口中冻结。配置、贡献或产品目录校验失败时释放未发布实例；已租用的旧实例继续存活到租用释放。
 
 节点实例缓存由 `kk-studio.plugins.cache.max-entries`（默认 128）限制，计数包含当前实例及仍被租用的退役实例；`kk-studio.plugins.cache.idle-timeout` 默认 `PT5M`。空闲实例按 LRU 先驱逐，空闲达到超时后由周期清理器回收。容量满且没有可驱逐的空闲实例时，新租用以 `PLUGIN_CACHE_BUSY` 失败，不强制关闭在途实例；配置版本变化会使旧实例退役，仍在途时待最后租用释放再关闭。
 

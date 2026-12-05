@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 class PermissionContractsTest {
-  private static final String BASH = "bash";
+  private static final String SHELL = "shell";
   private static final String WRITE = "write";
 
   private final PermissionEvaluator evaluator = new PermissionEvaluator(new BashSurfaceAnalyzer());
@@ -21,14 +21,14 @@ class PermissionContractsTest {
     List<PermissionRule> toolRules = List.of(new PermissionRule("*", PermissionAction.DENY));
     Map<String, List<PermissionRule>> permission = new LinkedHashMap<>();
     permission.put(PermissionKeyValidator.GLOBAL_KEY, globalRules);
-    permission.put(BASH, toolRules);
+    permission.put(SHELL, toolRules);
 
     ToolSettings settings = new ToolSettings(permission);
 
     assertEquals(globalRules, settings.globalRules());
-    assertEquals(toolRules, settings.rulesFor(BASH));
+    assertEquals(toolRules, settings.rulesFor(SHELL));
 
-    for (String invalid : new String[] {null, "", " ", " bash", "1bash", "bash ", "bash.x"}) {
+    for (String invalid : new String[] {null, "", " ", " shell", "1shell", "shell ", "shell.x"}) {
       Map<String, List<PermissionRule>> invalidPermission = new LinkedHashMap<>();
       invalidPermission.put(invalid, toolRules);
       assertThrows(
@@ -61,10 +61,10 @@ class PermissionContractsTest {
     assertEquals(
         PermissionAction.ASK,
         evaluate(
-            BASH,
+            SHELL,
             "{\"command\":\"\"}",
             new ToolSettings(
-                Map.of(BASH, List.of(new PermissionRule("*", PermissionAction.ASK))))));
+                Map.of(SHELL, List.of(new PermissionRule("*", PermissionAction.ASK))))));
   }
 
   /** malformed arguments、null/空白 tool name 与 action 解析必须在 preparation 前失败。 */

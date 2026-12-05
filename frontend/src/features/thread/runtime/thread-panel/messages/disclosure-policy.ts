@@ -15,7 +15,7 @@ const HIDDEN: DisclosureQuota = { preview: 0, body: 0 }
  */
 export function toolPreviewLines(toolName: string): number {
   const name = toolName.trim().toLowerCase()
-  if (name === 'bash' || name === 'write' || name === 'edit') return 10
+  if (name === 'shell' || name === 'write' || name === 'edit') return 10
   return 0
 }
 
@@ -41,7 +41,7 @@ export interface TextDisclosure {
  * 按逻辑行和字符数截取文本。
  *
  * - `limit` 为 0 时不显示正文，但仍返回真实隐藏行数；
- * - `edge` 为 end 时保留尾部（bash），隐藏行提示为 earlier；
+ * - `edge` 为 end 时保留尾部（shell），隐藏行提示为 earlier；
  * - 字符上限按 Unicode code point 计算，不切开代理对。
  */
 export function discloseText(
@@ -97,7 +97,7 @@ export function discloseText(
 }
 
 /**
- * bash 等尾部窗口必须保留窗口末尾：先取最后 N 行，再保留最后 maxChars 个
+ * shell 等尾部窗口必须保留窗口末尾：先取最后 N 行，再保留最后 maxChars 个
  * code point，确保末尾的退出码/错误说明不会被早期大行挤掉。
  */
 function keepCodePointSuffix(

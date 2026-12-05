@@ -19,20 +19,20 @@ function groups(...entries: Array<[string, Array<[string, 'allow' | 'ask' | 'den
 
 describe('permission-utils', () => {
   it('renames a tool without collision by keeping its rules at the new name', () => {
-    const next = renameTool(groups(['bash', [['*', 'ask']]]), 0, 'read')
+    const next = renameTool(groups(['shell', [['*', 'ask']]]), 0, 'read')
     expect(next).toEqual([{ tool: 'read', rules: [{ pattern: '*', action: 'ask' }] }])
   })
 
   it('merges deterministically when renaming collides with an existing tool (source rules appended after target)', () => {
     const next = renameTool(
       groups(
-        ['bash', [['scripts/*', 'deny']]],
+        ['shell', [['scripts/*', 'deny']]],
         ['write', [['*', 'ask'], ['node_modules/**', 'deny']]],
       ),
       0,
       'write',
     )
-    // bash 的规则追加到 write 现有规则之后，且 bash 分组被移除。
+    // shell 的规则追加到 write 现有规则之后，且 shell 分组被移除。
     expect(next).toEqual([
       {
         tool: 'write',
@@ -47,7 +47,7 @@ describe('permission-utils', () => {
 
   it('blank rename never merges and only clears the source name', () => {
     const next = renameTool(
-      groups(['bash', [['*', 'ask']]], ['write', [['*', 'ask']]]),
+      groups(['shell', [['*', 'ask']]], ['write', [['*', 'ask']]]),
       0,
       '  ',
     )

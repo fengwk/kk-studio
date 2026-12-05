@@ -46,7 +46,7 @@ describe('AiConsolePanels', () => {
               id: '00000000-0000-4000-8000-000000000002',
               name: 'assistant', description: 'd', driver: 'builtin', systemPrompt: null,
               defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
-              tools: ['bash'], skills: [], subagentIds: [], runtime: null, model: null,
+              tools: ['shell'], skills: [], subagentIds: [], runtime: null, model: null,
               effort: null, nativeAgent: null, launchArgs: [], archived: false,
               version: '1',
               createdAt: 0,

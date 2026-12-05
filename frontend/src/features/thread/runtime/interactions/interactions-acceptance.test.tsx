@@ -247,7 +247,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
       attempt: 1,
       toolCallId: 'c-1',
       queuedBehindToolCallId: null,
-      toolName: 'bash',
+      toolName: 'shell',
       rendererKey: 'tool',
       environmentId: null,
       requiredEnvironmentId: null,
@@ -266,14 +266,14 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
       <ApprovalCard
         threadId="th-app"
         invocationId="inv-app-1"
-        toolName="bash"
+        toolName="shell"
         approval={{ required: true, reason: '高危操作确认' }}
         argumentsJson='{"command":"rm -rf /"}'
       />,
       { wrapper },
     )
 
-    expect(screen.getByText('bash')).toBeInTheDocument()
+    expect(screen.getByText('shell')).toBeInTheDocument()
     expect(screen.getByText('高危操作确认')).toBeInTheDocument()
 
     // 点击允许 (ALLOW)

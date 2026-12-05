@@ -8,156 +8,188 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
-import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
-import fun.fengwk.kkstudio.harness.prompt.PromptRenderer;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.testing.TestEnvironments;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-/** 实际能力驱动 system prompt 的段落顺序、出现条件与黄金文件测试。 */
+/** Covers the six prompt section gates, natural order, stable joining and escaped host metadata. */
 class AgentPromptComposerTest {
 
-  private static final int DEFAULT_MAX_TURNS = 7;
-  private static final String GOLDEN_ROOT = "fun/fengwk/kkstudio/platform/harness/task/prompts/";
+  private static final UUID CHAT_SPACE_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SESSION_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
+  private static final UUID THREAD_ID = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-  private final AgentPromptComposer composer =
-      new AgentPromptComposer(() -> new SubagentConfig(2, 10, 0, DEFAULT_MAX_TURNS));
+  private final AgentPromptComposer composer = new AgentPromptComposer();
 
   @Test
-  void exposesOrderedNamedSections() {
+  void composesAllSixSectionsInNaturalOrderAndKeepsRulesInHostOrder() {
     AgentPromptInput input =
-        input("Agent instructions.", environment(), List.of("read"), List.of());
-
-    assertEquals(
-        List.of("agent", "environment", "harness", "paths"),
-        List.copyOf(composer.composeSections(input).keySet()));
-  }
-
-  /** 有环境且注入 read/edit/grep/bash：Environment 路径说明、环境事实与子 Agent 全部出现。 */
-  @Test
-  void rendersEnvironmentWithAllTools() {
-    AgentPromptInput input =
-        input(
-            "You are a senior engineer.",
+        new AgentPromptInput(
+            "You are a helpful agent.",
             environment(),
-            List.of("read", "edit", "grep", "bash"),
-            List.of(new SubagentBinding("explorer", "Read-only repository exploration.")));
+            List.of("shell", "read", "task"),
+            List.of(new SubagentBinding("explorer", "Read-only exploration.")),
+            CHAT_SPACE_ID,
+            SESSION_ID,
+            THREAD_ID,
+            "/workspace/project",
+            "x86_64",
+            List.of("git<tools>", "build&test"),
+            new HostAgentContext(
+                List.of(
+                    new HostAgentContext.Skill(
+                        "java", "Java development", "/skills/java/SKILL.md")),
+                List.of(
+                    new HostAgentContext.Rule("/home/user/.agents/AGENTS.md", "User instructions"),
+                    new HostAgentContext.Rule(
+                        "/workspace/project/AGENTS.md", "Project instructions")),
+                List.of("missing")));
 
-    assertGolden("environment-all-tools.golden", input);
-  }
+    var sections = composer.composeSections(input);
+    assertEquals(
+        List.of("1-role", "2-collaboration", "3-kk-cli", "4-skills", "5-subagents", "6-host-rules"),
+        List.copyOf(sections.keySet()));
+    String joined = String.join("\n\n", sections.values());
+    assertTrue(joined.contains("[1-role]\nYou are a helpful agent.\n\n[2-collaboration]"), joined);
+    assertFalse(joined.contains("\r"), joined);
+    assertTrue(sections.get("3-kk-cli").contains("kk-cli --help"));
+    assertTrue(sections.get("3-kk-cli").contains("git&lt;tools&gt;"));
+    assertTrue(sections.get("4-skills").contains("<location>/skills/java/SKILL.md</location>"));
+    assertTrue(sections.get("5-subagents").contains("<name>explorer</name>"));
+    assertTrue(sections.get("5-subagents").contains("parallel"));
 
-  /** 无 Environment 时仍声明 bash，本地路径说明告知其未执行语义并保留 resource URI 读取能力。 */
-  @Test
-  void rendersWithoutEnvironment() {
-    AgentPromptInput input =
-        input(null, none(), List.of("read", "write", "grep", "bash"), List.of());
-
-    assertGolden("no-environment.golden", input);
-  }
-
-  /** 只读 Agent 不出现写入说明，且不注入与当前能力无关的 temp_dir。 */
-  @Test
-  void rendersReadOnlyAgentWithoutWriteInstructions() {
-    AgentPromptInput input = input(null, environment(), List.of("read", "grep"), List.of());
-
-    String rendered = assertGolden("read-only.golden", input);
-    assertFalse(rendered.contains("Keep them short and current"), rendered);
-    assertFalse(rendered.contains("<temp_dir>"), rendered);
-  }
-
-  /** 无工具 Agent（例如压缩）：只有 harness 段，不出现 paths/environment/subagents. */
-  @Test
-  void rendersOnlyHarnessForAgentWithoutTools() {
-    AgentPromptInput input = input(null, none(), List.of(), List.of());
-
-    String rendered = assertGolden("no-tools.golden", input);
-    assertEquals("[harness]", rendered.lines().findFirst().orElseThrow());
-    assertFalse(rendered.contains("[paths]"), rendered);
-    assertFalse(rendered.contains("[environment]"), rendered);
-  }
-
-  /** 子代理委派说明与清单在未选择 Environment 时仍然出现。 */
-  @Test
-  void rendersSubagentsWithoutEnvironment() {
-    AgentPromptInput input =
-        input(
-            null,
-            none(),
-            List.of("read"),
-            List.of(new SubagentBinding("explorer", "Read-only repository exploration.")));
-
-    String rendered = assertGolden("subagents.golden", input);
-    assertFalse(rendered.contains("<path>"), rendered);
+    String rules = sections.get("6-host-rules");
     assertTrue(
-        rendered.contains("The default `max_turns` is `" + DEFAULT_MAX_TURNS + "`."), rendered);
+        rules.indexOf("/home/user/.agents/AGENTS.md")
+            < rules.indexOf("/workspace/project/AGENTS.md"));
+    assertTrue(rules.indexOf("User instructions") < rules.indexOf("Project instructions"));
+    String prompt = String.join("\n\n", sections.values());
+    assertTrue(prompt.contains("<chat_space>" + CHAT_SPACE_ID + "</chat_space>"));
+    assertTrue(prompt.contains("<cwd>/workspace/project</cwd>"));
+    assertTrue(prompt.contains("<environment>NAS</environment>"));
   }
 
-  /** 特殊字符在 prompt XML 中正确转义。 */
   @Test
-  void escapesXmlFieldsAndPreservesEnvironmentFacts() {
-    CurrentEnvironmentContext environment =
-        new CurrentEnvironmentContext(
-            TestEnvironments.environmentId("env-special"),
-            "nas<&>",
-            DaemonOperatingSystem.WSL,
-            "dev&user",
-            "/home/<dev>",
-            "/tmp/<dev>",
-            "Use <mount> & \"commands\" from 'Windows'.");
+  void gatesSectionsOnEnabledToolsAndAvailableHostFacts() {
     AgentPromptInput input =
-        input(
-            null,
-            environment,
-            List.of("read"),
-            List.of(new SubagentBinding("x<y>", "desc & more")));
-
-    String rendered = assertGolden("special-characters.golden", input);
-    assertTrue(rendered.contains("<name>nas&lt;&amp;&gt;</name>"), rendered);
-    assertTrue(rendered.contains("<user>dev&amp;user</user>"), rendered);
-    assertTrue(rendered.contains("<home>/home/&lt;dev&gt;</home>"), rendered);
-    assertTrue(rendered.contains("<name>x&lt;y&gt;</name>"), rendered);
-  }
-
-  /** 空描述没有在 Java 中拼接固定文案，而是由模板条件分支输出模型可见回退说明。 */
-  @Test
-  void rendersSubagentDescriptionFallbackFromTemplate() {
-    AgentPromptInput input =
-        input(null, none(), List.of(), List.of(new SubagentBinding("explorer", "  ")));
-
-    String rendered = renderSections(input);
-
-    assertTrue(rendered.contains("<description>(no description)</description>"), rendered);
-  }
-
-  /** Agent 正文原样插入：不执行 ${date}、{{...}} 或 XML 转义。 */
-  @Test
-  void insertsAgentBodyVerbatim() {
-    AgentPromptInput input =
-        input(
-            "Today is ${date}. Keep {{not_a_template}} and <&> as written.",
+        new AgentPromptInput(
+            "Role",
             none(),
+            List.of("read", "shell"),
             List.of(),
-            List.of());
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            new HostAgentContext(
+                List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
+                List.of(new HostAgentContext.Rule("/AGENTS.md", "rule")),
+                List.of()));
 
-    String rendered = assertGolden("agent-body.golden", input);
-    assertTrue(
-        rendered.contains("Today is ${date}. Keep {{not_a_template}} and <&> as written."),
-        rendered);
+    var sections = composer.composeSections(input);
+    assertEquals(
+        List.of("1-role", "3-kk-cli", "4-skills", "6-host-rules"), List.copyOf(sections.keySet()));
+    assertFalse(sections.containsKey("2-collaboration"));
+    assertFalse(sections.containsKey("5-subagents"));
+
+    AgentPromptInput withoutRead =
+        new AgentPromptInput(
+            "Role",
+            none(),
+            List.of("shell"),
+            List.of(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            new HostAgentContext(
+                List.of(new HostAgentContext.Skill("skill", "description", "/skill")),
+                List.of(),
+                List.of()));
+    assertFalse(composer.composeSections(withoutRead).containsKey("4-skills"));
   }
 
-  /** 工具名与列表不可为空引用。 */
   @Test
-  void rejectsNullInput() {
-    assertThrows(NullPointerException.class, () -> composer.composeSections(null));
+  void escapesXmlMetadataButLeavesRolePromptVerbatim() {
+    AgentPromptInput input =
+        new AgentPromptInput(
+            "Use <&> literally.",
+            new CurrentEnvironmentContext(
+                TestEnvironments.environmentId("env-1"),
+                "NAS<&>",
+                DaemonOperatingSystem.LINUX,
+                null,
+                null,
+                null,
+                null),
+            List.of("shell", "read", "task"),
+            List.of(new SubagentBinding("agent<&>", "sub & desc")),
+            CHAT_SPACE_ID,
+            null,
+            null,
+            "/work/<project>&",
+            "arm&64",
+            List.of("plugin<&>"),
+            new HostAgentContext(
+                List.of(new HostAgentContext.Skill("skill<&>", "desc <&>", "/skill/<&>")),
+                List.of(new HostAgentContext.Rule("/AGENTS<&>.md", "Rule <&>")),
+                List.of()));
+
+    var sections = composer.composeSections(input);
+    String prompt = String.join("\n\n", sections.values());
+    assertTrue(sections.get("1-role").contains("Use <&> literally."));
+    assertTrue(prompt.contains("<environment>NAS&lt;&amp;&gt;</environment>"));
+    assertTrue(prompt.contains("<cwd>/work/&lt;project&gt;&amp;</cwd>"));
+    assertTrue(prompt.contains("<architecture>arm&amp;64</architecture>"));
+    assertTrue(prompt.contains("plugin&lt;&amp;&gt;"));
+    assertTrue(prompt.contains("skill&lt;&amp;&gt;"));
+    assertTrue(prompt.contains("/AGENTS&lt;&amp;&gt;.md"));
+    assertTrue(prompt.contains("Rule &lt;&amp;&gt;"));
+    assertTrue(prompt.contains("<name>agent&lt;&amp;&gt;</name>"));
+    assertTrue(prompt.contains("<description>sub &amp; desc</description>"));
   }
 
-  private static AgentPromptInput input(
-      String agentInstructions,
-      CurrentEnvironmentContext environment,
-      List<String> toolNames,
-      List<SubagentBinding> subagents) {
-    return new AgentPromptInput(agentInstructions, environment, toolNames, subagents);
+  @Test
+  void inputCopiesCollectionsAndRejectsNullRequiredContext() {
+    List<String> tools = new ArrayList<>(List.of("read"));
+    AgentPromptInput input =
+        new AgentPromptInput(
+            "Role",
+            none(),
+            tools,
+            List.of(),
+            null,
+            null,
+            null,
+            null,
+            null,
+            List.of(),
+            HostAgentContext.EMPTY);
+    tools.add("shell");
+    assertEquals(List.of("read"), input.toolNames());
+
+    List<HostAgentContext.Skill> skills =
+        new ArrayList<>(List.of(new HostAgentContext.Skill("skill", "description", "/skill")));
+    HostAgentContext hostContext = new HostAgentContext(skills, List.of(), List.of());
+    skills.clear();
+    assertEquals(1, hostContext.skills().size());
+    assertThrows(
+        UnsupportedOperationException.class,
+        () -> hostContext.skills().add(new HostAgentContext.Skill("other", "desc", "/other")));
+    assertThrows(
+        NullPointerException.class,
+        () ->
+            new AgentPromptInput(
+                "Role", none(), List.of(), List.of(), null, null, null, null, null, List.of(),
+                null));
+    assertThrows(NullPointerException.class, () -> composer.composeSections(null));
   }
 
   private static CurrentEnvironmentContext none() {
@@ -173,19 +205,5 @@ class AgentPromptComposerTest {
         "/home/dev",
         "/tmp",
         "Linux environment.");
-  }
-
-  private String renderSections(AgentPromptInput input) {
-    return String.join("\n\n", composer.composeSections(input).values());
-  }
-
-  private String assertGolden(String name, AgentPromptInput input) {
-    String rendered = renderSections(input);
-    assertEquals(golden(name), rendered);
-    return rendered;
-  }
-
-  private static String golden(String name) {
-    return PromptRenderer.read(GOLDEN_ROOT + name).stripTrailing();
   }
 }

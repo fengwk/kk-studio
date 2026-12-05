@@ -26,10 +26,10 @@ type ControlledProps = Omit<ThreadDisclosureProps, 'expanded' | 'onExpandedChang
 
 function baseProps(overrides: Partial<ControlledProps> = {}): ControlledProps {
   return {
-    header: <span>bash npm test</span>,
+    header: <span>shell npm test</span>,
     tone: 'success',
     hasDetails: true,
-    label: 'bash: Succeeded',
+    label: 'shell: Succeeded',
     preview: <p>last ten lines</p>,
     body: <p>supplement</p>,
     ...overrides,
@@ -44,9 +44,9 @@ afterEach(() => {
 describe('ThreadDisclosure', () => {
   it('renders the shared shell with a compound tone class and semantic label', () => {
     render(<ControlledDisclosure {...baseProps()} />)
-    const section = screen.getByRole('region', { name: 'bash: Succeeded' })
+    const section = screen.getByRole('region', { name: 'shell: Succeeded' })
     expect(section).toHaveClass('thread-block', 'thread-disclosure', 'is-success')
-    expect(section).toHaveAttribute('title', 'bash: Succeeded')
+    expect(section).toHaveAttribute('title', 'shell: Succeeded')
     expect(section.querySelector('.thread-disclosure-preview')).toHaveTextContent('last ten lines')
     expect(section.querySelector('.thread-disclosure-body')).toHaveTextContent('supplement')
   })

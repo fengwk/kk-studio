@@ -36,7 +36,7 @@ class SystemSettingsTest {
         defaults.tool().permission().get("edit"));
     assertEquals(
         List.of(new PermissionRule("*", PermissionAction.ASK)),
-        defaults.tool().permission().get("bash"));
+        defaults.tool().permission().get("shell"));
     assertEquals(false, defaults.tool().permission().containsKey("read"));
     assertEquals(5_000L, defaults.tool().modelGatewayBusyRetryMillis());
     assertEquals(5_000L, defaults.tool().toolGatewayOverloadRetryMillis());
@@ -110,7 +110,7 @@ class SystemSettingsTest {
     assertThrows(
         IllegalArgumentException.class,
         () -> toolWithRules("write", new PermissionRule("git status * ", PermissionAction.ASK)));
-    toolWithRules("bash", new PermissionRule("git status *", PermissionAction.ASK));
+    toolWithRules("shell", new PermissionRule("git status *", PermissionAction.ASK));
   }
 
   @Test

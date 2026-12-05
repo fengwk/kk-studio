@@ -4,7 +4,7 @@
 
 ## 环境与路径
 
-Environment 提供 OS、用户、HOME 等宿主事实。任务路径由用户或委派提示词给出；`read` 的 `path` 可以是 `resource://files/<uuid>`，也可以是 Environment 上的绝对本地路径；受管 Blob 由平台读取，本地路径需要 Environment。`write`、`edit`、`grep`、`find` 只接受 Environment 绝对路径。LSP 的 `path` 必须是绝对本地路径，相对路径直接拒绝；bash 要求显式绝对 `workdir`。子 Agent 使用执行根当前 Environment，并从自己的对话历史执行；并行 Thread 共享所选宿主文件系统，文件隔离由任务安排与部署决定。
+Environment 提供 OS、用户、HOME 等宿主事实。任务路径由用户或委派提示词给出；`read` 的 `path` 可以是 `resource://files/<uuid>`，也可以是 Environment 上的绝对本地路径；受管 Blob 由平台读取，本地路径需要 Environment。`write`、`edit`、`grep`、`find` 只接受 Environment 绝对路径。LSP 的 `path` 必须是绝对本地路径，相对路径直接拒绝；`shell` 默认在冻结的会话 `cwd` 启动，可用绝对 `workdir` 覆盖。子 Agent 使用执行根当前 Environment，并从自己的对话历史执行；并行 Thread 共享所选宿主文件系统，文件隔离由任务安排与部署决定。
 
 宿主文件能力由 Environment Daemon 实现；`write` 与 `edit` 分别承担完整写入和精确替换。参数使用 snake_case，Schema、提示词、实现和错误说明保持一致。
 
@@ -66,7 +66,7 @@ grep/find 按 Git 仓库边界应用忽略规则：仓库内只使用仓库根�
 
 ## 命令执行
 
-bash 在显式 workdir 中执行一次命令，默认超时为 300 秒，由唯一的 invoke 信号驱动，无独立起表；成功、非零退出、超时和取消都收尾并保留已捕获输出，并在 `details.process.outcome` 中收敛进程终态（`EXITED`、`TIMED_OUT`、`CANCELLED`）。大输出保存本地日志，结果区分捕获限制和保存失败。取消或失败后已发生的副作用仍需核查。终止先温和停止再强制收敛，平台差异见 [Daemon 原生进程监管](daemon.md#原生进程监管)。
+`shell` 在显式绝对 `workdir` 或冻结的会话 `cwd` 中执行一次命令，默认超时为 300 秒，由唯一的 invoke 信号驱动，无独立起表；成功、非零退出、超时和取消都收尾并保留已捕获输出，并在 `details.process.outcome` 中收敛进程终态（`EXITED`、`TIMED_OUT`、`CANCELLED`）。大输出保存本地日志，结果区分捕获限制和保存失败。取消或失败后已发生的副作用仍需核查。终止先温和停止再强制收敛，平台差异见 [Daemon 原生进程监管](daemon.md#原生进程监管)。
 
 命令通过非交互的登录 shell（`bash -lc`）执行：Daemon 只用自身 PATH 解析配置中的 Bash 可执行文件，命令每次调用都由该 Bash 重新加载登录配置，因此 PATH 等环境变量取自本次登录 shell，而不是 Daemon 进程。要让命令找到工具，请在该用户实际加载的登录配置（如 `~/.bash_profile` 或 `~/.profile`）中设置 PATH；只改 `~/.bashrc` 不会生效，除非登录配置主动加载它。Daemon 在启动和每次应用配置时也采样这份登录环境，用于 LSP 可执行文件发现、`read` 头部的 `lsp:` 支持判定与语言服务器进程。修改登录配置后，下一次命令会重新加载它；重启 Daemon 可刷新 LSP 使用的快照。
 
@@ -122,7 +122,7 @@ Work 通知只降低延迟，周期 claim 扫描兜底进程重启和通知丢�
 
 - 派发前校验拒绝（参数/schema、未知工具、权限、未绑定 Environment、路径或 `workdir` 不合法），以及命令启动前 Daemon 的进程监管或输出存储不可用，声明 `The tool was not executed.`；
 - 已进入执行后的确定失败声明 `The tool ran but failed; side effects may have occurred.`；
-- 超时、取消、提交不明或远程断开声明 `Whether the tool took effect cannot be confirmed.`，不得声称未执行；bash 的取消与超时仍保留真实的进程终态事实（`EXITED` / `TIMED_OUT` / `CANCELLED`）。
+- 超时、取消、提交不明或远程断开声明 `Whether the tool took effect cannot be confirmed.`，不得声称未执行；`shell` 的取消与超时仍保留真实的进程终态事实（`EXITED` / `TIMED_OUT` / `CANCELLED`）。
 
 远端执行预算与传输恢复窗口分离：`request.timeout` 是 capability 的执行预算，只有显式指定 `0` 才表示无界；
 `terminalDeliveryGrace` 只是 invoke 时冻结心跳超时得到的终态传输恢复窗，不是 terminate 后再等的时间。Platform 从发送前起
@@ -130,7 +130,7 @@ Work 通知只降低延迟，周期 claim 扫描兜底进程重启和通知丢�
 预算耗尽后的输出。缺终态到期返回 UNKNOWN，并移除在途记录、阻止重放、取消远端和释放 transfer，
 不能解释为未执行或安全重试。真实远端 FAILED 在窗口内交付时仍按确定失败呈现，不降级为 UNKNOWN。
 
-文案只陈述事实与恢复动作，不包含自动重试倾向；字段错误不回显含凭据的原始参数，异常路径只暴露安全描述而不是异常栈。未知工具列出当前冻结绑定的允许工具名并要求改用其中之一。路径与 `workdir` 校验在执行前完成并要求绝对路径（bash 的 `workdir` 必须绝对、存在且为目录）。`task` 的参数拒绝在文案中给出续用或新建所需的 `subagent_type`、`prompt` 与 `thread_id`，不打断既有 Thread。
+文案只陈述事实与恢复动作，不包含自动重试倾向；字段错误不回显含凭据的原始参数，异常路径只暴露安全描述而不是异常栈。未知工具列出当前冻结绑定的允许工具名并要求改用其中之一。路径与 `workdir` 校验在执行前完成并要求绝对路径（`shell` 的 `workdir` 必须绝对、存在且为目录）。`task` 的参数拒绝在文案中给出续用或新建所需的 `subagent_type`、`prompt` 与 `thread_id`，不打断既有 Thread。
 
 ## 实现与验证
 

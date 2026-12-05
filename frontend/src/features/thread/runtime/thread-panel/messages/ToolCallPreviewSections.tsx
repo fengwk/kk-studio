@@ -242,8 +242,8 @@ export function ApprovalArgumentsSection({
   } catch {
     return <div className="thread-tool-approval-unreadable">{t('ai.interaction.unreadableArguments')}</div>
   }
-  // 审批前用户必须看到将要执行的全部参数；bash 只把最关键的字段排在前面。
-  const leading = toolName?.trim().toLowerCase() === 'bash' ? BASH_LEADING_FIELDS : []
+  // 审批前用户必须看到将要执行的全部参数；shell 只把最关键的字段排在前面。
+  const leading = toolName?.trim().toLowerCase() === 'shell' ? SHELL_LEADING_FIELDS : []
   const entries = [
     ...leading.filter((key) => key in fields).map((key) => [key, fields[key]] as const),
     ...Object.entries(fields).filter(([key]) => !leading.includes(key)),
@@ -270,4 +270,4 @@ export function ApprovalArgumentsSection({
   )
 }
 
-const BASH_LEADING_FIELDS = ['command', 'workdir', 'timeout_seconds']
+const SHELL_LEADING_FIELDS = ['command', 'workdir', 'timeout_seconds']

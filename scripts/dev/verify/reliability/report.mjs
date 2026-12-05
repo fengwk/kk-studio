@@ -238,7 +238,7 @@ export function writeSummaryAndReport({
   lines.push('')
   lines.push('- `setup`: catalog, Environment, case reset, dependency install, seed, or precheck failure.')
   lines.push('- `model`: model invocation/error or damaged long-write arguments.')
-  lines.push('- `tool`: durable tool error, missing tool result, or forbidden bash behavior.')
+  lines.push('- `tool`: durable tool error, missing tool result, or forbidden shell behavior.')
   lines.push('- `oracle`: required tool order or final-answer facts were not satisfied.')
   lines.push('- `postcheck`: repository state, exact source restoration, evidence hash, test, or diff check failed.')
   lines.push('- `cost-cap`: later case was not started because the configured cap had already been reached.')

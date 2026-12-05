@@ -488,10 +488,10 @@ async function setupDistributedHarness(ctx, suffix) {
   const agentRes = await ctx.callNode('a', 'POST', '/api/platform/agents', {
     name: `e2e-dist-agent-${suffix}`,
     description: 'Distributed test agent',
-    systemPrompt: 'You are an agent with bash tools.',
+    systemPrompt: 'You are an agent with shell tools.',
     execution: { driver: 'builtin', settings: { modelName: model.name, variant: 'default' } },
     config: {
-      tools: ['bash'],
+      tools: ['shell'],
       skills: [],
       subagents: [],
     },

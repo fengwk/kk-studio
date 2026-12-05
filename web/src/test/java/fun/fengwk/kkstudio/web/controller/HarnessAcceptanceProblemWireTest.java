@@ -24,6 +24,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
+import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -60,7 +62,9 @@ class HarnessAcceptanceProblemWireTest {
             mock(SessionInitialSettings.class),
             acceptance,
             mock(ModelImageCountLimitResolver.class),
-            transactions);
+            transactions,
+            mock(BuiltinHostPreparation.class),
+            mock(TurnStartProbe.class));
     mvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

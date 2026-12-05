@@ -13,7 +13,7 @@ const childInvocation: InteractionApproval = {
   sessionId: 'session-1',
   source: { kind: 'WORKSPACE', id: 'space-1', title: '产品工作区', link: '/workspaces/space-1' },
   toolCallId: 'call-1',
-  toolName: 'bash',
+  toolName: 'shell',
   argumentsJson: '{"command":"ls"}',
   approval: { required: true },
   queuedSameFileCount: 0,

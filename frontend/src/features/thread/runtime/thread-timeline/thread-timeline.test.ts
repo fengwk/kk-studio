@@ -411,7 +411,7 @@ describe('thread timeline', () => {
     })
     const timeline = buildThreadTimeline([
       entry('assistant-status', 'MESSAGE', messagePayload('ASSISTANT', [{
-        type: 'tool_call', toolCallId: 'call-status', toolName: 'bash', rendererKey: 'bash',
+        type: 'tool_call', toolCallId: 'call-status', toolName: 'shell', rendererKey: 'shell',
         argumentsJson: '{"command":"ls"}',
       }])),
     ], [], [tool])
@@ -1256,7 +1256,7 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
+              toolName: 'shell',
               rendererKey: 'shell-command',
               argumentsJson: '{"command":"ls"}',
             },
@@ -1270,7 +1270,7 @@ describe('thread timeline', () => {
             {
               type: 'tool_result',
               toolCallId: 'call-1',
-              toolName: 'bash',
+              toolName: 'shell',
               rendererKey: 'shell-command',
               error: false,
               detailsJson: '{}',
@@ -1294,7 +1294,7 @@ describe('thread timeline', () => {
       {
         role: 'tool',
         phase: 'call',
-        toolName: 'bash',
+        toolName: 'shell',
         rendererKey: 'shell-command',
         arguments: '{"command":"ls"}',
         contents: [],
@@ -1303,7 +1303,7 @@ describe('thread timeline', () => {
       {
         role: 'tool',
         phase: 'result',
-        toolName: 'bash',
+        toolName: 'shell',
         rendererKey: 'shell-command',
         arguments: '{"command":"ls"}',
         contents: [
@@ -1330,8 +1330,8 @@ describe('thread timeline', () => {
         attempt: 1,
         toolCallId: 'call-1',
         queuedBehindToolCallId: null,
-        toolName: 'bash',
-        rendererKey: 'bash',
+        toolName: 'shell',
+        rendererKey: 'shell',
         environmentId: null,
         requiredEnvironmentId: null,
         waitingForEnvironment: false,
@@ -1365,8 +1365,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1402,8 +1402,8 @@ describe('thread timeline', () => {
       attempt: 1,
       toolCallId: 'call-1',
       queuedBehindToolCallId: null,
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       environmentId: null,
       requiredEnvironmentId: null,
       waitingForEnvironment: false,
@@ -1436,8 +1436,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1449,8 +1449,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1497,8 +1497,8 @@ describe('thread timeline', () => {
       attempt: 1,
       toolCallId: 'call-other',
       queuedBehindToolCallId: null,
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       environmentId: null,
       requiredEnvironmentId: null,
       waitingForEnvironment: false,
@@ -1520,8 +1520,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1635,8 +1635,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1689,8 +1689,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1738,8 +1738,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1777,8 +1777,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -1930,8 +1930,8 @@ describe('thread timeline', () => {
           ...messagePayload('TOOL', [{
             type: 'tool_result',
             toolCallId: 'x',
-            toolName: 'bash',
-            rendererKey: 'bash',
+            toolName: 'shell',
+            rendererKey: 'shell',
             error: false,
             contents: [{ type: 'text', text: 'old output' }],
           }]),
@@ -2044,8 +2044,8 @@ describe('thread timeline', () => {
           ...messagePayload('TOOL', [{
             type: 'tool_result',
             toolCallId: 'call-1',
-            toolName: 'bash',
-            rendererKey: 'bash',
+            toolName: 'shell',
+            rendererKey: 'shell',
             error: false,
             contents: [{ type: 'text', text: 'durable final' }],
           }]),
@@ -2133,8 +2133,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -2160,8 +2160,8 @@ describe('thread timeline', () => {
             {
               type: 'tool_call',
               toolCallId: 'call-1',
-              toolName: 'bash',
-              rendererKey: 'bash',
+              toolName: 'shell',
+              rendererKey: 'shell',
               argumentsJson: '{"command":"ls"}',
             },
           ]),
@@ -2438,8 +2438,8 @@ function toolResult(toolCallId: string, text: string): Record<string, unknown> {
   return {
     type: 'tool_result',
     toolCallId,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     error: false,
     contents: [{ type: 'text', text }],
   }
@@ -2449,8 +2449,8 @@ function toolCallContent(toolCallId: string, _callIndex: number): Record<string,
   return {
     type: 'tool_call',
     toolCallId,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     argumentsJson: '{"command":"ls"}',
   }
 }
@@ -2532,8 +2532,8 @@ function invocation(
     attempt: 1,
     toolCallId,
     queuedBehindToolCallId: null,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     environmentId: null,
     requiredEnvironmentId: null,
     waitingForEnvironment: false,
