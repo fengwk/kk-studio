@@ -1,0 +1,241 @@
+// Package localagent hosts isolated native CLI turns. Logical completion and
+// handle invalidation are independent of native process-scope settlement.
+package localagent
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/native"
+)
+
+var (
+	ErrPlanConflict = errors.New("turn ID was already accepted with a different plan")
+	ErrNotActive    = errors.New("local turn is not active")
+	ErrUnsupported  = errors.New("local turn does not expose this control")
+)
+
+// LocalRuntimeHost owns per-turn state within this Daemon instance. The caller
+// supplies authorization, unique high-entropy handles, and durable admission across restarts.
+// Observe runs in stream order on the reader; it must return promptly and must
+// not synchronously wait for further bridge messages (including control replies).
+type LocalRuntimeHost interface {
+	Probe(ctx context.Context, runtime string) (ProbeResult, error)
+	// Context bounds native admission, not the lifetime of an admitted turn.
+	// After reservation, launch failures are observable in the returned Turn.
+	StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
+	Abort(ctx context.Context, turnID string) (ControlResult, error)
+	Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error)
+	Steer(ctx context.Context, turnID, input string) (ControlResult, error)
+	// Compact starts an isolated, idle operation against an existing native session.
+	Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error)
+}
+
+type Plan struct {
+	TurnID          string   `json:"turnId"`
+	Runtime         string   `json:"runtime"`
+	Cwd             string   `json:"cwd"`
+	Input           string   `json:"input,omitempty"`
+	NativeSessionID string   `json:"nativeSessionId,omitempty"`
+	Model           string   `json:"model,omitempty"`
+	Effort          string   `json:"effort,omitempty"`
+	NativeAgent     string   `json:"nativeAgent,omitempty"`
+	LaunchArgs      []string `json:"launchArgs,omitempty"`
+	IPCAddr         string   `json:"-"`
+	ExecutionHandle string   `json:"-"`
+}
+
+type Capabilities struct {
+	Answer  bool `json:"answer"`
+	Steer   bool `json:"steer"`
+	Compact bool `json:"compact"`
+}
+
+type ProbeResult struct {
+	Runtime   string `json:"runtime"`
+	Installed bool   `json:"installed"`
+	Supported bool   `json:"supported"`
+	Version   string `json:"version"`
+	// Probe facts are version-based estimates. Per-session controls depend on
+	// the opened session; in particular, OpenCode v2 steer needs a handshake.
+	Capabilities struct {
+		Answer       bool   `json:"answer"`
+		Steer        string `json:"steer"`
+		Compact      bool   `json:"compact"`
+		NativeAgent  bool   `json:"nativeAgent"`
+		PiExtensions bool   `json:"piExtensions"`
+	} `json:"capabilities"`
+}
+
+type host struct {
+	processes native.Supervisor
+	node      string
+	bundle    string
+	cliDir    string
+	mu        sync.Mutex
+	turns     map[string]*Turn
+}
+
+// New uses the Daemon's process supervisor; its owner is responsible for closing it.
+// Node, bundle and the directory containing kk-cli must be absolute paths.
+func New(processes native.Supervisor, node, bundle, cliDir string) (LocalRuntimeHost, error) {
+	if processes == nil || !filepath.IsAbs(node) || !filepath.IsAbs(bundle) || !filepath.IsAbs(cliDir) {
+		return nil, errors.New("local host requires a supervisor and absolute Node, bundle and kk-cli directory paths")
+	}
+	return &host{processes: processes, node: node, bundle: bundle, cliDir: cliDir, turns: make(map[string]*Turn)}, nil
+}
+
+func (h *host) spec(args ...string) native.ProcessSpec {
+	return native.ProcessSpec{Executable: h.node, Args: append([]string{h.bundle}, args...)}
+}
+
+func (h *host) Probe(ctx context.Context, runtime string) (ProbeResult, error) {
+	if runtime == "" {
+		return ProbeResult{}, errors.New("runtime is required")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	process, err := h.processes.Start(ctx, h.spec("--probe", runtime))
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	defer process.Stdout().Close()
+	defer process.Stderr().Close()
+	_ = process.Stdin().Close()
+	go io.Copy(io.Discard, process.Stderr())
+	type readResult struct {
+		data []byte
+		err  error
+	}
+	read := make(chan readResult, 1)
+	go func() {
+		data, err := io.ReadAll(io.LimitReader(process.Stdout(), 8193))
+		read <- readResult{data, err}
+	}()
+	var response readResult
+	select {
+	case response = <-read:
+		if len(response.data) > 8192 {
+			response.err = errors.New("oversized local CLI probe response")
+		}
+	case <-ctx.Done():
+		response.err = ctx.Err()
+	}
+	exit := settle(process, ctx, response.err != nil)
+	if err := errors.Join(response.err, exit.Err); err != nil {
+		return ProbeResult{}, err
+	}
+	if exit.Status.Code == nil || *exit.Status.Code != 0 {
+		return ProbeResult{}, errors.New("local CLI version probe did not complete successfully")
+	}
+	var probe ProbeResult
+	if err := json.Unmarshal(response.data, &probe); err != nil || probe.Runtime != runtime {
+		return ProbeResult{}, errors.New("invalid local CLI probe response")
+	}
+	return probe, nil
+}
+
+func (h *host) StartTurn(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error) {
+	return h.start(ctx, "start", plan, observe)
+}
+
+func (h *host) Compact(ctx context.Context, plan Plan, observe func(Event)) (*Turn, error) {
+	return h.start(ctx, "compact", plan, observe)
+}
+
+func (h *host) start(ctx context.Context, operation string, plan Plan, observe func(Event)) (*Turn, error) {
+	if plan.TurnID == "" {
+		return nil, errors.New("turn ID is required")
+	}
+	body, err := json.Marshal(plan)
+	if err != nil {
+		return nil, err
+	}
+	frozen, err := json.Marshal([]string{operation, string(body), plan.IPCAddr, plan.ExecutionHandle})
+	if err != nil {
+		return nil, err
+	}
+	fingerprint := sha256.Sum256(frozen)
+	turn, created, err := h.reserve(ctx, plan, operation, fingerprint)
+	if err != nil || !created {
+		return turn, err
+	}
+
+	spec := h.spec()
+	spec.Directory = plan.Cwd
+	path := h.cliDir
+	if inherited := os.Getenv("PATH"); inherited != "" {
+		path += string(os.PathListSeparator) + inherited
+	}
+	spec.Env = []string{"PATH=" + path, "KK_IPC_ADDR=" + plan.IPCAddr, "KK_EXECUTION_HANDLE=" + plan.ExecutionHandle}
+	process, err := h.processes.Start(ctx, spec)
+	if err != nil {
+		turn.end(Event{Type: "error", StreamEpoch: turn.StreamEpoch(), Code: "launch_failed", Message: "could not launch the local bridge"})
+		turn.settle(ScopeExit{Confirmed: !errors.Is(err, native.ErrScopeNotConverged), Err: err})
+		return turn, nil
+	}
+	go turn.run(process, command{Type: operation, ID: 1, StreamEpoch: turn.StreamEpoch(), Plan: body}, observe)
+	return turn, nil
+}
+
+func (h *host) reserve(ctx context.Context, plan Plan, operation string, fingerprint [sha256.Size]byte) (*Turn, bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if turn := h.turns[plan.TurnID]; turn != nil {
+		if turn.fingerprint != fingerprint {
+			return nil, false, ErrPlanConflict
+		}
+		return turn, false, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if !filepath.IsAbs(plan.Cwd) || plan.Runtime == "" || plan.IPCAddr == "" || plan.ExecutionHandle == "" {
+		return nil, false, errors.New("runtime, absolute cwd, IPC address and execution handle are required")
+	}
+	if operation == "compact" && (plan.NativeSessionID == "" || plan.Input != "") {
+		return nil, false, errors.New("compact requires a saved native session ID and no input")
+	}
+	if operation == "start" && plan.Input == "" {
+		return nil, false, errors.New("input is required")
+	}
+	turn := newTurn(fingerprint, sha256.Sum256([]byte(plan.ExecutionHandle)))
+	h.turns[plan.TurnID] = turn
+	return turn, true, nil
+}
+
+func (h *host) Abort(ctx context.Context, turnID string) (ControlResult, error) {
+	return h.control(ctx, turnID, command{Type: "abort"})
+}
+
+func (h *host) Answer(ctx context.Context, turnID, requestID string, answer QuestionAnswer) (ControlResult, error) {
+	if requestID == "" || (answer.Kind != "answered" && answer.Kind != "declined") {
+		return ControlResult{}, errors.New("invalid question answer")
+	}
+	return h.control(ctx, turnID, command{Type: "answer", RequestID: requestID, Answer: &answer})
+}
+
+func (h *host) Steer(ctx context.Context, turnID, input string) (ControlResult, error) {
+	if input == "" {
+		return ControlResult{}, errors.New("steer input is required")
+	}
+	return h.control(ctx, turnID, command{Type: "steer", Input: input})
+}
+
+func (h *host) control(ctx context.Context, turnID string, cmd command) (ControlResult, error) {
+	h.mu.Lock()
+	turn := h.turns[turnID]
+	h.mu.Unlock()
+	if turn == nil {
+		return ControlResult{}, fmt.Errorf("unknown local turn: %w", ErrNotActive)
+	}
+	return turn.control(ctx, cmd)
+}

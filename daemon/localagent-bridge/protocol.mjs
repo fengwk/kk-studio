@@ -1,0 +1,148 @@
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline';
+import { awaitTurnEnd, userQuestionOf } from '@botiverse/oar/observe';
+
+export function serve(open) {
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const controls = new Set();
+  let session;
+  let started = false;
+  let ending = false;
+  let streamEpoch;
+  const stopped = Promise.withResolvers();
+  let seq = 0;
+  const handle = process.env.KK_EXECUTION_HANDLE;
+  const write = frame => process.stdout.write(`${JSON.stringify(frame, (_, value) =>
+    handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value)}\n`);
+  const emit = (type, fields) => write({ type, streamEpoch, seq: ++seq, ...fields });
+  const result = (id, outcome) => write({ type: 'result', id, outcome });
+  const fail = error => finish('error', { code: 'operation_failed', message: error.message });
+
+  function finish(type, fields) {
+    if (ending) return;
+    ending = true;
+    stopped.resolve();
+    if (type) emit(type, fields);
+    lines.close();
+    process.stdin.destroy();
+  }
+
+  lines.on('close', () => {
+    // EOF is also the owner's stop signal if it leaves before a terminal frame.
+    finish();
+  });
+  process.stdout.on('error', () => finish());
+
+  async function run(command) {
+    const { id, plan } = command;
+    streamEpoch = command.streamEpoch;
+    try {
+      session = await open(plan);
+      if (ending) return;
+      if (plan.nativeSessionId && session.id !== plan.nativeSessionId) {
+        throw new Error('runtime did not reopen the requested native session');
+      }
+      emit('session', { nativeSessionId: session.id, capabilities: {
+        answer: typeof session.answerQuestion === 'function',
+        steer: typeof session.steer === 'function' && command.type === 'start',
+        compact: typeof session.compact === 'function',
+      } });
+      const cursor = { sessionId: session.id, afterSeq: -1 };
+      let prompting = false;
+      const nativeEnds = new Set();
+      const unsubscribe = session.events(event => {
+        if (ending) return;
+        if (prompting && event.kind === 'turn_ended' && event.sessionId === session.id && event.agentPath.length === 0) {
+          nativeEnds.add(event.outcome);
+        } else {
+          emit('event', { event });
+        }
+      }, { cursor });
+      const unsubscribeQuestions = session.rawEvents(record => {
+        if (ending || !session.answerQuestion || record.kind !== 'request' || record.direction !== 'toApp' || record.body.kind !== 'native') return;
+        const question = userQuestionOf(record.body.type, record.body.native);
+        if (question) emit('question', { requestId: record.id, question });
+      });
+      try {
+        if (command.type === 'compact') {
+          if (!session.compact) throw new Error('runtime does not support manual compaction');
+          const compacted = await Promise.race([session.compact(), stopped.promise]);
+          if (compacted) {
+            const { kind, code, reason } = compacted;
+            finish('compact_ended', { outcome: { kind, code, reason } });
+          }
+        } else {
+          const afterSeq = session.records().at(-1)?.seq ?? -1;
+          prompting = true;
+          const inputId = randomUUID();
+          const admission = await Promise.race([session.prompt(plan.input, { inputId }), stopped.promise]);
+          if (!admission || ending) return;
+          if (admission.kind !== 'accepted') throw new Error(admission.reason ?? admission.code ?? 'runtime refused input');
+          result(id, { kind: admission.kind });
+          const outcome = await Promise.race([awaitTurnEnd(session, afterSeq, inputId), stopped.promise]);
+          // Only forward a root native end that the input-scoped reader attributed
+          // to this input. Exit, release and pre-start drops can also end a wait.
+          if (!outcome || ending) return;
+          if (nativeEnds.has(outcome)) finish('turn_ended', { outcome });
+          else if (outcome.kind === 'handled') finish('input_handled', { outcome });
+          else finish('error', { code: 'no_turn_end', outcome });
+        }
+      } finally {
+        unsubscribeQuestions();
+        unsubscribe();
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      // An abort can cause turn_ended before its acknowledgement resolves.
+      await Promise.allSettled(controls);
+      try {
+        await session?.dispose();
+      } catch {
+        console.error('OAR session disposal failed');
+        process.exitCode = 1;
+      }
+    }
+  }
+
+  async function control(command) {
+    const { id, type } = command;
+    const rejected = code => result(id, { kind: 'rejected', code });
+    if (ending || !session) return rejected('not_active');
+    try {
+      let response;
+      if (type === 'abort') response = await session.abort();
+      else if (type === 'answer' && session.answerQuestion) response = await session.answerQuestion(command.requestId, command.answer);
+      else if (type === 'steer' && session.steer) response = await session.steer(command.input);
+      else return rejected('unsupported');
+      // Never return a raw OAR record containing an answer or native request.
+      const { kind, code, reason } = response;
+      result(id, { kind, code, reason });
+    } catch {
+      rejected('operation_failed');
+    }
+  }
+
+  lines.on('line', line => {
+    if (ending) return;
+    let command;
+    try {
+      command = JSON.parse(line);
+      if (!command || !Number.isSafeInteger(command.id) || command.id < 1) throw new Error('invalid command');
+      if (!started && (!['start', 'compact'].includes(command.type) || !command.plan || !command.streamEpoch)) {
+        throw new Error('expected start or compact with a plan');
+      }
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    if (!started) {
+      started = true;
+      void run(command);
+    } else {
+      const pending = control(command);
+      controls.add(pending);
+      void pending.finally(() => controls.delete(pending));
+    }
+  });
+}
