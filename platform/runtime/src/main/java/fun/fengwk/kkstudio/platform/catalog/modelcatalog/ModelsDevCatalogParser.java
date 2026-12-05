@@ -13,8 +13,7 @@ import java.util.Map;
 /**
  * models.dev 目录解析器：把 provider/model 两级 JSON 展开成可填表候选。
  *
- * <p>候选的 pricing 只有能完整保存与求值时才标记为 supported；{@code cost.text.input/output.price}、cache
- * read/write、可精确映射的 input-token ranges、service-tier/UTC time multipliers 与 date changes 的解析在 {@link
+ * <p>候选保留可保存与求值的文本价格，已排除的规则通过 supportIssues 提示。文本费率、缓存价格与定价规则的解析在 {@link
  * ModelsDevPricingParser}；{@code limit}/{@code capabilities}/{@code modalities} 在 {@link
  * ModelsDevModelFields}。
  */
@@ -63,7 +62,7 @@ public class ModelsDevCatalogParser {
     return candidate;
   }
 
-  /** 价格解析与校验都通过才算 supported；失败时清空 pricing，避免半成品冒充完整价格。 */
+  /** 价格解析与校验都通过才算 supported；无法导入时清空 pricing。 */
   private static void applyPricing(
       ModelCatalogCandidateDTO candidate, JsonNode cost, List<String> issues) {
     try {
