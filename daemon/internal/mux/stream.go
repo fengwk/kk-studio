@@ -17,6 +17,8 @@ type Stream struct {
 	name     string
 	params   []byte
 	priority uint8
+	ctx      context.Context
+	cancel   context.CancelFunc
 	writeMu  sync.Mutex
 
 	// The session mutex protects all fields below.
@@ -37,10 +39,14 @@ type dataWrite struct {
 	done    bool
 }
 
-func (st *Stream) ID() uint32      { return st.id }
-func (st *Stream) Type() string    { return st.name }
-func (st *Stream) Params() []byte  { return append([]byte(nil), st.params...) }
-func (st *Stream) Priority() uint8 { return st.priority }
+func (st *Stream) ID() uint32   { return st.id }
+func (st *Stream) Type() string { return st.name }
+
+// Context is canceled when the stream is reset, fully terminated, or its session closes.
+// A single FIN only closes one direction and does not cancel the context.
+func (st *Stream) Context() context.Context { return st.ctx }
+func (st *Stream) Params() []byte           { return append([]byte(nil), st.params...) }
+func (st *Stream) Priority() uint8          { return st.priority }
 
 // Accept admits an incoming stream and waits for OPEN_ACK dispatch.
 func (st *Stream) Accept(params []byte) error {

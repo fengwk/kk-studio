@@ -21,19 +21,6 @@ public final class IdeDataPaths {
 
   private IdeDataPaths() {}
 
-  /** 组装发往 Daemon 的请求路径：{@code /ide/<viewId>/<bindingEpoch><viewPath>}。 */
-  public static String daemonPath(UUID viewId, long bindingEpoch, String viewPath) {
-    Objects.requireNonNull(viewId, "viewId");
-    if (bindingEpoch <= 0) {
-      throw new IllegalArgumentException("bindingEpoch must be positive");
-    }
-    Objects.requireNonNull(viewPath, "viewPath");
-    if (!viewPath.startsWith("/")) {
-      throw new IllegalArgumentException("viewPath must start with /");
-    }
-    return "/ide/" + viewId + "/" + bindingEpoch + viewPath;
-  }
-
   public static String dataHttpPath(
       EnvironmentId environmentId, UUID viewId, String rawPathAndQuery, UUID userId) {
     return dataPath(environmentId, viewId, rawPathAndQuery, DATA_HTTP_SUFFIX, userId);

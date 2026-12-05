@@ -320,8 +320,9 @@ func (s *Session) failProtocol(err *Error) {
 }
 
 func newStream(s *Session, id uint32, local bool, name string, params []byte, priority uint8) *Stream {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Stream{s: s, id: id, local: local, name: name, params: params, priority: priority,
-		send: initialStreamWindow, recv: initialStreamWindow}
+		ctx: ctx, cancel: cancel, send: initialStreamWindow, recv: initialStreamWindow}
 }
 
 func (s *Session) addPeerStream(id uint32, name string, params []byte, priority uint8) *Stream {
@@ -351,6 +352,7 @@ func (s *Session) retire(st *Stream, err error) {
 		st.ready = nil
 	}
 	st.retired = true
+	st.cancel()
 	st.err = err
 	if err != nil {
 		st.discard()

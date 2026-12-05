@@ -15,7 +15,7 @@ IDE 让用户在 Studio 同源下打开某个 Environment 上由 Daemon 托管�
 | `bindingEpoch` | Daemon 已提交的绑定代次；新绑定废止旧网络流、旧命令与旧凭据。 |
 | Environment + `daemonInstanceId` | 整个授权代际；进程变化时旧身份全部不可复用。 |
 
-浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。同一用户和 `browserSessionId` 的新连接在用户归属已核实后可以立即绑定到当前权威快照，不等待旧连接关闭；旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
+浏览器控制请求使用已认证的 `StudioPrincipal`，不接受调用方自报用户身份。打开时核验当前连接已 ACK 的意图和 Environment 使用权。没有指定 `chatSpaceId` 时只能用自有 Environment；指定时必须仍是该空间成员，使用自有或共享到该空间的 Environment。空间范围随视图绑定和 IDE cookie 保存并在后续请求中复核。范围丢失时不可借任意共享重开旧绑定；只有能核验原用户归属且当前拥有该 Environment 时，才可按个人范围恢复。已有窗口的动作核验用户、`browserSessionId`、Daemon 实例与绑定代次。数据面同样依赖当前已认证用户，并以 IDE cookie 的浏览器会话核对视图绑定；browserSessionId 只是 tab 恢复身份，不是认证凭据。owner 先核验用户归属和新文档连接的意图，Daemon 在视图锁内裁决重绑：同一 `browserSessionId` 的新连接也必须等旧绑定的权威租约到期，再以精确旧 epoch 申请新绑定。旧连接迟到的 proof、注销或关闭只按原 connection/epoch 处理，不能续租或撤销新绑定。旧 claim 或旧 epoch 的迟到结果也只能作用于精确旧代次，不能关闭、改目录或覆盖新绑定。
 
 ## 控制面
 
@@ -115,7 +115,8 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 | `CLAIM_CONFLICT` | 同 claim 被用于不同操作 | 协议错误，不能自动重试 |
 | `IDE_CAPACITY_EXCEEDED` | 创建容量不足 | 管理已有 view；已有 view 的 resume 不受此分支影响 |
 | `DIRTY` | 切换目录前 Daemon 判定编辑器仍有未保存修改 | 不写工作区，等用户保存或放弃后再显式重试 |
-| `IDE_UNAVAILABLE` | Daemon 侧 `UNAVAILABLE`/`BUSY`/`VIEW_IN_USE` 拒绝，或使用意图查询不可达 | 保留当前绑定与真实原因，稍后按原意图重试，不视作已执行 |
+| `VIEW_IN_USE` | 原文档连接的绑定授权仍有效 | 保持等待，稍后重试，不接管原文档 |
+| `IDE_UNAVAILABLE` | Daemon 侧 `UNAVAILABLE`/`BUSY` 拒绝，或使用意图查询不可达 | 保留当前绑定与真实原因，稍后按原意图重试，不视作已执行 |
 | `IDE_OUTCOME_UNKNOWN` | 命令已发送但没有结果确认；目录操作意图仍在同代 bridge 中等待目标 host 对账 | 纯读对账，不重放命令；待目录状态收敛前不覆盖该意图 |
 | `IDE_CLEANUP_FAILED` | 资源清理未完成，或已确认的目标目录未能持久化 | 保留 CLOSING 与容量，等待显式重试或人工处理 |
 | `IDE_PROTOCOL_ERROR` | 回执或快照破坏协议不变量 | 失败本调用并保留上一个已接受快照，不自行修补 |
@@ -135,14 +136,16 @@ IDE 边界保留精确原因，所有本地/Daemon 错误都按已知 code 映�
 iframe 使用同源视图作用域路径 `/ide/{environmentId}/{viewId}/...`。环境根 `/ide/{environmentId}` 与 `/ide/{environmentId}/` 都不携带 viewId，统一返回 404；只有缺尾斜杠的 view 基址才 301 到 `/ide/{environmentId}/{viewId}/`。bootstrap 入口是 `/ide/{environmentId}/{viewId}/__ide/bootstrap?token=...`，消费一次性票据后设置 Path 限定为该 view 基址的 HttpOnly/SameSite=Strict cookie（可信 TLS 下加 Secure），再跳转到 code-server 的 `/?workspace=<encoded>`；同源网关在 `__ide/session` 提供独立的会话探测与续期。路径段与 query 值统一经 `common.uri.UrlEncoding` 做 RFC 3986 百分号编码，空格是 `%20`，不使用表单语义的 `+`。HTTP、WS upgrade 和逻辑流 OPEN 均复核当前视图绑定；关闭或换代后旧 cookie 失效。查询中的 `folder`、`ew`、重复的 `workspace` 或与登记路径不同的 `workspace` 仅从原始 URL query string 解析校验且不通过网关，不读取或消费请求体流；HTTP 与 WebSocket 握手响应头统一按 `Locale.ROOT` 小写化后过滤 `Set-Cookie` 与 hop-by-hop 头，本地 HTTP 转发在退出 Servlet Filter 前等待请求体泵线程收敛。
 
 - 只有成功确认可直接进入的 OPEN 绑定才签发 bootstrap 票据。票据有效期 30 秒，绑定用户、Environment、Daemon 实例、`viewId`、`bindingEpoch` 与工作区路径；消费即删除，设置 Cookie 前还会复核已登录用户、当前实例和 OPEN 快照。
-- `GET /ide/{environmentId}/{viewId}/__ide/session` 仅探测；同一路径的 `POST` 续期尚未过期的会话，要求精确同源并核验当前活动绑定证明，之后再次复核视图与 Daemon 代次。两者成功均返回 200 和 `{serverTime, expiresAt}`（Unix 毫秒），响应 `Cache-Control: no-store`；其他方法返回 405。会话期限为 12 小时，前端按服务端时间在到期前约 5 分钟续期，页面恢复时重新探测。会话暂不可用时可在原窗显式重试探测。续期不重载 iframe、不发 OPEN、不改变 epoch，也不延长 Studio 登录或 Daemon 窗口租约。
-- 数据面授权由 [`SessionIdeDataViewAuthorizer`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/SessionIdeDataViewAuthorizer.java) 完成：请求须经 Studio 登录认证，并从配置名匹配的 IDE cookie 查询浏览器会话，再要求当前用户与绑定 owner 相同、浏览器会话与绑定相同，且当前 Daemon 进程、OPEN 状态、bindingEpoch 与 workspace 都和唯一权威快照一致。关闭、重绑、过期与实例替换使入口失效；同实例暂断保留 cookie，但不新增授权或续租。已交接的 WebSocket 由 owner 节点的周期检查复核原视图、绑定与环境权限，复核失败即关闭；入口节点同时复核 Studio 登录。
-- 数据流以 `/ide/{viewId}/{bindingEpoch}/...` 进入 Daemon，校验当前 OPEN 绑定后转发到 code-server 的私有路径；绑定 CAS 在途时新流与使用证明不 attach，resume 成功后旧流被中止。
+- `GET /ide/{environmentId}/{viewId}/__ide/session` 仅探测；同一路径的 `POST` 续期尚未过期的会话，要求精确同源并核验当前活动绑定证明，之后再次复核视图、Daemon 代次和环境使用权。两者成功均返回 200 和 `{serverTime, expiresAt}`（Unix 毫秒），响应 `Cache-Control: no-store`；其他方法返回 405。会话期限为 12 小时，前端按服务端时间在到期前约 5 分钟续期；可见页面每 10 秒探测，重新可见时立即探测。确认失权返回 403 `CHAT_SPACE_ACCESS_REVOKED`，注销原 cookie 会话并卸载 iframe。会话暂不可用时可在原窗显式重试探测。续期不重载 iframe、不发 OPEN、不改变 epoch，也不延长 Studio 登录或 Daemon 窗口租约。
+- 数据面授权由 [`SessionIdeDataViewAuthorizer`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/SessionIdeDataViewAuthorizer.java) 完成：请求须经 Studio 登录认证，并从配置名匹配的 IDE cookie 查询浏览器会话，再要求当前用户与绑定 owner 相同、浏览器会话与绑定相同，且当前 Daemon 进程、OPEN 状态、bindingEpoch 与 workspace 都和唯一权威快照一致。关闭、重绑、过期与实例替换使入口失效；同实例暂断保留 cookie，但不新增授权或续租。owner 对在途 HTTP 和 WebSocket 流每 5 秒复核当前路由、原绑定和环境使用权；`chat_space_access`（含账号停用）和 `environment_archived` 提示触发立即复核，不依赖消息交付。上次成功复核约 10 秒后仍未获得新确认即关闭流；入口节点另外复核 Studio 登录。
+- `MuxStream(ide)` 的 OPEN 分别传递 `viewId`、`bindingEpoch` 和 view 相对 path/query。Daemon 校验当前 OPEN 绑定后，为上游添加一次 `/__kk/ide/view/{viewId}/{bindingEpoch}` 前缀。绑定 CAS 在途时拒绝新流和使用证明；租约到期或重绑时中止旧流。Go Mux `Stream.Context()` 在 RST、会话关闭或流完整结束时取消；单向 FIN 不取消。IDE 上游请求即使尚未收到响应也随之取消。
 - 公开 IDE WebSocket 交接给 Jetty 隧道后，[入口节点的会话校验](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/gateway/IdeStudioSessionMonitor.java) 每轮间隔 5 秒重新读取 Studio 登录状态；同一登录的多条连接在一轮内共享结果。会话撤销、过期、用户不匹配或校验失败时关闭对应隧道。Studio Cookie 不转发给 owner 节点；关闭浏览器隧道不删除 IDE 视图，不改变 Daemon 的租约回收规则。
 
 每个 browserSession 使用浏览器 Web Locks 做同源独占：刷新复用会话；复制 tab 发现会话已被活页面持有就生成新会话并清空复制来的运行身份，只保留非运行态展示偏好。pagehide 只撤回或暂停使用证明，不删除视图；BFCache pageshow 重新确认锁与权威绑定。Web Locks 不可用时明确报告浏览器能力不足，不退回共享身份或基于本地时间的接管。
 
-使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表，在核对视图用户归属（含切主后按已认证连接主体认领无主快照视图）且 environment/view/browserSession/epoch 完全匹配后才写进 `IDE_LEASE`。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期，到期回收只在取得安全证据时发生，规则见下节。
+非安全上下文（`window.isSecureContext === false`）下，IDE 窗格提示 Webview 功能需要可信 HTTPS 或 localhost；核心编辑仍可使用。
+
+使用证明由 [`IdeLeaseCoordinator`](../../apps/ide/src/main/java/fun/fengwk/kkstudio/ide/view/IdeLeaseCoordinator.java) 在心跳轮次上驱动：Daemon 的心跳带 `ideLeaseRound`，owner 先用 `LIST_VIEWS` 读取当前权威快照，再按 eventNode/connection/browserSession 分组向事件节点查询已确认的持有列表，在核对视图用户归属（含切主后按已认证连接主体认领无主快照视图）且 environment/view/browserSession/epoch 完全匹配后才写进 `IDE_LEASE`。心跳本身不续租，查询失败不写证明，也不重放旧轮次；同一 Environment 同一时刻只有一轮在途。Daemon 仅接受当前未过期的轮次一次；迟到、过期或已消费的合法证明不续租，也不影响控制连接继续处理消息。有效证明按该轮发出时刻计算 600 秒到期；延迟清理不会延长绑定授权，到期回收只在取得安全证据时发生，规则见下节。
 
 ### 自动到期回收
 

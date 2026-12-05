@@ -30,6 +30,7 @@ type viewRecord struct {
 	createdAt         time.Time
 	lastProofAt       time.Time
 	hasProof          bool
+	bindingExpiresAt  time.Time
 	expiresAt         time.Time
 	expiryTimer       IdeTimer
 	expiryGeneration  uint64
@@ -290,6 +291,9 @@ func (s *Service) admitsResume(command parsedOpen, view *viewRecord) (string, er
 	if view.bindingEpoch != command.expectedEpoch {
 		return "", NewError("view binding changed", "STALE_BINDING")
 	}
+	if s.scheduler.Now().Before(view.bindingExpiresAt) {
+		return "", NewError("current IDE binding is still active", "VIEW_IN_USE")
+	}
 	return view.directory, nil
 }
 
@@ -299,6 +303,10 @@ func (s *Service) beginResume(command parsedOpen, view *viewRecord) (resumeBindi
 	if s.views[view.viewID] != view || view.state != viewOpen || view.bindingPending || view.bindingEpoch != command.expectedEpoch {
 		s.mu.Unlock()
 		return resumeBinding{}, NewError("view binding changed", "STALE_BINDING")
+	}
+	if s.scheduler.Now().Before(view.bindingExpiresAt) {
+		s.mu.Unlock()
+		return resumeBinding{}, NewError("current IDE binding is still active", "VIEW_IN_USE")
 	}
 	binding := resumeBinding{view: view, command: command, oldEpoch: view.bindingEpoch, crashAtStart: s.crashEpoch}
 	view.bindingPending = true
@@ -996,7 +1004,8 @@ func (s *Service) scheduleExpiryLocked(view *viewRecord, notBefore time.Time) {
 	if view.hasProof {
 		base = view.lastProofAt
 	}
-	expires := base.Add(viewLeaseDuration)
+	view.bindingExpiresAt = base.Add(viewLeaseDuration)
+	expires := view.bindingExpiresAt
 	if notBefore.After(expires) {
 		expires = notBefore
 	}

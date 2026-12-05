@@ -831,6 +831,62 @@ describe('useIdeClaimReconciliation (single ACK + PUT + strict recover)', () => 
     infoSpy.mockRestore()
   })
 
+  it('preserves the loaded view on generic 403 but tears it down on explicit ChatSpace revocation', async () => {
+    const { result, harness } = setupHook()
+    autoAckSocket(harness, NODE_A, CONN_A)
+    openIdeViewMock.mockImplementationOnce(async (envId, viewId, body) => ({
+      viewId,
+      environmentId: envId,
+      browserSessionId: body.browserSessionId,
+      eventNodeId: body.eventNodeId,
+      connectionId: body.connectionId,
+      claimId: body.claimId,
+      daemonInstanceId: DAEMON,
+      bindingEpoch: '7',
+      directory: null,
+      workspacePath: `/srv/ide/${viewId}.code-workspace`,
+      state: 'OPEN',
+      requiresResume: false,
+      entryUrl: `/ide/${envId}/${viewId}/__ide/bootstrap?token=t7`,
+      entryExpiresAt: 1767225630000,
+    }))
+    probeSessionMock
+      .mockRejectedValueOnce(new ApiError('generic forbidden', 403, 'unauthorized'))
+      .mockRejectedValueOnce(
+        new ApiError(
+          'access revoked',
+          403,
+          'unauthorized',
+          undefined,
+          'CHAT_SPACE_ACCESS_REVOKED',
+        ),
+      )
+
+    act(() => result.current.ensureView(ENV, VIEW))
+    await waitFor(() => expect(result.current.views[VIEW]?.status).toBe('ready'))
+    const entryUrl = result.current.views[VIEW]!.entryUrl!
+    act(() => result.current.handleIframeLoaded(VIEW, entryUrl))
+    await waitFor(() => expect(result.current.views[VIEW]?.cookieStatus).toBe('probe-error'))
+    act(() => result.current.handleWorkbenchReady(VIEW, entryUrl, '7'))
+    expect(result.current.views[VIEW]).toMatchObject({
+      entryUrl,
+      iframeLoaded: true,
+      workbenchReady: true,
+      cookieStatus: 'probe-error',
+    })
+
+    act(() => result.current.reprobeSession(VIEW))
+    await waitFor(() => expect(result.current.views[VIEW]?.errorMessage).toBe('CHAT_SPACE_ACCESS_REVOKED'))
+    expect(result.current.views[VIEW]).toMatchObject({
+      status: 'error',
+      iframeLoaded: false,
+      workbenchReady: false,
+      cookieStatus: 'idle',
+    })
+    expect(result.current.views[VIEW]?.entryUrl).toBeUndefined()
+    expect(openIdeViewMock).toHaveBeenCalledTimes(1)
+  })
+
   it('reveals on late T4 before load, measures both events and recovers a 503 cookie probe', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
     const storage = new MemoryStorage()

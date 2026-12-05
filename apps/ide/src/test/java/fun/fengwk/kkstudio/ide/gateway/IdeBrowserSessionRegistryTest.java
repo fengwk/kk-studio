@@ -101,6 +101,23 @@ class IdeBrowserSessionRegistryTest {
   }
 
   @Test
+  void invalidationRequiresTheExactBindingAndRemovesItsTokenAndIndex() {
+    IdeBrowserSessionRegistry registry = registry();
+    String viewId = UUID.randomUUID().toString();
+    String token = registry.open(IDENTITY, viewId, 1L, "/workspace", USER_ID, CHAT_SPACE_ID);
+    IdeBrowserSessionRegistry.Session binding = registry.lookup(token, ENV, viewId).orElseThrow();
+    IdeBrowserSessionRegistry.Session wrongBinding =
+        new IdeBrowserSessionRegistry.Session(
+            IDENTITY, viewId, 1L, "/workspace", UUID.randomUUID(), CHAT_SPACE_ID);
+
+    assertFalse(registry.invalidate(token, wrongBinding));
+    assertTrue(registry.lookup(token, ENV, viewId).isPresent());
+    assertTrue(registry.invalidate(token, binding));
+    assertFalse(registry.lookup(token, ENV, viewId).isPresent());
+    assertFalse(registry.invalidate(token, binding));
+  }
+
+  @Test
   void lookupIsScopedByEnvironmentViewAndKnownToken() {
     IdeBrowserSessionRegistry registry = registry();
     String viewId = UUID.randomUUID().toString();

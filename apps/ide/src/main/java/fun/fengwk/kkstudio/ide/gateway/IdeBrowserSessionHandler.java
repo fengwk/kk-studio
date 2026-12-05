@@ -28,8 +28,8 @@ import java.util.UUID;
 /**
  * 浏览器 IDE 的 bootstrap/session 入口：只处理 view 基址下的两个保留端点。
  *
- * <p>bootstrap 消费一次性票据后，只依据唯一权威视图快照确认 ticket 的实例/view/epoch/workspace，再设置 view 作用域的 HttpOnly
- * cookie；session 探测不修改状态，续期还须验证当前绑定的活动浏览器证明。
+ * <p>bootstrap 消费一次性票据后，依据唯一权威视图快照确认实例/view/epoch/workspace，并用当前 ChatSpaceAccess 校验授权，再设置 view 作用域的
+ * HttpOnly cookie；session GET 只读探测，确定授权撤销时撤销对应绑定并清除浏览器 cookie；续期还须验证当前绑定的活动浏览器证明并再次检查授权。
  */
 @Component
 public final class IdeBrowserSessionHandler {
@@ -77,8 +77,7 @@ public final class IdeBrowserSessionHandler {
     if (userId == null
         || !ticket.userId().equals(userId)
         || !ticket.environmentId().equals(environmentId)
-        || !ticket.viewId().equals(viewId.toString())
-        || !chatSpaceAccess.canUseEnv(userId, environmentId.value(), ticket.chatSpaceId())) {
+        || !ticket.viewId().equals(viewId.toString())) {
       response.sendError(HttpServletResponse.SC_GONE);
       return;
     }
@@ -95,9 +94,21 @@ public final class IdeBrowserSessionHandler {
             .filter(view -> view.workspacePath().equals(ticket.workspacePath()))
             .isPresent();
     if (!current
-        || !chatSpaceAccess.canUseEnv(
-            ticket.userId(), environmentId.value(), ticket.chatSpaceId())) {
+        || IdeGenerationState.of(transport, ticket.identity()) == IdeGenerationState.REPLACED) {
       response.sendError(HttpServletResponse.SC_GONE);
+      return;
+    }
+    if (!chatSpaceAccess.canUseEnv(ticket.userId(), environmentId.value(), ticket.chatSpaceId())) {
+      Session deniedBinding =
+          new Session(
+              ticket.identity(),
+              ticket.viewId(),
+              ticket.bindingEpoch(),
+              ticket.workspacePath(),
+              ticket.userId(),
+              ticket.chatSpaceId());
+      sendAccessRevoked(
+          request, response, environmentId, viewId, sessionToken(request), deniedBinding);
       return;
     }
     String cookieValue;
@@ -173,10 +184,6 @@ public final class IdeBrowserSessionHandler {
       return;
     }
     Session binding = active.binding();
-    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
-      response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-      return;
-    }
     IdeViewSnapshotStore.View view = currentView(binding, viewId).orElse(null);
     if (view == null) {
       response.setStatus(HttpServletResponse.SC_CONFLICT);
@@ -185,6 +192,10 @@ public final class IdeBrowserSessionHandler {
     int rejection = generationRejection(IdeGenerationState.of(transport, binding.identity()));
     if (rejection != 0) {
       response.setStatus(rejection);
+      return;
+    }
+    if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
+      sendAccessRevoked(request, response, environmentId, viewId, token, binding);
       return;
     }
 
@@ -220,7 +231,7 @@ public final class IdeBrowserSessionHandler {
         return;
       }
       if (!chatSpaceAccess.canUseEnv(userId, environmentId.value(), binding.chatSpaceId())) {
-        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+        sendAccessRevoked(request, response, environmentId, viewId, token, binding);
         return;
       }
       timing = sessions.renew(token, binding).orElse(null);
@@ -244,6 +255,35 @@ public final class IdeBrowserSessionHandler {
                 + ",\"expiresAt\":"
                 + timing.expiresAt().toEpochMilli()
                 + "}");
+  }
+
+  private void sendAccessRevoked(
+      HttpServletRequest request,
+      HttpServletResponse response,
+      EnvironmentId environmentId,
+      UUID viewId,
+      String token,
+      Session binding)
+      throws IOException {
+    sessions.invalidate(token, binding);
+    String base = IdeDataPaths.viewBase(request, environmentId, viewId);
+    StringBuilder cookie =
+        new StringBuilder(IdeGatewayConstants.SESSION_COOKIE_NAME)
+            .append("=; Path=")
+            .append(base)
+            .append("; Max-Age=0; HttpOnly; SameSite=Strict");
+    if (request.isSecure()) {
+      cookie.append("; Secure");
+    }
+    response.addHeader("Set-Cookie", cookie.toString());
+    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+    response.setContentType("application/problem+json");
+    response
+        .getWriter()
+        .write(
+            "{\"title\":\"IDE access revoked\",\"status\":403,\"code\":\"unauthorized\","
+                + "\"reason\":\"CHAT_SPACE_ACCESS_REVOKED\","
+                + "\"detail\":\"Access to this IDE environment has been revoked.\"}");
   }
 
   private Optional<IdeViewSnapshotStore.View> currentView(Session binding, UUID viewId) {

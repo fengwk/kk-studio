@@ -10,8 +10,8 @@ import { ideSessionUrl } from '@/features/environment/ide/ide-url'
 import type { IdeViewState } from '@/features/environment/ide/ide-view-state'
 
 export const SESSION_RENEWAL_LEAD_MS = 5 * 60 * 1000
+export const SESSION_PROBE_INTERVAL_MS = 10 * 1000
 export const MIN_SHORT_TTL_RENEWAL_DELAY_MS = 1000
-const MAX_SET_TIMEOUT_MS = 2_147_483_647
 
 /**
  * 基于服务端 `expiresAt - serverTime` 计算下一次续期延时（绝不依赖本机墙钟）。
@@ -45,11 +45,12 @@ interface UseIdeSessionRenewalOptions {
   ) => IdeViewState | null
   onBindingConflict: (viewId: string) => void
   onProbeFailureOrStopped?: (viewId: string) => void
+  onAuthorizationRevoked?: (viewId: string) => void
 }
 
 /**
  * 单视图窗口 Cookie 探测与静默续期管理：
- * - T3 加载完成后用 GET `__ide/session` 探测，按 `expiresAt - serverTime` 在到期前约 5 分钟安排单次 POST 续期；
+ * - T3 加载完成后及可见页面中每 10 秒用 GET `__ide/session` 探测，按 `expiresAt - serverTime` 在到期前约 5 分钟安排 POST 续期；
  * - 页面恢复（visibilitychange / pageshow / BFCache）时重算有效期；
  * - 401 停止续期并提示重新认证/进入；409 转入绑定恢复；503 保留状态并等待 environments 恢复事件；超时不循环重试。
  */
@@ -60,6 +61,7 @@ export function useIdeSessionRenewal({
   updateView,
   onBindingConflict,
   onProbeFailureOrStopped,
+  onAuthorizationRevoked,
 }: UseIdeSessionRenewalOptions) {
   const timersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const tokensRef = useRef(new Map<string, number>())
@@ -70,6 +72,7 @@ export function useIdeSessionRenewal({
     updateView,
     onBindingConflict,
     onProbeFailureOrStopped,
+    onAuthorizationRevoked,
   })
   useLayoutEffect(() => {
     latestRef.current = {
@@ -77,6 +80,7 @@ export function useIdeSessionRenewal({
       updateView,
       onBindingConflict,
       onProbeFailureOrStopped,
+      onAuthorizationRevoked,
     }
   })
 
@@ -163,11 +167,19 @@ export function useIdeSessionRenewal({
         cookieStatus: 'active',
         sessionExpiresAt: time.expiresAt,
       })
-      const nextMode: 'probe' | 'renew' = delayMs > MAX_SET_TIMEOUT_MS ? 'probe' : 'renew'
-      const timeoutDelay = Math.min(delayMs, MAX_SET_TIMEOUT_MS)
+      if (!current.iframeLoaded || document.visibilityState !== 'visible') {
+        return
+      }
+      const remainingMs = time.expiresAt - time.serverTime
+      const nextMode: 'probe' | 'renew' =
+        remainingMs <= SESSION_RENEWAL_LEAD_MS ? 'renew' : 'probe'
+      const timeoutDelay =
+        nextMode === 'renew' ? delayMs : Math.min(SESSION_PROBE_INTERVAL_MS, delayMs)
       const timer = setTimeout(() => {
         timersRef.current.delete(viewId)
-        void runSessionRequest(viewId, nextMode)
+        if (document.visibilityState === 'visible') {
+          void runSessionRequest(viewId, nextMode)
+        }
       }, timeoutDelay)
       timersRef.current.set(viewId, timer)
     } catch (error) {
@@ -186,6 +198,12 @@ export function useIdeSessionRenewal({
         return
       }
       if (error instanceof ApiError) {
+        if (error.status === 403 && error.reason === 'CHAT_SPACE_ACCESS_REVOKED') {
+          pending503Ref.current.delete(viewId)
+          latestRef.current.onAuthorizationRevoked?.(viewId)
+          latestRef.current.onProbeFailureOrStopped?.(viewId)
+          return
+        }
         if (error.status === 401) {
           pending503Ref.current.delete(viewId)
           latestRef.current.updateView(viewId, attempt, {
@@ -258,6 +276,7 @@ export function useIdeSessionRenewal({
   }
 
   useEffect(() => {
+    wasHiddenRef.current = document.visibilityState === 'hidden'
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         wasHiddenRef.current = true

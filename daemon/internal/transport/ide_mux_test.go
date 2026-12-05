@@ -160,6 +160,97 @@ func TestIDEMuxInteropPeer(t *testing.T) {
 	}
 }
 
+func TestIDEMuxPeerResetCancelsIdleUpstream(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	left, right := net.Pipe()
+	type sessionResult struct {
+		session *mux.Session
+		err     error
+	}
+	serverResult := make(chan sessionResult, 1)
+	go func() {
+		session, err := mux.Accept(ctx, right, mux.Config{})
+		serverResult <- sessionResult{session: session, err: err}
+	}()
+	client, err := mux.Dial(ctx, left, mux.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := <-serverResult
+	if server.err != nil {
+		t.Fatal(server.err)
+	}
+	defer client.Close()
+	defer server.session.Close()
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(canceled)
+	}))
+	defer upstream.Close()
+	host, portText, err := net.SplitHostPort(upstream.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolver := viewResolverFunc(func(context.Context, ViewRequest) (ViewUpstream, error) {
+		return ViewUpstream{Host: host, Port: port, Path: "/hold"}, nil
+	})
+	open, err := proto.Marshal(&protocol.IdeStreamOpen{
+		ViewId: muxInteropView, BindingEpoch: 42, Method: http.MethodGet, PathAndQuery: "/hold",
+		ContentLength: proto.Int64(0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := client.OpenStream(ctx, "ide", open, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := server.session.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		serveIDEMuxStream(ctx, in, resolver, http.DefaultClient)
+		close(served)
+	}()
+	if _, err := out.WaitOpen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatalf("upstream request did not start: %v", ctx.Err())
+	}
+	if err := out.Reset(mux.Cancel); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-in.Context().Done():
+	case <-ctx.Done():
+		t.Fatalf("peer RST did not cancel Mux stream context: %v", ctx.Err())
+	}
+	select {
+	case <-canceled:
+	case <-ctx.Done():
+		t.Fatalf("peer RST did not cancel idle upstream request: %v", ctx.Err())
+	}
+	select {
+	case <-served:
+	case <-ctx.Done():
+		t.Fatalf("IDE stream handler did not stop after peer RST: %v", ctx.Err())
+	}
+}
+
 func assertMuxControlRoundTrip(t *testing.T, ctx context.Context, session *mux.Session) {
 	t.Helper()
 	stream, err := session.OpenStream(ctx, "control", nil, 0)

@@ -13,6 +13,7 @@ const IDE_FAILURE_REASONS = [
   'IDE_CONTROL_UNAVAILABLE',
   'IDE_CLEANUP_FAILED',
   'IDE_CLOSE_CANCELLED',
+  'VIEW_IN_USE',
 ] as const
 
 export type IdeFailureReason = (typeof IDE_FAILURE_REASONS)[number]
@@ -84,6 +85,8 @@ export function failureStatus(error: unknown): {
       return { status: 'error', message: 'CLAIM_CONFLICT' }
     case 'IDE_CAPACITY_EXCEEDED':
       return { status: 'error', message: safeIdeError(error) || 'IDE_CAPACITY_EXCEEDED' }
+    case 'VIEW_IN_USE':
+      return { status: 'error', message: 'VIEW_IN_USE' }
     default:
       if (isUnknownIdeFailure(error)) {
         return { status: 'reconciling' }

@@ -307,6 +307,27 @@ class IdeViewServiceTest {
   }
 
   @Test
+  void resumeSurfacesDaemonActiveBindingConflictWithoutPublishingANewEpoch() {
+    transport.replies.add(openSnapshot(5L, 7L));
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    transport.replies.add(
+        IdeResult.newBuilder()
+            .setOk(false)
+            .setCode("VIEW_IN_USE")
+            .setMessage("current IDE binding is still active")
+            .build());
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> openView(VIEW.toString(), resumeRequest(DAEMON_INSTANCE, "7"), PRINCIPAL));
+
+    assertEquals("VIEW_IN_USE", error.reason());
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.OPEN_VIEW), actions());
+    assertEquals(7L, snapshot().find(VIEW).orElseThrow().bindingEpoch());
+  }
+
+  @Test
   void resumeReadsAuthoritativeViewOnceWhenItIsNotCached() {
     browserUse.authenticatedOwner = USER_ID;
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
