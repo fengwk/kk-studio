@@ -117,7 +117,8 @@ it('renders on-demand preview, inspector and history actions and clears history 
   fireEvent.click(screen.getByRole('option'))
   fireEvent.click(screen.getByTestId('historical-request-preview'))
   await waitFor(() => expect(screen.getByTestId('preview-request-body')).toHaveTextContent('history'))
-  expect(screen.getByText(/按当前目录、提供商与模型定义重建/)).toBeInTheDocument()
+  // The preview is a structural summary of recorded history; the server's own notice is shown verbatim.
+  expect(screen.getByText(/Preview is reconstructed from the current catalog/)).toBeInTheDocument()
   expect(screen.getByText('规划时刻记录')).toBeInTheDocument()
   expect(screen.queryByText('生成时间')).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '返回详情' }))
