@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -55,6 +56,7 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
 
   @LocalServerPort private int port;
   @Autowired private StudioAccountService accounts;
+  @Autowired private JdbcTemplate jdbc;
   @Autowired private IdeBootstrapTicketService bootstrapTickets;
   @Autowired private IdeViewSnapshotStore snapshots;
 
@@ -66,6 +68,10 @@ class IdeLogoutJettyPostgresIntegrationTest extends WebPostgresTestSupport {
     String username = "ide-logout-" + UUID.randomUUID().toString().substring(0, 8);
     String password = UUID.randomUUID().toString();
     var user = accounts.create(username, password, StudioRole.USER);
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'test', '{}'::jsonb)",
+        ENVIRONMENT_ID.value(),
+        user.id());
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENVIRONMENT_ID, "local-test");
     LocalIdeStream tunnel = new LocalIdeStream(identity);
     when(daemonServer.connectionIdentity(ENVIRONMENT_ID)).thenReturn(Optional.of(identity));
