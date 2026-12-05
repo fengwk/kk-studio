@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
+
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
@@ -29,11 +31,13 @@ class PostgresqlHarnessStoreFixtureResetTest {
         baselineHistory.stream().anyMatch(entry -> entry.startsWith("1|")),
         "template must contain the real V1 migration history");
 
+    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbc);
     jdbc.update(
-        "insert into environment (id, name, note, registration_token_hash, daemon_config)"
-            + " values (?, ?, null, ?, '{\"studioUrl\":\"https://studio.example.com\","
+        "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config)"
+            + " values (?, ?, ?, null, ?, '{\"studioUrl\":\"https://studio.example.com\","
             + "\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
         UUID.randomUUID(),
+        ownerId,
         PROBE_NAME,
         "a".repeat(64));
     jdbc.execute("alter table environment add column " + PROBE_COLUMN + " text");

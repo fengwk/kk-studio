@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import fun.fengwk.kkstudio.platform.environment.EnvironmentChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -43,12 +44,14 @@ class EnvironmentInteractionInvalidationPostgresIntegrationTest extends WebPostg
       UUID environmentId = UUID.randomUUID();
       UUID rootThreadId = UUID.randomUUID();
       assertNotEquals(rootThreadId, environmentId);
+      UUID ownerId = WebAccountTestFixture.adminUserId(jdbc);
       jdbc.update(
-          "insert into environment (id, name, registration_token_hash, daemon_config) values (?, ?,"
+          "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config) values (?, ?, ?,"
               + " encode(sha256(convert_to(?, 'UTF8')), 'hex'),"
               + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
               + "\"lsp\":null,\"proxyUrl\":null}'::jsonb)",
           environmentId,
+          ownerId,
           "notification-routing",
           "test-token-" + environmentId);
       long initialInteractionResyncs = countResyncs(interactionSignals);

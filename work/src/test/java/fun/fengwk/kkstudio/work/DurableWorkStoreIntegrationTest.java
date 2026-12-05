@@ -463,22 +463,31 @@ class DurableWorkStoreIntegrationTest {
   }
 
   private static void seedEnvironment(UUID environmentId) {
+    UUID ownerId = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment (id, name, registration_token_hash, daemon_config)"
-                + " values (?, ?, ?, '{\"studioUrl\":\"https://studio.example.com\","
+            "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')")
+        .params(ownerId, ownerId.toString().replace("-", ""))
+        .update();
+    jdbc.sql(
+            "insert into environment (id, owner_user_id, name, registration_token_hash, daemon_config)"
+                + " values (?, ?, ?, ?, '{\"studioUrl\":\"https://studio.example.com\","
                 + "\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)")
-        .params(environmentId, "env-" + environmentId, "a".repeat(64))
+        .params(environmentId, ownerId, "env-" + environmentId, "a".repeat(64))
         .update();
   }
 
   private static void seedConnection(UUID environmentId, UUID owner, String status) {
     jdbc.sql(
             "insert into environment_connection (environment_id, owner_node_id, lease_token,"
-                + " status, ready_metadata, recent_events, last_seen_at, lease_until)"
-                + " values (?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
+                + " daemon_instance_id, route_generation, daemon_public_key, status, ready_metadata,"
+                + " recent_events, last_seen_at, lease_until)"
+                + " values (?, ?, ?, gen_random_uuid(), gen_random_uuid(),"
+                + " decode(repeat('01', 32), 'hex'), ?, '{}'::jsonb, '[]'::jsonb,"
                 + " statement_timestamp(), statement_timestamp() + interval '30 minutes')"
                 + " on conflict (environment_id) do update set owner_node_id = excluded.owner_node_id,"
-                + " lease_token = excluded.lease_token, status = excluded.status,"
+                + " lease_token = excluded.lease_token, daemon_instance_id = excluded.daemon_instance_id,"
+                + " route_generation = excluded.route_generation,"
+                + " daemon_public_key = excluded.daemon_public_key, status = excluded.status,"
                 + " ready_metadata = excluded.ready_metadata, last_seen_at = excluded.last_seen_at,"
                 + " lease_until = excluded.lease_until")
         .params(environmentId, owner, UUID.randomUUID(), status)

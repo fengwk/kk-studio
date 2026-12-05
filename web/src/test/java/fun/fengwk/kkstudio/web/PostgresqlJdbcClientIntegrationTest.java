@@ -37,6 +37,7 @@ class PostgresqlJdbcClientIntegrationTest extends WebPostgresTestSupport {
 
     Environment row = new Environment();
     row.setId(UUID.randomUUID());
+    row.setOwnerUserId(WebAccountTestFixture.adminUserId(template));
     row.setName("jdbc-client-test");
     row.setRegistrationTokenHash("0".repeat(64));
     DaemonConfigDTO config = new DaemonConfigDTO();

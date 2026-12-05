@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentTestFixtures;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
 import java.net.URI;
@@ -47,13 +48,14 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         new SingleConnectionDataSource(
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcClient = JdbcClient.create(dataSource);
+    UUID ownerId = EnvironmentTestFixtures.insertOwner(jdbcClient);
     jdbcClient
         .sql(
-            "insert into environment (id, name, note, registration_token_hash, daemon_config, version)"
-                + " values (?, 'cluster-env', null, repeat('a', 64),"
+            "insert into environment (id, owner_user_id, name, note, registration_token_hash, daemon_config, version)"
+                + " values (?, ?, 'cluster-env', null, repeat('a', 64),"
                 + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
                 + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, 0)")
-        .params(ENV.value())
+        .params(ENV.value(), ownerId)
         .update();
   }
 
@@ -69,12 +71,16 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         .sql(
             """
             insert into environment_connection
-                (environment_id, owner_node_id, lease_token, status, ready_metadata,
-                 recent_events, last_seen_at, lease_until)
-            values (?, ?, ?, ?, ?::jsonb, '[]'::jsonb, ?, ?)
+                (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                 daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until)
+            values (?, ?, ?, gen_random_uuid(), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
+                ?, ?::jsonb, '[]'::jsonb, ?, ?)
             on conflict (environment_id) do update
             set owner_node_id = excluded.owner_node_id,
                 lease_token = excluded.lease_token,
+                daemon_instance_id = excluded.daemon_instance_id,
+                route_generation = excluded.route_generation,
+                daemon_public_key = excluded.daemon_public_key,
                 status = excluded.status,
                 ready_metadata = excluded.ready_metadata,
                 last_seen_at = excluded.last_seen_at,
@@ -193,10 +199,11 @@ class JdbcClusterNodeRegistryIntegrationTest extends PostgresSchemaSupport {
         .sql(
             """
             insert into environment_connection
-                (environment_id, owner_node_id, lease_token, status, ready_metadata,
-                 recent_events, last_seen_at, lease_until)
-            values (?, ?, ?, 'READY', '{}'::jsonb, '[]'::jsonb,
-                statement_timestamp(), statement_timestamp() + interval '1 hour')
+                (environment_id, owner_node_id, lease_token, daemon_instance_id, route_generation,
+                 daemon_public_key, status, ready_metadata, recent_events, last_seen_at, lease_until)
+            values (?, ?, ?, gen_random_uuid(), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
+                'READY', '{}'::jsonb, '[]'::jsonb, statement_timestamp(),
+                statement_timestamp() + interval '1 hour')
             """)
         .params(ENV.value(), NODE_B, UUID.randomUUID())
         .update();
