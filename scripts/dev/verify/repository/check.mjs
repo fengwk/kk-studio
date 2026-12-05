@@ -36,6 +36,7 @@ const moduleDocuments = [
   'web.md',
   'work.md',
   'workspace.md',
+  'chat-space.md',
 ]
 
 const documentPaths = [
@@ -391,7 +392,7 @@ function extractPomModules(pomRelativePath) {
 
 /**
  * Maven 模块与分层：apps -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
- * `kk-studio-` 前缀；除 workspace 具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
+ * `kk-studio-` 前缀；除空间产品具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
  * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
 const moduleDependencies = {
@@ -424,6 +425,7 @@ const moduleDependencies = {
     'platform-runtime',
   ],
   'apps/workspace': ['common', 'harness-runtime', 'platform-runtime', 'canvas-runtime', 'work'],
+  'apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
   'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
   'plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
@@ -437,6 +439,7 @@ const appArtifactProducts = {
   'canvas-runtime': 'canvas',
   ide: 'ide',
   workspace: 'workspace',
+  'chat-space': 'chat-space',
 }
 
 /** 插件只经平台插件 SPI 接触宿主：Harness contributor/tool 契约、Canvas Function SPI 与共享值类型。 */
@@ -1031,6 +1034,18 @@ function checkTableOwnership() {
         }
         const readOnly = operation === 'from' || operation === 'join'
         if (table === 'durable_work' && readOnly && dependsOnWork) {
+          continue
+        }
+        // ChatSpace 准入只读账号启用状态，不访问认证凭据。
+        if (
+          table === 'studio_user' &&
+          ((operation === 'from' &&
+            relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceAccess.java') ||
+           (operation === 'join' && [
+             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
+             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
+           ].includes(relativePath)))
+        ) {
           continue
         }
         // 远端订阅只有在所属节点的租约也有效时才参与投递。

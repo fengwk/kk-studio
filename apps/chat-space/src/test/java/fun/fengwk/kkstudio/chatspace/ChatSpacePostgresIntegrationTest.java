@@ -1,0 +1,653 @@
+package fun.fengwk.kkstudio.chatspace;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.FilterType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+
+import fun.fengwk.kkstudio.canvas.CanvasDocuments;
+import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunStateCodec;
+import fun.fengwk.kkstudio.canvas.infra.platform.CanvasBlobReleaser;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasCommandDedupJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasDocumentJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionResourcePinJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasFunctionRunJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasGroupJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasNodeJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceJdbcStore;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.CanvasResourceLifecycle;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasChangeNotifier;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionResourcePinRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepository;
+import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
+import fun.fengwk.kkstudio.platform.account.StudioUserLock;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
+import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
+import fun.fengwk.kkstudio.work.DurableWorkStore;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Focused integration coverage of ChatSpace authorization, locking, revocation, and directory
+ * state.
+ */
+@Testcontainers
+class ChatSpacePostgresIntegrationTest {
+  @Container
+  private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:17-alpine");
+
+  private static DriverManagerDataSource dataSource;
+  private AnnotationConfigApplicationContext context;
+  private JdbcClient jdbc;
+  private ChatSpaceService spaces;
+  private ChatSpaceShares shares;
+  private ChatSpaceDirectory directory;
+  private ChatSpaceAccess access;
+
+  @BeforeAll
+  static void migrate() {
+    Flyway.configure()
+        .dataSource(POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())
+        .load()
+        .migrate();
+    dataSource =
+        new DriverManagerDataSource(
+            POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
+  }
+
+  @BeforeEach
+  void openContext() {
+    context = new AnnotationConfigApplicationContext();
+    context.register(
+        TestConfiguration.class,
+        StudioUserLock.class,
+        AgentAccessQuery.class,
+        EnvironmentAccessQuery.class,
+        CanvasDocuments.class,
+        CanvasDocumentJdbcStore.class,
+        CanvasNodeJdbcStore.class,
+        CanvasGroupJdbcStore.class,
+        CanvasCommandDedupJdbcStore.class,
+        PostgresqlCanvasChangeNotifier.class,
+        PostgresqlCanvasStore.class,
+        CanvasResourceJdbcStore.class,
+        PostgresqlCanvasResourceRepository.class,
+        CanvasFunctionRunJdbcStore.class,
+        CanvasFunctionResourcePinJdbcStore.class,
+        PostgresqlCanvasFunctionResourcePinRepository.class,
+        PostgresqlCanvasFunctionRunRepository.class,
+        CanvasResourceLifecycle.class);
+    context.registerBean(JdbcClient.class, () -> JdbcClient.create(dataSource));
+    context.registerBean(
+        JdbcTransactionManager.class, () -> new JdbcTransactionManager(dataSource));
+    context.registerBean(NotificationBus.class, () -> mock(NotificationBus.class));
+    context.registerBean(
+        CanvasFunctionRunStateCodec.class, () -> mock(CanvasFunctionRunStateCodec.class));
+    context.registerBean(DurableWorkStore.class, () -> mock(DurableWorkStore.class));
+    context.registerBean(
+        CanvasBlobReleaser.class, () -> new CanvasBlobReleaser(mock(StorageBlobManager.class)));
+    context.refresh();
+    jdbc = context.getBean(JdbcClient.class);
+    spaces = context.getBean(ChatSpaceService.class);
+    shares = context.getBean(ChatSpaceShares.class);
+    directory = context.getBean(ChatSpaceDirectory.class);
+    access = context.getBean(ChatSpaceAccess.class);
+  }
+
+  @AfterEach
+  void closeContext() {
+    context.close();
+  }
+
+  /** Competing workbench entries must both observe the same committed space and owner. */
+  @Test
+  void defaultWorkbenchCreationIsSingleAndHasOneOwnerUnderConcurrency() throws Exception {
+    UUID actor = user("default-race", false);
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Future<List<ChatSpaceService.Space>> first =
+          pool.submit(
+              () -> {
+                barrier.await();
+                return spaces.openWorkbench(actor, "Default A");
+              });
+      Future<List<ChatSpaceService.Space>> second =
+          pool.submit(
+              () -> {
+                barrier.await();
+                return spaces.openWorkbench(actor, "Default B");
+              });
+      var a = first.get(20, TimeUnit.SECONDS);
+      var b = second.get(20, TimeUnit.SECONDS);
+      assertEquals(1, a.size());
+      assertEquals(a.getFirst().id(), b.getFirst().id());
+      assertEquals(actor, a.getFirst().defaultForUserId());
+      assertEquals(
+          "DEFAULT_SPACE",
+          assertThrows(
+                  DomainException.class,
+                  () -> spaces.setArchived(actor, a.getFirst().id(), 0, true))
+              .reason());
+      assertEquals(
+          "OWNER",
+          jdbc.sql(
+                  "select role from chat_space_member where chat_space_id=:space and user_id=:user")
+              .param("space", a.getFirst().id())
+              .param("user", actor)
+              .query(String.class)
+              .single());
+    }
+  }
+
+  /** Each departure checks ownership after acquiring the same exclusive space lock. */
+  @Test
+  void simultaneousOwnerDeparturesCannotRemoveBothOwners() throws Exception {
+    UUID firstOwner = user("owner-race-a", false);
+    UUID secondOwner = user("owner-race-b", false);
+    UUID space = spaces.create(firstOwner, "Owners").id();
+    spaces.putMember(firstOwner, space, secondOwner, Role.OWNER);
+    var barrier = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Future<Boolean> first = pool.submit(() -> departAfter(barrier, firstOwner, space));
+      Future<Boolean> second = pool.submit(() -> departAfter(barrier, secondOwner, space));
+      assertTrue(first.get(20, TimeUnit.SECONDS) ^ second.get(20, TimeUnit.SECONDS));
+    }
+    assertEquals(
+        1,
+        jdbc.sql(
+                "select count(*) from chat_space_member where chat_space_id=:space and role='OWNER'")
+            .param("space", space)
+            .query(Long.class)
+            .single());
+  }
+
+  /** Studio role does not grant entry or owner powers in a ChatSpace. */
+  @Test
+  void studioAdminHasNoSpacePrivilegeAndDisabledActorIsDenied() {
+    UUID owner = user("role-owner", false);
+    UUID admin = user("role-admin", false, "ADMIN");
+    UUID disabled = user("role-disabled", true);
+    UUID space = spaces.create(owner, "Private").id();
+    DomainException adminDenied =
+        assertThrows(DomainException.class, () -> spaces.requireMember(admin, space));
+    assertEquals("RESOURCE_NOT_FOUND", adminDenied.reason());
+    spaces.putMember(owner, space, admin, Role.MEMBER);
+    assertEquals(
+        "CHAT_SPACE_OWNER_REQUIRED",
+        assertThrows(DomainException.class, () -> spaces.rename(admin, space, 0, "Not allowed"))
+            .reason());
+    assertEquals(
+        "LAST_OWNER",
+        assertThrows(
+                DomainException.class, () -> spaces.putMember(owner, space, owner, Role.MEMBER))
+            .reason());
+    var archived = spaces.setArchived(owner, space, 0, true);
+    assertNotNull(archived.archivedAt());
+    var restored = spaces.setArchived(owner, space, archived.version(), false);
+    assertNull(restored.archivedAt());
+    assertEquals(2L, restored.version());
+    DomainException disabledDenied =
+        assertThrows(DomainException.class, () -> spaces.openWorkbench(disabled, "Denied"));
+    assertEquals("RESOURCE_NOT_FOUND", disabledDenied.reason());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space where default_for_user_id=:user")
+            .param("user", disabled)
+            .query(Long.class)
+            .single());
+  }
+
+  /** Membership alone does not confer personal or shared-asset access. */
+  @Test
+  void assetsAreUsableOnlyByOwnerOrMemberThroughActiveShare() {
+    UUID owner = user("asset-owner", false);
+    UUID member = user("asset-member", false);
+    UUID space = spaces.create(owner, "Assets").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID env = environment(owner, "active");
+    assertTrue(access.canUseEnv(owner, env, null));
+    assertFalse(access.canUseEnv(member, env, space));
+    shares.share(owner, space, AssetKind.ENVIRONMENT, env);
+    assertTrue(access.canUseEnv(member, env, space));
+    assertFalse(access.canUseEnv(member, env, null));
+    assertEquals(
+        "RESOURCE_NOT_FOUND",
+        assertThrows(
+                DomainException.class,
+                () -> shares.share(member, space, AssetKind.ENVIRONMENT, env))
+            .reason());
+    jdbc.sql("update environment set archived_at=current_timestamp where id=:id")
+        .param("id", env)
+        .update();
+    assertFalse(access.canUseEnv(member, env, space));
+    jdbc.sql("update environment set archived_at=null where id=:id").param("id", env).update();
+    jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
+        .param("id", owner)
+        .update();
+    assertFalse(access.canUseEnv(member, env, space));
+    assertFalse(access.canUseEnv(owner, env, space));
+  }
+
+  /** An unshare transaction must wait for in-flight use before it can revoke that use. */
+  @Test
+  void accessShareLockBlocksUnshareUntilAuthorizedUseTransactionEnds() throws Exception {
+    UUID owner = user("lock-owner", false);
+    UUID member = user("lock-member", false);
+    UUID space = spaces.create(owner, "Locking").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    UUID env = environment(owner, "lock-env");
+    shares.share(owner, space, AssetKind.ENVIRONMENT, env);
+    var acquired = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    var manager = context.getBean(PlatformTransactionManager.class);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Future<?> accessTx =
+          pool.submit(
+              () ->
+                  new TransactionTemplate(manager)
+                      .execute(
+                          status -> {
+                            var locked =
+                                access.lockUse(
+                                    member,
+                                    space,
+                                    List.of(new ChatSpaceAccess.Asset(AssetKind.ENVIRONMENT, env)),
+                                    false);
+                            assertEquals(1, locked.size());
+                            assertEquals(Source.SHARED, locked.getFirst().source());
+                            acquired.countDown();
+                            await(release);
+                            return null;
+                          }));
+      assertTrue(acquired.await(10, TimeUnit.SECONDS));
+      Future<?> revoke =
+          pool.submit(() -> shares.unshare(owner, space, AssetKind.ENVIRONMENT, env));
+      try (Connection observer =
+          DriverManager.getConnection(
+              POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword())) {
+        assertTrue(
+            awaitBlockedSpaceLock(observer),
+            "unshare never waited on the active access transaction");
+      } finally {
+        release.countDown();
+      }
+      accessTx.get(10, TimeUnit.SECONDS);
+      revoke.get(10, TimeUnit.SECONDS);
+      assertFalse(
+          jdbc.sql(
+                  "select exists(select 1 from chat_space_environment where chat_space_id=:space and environment_id=:env)")
+              .param("space", space)
+              .param("env", env)
+              .query(Boolean.class)
+              .single());
+    }
+  }
+
+  /**
+   * A remaining member must lose an enabled schedule when its authorization came from the departing
+   * member.
+   */
+  @Test
+  void memberRemovalCascadesSharesAndSuspendsScheduleWorkButKeepsRunHistory() {
+    UUID owner = user("revoke-owner", false);
+    UUID departing = user("revoke-member", false);
+    UUID space = spaces.create(owner, "Revocation").id();
+    spaces.putMember(owner, space, departing, Role.MEMBER);
+    UUID env = environment(departing, "revoke-env");
+    UUID agent = agent(departing, "revoke-agent");
+    shares.share(departing, space, AssetKind.ENVIRONMENT, env);
+    shares.share(departing, space, AssetKind.AGENT, agent);
+    UUID schedule = UUID.randomUUID();
+    jdbc.sql(
+            """
+        insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+          create_request_hash,target_type,agent_id,environment_id,cwd)
+        values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:owner,:hash,'NEW_SESSION',:agent,:env,'/work')
+        """)
+        .param("id", schedule)
+        .param("space", space)
+        .param("owner", owner)
+        .param("hash", "0".repeat(64))
+        .param("agent", agent)
+        .param("env", env)
+        .update();
+    UUID run = UUID.randomUUID();
+    jdbc.sql(
+            """
+        insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result)
+        values (:id,:schedule,:actor,'fixture',current_timestamp,'UTC','SKIPPED')
+        """)
+        .param("id", run)
+        .param("schedule", schedule)
+        .param("actor", owner)
+        .update();
+    jdbc.sql(
+            "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+        .param("id", schedule)
+        .update();
+
+    spaces.removeMember(owner, space, departing);
+
+    assertEquals(
+        0L,
+        jdbc.sql(
+                "select count(*) from chat_space_environment where chat_space_id=:space and shared_by_user_id=:user")
+            .param("space", space)
+            .param("user", departing)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        0L,
+        jdbc.sql(
+                "select count(*) from chat_space_agent where chat_space_id=:space and shared_by_user_id=:user")
+            .param("space", space)
+            .param("user", departing)
+            .query(Long.class)
+            .single());
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", schedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", schedule)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where id=:id")
+            .param("id", run)
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void canvasPlacementsReplayAcrossTreeAdvanceAndDeleteAtomicallyWithCompactedOrder() {
+    UUID owner = user("canvas-placement-owner", false);
+    UUID space = spaces.create(owner, "Canvas placements").id();
+    ChatSpaceCanvases canvases = context.getBean(ChatSpaceCanvases.class);
+    UUID firstKey = UUID.randomUUID();
+    var firstRequest = new ChatSpaceCanvases.CreateRequest(null, "First canvas", 0);
+
+    var first = canvases.create(owner, space, firstKey, firstRequest);
+    var second =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(null, "Second canvas", first.treeVersion()));
+
+    assertEquals(first, canvases.create(owner, space, firstKey, firstRequest));
+    DomainException reusedKey =
+        assertThrows(
+            DomainException.class,
+            () ->
+                canvases.create(
+                    owner,
+                    space,
+                    firstKey,
+                    new ChatSpaceCanvases.CreateRequest(null, "Different title", 0)));
+    assertEquals("IDEMPOTENCY_KEY_REUSED", reusedKey.reason());
+
+    var third =
+        canvases.create(
+            owner,
+            space,
+            UUID.randomUUID(),
+            new ChatSpaceCanvases.CreateRequest(null, "Third canvas", second.treeVersion()));
+    assertEquals(3, third.treeVersion());
+    assertEquals(
+        "First canvas",
+        jdbc.sql("select title from canvas_document where id=:canvas")
+            .param("canvas", first.canvasId())
+            .query(String.class)
+            .single());
+
+    DomainException staleRevision =
+        assertThrows(
+            DomainException.class,
+            () -> canvases.delete(owner, space, second.canvasId(), third.treeVersion(), 1));
+    assertEquals("version_conflict", staleRevision.code().code());
+    assertEquals(3, spaces.requireMember(owner, space).treeVersion());
+    assertEquals(
+        1,
+        jdbc.sql(
+                "select position from chat_space_item where chat_space_id=:space and canvas_id=:canvas")
+            .param("space", space)
+            .param("canvas", second.canvasId())
+            .query(Integer.class)
+            .single());
+    assertEquals(
+        1,
+        jdbc.sql("select count(*) from canvas_document where id=:canvas")
+            .param("canvas", second.canvasId())
+            .query(Long.class)
+            .single());
+
+    assertEquals(4, canvases.delete(owner, space, second.canvasId(), third.treeVersion(), 0));
+    assertEquals(
+        List.of(first.canvasId(), third.canvasId()),
+        jdbc.sql(
+                "select canvas_id from chat_space_item where chat_space_id=:space order by position")
+            .param("space", space)
+            .query(UUID.class)
+            .list());
+    assertEquals(
+        List.of(0, 1),
+        jdbc.sql(
+                "select position from chat_space_item where chat_space_id=:space order by position")
+            .param("space", space)
+            .query(Integer.class)
+            .list());
+    assertEquals(
+        0,
+        jdbc.sql("select count(*) from canvas_document where id=:canvas")
+            .param("canvas", second.canvasId())
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void directoryOrdersSiblingsRejectsCyclesAndStaleVersionsAndPreservesItemBindings() {
+    UUID owner = user("directory-owner", false);
+    UUID member = user("directory-member", false);
+    UUID space = spaces.create(owner, "Directory").id();
+    spaces.putMember(owner, space, member, Role.MEMBER);
+    var first =
+        directory.createGroup(owner, space, new ChatSpaceDirectory.CreateGroup(null, "First", 0));
+    var second =
+        directory.createGroup(
+            owner, space, new ChatSpaceDirectory.CreateGroup(null, "Second", first.treeVersion()));
+    var child =
+        directory.createGroup(
+            owner,
+            space,
+            new ChatSpaceDirectory.CreateGroup(first.group().id(), "Child", second.treeVersion()));
+    assertEquals(
+        List.of(first.group().id(), second.group().id()),
+        directory.list(member, space).groups().stream()
+            .filter(group -> group.parentId() == null)
+            .map(ChatSpaceDirectory.Group::id)
+            .toList());
+    DomainException cycle =
+        assertThrows(
+            DomainException.class,
+            () ->
+                directory.moveGroup(
+                    owner, space, first.group().id(), child.group().id(), 0, child.treeVersion()));
+    assertEquals("GROUP_CYCLE", cycle.reason());
+    DomainException stale =
+        assertThrows(
+            DomainException.class,
+            () ->
+                directory.createGroup(
+                    owner, space, new ChatSpaceDirectory.CreateGroup(null, "Stale", 0)));
+    assertEquals("version_conflict", stale.code().code());
+
+    long reordered =
+        directory.moveGroup(owner, space, second.group().id(), null, 0, child.treeVersion());
+    assertEquals(
+        List.of(second.group().id(), first.group().id()),
+        directory.list(member, space).groups().stream()
+            .filter(group -> group.parentId() == null)
+            .map(ChatSpaceDirectory.Group::id)
+            .toList());
+
+    UUID session = UUID.randomUUID();
+    UUID env = environment(owner, "directory-env");
+    jdbc.sql(
+            "insert into harness_session(id,name,created_at) values (:id,'Session',current_timestamp)")
+        .param("id", session)
+        .update();
+    jdbc.sql(
+            """
+        insert into chat_space_item(chat_space_id,group_id,position,harness_session_id,environment_id,cwd,created_by_user_id)
+        values (:space,:group,0,:session,:env,'/preserved',:owner)
+        """)
+        .param("space", space)
+        .param("group", first.group().id())
+        .param("session", session)
+        .param("env", env)
+        .param("owner", owner)
+        .update();
+    var original = access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow();
+    assertEquals(env, original.environmentId());
+    assertEquals("/preserved", original.cwd());
+    assertFalse(access.canUseEnv(member, env, space));
+    long moved = directory.moveItem(owner, space, session, second.group().id(), 0, reordered);
+    assertEquals(second.group().id(), directory.list(member, space).items().getFirst().groupId());
+    assertEquals(
+        original, access.visiblePlacement(member, ItemKind.SESSION, session).orElseThrow());
+    assertEquals(moved, directory.list(member, space).treeVersion());
+  }
+
+  private boolean departAfter(CyclicBarrier barrier, UUID actor, UUID space) throws Exception {
+    barrier.await();
+    try {
+      spaces.removeMember(actor, space, actor);
+      return true;
+    } catch (DomainException ex) {
+      assertEquals("LAST_OWNER", ex.reason());
+      return false;
+    }
+  }
+
+  private UUID user(String prefix, boolean disabled) {
+    return user(prefix, disabled, "USER");
+  }
+
+  private UUID user(String prefix, boolean disabled, String role) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into studio_user(id,username,password_hash,role,disabled_at) values (:id,:username,'x',:role,case when :disabled then current_timestamp else null end)")
+        .param("id", id)
+        .param("username", prefix + "-" + id.toString().substring(0, 8))
+        .param("role", role)
+        .param("disabled", disabled)
+        .update();
+    return id;
+  }
+
+  private UUID environment(UUID owner, String name) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into environment(id,owner_user_id,name,daemon_config) values (:id,:owner,:name,'{}'::jsonb)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", name + "-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private UUID agent(UUID owner, String name) {
+    UUID id = UUID.randomUUID();
+    jdbc.sql(
+            "insert into agent(id,owner_user_id,name,driver,config) values (:id,:owner,:name,'local','{}'::jsonb)")
+        .param("id", id)
+        .param("owner", owner)
+        .param("name", name + "-" + id.toString().substring(0, 8))
+        .update();
+    return id;
+  }
+
+  private static boolean awaitBlockedSpaceLock(Connection connection) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+    while (System.nanoTime() < deadline) {
+      try (var statement = connection.createStatement();
+          var result =
+              statement.executeQuery(
+                  "select exists(select 1 from pg_stat_activity where wait_event_type='Lock' and query ilike '%chat_space where id%')")) {
+        result.next();
+        if (result.getBoolean(1)) {
+          return true;
+        }
+      }
+      Thread.onSpinWait();
+    }
+    return false;
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      if (!latch.await(10, TimeUnit.SECONDS)) {
+        throw new IllegalStateException("Timed out waiting for lock test release");
+      }
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(ex);
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  @EnableTransactionManagement(proxyTargetClass = true)
+  @ComponentScan(
+      basePackages = "fun.fengwk.kkstudio.chatspace",
+      useDefaultFilters = true,
+      excludeFilters =
+          @ComponentScan.Filter(
+              type = FilterType.ASSIGNABLE_TYPE,
+              classes = TestConfiguration.class))
+  static class TestConfiguration {}
+}
