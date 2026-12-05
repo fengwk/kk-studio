@@ -47,7 +47,7 @@ func validHex(s string) bool {
 // Closing a failed write releases the operation; a published operation is never
 // reusable, even after clean-up or restart.
 func (m *Manager) ReserveUpload(cwd, name string, upload Upload) (*Writer, *Receipt, error) {
-	if !upload.valid() || !validName(name) || len(name) > 240 {
+	if !upload.valid() || !validName(name) || len(name) > 240 || strings.TrimSpace(name) == "" {
 		return nil, nil, ErrUploadInput
 	}
 	return m.reserve(cwd, name, upload.Size, &upload)

@@ -82,6 +82,10 @@ func TestUploadOperationReplayAndReadLease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.now = clock
+	if _, _, _, err := m.OpenRead(r.EntryID); !errors.Is(err, ErrRemoved) {
+		t.Fatalf("removed entry should be unavailable even before expiry: %v", err)
+	}
 	m.now = func() time.Time { return r.ExpiresAt }
 	if w, _, err := m.ReserveUpload(cwd, "file.txt", u); w != nil || !errors.Is(err, ErrExpired) {
 		t.Fatalf("replay republished after cleanup: %v, %v", w, err)
