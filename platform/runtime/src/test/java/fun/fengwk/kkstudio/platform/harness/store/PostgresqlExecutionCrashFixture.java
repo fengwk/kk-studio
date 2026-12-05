@@ -220,7 +220,10 @@ public final class PostgresqlExecutionCrashFixture {
     dataSource.setUsername(required(config, "username"));
     dataSource.setPassword(required(config, "password"));
     return new PostgresqlBuiltinHarnessStore(
-        dataSource, new DataSourceTransactionManager(dataSource), UUID::randomUUID);
+        dataSource,
+        new DataSourceTransactionManager(dataSource),
+        UUID::randomUUID,
+        PostgresqlHarnessStoreFixture.notificationBus(dataSource));
   }
 
   private static Properties loadConfig(Path path) throws IOException {

@@ -33,6 +33,14 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 链路追踪采用 Spring Boot 4 官方 Micrometer Tracing（OpenTelemetry 桥接与 W3C 上下文传播）。
 
+## NotificationBus
+
+Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNotificationBus`。通知是尽力而为的跨节点提示，不承载业务事实；订阅方通过 resync 回调重读数据库事实。发布在当前事务中登记，提交后发送，回滚不发送。重复 resync 请求会合并；连接重建或检测到通知缺口时触发订阅方 resync，但无法保证识别所有静默丢失。
+
+实现使用两条 LISTEN 连接：高频 `harness_realtime` 与 `harness_stream_catchup` 由专用连接承载，所有其它控制类 topic 共用另一条连接。Work dispatcher 的周期 poll 保持启用，通知只降低唤醒延迟。
+
+Work 和 Harness 通过总线发布；系统设置、Environment、Plugin 配置及 Workspace / Canvas 失效在各自写入事务中直接发布 PostgreSQL 通知，接收都走总线。
+
 ## 按用例定位源码
 
 | 目录 | 入口与职责 |
@@ -50,8 +58,8 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 | [harness/builtin/query](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/query) | Builtin 请求体预览与结构化模型请求调试，只读复用发送路径的规划和物化 |
 | [harness/builtin/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/realtime) | Builtin 流式追帧：durable 快照 + active owner attempt fence，本地优先、跨节点单次严格 envelope |
 | [harness/realtime](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/realtime) | 实时事件传输：PostgreSQL 通道与订阅注册、严格帧编解码、跨节点 payload 回拉与有界缓冲 |
-| [harness/notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification) | 实现公开变更订阅：四个 LISTEN channel 协议、Thread version 的权威 cursor、payload 解析与 resync |
-| [notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification) | 与业务无关的订阅容器、通用版本推送与 NOTIFY 失效分发基座，供 Harness、Canvas 与 Environment 生产方组合 |
+| [harness/notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification) | 实现公开变更订阅：四个通知 channel 协议、Thread version 的权威 cursor、payload 解析与 resync |
+| [notification](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification) | `NotificationBus` 的 PostgreSQL 运行时实现，以及与业务无关的订阅容器、通用版本推送与失效分发基座 |
 | [harness/task](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task) | Prompt 拼接与子 Agent 分支设置 |
 | [harness/read](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/read) | Skill URI、Session 授权 Blob 文本、本地路径路由与文本窗口 |
 | [agenttask](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/agenttask) | 子代理与独立任务的票据接受、结果观察与按 Thread 停止 |
@@ -95,7 +103,7 @@ channel 名只在
 [`HarnessNotificationChannel`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification/HarnessNotificationChannel.java)
 定义一次，写事务按它投递，订阅源按同一常量监听；组合根只按
 [`HarnessNotificationBinding`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/notification/HarnessNotificationBinding.java)
-的 channel 与回调装配统一 LISTEN 连接，不需要知道 payload 协议。
+的 channel 与回调订阅到 `NotificationBus`，不需要知道 payload 协议；连接生命周期与重连由总线实现管理。
 Thread version 的注册与分发复用 `platform.notification` 的
 [`VersionNotificationHub`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/notification/VersionNotificationHub.java)：
 订阅先注册 consumer，再经 `HarnessRuntime` 的 version 窄查询给出初始 cursor；畸形 payload 与重连退化为 resync，未知 Thread
@@ -183,7 +191,7 @@ Entry 叶子优先逐层删除，Session 单独删除。
 
 `durable_work` 以 `(target_type, target_id)` 为主键，含 `available_at`、`wake_version`、
 `lease_token`、`lease_until` 和 `required_environment_id`。Harness 与 Canvas 共用 [`DurableWorkStore`](../../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java)
-的 SQL，按 target type 过滤；变为可领取时在事务内向 `durable_work` 通知目标类型。
+的 SQL，按 target type 过滤；变为可领取时在当前事务中经 `NotificationBus` 登记对应 target type 的通知，由总线在事务提交后发送。
 `WorkStore.request` 要求已锁 owning Thread：插入时使用数据库时间和版本 1；冲突时取较早 available_at、
 递增 wake_version 且保留租约。`WorkStore.reschedule` 使用数据库时间加非负整毫秒延迟，清空租约并保留
 wake_version；认领后存在新 wake 时保留较早的 available_at。Workspace 定时规则不另存下一次到期列，
@@ -203,7 +211,7 @@ Dispatcher 为每次 claim 开一个独立短事务，因此 claim 与 heartbeat
 token/deadline 决定谁仍拥有，三者互不替代。
 
 `WorkStore.lockClaimed` 校验 token 与未过期租约；`WorkStore.renew` 以数据库时间延长且从不缩短租约。
-`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务内通知；
+`WorkStore.release` 在 token 围栏下清空租约，必要时将未来 available_at 拉回当前，并在事务中登记通知；
 此通用行为不用于归还未开工的 SCHEDULE claim。SCHEDULE 归还只清空有效租约，保持 due 与 wake_version 不变并沿用已有通知，
 到期时再次触发；token 失配或过期则不释放。规则改期时由任务事务替换 Work，claim、续租和接管不改变待处理排期。
 `WorkStore.complete` 在同一事务中检查 token 与领取时 wake_version：无新 wake 则删除行，

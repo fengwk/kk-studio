@@ -1,13 +1,10 @@
 package fun.fengwk.kkstudio.platform.harness.realtime;
 
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementCallback;
-
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 
 import java.nio.charset.StandardCharsets;
-import java.sql.Array;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -32,23 +29,17 @@ public final class PostgresqlRealtimeEventSink implements RealtimeEventSink {
   /** 单次批量 NOTIFY 往返的编码后 payload 字节上界。 */
   static final int MAX_BATCH_BYTES = 256 * 1024;
 
-  private static final String NOTIFY_SQL = "select pg_notify(?, ?)";
-  private static final String NOTIFY_BATCH_SQL =
-      "select pg_notify(?, payload)"
-          + " from unnest(?::text[]) with ordinality as t(payload, ord)"
-          + " order by ord";
-
-  private final JdbcTemplate jdbcTemplate;
+  private final NotificationBus notificationBus;
   private final RealtimeNotificationCodec notificationCodec;
   private final UUID originNodeId;
   private final RealtimePayloadBuffer payloadBuffer;
 
   public PostgresqlRealtimeEventSink(
-      JdbcTemplate jdbcTemplate,
+      NotificationBus notificationBus,
       RealtimeNotificationCodec notificationCodec,
       UUID originNodeId,
       RealtimePayloadBuffer payloadBuffer) {
-    this.jdbcTemplate = Objects.requireNonNull(jdbcTemplate, "jdbcTemplate");
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
     this.notificationCodec = Objects.requireNonNull(notificationCodec, "notificationCodec");
     this.originNodeId = Objects.requireNonNull(originNodeId, "originNodeId");
     this.payloadBuffer = Objects.requireNonNull(payloadBuffer, "payloadBuffer");
@@ -58,14 +49,7 @@ public final class PostgresqlRealtimeEventSink implements RealtimeEventSink {
   public void append(RealtimeEvent event) {
     Objects.requireNonNull(event, "event");
     String notification = encode(event);
-    PreparedStatementCallback<Void> notify =
-        statement -> {
-          statement.setString(1, PostgresqlRealtimeChannel.NAME);
-          statement.setString(2, notification);
-          statement.execute();
-          return null;
-        };
-    jdbcTemplate.execute(NOTIFY_SQL, notify);
+    notificationBus.publish(PostgresqlRealtimeChannel.NAME, notification);
   }
 
   /** 按入参顺序批量发布：每个有界分块恰好一次 SQL 往返，块内每个事件仍使用各自独立的 envelope，整体顺序与逐条 {@link #append} 一致。 */
@@ -99,25 +83,7 @@ public final class PostgresqlRealtimeEventSink implements RealtimeEventSink {
     if (notifications.isEmpty()) {
       return;
     }
-    PreparedStatementCallback<Void> notify =
-        statement -> {
-          Array payloads = null;
-          try {
-            payloads =
-                statement
-                    .getConnection()
-                    .createArrayOf("text", notifications.toArray(String[]::new));
-            statement.setString(1, PostgresqlRealtimeChannel.NAME);
-            statement.setArray(2, payloads);
-            statement.execute();
-          } finally {
-            if (payloads != null) {
-              payloads.free();
-            }
-          }
-          return null;
-        };
-    jdbcTemplate.execute(NOTIFY_BATCH_SQL, notify);
+    notificationBus.publishAll(PostgresqlRealtimeChannel.NAME, notifications);
   }
 
   /**

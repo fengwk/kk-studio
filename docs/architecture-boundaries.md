@@ -2,11 +2,11 @@
 
 [系统设计](system-design.md)描述模块应该负责什么。修改跨模块行为时，优先看两件事：一个模块能否改变另一个模块的对外行为，以及二者是否必须共享同一笔事务。包的行数和双向导入可以帮助定位，不能单独回答这两个问题。
 
-## 一处已影响行为的接线
+## 通知提示与调度边界
 
-Workspace 要求重新处理一个**已经到期**的 `SCHEDULE` 时，[Work 存储](../work/src/main/java/fun/fengwk/kkstudio/work/DurableWorkStore.java)会在写事务中发送带类型的 PostgreSQL 通知；例如，节点归还一个尚未开工的到期任务。[Web 分发](../web/src/main/java/fun/fengwk/kkstudio/web/events/ApplicationEventConfiguration.java)只单独识别 `CANVAS_RUN`，其余通知唤醒 Harness。LISTEN 重连也只补唤醒 Canvas 和 Harness。两条路径都漏了 Schedule。
+[Durable Work](modules/work.md#唤醒)通过事务感知的 `NotificationBus` 发布到期 Work 提示：payload 是 Work 类型，当前 `THREAD` / `TOOL` / `MODEL` 由 Harness 处理，`CANVAS_RUN` 由 Canvas 处理，`SCHEDULE` 由当前 Workspace 定时调度器处理；未知类型忽略。LISTEN 重连时唤醒所有已装配调度器，周期 poll 继续运行。提示在事务提交后发送，但属于尽力通知，不保证发现静默丢失；任务事实仍由数据库 Work 行保存。
 
-丢的是低延迟唤醒，不是任务。Harness 只领取自己注册的类型；[Schedule 调度器](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/ScheduleDispatcher.java)仍按一秒间隔扫描自己的持久任务。未来排期在时钟到点时本来就不产生通知。修复的验收条件是：`SCHEDULE` 通知只唤醒 Schedule，重连唤醒全部调度器；仅验证“任务最终执行”无法发现接错。
+总线统一接收控制类通知。系统设置、Environment、Plugin 配置以及 Workspace / Canvas 失效由各自的写入事务直接发出 PostgreSQL 通知。
 
 ## 切换浏览器标签会重载 IDE 文档
 

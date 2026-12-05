@@ -10,10 +10,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.UncategorizedSQLException;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.PreparedStatementCallback;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -32,13 +30,10 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 
 import java.io.IOException;
 import java.io.OutputStream;
-import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
-import java.sql.PreparedStatement;
-import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -52,6 +47,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /** 端到端：owner sink 写出 REFERENCE，接收节点通过真实 JDK HttpServer 内部认证回拉完整 unicode ToolPartial，并在本地只投递一次。 */
 class RealtimePayloadClusterRoundTripTest {
@@ -117,14 +113,15 @@ class RealtimePayloadClusterRoundTripTest {
         envelope.getBytes(StandardCharsets.UTF_8).length > MAX_NOTIFICATION_BYTES,
         "fixture must take the oversize path");
 
-    RecordingJdbcTemplate jdbc = new RecordingJdbcTemplate();
+    RecordingNotificationBus notificationBus = new RecordingNotificationBus();
     PostgresqlRealtimeEventSink ownerSink =
-        new PostgresqlRealtimeEventSink(jdbc, codec, OWNER, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus, codec, OWNER, payloadBuffer);
     ownerSink.append(event);
+    String publishedPayload = notificationBus.payload;
 
     RealtimeNotificationCodec.Envelope.Reference reference =
         assertInstanceOf(
-            RealtimeNotificationCodec.Envelope.Reference.class, codec.decode(jdbc.payload));
+            RealtimeNotificationCodec.Envelope.Reference.class, codec.decode(publishedPayload));
     assertEquals(OWNER, reference.originNodeId());
     assertEquals(THREAD, reference.threadId());
     assertEquals(canonical, payloadBuffer.get(reference.payloadId()).orElseThrow().canonicalJson());
@@ -145,11 +142,11 @@ class RealtimePayloadClusterRoundTripTest {
     try (receiver) {
       receiver.subscribe(THREAD, received::add, () -> {});
 
-      receiver.onNotification(jdbc.payload);
+      receiver.onNotification(publishedPayload);
       awaitResolved();
 
       assertEquals(List.of(event), received);
-      assertEquals(PostgresqlRealtimeEventSource.CHANNEL, jdbc.channel);
+      assertEquals(PostgresqlRealtimeEventSource.CHANNEL, notificationBus.channel);
       assertEquals(1, requests.get());
     }
   }
@@ -282,39 +279,26 @@ class RealtimePayloadClusterRoundTripTest {
         NOW);
   }
 
-  /** 只接收单条 pg_notify 的 JdbcTemplate 替身；reference 内容即真实通知 payload。 */
-  private static final class RecordingJdbcTemplate extends JdbcTemplate {
+  /** Captures the published realtime envelope for the cluster payload round trip. */
+  private static final class RecordingNotificationBus implements NotificationBus {
 
     private String payload;
     private String channel;
 
     @Override
-    public <T> T execute(String sql, PreparedStatementCallback<T> action) {
-      PreparedStatement statement =
-          (PreparedStatement)
-              Proxy.newProxyInstance(
-                  PreparedStatement.class.getClassLoader(),
-                  new Class<?>[] {PreparedStatement.class},
-                  (proxy, method, args) -> {
-                    if (method.getName().equals("setString")) {
-                      int index = (int) args[0];
-                      if (index == 1) {
-                        channel = (String) args[1];
-                      } else if (index == 2) {
-                        payload = (String) args[1];
-                      }
-                      return null;
-                    }
-                    if (method.getName().equals("execute")) {
-                      return true;
-                    }
-                    return null;
-                  });
-      try {
-        return action.doInPreparedStatement(statement);
-      } catch (SQLException error) {
-        throw new UncategorizedSQLException("cannot execute realtime notification", sql, error);
-      }
+    public void publish(String topic, String payload) {
+      this.channel = topic;
+      this.payload = payload;
+    }
+
+    @Override
+    public void publishAll(String topic, List<String> payloads) {
+      throw new UnsupportedOperationException("round-trip fixture publishes one event");
+    }
+
+    @Override
+    public void subscribe(String topic, Consumer<String> onMessage, Runnable onResync) {
+      throw new UnsupportedOperationException("publisher fixture");
     }
   }
 

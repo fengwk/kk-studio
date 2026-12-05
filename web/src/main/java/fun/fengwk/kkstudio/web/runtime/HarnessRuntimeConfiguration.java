@@ -10,6 +10,7 @@ import org.springframework.context.annotation.DependsOn;
 import org.springframework.context.annotation.Import;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
 import fun.fengwk.kkstudio.harness.builtin.processor.ModelProcessor;
@@ -49,6 +50,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.resource.StoragePluginResourceGat
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
+import fun.fengwk.kkstudio.work.WorkNotifications;
 
 import javax.sql.DataSource;
 
@@ -97,8 +99,11 @@ public class HarnessRuntimeConfiguration {
 
   @Bean
   public PostgresqlBuiltinHarnessStore harnessStore(
-      DataSource dataSource, PlatformTransactionManager transactionManager) {
-    return new PostgresqlBuiltinHarnessStore(dataSource, transactionManager, UUID::randomUUID);
+      DataSource dataSource,
+      PlatformTransactionManager transactionManager,
+      NotificationBus notificationBus) {
+    return new PostgresqlBuiltinHarnessStore(
+        dataSource, transactionManager, UUID::randomUUID, notificationBus);
   }
 
   /**
@@ -248,13 +253,20 @@ public class HarnessRuntimeConfiguration {
       @Qualifier("harnessDispatcherPollScheduler") ScheduledExecutorService pollScheduler,
       ThreadProcessor threadProcessor,
       ToolProcessor toolProcessor,
-      DriverRegistry driverRegistry) {
+      DriverRegistry driverRegistry,
+      NotificationBus notifications) {
     Map<WorkTargetType, Consumer<ClaimedWork>> handlers = new HashMap<>();
     handlers.put(WorkTargetType.THREAD, threadProcessor::process);
     handlers.put(WorkTargetType.TOOL, toolProcessor::process);
     handlers.putAll(driverRegistry.workHandlers());
-    return new HarnessWorkDispatcher(
-        nodeInstanceId, store, config, drainExecutor, workerExecutor, pollScheduler, handlers);
+    var dispatcher =
+        new HarnessWorkDispatcher(
+            nodeInstanceId, store, config, drainExecutor, workerExecutor, pollScheduler, handlers);
+    WorkNotifications.subscribe(
+        notifications,
+        handlers.keySet().stream().map(WorkTargetType::value).toList(),
+        dispatcher::wake);
+    return dispatcher;
   }
 
   @Bean

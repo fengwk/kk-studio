@@ -16,6 +16,7 @@ import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.platform.cluster.ClusterProperties;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -88,7 +89,12 @@ class RealtimeSubscriptionNotificationIntegrationTest extends PostgresSchemaSupp
             NODE_A,
             codec,
             new PostgresqlRealtimeEventSource(),
-            new PostgresqlRealtimeEventSink(jdbcTemplate, codec, NODE_A, payloadBuffer),
+            new PostgresqlRealtimeEventSink(
+                new PostgresNotificationBus(
+                    jdbcTemplate, () -> Duration.ofMillis(100), () -> Duration.ofSeconds(1)),
+                codec,
+                NODE_A,
+                payloadBuffer),
             threadId -> publisher.get().hasRemoteSubscription(threadId),
             (origin, threadId, payloadId) -> {
               throw new AssertionError("small event must not fetch an oversize payload");

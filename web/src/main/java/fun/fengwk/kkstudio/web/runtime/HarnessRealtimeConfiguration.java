@@ -5,11 +5,11 @@ import io.micrometer.context.ContextSnapshotFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
@@ -25,8 +25,6 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeNotificationCodec;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-
-import javax.sql.DataSource;
 
 import java.net.http.HttpClient;
 import java.util.UUID;
@@ -54,7 +52,7 @@ public class HarnessRealtimeConfiguration {
   /** 本地优先总线同时作为 Runtime 的 sink 与浏览器订阅的 source；REFERENCE 回拉在总线自有的虚拟线程上执行，随总线关闭。 */
   @Bean(destroyMethod = "close")
   public RealtimeBus realtimeBus(
-      DataSource dataSource,
+      NotificationBus notificationBus,
       RealtimeNotificationCodec notificationCodec,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeSubscriptionService realtimeSubscriptions,
@@ -63,7 +61,6 @@ public class HarnessRealtimeConfiguration {
       @Qualifier("clusterInternalHttpClient") HttpClient clusterInternalHttpClient,
       RealtimePayloadBuffer realtimePayloadBuffer,
       ContextSnapshotFactory contextSnapshotFactory) {
-    JdbcTemplate jdbcTemplate = new JdbcTemplate(dataSource);
     ClusterRealtimePayloadClient payloadClient =
         new ClusterRealtimePayloadClient(
             clusterInternalHttpClient, clusterInternalAuthentication, clusterNodeRegistry);
@@ -72,7 +69,7 @@ public class HarnessRealtimeConfiguration {
         notificationCodec,
         new PostgresqlRealtimeEventSource(),
         new PostgresqlRealtimeEventSink(
-            jdbcTemplate, notificationCodec, nodeInstanceId, realtimePayloadBuffer),
+            notificationBus, notificationCodec, nodeInstanceId, realtimePayloadBuffer),
         realtimeSubscriptions::hasRemoteSubscription,
         payloadClient::fetch,
         realtimePayloadBuffer,
@@ -97,7 +94,7 @@ public class HarnessRealtimeConfiguration {
       HarnessRuntime runtime,
       ModelCheckpointRequester checkpointRequester,
       ClusterNodePresence clusterNodePresence,
-      DataSource dataSource,
+      NotificationBus notificationBus,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       HarnessStreamCatchupNotificationCodec notificationCodec,
       ResourceAccess resourceAccess,
@@ -109,7 +106,7 @@ public class HarnessRealtimeConfiguration {
         runtime,
         checkpointRequester,
         clusterNodePresence,
-        new JdbcTemplate(dataSource),
+        notificationBus,
         nodeInstanceId,
         notificationCodec,
         resourceAccess,

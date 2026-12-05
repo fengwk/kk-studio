@@ -8,14 +8,17 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.utility.DockerImageName;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
 import javax.sql.DataSource;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -70,7 +73,13 @@ final class PostgresqlHarnessStoreFixture {
 
   static HarnessStore create(DataSource dataSource) {
     PlatformTransactionManager transactionManager = new DataSourceTransactionManager(dataSource);
-    return new PostgresqlBuiltinHarnessStore(dataSource, transactionManager, idGenerator());
+    return new PostgresqlBuiltinHarnessStore(
+        dataSource, transactionManager, idGenerator(), notificationBus(dataSource));
+  }
+
+  static NotificationBus notificationBus(DataSource dataSource) {
+    return new PostgresNotificationBus(
+        dataSource, () -> Duration.ofSeconds(1), () -> Duration.ofSeconds(1));
   }
 
   static Supplier<UUID> idGenerator() {

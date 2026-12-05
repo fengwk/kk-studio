@@ -20,11 +20,14 @@ import fun.fengwk.kkstudio.canvas.infra.platform.CanvasPlatformAutoConfiguration
 import fun.fengwk.kkstudio.canvas.infra.platform.PlatformCanvasFunctionBlobAccess;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
 import fun.fengwk.kkstudio.canvas.testing.TestCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.PlatformAutoConfiguration;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
@@ -42,6 +45,13 @@ import java.util.UUID;
       CanvasHttpAutoConfiguration.class
     })
 public class CanvasInfraTestApplication {
+
+  /** Uses the production publisher for PostgreSQL transaction-aware notification assertions. */
+  @Bean
+  NotificationBus canvasTestNotificationBus(JdbcTemplate jdbc) {
+    return new PostgresNotificationBus(
+        jdbc, () -> Duration.ofMillis(100), () -> Duration.ofMillis(100));
+  }
 
   /** 宿主负责成员授权；独立 Canvas 测试只验证领域事务。 */
   @Bean

@@ -6,6 +6,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.account.AccountScheduleSuspension;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
@@ -18,9 +19,11 @@ public class WorkspaceScheduleSuspension implements AccountScheduleSuspension {
   private final JdbcClient jdbc;
   private final DurableWorkStore work;
 
-  public WorkspaceScheduleSuspension(JdbcClient jdbc, PlatformTransactionManager transactions) {
+  public WorkspaceScheduleSuspension(
+      JdbcClient jdbc, PlatformTransactionManager transactions, NotificationBus notificationBus) {
     this.jdbc = jdbc;
-    this.work = new DurableWorkStore("SCHEDULE", jdbc, transactions);
+    this.work =
+        new DurableWorkStore(WorkspaceSchedules.WORK_TYPE, jdbc, transactions, notificationBus);
   }
 
   @Override

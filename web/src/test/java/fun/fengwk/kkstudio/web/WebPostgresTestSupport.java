@@ -4,7 +4,6 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.postgresql.Driver;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.SmartLifecycle;
@@ -21,11 +20,11 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
-import fun.fengwk.kkstudio.web.events.postgresql.PostgresqlNotificationLoop;
 import fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
 
@@ -57,7 +56,7 @@ import java.util.UUID;
  * </ul>
  *
  * <p>Schema 重置与后台数据库任务互斥：重置会 drop 并重建 {@code public} schema，因此 {@link #resetAndApplySchema} 先暂停本
- * Context 中确已运行的数据库后台生命周期（两个 PostgreSQL notification loop、插件目录对账、凭据刷新、存储维护）， 待 schema 与 fixture
+ * Context 中确已运行的数据库后台生命周期（PostgreSQL notification bus、插件目录对账、凭据刷新、存储维护）， 待 schema 与 fixture
  * seed/配置全部恢复后，只重启原先运行的那一组。这里按具体 bean 暂停而不是枚举全部 Spring 生命周期，也不永久 {@code close} 它们，因此 Web 服务器与本测试私有
  * Processor 执行器不受影响。
  *
@@ -113,13 +112,7 @@ public abstract class WebPostgresTestSupport {
 
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials adminCredentials;
 
-  @Autowired
-  @Qualifier("postgresqlNotificationLoop")
-  private PostgresqlNotificationLoop postgresqlNotificationLoop;
-
-  @Autowired
-  @Qualifier("realtimeNotificationLoop")
-  private PostgresqlNotificationLoop realtimeNotificationLoop;
+  @Autowired private PostgresNotificationBus notificationBus;
 
   @Autowired private PluginCatalogRefresher pluginCatalogRefresher;
 
@@ -181,8 +174,7 @@ public abstract class WebPostgresTestSupport {
   /** 与共享 Schema 直接竞争的后台生命周期；不枚举或停止其他 Spring 生命周期和服务器。 */
   private List<SmartLifecycle> databaseLifecycles() {
     return List.of(
-        postgresqlNotificationLoop,
-        realtimeNotificationLoop,
+        notificationBus,
         pluginCatalogRefresher,
         pluginCredentialRefreshDispatcher,
         storageMaintenance);

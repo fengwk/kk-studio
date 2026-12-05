@@ -22,6 +22,7 @@ import org.testcontainers.utility.DockerImageName;
 
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 
 import javax.sql.DataSource;
 
@@ -102,7 +103,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   void batchDeliversEveryEnvelopeInInputOrder() throws Exception {
     CountingJdbcTemplate counting = new CountingJdbcTemplate(jdbcTemplate);
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(counting, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus(counting), codec, ORIGIN, payloadBuffer);
     List<RealtimeEvent> events = modelDeltas(50);
 
     transactionTemplate.executeWithoutResult(status -> sink.appendAll(events));
@@ -117,7 +118,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   void batchSplittingByEventCountBoundPreservesGlobalOrder() throws Exception {
     CountingJdbcTemplate counting = new CountingJdbcTemplate(jdbcTemplate);
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(counting, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus(counting), codec, ORIGIN, payloadBuffer);
     int total = PostgresqlRealtimeEventSink.MAX_BATCH_EVENTS + 7;
     List<RealtimeEvent> events = modelDeltas(total);
 
@@ -133,7 +134,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   void batchSplittingByByteBoundPreservesOrder() throws Exception {
     CountingJdbcTemplate counting = new CountingJdbcTemplate(jdbcTemplate);
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(counting, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus(counting), codec, ORIGIN, payloadBuffer);
     String filler = "x".repeat(7000);
     int total = 40;
     List<RealtimeEvent> events = new ArrayList<>();
@@ -157,7 +158,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   void oversizedEventInsideBatchDegradesToReferenceWithoutLosingOthers() throws Exception {
     CountingJdbcTemplate counting = new CountingJdbcTemplate(jdbcTemplate);
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(counting, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus(counting), codec, ORIGIN, payloadBuffer);
     RealtimeEvent.ModelDelta oversized = modelDelta("界".repeat(3000), 2L);
     RealtimeEvent.ModelDelta first = modelDelta("before", 1L);
     RealtimeEvent.ModelDelta last = modelDelta("after", 3L);
@@ -185,7 +186,7 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   void rolledBackBatchAndSingleAppendProduceNoNotifications() throws Exception {
     CountingJdbcTemplate counting = new CountingJdbcTemplate(jdbcTemplate);
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(counting, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(notificationBus(counting), codec, ORIGIN, payloadBuffer);
 
     assertThrowsRollback(
         () ->
@@ -206,7 +207,8 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   @Test
   void committedBatchAfterRollbackIsStillDeliveredInOrder() throws Exception {
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(jdbcTemplate, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(
+            notificationBus(jdbcTemplate), codec, ORIGIN, payloadBuffer);
 
     assertThrowsRollback(
         () ->
@@ -227,7 +229,8 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
   @Test
   void committedBatchReachesSourceSubscribersWithoutResync() throws Exception {
     PostgresqlRealtimeEventSink sink =
-        new PostgresqlRealtimeEventSink(jdbcTemplate, codec, ORIGIN, payloadBuffer);
+        new PostgresqlRealtimeEventSink(
+            notificationBus(jdbcTemplate), codec, ORIGIN, payloadBuffer);
     UUID threadId = id(1L);
     List<RealtimeEvent> received = new ArrayList<>();
     AtomicInteger resyncs = new AtomicInteger();
@@ -338,20 +341,27 @@ class PostgresqlRealtimeEventSinkIntegrationTest {
         POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
   }
 
+  /**
+   * Create the production publisher without starting its LISTEN lifecycle for publish-only tests.
+   */
+  static PostgresNotificationBus notificationBus(JdbcTemplate jdbcTemplate) {
+    return new PostgresNotificationBus(
+        jdbcTemplate, () -> Duration.ofMillis(100), () -> Duration.ofSeconds(1));
+  }
+
   /** 委托真实 JdbcTemplate 并统计 SQL 往返次数，用于验证分块边界。 */
   private static final class CountingJdbcTemplate extends JdbcTemplate {
 
-    private final JdbcTemplate delegate;
     private int executions;
 
     CountingJdbcTemplate(JdbcTemplate delegate) {
-      this.delegate = delegate;
+      super(delegate.getDataSource());
     }
 
     @Override
     public <T> T execute(String sql, PreparedStatementCallback<T> action) {
       executions++;
-      return delegate.execute(sql, action);
+      return super.execute(sql, action);
     }
   }
 }

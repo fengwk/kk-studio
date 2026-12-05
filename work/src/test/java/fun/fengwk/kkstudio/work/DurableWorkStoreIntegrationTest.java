@@ -67,10 +67,10 @@ class DurableWorkStoreIntegrationTest {
     jdbc.sql("delete from durable_work").update();
     jdbc.sql("delete from environment_connection").update();
     jdbc.sql("delete from environment").update();
-    issues = new DurableWorkStore("ISSUE", jdbc, transactions);
-    tools = new DurableWorkStore("TOOL", jdbc, transactions);
-    canvasRuns = new DurableWorkStore("CANVAS_RUN", jdbc, transactions);
-    schedules = new DurableWorkStore("SCHEDULE", jdbc, transactions);
+    issues = store("ISSUE", jdbc);
+    tools = store("TOOL", jdbc);
+    canvasRuns = store("CANVAS_RUN", jdbc);
+    schedules = store("SCHEDULE", jdbc);
   }
 
   /** 重复请求递增 wakeVersion 并把未来 due 拉回数据库此刻；不同 target type 互不可见。 */
@@ -345,14 +345,13 @@ class DurableWorkStoreIntegrationTest {
                 assertEquals("55P03", blocked.getSQLState());
                 // 使用独立连接，不加入持锁事务。
                 DurableWorkStore competingStore =
-                    new DurableWorkStore(
+                    store(
                         "ISSUE",
                         JdbcClient.create(
                             new DriverManagerDataSource(
                                 POSTGRES.getJdbcUrl(),
                                 POSTGRES.getUsername(),
-                                POSTGRES.getPassword())),
-                        transactions);
+                                POSTGRES.getPassword())));
                 assertTrue(competingStore.claimNext(UUID.randomUUID(), LEASE).isEmpty());
               });
       try (var result = statement.executeQuery(lock)) {
@@ -443,18 +442,12 @@ class DurableWorkStoreIntegrationTest {
   @Test
   void rejectsInvalidArguments() {
     UUID id = UUID.randomUUID();
-    assertThrows(
-        IllegalArgumentException.class, () -> new DurableWorkStore(" ", jdbc, transactions));
-    assertThrows(
-        IllegalArgumentException.class, () -> new DurableWorkStore(null, jdbc, transactions));
-    assertThrows(
-        IllegalArgumentException.class, () -> new DurableWorkStore("custom", jdbc, transactions));
-    assertThrows(
-        IllegalArgumentException.class, () -> new DurableWorkStore("_CUSTOM", jdbc, transactions));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new DurableWorkStore("A".repeat(17), jdbc, transactions));
-    assertDoesNotThrow(() -> new DurableWorkStore("CUSTOM_DRIVER", jdbc, transactions));
+    assertThrows(IllegalArgumentException.class, () -> store(" ", jdbc));
+    assertThrows(IllegalArgumentException.class, () -> store(null, jdbc));
+    assertThrows(IllegalArgumentException.class, () -> store("custom", jdbc));
+    assertThrows(IllegalArgumentException.class, () -> store("_CUSTOM", jdbc));
+    assertThrows(IllegalArgumentException.class, () -> store("A".repeat(17), jdbc));
+    assertDoesNotThrow(() -> store("CUSTOM_DRIVER", jdbc));
     assertThrows(NullPointerException.class, () -> issues.request(null));
     assertThrows(
         IllegalArgumentException.class, () -> issues.claimNext(UUID.randomUUID(), Duration.ZERO));
@@ -490,6 +483,27 @@ class DurableWorkStoreIntegrationTest {
                 + " lease_until = excluded.lease_until")
         .params(environmentId, owner, UUID.randomUUID(), status)
         .update();
+  }
+
+  private static DurableWorkStore store(String targetType, JdbcClient storeJdbc) {
+    return new DurableWorkStore(
+        targetType,
+        new JdbcDurableWorkJdbc(storeJdbc, transactions),
+        (channel, payload) -> publishTestNotification(storeJdbc, channel, payload));
+  }
+
+  /**
+   * Test-only stand-in for the transaction-aware bus: PostgreSQL still defers these hints to
+   * commit.
+   */
+  private static void publishTestNotification(
+      JdbcClient storeJdbc, String channel, String payload) {
+    storeJdbc
+        .sql("select pg_notify(:channel, :payload), true")
+        .param("channel", channel)
+        .param("payload", payload)
+        .query((resultSet, rowNumber) -> resultSet.getBoolean(2))
+        .single();
   }
 
   private static Connection listen() throws SQLException {
