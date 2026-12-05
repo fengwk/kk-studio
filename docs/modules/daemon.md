@@ -38,6 +38,8 @@ IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启�
 
 READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实例、路由代次和公钥，再在流内响应端到端 Noise IK。首个加密 `AUTH` 必须提交 32 字节秘密，并与 Studio 给出的引用及握手对端公钥匹配；过期或已消费的许可会被拒绝。内层 `file` 流以优先级 2 打开，空参数回显探针不访问宿主文件系统；未获准的流不受理。`ControlConnection.OpenRelay` 使用已签发的票据发起同样的内层连接。
 
+WebRTC DataChannel 承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。适配器只建立承载，不签发或消费票据；内层 Noise Mux 负责认证。本机 Go↔Go 和 Chromium↔Go 的 `file` 回显探针可验证这个边界；当前 Studio 生产路径仍经 `relay`。
+
 ### 能力装配与运行时调度
 
 `internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP 与 IDE 实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。

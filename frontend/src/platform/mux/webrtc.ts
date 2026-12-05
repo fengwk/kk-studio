@@ -1,0 +1,124 @@
+import { MAX_RECORD_BODY_SIZE, RECORD_HEADER_SIZE } from './frame'
+import { MuxSession } from './session'
+import type { MuxSessionOptions, MuxTransport } from './session'
+
+const LABEL = 'kk-studio-mux'
+const BUFFERED_AMOUNT = 256 * 1024
+
+type NoiseInitiator = Extract<MuxSessionOptions, { profile: 'noise'; initiator: true }>
+
+class WebRTCCarrier implements MuxTransport {
+  readonly maxRecordSize: number
+  private readonly lifetime = new AbortController()
+
+  constructor(private readonly peer: RTCPeerConnection, private readonly channel: RTCDataChannel) {
+    this.maxRecordSize = Math.min(peer.sctp!.maxMessageSize, MAX_RECORD_BODY_SIZE + RECORD_HEADER_SIZE)
+    channel.bufferedAmountLowThreshold = BUFFERED_AMOUNT
+    channel.addEventListener('close', () => this.close())
+    channel.addEventListener('error', () => this.close())
+    peer.addEventListener('connectionstatechange', () => {
+      if (peer.connectionState === 'failed' || peer.connectionState === 'closed') this.close()
+    })
+  }
+
+  /** Starts the ordinary inner Noise session only after carrier selection. */
+  connect(options: NoiseInitiator): MuxSession {
+    this.lifetime.signal.throwIfAborted()
+    let session: MuxSession
+    try {
+      session = new MuxSession(this, options)
+    } catch (error) {
+      this.close()
+      throw error
+    }
+    this.lifetime.signal.addEventListener('abort', () => session.close(), { once: true })
+    this.channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
+      if (data instanceof ArrayBuffer && data.byteLength <= MAX_RECORD_BODY_SIZE + RECORD_HEADER_SIZE) {
+        session.receive(new Uint8Array(data))
+      } else {
+        session.close()
+      }
+    }, { signal: this.lifetime.signal })
+    return session
+  }
+
+  send(record: Uint8Array<ArrayBufferLike>): void | Promise<void> {
+    this.lifetime.signal.throwIfAborted()
+    if (record.byteLength <= RECORD_HEADER_SIZE || record.byteLength > this.maxRecordSize ||
+        new DataView(record.buffer, record.byteOffset, RECORD_HEADER_SIZE).getUint16(0) + RECORD_HEADER_SIZE !== record.byteLength) {
+      throw new RangeError('Invalid WebRTC record size')
+    }
+    this.channel.send(record.slice())
+    if (this.channel.bufferedAmount > BUFFERED_AMOUNT) {
+      return until(this.channel, 'bufferedamountlow', this.lifetime.signal,
+        () => this.channel.bufferedAmount <= BUFFERED_AMOUNT)
+    }
+  }
+
+  close(): void {
+    if (this.lifetime.signal.aborted) return
+    this.lifetime.abort()
+    this.peer.close()
+  }
+}
+
+function until(target: EventTarget, event: string, signal: AbortSignal, ready: () => boolean): Promise<void> {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    if (ready()) return resolve()
+    const cleanup = () => {
+      target.removeEventListener(event, onEvent)
+      signal.removeEventListener('abort', onAbort)
+    }
+    const onEvent = () => {
+      if (!ready()) return
+      cleanup()
+      resolve()
+    }
+    const onAbort = () => {
+      cleanup()
+      reject(signal.reason)
+    }
+    target.addEventListener(event, onEvent)
+    signal.addEventListener('abort', onAbort)
+  })
+}
+
+/** Gathers ICE candidates into the offer. The supplied signal must bound setup. */
+export async function offerWebRTC(
+  stunUrls: readonly string[],
+  exchange: (offer: string, signal: AbortSignal) => Promise<string>,
+  signal: AbortSignal,
+): Promise<WebRTCCarrier> {
+  signal.throwIfAborted()
+  if (typeof RTCPeerConnection === 'undefined') throw new Error('WebRTC unavailable')
+  const peer = new RTCPeerConnection({ iceServers: stunUrls.length ? [{ urls: [...stunUrls] }] : [] })
+  const setupFailure = new AbortController()
+  const setup = AbortSignal.any([signal, setupFailure.signal])
+  const stop = () => peer.close()
+  const fail = () => setupFailure.abort(new Error('WebRTC setup failed'))
+  setup.addEventListener('abort', stop, { once: true })
+  try {
+    const channel = peer.createDataChannel(LABEL, { ordered: true })
+    channel.binaryType = 'arraybuffer'
+    channel.addEventListener('close', fail, { signal: setupFailure.signal })
+    channel.addEventListener('error', fail, { signal: setupFailure.signal })
+    peer.addEventListener('connectionstatechange', () => {
+      if (peer.connectionState === 'failed') fail()
+    }, { signal: setupFailure.signal })
+    await peer.setLocalDescription(await peer.createOffer())
+    await until(peer, 'icegatheringstatechange', setup, () => peer.iceGatheringState === 'complete')
+    const answer = await exchange(peer.localDescription!.sdp, setup)
+    setup.throwIfAborted()
+    await peer.setRemoteDescription({ type: 'answer', sdp: answer })
+    await until(channel, 'open', setup, () => channel.readyState === 'open')
+    if (!peer.sctp || !(peer.sctp.maxMessageSize >= 98)) throw new Error('WebRTC message limit too small')
+    return new WebRTCCarrier(peer, channel)
+  } catch (error) {
+    peer.close()
+    throw error
+  } finally {
+    setup.removeEventListener('abort', stop)
+    setupFailure.abort()
+  }
+}
