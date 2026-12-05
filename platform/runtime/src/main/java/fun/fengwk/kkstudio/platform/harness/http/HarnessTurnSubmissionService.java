@@ -7,10 +7,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
 import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
@@ -26,6 +29,12 @@ public class HarnessTurnSubmissionService {
   private final HarnessCommandAcceptanceOrchestrator acceptance;
   private final ModelImageCountLimitResolver imageLimits;
   private final TransactionTemplate writes;
+  private final BuiltinHostPreparation host;
+  private final TurnStartProbe startProbe;
+
+  private record Selection(Grant grant, AgentSnapshot snapshot) {}
+
+  private record Probe(Selection selection, TurnReceipt replay) {}
 
   public HarnessTurnSubmissionService(
       HarnessRuntime runtime,
@@ -33,12 +42,16 @@ public class HarnessTurnSubmissionService {
       SessionInitialSettings settings,
       HarnessCommandAcceptanceOrchestrator acceptance,
       ModelImageCountLimitResolver imageLimits,
-      PlatformTransactionManager transactions) {
+      PlatformTransactionManager transactions,
+      BuiltinHostPreparation host,
+      TurnStartProbe startProbe) {
     this.runtime = runtime;
     this.authorization = authorization;
     this.settings = settings;
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
+    this.host = host;
+    this.startProbe = startProbe;
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
   }
@@ -62,29 +75,70 @@ public class HarnessTurnSubmissionService {
                 return acceptance.submitTurn(append, imageLimits.resolve(target));
               }));
     }
+    return start(actorId, input);
+  }
+
+  private TurnReceipt start(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+    Probe probe =
+        Objects.requireNonNull(
+            writes.execute(
+                status -> {
+                  Selection selection = select(actorId, input);
+                  boolean replay =
+                      startProbe.replayOrCheckHead(
+                          input.threadId(), input.key(), input.expectedHeadEntryId());
+                  return new Probe(
+                      selection,
+                      replay ? accept(actorId, input, selection, selection.snapshot()) : null);
+                }));
+    if (probe.replay() != null) {
+      return probe.replay();
+    }
+    var selection = probe.selection();
+    var prepared = host.prepare(selection.snapshot(), selection.grant().placement());
     return Objects.requireNonNull(
         writes.execute(
             status -> {
-              var grant = authorization.lockStart(actorId, input.threadId(), input.agentId());
-              if (input.modelOverride() != null && !grant.agentOwnerId().equals(actorId)) {
-                throw DomainException.validation(
-                    "modelOverride", "A shared Agent cannot be overridden");
+              Selection current = select(actorId, input);
+              if (!selection.grant().equals(current.grant())) {
+                throw DomainException.conflict(
+                    "TURN_AUTHORIZATION_CHANGED", "Turn authorization or placement changed");
               }
-              var snapshot =
-                  settings.resolve(input.agentId(), grant.agentOwnerId(), input.modelOverride());
-              return acceptance.submitTurn(
-                  new TurnCommand.Start(
-                      input.threadId(),
-                      actorId,
-                      input.key(),
-                      input.expectedHeadEntryId(),
-                      input.agentId(),
-                      input.modelOverride(),
-                      input.message(),
-                      snapshot,
-                      grant.placement(),
-                      grant.authorizationSource()),
-                  imageLimits.resolve(snapshot));
+              if (!selection.snapshot().equals(current.snapshot())) {
+                throw DomainException.conflict(
+                    "TURN_SELECTION_CHANGED", "Agent or model selection changed");
+              }
+              // Harness repeats the head and busy checks while holding the execution-root lock.
+              return accept(actorId, input, current, prepared);
             }));
+  }
+
+  private Selection select(UUID actorId, HarnessRuntimeRequestMapper.TurnSubmission input) {
+    Grant grant = authorization.lockStart(actorId, input.threadId(), input.agentId());
+    if (input.modelOverride() != null && !grant.agentOwnerId().equals(actorId)) {
+      throw DomainException.validation("modelOverride", "A shared Agent cannot be overridden");
+    }
+    return new Selection(
+        grant, settings.resolve(input.agentId(), grant.agentOwnerId(), input.modelOverride()));
+  }
+
+  private TurnReceipt accept(
+      UUID actorId,
+      HarnessRuntimeRequestMapper.TurnSubmission input,
+      Selection selection,
+      AgentSnapshot snapshot) {
+    return acceptance.submitTurn(
+        new TurnCommand.Start(
+            input.threadId(),
+            actorId,
+            input.key(),
+            input.expectedHeadEntryId(),
+            input.agentId(),
+            input.modelOverride(),
+            input.message(),
+            snapshot,
+            selection.grant().placement(),
+            selection.grant().authorizationSource()),
+        imageLimits.resolve(snapshot));
   }
 }

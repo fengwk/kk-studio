@@ -38,6 +38,8 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnController;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessTurnSubmissionService;
+import fun.fengwk.kkstudio.platform.harness.http.TurnStartProbe;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -81,9 +83,18 @@ class HarnessTurnControllerTest {
     when(runtime.findActiveTurn(THREAD)).thenReturn(Optional.of(activeTurn));
     when(imageLimits.resolve(activeTurn)).thenReturn(null);
     when(imageLimits.resolve(activeTurn.agent())).thenReturn(null);
+    BuiltinHostPreparation host = mock(BuiltinHostPreparation.class);
+    when(host.prepare(any(), any())).thenAnswer(call -> call.getArgument(0));
     HarnessTurnSubmissionService service =
         new HarnessTurnSubmissionService(
-            runtime, authorization, settings, acceptance, imageLimits, transactions);
+            runtime,
+            authorization,
+            settings,
+            acceptance,
+            imageLimits,
+            transactions,
+            host,
+            mock(TurnStartProbe.class));
     mockMvc =
         MockMvcBuilders.standaloneSetup(new HarnessTurnController(service))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())

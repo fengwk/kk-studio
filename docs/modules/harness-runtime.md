@@ -313,7 +313,7 @@ Stop 在 tree 锁内先按目标 Thread 与 `stopRequestId` 查持久回执；�
 
 `ask_user` 不经过 preflight 或网关：ToolProcessor 在锁内把 READY 冻结为 `WAITING_INPUT`，问卷由调用 arguments 冻结。`submitToolInput` 在单事务内校验调用仍处于当前 `TOOL_ACTIVE` 上下文，按问卷校验并规范化答案，答案与提交回执同事务落盘（答复或明确拒答都收敛为 `SUCCEEDED`），随后唤醒 THREAD 物化结果；答案非法、目标不适用与提交身份冲突分别为 `INPUT_SUBMISSION_INVALID`、`INPUT_SUBMISSION_NOT_APPLICABLE` 与 `INPUT_SUBMISSION_MISMATCH`。`listPendingInteractions` 按 `(createdAt, id)` keyset 分页读取两种等待态，产品归属由上层解析。
 
-[Tool 权限策略](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission/PermissionEvaluator.java) 由平台在 Tool 网关的 preflight 边界实现：`PermissionEvaluator` 按有序规则产出 Allow / Ask / Deny 候选：规则键是 `*` 或模型可见工具名，从全局到具体工具求值，数组顺序即求值顺序；文件工具的路径取调用显式的绝对 `path`，按 gitignore 语义匹配，其他非绝对路径只命中通配规则；文件工具不携带 `workdir`。`bash` 的 `workdir` 是 `process.exec` 的调用参数，不参与文件路径规则，也不存在隐藏默认目录。真实文件边界、符号链接与进程隔离由 Environment Daemon 在执行入口落实。部署范围内的 permission 设置由 [`ToolSettingsProvider`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission/ToolSettingsProvider.java) 在每次 preflight 前现读，不缓存快照。
+[Tool 权限策略](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission/PermissionEvaluator.java) 由平台在 Tool 网关的 preflight 边界实现：`PermissionEvaluator` 按有序规则产出 Allow / Ask / Deny 候选：规则键是 `*` 或模型可见工具名，从全局到具体工具求值，数组顺序即求值顺序；文件工具的路径取调用显式的绝对 `path`，按 gitignore 语义匹配，其他非绝对路径只命中通配规则；文件工具不携带 `workdir`。`shell` 的 `workdir` 是 `process.exec` 的调用参数，不参与文件路径规则；模型未提供目录时，工具使用回合冻结的 cwd，传给 `process.exec` 的值始终是绝对路径。真实文件边界、符号链接与进程隔离由 Environment Daemon 在执行入口落实。部署范围内的 permission 设置由 [`ToolSettingsProvider`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/tool/permission/ToolSettingsProvider.java) 在每次 preflight 前现读，不缓存快照。
 
 ## 子智能体委派与 Join
 
@@ -385,7 +385,7 @@ ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress)
 environmentSupport       NONE / ROUTED / REQUIRED
 ```
 
-`ROUTED` 用于逐调用路由的 `read`：`resource://` URI 保持无环境亲和、由平台读取器直接处理，本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
+`ROUTED` 用于逐调用路由的 `read`：`resource://` URI 保持无环境亲和、由平台读取器直接处理，本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`shell` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
 
 `REQUIRED` 工具始终进入模型工具面；有 Environment 时执行经 [`BoundEnvironment`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/api/BoundEnvironment.java) 阻塞调用一个能力，发送确定性由异常类型表达（Busy/Unavailable 确定未执行，SendUncertain 可能已被接受）。
 
@@ -399,13 +399,13 @@ environmentSupport       NONE / ROUTED / REQUIRED
 | --- | --- | --- | --- |
 | `read` | Platform Resource + Environment（ROUTED） | SELECTABLE | `resource://` URI 由平台直读，绝对本地路径走绑定环境并按调用绑定环境亲和 |
 | `write` / `edit` / `grep` / `find` | Environment（REQUIRED） | SELECTABLE | 宿主文件写入、精确替换与检索，绑定环境调度亲和与离线等待 |
-| `bash` | Environment（REQUIRED） | SELECTABLE | `process.exec`，NON_IDEMPOTENT |
+| `shell` | Environment（REQUIRED） | SELECTABLE | `process.exec`，NON_IDEMPOTENT |
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | Environment | SELECTABLE | 对应 `lsp.*` 能力，READ_ONLY |
-| `task` | 无 | INTERNAL | 委派 Subagent 任务，NON_IDEMPOTENT |
+| `task` | 无 | SELECTABLE | 委派 Subagent 任务，NON_IDEMPOTENT |
 | `ask_user` | 无 | SELECTABLE | 冻结问卷并等待人工回答 |
 | `compact` | 无 | INTERNAL | 请求在批次结束后整理上下文，只返回排队回执 |
 
-每次请求的工具面由平台从目录与 Agent 配置解析：配置了子代理时加入 INTERNAL `task`，所有配置的工具都声明给模型，候选与冻结 binding 按 Agent 配置顺序排列；未选 Environment 时 `write`、`edit`、`grep`、`find`、`bash` 与 LSP 仍可见，但调用不会执行。五个文件工具由 [`FileTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/FileTool.java) 实现：schema 与默认超时取自同名能力描述符，`read` 的 `resource://` URI 调用 [`ResourceReadGateway`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/ResourceReadGateway.java)，本地绝对路径委托 `BoundEnvironment`，没有绑定环境时本地路径返回明确的 Environment 错误。`bash` 与 LSP 由 [`EnvironmentCapabilityTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/EnvironmentCapabilityTool.java) 绑定能力执行；没有绑定时返回同一确定性未执行错误。
+每次请求的工具面由平台从目录与 Agent 配置解析：`task` 与其他可选工具一样由 Agent 配置显式声明，候选与冻结 binding 按 Agent 配置顺序排列；未选 Environment 时 `write`、`edit`、`grep`、`find`、`shell` 与 LSP 仍可见，但调用不会执行。五个文件工具由 [`FileTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/FileTool.java) 实现：schema 与默认超时取自同名能力描述符，`read` 的 `resource://` URI 调用 [`ResourceReadGateway`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/ResourceReadGateway.java)，本地绝对路径委托 `BoundEnvironment`，没有绑定环境时本地路径返回明确的 Environment 错误。`shell` 与 LSP 由 [`EnvironmentCapabilityTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/environment/EnvironmentCapabilityTool.java) 绑定能力执行；没有绑定时返回同一确定性未执行错误。
 
 [`TaskTool`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/TaskTool.java) 作为适配器调用 [`SubagentRunner`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/SubagentRunner.java)；共享协议 [`SubagentTaskRequest`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/join/SubagentTaskRequest.java) 负责规范参数解析、Join 身份校验与 receipt 结果投影。协议由 API join 包持有，runtime processor 直接使用，不依赖内建 Tool 实现。Join 接受后工具执行立即退出，父 TOOL Invocation 持久进入 `WAITING_CHILD` 并释放租约；模型仍在原工具批次等待该调用的 tool_result，不会收到提前受理回执。Join 终态事务请求父 TOOL Work，TOOL Processor 从同一 Join 的冻结 receipt 重建原调用结果；父线程随后正常应用工具批次。父 Stop 将等待中的 task Invocation 收敛为 CANCELLED。[`SubagentConfig`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/builtin/subagent/SubagentConfig.java) 的深度、单父并发、全局并发与轮数软预算在每个决策点现读。文件窗口读取、LSP 生命周期、task 与异步通知契约见 [内置工具](builtin-tools.md)。
 
@@ -413,7 +413,7 @@ environmentSupport       NONE / ROUTED / REQUIRED
 
 [`PromptRenderer`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/PromptRenderer.java) 从 classpath 读取 UTF-8 Markdown，以 JMustache 编译并缓存模板；变量或条件缺失时失败。双花括号默认执行 XML 转义，三花括号显式插入原文，插入的值不会再次执行。工具 JSON schema 作为资源原样读取，不作为模板执行。Harness 的模板按 system、tools、messages、compaction 分目录；Platform 的消息资源由各模块持有。Agent 用户正文不作为模板执行。
 
-System prompt 的具名段落按名称自然排序：`[agent]` → `[environment]` → `[harness]` → `[paths]` → `[subagents]`，段间空一行。段落以名称和正文判断变化，JSON 对象的键顺序不属于上下文语义；内存规划、持久化读回与请求重建使用同一渲染顺序。文案只存在于 Markdown 模板中，Platform 的 composer 只准备视图数据：`[agent]` 在 Agent 正文非空时出现；`[harness]` 始终出现；`[paths]`、`[environment]` 与其中的绝对路径、平台资源和宿主字段说明按本轮实际注入的工具生成；未选 Environment 时仍说明 `REQUIRED` 操作不会执行，且 `read` 仍可读取 `resource://` URI。`[subagents]` 只在已配置子 Agent 时出现。Prompt 不含日期或上层产品上下文，任务内容只进入任务消息。
+Platform 的 [`AgentPromptComposer`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/task/AgentPromptComposer.java) 按固定顺序组合角色、协作与环境、`kk-cli`、技能、Subagent 和宿主规则。角色正文为空则省略；协作段列出当前空间、会话、线程以及绑定环境的名称、OS、架构和绝对 `cwd`。`kk-cli` 随 `shell` 注入，列出已安装的 Plugin ID；技能随 `read` 注入且只列宿主找到的选定技能；Subagent 随 `task` 注入且需要非空委派列表；宿主规则按宿主返回顺序附来源路径。具名段落的数字前缀保证 JSONB 重读仍按同一顺序渲染，段间用两个 LF 连接；SYSTEM Entry 持久记录基线和段落变化。
 
 ## 严格 JSON 契约
 

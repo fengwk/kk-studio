@@ -1,0 +1,189 @@
+package fun.fengwk.kkstudio.platform.harness.thread.command;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
+import fun.fengwk.kkstudio.harness.contributor.api.Tool;
+import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
+import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
+import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
+import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
+import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
+import fun.fengwk.kkstudio.platform.harness.task.HostAgentContext;
+import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+/** Resolves only accepted frozen Agent and prepared host facts into the Builtin system prompt. */
+class DatabaseAgentTurnContextResolverTest {
+
+  private static final UUID AGENT_ID = UUID.fromString("00000000-0000-0000-0000-000000000101");
+  private static final UUID OWNER_ID = UUID.fromString("00000000-0000-0000-0000-000000000102");
+  private static final UUID ENVIRONMENT_UUID =
+      UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final EnvironmentId ENVIRONMENT_ID = EnvironmentId.of(ENVIRONMENT_UUID);
+  private static final UUID THREAD_ID = UUID.fromString("00000000-0000-0000-0000-000000000103");
+  private static final UUID ROOT_SESSION_ID =
+      UUID.fromString("00000000-0000-0000-0000-000000000104");
+  private static final String CWD = "/work/accepted-project";
+
+  @Test
+  void resolvesFrozenPreparedHostFactsAndPlacementIntoStablePromptSections() {
+    TestRuntimeToolCatalogSource catalog = builtinCatalog();
+    DatabaseAgentTurnContextResolver resolver =
+        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
+
+    TurnIdentity identity = identity(List.of("read"));
+    AgentTurnContext context =
+        resolver.resolve(
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            mock(EntryPath.class),
+            identity,
+            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+
+    assertEquals(
+        List.of("1-role", "2-collaboration", "4-skills", "6-host-rules"),
+        List.copyOf(context.systemSections().keySet()));
+    String prompt = context.systemInstruction();
+    assertTrue(prompt.contains("<cwd>" + CWD + "</cwd>"), prompt);
+    assertTrue(prompt.contains("<environment>Work environment</environment>"), prompt);
+    assertTrue(prompt.contains("<location>/work/skills/review/SKILL.md</location>"), prompt);
+    assertTrue(prompt.contains("Use concise diffs"), prompt);
+    assertTrue(prompt.contains("/work/project/AGENTS.md"), prompt);
+    assertTrue(prompt.indexOf("[4-skills]") < prompt.indexOf("[6-host-rules]"), prompt);
+    assertEquals(1, catalog.openLeases());
+    assertEquals(1, catalog.closedLeases());
+  }
+
+  @Test
+  void zeroConfiguredToolsDoesNotAcquireBuiltinCatalogLease() {
+    RuntimeToolCatalogSource catalog = mock(RuntimeToolCatalogSource.class);
+    DatabaseAgentTurnContextResolver resolver =
+        new DatabaseAgentTurnContextResolver(catalog, new AgentPromptComposer());
+
+    TurnIdentity identity = identity(List.of());
+    AgentTurnContext context =
+        resolver.resolve(
+            THREAD_ID,
+            ROOT_SESSION_ID,
+            mock(EntryPath.class),
+            identity,
+            HarnessJson.STRICT.readTree(identity.agent().effectiveParameters()));
+
+    assertEquals(
+        List.of("1-role", "2-collaboration", "6-host-rules"),
+        List.copyOf(context.systemSections().keySet()));
+    assertTrue(context.systemInstruction().contains("<cwd>" + CWD + "</cwd>"));
+    assertTrue(context.systemInstruction().contains("Use concise diffs"));
+    assertFalse(context.systemSections().containsKey("4-skills"));
+    verifyNoInteractions(catalog);
+  }
+
+  private static TurnIdentity identity(List<String> tools) {
+    return new TurnIdentity(
+        UUID.randomUUID(),
+        OWNER_ID,
+        new TurnIdentity.AgentSnapshot(
+            AGENT_ID,
+            OWNER_ID,
+            "7",
+            "builtin",
+            new BranchSettings("assistant", new ExecutionSelection("builtin", "{}")),
+            effectiveParameters(tools).toString()),
+        new TurnIdentity.Placement(ENVIRONMENT_UUID, CWD),
+        "{\"spaceId\":\"00000000-0000-0000-0000-000000000105\"}",
+        UUID.randomUUID());
+  }
+
+  /** Mirrors the serialized Frozen host payload written by BuiltinHostPreparation. */
+  private static ObjectNode effectiveParameters(List<String> tools) {
+    // Use the production Frozen record shape; the resolver has no live host-reader dependency.
+    ObjectNode parameters = HarnessJson.STRICT.createObjectNode();
+    ObjectNode agent = parameters.putObject("agent");
+    agent.put("id", AGENT_ID.toString());
+    agent.put("ownerId", OWNER_ID.toString());
+    agent.put("name", "Frozen assistant");
+    agent.putNull("description");
+    agent.put("driver", "builtin");
+    agent.putNull("defaultModelId");
+    agent.put("systemPrompt", "You are a focused assistant.");
+    agent.putNull("variant");
+    agent.set("tools", HarnessJson.STRICT.valueToTree(tools));
+    agent.set("skills", HarnessJson.STRICT.valueToTree(List.of("review")));
+    agent.putNull("runtime");
+    agent.putNull("model");
+    agent.putNull("effort");
+    agent.putNull("nativeAgent");
+    agent.set("launchArgs", HarnessJson.STRICT.createArrayNode());
+    agent.put("version", 7);
+    parameters.set("subagents", HarnessJson.STRICT.createArrayNode());
+
+    CurrentEnvironmentContext environment =
+        CurrentEnvironmentContext.selected(
+            ENVIRONMENT_ID,
+            "Work environment",
+            "Fixture environment",
+            new DaemonHostInfo(
+                DaemonOperatingSystem.LINUX,
+                "UTC",
+                "developer",
+                "/srv/fixture-home",
+                "/tmp",
+                "x86_64"));
+    HostAgentContext hostContext =
+        new HostAgentContext(
+            List.of(
+                new HostAgentContext.Skill(
+                    "review", "Review code carefully", "/work/skills/review/SKILL.md")),
+            List.of(new HostAgentContext.Rule("/work/project/AGENTS.md", "Use concise diffs")),
+            List.of());
+    BuiltinHostPreparation.Frozen frozen =
+        new BuiltinHostPreparation.Frozen(environment, "x86_64", List.of(), hostContext);
+    parameters.set("builtinPromptHost", HarnessJson.STRICT.valueToTree(frozen));
+    return parameters;
+  }
+
+  private static TestRuntimeToolCatalogSource builtinCatalog() {
+    Tool taskTool = mock(Tool.class);
+    when(taskTool.descriptor())
+        .thenReturn(
+            new ToolDescriptor(
+                "task",
+                "Delegate work",
+                "task",
+                new InputSchema(null, Map.of(), Set.of(), false),
+                ToolSideEffect.NON_IDEMPOTENT,
+                Duration.ZERO));
+    when(taskTool.requirements()).thenReturn(ToolRequirements.none());
+    return TestRuntimeToolCatalogSource.of(
+        HarnessCatalog.from(
+            List.of(
+                new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), taskTool))));
+  }
+}

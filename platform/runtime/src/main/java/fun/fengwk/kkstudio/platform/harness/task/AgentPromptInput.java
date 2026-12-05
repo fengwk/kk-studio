@@ -4,17 +4,27 @@ import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/** 单次 system prompt 渲染的全部输入事实：Agent 正文、当前 Environment、实际注入的工具与子 Agent。 */
+/** Frozen facts used to compose one BuiltinAgent system prompt. */
 public record AgentPromptInput(
     String agentInstructions,
     CurrentEnvironmentContext currentEnvironment,
     List<String> toolNames,
-    List<SubagentBinding> subagents) {
+    List<SubagentBinding> subagents,
+    UUID chatSpaceId,
+    UUID sessionId,
+    UUID threadId,
+    String cwd,
+    String architecture,
+    List<String> pluginNames,
+    HostAgentContext hostContext) {
 
   public AgentPromptInput {
     currentEnvironment = Objects.requireNonNull(currentEnvironment, "currentEnvironment");
     toolNames = List.copyOf(Objects.requireNonNull(toolNames, "toolNames"));
     subagents = List.copyOf(Objects.requireNonNull(subagents, "subagents"));
+    pluginNames = List.copyOf(Objects.requireNonNull(pluginNames, "pluginNames"));
+    hostContext = Objects.requireNonNull(hostContext, "hostContext");
   }
 }
