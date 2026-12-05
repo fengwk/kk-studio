@@ -86,7 +86,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
       }
       return new Lease(
           PluginCatalogSnapshot.combine(
-              host, entries.stream().map(entry -> entry.snapshot).toList(), productCatalog),
+              entries.stream().map(entry -> entry.snapshot).toList(), productCatalog),
           entries);
     } catch (RuntimeException | Error failure) {
       entries.forEach(this::release);

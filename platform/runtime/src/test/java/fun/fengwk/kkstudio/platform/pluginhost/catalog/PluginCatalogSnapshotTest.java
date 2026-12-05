@@ -65,6 +65,8 @@ class PluginCatalogSnapshotTest {
       assertEquals(List.of("shared", "alpha.only"), names(snapshot.pluginTools("alpha.plugin")));
       assertEquals(List.of("shared"), names(snapshot.pluginTools("beta.plugin")));
       assertTrue(snapshot.pluginTools("missing").isEmpty());
+      assertThrows(IllegalStateException.class, snapshot::harnessCatalog);
+      assertThrows(IllegalStateException.class, snapshot::providers);
       assertThrows(
           UnsupportedOperationException.class,
           () -> snapshot.pluginTools("alpha.plugin").add(tool("mutate")));
