@@ -40,6 +40,8 @@ class ConfigSyncApplierTest {
   private final AgentService agentService = mock(AgentService.class);
   private final EnvironmentService environments = mock(EnvironmentService.class);
   private final PluginConfigurationService plugins = mock(PluginConfigurationService.class);
+  private final PluginAgentDependencies pluginAgentDependencies =
+      mock(PluginAgentDependencies.class);
 
   private final ConfigSyncApplier applier =
       new ConfigSyncApplier(
@@ -51,7 +53,8 @@ class ConfigSyncApplierTest {
           agents,
           agentService,
           environments,
-          plugins);
+          plugins,
+          pluginAgentDependencies);
 
   @BeforeEach
   void configureTransactionLock() {

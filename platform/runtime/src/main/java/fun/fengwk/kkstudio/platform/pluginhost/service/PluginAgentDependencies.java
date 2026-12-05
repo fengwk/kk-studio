@@ -3,7 +3,12 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 import lombok.AllArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -11,7 +16,6 @@ import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -19,35 +23,20 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 
-/**
- * 插件普通配置声明的 Agent 依赖的宿主唯一入口。
- *
- * <p>普通配置保存与配置同步的事务内重检通过同一份 {@link Plugin#requiredAgentNames(PluginConfig)} 声明解析引用的 Agent 名称，绝不按
- * pluginId 或字段路径猜测；普通值先经插件自身 Schema
- * 归一化，只有安装目录中的插件才可解析（权威目录与安装集合本应一致，漂移即失败）。声明解析是纯解析：不访问数据库、不读取秘密、不访问外部资源。
- *
- * <p>插件拒绝自身普通配置时抛出的 {@link IllegalArgumentException} 是已知的输入边界：统一收敛为固定去敏的 {@link
- * DomainException}，不串联 cause、不回显配置值。其它异常（含未知运行时错误与致命错误）照常上抛，绝不伪装成校验失败。
- *
- * <p>需要引用 Agent 的配置保存先按所有者与稳定名称顺序对声明去重后的 Agent 取 {@code for update} 行锁；每个 Actor 只锁定并解析自己名下的 Agent。
- */
+/** The host's only resolver for plugin configuration references to owner-scoped Agents. */
 @Service
 @AllArgsConstructor
 public class PluginAgentDependencies {
 
   private static final String RESOURCE = "plugin";
-
-  /** 固定去敏文案：插件拒绝该普通配置只说明输入无效，绝不回显配置值。 */
   private static final String INVALID_CONFIGURATION = "plugin configuration is invalid: ";
-
-  /** 固定去敏文案：声明引用的 Agent 不存在。 */
   private static final String MISSING_AGENT = "plugins reference a missing agent";
 
   private final PluginRegistry registry;
   private final PluginConfigurationRepository configurationRepository;
   private final AgentRepository agentRepository;
 
-  /** 一份待核验的插件普通配置声明：安装身份、配置版本与普通值原文。 */
+  /** One plugin configuration declaration used for stable batch locking. */
   public record Declaration(String pluginId, long version, String valuesJson) {
 
     public Declaration {
@@ -56,74 +45,143 @@ public class PluginAgentDependencies {
     }
   }
 
-  /**
-   * 给定普通配置声明的 Agent 名称（按名称升序、去重、不可变）。
-   *
-   * <p>返回有序集合，使「缺失的第一个声明」在依赖图、计划与写入核验里都是稳定的，异常与跳过原因不随哈希顺序漂移。
-   *
-   * @throws DomainException 普通值不符合插件 Schema，或插件拒绝该配置（已知输入边界）
-   * @throws IllegalStateException 插件未安装（目录与安装集合漂移）
-   */
-  public Set<String> declaredAgentNames(String pluginId, long version, String valuesJson) {
+  /** Owner-scoped Agent UUIDs declared by a validated plugin configuration. */
+  public Set<UUID> declaredAgentIds(String pluginId, long version, String valuesJson) {
     Plugin plugin = requireInstalled(pluginId);
-    PluginConfig config;
+    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    TreeSet<UUID> ids = new TreeSet<>();
     try {
-      config = new PluginConfig(version, plugin.configurationSchema().resolveValues(valuesJson));
-    } catch (IllegalArgumentException error) {
-      throw invalidConfiguration(pluginId);
-    }
-    try {
-      return Collections.unmodifiableSortedSet(new TreeSet<>(plugin.requiredAgentNames(config)));
+      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+        JsonNode value = values.get(field);
+        if (value == null || !value.isTextual()) {
+          throw new IllegalArgumentException("Agent UUID field must be text");
+        }
+        ids.add(UUID.fromString(value.textValue()));
+      }
+      return Collections.unmodifiableSortedSet(ids);
     } catch (IllegalArgumentException error) {
       throw invalidConfiguration(pluginId);
     }
   }
 
-  /**
-   * 事务内核验一个插件声明的 Agent 依赖仍存在：按稳定顺序对去重后的 Agent 取行锁，锁一直持有到事务结束。
-   *
-   * @param ownerUserId Actor / 配置所有者；只在其个人目录解析并锁定 Agent
-   * @throws DomainException 声明无效或引用的 Agent 不存在（固定去敏 400）
-   */
+  /** Portable Agent names in config-sync values, using the plugin's declared UUID field metadata. */
+  public Set<String> declaredPortableAgentNames(
+      String pluginId, long version, String valuesJson) {
+    Plugin plugin = requireInstalled(pluginId);
+    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    TreeSet<String> names = new TreeSet<>();
+    try {
+      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+        JsonNode value = values.get(field);
+        if (value == null || !value.isTextual() || value.textValue().isBlank()) {
+          throw new IllegalArgumentException("portable Agent name must be non-blank text");
+        }
+        names.add(value.textValue());
+      }
+      return Collections.unmodifiableSortedSet(names);
+    } catch (IllegalArgumentException error) {
+      throw invalidConfiguration(pluginId);
+    }
+  }
+
+  /** Converts configured owner-local UUIDs to portable Agent names for config-sync export. */
+  public String exportPortableValues(
+      String pluginId, long version, String valuesJson, List<Agent> ownerAgents) {
+    Plugin plugin = requireInstalled(pluginId);
+    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    try {
+      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+        JsonNode value = values.get(field);
+        if (value == null || !value.isTextual()) {
+          throw new IllegalArgumentException("Agent UUID field must be text");
+        }
+        UUID agentId = UUID.fromString(value.textValue());
+        Agent target =
+            ownerAgents.stream().filter(agent -> agent.id().equals(agentId)).findFirst().orElse(null);
+        if (target == null || target.archived()) {
+          throw new IllegalStateException("configured plugin Agent is unavailable for export");
+        }
+        values.put(field, target.name());
+      }
+      return JsonValues.write(values);
+    } catch (IllegalArgumentException error) {
+      throw invalidConfiguration(pluginId);
+    }
+  }
+
+  /** Resolves portable names to destination-owner UUIDs before writing imported plugin values. */
+  public String importPortableValues(
+      UUID ownerUserId, String pluginId, long version, String valuesJson) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Plugin plugin = requireInstalled(pluginId);
+    ObjectNode values = normalizedValues(plugin, pluginId, version, valuesJson);
+    try {
+      for (String field : plugin.agentIdFields(new PluginConfig(version, JsonValues.write(values)))) {
+        JsonNode value = values.get(field);
+        if (value == null || !value.isTextual() || value.textValue().isBlank()) {
+          throw new IllegalArgumentException("portable Agent name must be non-blank text");
+        }
+        Agent agent = agentRepository.getByNameForUpdate(ownerUserId, value.textValue());
+        if (agent == null || agent.archived()) {
+          throw DomainException.validation(RESOURCE, MISSING_AGENT);
+        }
+        values.put(field, agent.id().toString());
+      }
+      return JsonValues.write(values);
+    } catch (IllegalArgumentException error) {
+      throw invalidConfiguration(pluginId);
+    }
+  }
+
+  /** Validates all declared UUID references and locks them in UUID order through the current transaction. */
   public void requireDeclaredAgents(
       UUID ownerUserId, String pluginId, long version, String valuesJson) {
     requireDeclaredAgents(ownerUserId, List.of(new Declaration(pluginId, version, valuesJson)));
   }
 
-  /**
-   * 事务内批量预锁入口：先解析全部声明，再对合并去重后的 Agent 按稳定顺序逐个加锁，因此开始任何写入前全部引用都已确认存在。
-   *
-   * @param ownerUserId Actor / 配置所有者；只在其个人目录解析并锁定 Agent
-   * @throws DomainException 任一声明无效或引用的 Agent 不存在（固定去敏 400）
-   */
+  /** Parses every declaration before taking any Agent lock, then locks the merged ID set stably. */
   public void requireDeclaredAgents(UUID ownerUserId, List<Declaration> declarations) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Collection<String> required = new TreeSet<>();
+    TreeSet<UUID> required = new TreeSet<>();
     for (Declaration declaration : declarations) {
       required.addAll(
-          declaredAgentNames(
+          declaredAgentIds(
               declaration.pluginId(), declaration.version(), declaration.valuesJson()));
     }
-    for (String agent : required) {
-      if (agentRepository.getByNameForUpdate(ownerUserId, agent) == null) {
+    for (UUID agentId : required) {
+      Agent agent = agentRepository.getByIdForUpdate(ownerUserId, agentId);
+      if (agent == null || agent.archived()) {
         throw DomainException.validation(RESOURCE, MISSING_AGENT);
       }
     }
   }
 
-  /** 给定所有者当前配置中声明引用该 Agent 的插件 ID（按插件 ID 升序、去重、不可变）。 */
-  public Set<String> pluginsDeclaringAgent(UUID ownerUserId, String agentName) {
+  /** Current plugin configurations referring to one Agent UUID, in stable plugin ID order. */
+  public Set<String> pluginsDeclaringAgent(UUID ownerUserId, UUID agentId) {
     Objects.requireNonNull(ownerUserId, "ownerUserId");
-    Objects.requireNonNull(agentName, "agentName");
+    Objects.requireNonNull(agentId, "agentId");
     TreeSet<String> referencing = new TreeSet<>();
     for (PluginConfigurationRow row : configurationRepository.findAll(ownerUserId)) {
       if (registry.find(row.pluginId()).isPresent()
-          && declaredAgentNames(row.pluginId(), row.version(), row.valuesJson())
-              .contains(agentName)) {
+          && declaredAgentIds(row.pluginId(), row.version(), row.valuesJson()).contains(agentId)) {
         referencing.add(row.pluginId());
       }
     }
     return Collections.unmodifiableSortedSet(referencing);
+  }
+
+  private ObjectNode normalizedValues(
+      Plugin plugin, String pluginId, long version, String valuesJson) {
+    try {
+      String normalized = plugin.configurationSchema().resolveValues(valuesJson);
+      JsonNode values = JsonValues.readTree(normalized);
+      if (!(values instanceof ObjectNode object)) {
+        throw new IllegalArgumentException("plugin values must be an object");
+      }
+      return object;
+    } catch (IllegalArgumentException error) {
+      throw invalidConfiguration(pluginId);
+    }
   }
 
   private Plugin requireInstalled(String pluginId) {

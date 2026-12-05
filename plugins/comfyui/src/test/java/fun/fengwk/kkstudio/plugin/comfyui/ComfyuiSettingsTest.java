@@ -35,7 +35,7 @@ class ComfyuiSettingsTest {
         () -> ComfyuiSettings.parse(config("connectTimeoutMillis", "\"10000\"")));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ComfyuiSettings.parse(config("promptAgentName", "\" x\"")));
+        () -> ComfyuiSettings.parse(config("promptAgentId", "\"not-a-uuid\"")));
     assertThrows(
         IllegalArgumentException.class,
         () -> ComfyuiSettings.parse(config("authMode", "\"DIGEST\"")));
@@ -70,7 +70,7 @@ class ComfyuiSettingsTest {
         () -> ComfyuiSettings.parse(config("promptMaxWaitMillis", "0")));
     assertThrows(
         IllegalArgumentException.class,
-        () -> ComfyuiSettings.parse(config("promptAgentName", "\"" + "a".repeat(65) + "\"")));
+        () -> ComfyuiSettings.parse(config("promptAgentId", "\"not-a-uuid\"")));
     // pollInterval 必须严格小于 maxWait。
     assertThrows(
         IllegalArgumentException.class,

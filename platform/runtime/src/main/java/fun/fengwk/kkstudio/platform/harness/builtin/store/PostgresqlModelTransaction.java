@@ -25,6 +25,8 @@ import fun.fengwk.kkstudio.harness.spi.store.ToolStore;
 import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.store.WorkStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
+import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverWorkStorage;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
@@ -42,6 +44,7 @@ final class PostgresqlModelTransaction
     implements BuiltinStore.Transaction, PostgresqlDriverWorkStorage {
 
   private final PostgresqlHarnessTransaction tx;
+  private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
 
   PostgresqlModelTransaction(PostgresqlHarnessTransaction tx) {
     this.tx = tx;
@@ -147,6 +150,42 @@ final class PostgresqlModelTransaction
   @Override
   public ExecutionExitStore exits() {
     return tx.exits();
+  }
+
+  @Override
+  public boolean isModelGroupMemberCooling(
+      String groupName, long groupVersion, String memberModelName, String memberVariant) {
+    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
+    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
+    requireSameOwner(group, member);
+    return cooldowns.isCooling(
+        group.ownerUserId(), tx, group.assetId(), groupVersion, member.assetId(), memberVariant);
+  }
+
+  @Override
+  public void freezeModelGroupMember(
+      String groupName,
+      long groupVersion,
+      String memberModelName,
+      String memberVariant,
+      Instant cooldownUntil) {
+    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
+    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
+    requireSameOwner(group, member);
+    cooldowns.freeze(
+        group.ownerUserId(),
+        tx,
+        group.assetId(),
+        groupVersion,
+        member.assetId(),
+        memberVariant,
+        cooldownUntil);
+  }
+
+  private static void requireSameOwner(FrozenModelIdentity group, FrozenModelIdentity member) {
+    if (!group.ownerUserId().equals(member.ownerUserId())) {
+      throw new IllegalArgumentException("model group and member owners do not match");
+    }
   }
 
   @Override

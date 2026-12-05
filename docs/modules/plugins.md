@@ -41,7 +41,7 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - `baseUrl`：ComfyUI 服务的 HTTP(S) 地址（默认 `http://127.0.0.1:8188`）；
   - `authMode`：认证头模式（`NONE` 或 `BEARER`，默认 `NONE`）；
   - `connectTimeoutMillis`、`requestTimeoutMillis`、`pollIntervalMillis`、`maxWaitMillis`：连接、请求与轮询超时控制；
-  - `promptAgentName`、`promptMaxWaitMillis`：H3 策略依赖的 Prompt Agent 名称与等待超时；
+  - `promptAgentId`、`promptMaxWaitMillis`：H3 策略使用的个人 Builtin Agent UUID 与等待超时；Agent UUID 按当前所有者解析，配置同步文件中以 Agent 名称导入/导出并映射为目标所有者 UUID；
   - `workflows`：受控 ComfyUI 工作流定义列表，默认包含内置的 MiniMax H3 视频生成工作流。
 - **内置 H3 视频生成**：
   - 内置工作流模板：[`minimax-h3-ref2va-workflow.json`](../../plugins/comfyui/src/main/resources/fun/fengwk/kkstudio/plugin/comfyui/minimax-h3-ref2va-workflow.json)，基于 MiniMax H3 架构实现参考图加音频生成视频；

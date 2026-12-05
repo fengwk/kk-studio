@@ -65,7 +65,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   private static void freezeGroupMember(Fixture fixture, String member, Instant until) {
     fixture.store.transaction(
         tx -> {
-          fixture.gateway.freezeGroupMember(tx, "group", 7L, member, "v1", until);
+          builtin(fixture.store, tx).freezeModelGroupMember("group", 7L, member, "v1", until);
           return null;
         });
   }
@@ -73,7 +73,7 @@ class ModelProcessorGroupTest extends ModelProcessorTestSupport {
   /** 在 fixture 当前时钟下该成员是否仍处于组冷却。 */
   private static boolean cooling(Fixture fixture, String member) {
     return fixture.store.transaction(
-        tx -> fixture.gateway.isGroupMemberCooling(tx, "group", 7L, member, "v1"));
+        tx -> builtin(fixture.store, tx).isModelGroupMemberCooling("group", 7L, member, "v1"));
   }
 
   private static ModelGroupProgress groupProgress(ModelInvocation invocation) {

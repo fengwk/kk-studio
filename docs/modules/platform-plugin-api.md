@@ -68,7 +68,7 @@
 
 ## Prompt 任务与媒体端口
 
-[`PluginPromptTasks`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/prompt/PluginPromptTasks.java) 让插件提交一次受信 system 文本与有序内容的 Prompt 任务：`submit` 返回可持久化的任务句柄，`await` 在调用方仍活跃且未超时前观察终态报告，`stop` 结束任务。宿主负责创建 root Session/Thread、把 system 文本包成前导提醒、与任务的固定回执在同一事务内接受源 Prompt；任务句柄在重启后仍指向同一次 join 与同一份冻结结果。
+[`PluginPromptTasks`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/prompt/PluginPromptTasks.java) 让插件依据已接受的 Canvas Function 操作提交受信 system 文本与有序内容的 Prompt 任务。宿主从持久化操作身份解析 Actor，再按该 Actor 的插件配置所选 Builtin Agent UUID 接受无 Environment 的 USER 回合；`await` 与 `stop` 必须复用同一来源与任务句柄。任务源 Prompt 与固定回执在同一事务接受，确定性任务句柄使重启恢复、停止与终态回执保持作用域一致。
 
 [`PluginPromptResources`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/prompt/PluginPromptResources.java) 提供媒体暂存：`stage` 把插件持有的字节有界暂存为受校验的上传并返回 `StagedResource` 句柄，输入流仍由插件关闭；准备失败且尚未尝试提交时，用 `discard` 放弃句柄。宿主在接受事务内锁定并校验上传身份，为 Session 建立引用后释放上传归属。提交结果不明确时，插件不得推断拒绝并清理或重新提交。
 

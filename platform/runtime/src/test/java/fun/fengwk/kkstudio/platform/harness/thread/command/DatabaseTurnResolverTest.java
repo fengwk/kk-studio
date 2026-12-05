@@ -24,6 +24,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,6 +33,7 @@ import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -476,9 +478,11 @@ class DatabaseTurnResolverTest {
 
   @Test
   void declaresRequiredAndOptionalToolsWhenBranchHasNoEnvironment() {
-    // 未选择 Environment 的 branch：REQUIRED bash 仍声明给模型，调用时由工具返回 needs-Environment 结果。
+    // 未选择 Environment 的 branch：REQUIRED shell 仍声明给模型，调用时由工具返回 needs-Environment 结果。
     Fixture fixture = new Fixture(List.of("shell", "read"), List.of(), List.of());
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(unboundSettings("default")));
+    ModelRequestSpec requestSpec =
+        fixture.resolved(
+            frozenTurnPath(fixture, unboundSettings("default"), List.of()));
 
     assertEquals(
         List.of("shell", "read"),
@@ -653,11 +657,16 @@ class DatabaseTurnResolverTest {
 
   @Test
   void freezesAllowedSubagentsAndComposesTaskPrompt() {
-    Fixture fixture = taskFixture();
+    Fixture fixture = new Fixture(List.of(TaskTool.NAME), List.of(), List.of());
     fixture.agentConfig.setSubagents(List.of("reviewer"));
     fixture.subagent("reviewer", "Review <carefully> & report.");
 
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
+    ModelRequestSpec requestSpec =
+        fixture.resolved(
+            frozenTurnPath(
+                fixture,
+                settings("default"),
+                List.of(new SubagentBinding("reviewer", "Review <carefully> & report."))));
 
     assertEquals(
         List.of(new SubagentBinding("reviewer", "Review <carefully> & report.")),
@@ -2276,6 +2285,66 @@ class DatabaseTurnResolverTest {
         ProviderType.OPENAI,
         PromptCacheRetention.NONE,
         true);
+  }
+
+  private static EntryPath frozenTurnPath(
+      Fixture fixture, BranchSettings settings, List<SubagentBinding> subagents) {
+    UUID agentId = id(9001);
+    ObjectMapper mapper = JsonMapper.builder().build();
+    ObjectNode parameters = mapper.createObjectNode();
+    ObjectNode agent = parameters.putObject("agent");
+    agent.put("id", agentId.toString());
+    agent.put("ownerId", OWNER_ID.toString());
+    agent.put("name", "assistant");
+    agent.putNull("description");
+    agent.put("driver", "builtin");
+    agent.putNull("defaultModelId");
+    agent.put("systemPrompt", "agent system prompt");
+    agent.putNull("variant");
+    agent.set("tools", mapper.valueToTree(fixture.agentConfig.getTools()));
+    agent.set("skills", mapper.valueToTree(fixture.agentConfig.getSkills()));
+    agent.putNull("runtime");
+    agent.putNull("model");
+    agent.putNull("effort");
+    agent.putNull("nativeAgent");
+    agent.set("launchArgs", mapper.createArrayNode());
+    agent.put("version", 1);
+    var frozenSubagents = parameters.putArray("subagents");
+    for (int i = 0; i < subagents.size(); i++) {
+      SubagentBinding subagent = subagents.get(i);
+      ObjectNode frozenSubagent = frozenSubagents.addObject();
+      frozenSubagent.put("id", id(9100 + i).toString());
+      frozenSubagent.put("name", subagent.name());
+      frozenSubagent.put("description", subagent.description());
+    }
+
+    TurnIdentity identity =
+        new TurnIdentity(
+            id(9200),
+            OWNER_ID,
+            new TurnIdentity.AgentSnapshot(
+                agentId, OWNER_ID, "1", "builtin", settings, parameters.toString()),
+            null,
+            "{\\"spaceId\\":null}",
+            id(1));
+    return new EntryPath(
+        List.of(
+            new Entry(id(1), SESSION_ID, null, new RootPayload(settings), NOW),
+            new Entry(
+                id(2),
+                SESSION_ID,
+                id(1),
+                new TurnStartPayload(
+                    TurnStartReason.INPUT,
+                    settings,
+                    THREAD_ID,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    identity),
+                NOW.plusSeconds(1))));
   }
 
   private static final class Fixture {

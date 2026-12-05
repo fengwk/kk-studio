@@ -130,9 +130,16 @@ final class StopControl {
           List<StopTreeCollector.Candidate> candidates = new ArrayList<>();
           for (RevokedRoot root : roots) {
             ThreadState target = locked.get(root.command().threadId());
-            TurnIdentity identity = TurnAdmission.current(tx, target);
-            if (identity != null && revoked.test(identity)) {
-              identities.put(target.id(), identity);
+            boolean affected =
+                root.tree().candidates().stream()
+                    .map(candidate -> locked.get(candidate.thread().id()))
+                    .map(thread -> TurnAdmission.current(tx, thread))
+                    .filter(Objects::nonNull)
+                    .anyMatch(revoked);
+            if (affected) {
+              // A descendant can hold the revoked delegation while the execution root's own
+              // identity only records its direct authorization. Stop the whole root tree.
+              identities.put(target.id(), TurnAdmission.current(tx, target));
               candidates.addAll(requireUnusedStopIdentities(tx, root.tree(), locked));
             }
           }

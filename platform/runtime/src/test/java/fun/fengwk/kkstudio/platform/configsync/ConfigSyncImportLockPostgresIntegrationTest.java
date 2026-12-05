@@ -150,7 +150,8 @@ class ConfigSyncImportLockPostgresIntegrationTest {
         mock(AgentRepository.class),
         mock(AgentService.class),
         mock(EnvironmentService.class),
-        mock(PluginConfigurationService.class));
+        mock(PluginConfigurationService.class),
+        mock(PluginAgentDependencies.class));
   }
 
   private static ProviderService providerService(ProviderRepository repository) {

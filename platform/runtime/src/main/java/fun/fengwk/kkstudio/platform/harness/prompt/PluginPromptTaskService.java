@@ -4,8 +4,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinOutcome;
 import fun.fengwk.kkstudio.harness.api.join.ThreadJoinReceipt;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -14,13 +16,18 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.SystemReminder;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
+import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.definition.CatalogAgentSnapshotAdapter;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.nio.charset.StandardCharsets;
@@ -47,6 +54,9 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
 
   private final AgentTaskService agentTasks;
   private final AgentBranchSettingsMaterializer settingsMaterializer;
+  private final AgentRepository agents;
+  private final CatalogAgentSnapshotAdapter agentSnapshots;
+  private final PluginPromptTaskOriginResolver origins;
   private final HarnessThreadChangeSource changeSource;
   private final PluginPromptResourceBridge resources;
 
@@ -54,11 +64,17 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   public PluginPromptTaskService(
       AgentTaskService agentTasks,
       AgentBranchSettingsMaterializer settingsMaterializer,
+      AgentRepository agents,
+      CatalogAgentSnapshotAdapter agentSnapshots,
+      PluginPromptTaskOriginResolver origins,
       HarnessThreadChangeSource changeSource,
       PluginPromptResourceBridge resources) {
     this.agentTasks = Objects.requireNonNull(agentTasks, "agentTasks");
     this.settingsMaterializer =
         Objects.requireNonNull(settingsMaterializer, "settingsMaterializer");
+    this.agents = Objects.requireNonNull(agents, "agents");
+    this.agentSnapshots = Objects.requireNonNull(agentSnapshots, "agentSnapshots");
+    this.origins = Objects.requireNonNull(origins, "origins");
     this.changeSource = Objects.requireNonNull(changeSource, "changeSource");
     this.resources = Objects.requireNonNull(resources, "resources");
   }
@@ -78,34 +94,42 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
    * The public plugin port has no Actor argument, so it cannot authorize a private Agent lookup.
    */
   @Override
-  public UUID submit(String agentName, String systemText, List<PluginPromptContent> contents) {
-    throw new IllegalStateException("plugin prompt task requires an explicit Actor identity");
-  }
-
-  /** Explicit host-side entry point; callers must pass the authenticated plugin Actor. */
   public UUID submit(
-      UUID actorUserId, String agentName, String systemText, List<PluginPromptContent> contents) {
-    Objects.requireNonNull(actorUserId, "actorUserId");
-    Objects.requireNonNull(agentName, "agentName");
+      PluginPromptTaskOrigin origin,
+      UUID agentId,
+      String systemText,
+      List<PluginPromptContent> contents) {
+    Objects.requireNonNull(origin, "origin");
+    Objects.requireNonNull(agentId, "agentId");
     Objects.requireNonNull(contents, "contents");
     if (contents.isEmpty()) {
       throw new IllegalArgumentException("prompt contents must not be empty");
     }
     List<PluginPromptContent> ordered = List.copyOf(contents);
-    var settings = settingsMaterializer.materialize(actorUserId, agentName);
+    UUID actorUserId = requireActor(origin);
+    Agent selectedAgent = requireBuiltinAgent(actorUserId, agentId);
+    var settings =
+        settingsMaterializer.materialize(actorUserId, agentId, selectedAgent.name());
     // request hash 只基于 durable-safe 的文本/媒体占位形态计算：瞬时流与宿主消息结构不进入 command codec。
     CustomMessageCommandPayload payload =
         new CustomMessageCommandPayload(placeholderMessage(systemText, ordered));
-    NewThreadCommand command = new NewThreadCommand(payload, UUID.randomUUID());
-    UUID taskId = UUID.randomUUID();
+    UUID taskId = taskId(origin);
+    NewThreadCommand command = new NewThreadCommand(payload, derivedId(taskId, "command"));
     agentTasks.submit(
         new AgentTaskRequest(
             invocationId(taskId),
             taskId,
-            UUID.randomUUID(),
+            derivedId(taskId, "session"),
             settings,
             List.of(command),
-            preflight(systemText, ordered),
+            preflight(
+                origin,
+                taskId,
+                actorUserId,
+                agentId,
+                selectedAgent.version(),
+                systemText,
+                ordered),
             ThreadKind.PLUGIN_TASK,
             null,
             null,
@@ -118,8 +142,14 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   @Override
-  public String await(UUID taskId, Duration timeout, BooleanSupplier continueWaiting) {
+  public String await(
+      PluginPromptTaskOrigin origin,
+      UUID taskId,
+      Duration timeout,
+      BooleanSupplier continueWaiting) {
+    Objects.requireNonNull(origin, "origin");
     Objects.requireNonNull(taskId, "taskId");
+    requireTaskScope(origin, taskId);
     Duration boundedTimeout = requirePositive(timeout, "timeout");
     Objects.requireNonNull(continueWaiting, "continueWaiting");
     long timeoutNanos = boundedTimeout.toNanos();
@@ -171,8 +201,11 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   @Override
-  public void stop(UUID taskId) {
-    agentTasks.stopThread(Objects.requireNonNull(taskId, "taskId"));
+  public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
+    Objects.requireNonNull(origin, "origin");
+    Objects.requireNonNull(taskId, "taskId");
+    requireTaskScope(origin, taskId);
+    agentTasks.stopThread(taskId);
   }
 
   /**
@@ -198,19 +231,47 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   /** 接受事务内的 durable 形态：按捕获的内容位置把媒体物化为 RESOURCE，不解析任何插件文本。 */
-  private AcceptancePreflight preflight(String systemText, List<PluginPromptContent> contents) {
+  private AcceptancePreflight preflight(
+      PluginPromptTaskOrigin origin,
+      UUID taskId,
+      UUID actorUserId,
+      UUID agentId,
+      long expectedAgentVersion,
+      String systemText,
+      List<PluginPromptContent> contents) {
     return (session, commands, copiedEntries, branchSettings) -> {
       if (commands.size() != 1
           || !(commands.getFirst().payload() instanceof CustomMessageCommandPayload)) {
         throw new IllegalStateException(
             "prompt task acceptance received an unexpected command batch");
       }
+      Agent lockedAgent = agents.getByIdForUpdate(actorUserId, agentId);
+      if (lockedAgent == null
+          || lockedAgent.archived()
+          || lockedAgent.version() != expectedAgentVersion
+          || !BuiltinExecution.DRIVER.equals(lockedAgent.driver())
+          || !lockedAgent.tools().isEmpty()) {
+        throw new IllegalStateException("configured plugin prompt Agent changed or is unavailable");
+      }
+      TurnIdentity.AgentSnapshot frozenAgent =
+          agentSnapshots.resolve(agentId, actorUserId, lockedAgent.version(), null);
+      if (!branchSettings.equals(frozenAgent.settings())) {
+        throw new IllegalStateException("configured plugin prompt Agent settings changed");
+      }
+      UUID headEntryId = origins.rootHead(taskId, session.id());
+      TurnIdentity identity =
+          new TurnIdentity(
+              derivedId(taskId, "turn"),
+              actorUserId,
+              frozenAgent,
+              null,
+              "canvas-function:" + origin.nodeId() + ":" + origin.requestId(),
+              headEntryId);
+      AgentMessage message = durableMessage(session.id(), systemText, contents);
       return List.of(
           commands
               .getFirst()
-              .withPayload(
-                  new CustomMessageCommandPayload(
-                      durableMessage(session.id(), systemText, contents))));
+              .withPayload(new UserMessageCommandPayload(message, identity, null)));
     };
   }
 
@@ -240,6 +301,39 @@ public final class PluginPromptTaskService implements PluginPromptTasks {
   }
 
   /** 媒体占位：只由暂存句柄的 durable 身份构成，同一内容永远得到同一 request hash。 */
+  private UUID requireActor(PluginPromptTaskOrigin origin) {
+    return origins.actor(origin);
+  }
+
+  private Agent requireBuiltinAgent(UUID actorUserId, UUID agentId) {
+    Agent agent = agents.getById(actorUserId, agentId);
+    if (agent == null
+        || agent.archived()
+        || !BuiltinExecution.DRIVER.equals(agent.driver())
+        || !agent.tools().isEmpty()) {
+      throw new IllegalArgumentException("configured plugin prompt Agent is unavailable");
+    }
+    return agent;
+  }
+
+  static UUID taskId(PluginPromptTaskOrigin origin) {
+    return derivedId(
+        derivedId(origin.nodeId(), origin.requestId().toString()), "plugin-prompt-task");
+  }
+
+  private static UUID derivedId(UUID namespace, String name) {
+    return UUID.nameUUIDFromBytes(
+        ("kk-studio/plugin-prompt/" + namespace + "/" + name)
+            .getBytes(StandardCharsets.UTF_8));
+  }
+
+  private void requireTaskScope(PluginPromptTaskOrigin origin, UUID taskId) {
+    if (!taskId(origin).equals(taskId)) {
+      throw new IllegalArgumentException("prompt task does not belong to the supplied origin");
+    }
+    requireActor(origin);
+  }
+
   private static String mediaPlaceholder(PluginPromptResources.StagedResource resource) {
     return "<staged-media uploadId=" + resource.uploadId() + " blobId=" + resource.blobId() + ">";
   }

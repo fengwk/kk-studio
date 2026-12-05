@@ -4,7 +4,6 @@ import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.join.JoinDelivery;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
-import fun.fengwk.kkstudio.harness.builtin.port.ModelGateway;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
@@ -37,31 +36,27 @@ final class ModelClaimPreparer {
 
   private final HarnessStore store;
   private final BuiltinStore builtinStore;
-  private final ModelGateway gateway;
   private final ModelProcessorConfig config;
   private final ClaimedExecutionSupport<ModelExecution> executions;
 
   ModelClaimPreparer(
       HarnessStore store,
       BuiltinStore builtinStore,
-      ModelGateway gateway,
       ModelProcessorConfig config,
       ClaimedExecutionSupport<ModelExecution> executions) {
     this.store = Objects.requireNonNull(store, "store");
     this.builtinStore = Objects.requireNonNull(builtinStore, "builtinStore");
-    this.gateway = Objects.requireNonNull(gateway, "gateway");
     this.config = Objects.requireNonNull(config, "config");
     this.executions = Objects.requireNonNull(executions, "executions");
   }
 
   Result inTransaction(ClaimedWork claim, ProcessorLeaseConfig leaseConfig) {
     return store.transaction(
-        core -> prepareLocked(core, builtinStore.in(core), claim, core.now(), leaseConfig));
+        core -> prepareLocked(builtinStore.in(core), claim, core.now(), leaseConfig));
   }
 
   /** 在事务内按 own Thread -&gt; Model -&gt; Work 锁序锁定并校验状态，不取树锁/祖先锁，依据 durable status 路由准备结果。 */
   private Result prepareLocked(
-      HarnessStore.Transaction core,
       BuiltinStore.Transaction tx,
       ClaimedWork claim,
       Instant now,
@@ -80,14 +75,13 @@ final class ModelClaimPreparer {
       return new Result.Lost();
     }
     return switch (model.status()) {
-      case READY -> prepareReady(core, tx, claim, thread, model, now, leaseConfig);
+      case READY -> prepareReady(tx, claim, thread, model, now, leaseConfig);
       case RUNNING -> recoverRunning(tx, claim, thread, model, now);
       case SUCCEEDED, FAILED, CANCELLED, UNKNOWN -> cleanupTerminal(tx, claim, thread, model, now);
     };
   }
 
   private Result prepareReady(
-      HarnessStore.Transaction core,
       BuiltinStore.Transaction tx,
       ClaimedWork claim,
       ThreadState thread,
@@ -101,7 +95,7 @@ final class ModelClaimPreparer {
       if (progress == null || progress.groupVersion() != group.groupVersion()) {
         throw new IllegalStateException("group invocation is missing matching durable progress");
       }
-      memberIndex = firstAvailableMember(core, group, progress.memberIndex());
+      memberIndex = firstAvailableMember(tx, group, progress.memberIndex());
       if (memberIndex >= group.members().size()) {
         return terminateWithoutAvailableMember(tx, claim, thread, model, group, now);
       }
@@ -178,11 +172,10 @@ final class ModelClaimPreparer {
 
   /** 从 {@code fromIndex} 起第一个当前不在冷却的成员下标；全部冷却时返回成员数。 */
   private int firstAvailableMember(
-      HarnessStore.Transaction tx, ModelGroupExecution group, int fromIndex) {
+      BuiltinStore.Transaction tx, ModelGroupExecution group, int fromIndex) {
     int index = fromIndex;
     while (index < group.members().size()
-        && gateway.isGroupMemberCooling(
-            tx,
+        && tx.isModelGroupMemberCooling(
             group.groupName(),
             group.groupVersion(),
             group.members().get(index).model().modelName(),

@@ -20,11 +20,14 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 
 import java.util.List;
+import java.util.UUID;
 
 /** 测试意图：锁定依赖图的一次性构图、传递闭包去重与循环终止，以及导出的严格校验（空选择/未知引用/缺失依赖都必须拒绝，不产出不完整包）。 */
 class ConfigSyncGraphTest {
 
   private static final String PLUGIN_ID = "acme.plugin";
+  private static final UUID PROMPT_AGENT_ID =
+      UUID.fromString("30000000-0000-0000-0000-000000000001");
 
   private final ConfigSyncGraph graph =
       new ConfigSyncGraph(
@@ -40,7 +43,11 @@ class ConfigSyncGraphTest {
   private static ConfigSyncSnapshot pluginSnapshot(String requiredAgent, boolean agentPresent) {
     List<Agent> agents =
         agentPresent
-            ? List.of(agent(requiredAgent, "m", agentConfig(List.of(), List.of(), List.of())))
+            ? List.of(
+                agent(requiredAgent, "m", agentConfig(List.of(), List.of(), List.of()))
+                    .toBuilder()
+                    .id(PROMPT_AGENT_ID)
+                    .build())
             : List.of();
     return snapshotWithPlugins(
         List.of(provider("p")),
@@ -49,7 +56,7 @@ class ConfigSyncGraphTest {
         List.of(),
         List.of(
             ConfigSyncFixtures.pluginRow(
-                PLUGIN_ID, 3L, "{\"promptAgentName\":\"" + requiredAgent + "\"}")));
+                PLUGIN_ID, 3L, "{\"promptAgentId\":\"" + PROMPT_AGENT_ID + "\"}")));
   }
 
   private ConfigSyncSnapshot richSnapshot() {

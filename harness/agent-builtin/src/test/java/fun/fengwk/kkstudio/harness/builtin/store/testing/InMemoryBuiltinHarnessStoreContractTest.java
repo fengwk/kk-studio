@@ -99,8 +99,10 @@ class InMemoryBuiltinHarnessStoreContractTest {
             () ->
                 store.transaction(
                     tx -> {
-                      gateway.freezeGroupMember(tx, groupName, groupVersion, "model-a", "v1", T4);
-                      gateway.freezeGroupMember(tx, groupName, groupVersion, "model-b", "v1", T5);
+                      builtin(store, tx)
+                          .freezeModelGroupMember(groupName, groupVersion, "model-a", "v1", T4);
+                      builtin(store, tx)
+                          .freezeModelGroupMember(groupName, groupVersion, "model-b", "v1", T5);
                       throw failure;
                     })));
 
@@ -314,16 +316,18 @@ class InMemoryBuiltinHarnessStoreContractTest {
     inTransaction(
         store,
         tx ->
-            gateway.freezeGroupMember(
-                tx, groupName, groupVersion, memberModelName, memberVariant, cooldownUntil));
+            builtin(store, tx)
+                .freezeModelGroupMember(
+                    groupName, groupVersion, memberModelName, memberVariant, cooldownUntil));
   }
 
   private boolean cooling(
       String groupName, long groupVersion, String memberModelName, String memberVariant) {
     return store.transaction(
         tx ->
-            gateway.isGroupMemberCooling(
-                tx, groupName, groupVersion, memberModelName, memberVariant));
+            builtin(store, tx)
+                .isModelGroupMemberCooling(
+                    groupName, groupVersion, memberModelName, memberVariant));
   }
 
   private static String notLocked(String rank, String key) {

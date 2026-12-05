@@ -4,12 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
@@ -18,7 +23,16 @@ import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsUpdateDTO;
 import java.util.List;
 
 /** System settings 服务契约：GET 默认聚合、PUT 完整替换 CAS、陈旧版本 409、非法聚合 400、live 快照 afterCommit 替换。 */
+@Import(SystemSettingsServiceIntegrationTest.TestFixtureConfiguration.class)
 public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupport {
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class TestFixtureConfiguration {
+    @Bean
+    ChatSpaceAccess chatSpaceAccess() {
+      return mock(ChatSpaceAccess.class);
+    }
+  }
 
   @Autowired private SystemSettingsService systemSettingsService;
   @Autowired private SystemSettingsCodec systemSettingsCodec;

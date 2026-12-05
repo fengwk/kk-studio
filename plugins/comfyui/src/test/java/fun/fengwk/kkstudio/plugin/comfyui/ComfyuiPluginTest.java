@@ -28,8 +28,9 @@ import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
-/** 安装期契约：闭合 schema、唯一默认值来源、秘密与认证声明、requiredAgentNames 与实例装配边界。 */
+/** 安装期契约：闭合 schema、唯一默认值来源、秘密与认证声明、agentIdFields 与实例装配边界。 */
 class ComfyuiPluginTest {
 
   private final ComfyuiPlugin plugin = new ComfyuiPlugin();
@@ -46,7 +47,8 @@ class ComfyuiPluginTest {
     assertEquals(30_000L, settings.requestTimeoutMillis());
     assertEquals(2_000L, settings.pollIntervalMillis());
     assertEquals(1_800_000L, settings.maxWaitMillis());
-    assertEquals("default-assistant", settings.promptAgentName());
+    assertEquals(
+        UUID.fromString("00000000-0000-0000-0000-000000000000"), settings.promptAgentId());
     assertEquals(600_000L, settings.promptMaxWaitMillis());
     assertEquals(1, settings.workflows().size());
 
@@ -58,7 +60,7 @@ class ComfyuiPluginTest {
     assertTrue(h3.mediaBindings().isEmpty());
     // 预置 selector 声明的节点就是构图使用的 SaveVideo 节点（默认 92）。
     assertEquals("92", h3.outputs().get(0).nodeId());
-    assertEquals(Set.of(), plugin.requiredAgentNames(new PluginConfig(0, schema.defaultsJson())));
+    assertEquals(Set.of(), plugin.agentIdFields(new PluginConfig(0, schema.defaultsJson())));
   }
 
   @Test
@@ -73,12 +75,12 @@ class ComfyuiPluginTest {
   }
 
   @Test
-  void requiredAgentNamesFollowEnabledH3WorkflowsOnly() {
+  void promptAgentDependencyIsDeclaredByUuidFieldOnlyForEnabledH3() {
     PluginConfig enabledH3 =
         new PluginConfig(
             1,
             ComfyuiWorkflowFixtures.settingsJson(true, ComfyuiWorkflowFixtures.h3WorkflowsArray()));
-    assertEquals(Set.of("default-assistant"), plugin.requiredAgentNames(enabledH3));
+    assertEquals(Set.of("promptAgentId"), plugin.agentIdFields(enabledH3));
 
     PluginConfig enabledDirect =
         new PluginConfig(
@@ -87,18 +89,18 @@ class ComfyuiPluginTest {
                 true,
                 ComfyuiWorkflowFixtures.singleWorkflowArray(
                     ComfyuiWorkflowFixtures.directWorkflow("direct-only"))));
-    assertEquals(Set.of(), plugin.requiredAgentNames(enabledDirect));
+    assertEquals(Set.of(), plugin.agentIdFields(enabledDirect));
 
     PluginConfig disabledH3 =
         new PluginConfig(
             3,
             ComfyuiWorkflowFixtures.settingsJson(
                 false, ComfyuiWorkflowFixtures.h3WorkflowsArray()));
-    assertEquals(Set.of(), plugin.requiredAgentNames(disabledH3));
+    assertEquals(Set.of(), plugin.agentIdFields(disabledH3));
 
     PluginConfig enabledEmptyWorkflows =
         new PluginConfig(4, ComfyuiWorkflowFixtures.settingsJson(true, "[]"));
-    assertEquals(Set.of(), plugin.requiredAgentNames(enabledEmptyWorkflows));
+    assertEquals(Set.of(), plugin.agentIdFields(enabledEmptyWorkflows));
   }
 
   @Test

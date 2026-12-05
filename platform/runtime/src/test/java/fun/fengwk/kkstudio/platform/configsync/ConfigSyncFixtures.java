@@ -298,20 +298,20 @@ final class ConfigSyncFixtures {
   }
 
   /**
-   * 合成插件：普通配置声明一个 Agent 名称字段，{@code requiredAgentNames} 只解析该字段。
+   * 合成插件：普通配置声明一个 Agent UUID 字段，供依赖与 portable-name 映射测试使用。
    *
    * <p>用于证明「插件声明 Agent 依赖」的通用机制，不引用也不猜测任何具体插件的字段或实现。名称以 {@code "!"} 开头表示插件拒绝该普通配置
    * （真实的插件会纯解析内嵌结构化配置并抛输入错误），用于证明输入边界异常被收敛为固定去敏校验失败。
    */
   static final class AgentDependencyPlugin implements Plugin {
 
-    static final String AGENT_FIELD = "promptAgentName";
+    static final String AGENT_FIELD = "promptAgentId";
 
     private static final PluginConfigSchema SCHEMA =
         new PluginConfigSchema(
             new InputSchema(
                 "config",
-                Map.of(AGENT_FIELD, new StringSchema("prompt agent name")),
+                Map.of(AGENT_FIELD, new StringSchema("prompt Agent UUID or portable name")),
                 Set.of(),
                 false),
             "{}",
@@ -344,17 +344,16 @@ final class ConfigSyncFixtures {
     }
 
     @Override
-    public Set<String> requiredAgentNames(PluginConfig config) {
+    public Set<String> agentIdFields(PluginConfig config) {
       JsonNode node = JsonValues.readTree(config.valuesJson());
       JsonNode agent = node.get(AGENT_FIELD);
       if (agent == null || !agent.isString() || agent.stringValue().isBlank()) {
         return Set.of();
       }
-      String name = agent.stringValue();
-      if (name.startsWith("!")) {
-        throw new IllegalArgumentException("invalid agent name: " + name);
+      if (agent.stringValue().startsWith("!")) {
+        throw new IllegalArgumentException("invalid Agent reference");
       }
-      return Set.of(name);
+      return Set.of(AGENT_FIELD);
     }
   }
 
@@ -392,7 +391,7 @@ final class ConfigSyncFixtures {
     }
 
     @Override
-    public Set<String> requiredAgentNames(PluginConfig config) {
+    public Set<String> agentIdFields(PluginConfig config) {
       throw new IllegalStateException("declaration failure for " + pluginId);
     }
   }

@@ -18,7 +18,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 
 import java.sql.Connection;
 import java.sql.ResultSet;
@@ -42,7 +42,6 @@ class PostgresqlGroupCooldownTest {
   private static final UUID MODEL2_ID = UUID.fromString("00000000-0000-0000-0000-000000000005");
 
   private HarnessStore store;
-  private final GroupCooldownRepository cooldowns = new GroupCooldownRepository();
 
   /** 冷却按数据库事务时间判断：截止时间都相对测试开始时的数据库时间。 */
   private Instant now;
@@ -160,6 +159,20 @@ class PostgresqlGroupCooldownTest {
     assertFalse(cooling(restarted, "model2"));
   }
 
+  @Test
+  void cooldownRejectsCrossOwnerGroupMembers() {
+    String foreignMember =
+        new FrozenModelIdentity(UUID.fromString("00000000-0000-0000-0000-000000000099"), MODEL_ID)
+            .encode();
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            store.transaction(
+                tx ->
+                    builtin(store, tx)
+                        .isModelGroupMemberCooling(groupIdentity(), 0L, foreignMember, "v1")));
+  }
+
   /** 回滚事务不得留下组冷却，即使同一事务内已经能够读到它。 */
   @Test
   void cooldownRollsBackWithCallerTransaction() {
@@ -168,8 +181,17 @@ class PostgresqlGroupCooldownTest {
         () ->
             store.transaction(
                 tx -> {
-                  cooldowns.freeze(OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1", now.plusSeconds(30));
-                  assertTrue(cooldowns.isCooling(OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1"));
+                  builtin(store, tx)
+                      .freezeModelGroupMember(
+                          groupIdentity(),
+                          0L,
+                          memberIdentity(MODEL_ID),
+                          "v1",
+                          now.plusSeconds(30));
+                  assertTrue(
+                      builtin(store, tx)
+                          .isModelGroupMemberCooling(
+                              groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1"));
                   throw new IllegalStateException("rollback");
                 }));
     assertEquals(0, cooldownRows());
@@ -213,8 +235,13 @@ class PostgresqlGroupCooldownTest {
                   tx.threads().lock(turn.threadId()).orElseThrow();
                   var model = builtin(store, tx).lockModelInvocation(modelId).orElseThrow();
                   tx.work().lockClaimed(claim).orElseThrow();
-                  cooldowns.freeze(
-                      OWNER_ID, tx, GROUP_ID, 0L, MODEL_ID, "v1", tx.now().plusSeconds(30));
+                  builtin(store, tx)
+                      .freezeModelGroupMember(
+                          groupIdentity(),
+                          0L,
+                          memberIdentity(MODEL_ID),
+                          "v1",
+                          tx.now().plusSeconds(30));
                   builtin(store, tx).updateModelInvocation(model.markRunning(tx.now()));
                   tx.work().reschedule(claim, Duration.ofSeconds(5));
                   throw new IllegalStateException("rollback");
@@ -240,14 +267,13 @@ class PostgresqlGroupCooldownTest {
                   tx.threads().lock(turn.threadId()).orElseThrow();
                   tx.work().request(target);
                   try {
-                    cooldowns.freeze(
-                        OWNER_ID,
-                        tx,
-                        GROUP_ID,
-                        0L,
-                        UUID.randomUUID(),
-                        "v1",
-                        tx.now().plusSeconds(30));
+                    builtin(store, tx)
+                        .freezeModelGroupMember(
+                            groupIdentity(),
+                            0L,
+                            memberIdentity(UUID.randomUUID()),
+                            "v1",
+                            tx.now().plusSeconds(30));
                   } catch (IllegalArgumentException expected) {
                     // 故意吞掉失败，事务核心仍必须拒绝提交。
                   }
@@ -260,14 +286,27 @@ class PostgresqlGroupCooldownTest {
   private void freeze(String member, Instant until) {
     store.transaction(
         tx -> {
-          cooldowns.freeze(OWNER_ID, tx, GROUP_ID, 0L, memberId(member), "v1", until);
+          builtin(store, tx)
+              .freezeModelGroupMember(
+                  groupIdentity(), 0L, memberIdentity(memberId(member)), "v1", until);
           return null;
         });
   }
 
   private boolean cooling(HarnessStore target, String member) {
     return target.transaction(
-        tx -> cooldowns.isCooling(OWNER_ID, tx, GROUP_ID, 0L, memberId(member), "v1"));
+        tx ->
+          builtin(target, tx)
+              .isModelGroupMemberCooling(
+                  groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
+  }
+
+  private static String groupIdentity() {
+    return new FrozenModelIdentity(OWNER_ID, GROUP_ID).encode();
+  }
+
+  private static String memberIdentity(UUID id) {
+    return new FrozenModelIdentity(OWNER_ID, id).encode();
   }
 
   private static UUID memberId(String member) {

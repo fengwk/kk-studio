@@ -82,7 +82,7 @@ class ConfigSyncPlannerTest {
     return "format: kk-studio-user-config-v1\nplugins:\n"
         + "  - pluginId: "
         + PLUGIN_ID
-        + "\n    valuesJson: '{\"promptAgentName\":\""
+        + "\n    valuesJson: '{\"promptAgentId\":\""
         + agentName
         + "\"}'\n";
   }
@@ -512,14 +512,14 @@ class ConfigSyncPlannerTest {
                         "h3", "m", agentConfig(List.of(), List.of(), List.of()))),
                 List.of(),
                 List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}"))));
+                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}"))));
 
     ConfigSyncPlan plan =
         pluginPlanner()
             .plan(ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("h3")));
 
     assertEquals(
-        List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}")),
+        List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}")),
         plan.plugins());
     assertTrue(plan.imported().contains(new ConfigSyncRef(ConfigSyncKind.PLUGINS, PLUGIN_ID)));
     assertTrue(plan.skipped().isEmpty());
@@ -560,7 +560,7 @@ class ConfigSyncPlannerTest {
                 List.of(),
                 List.of(
                     ConfigSyncFixtures.pluginRow(
-                        PLUGIN_ID, 7L, "{\"promptAgentName\":\"ghost\"}"))));
+                        PLUGIN_ID, 7L, "{\"promptAgentId\":\"ghost\"}"))));
 
     ConfigSyncPlan plan =
         pluginPlanner()
@@ -583,7 +583,7 @@ class ConfigSyncPlannerTest {
                         "a", "m", agentConfig(List.of(), List.of(), List.of()))),
                 List.of(),
                 List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"a\"}"))));
+                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"a\"}"))));
     // 文件内同名 Agent 引用不存在的工具：它必须被跳过，且不能以旧快照同名 Agent 满足插件依赖。
     when(toolCatalog.findTool(anyString())).thenReturn(Optional.empty());
 
@@ -616,7 +616,7 @@ class ConfigSyncPlannerTest {
                 List.of(),
                 List.of(),
                 List.of(
-                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}"))));
+                    ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentId\":\"h3\"}"))));
 
     DomainException error =
         assertThrows(

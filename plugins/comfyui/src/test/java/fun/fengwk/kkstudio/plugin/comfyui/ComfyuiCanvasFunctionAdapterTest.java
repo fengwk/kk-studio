@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -39,6 +40,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasResourceKind;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.io.ByteArrayInputStream;
@@ -124,8 +126,8 @@ class ComfyuiCanvasFunctionAdapterTest {
   @Test
   void executesAllStagesAndMaterializesOnlyTarget() {
     RecordingContext context = new RecordingContext();
-    when(promptTasks.submit(anyString(), anyString(), any())).thenReturn(THREAD_ID);
-    when(promptTasks.await(any(), any(), any())).thenReturn("enhanced prompt");
+    when(promptTasks.submit(any(), any(), anyString(), any())).thenReturn(THREAD_ID);
+    when(promptTasks.await(any(), any(), any(), any())).thenReturn("enhanced prompt");
     when(comfy.upload(anyString(), anyString(), anyLong(), any(), any()))
         .thenReturn(new H3UploadedFile("11.png", "kk-studio/7", "input"));
     when(comfy.submit(any(), anyString())).thenReturn("p1");
@@ -153,6 +155,11 @@ class ComfyuiCanvasFunctionAdapterTest {
             submittedState);
 
     assertEquals(List.of(TARGET), adapter.execute(context, submittedRun));
+    PluginPromptTaskOrigin origin = new PluginPromptTaskOrigin(NODE, REQUEST);
+    UUID promptAgentId =
+        ComfyuiSettings.parse(ComfyuiPlugin.CONFIGURATION_SCHEMA.defaultsJson()).promptAgentId();
+    verify(promptTasks).submit(eq(origin), eq(promptAgentId), anyString(), any());
+    verify(promptTasks).await(eq(origin), eq(THREAD_ID), any(), any());
     assertEquals(
         List.of(
             ComfyuiCanvasFunctionAdapter.INITIALIZED,
@@ -174,13 +181,13 @@ class ComfyuiCanvasFunctionAdapterTest {
   @Test
   void submitsOrderedTextAndMediaPartsThroughNarrowPorts() {
     AtomicReference<List<PluginPromptContent>> submitted = new AtomicReference<>();
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenAnswer(
             invocation -> {
-              submitted.set(invocation.getArgument(2));
+              submitted.set(invocation.getArgument(3));
               return THREAD_ID;
             });
-    when(promptTasks.await(any(), any(), any()))
+    when(promptTasks.await(any(), any(), any(), any()))
         .thenThrow(new IllegalStateException("stop after preflight"));
 
     assertThrows(
@@ -201,7 +208,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   /** 一旦进入窄端口 submit，异常不能证明接受事实未成立：必须转 UNKNOWN，禁止删除可能已被消费的 staged media，恢复时不得再次 submit。 */
   @Test
   void promptSubmitExceptionBecomesUnknownWithoutDiscardingStagedMedia() {
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenThrow(new IllegalStateException("response lost after accept"));
 
     RecordingContext context = new RecordingContext();
@@ -231,7 +238,7 @@ class ComfyuiCanvasFunctionAdapterTest {
   void promptAgentFailureCauseSecretNeverAppearsInUnknownMessage() {
     // 真实 H3 失败 cause 可能带 synthetic key/路径/URL 原文；UNKNOWN 分类只声明结果未知。
     String secret = "synthetic-secret path/to/agent.conf https://evil.example/leak";
-    when(promptTasks.submit(anyString(), anyString(), any()))
+    when(promptTasks.submit(any(), any(), anyString(), any()))
         .thenThrow(new IllegalStateException(secret));
 
     CanvasFunctionUnknownException unknown =

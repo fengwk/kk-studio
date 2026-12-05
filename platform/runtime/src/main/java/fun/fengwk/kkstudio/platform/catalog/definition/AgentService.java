@@ -98,11 +98,26 @@ public class AgentService {
     ensureVersion(current, dto.getExpectedVersion());
     List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
     UUID modelId = "builtin".equals(dto.getDriver()) ? dto.getDefaultModelId() : null;
-    if (!references.lockMutationReferences(owner, current.id(), modelId, subagentIds)) {
+    List<UUID> removedSubagentIds =
+        current.subagentIds().stream().filter(id -> !subagentIds.contains(id)).toList();
+    if (!removedSubagentIds.isEmpty()) {
+      return requireRevocation()
+          .updateAgentDelegations(
+              owner,
+              current.id(),
+              removedSubagentIds,
+              () -> updateAgentLocked(owner, current.id(), dto, modelId, subagentIds));
+    }
+    return updateAgentLocked(owner, current.id(), dto, modelId, subagentIds);
+  }
+
+  private AgentDTO updateAgentLocked(
+      UUID owner, UUID agentId, AgentUpdateDTO dto, UUID modelId, List<UUID> subagentIds) {
+    if (!references.lockMutationReferences(owner, agentId, modelId, subagentIds)) {
       throw DomainException.validation(
           RESOURCE, "model or active subagent reference is unavailable");
     }
-    Agent locked = repository.getById(owner, current.id());
+    Agent locked = repository.getById(owner, agentId);
     if (locked == null || locked.archived()) {
       throw DomainException.notFound(RESOURCE);
     }

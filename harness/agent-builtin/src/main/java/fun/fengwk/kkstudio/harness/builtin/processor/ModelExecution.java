@@ -171,8 +171,7 @@ public final class ModelExecution
             scheduler,
             flushExecutor);
     this.terminal =
-        createTerminal(
-            gateway, config, ownerSettledSummary, bindings, providerName, groupInvocation);
+        createTerminal(config, ownerSettledSummary, bindings, providerName, groupInvocation);
   }
 
   /** lease heartbeat 在每次 tick 时读取部署配置；停止或丢失 lease 即 abandon。 */
@@ -210,7 +209,6 @@ public final class ModelExecution
   }
 
   private ModelTerminalCommitter createTerminal(
-      ModelGateway gateway,
       ModelProcessorConfig config,
       boolean ownerSettledSummary,
       List<ToolBinding> bindings,
@@ -219,7 +217,6 @@ public final class ModelExecution
     return new ModelTerminalCommitter(
         store,
         builtinStore,
-        Objects.requireNonNull(gateway, "gateway"),
         config,
         claim,
         threadId,

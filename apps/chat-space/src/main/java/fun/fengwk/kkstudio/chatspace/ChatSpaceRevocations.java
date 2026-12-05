@@ -6,10 +6,13 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import tools.jackson.databind.JsonNode;
+
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionRunTransactions;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioUserLock;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -18,9 +21,11 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Coordinates access revocation under the §5.4 lock order. Changes to qualification, execution and
@@ -70,10 +75,36 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     deleteShare(kind, assetId);
 
     List<UUID> schedules = lockArchiveSchedules(kind, assetId);
-    stopTurns(spaces, identity -> usesAsset(identity, kind, assetId));
+    stopTurns(spaces, identity -> usesAsset(identity, kind, assetId, ownerId));
     suspend(schedules);
     notifications.publish(ACCESS_TOPIC, "archive:" + assetType(kind) + ":" + assetId);
     publishChanged(spaces);
+  }
+
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public <T> T updateAgentDelegations(
+      UUID ownerId,
+      UUID parentAgentId,
+      List<UUID> removedSubagentIds,
+      Supplier<T> updateWrite) {
+    if (removedSubagentIds.isEmpty()) {
+      throw new IllegalArgumentException("removedSubagentIds must not be empty");
+    }
+    users.acquire(ownerId);
+    List<UUID> spaces = discoverDelegationSpaces(ownerId, parentAgentId);
+    lockSpaces(spaces);
+    requireStableScope(spaces, discoverDelegationSpaces(ownerId, parentAgentId));
+
+    T result = updateWrite.get();
+    stopTurns(
+        spaces,
+        identity ->
+            dependsOnDelegation(
+                identity.authorizationSource(), ownerId, parentAgentId, removedSubagentIds));
+    notifications.publish(ACCESS_TOPIC, "agent-delegation:" + parentAgentId);
+    publishChanged(spaces);
+    return result;
   }
 
   @Override
@@ -213,12 +244,53 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
     harness.stopRevokedTurns(harness.findExecutionRoots(sessions), revoked);
   }
 
-  private static boolean usesAsset(TurnIdentity identity, AssetKind kind, UUID assetId) {
+  private static boolean usesAsset(
+      TurnIdentity identity, AssetKind kind, UUID assetId, UUID ownerId) {
     return switch (kind) {
-      case AGENT -> identity.agent().agentId().equals(assetId);
-      case ENVIRONMENT -> identity.placement() != null
-          && identity.placement().environmentId().equals(assetId);
+      case AGENT ->
+          identity.agent().agentId().equals(assetId)
+              || delegatesThroughAgent(identity.authorizationSource(), ownerId, assetId);
+      case ENVIRONMENT ->
+          identity.placement() != null && identity.placement().environmentId().equals(assetId);
     };
+  }
+
+  static boolean dependsOnDelegation(
+      String authorizationSource,
+      UUID ownerId,
+      UUID parentAgentId,
+      Collection<UUID> removedSubagentIds) {
+    for (JsonNode edge : delegations(authorizationSource)) {
+      if (ownerId.toString().equals(edge.path("ownerId").asText())
+          && parentAgentId.toString().equals(edge.path("parentAgentId").asText())
+          && removedSubagentIds.contains(UUID.fromString(edge.path("subagentId").asText()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static boolean delegatesThroughAgent(String authorizationSource, UUID ownerId, UUID agentId) {
+    for (JsonNode edge : delegations(authorizationSource)) {
+      if (ownerId.toString().equals(edge.path("ownerId").asText())
+          && (agentId.toString().equals(edge.path("parentAgentId").asText())
+              || agentId.toString().equals(edge.path("subagentId").asText()))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static JsonNode delegations(String authorizationSource) {
+    JsonNode source = HarnessJson.STRICT.readTree(authorizationSource);
+    JsonNode edges = source.get("delegations");
+    if (edges == null) {
+      return HarnessJson.STRICT.createArrayNode();
+    }
+    if (!edges.isArray()) {
+      throw new IllegalStateException("frozen delegation authorization must contain an array");
+    }
+    return edges;
   }
 
   private List<UUID> discoverArchiveSpaces(UUID ownerId, AssetKind kind, UUID assetId) {
@@ -245,6 +317,19 @@ public class ChatSpaceRevocations implements ProductAccessRevocation {
                 + ")) affected order by space_id")
         .param("asset", assetId)
         .param("owner", ownerId)
+        .query(UUID.class)
+        .list();
+  }
+
+  private List<UUID> discoverDelegationSpaces(UUID ownerId, UUID parentAgentId) {
+    return jdbc.sql(
+            "select distinct space_id from ("
+                + "select chat_space_id as space_id from chat_space_member where user_id=:owner"
+                + " union select chat_space_id from chat_space_agent where agent_id=:agent"
+                + " union select chat_space_id as space_id from chat_space_schedule"
+                + " where enabled and agent_id=:agent) affected order by space_id")
+        .param("owner", ownerId)
+        .param("agent", parentAgentId)
         .query(UUID.class)
         .list();
   }

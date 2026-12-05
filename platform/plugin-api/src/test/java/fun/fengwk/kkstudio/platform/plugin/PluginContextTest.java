@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
+import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTaskOrigin;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 
 import java.io.InputStream;
@@ -78,17 +79,25 @@ class PluginContextTest {
   private static final class NoopPromptTasks implements PluginPromptTasks {
 
     @Override
-    public UUID submit(String agentName, String systemText, List<PluginPromptContent> contents) {
+    public UUID submit(
+        PluginPromptTaskOrigin origin,
+        UUID agentId,
+        String systemText,
+        List<PluginPromptContent> contents) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public String await(UUID taskId, Duration timeout, BooleanSupplier continueWaiting) {
+    public String await(
+        PluginPromptTaskOrigin origin,
+        UUID taskId,
+        Duration timeout,
+        BooleanSupplier continueWaiting) {
       throw new UnsupportedOperationException();
     }
 
     @Override
-    public void stop(UUID taskId) {
+    public void stop(PluginPromptTaskOrigin origin, UUID taskId) {
       throw new UnsupportedOperationException();
     }
   }

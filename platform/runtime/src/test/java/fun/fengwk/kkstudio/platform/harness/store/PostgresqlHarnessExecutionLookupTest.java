@@ -14,7 +14,10 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
@@ -78,6 +81,16 @@ class PostgresqlHarnessExecutionLookupTest {
   }
 
   @Test
+  void resolvesChildShellWithItsOwnTurnIdentityAndExecutionRoot() {
+    Seed seed = seedRunningShell(true);
+
+    var active = runtime.findActiveToolExecution(seed.remoteId()).orElseThrow();
+
+    assertEquals(seed.identity(), active.turn());
+    assertEquals(seed.rootThreadId(), active.rootThreadId());
+  }
+
+  @Test
   void rejectsAbandonedRemoteExecutionAndStoppedRoot() {
     Seed abandoned = seedRunningShell();
     store.transaction(
@@ -105,6 +118,10 @@ class PostgresqlHarnessExecutionLookupTest {
   }
 
   private Seed seedRunningShell() {
+    return seedRunningShell(false);
+  }
+
+  private Seed seedRunningShell(boolean child) {
     UUID actor = UUID.randomUUID();
     UUID agent = UUID.randomUUID();
     UUID agentOwner = UUID.randomUUID();
@@ -112,6 +129,7 @@ class PostgresqlHarnessExecutionLookupTest {
     UUID environment = ENVIRONMENT.value();
     UUID sessionId = UUID.randomUUID();
     UUID threadId = UUID.randomUUID();
+    UUID rootThreadId = child ? UUID.randomUUID() : threadId;
     UUID rootId = UUID.randomUUID();
     UUID userEntryId = UUID.randomUUID();
     UUID turnStartId = UUID.randomUUID();
@@ -179,10 +197,36 @@ class PostgresqlHarnessExecutionLookupTest {
                       userEntryId,
                       StoreTestSupport.assistantPayloadForTool("shell", toolCallId),
                       now));
-          tx.threads()
-              .insert(
-                  StoreTestSupport.threadState(
-                      threadId, sessionId, assistantId, 1, 0, StoreTestSupport.T0, now));
+          if (child) {
+            tx.threads()
+                .insert(
+                    StoreTestSupport.threadState(
+                        rootThreadId, sessionId, rootId, 1, 0, StoreTestSupport.T0, now));
+            tx.threads()
+                .insert(
+                    new ThreadState(
+                        threadId,
+                        sessionId,
+                        rootThreadId,
+                        assistantId,
+                        StoreTestSupport.CREATION_REQUEST_HASH,
+                        "child",
+                        rootThreadId,
+                        false,
+                        ThreadKind.SUBAGENT,
+                        ThreadConstraints.NONE,
+                        ThreadExecutionControl.RUNNABLE,
+                        0,
+                        1,
+                        0,
+                        StoreTestSupport.T0,
+                        now));
+          } else {
+            tx.threads()
+                .insert(
+                    StoreTestSupport.threadState(
+                        threadId, sessionId, assistantId, 1, 0, StoreTestSupport.T0, now));
+          }
           tx.threads().lock(threadId).orElseThrow();
           ToolInvocation ready =
               new ToolInvocation(
@@ -229,6 +273,7 @@ class PostgresqlHarnessExecutionLookupTest {
               turnId,
               sessionId,
               threadId,
+              rootThreadId,
               invocationId,
               parentExecutionId,
               remoteId,
@@ -241,6 +286,7 @@ class PostgresqlHarnessExecutionLookupTest {
       UUID turnId,
       UUID sessionId,
       UUID threadId,
+      UUID rootThreadId,
       UUID invocationId,
       UUID parentExecutionId,
       UUID remoteId,
