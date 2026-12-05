@@ -36,11 +36,12 @@ public final class PluginCredentialRefreshService {
   public static final int MAX_REFRESH_PASSES = 16;
 
   private static final String LEASE_EXPIRED_ERROR = PluginCredentialRow.LEASE_EXPIRED_ERROR;
+  private static final String AUTH_REJECTED_ERROR = "plugin credential was rejected";
+  private static final String RENEWAL_NOT_SENT_ERROR = "plugin credential renewal was not sent";
   private static final String INVALID_RENEWAL_ERROR =
       "plugin credential renewal returned an unusable credential";
   private static final String UNEXPECTED_ERROR =
       "plugin credential renewal failed with an unknown outcome";
-  private static final int MAX_ERROR_BYTES = 4096;
 
   private final PluginRegistry registry;
   private final PluginCredentialRepository repository;
@@ -125,22 +126,16 @@ public final class PluginCredentialRefreshService {
       material = refresher.refresh(snapshot);
     } catch (PluginAuthRejectedException rejection) {
       return finalizeFailure(
-          row,
-          PluginCredentialStatus.REAUTH_REQUIRED,
-          row.nextRefreshAt(),
-          boundedError(rejection.getMessage(), "plugin credential was rejected"));
+          row, PluginCredentialStatus.REAUTH_REQUIRED, row.nextRefreshAt(), AUTH_REJECTED_ERROR);
     } catch (PluginRenewalNotSentException notSent) {
       return finalizeFailure(
           row,
           PluginCredentialStatus.REFRESH_FAILED,
           sentAt.plus(properties.getRefresh().getPollDelay()),
-          boundedError(notSent.getMessage(), "plugin credential renewal was not sent"));
+          RENEWAL_NOT_SENT_ERROR);
     } catch (RuntimeException unknown) {
       return finalizeFailure(
-          row,
-          PluginCredentialStatus.REFRESH_UNCERTAIN,
-          row.nextRefreshAt(),
-          boundedError(unknown.getMessage(), UNEXPECTED_ERROR));
+          row, PluginCredentialStatus.REFRESH_UNCERTAIN, row.nextRefreshAt(), UNEXPECTED_ERROR);
     }
     Instant completedAt = clock.instant();
     if (!usable(plugin, row, material, completedAt)) {
@@ -183,36 +178,5 @@ public final class PluginCredentialRefreshService {
       log.debug("Lost plugin credential refresh race for {}", row.pluginId());
     }
     return finalized;
-  }
-
-  /** 有界错误摘要：去空白与换行、限制 4096 UTF-8 字节，空值退化为固定文本。 */
-  static String boundedError(String message, String fallback) {
-    String normalized =
-        message == null ? "" : message.strip().replace('\n', ' ').replace('\r', ' ');
-    if (normalized.isEmpty()) {
-      return fallback;
-    }
-    int bytes = 0;
-    int index = 0;
-    while (index < normalized.length()) {
-      int codePoint = normalized.codePointAt(index);
-      int width = utf8Width(codePoint);
-      if (bytes + width > MAX_ERROR_BYTES) {
-        break;
-      }
-      bytes += width;
-      index += Character.charCount(codePoint);
-    }
-    return normalized.substring(0, index);
-  }
-
-  private static int utf8Width(int codePoint) {
-    if (codePoint < 0x80) {
-      return 1;
-    }
-    if (codePoint < 0x800) {
-      return 2;
-    }
-    return codePoint < 0x10000 ? 3 : 4;
   }
 }

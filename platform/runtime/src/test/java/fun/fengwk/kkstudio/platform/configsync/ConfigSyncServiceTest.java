@@ -95,9 +95,9 @@ class ConfigSyncServiceTest {
 
   @Test
   void inventoryBuildsItemsWithTransitiveDependencies() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
 
-    ConfigSyncInventoryDTO inventory = service.inventory();
+    ConfigSyncInventoryDTO inventory = service.inventory(ConfigSyncFixtures.OWNER_USER_ID);
 
     assertEquals(4, inventory.getItems().size());
     ConfigSyncItem agentItem = item(inventory, ConfigSyncKind.AGENTS, "a");
@@ -112,11 +112,11 @@ class ConfigSyncServiceTest {
 
   @Test
   void exportExpandsClosureIntoYaml() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncExportRequestDTO request = new ConfigSyncExportRequestDTO();
     request.setItems(List.of(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
 
-    String exported = service.export(request).getYaml();
+    String exported = service.export(ConfigSyncFixtures.OWNER_USER_ID, request).getYaml();
     Map<String, Object> document = yaml.parse(exported);
 
     // 选择 Model 必须补齐其 Provider 闭包，且不携带无关 Agent。
@@ -127,12 +127,12 @@ class ConfigSyncServiceTest {
 
   @Test
   void exportAndImportKeepsSkillNamesWithoutCatalogEntries() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncRef agentRef = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
     ConfigSyncExportRequestDTO export = new ConfigSyncExportRequestDTO();
     export.setItems(List.of(agentRef));
 
-    String exported = service.export(export).getYaml();
+    String exported = service.export(ConfigSyncFixtures.OWNER_USER_ID, export).getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(exported);
     assertEquals(
         List.of("not-installed-skill"),
@@ -140,28 +140,32 @@ class ConfigSyncServiceTest {
 
     ConfigSyncImportCheckRequestDTO check = new ConfigSyncImportCheckRequestDTO();
     check.setYaml(exported);
-    ConfigSyncImportCheckDTO result = service.checkImport(check);
+    ConfigSyncImportCheckDTO result = service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, check);
     assertTrue(result.getUpdated().contains(agentRef));
     assertTrue(result.getSkipped().isEmpty());
   }
 
   @Test
   void exportWithoutSelectionIsRejected() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
 
-    assertThrows(DomainException.class, () -> service.export(new ConfigSyncExportRequestDTO()));
-    assertThrows(DomainException.class, () -> service.export(null));
+    assertThrows(
+        DomainException.class,
+        () -> service.export(ConfigSyncFixtures.OWNER_USER_ID, new ConfigSyncExportRequestDTO()));
+    assertThrows(
+        DomainException.class, () -> service.export(ConfigSyncFixtures.OWNER_USER_ID, null));
   }
 
   @Test
   void importParsesPlansAndApplies() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
-    ConfigSyncImportResultDTO result = service.importYaml(request);
+    ConfigSyncImportResultDTO result =
+        service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request);
 
-    verify(applier).apply(any(), eq(Set.of()));
+    verify(applier).apply(eq(ConfigSyncFixtures.OWNER_USER_ID), any(), eq(Set.of()));
     assertTrue(result.getImported().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(result.getImported().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(result.getSkipped().isEmpty());
@@ -172,66 +176,73 @@ class ConfigSyncServiceTest {
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml("providers: [not-an-object]\n");
 
-    assertThrows(DomainException.class, () -> service.importYaml(request));
-    assertThrows(DomainException.class, () -> service.importYaml(null));
+    assertThrows(
+        DomainException.class, () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
+    assertThrows(
+        DomainException.class, () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, null));
   }
 
   @Test
   void checkImportClassifiesCreatedWithoutWriting() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
     ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
-    ConfigSyncImportCheckDTO check = service.checkImport(request);
+    ConfigSyncImportCheckDTO check = service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, request);
 
     assertTrue(check.getCreated().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(check.getCreated().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(check.getUpdated().isEmpty());
     assertTrue(check.getSkipped().isEmpty());
-    verify(applier, never()).apply(any(), any());
+    verify(applier, never()).apply(any(), any(), any());
   }
 
   @Test
   void checkImportClassifiesExistingAsUpdatedWithoutWriting() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
-    ConfigSyncImportCheckDTO check = service.checkImport(request);
+    ConfigSyncImportCheckDTO check = service.checkImport(ConfigSyncFixtures.OWNER_USER_ID, request);
 
     assertTrue(check.getCreated().isEmpty());
     assertTrue(check.getUpdated().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(check.getUpdated().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
-    verify(applier, never()).apply(any(), any());
+    verify(applier, never()).apply(any(), any(), any());
   }
 
   @Test
   void importWithSkippedEntriesRequiresExplicitPartialConfirmation() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml("unknownThing: []\n");
 
-    assertThrows(DomainException.class, () -> service.importYaml(request));
-    verify(applier, never()).apply(any(), any());
+    assertThrows(
+        DomainException.class, () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
+    verify(applier, never()).apply(any(), any(), any());
 
     request.setAllowPartial(true);
-    ConfigSyncImportResultDTO result = service.importYaml(request);
+    ConfigSyncImportResultDTO result =
+        service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request);
 
     assertTrue(result.getImported().isEmpty());
     assertEquals(1, result.getSkipped().size());
-    verify(applier, never()).apply(any(), any());
+    verify(applier, never()).apply(any(), any(), any());
   }
 
   @Test
   void downstreamValidationErrorIsReplacedWithSafeMessage() {
-    when(snapshotReader.read()).thenReturn(richSnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(richSnapshot());
     doThrow(DomainException.validation("config_sync", "leaked-secret-value"))
         .when(applier)
-        .apply(any(), eq(Set.of()));
+        .apply(any(), any(), eq(Set.of()));
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
-    DomainException error = assertThrows(DomainException.class, () -> service.importYaml(request));
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () -> service.importYaml(ConfigSyncFixtures.OWNER_USER_ID, request));
 
     assertEquals("config import is invalid", error.getMessage());
     assertFalse(error.getMessage().contains("leaked-secret-value"));

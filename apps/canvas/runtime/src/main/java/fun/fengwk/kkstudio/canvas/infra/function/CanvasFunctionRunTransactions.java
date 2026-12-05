@@ -145,7 +145,8 @@ public class CanvasFunctionRunTransactions {
       throw CanvasFunctionRunErrors.conflict(
           "another requestId is already active or awaiting verification for this node");
     }
-    CanvasFunctionFrozenRun frozen = freeze(canvasId, node, validatedRequestId, expectedVersion);
+    CanvasFunctionFrozenRun frozen =
+        freeze(canvasId, node, validatedRequestId, expectedVersion, principal.userId());
     CanvasFunctionRun ready = readyRun(nodeId, validatedRequestId, frozen);
     if (existing != null) {
       resourceLifecycle.releaseRunPins(canvasId, nodeId, existing.requestId());
@@ -172,8 +173,9 @@ public class CanvasFunctionRunTransactions {
       UUID canvasId,
       NodeRecord node,
       UUID validatedRequestId,
-      CanvasFunctionVersion expectedVersion) {
-    PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire();
+      CanvasFunctionVersion expectedVersion,
+      UUID ownerUserId) {
+    PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire(ownerUserId);
     registerLeaseReleaseAfterCompletion(lease);
     // 版本围栏：函数已被停用或移除、或定义与客户端看到的不一致，都是版本冲突；先于 pin、Run 写入与任何外部请求。
     CanvasFunctionCatalog.RegisteredFunction registered =

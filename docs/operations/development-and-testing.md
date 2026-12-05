@@ -881,7 +881,7 @@ Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`�
 `daemonConfig` 缺失或不是对象时整份拒绝，不会清空已保存的卡片配置；文件省略 `note` 即清空备注。
 条目出现 `installConfig` 或 `operatingSystem` 同样整份拒绝，不降级为条目级跳过，也不回显提交值。
 导出 Agent 时自动加入 Model、Provider 和 Subagent；源环境中真正缺失的依赖会阻止导出。
-Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。
+Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。Plugin 导出仅包含调用用户已存在的普通配置行，不物化 schema 默认值，也不包含其他用户的配置。
 系统持有身份的 Agent 只满足依赖，不作为条目导出。
 系统设置是有界的七节核心设置，包含 mux 的 `stunUrls`（最多 16 个 `stun:` / `stuns:` 主机 URI，可带端口；空数组禁用公网 STUN，完全相同的字符串按首次出现去重并保序），不引用任何模型或提示词 Agent。V1 默认使用 `stun:stun.cloudflare.com:3478`。服务端 `mux_static_key` 不通过 HTTP 或 Config Sync 暴露。
 依赖只沿引用方向扩展，不包含无关的其它模型或 Agent，也不因选择 Agent 自动加入 Environment。

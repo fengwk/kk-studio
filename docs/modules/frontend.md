@@ -492,8 +492,8 @@ SVG 裁到图形范围并与正文左对齐。`kchart` 是 JSON 数据图，图�
 ### Plugin 设置
 
 `/settings/plugins` 挂载
-[`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用 `/api/platform/plugins`。
-卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要。
+[`PluginsTab`](../../frontend/src/features/extensions/PluginsTab.tsx)，调用唯一管理路由 `/api/me/plugins`。GET 与配置/认证响应禁止缓存；接口按当前登录用户隔离，ADMIN 与 USER 都只管理自己的配置。
+卡片展示已安装 Plugin 的身份与版本、配置应用状态、能力、region、认证状态和刷新摘要；缺少配置行时读取 Schema 默认值，不因此创建持久配置。
 认证 contract 当前为 DEEP_LINK：选 region、打开官方链接、粘贴 callback、提交后清空 password 输入、
 重新读取安全状态。callback 不写浏览器 storage，同一请求保持单次提交。
 弹窗随 Plugin 身份重新挂载，关闭或换插件后迟到的认证与保存结果不写回新实例。

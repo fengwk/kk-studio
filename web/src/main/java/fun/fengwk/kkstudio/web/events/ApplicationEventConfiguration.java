@@ -29,8 +29,8 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRefreshTrigger;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
+import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
+import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
@@ -112,7 +112,7 @@ public class ApplicationEventConfiguration {
       HarnessChangeNotifications harnessNotifications,
       CanvasVersionNotifications canvasVersionNotifications,
       EnvironmentChangeNotifications environmentChangeNotifications,
-      PluginCatalogRefreshTrigger pluginCatalog,
+      PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher,
       WorkspaceNotifications workspace,
       WorkspaceThreadEventPublisher workspaceThreadEvents,
       RealtimeBus realtimeBus,
@@ -156,9 +156,9 @@ public class ApplicationEventConfiguration {
           },
           environmentChangeNotifications::broadcastResync);
       bus.subscribe(
-          PluginConfigurationRepository.CHANNEL,
-          ignored -> pluginCatalog.requestRefresh(),
-          pluginCatalog::requestRefresh);
+          PluginConfigurationService.CHANGED_TOPIC,
+          ignored -> pluginCredentialRefreshDispatcher.wake(),
+          pluginCredentialRefreshDispatcher::wake);
       subscribeRealtime(bus, realtimeBus, streamCatchupService);
     };
   }

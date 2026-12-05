@@ -165,7 +165,7 @@ async function transport(
     const url = new URL(route.request().url())
     const path = url.pathname
 
-    if (path === '/api/platform/plugins') {
+    if (path === '/api/me/plugins') {
       await route.fulfill({ json: pluginsList })
     } else if (path.endsWith('/check-connection') && route.request().method() === 'POST') {
       requests.push(path)

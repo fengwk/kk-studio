@@ -36,11 +36,11 @@ async function transport(page: Page, plugin: PluginDTO = comfyuiPlugin): Promise
   const recorded: Recorded = { puts: [] }
   await page.route('**/api/**', async (route) => {
     const path = new URL(route.request().url()).pathname
-    if (path === '/api/platform/plugins') {
+    if (path === '/api/me/plugins') {
       await route.fulfill({ json: [plugin] })
       return
     }
-    if (path === `/api/platform/plugins/${plugin.pluginId}/configuration` && route.request().method() === 'PUT') {
+    if (path === `/api/me/plugins/${plugin.pluginId}/configuration` && route.request().method() === 'PUT') {
       const body = route.request().postDataJSON() as Record<string, unknown>
       recorded.puts.push(body)
       await route.fulfill({

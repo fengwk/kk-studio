@@ -1,6 +1,8 @@
 package fun.fengwk.kkstudio.web.runtime;
 
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.convert.DurationStyle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.DependsOn;
@@ -16,21 +18,21 @@ import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRe
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginToolService;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 
 /**
- * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有当前 Plugin 目录快照。
+ * 插件能力的组合根：{@link PluginCatalogRuntime} 拥有宿主目录与有界的用户插件实例缓存。
  *
- * <p>快照按数据库中的当前配置构建，容器只持有安装定义与真正内置的贡献。插件工具与宿主 Harness 目录分开冻结；Canvas 目录作为产品目录投影在每次快照构建时冻结一次，{@link
- * PluginCanvasFunctionCatalogSource} 与插件管理面的函数名投影读取同一份已冻结视图，{@link PluginCatalogRefresher}
- * 把通知、提交唤醒与周期对账合并成一次回读。
+ * <p>每次租用根据数据库中的当前配置复用或构建实例，并冻结插件工具、宿主 Harness 目录与 Canvas 产品目录投影；{@link
+ * PluginCanvasFunctionCatalogSource} 与插件管理面的函数名投影读取同一份已冻结视图。轻量生命周期任务只回收超时空闲的内存实例。
  */
 @Configuration(proxyBeanMethods = false)
 public class PluginCatalogConfiguration {
 
-  /** 对账的固定周期：通知已提供低延迟，周期只保证漏通知时仍有界追平。 */
-  static final Duration REFRESH_INTERVAL = Duration.ofSeconds(5);
+  /** 空闲实例回收周期；只操作内存，不执行目录或凭据数据库查询。 */
+  static final Duration IDLE_REAP_INTERVAL = Duration.ofMinutes(1);
 
   /**
    * 唯一运行期所有者。
@@ -44,14 +46,19 @@ public class PluginCatalogConfiguration {
       PluginConfigurationRepository repository,
       PluginContextFactory contextFactory,
       ObjectProvider<HarnessContributor> contributors,
-      ObjectProvider<CanvasFunctionAdapter> adapters) {
+      ObjectProvider<CanvasFunctionAdapter> adapters,
+      @Value("${kk-studio.plugins.cache.max-entries:128}") int maxEntries,
+      @Value("${kk-studio.plugins.cache.idle-timeout:PT5M}") String idleTimeout) {
     List<CanvasFunctionAdapter> builtinAdapters = adapters.orderedStream().toList();
     return new PluginCatalogRuntime(
         registry,
         repository,
         contextFactory::create,
         contributors.orderedStream().toList(),
-        snapshot -> PluginCanvasFunctionCatalog.from(snapshot, builtinAdapters));
+        snapshot -> PluginCanvasFunctionCatalog.from(snapshot, builtinAdapters),
+        maxEntries,
+        DurationStyle.detectAndParse(idleTimeout),
+        Clock.systemUTC());
   }
 
   @Bean
@@ -72,7 +79,7 @@ public class PluginCatalogConfiguration {
   }
 
   @Bean(destroyMethod = "close")
-  public PluginCatalogRefresher pluginCatalogRefresher(PluginCatalogRuntime runtime) {
-    return new PluginCatalogRefresher(runtime, REFRESH_INTERVAL);
+  public PluginCatalogIdleReaper pluginCatalogIdleReaper(PluginCatalogRuntime runtime) {
+    return new PluginCatalogIdleReaper(runtime, IDLE_REAP_INTERVAL);
   }
 }

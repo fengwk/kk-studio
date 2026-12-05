@@ -21,14 +21,13 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
-import fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher;
 
 import java.util.List;
 
 /**
  * 共享 Schema 重建与后台数据库生命周期协调的契约测试。
  *
- * <p>真实 Spring 上下文中的四个数据库后台生命周期由 {@link MockitoSpyBean} 包装为 spy（仍调用真实实现）。测试确认自动 {@code @BeforeEach}
+ * <p>真实 Spring 上下文中的三个数据库后台生命周期由 {@link MockitoSpyBean} 包装为 spy（仍调用真实实现）。测试确认自动 {@code @BeforeEach}
  * 后全部处于运行状态，再手动执行基座的 package 可见 reset：全部 stop 先于 Schema 重建，start 只在 fixture seed/配置恢复之后出现；原本已停止的
  * bean 不会被 reset 启动，其余 bean 恢复运行。PostgreSQL notification bus 只 stop/start 一次。另固定「类结束关闭
  * Context」的基座约定。
@@ -36,8 +35,6 @@ import java.util.List;
 class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport {
 
   @MockitoSpyBean private PostgresNotificationBus notificationBus;
-
-  @MockitoSpyBean private PluginCatalogRefresher pluginCatalogRefresher;
 
   @MockitoSpyBean private PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher;
 
@@ -101,7 +98,8 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
       verify(stopped, never()).start();
       assertFalse(stopped.isRunning());
 
-      InOrder inOrder = inOrder(notificationBus, pluginCatalogRefresher, storageMaintenance);
+      InOrder inOrder =
+          inOrder(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
       for (SmartLifecycle lifecycle : runningExcept(stopped)) {
         inOrder.verify(lifecycle).stop();
       }
@@ -136,11 +134,7 @@ class WebPostgresTestSupportResetIntegrationTest extends WebPostgresTestSupport 
   }
 
   private List<SmartLifecycle> databaseLifecycles() {
-    return List.of(
-        notificationBus,
-        pluginCatalogRefresher,
-        pluginCredentialRefreshDispatcher,
-        storageMaintenance);
+    return List.of(notificationBus, pluginCredentialRefreshDispatcher, storageMaintenance);
   }
 
   private List<SmartLifecycle> runningExcept(SmartLifecycle stopped) {

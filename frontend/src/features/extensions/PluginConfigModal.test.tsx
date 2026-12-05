@@ -84,7 +84,7 @@ const samplePlugin: PluginDTO = {
 /** 断言一次配置保存提交：路由、路径身份与请求体。 */
 function expectSaved(body: Record<string, unknown>) {
   expect(request).toHaveBeenCalledWith(
-    'PUT /api/platform/plugins/{pluginId}/configuration',
+    'PUT /api/me/plugins/{pluginId}/configuration',
     expect.objectContaining({
       path: { pluginId: 'demo-plugin' },
       body: expect.objectContaining(body),

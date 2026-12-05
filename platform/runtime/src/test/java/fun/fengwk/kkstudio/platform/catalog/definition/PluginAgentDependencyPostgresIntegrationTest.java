@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
 import fun.fengwk.kkstudio.common.schema.StringSchema;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
@@ -58,12 +61,12 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * 插件普通配置声明与 Agent 删除的一致性的真实 PostgreSQL 契约。
@@ -80,6 +83,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 class PluginAgentDependencyPostgresIntegrationTest {
 
+  private static final UUID ADMIN_USER_ID = new UUID(0L, 1L);
   private static final String DECLARING_PLUGIN_ID = "configsync.dep.plugin";
   private static final String DECLARED_AGENT = "declared-agent";
   private static final String MODEL_PROVIDER = "plugin-agent-model-provider";
@@ -92,8 +96,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
   private static JdbcClient jdbcClient;
 
   private final Clock clock = Clock.fixed(Instant.parse("2026-10-01T12:00:00Z"), ZoneOffset.UTC);
-  private final AtomicInteger dispatcherWakes = new AtomicInteger();
-  private final AtomicInteger catalogWakes = new AtomicInteger();
+  private NotificationBus notificationBus;
 
   private PluginRegistry registry;
   private PlatformTransactionManager transactionManager;
@@ -126,8 +129,13 @@ class PluginAgentDependencyPostgresIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
-    dispatcherWakes.set(0);
-    catalogWakes.set(0);
+    notificationBus = mock(NotificationBus.class);
+    jdbcClient
+        .sql(
+            "insert into studio_user (id, username, password_hash, role)"
+                + " values (:id, 'plugin-admin', 'test', 'ADMIN')")
+        .param("id", ADMIN_USER_ID)
+        .update();
     registry = new PluginRegistry(List.of(new DeclaringPlugin(DECLARING_PLUGIN_ID)));
     transactionManager = new DataSourceTransactionManager(dataSource);
     configurationRepository = new PluginConfigurationRepository(jdbcClient);
@@ -152,7 +160,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
             new AgentEditableSupport(),
             pluginAgentDependencies);
 
-    configurationRepository.insertIfMissing(DECLARING_PLUGIN_ID, VALUES_NO_DECLARATION);
+    configurationRepository.insertIfMissing(
+        ADMIN_USER_ID, DECLARING_PLUGIN_ID, VALUES_NO_DECLARATION);
   }
 
   /** 缺 Agent 的保存：固定去敏 400，修订、凭据与 afterCommit 通知一概不变。 */
@@ -163,14 +172,18 @@ class PluginAgentDependencyPostgresIntegrationTest {
             DomainException.class,
             () ->
                 configurationService.configure(
-                    DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING_GHOST, Map.of(), false));
+                    ADMIN_USER_ID,
+                    DECLARING_PLUGIN_ID,
+                    1L,
+                    VALUES_DECLARING_GHOST,
+                    Map.of(),
+                    false));
 
     assertEquals("plugins reference a missing agent", error.getMessage());
     assertTrue(error.getCause() == null, "the dependency failure must not carry a cause");
     assertEquals(1L, currentRevision(), "a rejected save must not advance the revision");
     assertEquals(0L, credentialRowCount(), "a rejected save must not create a credential row");
-    assertEquals(0, catalogWakes.get());
-    assertEquals(0, dispatcherWakes.get());
+    verify(notificationBus, times(0)).publish("plugin_changed", ADMIN_USER_ID.toString());
   }
 
   /** 正向对照：声明的 Agent 存在时保存照常提交，依赖核验不误伤合法配置。 */
@@ -180,11 +193,11 @@ class PluginAgentDependencyPostgresIntegrationTest {
     assertTrue(definitionRepository.create(agent(DECLARED_AGENT)));
     assertEquals(
         2L,
-        configurationService.configure(DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false));
+        configurationService.configure(
+            ADMIN_USER_ID, DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false));
 
     assertEquals(VALUES_DECLARING, currentValues());
-    assertEquals(1, catalogWakes.get());
-    assertEquals(0, dispatcherWakes.get());
+    verify(notificationBus).publish("plugin_changed", ADMIN_USER_ID.toString());
   }
 
   /** 当前配置引用了该 Agent 时拒绝删除：Agent 行与插件配置都不变。 */
@@ -192,7 +205,8 @@ class PluginAgentDependencyPostgresIntegrationTest {
   void deleteRejectsAnAgentReferencedByTheDesiredPluginConfiguration() {
     seedAgentModel();
     assertTrue(definitionRepository.create(agent(DECLARED_AGENT)));
-    configurationService.configure(DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
+    configurationService.configure(
+        ADMIN_USER_ID, DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
 
     DomainException error =
         assertThrows(DomainException.class, () -> deleteInTransaction(DECLARED_AGENT, 0L));
@@ -207,8 +221,10 @@ class PluginAgentDependencyPostgresIntegrationTest {
   void deleteSucceedsAfterTheDeclaringConfigurationIsRemoved() {
     seedAgentModel();
     assertTrue(definitionRepository.create(agent(DECLARED_AGENT)));
-    configurationService.configure(DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
-    configurationService.configure(DECLARING_PLUGIN_ID, 2L, VALUES_NO_DECLARATION, Map.of(), false);
+    configurationService.configure(
+        ADMIN_USER_ID, DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
+    configurationService.configure(
+        ADMIN_USER_ID, DECLARING_PLUGIN_ID, 2L, VALUES_NO_DECLARATION, Map.of(), false);
 
     deleteInTransaction(DECLARED_AGENT, 0L);
 
@@ -236,7 +252,13 @@ class PluginAgentDependencyPostgresIntegrationTest {
           executor.submit(
               () ->
                   configurationServiceWith(gatedDependencies)
-                      .configure(DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false));
+                      .configure(
+                          ADMIN_USER_ID,
+                          DECLARING_PLUGIN_ID,
+                          1L,
+                          VALUES_DECLARING,
+                          Map.of(),
+                          false));
       awaitLatch(saveLockHeld, "the save must reach the Agent row lock before the delete starts");
 
       Future<DomainException> delete =
@@ -299,7 +321,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
               () -> {
                 try {
                   configurationService.configure(
-                      DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
+                      ADMIN_USER_ID, DECLARING_PLUGIN_ID, 1L, VALUES_DECLARING, Map.of(), false);
                   return null;
                 } catch (DomainException error) {
                   return error;
@@ -325,8 +347,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
     assertEquals(
         VALUES_NO_DECLARATION, currentValues(), "the values must stay the installed default");
     assertEquals(0L, credentialRowCount());
-    assertEquals(0, catalogWakes.get());
-    assertEquals(0, dispatcherWakes.get());
+    verify(notificationBus, times(0)).publish("plugin_changed", ADMIN_USER_ID.toString());
   }
 
   /** 等待闸门或锁步信号；超时即失败，不使用固定睡眠做同步。 */
@@ -384,8 +405,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
             () -> null),
         dependencies,
         transactionManager,
-        catalogWakes::incrementAndGet,
-        dispatcherWakes::incrementAndGet);
+        notificationBus);
   }
 
   /** 与生产一致的事务边界：删除入口自身在真实事务内运行。 */
@@ -449,16 +469,22 @@ class PluginAgentDependencyPostgresIntegrationTest {
   }
 
   private long currentRevision() {
-    return configurationRepository.find(DECLARING_PLUGIN_ID).orElseThrow().version();
+    return configurationRepository.find(ADMIN_USER_ID, DECLARING_PLUGIN_ID).orElseThrow().version();
   }
 
   private String currentValues() {
-    return configurationRepository.find(DECLARING_PLUGIN_ID).orElseThrow().valuesJson();
+    return configurationRepository
+        .find(ADMIN_USER_ID, DECLARING_PLUGIN_ID)
+        .orElseThrow()
+        .valuesJson();
   }
 
   private long credentialRowCount() {
     return jdbcClient
-        .sql("select count(*) from plugin_credential where plugin_id = :id")
+        .sql(
+            "select count(*) from plugin_credential"
+                + " where owner_user_id = :ownerUserId and plugin_id = :id")
+        .param("ownerUserId", ADMIN_USER_ID)
         .param("id", DECLARING_PLUGIN_ID)
         .query(Long.class)
         .single();

@@ -323,6 +323,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     importYaml(providerEndpointYaml(provider, original));
     ConfigSyncPlan plan =
         planner.plan(
+            testAdminUserId(),
             parser.parse(
                 yamlDocument(
                     Map.of(
@@ -333,7 +334,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     importYaml(providerModelYaml(provider, model, original, PromptCacheRetention.LONG));
 
     DomainException rejected =
-        assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
+        assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), plan, Set.of()));
     assertTrue(rejected.getMessage().contains("LONG"));
     assertFalse(rejected.getMessage().contains(proxy));
     assertNull(findProvider(earlier));
@@ -781,6 +782,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
             document -> settingsSection(document, "aiRuntime").put("retryBaseDelayMillis", 9999L));
     ConfigSyncPlan plan =
         planner.plan(
+            testAdminUserId(),
             parser.parse(
                 "providers:\n  - name: " + name + "\n    providerType: openai\n" + planned));
 
@@ -795,7 +797,7 @@ class ConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     JsonNode concurrent = getData("/api/platform/settings");
 
     DomainException conflict =
-        assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
+        assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), plan, Set.of()));
     assertEquals(DomainErrorCode.VERSION_CONFLICT, conflict.code());
 
     assertNull(findProvider(name), "writes preceding the settings CAS must be rolled back");

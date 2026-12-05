@@ -117,11 +117,14 @@ public class PluginAgentDependencies {
   public Set<String> pluginsDeclaringAgent(String agentName) {
     Objects.requireNonNull(agentName, "agentName");
     TreeSet<String> referencing = new TreeSet<>();
-    for (PluginConfigurationRow row : configurationRepository.findAll()) {
-      if (registry.find(row.pluginId()).isPresent()
-          && declaredAgentNames(row.pluginId(), row.version(), row.valuesJson())
-              .contains(agentName)) {
-        referencing.add(row.pluginId());
+    // The current Agent catalog is global; this is an integrity check, not a user projection.
+    for (var ownerUserId : configurationRepository.configuredOwners()) {
+      for (PluginConfigurationRow row : configurationRepository.findAll(ownerUserId)) {
+        if (registry.find(row.pluginId()).isPresent()
+            && declaredAgentNames(row.pluginId(), row.version(), row.valuesJson())
+                .contains(agentName)) {
+          referencing.add(row.pluginId());
+        }
       }
     }
     return Collections.unmodifiableSortedSet(referencing);

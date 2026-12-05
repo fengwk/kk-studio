@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +48,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.HashMap;
@@ -63,6 +65,7 @@ class PluginManagementServiceTest {
   private static final String DEEPLINK_ID = "deeplink.plugin";
   private static final String NONE_ID = "none.plugin";
   private static final Instant NOW = Instant.parse("2026-10-01T12:00:00Z");
+  private static final UUID OWNER_USER_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
 
   private final PluginConfigurationRepository configurations =
       mock(PluginConfigurationRepository.class);
@@ -92,20 +95,22 @@ class PluginManagementServiceTest {
     stored(STATIC_ID, 2L);
     stored(DEEPLINK_ID, 1L);
     stored(NONE_ID, 1L);
-    when(credentials.find(anyString())).thenReturn(Optional.empty());
+    when(credentials.find(any(), anyString())).thenReturn(Optional.empty());
     runtime =
         new PluginCatalogRuntime(
             registry,
             configurations,
-            (plugin, config) ->
+            (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
                     Optional.empty(),
                     Optional.empty(),
                     Optional.empty()),
             List.of(),
-            snapshot -> new Object());
-    runtime.refresh();
+            snapshot -> new Object(),
+            8,
+            Duration.ofMinutes(5),
+            Clock.fixed(NOW, ZoneOffset.UTC));
     service =
         new PluginManagementService(
             registry,
@@ -125,10 +130,11 @@ class PluginManagementServiceTest {
   /** 投影只暴露秘密是否已录入；desired 取自数据库、applied 取自本节点快照。 */
   @Test
   void projectsInstalledPluginsWithoutSecrets() {
-    when(credentials.find(STATIC_ID))
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(
             Optional.of(
                 new PluginCredentialRow(
+                    OWNER_USER_ID,
                     UUID.randomUUID(),
                     STATIC_ID,
                     "{\"apiKey\":\"secret-value\"}",
@@ -142,12 +148,12 @@ class PluginManagementServiceTest {
                     null,
                     1L)));
 
-    List<PluginDTO> plugins = service.listPlugins();
+    List<PluginDTO> plugins = service.listPlugins(OWNER_USER_ID);
 
     assertEquals(
         List.of(DEEPLINK_ID, NONE_ID, STATIC_ID),
         plugins.stream().map(PluginDTO::getPluginId).toList());
-    PluginDTO staticPlugin = service.getPlugin(STATIC_ID);
+    PluginDTO staticPlugin = service.getPlugin(OWNER_USER_ID, STATIC_ID);
     assertEquals(new PluginAuthKindDTO.StaticKey("apiKey"), staticPlugin.getAuthKind());
     assertEquals(PluginCredentialStatus.CONNECTED, staticPlugin.getStatus());
     assertTrue(staticPlugin.getConfiguration().getSecrets().get("apiKey").isConfigured());
@@ -160,11 +166,64 @@ class PluginManagementServiceTest {
     assertEquals(List.of(), staticPlugin.getPluginToolNames());
     assertEquals(List.of("static.render"), staticPlugin.getCanvasFunctionNames());
 
-    PluginDTO deepLink = service.getPlugin(DEEPLINK_ID);
+    PluginDTO deepLink = service.getPlugin(OWNER_USER_ID, DEEPLINK_ID);
     assertEquals(new PluginAuthKindDTO.DeepLink(List.of("CN", "US")), deepLink.getAuthKind());
     assertEquals(PluginCredentialStatus.NOT_CONNECTED, deepLink.getStatus());
-    assertNull(service.getPlugin(NONE_ID).getAuthKind());
-    assertThrows(DomainException.class, () -> service.getPlugin("ghost"));
+    assertNull(service.getPlugin(OWNER_USER_ID, NONE_ID).getAuthKind());
+    assertThrows(DomainException.class, () -> service.getPlugin(OWNER_USER_ID, "ghost"));
+  }
+
+  /** 列表为每个插件独立获取运行时快照，单个未应用项仍保留在列表中。 */
+  @Test
+  void acquiresRuntimePerPluginWhenListing() {
+    PluginCatalogRuntime unavailableRuntime = mock(PluginCatalogRuntime.class);
+    when(unavailableRuntime.acquire(OWNER_USER_ID, STATIC_ID))
+        .thenThrow(DomainException.unavailable("PLUGIN_CACHE_BUSY", "cache capacity is busy"));
+    when(unavailableRuntime.acquire(OWNER_USER_ID, DEEPLINK_ID))
+        .thenThrow(DomainException.unavailable("PLUGIN_NOT_APPLIED", "not applied"));
+    when(unavailableRuntime.acquire(OWNER_USER_ID, NONE_ID))
+        .thenThrow(DomainException.unavailable("PLUGIN_NOT_APPLIED", "not applied"));
+    PluginManagementService unavailableService =
+        new PluginManagementService(
+            new PluginRegistry(
+                List.of(new StaticKeyPlugin(), new DeepLinkPlugin(), new NonePlugin())),
+            () -> unavailableRuntime,
+            configurations,
+            credentials,
+            configurationService,
+            FUNCTION_NAMES,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+
+    List<PluginDTO> plugins = unavailableService.listPlugins(OWNER_USER_ID);
+
+    assertEquals(3, plugins.size());
+    verify(unavailableRuntime).acquire(OWNER_USER_ID, STATIC_ID);
+    verify(unavailableRuntime).acquire(OWNER_USER_ID, DEEPLINK_ID);
+    verify(unavailableRuntime).acquire(OWNER_USER_ID, NONE_ID);
+  }
+
+  /** 缺少用户配置行时投影 schema 默认值与首个修订，且不要求先持久化。 */
+  @Test
+  void synthesizesFirstRevisionFromDefaultsWhenNoConfigurationExists() {
+    when(configurations.find(OWNER_USER_ID, STATIC_ID)).thenReturn(Optional.empty());
+    PluginCatalogRuntime unavailableRuntime = mock(PluginCatalogRuntime.class);
+    when(unavailableRuntime.acquire(OWNER_USER_ID, STATIC_ID))
+        .thenThrow(DomainException.unavailable("PLUGIN_NOT_APPLIED", "not applied"));
+    PluginManagementService defaultsService =
+        new PluginManagementService(
+            new PluginRegistry(List.of(new StaticKeyPlugin())),
+            () -> unavailableRuntime,
+            configurations,
+            credentials,
+            configurationService,
+            FUNCTION_NAMES,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+
+    PluginDTO dto = defaultsService.getPlugin(OWNER_USER_ID, STATIC_ID);
+
+    assertEquals(1L, dto.getConfiguration().getVersion());
+    assertEquals("{}", dto.getConfiguration().getValuesJson());
+    assertNull(dto.getAppliedVersion());
   }
 
   /** 管理面投影逐字转发数据库中的 valuesJson，不重新解析或序列化数字。 */
@@ -174,10 +233,10 @@ class PluginManagementServiceTest {
         "{\"maxTokens\":9007199254740993123456789,"
             + "\"temperature\":1.230000,"
             + "\"weight\":1E+1000}";
-    when(configurations.find(STATIC_ID))
-        .thenReturn(Optional.of(new PluginConfigurationRow(STATIC_ID, 2L, exact)));
+    when(configurations.find(OWNER_USER_ID, STATIC_ID))
+        .thenReturn(Optional.of(new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 2L, exact)));
 
-    PluginDTO dto = service.getPlugin(STATIC_ID);
+    PluginDTO dto = service.getPlugin(OWNER_USER_ID, STATIC_ID);
 
     assertEquals(exact, dto.getConfiguration().getValuesJson());
     assertTrue(dto.getConfiguration().getValuesJson().contains("9007199254740993123456789"));
@@ -185,13 +244,14 @@ class PluginManagementServiceTest {
     assertTrue(dto.getConfiguration().getValuesJson().contains("1E+1000"));
   }
 
-  /** 静态密钥字段未录入时显示未连接；已保存但本节点尚未应用时给出待应用说明。 */
+  /** 运行快照获取不可用时仍返回所有者已保存的安全配置投影。 */
   @Test
-  void reportsMissingKeysAndPendingApplication() {
-    when(credentials.find(STATIC_ID))
+  void reportsPendingApplicationWithoutHidingConfiguredProperties() {
+    when(credentials.find(OWNER_USER_ID, STATIC_ID))
         .thenReturn(
             Optional.of(
                 new PluginCredentialRow(
+                    OWNER_USER_ID,
                     UUID.randomUUID(),
                     STATIC_ID,
                     "{\"region\":\"eu\"}",
@@ -205,15 +265,56 @@ class PluginManagementServiceTest {
                     null,
                     1L)));
     stored(STATIC_ID, 3L);
+    PluginCatalogRuntime unavailableRuntime = mock(PluginCatalogRuntime.class);
+    when(unavailableRuntime.acquire(OWNER_USER_ID, STATIC_ID))
+        .thenThrow(
+            DomainException.unavailable("PLUGIN_NOT_APPLIED", "plugin configuration not applied"));
+    PluginManagementService unavailableService =
+        new PluginManagementService(
+            new PluginRegistry(List.of(new StaticKeyPlugin())),
+            () -> unavailableRuntime,
+            configurations,
+            credentials,
+            configurationService,
+            FUNCTION_NAMES,
+            Clock.fixed(NOW, ZoneOffset.UTC));
 
-    PluginDTO dto = service.updateConfiguration(STATIC_ID, 2L, "{}", Map.of(), false);
+    PluginDTO dto =
+        unavailableService.updateConfiguration(OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of(), false);
 
-    verify(configurationService).configure(STATIC_ID, 2L, "{}", Map.of(), false);
+    verify(configurationService).configure(OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of(), false);
     assertEquals(PluginCredentialStatus.NOT_CONNECTED, dto.getStatus());
     assertEquals(3L, dto.getConfiguration().getVersion());
-    assertEquals(2L, dto.getAppliedVersion());
-    assertEquals(
-        "configuration is saved but this node has not applied it yet", dto.getApplicationError());
+    assertNull(dto.getAppliedVersion());
+    assertEquals("{}", dto.getConfiguration().getValuesJson());
+    assertTrue(dto.getConfiguration().getSecrets().containsKey("apiKey"));
+    assertFalse(dto.toString().contains("eu"));
+    assertEquals(PluginManagementService.PENDING_APPLICATION_ERROR, dto.getApplicationError());
+    verify(unavailableRuntime).acquire(OWNER_USER_ID, STATIC_ID);
+  }
+
+  /** 除已知的未应用状态外，运行时诊断错误必须原样传播。 */
+  @Test
+  void doesNotHideUnrelatedRuntimeFailures() {
+    stored(STATIC_ID, 2L);
+    PluginCatalogRuntime brokenRuntime = mock(PluginCatalogRuntime.class);
+    IllegalStateException diagnostic = new IllegalStateException("unexpected diagnostic");
+    when(brokenRuntime.acquire(OWNER_USER_ID, STATIC_ID)).thenThrow(diagnostic);
+    PluginManagementService brokenService =
+        new PluginManagementService(
+            new PluginRegistry(List.of(new StaticKeyPlugin())),
+            () -> brokenRuntime,
+            configurations,
+            credentials,
+            configurationService,
+            FUNCTION_NAMES,
+            Clock.fixed(NOW, ZoneOffset.UTC));
+
+    IllegalStateException error =
+        assertThrows(
+            IllegalStateException.class, () -> brokenService.getPlugin(OWNER_USER_ID, STATIC_ID));
+
+    assertSame(diagnostic, error);
   }
 
   /** 有效补丁原样传给配置服务，非规范字段名与缺失操作被拒绝且错误不泄露秘密。 */
@@ -221,15 +322,20 @@ class PluginManagementServiceTest {
   void validatesSecretPatchFieldNamesBeforeSaving() {
     String secret = "sensitive-patch-marker";
     service.updateConfiguration(
-        STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
+        OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
     verify(configurationService)
-        .configure(STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
-    service.updateConfiguration(STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.keep()), false);
+        .configure(
+            OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.set(secret)), false);
+    service.updateConfiguration(
+        OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.keep()), false);
     verify(configurationService)
-        .configure(STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.keep()), false);
-    service.updateConfiguration(STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.clear()), false);
+        .configure(
+            OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.keep()), false);
+    service.updateConfiguration(
+        OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.clear()), false);
     verify(configurationService)
-        .configure(STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.clear()), false);
+        .configure(
+            OWNER_USER_ID, STATIC_ID, 2L, "{}", Map.of("apiKey", SecretUpdate.clear()), false);
 
     Map<String, SecretUpdate> nullEntry = new HashMap<>();
     nullEntry.put("apiKey", null);
@@ -238,7 +344,8 @@ class PluginManagementServiceTest {
       DomainException error =
           assertThrows(
               DomainException.class,
-              () -> service.updateConfiguration(STATIC_ID, 2L, "{}", invalid, false));
+              () ->
+                  service.updateConfiguration(OWNER_USER_ID, STATIC_ID, 2L, "{}", invalid, false));
       assertFalse(error.toString().contains(secret));
     }
   }
@@ -248,23 +355,27 @@ class PluginManagementServiceTest {
   void prepareAuthDelegatesHashedAttempt() {
     when(authHandler.loginUrl("CN")).thenReturn("https://login.example/cn");
 
-    PluginAuthPrepareDTO prepared = service.prepareAuth(DEEPLINK_ID, "CN");
+    PluginAuthPrepareDTO prepared = service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "CN");
 
     assertEquals("https://login.example/cn", prepared.getLoginUrl());
     verify(configurationService)
-        .prepareAuth(DEEPLINK_ID, PluginAuthNonce.hash(prepared.getAuthAttemptId()), "CN");
+        .prepareAuth(
+            OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(prepared.getAuthAttemptId()), "CN");
   }
 
   /** 非交互 Plugin、未声明 region、插件拒绝 region 或不给登录地址都拒绝 prepare。 */
   @Test
   void prepareAuthRejectsInvalidRequests() {
-    assertThrows(DomainException.class, () -> service.prepareAuth(STATIC_ID, "CN"));
-    assertThrows(DomainException.class, () -> service.prepareAuth(DEEPLINK_ID, "EU"));
+    assertThrows(DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, STATIC_ID, "CN"));
+    assertThrows(
+        DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "EU"));
     when(authHandler.loginUrl("CN")).thenThrow(new IllegalStateException("no"));
-    assertThrows(DomainException.class, () -> service.prepareAuth(DEEPLINK_ID, "CN"));
+    assertThrows(
+        DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "CN"));
     when(authHandler.loginUrl("US")).thenReturn(" ");
-    assertThrows(DomainException.class, () -> service.prepareAuth(DEEPLINK_ID, "US"));
-    verify(configurationService, never()).prepareAuth(anyString(), anyString(), anyString());
+    assertThrows(
+        DomainException.class, () -> service.prepareAuth(OWNER_USER_ID, DEEPLINK_ID, "US"));
+    verify(configurationService, never()).prepareAuth(any(), anyString(), anyString(), anyString());
   }
 
   /** complete 认领 attempt，并把同 region、时限可用的材料与认领交给配置写入口。 */
@@ -272,12 +383,12 @@ class PluginManagementServiceTest {
   void completeAuthWritesTheMaterial() {
     String handle = PluginAuthNonce.issue();
     PluginAuthAttemptRow claim = claim("CN");
-    when(configurationService.claimAuth(DEEPLINK_ID, PluginAuthNonce.hash(handle)))
+    when(configurationService.claimAuth(OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(handle)))
         .thenReturn(claim);
     PluginCredentialMaterial material = material("CN", NOW.plusSeconds(3600));
     when(authHandler.complete("app://callback")).thenReturn(material);
 
-    service.completeAuth(DEEPLINK_ID, handle, "app://callback");
+    service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://callback");
 
     verify(configurationService).completeAuth(claim, material);
   }
@@ -286,34 +397,40 @@ class PluginManagementServiceTest {
   @Test
   void completeAuthRejectsInvalidCallbacks() {
     String handle = PluginAuthNonce.issue();
-    assertThrows(DomainException.class, () -> service.completeAuth(DEEPLINK_ID, "bad", "app://cb"));
-    assertThrows(DomainException.class, () -> service.completeAuth(DEEPLINK_ID, handle, " "));
-    when(configurationService.claimAuth(DEEPLINK_ID, PluginAuthNonce.hash(handle)))
+    assertThrows(
+        DomainException.class,
+        () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, "bad", "app://cb"));
+    assertThrows(
+        DomainException.class, () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, " "));
+    when(configurationService.claimAuth(OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(handle)))
         .thenThrow(DomainException.validation("plugin", "invalid attempt"));
     assertThrows(
-        DomainException.class, () -> service.completeAuth(DEEPLINK_ID, handle, "app://cb"));
+        DomainException.class,
+        () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, handle, "app://cb"));
 
     String validHandle = PluginAuthNonce.issue();
-    when(configurationService.claimAuth(DEEPLINK_ID, PluginAuthNonce.hash(validHandle)))
+    when(configurationService.claimAuth(
+            OWNER_USER_ID, DEEPLINK_ID, PluginAuthNonce.hash(validHandle)))
         .thenReturn(claim("CN"));
     when(authHandler.complete("app://cb")).thenThrow(new IllegalStateException("bad callback"));
     assertThrows(
-        DomainException.class, () -> service.completeAuth(DEEPLINK_ID, validHandle, "app://cb"));
+        DomainException.class,
+        () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, validHandle, "app://cb"));
     for (PluginCredentialMaterial material :
         List.of(material("US", NOW.plusSeconds(3600)), material("CN", NOW))) {
       when(authHandler.complete("app://other")).thenReturn(material);
       assertThrows(
           DomainException.class,
-          () -> service.completeAuth(DEEPLINK_ID, validHandle, "app://other"));
+          () -> service.completeAuth(OWNER_USER_ID, DEEPLINK_ID, validHandle, "app://other"));
     }
     verify(configurationService, never()).completeAuth(any(), any());
   }
 
   @Test
   void disconnectDelegatesToTheWriteEntry() {
-    service.disconnect(DEEPLINK_ID);
+    service.disconnect(OWNER_USER_ID, DEEPLINK_ID);
 
-    verify(configurationService).disconnect(DEEPLINK_ID);
+    verify(configurationService).disconnect(OWNER_USER_ID, DEEPLINK_ID);
   }
 
   /** 连接检查要求请求修订等于已应用修订，插件未声明能力时拒绝。 */
@@ -326,31 +443,49 @@ class PluginManagementServiceTest {
                 PluginConnectionCheckResult.Authentication.ACCEPTED,
                 PluginConnectionCheckResult.BrowserSession.UNKNOWN));
 
-    PluginConnectionCheckDTO result = service.checkConnection(STATIC_ID, 2L);
+    PluginConnectionCheckDTO result = service.checkConnection(OWNER_USER_ID, STATIC_ID, 2L);
 
     assertEquals(2L, result.getAppliedVersion());
     assertEquals(NOW, result.getCheckedAt());
     assertEquals(PluginConnectionCheckDTO.Reachability.REACHABLE, result.getReachability());
-    assertThrows(DomainException.class, () -> service.checkConnection(STATIC_ID, 1L));
-    assertThrows(DomainException.class, () -> service.checkConnection(NONE_ID, 1L));
+    assertThrows(
+        DomainException.class, () -> service.checkConnection(OWNER_USER_ID, STATIC_ID, 1L));
+    assertThrows(DomainException.class, () -> service.checkConnection(OWNER_USER_ID, NONE_ID, 1L));
   }
 
   /** 已安装但尚未进入本节点应用快照的 Plugin 报稳定 unavailable reason，而不是泄漏 NoSuchElementException。 */
   @Test
-  void checkConnectionRejectsPluginThatHasNotBeenAppliedOnThisNode() {
+  void checkConnectionReportsPluginThatCouldNotBeAppliedOnThisNode() {
     PluginRegistry installed = new PluginRegistry(List.of(new StaticKeyPlugin()));
+    PluginRegistry failingRuntimePlugin =
+        new PluginRegistry(
+            List.of(
+                new BasePlugin(STATIC_ID) {
+                  @Override
+                  public PluginAuthSpec authenticationSpec() {
+                    return new PluginAuthSpec.None();
+                  }
+
+                  @Override
+                  public PluginInstance configure(PluginConfig config, PluginContext context) {
+                    throw new IllegalStateException("untrusted plugin diagnostic");
+                  }
+                }));
     PluginCatalogRuntime notApplied =
         new PluginCatalogRuntime(
-            new PluginRegistry(List.of()),
+            failingRuntimePlugin,
             configurations,
-            (plugin, config) ->
+            (ownerUserId, plugin, config) ->
                 new PluginContext(
                     mock(PluginCredentialAccess.class),
                     Optional.empty(),
                     Optional.empty(),
                     Optional.empty()),
             List.of(),
-            snapshot -> new Object());
+            snapshot -> new Object(),
+            8,
+            Duration.ofMinutes(5),
+            Clock.fixed(NOW, ZoneOffset.UTC));
     try {
       PluginManagementService notAppliedService =
           new PluginManagementService(
@@ -364,7 +499,8 @@ class PluginManagementServiceTest {
 
       DomainException error =
           assertThrows(
-              DomainException.class, () -> notAppliedService.checkConnection(STATIC_ID, 2L));
+              DomainException.class,
+              () -> notAppliedService.checkConnection(OWNER_USER_ID, STATIC_ID, 2L));
 
       assertEquals(DomainErrorCode.UNAVAILABLE, error.code());
       assertEquals("PLUGIN_NOT_APPLIED", error.reason());
@@ -374,18 +510,20 @@ class PluginManagementServiceTest {
   }
 
   private void stored(String pluginId, long revision) {
-    when(configurations.find(pluginId))
-        .thenReturn(Optional.of(new PluginConfigurationRow(pluginId, revision, "{}")));
-    when(configurations.findAll())
+    when(configurations.find(OWNER_USER_ID, pluginId))
+        .thenReturn(
+            Optional.of(new PluginConfigurationRow(OWNER_USER_ID, pluginId, revision, "{}")));
+    when(configurations.findAll(OWNER_USER_ID))
         .thenReturn(
             List.of(
-                new PluginConfigurationRow(STATIC_ID, 2L, "{}"),
-                new PluginConfigurationRow(DEEPLINK_ID, 1L, "{}"),
-                new PluginConfigurationRow(NONE_ID, 1L, "{}")));
+                new PluginConfigurationRow(OWNER_USER_ID, STATIC_ID, 2L, "{}"),
+                new PluginConfigurationRow(OWNER_USER_ID, DEEPLINK_ID, 1L, "{}"),
+                new PluginConfigurationRow(OWNER_USER_ID, NONE_ID, 1L, "{}")));
   }
 
   private PluginAuthAttemptRow claim(String region) {
-    return new PluginAuthAttemptRow(DEEPLINK_ID, "claim-hash", 1L, region, NOW.plusSeconds(60));
+    return new PluginAuthAttemptRow(
+        OWNER_USER_ID, DEEPLINK_ID, "claim-hash", 1L, region, NOW.plusSeconds(60));
   }
 
   private static PluginCredentialMaterial material(String region, Instant expiresAt) {

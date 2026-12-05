@@ -90,7 +90,7 @@ class ConfigSyncPlannerTest {
   }
 
   private ConfigSyncPlan plan(String yamlText) {
-    return planner.plan(parser.parse(yamlText));
+    return planner.plan(ConfigSyncFixtures.OWNER_USER_ID, parser.parse(yamlText));
   }
 
   private static final String PROVIDER_AND_MODEL = providerAndModelYaml();
@@ -98,7 +98,7 @@ class ConfigSyncPlannerTest {
   /** 同一不受支持档位经保存和导入走同一 validation 错误。 */
   @Test
   void saveAndImportRejectUnsupportedRetentionIdentically() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
     String unsupported =
         PROVIDER_AND_MODEL
             .replace("providerType: openai", "providerType: google")
@@ -130,7 +130,7 @@ class ConfigSyncPlannerTest {
 
   @Test
   void validatesImportedRetentionAgainstOptionsAndCanonicalDefault() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
     String providerAndModel =
         PROVIDER_AND_MODEL
             .replace(
@@ -199,7 +199,7 @@ class ConfigSyncPlannerTest {
   @Test
   void agentUnresolvedDependenciesAreSkippedAndSkillNamesDoNotRequireCatalogEntries() {
     // 缺失模型与 subagent 仍会 skip；skill 名称不参与 Studio 侧依赖判定。
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
                 List.of(provider("p")),
@@ -245,7 +245,7 @@ class ConfigSyncPlannerTest {
    */
   @Test
   void snapshotGroupsLeaveThePoolWithTheirUnsatisfiedMemberReason() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
                 List.of(provider("p")),
@@ -277,7 +277,7 @@ class ConfigSyncPlannerTest {
 
   @Test
   void unsupportedProviderPoisonsModelEvenWhenExistingSameNameProvider() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
@@ -300,7 +300,7 @@ class ConfigSyncPlannerTest {
 
   @Test
   void settingsUpdateCarriesSnapshotVersion() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             new ConfigSyncSnapshot(
                 List.of(),
@@ -320,7 +320,7 @@ class ConfigSyncPlannerTest {
 
   @Test
   void settingsInvalidFieldIsRejected() {
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID)).thenReturn(emptySnapshot());
 
     SystemSettingsSectionsDTO sections = ConfigSyncFixtures.defaultSettings();
     String yamlText =
@@ -331,7 +331,7 @@ class ConfigSyncPlannerTest {
 
   @Test
   void toolCatalogIsUsedForBuiltinTools() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
     when(toolCatalog.findTool("builtin")).thenReturn(Optional.empty());
@@ -349,7 +349,7 @@ class ConfigSyncPlannerTest {
   /** 既有 Model 未声明 Agent 显式 variant 时预检查硬拒绝；错误只带安全条目名，不回显 raw variant。缺 Model 仍走依赖 skip，不被此规则遮蔽。 */
   @Test
   void agentVariantMustBeDeclaredByAvailableModel() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
@@ -381,7 +381,7 @@ class ConfigSyncPlannerTest {
   /** null variant 不触发声明校验；空白 variant 不符合新执行选择契约，必须硬拒绝。 */
   @Test
   void agentWithoutVariantIsNotDeclaredChecked() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(List.of(provider("p")), List.of(model("p", "m")), List.of(), List.of()));
 
@@ -400,7 +400,7 @@ class ConfigSyncPlannerTest {
   /** 文件顺序 Group 先于 Model：计划仍先写 Model 再写 Group，且组成员按全局 Model 名解析。 */
   @Test
   void modelIsWrittenBeforeGroupEvenWhenGroupAppearsFirstInFile() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(snapshot(List.of(provider("p")), List.of(), List.of(), List.of()));
 
     Map<String, Object> model =
@@ -454,7 +454,7 @@ class ConfigSyncPlannerTest {
   /** 文件内同名 Model config 覆盖快照：文件新增的 variant 通过，快照独有而被移除的 variant 被拒。 */
   @Test
   void fileModelConfigOverridesSnapshotForVariantPrecheck() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshot(
                 List.of(provider("p")),
@@ -528,7 +528,7 @@ class ConfigSyncPlannerTest {
   /** 插件条目在快照里有该 Agent 时被导入，并携带计划期的配置修订作为 CAS 坐标。 */
   @Test
   void pluginImportCarriesRevision() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshotWithPlugins(
                 List.of(provider("p")),
@@ -540,7 +540,9 @@ class ConfigSyncPlannerTest {
                 List.of(
                     ConfigSyncFixtures.pluginRow(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}"))));
 
-    ConfigSyncPlan plan = pluginPlanner().plan(pluginParser().parse(pluginEntry("h3")));
+    ConfigSyncPlan plan =
+        pluginPlanner()
+            .plan(ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("h3")));
 
     assertEquals(
         List.of(new ConfigSyncPlan.PluginImport(PLUGIN_ID, 7L, "{\"promptAgentName\":\"h3\"}")),
@@ -549,10 +551,33 @@ class ConfigSyncPlannerTest {
     assertTrue(plan.skipped().isEmpty());
   }
 
+  /** 已安装插件缺少所有者配置行时，导入仍以默认 revision 1 为 CAS 坐标。 */
+  @Test
+  void pluginImportWithoutConfigurationRowUsesDefaultRevision() {
+    ConfigSyncParser.ParsedDocument document = pluginParser().parse(pluginEntry("h3"));
+    ConfigSyncPlan plan =
+        pluginPlanner()
+            .plan(
+                ConfigSyncFixtures.OWNER_USER_ID,
+                document,
+                snapshotWithPlugins(
+                    List.of(provider("p")),
+                    List.of(model("p", "m")),
+                    List.of(
+                        ConfigSyncFixtures.agent(
+                            "h3", "m", agentConfig(List.of(), List.of(), List.of()))),
+                    List.of(),
+                    List.of()));
+
+    assertEquals(1L, plan.plugins().getFirst().expectedVersion());
+    assertEquals(
+        document.plugins().getFirst().valuesJson(), plan.plugins().getFirst().valuesJson());
+  }
+
   /** 插件声明的 Agent 不在导入后将生效的 Agent 池中时按既有依赖 skip 模式上报，不写入插件。 */
   @Test
   void pluginWithMissingAgentIsSkipped() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshotWithPlugins(
                 List.of(provider("p")),
@@ -563,7 +588,9 @@ class ConfigSyncPlannerTest {
                     ConfigSyncFixtures.pluginRow(
                         PLUGIN_ID, 7L, "{\"promptAgentName\":\"ghost\"}"))));
 
-    ConfigSyncPlan plan = pluginPlanner().plan(pluginParser().parse(pluginEntry("ghost")));
+    ConfigSyncPlan plan =
+        pluginPlanner()
+            .plan(ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("ghost")));
 
     assertTrue(plan.plugins().isEmpty());
     assertEquals("missing agent: ghost", reason(plan.skipped(), "plugins", PLUGIN_ID));
@@ -572,7 +599,7 @@ class ConfigSyncPlannerTest {
   /** 文件内声明但失败的 Agent 已被移出依赖池：插件不得靠旧快照同名 Agent 兜底，同样按缺失依赖 skip。 */
   @Test
   void pluginDoesNotFallBackToSkippedSameNameAgent() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshotWithPlugins(
                 List.of(provider("p")),
@@ -589,6 +616,7 @@ class ConfigSyncPlannerTest {
     ConfigSyncPlan plan =
         pluginPlanner()
             .plan(
+                ConfigSyncFixtures.OWNER_USER_ID,
                 pluginParser()
                     .parse(
                         pluginEntry("a")
@@ -606,7 +634,7 @@ class ConfigSyncPlannerTest {
   /** 插件拒绝自身普通配置是已知输入边界：计划必须硬失败，绝不降级为 skip，也不回显配置值。 */
   @Test
   void pluginDeclarationInputErrorFailsThePlan() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshotWithPlugins(
                 List.of(provider("p")),
@@ -619,7 +647,11 @@ class ConfigSyncPlannerTest {
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> pluginPlanner().plan(pluginParser().parse(pluginEntry("!secret-marker"))));
+            () ->
+                pluginPlanner()
+                    .plan(
+                        ConfigSyncFixtures.OWNER_USER_ID,
+                        pluginParser().parse(pluginEntry("!secret-marker"))));
 
     assertEquals("plugin configuration is invalid: " + PLUGIN_ID, error.getMessage());
     assertTrue(error.getCause() == null);
@@ -628,7 +660,7 @@ class ConfigSyncPlannerTest {
   /** 插件声明解析抛出的未知错误原样上抛，绝不伪装成校验失败或 skip。 */
   @Test
   void unexpectedPluginDeclarationErrorPropagates() {
-    when(snapshotReader.read())
+    when(snapshotReader.read(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(
             snapshotWithPlugins(
                 List.of(provider("p")),
@@ -647,6 +679,8 @@ class ConfigSyncPlannerTest {
 
     assertThrows(
         IllegalStateException.class,
-        () -> failingPlanner.plan(pluginParser().parse(pluginEntry("h3"))));
+        () ->
+            failingPlanner.plan(
+                ConfigSyncFixtures.OWNER_USER_ID, pluginParser().parse(pluginEntry("h3"))));
   }
 }

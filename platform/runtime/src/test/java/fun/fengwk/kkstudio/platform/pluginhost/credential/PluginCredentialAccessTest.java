@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -21,8 +22,10 @@ import java.util.UUID;
 /** 单 Plugin 访问视图：作用域视图只读写自己的凭据，候选视图绝不触碰真实凭据。 */
 class PluginCredentialAccessTest {
 
+  private static final UUID OWNER_USER_ID = UUID.randomUUID();
+  private static final UUID GENERATION = UUID.randomUUID();
   private static final PluginCredentialSnapshot SNAPSHOT =
-      new PluginCredentialSnapshot(UUID.randomUUID(), "alpha", null, null, 1L, "{\"key\":\"k\"}");
+      new PluginCredentialSnapshot(GENERATION, "alpha", null, null, 1L, "{\"key\":\"k\"}");
 
   private final PluginCredentialStore store = mock(PluginCredentialStore.class);
 
@@ -30,21 +33,33 @@ class PluginCredentialAccessTest {
   @Test
   void scopedAccessDelegatesForItsOwnPlugin() {
     ScopedPluginCredentialAccess access =
-        new ScopedPluginCredentialAccess("alpha", store, () -> store.resolve("alpha"));
-    when(store.resolve("alpha")).thenReturn(SNAPSHOT);
-    when(store.rejectUsed(SNAPSHOT, "bad")).thenReturn(true);
+        new ScopedPluginCredentialAccess(OWNER_USER_ID, "alpha", GENERATION, store, () -> SNAPSHOT);
+    when(store.rejectUsed(OWNER_USER_ID, SNAPSHOT, "bad")).thenReturn(true);
 
     assertSame(SNAPSHOT, access.resolve());
     assertTrue(access.rejectUsed(SNAPSHOT, "bad"));
+    verify(store).rejectUsed(OWNER_USER_ID, SNAPSHOT, "bad");
   }
 
   /** 别的 Plugin 的快照在写入前被拒绝。 */
   @Test
   void scopedAccessRejectsAnotherPluginsSnapshot() {
     ScopedPluginCredentialAccess access =
-        new ScopedPluginCredentialAccess("beta", store, () -> store.resolve("beta"));
+        new ScopedPluginCredentialAccess(OWNER_USER_ID, "beta", GENERATION, store, () -> SNAPSHOT);
 
     assertThrows(IllegalArgumentException.class, () -> access.rejectUsed(SNAPSHOT, "bad"));
+    verifyNoInteractions(store);
+  }
+
+  /** 作用域快照代际固定；同一 Plugin 的旧代快照也不能触发拒绝写入。 */
+  @Test
+  void scopedAccessRejectsAnotherGeneration() {
+    ScopedPluginCredentialAccess access =
+        new ScopedPluginCredentialAccess(OWNER_USER_ID, "alpha", GENERATION, store, () -> SNAPSHOT);
+    PluginCredentialSnapshot oldGeneration =
+        new PluginCredentialSnapshot(UUID.randomUUID(), "alpha", null, null, 1L, "{}");
+
+    assertThrows(IllegalArgumentException.class, () -> access.rejectUsed(oldGeneration, "bad"));
     verifyNoInteractions(store);
   }
 

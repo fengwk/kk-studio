@@ -23,9 +23,10 @@ import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
-import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.testing.TestPluginFixtures;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
@@ -34,6 +35,8 @@ import java.util.Set;
 import java.util.UUID;
 
 class PluginToolServiceTest {
+
+  private static final UUID OWNER = UUID.randomUUID();
 
   private static final PluginTool.Definition DEFINITION =
       new PluginTool.Definition(
@@ -48,12 +51,13 @@ class PluginToolServiceTest {
     when(beta.execute(request)).thenReturn(failure);
     try (var runtime = runtime(plugin("alpha", instance(alpha)), plugin("beta", instance(beta)))) {
       var service = new PluginToolService(runtime);
-      assertEquals(List.of(DEFINITION), service.list("alpha"));
-      assertTrue(service.list("missing").isEmpty());
+      assertEquals(List.of(DEFINITION), service.list(OWNER, "alpha"));
+      assertTrue(service.list(OWNER, "missing").isEmpty());
       assertThrows(
-          NoSuchElementException.class, () -> service.execute("missing", "search", request));
-      assertThrows(NoSuchElementException.class, () -> service.execute("beta", "other", request));
-      assertSame(failure, service.execute("beta", "search", request));
+          NoSuchElementException.class, () -> service.execute(OWNER, "missing", "search", request));
+      assertThrows(
+          NoSuchElementException.class, () -> service.execute(OWNER, "beta", "other", request));
+      assertSame(failure, service.execute(OWNER, "beta", "search", request));
       verify(beta).execute(request);
       // The same name exists in alpha, but none of the calls should reach it.
       verify(alpha, never()).execute(any());
@@ -79,7 +83,8 @@ class PluginToolServiceTest {
       assertSame(
           interrupted,
           assertThrows(
-              InterruptedException.class, () -> service.execute("alpha", "search", request)));
+              InterruptedException.class,
+              () -> service.execute(OWNER, "alpha", "search", request)));
       verify(instance).close();
     }
   }
@@ -109,24 +114,19 @@ class PluginToolServiceTest {
   private static PluginCatalogRuntime runtime(Plugin... plugins) {
     var repository = mock(PluginConfigurationRepository.class);
     List<Plugin> installed = List.of(plugins);
-    var configurations =
-        installed.stream()
-            .map(plugin -> new PluginConfigurationRow(plugin.descriptor().pluginId(), 1L, "{}"))
-            .toList();
-    when(repository.findAll()).thenReturn(configurations);
-    var runtime =
-        new PluginCatalogRuntime(
-            new PluginRegistry(installed),
-            repository,
-            (plugin, config) ->
-                new PluginContext(
-                    mock(PluginCredentialAccess.class),
-                    Optional.empty(),
-                    Optional.empty(),
-                    Optional.empty()),
-            List.of(),
-            snapshot -> snapshot);
-    runtime.refresh();
-    return runtime;
+    return new PluginCatalogRuntime(
+        new PluginRegistry(installed),
+        repository,
+        (owner, plugin, config) ->
+            new PluginContext(
+                mock(PluginCredentialAccess.class),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty()),
+        List.of(),
+        snapshot -> snapshot,
+        4,
+        Duration.ofMinutes(5),
+        Clock.systemUTC());
   }
 }

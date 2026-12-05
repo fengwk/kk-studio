@@ -2864,6 +2864,10 @@ export interface ApiRoutes {
     path: { userId: string; workspaceId: string }
     response: void
   }
+  'DELETE /api/me/plugins/{pluginId}/auth': {
+    path: { pluginId: string }
+    response: void
+  }
   'DELETE /api/platform/agents/{name}': {
     path: { name: string }
     query: { expectedVersion: string }
@@ -2877,10 +2881,6 @@ export interface ApiRoutes {
   'DELETE /api/platform/models/{*name}': {
     path: { name: string }
     query: { expectedVersion: string }
-    response: void
-  }
-  'DELETE /api/platform/plugins/{pluginId}/auth': {
-    path: { pluginId: string }
     response: void
   }
   'DELETE /api/platform/providers/{name}': {
@@ -2969,6 +2969,13 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentIdeManagedWindowDTO[]
   }
+  'GET /api/me/plugins': {
+    response: PluginDTO[]
+  }
+  'GET /api/me/plugins/{pluginId}': {
+    path: { pluginId: string }
+    response: PluginDTO
+  }
   'GET /api/platform/agent-summaries': {
     response: AgentSummaryDTO[]
   }
@@ -3021,13 +3028,6 @@ export interface ApiRoutes {
   'GET /api/platform/models/capabilities': {
     query: { modelId: string; providerName: string }
     response: ModelCapabilitiesDTO
-  }
-  'GET /api/platform/plugins': {
-    response: PluginDTO[]
-  }
-  'GET /api/platform/plugins/{pluginId}': {
-    path: { pluginId: string }
-    response: PluginDTO
   }
   'GET /api/platform/providers': {
     response: ProviderDTO[]
@@ -3208,6 +3208,21 @@ export interface ApiRoutes {
     body: EnvironmentIdeViewBindingDTO
     response: void
   }
+  'POST /api/me/plugins/{pluginId}/auth/complete': {
+    path: { pluginId: string }
+    body: PluginAuthCompleteRequestDTO
+    response: PluginDTO
+  }
+  'POST /api/me/plugins/{pluginId}/auth/prepare': {
+    path: { pluginId: string }
+    body: PluginAuthPrepareRequestDTO
+    response: PluginAuthPrepareDTO
+  }
+  'POST /api/me/plugins/{pluginId}/check-connection': {
+    path: { pluginId: string }
+    body: PluginConnectionCheckRequestDTO
+    response: PluginConnectionCheckDTO
+  }
   'POST /api/platform/agents': {
     body: AgentCreateDTO
     response: AgentDTO
@@ -3252,21 +3267,6 @@ export interface ApiRoutes {
   'POST /api/platform/models/pricing-preview': {
     body: ModelPricingPreviewRequestDTO
     response: ModelPricingPreviewDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/auth/complete': {
-    path: { pluginId: string }
-    body: PluginAuthCompleteRequestDTO
-    response: PluginDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/auth/prepare': {
-    path: { pluginId: string }
-    body: PluginAuthPrepareRequestDTO
-    response: PluginAuthPrepareDTO
-  }
-  'POST /api/platform/plugins/{pluginId}/check-connection': {
-    path: { pluginId: string }
-    body: PluginConnectionCheckRequestDTO
-    response: PluginConnectionCheckDTO
   }
   'POST /api/platform/providers': {
     body: ProviderCreateDTO
@@ -3351,6 +3351,11 @@ export interface ApiRoutes {
     body: EnvironmentIdeChangeDirectoryDTO
     response: EnvironmentIdeViewDTO
   }
+  'PUT /api/me/plugins/{pluginId}/configuration': {
+    path: { pluginId: string }
+    body: PluginConfigurationUpdateRequestDTO
+    response: PluginDTO
+  }
   'PUT /api/platform/agents/{name}': {
     path: { name: string }
     body: AgentUpdateDTO
@@ -3365,11 +3370,6 @@ export interface ApiRoutes {
     path: { name: string }
     body: ModelUpdateDTO
     response: ModelDTO
-  }
-  'PUT /api/platform/plugins/{pluginId}/configuration': {
-    path: { pluginId: string }
-    body: PluginConfigurationUpdateRequestDTO
-    response: PluginDTO
   }
   'PUT /api/platform/providers/{name}': {
     path: { name: string }

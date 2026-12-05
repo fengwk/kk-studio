@@ -59,7 +59,7 @@ it('filters Workspace interactions across pages and submits the plugin questionn
     createdAt: workspaceInput.createdAt - 20 + index,
   }))
   const fetch = vi.fn(async (path: string, init: RequestInit) => {
-    if (path === '/api/platform/plugins') return Response.json([])
+    if (path === '/api/me/plugins') return Response.json([])
     if (path === firstPagePath) return page({ items: workspacePage, total: answered ? 21 : 22, nextCursor: 'more' })
     if (path === nextPagePath) return page({ items: answered ? [workspaceInput] : [workspaceInput, pluginInput], total: answered ? 21 : 22 })
     if (path === inputPath && init.method === 'POST') {
@@ -73,7 +73,7 @@ it('filters Workspace interactions across pages and submits the plugin questionn
   vi.stubGlobal('fetch', fetch)
   const { user, queryClient } = mount()
   await screen.findByText('未安装任何插件')
-  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/platform/plugins'])
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/me/plugins'])
   await user.click(screen.getByRole('button', { name: '插件待办' }))
   const dialog = within(screen.getByRole('dialog', { name: '插件待办' }))
   const more = await dialog.findByRole('button', { name: '加载更多' })
@@ -110,7 +110,7 @@ it('opens a plugin-only feed independently of Workspaces and discards visible co
     .mockImplementationOnce(() => reopenedPage)
     .mockImplementation(() => page({ items: [], total: 0 }))
   const fetch = vi.fn(async (path: string) => {
-    if (path === '/api/platform/plugins') return Response.json([])
+    if (path === '/api/me/plugins') return Response.json([])
     if (path === firstPagePath) return read()
     throw new Error(`Unexpected request: ${path}`)
   })
@@ -130,14 +130,18 @@ it('opens a plugin-only feed independently of Workspaces and discards visible co
   expect(await dialog.findByText('确认插件操作？')).toBeVisible()
   await user.click(dialog.getByRole('button', { name: '刷新' }))
   expect(await dialog.findByText('暂无插件待办')).toBeVisible()
-  expect(fetch.mock.calls.every(([path]) => path === firstPagePath || path === '/api/platform/plugins')).toBe(true)
+  expect(fetch.mock.calls.every(([path]) => path === firstPagePath || path === '/api/me/plugins')).toBe(true)
 })
 
-it('does not expose the plugin inbox to a non-admin opening the Plugins URL', async () => {
-  const fetch = vi.fn()
+it('exposes personal plugins but not the admin inbox to a non-admin', async () => {
+  const fetch = vi.fn(async (path: string) => {
+    if (path === '/api/me/plugins') return Response.json([])
+    throw new Error(`Unexpected request: ${path}`)
+  })
   vi.stubGlobal('fetch', fetch)
   mount('USER')
-  expect(await screen.findByRole('link', { name: '偏好' })).toHaveAttribute('aria-current', 'page')
+  expect(await screen.findByRole('link', { name: '插件' })).toHaveAttribute('aria-current', 'page')
+  expect(await screen.findByText('未安装任何插件')).toBeVisible()
   expect(screen.queryByRole('button', { name: '插件待办' })).not.toBeInTheDocument()
-  expect(fetch).not.toHaveBeenCalled()
+  expect(fetch.mock.calls.map(([path]) => path)).toEqual(['/api/me/plugins'])
 })

@@ -231,14 +231,17 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult user = createUser(adminCookie, "http-user", "USER");
     String userCookieValue = sessionCookie(login("http-user", "password-123"));
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
-    for (String route :
-        new String[] {"settings", "config-sync", "plugins", "providers", "agents", "models"}) {
+    for (String route : new String[] {"settings", "config-sync", "providers", "agents", "models"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())
           .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
     }
-    // Environments are personal assets: every user manages their own list.
+    // Environments and plugin credentials are personal assets owned by the authenticated user.
     mvc.perform(get("/api/platform/environments").cookie(userCookie)).andExpect(status().isOk());
+    mvc.perform(get("/api/me/plugins").cookie(userCookie))
+        .andExpect(status().isOk())
+        .andExpect(
+            result -> assertEquals("no-store", result.getResponse().getHeader("Cache-Control")));
     mvc.perform(get("/api/users").cookie(userCookie))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));

@@ -8,10 +8,10 @@ import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.pluginhost.credential.ScopedPluginCredentialAccess;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Supplier;
 
 /** 按 pluginId 装配 scoped {@link PluginContext}：凭据访问只看得到本插件，其余宿主端口按需提供。 */
@@ -33,15 +33,8 @@ public final class PluginContextFactory {
     this.promptResources = Objects.requireNonNull(promptResources, "promptResources");
   }
 
-  public PluginContext create(Plugin plugin, PluginConfig config) {
-    String pluginId = plugin.descriptor().pluginId();
-    return create(
-        new ScopedPluginCredentialAccess(
-            pluginId,
-            credentialStore,
-            plugin.authenticationSpec().contextFields().isEmpty()
-                ? () -> credentialStore.resolve(pluginId)
-                : () -> credentialStore.resolve(plugin, config)));
+  public PluginContext create(UUID ownerUserId, Plugin plugin, PluginConfig config) {
+    return create(credentialStore.scope(ownerUserId, plugin, config));
   }
 
   /** 使用指定凭据访问装配上下文（保存前校验配置时传入候选凭据）。 */

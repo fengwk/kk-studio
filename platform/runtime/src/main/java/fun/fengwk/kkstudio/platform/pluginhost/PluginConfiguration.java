@@ -6,13 +6,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialStore;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRefreshTrigger;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginFunctionNamesProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.DatabasePluginCredentialStore;
@@ -70,8 +70,7 @@ public class PluginConfiguration {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      ObjectProvider<PluginCatalogRefreshTrigger> catalogRefreshTrigger,
-      ObjectProvider<PluginCredentialRefreshDispatcher> refreshDispatcher) {
+      NotificationBus notificationBus) {
     return new PluginConfigurationService(
         registry,
         configurations,
@@ -81,8 +80,7 @@ public class PluginConfiguration {
         contextFactory,
         agentDependencies,
         transactionManager,
-        () -> catalogRefreshTrigger.getObject().requestRefresh(),
-        () -> refreshDispatcher.getObject().wake());
+        notificationBus);
   }
 
   @Bean

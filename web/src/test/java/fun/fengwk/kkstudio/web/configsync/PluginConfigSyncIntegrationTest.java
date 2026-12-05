@@ -4,11 +4,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
 
@@ -20,10 +23,9 @@ import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlan;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncPlanner;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshot;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncSnapshotReader;
+import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRepository;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
-
-import javax.sql.DataSource;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -53,9 +55,25 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   @Autowired private ConfigSyncApplier applier;
   @Autowired private ConfigSyncSnapshotReader snapshotReader;
   @Autowired private PluginManagementService pluginManagementService;
-  @Autowired private DataSource dataSource;
+  @Autowired private PluginConfigurationRepository pluginConfigurationRepository;
 
-  /** inventory 与导出把已安装插件当第八类，且 portable 条目只含 pluginId 与 valuesJson。 */
+  /** 无所有者配置行的已安装插件不能进入 Config Sync inventory 或 export。 */
+  @Test
+  void pluginWithoutOwnerConfigurationIsNotExported() throws Exception {
+    String pluginId = getData("/api/me/plugins").get(0).path("pluginId").asText();
+
+    JsonNode inventory = getData("/api/platform/config-sync");
+    assertNull(findItem(inventory.path("items"), "plugins", pluginId));
+    perform(
+        post("/api/platform/config-sync/export")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(
+                objectMapper.writeValueAsString(
+                    Map.of("items", List.of(Map.of("kind", "plugins", "name", pluginId))))),
+        400);
+  }
+
+  /** inventory 与导出把已配置插件作为 Config Sync 第八类，且 portable 条目只含 pluginId 与 valuesJson。 */
   @SuppressWarnings("unchecked")
   @Test
   void exportTreatsInstalledPluginsAsPortableEighthKind() throws Exception {
@@ -97,7 +115,7 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   void importAppliesPluginsTogetherWithOtherKinds() throws Exception {
     Map<String, String> plugins = installedPluginValues();
     String pluginId = plugins.keySet().iterator().next();
-    long versionBefore = pluginRow(snapshotReader.read(), pluginId).version();
+    long versionBefore = pluginRow(snapshotReader.read(testAdminUserId()), pluginId).version();
 
     String yaml =
         mutateYaml(
@@ -112,13 +130,13 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
     assertTrue(references(result.path("imported")).contains("plugins/" + pluginId));
     assertTrue(references(result.path("imported")).contains("settings/settings"));
 
-    ConfigSyncSnapshot after = snapshotReader.read();
+    ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     PluginConfigurationRow row = pluginRow(after, pluginId);
     assertEquals(versionBefore + 1, row.version(), "exactly one plugin write");
     assertEquals(plugins.get(pluginId), row.valuesJson());
     assertNotEquals(
         "CONNECTED",
-        getData("/api/platform/plugins/" + pluginId).path("status").asText(),
+        getData("/api/me/plugins/" + pluginId).path("status").asText(),
         "an ordinary import must never fabricate a credential for an installed plugin");
   }
 
@@ -132,11 +150,11 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
 
     ConfigSyncPlan tampered =
         withStalePlugin(planFor(ROLLBACK_PROVIDER, List.of(first, second)), second);
-    ConfigSyncSnapshot before = snapshotReader.read();
+    ConfigSyncSnapshot before = snapshotReader.read(testAdminUserId());
 
-    assertThrows(DomainException.class, () -> applier.apply(tampered, Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), tampered, Set.of()));
 
-    ConfigSyncSnapshot after = snapshotReader.read();
+    ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     assertEquals(
         pluginRow(before, first),
         pluginRow(after, first),
@@ -151,32 +169,35 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
   void concurrentPluginSaveRollsBackEveryKind() throws Exception {
     String pluginId = installedPluginValues().keySet().iterator().next();
     ConfigSyncPlan plan = planFor(CAS_PROVIDER, List.of(pluginId));
-    ConfigSyncSnapshot before = snapshotReader.read();
+    ConfigSyncSnapshot before = snapshotReader.read(testAdminUserId());
     PluginConfigurationRow row = pluginRow(before, pluginId);
 
     // 并发写入：按计划期的版本保存一次普通配置。
     pluginManagementService.updateConfiguration(
-        pluginId, row.version(), row.valuesJson(), Map.of(), false);
+        testAdminUserId(), pluginId, row.version(), row.valuesJson(), Map.of(), false);
 
-    assertThrows(DomainException.class, () -> applier.apply(plan, Set.of()));
+    assertThrows(DomainException.class, () -> applier.apply(testAdminUserId(), plan, Set.of()));
 
-    ConfigSyncSnapshot after = snapshotReader.read();
+    ConfigSyncSnapshot after = snapshotReader.read(testAdminUserId());
     assertEquals(row.version() + 1, pluginRow(after, pluginId).version());
     assertFalse(
         providerNames(after).contains(CAS_PROVIDER),
         "the earlier provider write must be rolled back when the plugin version CAS fails");
   }
 
-  /** 已安装插件的 pluginId 到权威普通值原文；只取真实存在配置投影的插件。 */
+  /** 读取当前用户的插件配置投影，并显式为测试写入缺少的默认配置行。 */
   private Map<String, String> installedPluginValues() throws Exception {
-    Map<String, String> values = new LinkedHashMap<>();
-    for (JsonNode node : getData("/api/platform/plugins")) {
+    Map<String, String> valuesByPlugin = new LinkedHashMap<>();
+    for (JsonNode node : getData("/api/me/plugins")) {
       JsonNode valuesJson = node.path("configuration").path("valuesJson");
       if (valuesJson.isTextual()) {
-        values.put(node.path("pluginId").asText(), valuesJson.asText());
+        String pluginId = node.path("pluginId").asText();
+        String pluginValues = valuesJson.asText();
+        pluginConfigurationRepository.insertIfMissing(testAdminUserId(), pluginId, pluginValues);
+        valuesByPlugin.put(pluginId, pluginValues);
       }
     }
-    return values;
+    return valuesByPlugin;
   }
 
   /** 由真实 parser/planner 构造计划：一个新建 provider、给定插件与当前 settings，全部取自同一只读快照。 */
@@ -194,7 +215,8 @@ class PluginConfigSyncIntegrationTest extends ConfigSyncTestSupport {
                       .map(id -> Map.of("pluginId", id, "valuesJson", plugins.get(id)))
                       .toList());
             });
-    return planner.plan(parser.parse(yaml));
+    return planner.plan(
+        testAdminUserId(), parser.parse(yaml), snapshotReader.read(testAdminUserId()));
   }
 
   /** 把指定插件的计划期版本改为陈旧值，模拟计划与提交之间的并发推进。 */

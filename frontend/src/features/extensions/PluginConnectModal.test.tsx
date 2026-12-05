@@ -15,9 +15,9 @@ vi.mock('@/shared/api/client', async (importOriginal) => {
     ...actual,
     request: (route: string, args: { path?: Record<string, string>; body?: unknown }): unknown => {
       switch (route) {
-        case 'POST /api/platform/plugins/{pluginId}/auth/prepare':
+        case 'POST /api/me/plugins/{pluginId}/auth/prepare':
           return api.prepareAuth(args.path?.pluginId, args.body)
-        case 'POST /api/platform/plugins/{pluginId}/auth/complete':
+        case 'POST /api/me/plugins/{pluginId}/auth/complete':
           return api.completeAuth(args.path?.pluginId, args.body)
         default:
           throw new Error(`unexpected plugin route: ${route}`)

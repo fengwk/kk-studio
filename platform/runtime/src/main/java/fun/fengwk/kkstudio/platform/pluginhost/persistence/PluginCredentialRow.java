@@ -9,6 +9,7 @@ import java.util.UUID;
 
 /** {@code plugin_credential} 的一行；{@code payloadJson} 是秘密，任何投影都不得返回。 */
 public record PluginCredentialRow(
+    UUID ownerUserId,
     UUID generation,
     String pluginId,
     String payloadJson,
@@ -24,8 +25,11 @@ public record PluginCredentialRow(
 
   public static final String LEASE_EXPIRED_ERROR =
       "plugin credential refresh lease expired before a result was observed";
+  public static final String GENERATION_ADVANCED_ERROR =
+      "plugin credential generation advanced while a refresh was in flight";
 
   public PluginCredentialRow {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(generation, "generation");
     Objects.requireNonNull(pluginId, "pluginId");
     Objects.requireNonNull(payloadJson, "payloadJson");

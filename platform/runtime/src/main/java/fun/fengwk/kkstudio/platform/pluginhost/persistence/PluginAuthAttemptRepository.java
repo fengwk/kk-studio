@@ -11,14 +11,16 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.UUID;
 
-/** 每个 Plugin 至多一个 attempt；写入均由调用方先在同一事务锁定配置行。 */
+/** 每个所有者的每个 Plugin 至多一个 attempt；写入均由调用方先在同一事务锁定配置行。 */
 @Repository
 public class PluginAuthAttemptRepository {
 
   private static final RowMapper<PluginAuthAttemptRow> ROW_MAPPER =
       (rs, row) ->
           new PluginAuthAttemptRow(
+              rs.getObject("owner_user_id", UUID.class),
               rs.getString("plugin_id"),
               rs.getString("nonce_hash"),
               rs.getLong("config_version"),
@@ -31,18 +33,19 @@ public class PluginAuthAttemptRepository {
     this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
   }
 
-  /** 写入新的 attempt，同一 Plugin 的旧 attempt 立即失效。 */
+  /** 写入新的 attempt，同一所有者同一 Plugin 的旧 attempt 立即失效。 */
   public void replace(PluginAuthAttemptRow attempt) {
     jdbc.sql(
             """
             insert into plugin_auth_attempt (
-                plugin_id, nonce_hash, config_version, region, expires_at)
-            values (:pluginId, :nonceHash, :configVersion, :region, :expiresAt)
-            on conflict (plugin_id) do update
+                owner_user_id, plugin_id, nonce_hash, config_version, region, expires_at)
+            values (:ownerUserId, :pluginId, :nonceHash, :configVersion, :region, :expiresAt)
+            on conflict (owner_user_id, plugin_id) do update
             set nonce_hash = excluded.nonce_hash, config_version = excluded.config_version,
                 region = excluded.region, expires_at = excluded.expires_at,
                 created_at = current_timestamp
             """)
+        .param("ownerUserId", attempt.ownerUserId())
         .param("pluginId", attempt.pluginId())
         .param("nonceHash", attempt.nonceHash())
         .param("configVersion", attempt.configVersion())
@@ -53,14 +56,21 @@ public class PluginAuthAttemptRepository {
 
   /** 将命中的公开 nonce 摘要替换为只在服务内使用的认领摘要。 */
   public Optional<PluginAuthAttemptRow> claim(
-      String pluginId, String nonceHash, String claimHash, long currentVersion, Instant now) {
+      UUID ownerUserId,
+      String pluginId,
+      String nonceHash,
+      String claimHash,
+      long currentVersion,
+      Instant now) {
     return jdbc.sql(
             """
             update plugin_auth_attempt set nonce_hash = :claimHash
-            where plugin_id = :pluginId and nonce_hash = :nonceHash
-              and config_version = :configVersion and expires_at > :now
+            where owner_user_id = :ownerUserId and plugin_id = :pluginId
+              and nonce_hash = :nonceHash and config_version = :configVersion
+              and expires_at > :now
             returning *
             """)
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .param("nonceHash", nonceHash)
         .param("claimHash", claimHash)
@@ -70,14 +80,16 @@ public class PluginAuthAttemptRepository {
         .optional();
   }
 
-  /** 仅消费本次认领且仍未过期的行。 */
+  /** 仅消费本次所有者、Plugin 与认领摘要匹配且仍未过期的行。 */
   public boolean consumeClaim(PluginAuthAttemptRow claim, Instant now) {
     return jdbc.sql(
                 """
                 delete from plugin_auth_attempt
-                where plugin_id = :pluginId and nonce_hash = :claimHash
-                  and config_version = :configVersion and expires_at > :now
+                where owner_user_id = :ownerUserId and plugin_id = :pluginId
+                  and nonce_hash = :claimHash and config_version = :configVersion
+                  and expires_at > :now
                 """)
+            .param("ownerUserId", claim.ownerUserId())
             .param("pluginId", claim.pluginId())
             .param("claimHash", claim.nonceHash())
             .param("configVersion", claim.configVersion())
@@ -86,8 +98,10 @@ public class PluginAuthAttemptRepository {
         == 1;
   }
 
-  public void delete(String pluginId) {
-    jdbc.sql("delete from plugin_auth_attempt where plugin_id = :pluginId")
+  public void delete(UUID ownerUserId, String pluginId) {
+    jdbc.sql(
+            "delete from plugin_auth_attempt where owner_user_id = :ownerUserId and plugin_id = :pluginId")
+        .param("ownerUserId", ownerUserId)
         .param("pluginId", pluginId)
         .update();
   }

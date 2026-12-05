@@ -2,8 +2,6 @@ package fun.fengwk.kkstudio.platform.pluginhost.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.JsonNodeFactory;
@@ -12,6 +10,7 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.BoundedJsonWriter;
 import fun.fengwk.kkstudio.common.json.JsonValues;
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -37,16 +36,17 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Plugin 管理面写入口：保存配置、管理认证尝试与写入或断开凭据。
+ * Plugin 管理面写入口：按所有者保存配置、管理认证尝试与写入或断开凭据。
  *
  * <p>保存配置在同一事务内以 version CAS 写普通值，并按秘密补丁（KEEP / SET / CLEAR）写入或删除凭据行。静态密钥的 {@code
  * contextFields}（例如目标地址）变化时，须经确认才丢弃旧凭据，避免把密钥发往新的目标。提交前用候选配置与候选凭据 configure
- * 一次目标插件，配置不可用时直接拒绝。提交后唤醒本节点目录刷新与凭据刷新调度。
+ * 一次目标插件，配置不可用时直接拒绝。提交时发布失效提示，订阅方据此唤醒刷新并重新读取权威状态。
  */
 @Slf4j
 public final class PluginConfigurationService {
 
   private static final String RESOURCE = "plugin";
+  public static final String CHANGED_TOPIC = "plugin_changed";
   private static final Duration AUTH_ATTEMPT_TTL = Duration.ofMinutes(10);
   private static final JsonNodeFactory NODES = JsonNodeFactory.instance;
 
@@ -58,8 +58,7 @@ public final class PluginConfigurationService {
   private final PluginContextFactory contextFactory;
   private final PluginAgentDependencies agentDependencies;
   private final TransactionTemplate transactions;
-  private final Runnable catalogChanged;
-  private final Runnable credentialChanged;
+  private final NotificationBus notificationBus;
 
   public PluginConfigurationService(
       PluginRegistry registry,
@@ -70,8 +69,7 @@ public final class PluginConfigurationService {
       PluginContextFactory contextFactory,
       PluginAgentDependencies agentDependencies,
       PlatformTransactionManager transactionManager,
-      Runnable catalogChanged,
-      Runnable credentialChanged) {
+      NotificationBus notificationBus) {
     this.registry = Objects.requireNonNull(registry, "registry");
     this.configurations = Objects.requireNonNull(configurations, "configurations");
     this.credentials = Objects.requireNonNull(credentials, "credentials");
@@ -80,24 +78,26 @@ public final class PluginConfigurationService {
     this.contextFactory = Objects.requireNonNull(contextFactory, "contextFactory");
     this.agentDependencies = Objects.requireNonNull(agentDependencies, "agentDependencies");
     this.transactions = new TransactionTemplate(transactionManager);
-    this.catalogChanged = Objects.requireNonNull(catalogChanged, "catalogChanged");
-    this.credentialChanged = Objects.requireNonNull(credentialChanged, "credentialChanged");
+    this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
   }
 
   /**
    * 保存普通配置与秘密补丁。
    *
+   * @param ownerUserId 配置所有者
    * @param expectedVersion 期望的当前配置版本；不匹配即版本冲突
    * @param secretPatch 秘密字段补丁；省略的声明字段按 KEEP 处理
    * @param confirmCredentialReset 是否明确允许认证目标变化时丢弃已有凭据
    * @return 保存后的配置版本
    */
   public long configure(
+      UUID ownerUserId,
       String pluginId,
       long expectedVersion,
       String valuesJson,
       Map<String, SecretUpdate> secretPatch,
       boolean confirmCredentialReset) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Plugin plugin = requirePlugin(pluginId);
     Map<String, SecretUpdate> patch = requirePatch(plugin, secretPatch);
     String resolved;
@@ -106,20 +106,24 @@ public final class PluginConfigurationService {
     } catch (IllegalArgumentException error) {
       throw DomainException.validation(RESOURCE, "valuesJson must match the plugin schema");
     }
-    PluginConfigurationRow current =
-        configurations.find(pluginId).orElseThrow(() -> DomainException.notFound(RESOURCE));
-    if (current.version() != expectedVersion) {
-      throw conflict(expectedVersion, current.version());
-    }
-    boolean changed = contextChanged(plugin.authenticationSpec(), current.valuesJson(), resolved);
     transactions.executeWithoutResult(
         status -> {
           agentDependencies.requireDeclaredAgents(pluginId, expectedVersion + 1, resolved);
-          if (!configurations.update(pluginId, expectedVersion, resolved)) {
-            throw conflict(expectedVersion, configurations.find(pluginId).orElseThrow().version());
+          configurations.insertIfMissing(
+              ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
+          PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
+          if (current.version() != expectedVersion) {
+            throw conflict(expectedVersion, current.version());
+          }
+          boolean changed =
+              contextChanged(plugin.authenticationSpec(), current.valuesJson(), resolved);
+          if (!configurations.update(ownerUserId, pluginId, expectedVersion, resolved)) {
+            throw conflict(
+                expectedVersion,
+                configurations.find(ownerUserId, pluginId).orElseThrow().version());
           }
           // 配置 CAS 成功后再读取凭据：基于受同一配置行序列化保护的当前状态授权和写入。
-          Optional<PluginCredentialRow> existing = credentials.find(pluginId);
+          Optional<PluginCredentialRow> existing = credentials.find(ownerUserId, pluginId);
           if (changed && existing.isPresent() && !confirmCredentialReset) {
             throw DomainException.conflict(
                 "PLUGIN_CREDENTIAL_RESET_CONFIRMATION",
@@ -130,82 +134,116 @@ public final class PluginConfigurationService {
               plugin, new PluginConfig(expectedVersion + 1, resolved), change, existing);
           switch (change.action()) {
             case WRITE -> credentials.upsertConnected(
-                pluginId, change.payloadJson(), null, null, null);
-            case REMOVE -> credentials.delete(pluginId);
-            case NONE -> {
-              // 只改普通配置。
-            }
+                ownerUserId, pluginId, change.payloadJson(), null, null, null);
+            case REMOVE -> credentials.delete(ownerUserId, pluginId);
+            case NONE -> credentials.advanceGeneration(ownerUserId, pluginId);
           }
-          configurations.notifyChanged(pluginId);
-          afterCommit(change.action() != CredentialAction.NONE);
+          publishChanged(ownerUserId);
         });
     return expectedVersion + 1;
   }
 
-  /** 只读预览：候选值已由配置 schema 解析；实际保存时会重新检查凭据。 */
-  public boolean wouldResetCredentials(PluginConfigurationRow current, String resolvedValues) {
-    Plugin plugin = requirePlugin(current.pluginId());
-    return contextChanged(plugin.authenticationSpec(), current.valuesJson(), resolvedValues)
-        && credentials.find(current.pluginId()).isPresent();
+  /** 只读预览：候选值已由配置 schema 解析；实际保存时会重新检查所有者的凭据。 */
+  public boolean wouldResetCredentials(
+      UUID ownerUserId, String pluginId, PluginConfigurationRow current, String resolvedValues) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Plugin plugin = requirePlugin(pluginId);
+    String currentValues =
+        current == null ? plugin.configurationSchema().defaultsJson() : current.valuesJson();
+    return contextChanged(plugin.authenticationSpec(), currentValues, resolvedValues)
+        && credentials.find(ownerUserId, pluginId).isPresent();
   }
 
-  void prepareAuth(String pluginId, String nonceHash, String region) {
+  void prepareAuth(UUID ownerUserId, String pluginId, String nonceHash, String region) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
+    Plugin plugin = requirePlugin(pluginId);
     transactions.executeWithoutResult(
         status -> {
-          long version = lockConfiguration(pluginId).version();
+          configurations.insertIfMissing(
+              ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
+          long version = lockConfiguration(ownerUserId, pluginId).version();
           authAttempts.replace(
               new PluginAuthAttemptRow(
-                  pluginId, nonceHash, version, region, clock.instant().plus(AUTH_ATTEMPT_TTL)));
+                  ownerUserId,
+                  pluginId,
+                  nonceHash,
+                  version,
+                  region,
+                  clock.instant().plus(AUTH_ATTEMPT_TTL)));
         });
   }
 
-  PluginAuthAttemptRow claimAuth(String pluginId, String nonceHash) {
+  PluginAuthAttemptRow claimAuth(UUID ownerUserId, String pluginId, String nonceHash) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     String claimHash = PluginAuthNonce.hash(PluginAuthNonce.issue());
     return transactions.execute(
         status -> {
-          long version = lockConfiguration(pluginId).version();
+          long version = lockConfiguration(ownerUserId, pluginId).version();
           return authAttempts
-              .claim(pluginId, nonceHash, claimHash, version, clock.instant())
+              .claim(ownerUserId, pluginId, nonceHash, claimHash, version, clock.instant())
               .orElseThrow(PluginConfigurationService::invalidAttempt);
         });
   }
 
   /** 消费有效认领并替换凭据行；消费与写入同成同败。 */
   void completeAuth(PluginAuthAttemptRow claim, PluginCredentialMaterial material) {
+    UUID ownerUserId = claim.ownerUserId();
     String pluginId = claim.pluginId();
     transactions.executeWithoutResult(
         status -> {
-          long version = lockConfiguration(pluginId).version();
-          if (version != claim.configVersion()
+          PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
+          if (current.version() != claim.configVersion()
               || !authAttempts.consumeClaim(claim, clock.instant())) {
             throw invalidAttempt();
           }
           credentials.upsertConnected(
+              ownerUserId,
               pluginId,
               material.payloadJson(),
               material.region(),
               material.expiresAt(),
               material.nextRefreshAt());
-          configurations.notifyChanged(pluginId);
-          afterCommit(true);
+          bumpRevision(ownerUserId, current);
+          publishChanged(ownerUserId);
         });
   }
 
-  /** 断连：同时作废认证尝试与现有凭据，不推进普通配置版本。 */
-  public void disconnect(String pluginId) {
+  /** 断连：同时作废认证尝试与现有凭据；凭据变化时推进配置修订。 */
+  public void disconnect(UUID ownerUserId, String pluginId) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     requirePlugin(pluginId);
     transactions.executeWithoutResult(
         status -> {
-          lockConfiguration(pluginId);
-          authAttempts.delete(pluginId);
-          credentials.delete(pluginId);
-          configurations.notifyChanged(pluginId);
-          afterCommit(true);
+          PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);
+          authAttempts.delete(ownerUserId, pluginId);
+          if (credentials.find(ownerUserId, pluginId).isPresent()) {
+            credentials.delete(ownerUserId, pluginId);
+            bumpRevision(ownerUserId, current);
+            publishChanged(ownerUserId);
+          }
         });
   }
 
-  private PluginConfigurationRow lockConfiguration(String pluginId) {
-    return configurations.lock(pluginId).orElseThrow(() -> DomainException.notFound(RESOURCE));
+  private PluginConfigurationRow lockConfiguration(UUID ownerUserId, String pluginId) {
+    return configurations
+        .lock(ownerUserId, pluginId)
+        .orElseThrow(() -> DomainException.notFound(RESOURCE));
+  }
+
+  private void bumpRevision(UUID ownerUserId, PluginConfigurationRow current) {
+    if (!configurations.update(
+        ownerUserId, current.pluginId(), current.version(), current.valuesJson())) {
+      throw conflict(
+          current.version(),
+          configurations
+              .find(ownerUserId, current.pluginId())
+              .orElseThrow(() -> DomainException.notFound(RESOURCE))
+              .version());
+    }
+  }
+
+  private void publishChanged(UUID ownerUserId) {
+    notificationBus.publish(CHANGED_TOPIC, ownerUserId.toString());
   }
 
   private static DomainException invalidAttempt() {
@@ -335,20 +373,6 @@ public final class PluginConfigurationService {
       patch.put(entry.getKey(), operation);
     }
     return patch;
-  }
-
-  /** 提交后唤醒本节点目录刷新，凭据被改写时额外唤醒刷新调度。 */
-  private void afterCommit(boolean credentialWritten) {
-    TransactionSynchronizationManager.registerSynchronization(
-        new TransactionSynchronization() {
-          @Override
-          public void afterCommit() {
-            catalogChanged.run();
-            if (credentialWritten) {
-              credentialChanged.run();
-            }
-          }
-        });
   }
 
   private Plugin requirePlugin(String pluginId) {

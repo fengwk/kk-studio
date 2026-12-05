@@ -71,7 +71,7 @@ class ConfigSyncSnapshotReaderTest {
     when(definitionRepository.listAll()).thenReturn(List.of());
     when(environmentRepository.listAll()).thenReturn(List.of(environment));
 
-    ConfigSyncSnapshot snapshot = reader.read();
+    ConfigSyncSnapshot snapshot = reader.read(ConfigSyncFixtures.OWNER_USER_ID);
 
     assertSame(settings, snapshot.settings());
     assertEquals(List.of(provider), snapshot.providers());
@@ -87,10 +87,10 @@ class ConfigSyncSnapshotReaderTest {
     when(systemSettingsRepository.get()).thenReturn(settings(1L));
     PluginConfigurationRow beta = ConfigSyncFixtures.pluginRow("beta.plugin", 2L, PLUGIN_VALUES);
     PluginConfigurationRow acme = ConfigSyncFixtures.pluginRow("acme.plugin", 7L, PLUGIN_VALUES);
-    when(pluginConfigurationRepository.findAll())
+    when(pluginConfigurationRepository.findAll(ConfigSyncFixtures.OWNER_USER_ID))
         .thenReturn(List.of(beta, ConfigSyncFixtures.pluginRow("removed.plugin", 1L, "{}"), acme));
 
-    ConfigSyncSnapshot snapshot = reader.read();
+    ConfigSyncSnapshot snapshot = reader.read(ConfigSyncFixtures.OWNER_USER_ID);
 
     assertEquals(List.of(acme, beta), snapshot.plugins());
   }
@@ -98,6 +98,6 @@ class ConfigSyncSnapshotReaderTest {
   @Test
   void missingSettingsRowIsAResourceError() {
     when(systemSettingsRepository.get()).thenReturn(null);
-    assertThrows(DomainException.class, () -> reader.read());
+    assertThrows(DomainException.class, () -> reader.read(ConfigSyncFixtures.OWNER_USER_ID));
   }
 }

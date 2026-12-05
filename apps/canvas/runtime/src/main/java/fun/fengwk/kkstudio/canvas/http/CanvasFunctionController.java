@@ -53,8 +53,9 @@ public class CanvasFunctionController {
   }
 
   @GetMapping("/functions")
-  public List<CanvasFunctionDefinitionDTO> listFunctions() {
-    try (PluginCanvasFunctionCatalogSource.Lease lease = catalogSource.acquire()) {
+  public List<CanvasFunctionDefinitionDTO> listFunctions(StudioPrincipal principal) {
+    try (PluginCanvasFunctionCatalogSource.Lease lease =
+        catalogSource.acquire(principal.userId())) {
       return lease.catalog().list().stream()
           .map(
               registered ->
