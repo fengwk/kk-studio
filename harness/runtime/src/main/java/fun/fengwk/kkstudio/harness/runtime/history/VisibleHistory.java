@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Disclosure policy for the Harness ledger. Callers must authorize access to the source first. */
@@ -43,6 +44,28 @@ public final class VisibleHistory {
   private static final HistoryEntryPayloadJsonCodec CODEC = new HistoryEntryPayloadJsonCodec();
 
   private VisibleHistory() {}
+
+  /**
+   * Owner-scoped request diagnostics. Use structure rather than trying to redact arbitrary prompt,
+   * tool or Provider text, which may contain secrets even in the owner's view.
+   */
+  public static Optional<ObjectNode> requestSummary(EntryPath path, UUID viewerId) {
+    if (!ownsOpenTurnConfiguration(path, viewerId)) {
+      return Optional.empty();
+    }
+    var result = JsonNodeFactory.instance.objectNode();
+    var messages = result.putArray("messages");
+    for (Entry entry : path.entries()) {
+      if (entry.payload() instanceof MessagePayload source) {
+        MessagePayload shared = sharedMessage(source);
+        messages
+            .addObject()
+            .put("role", shared.message().role().name())
+            .put("contentCount", shared.message().contents().size());
+      }
+    }
+    return Optional.of(result);
+  }
 
   /**
    * An authenticated viewer may inspect diagnostic facts only for their own frozen configuration.

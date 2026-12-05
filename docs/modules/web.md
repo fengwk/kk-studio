@@ -99,7 +99,7 @@ Session 的 `GET /api/harness/sessions/{sessionId}/threads` 返回全部 Thread 
 
 Session 的 `GET /api/harness/sessions/{sessionId}/entries?cursor&limit` 按存储追加顺序（创建顺序）返回一页 Entry，
 同一 Session 内父节点必先于子节点出现；`cursor` 是上一页最后一条 Entry 的 canonical UUID，
-`limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。
+`limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。导出可沿游标读取同一可见历史。Thread HTTP 和 WS 与此入口共用条目投影：私有 SYSTEM 或原生压缩审计只保留游标坐标，正文不返回；原生工具只呈现操作数量，不带输入、输出或文件路径。
 
 Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。附件在接受事务转为 Resource，图片档位随消息冻结。
 
@@ -127,22 +127,9 @@ Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/c
 
 `GET /api/harness/threads/{threadId}/tree` 单次返回该 Thread 所属执行树的执行根与全部 `SUBAGENT` 后代，排除内部 `COMPACTION` 节点；执行根可以是 `USER` 或 `PLUGIN_TASK`。目标 Thread 本身为 `COMPACTION` 时返回 404。节点字段包括 `threadId`、`kind`、显式可空的 `parentThreadId`、`name`、`agentName`、`execution`（`driver` / `settings`）、`status`（`RUNNING` / `EXIT_PENDING` / `WAITING` / `IDLE`）、`executionControl`（`RUNNABLE` / `STOPPED`）、`turnCount`、`toolCallCount`、`updatedAt` 和显式可空的 `outcome`（非 IDLE 状态一律为 null，严禁在等待子任务或活跃时宣称 COMPLETED）。它不返回 Entry、Command 或 Tool 参数与结果。非法 UUID 为 400，缺失 Thread 为 404。节点顺序为 `createdAt` 再 UUID。
 
-`POST /api/harness/builtin/threads/{threadId}/model-request-debug` 以 UI 当前草稿 `{model, environmentName}`（`model` 为必填的 `{modelName, variant?}` 逻辑选择，`environmentName` 可空，null 表示未选 Environment）在真实 Thread snapshot 上做一次只读规划，返回下一次结构化预览与可空的活动冻结请求；每个 subagent 另带当前配置声明 `tools` / `skills` / `subagents` / `configuration`。冻结请求始终按原始 snapshot 与原路径物化，与草稿选择无关；全程排除 credential 和 Base64，不写库、不发请求。
-
-历史请求重建只有一个只读入口：`GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request`，
-按该模型输出记录时间重建当时的请求前缀。它复用正式规划/物化/编码器，不推进游标、不调用 transport；
-接受普通 assistant 输出，并对父 COMPACTION 结果通过冻结 child join 的 finalAnswer 前缀重建压缩子最后一次调用。
-`kind` 恒为 `HISTORICAL_REQUEST_PREVIEW`，`bodyJson` 只代表当前 catalog / Provider 定义下的重建结果，不等于原始发送字节。
-当前事实不允许精确重建时返回 409，客户端只按稳定的顶层 `reason` 恢复，不解析描述文本：
-
-| `reason` | 拒绝事实 |
-| --- | --- |
-| `PREVIEW_PLANNING_FAILED` | 历史前缀无法规划 |
-| `PREVIEW_PROVIDER_UNAVAILABLE` | 当前 Provider 不存在、类型不匹配或无法解析 |
-| `PREVIEW_UNSUPPORTED` | 冻结压缩子执行无法可靠定位，或 adapter 无请求体预览能力 |
-| `PREVIEW_ENCODING_FAILED` | 请求体编码失败 |
-
-规划详情、连接凭据与异常原因链不进入错误响应；请求形状或归属错误仍为 400，缺失 Thread 为 404。
+`POST /api/harness/builtin/threads/{threadId}/model-request-debug` 接收草稿 `{model, environmentName}`，仅为开放回合的冻结配置所有者返回 `historySummary`。
+`GET /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request` 为历史助手输出的冻结配置所有者返回其父链摘要。两者都先检查空间可见性，再按记录的配置所有者判断；不读取当前 Agent 目录推断所有权。
+摘要仅包含可见消息的角色和内容数量，不含原文、私有指令、冻结请求或凭据；不发请求、不写历史。历史输出不支持预览时返回 409，配置不属于查看者时返回 403。
 
 Canvas commands 返回 patch，Function start 返回 202；资源读模型按 `type` 分为 `TEXT`（内联文本）与 `BLOB`（blob 引用）。写入 BLOB 资源的请求字段是当前用户拥有的 READY `uploadId`，不是 `blobId`；服务端以该上传记录的权威文件事实登记 Canvas 持有边。
 Canvas Function 的 UNKNOWN resolve 要求 resolution 与非空 verification。Evidence 接收 READY uploadId，在事务内转移引用并返回规范资源标识，展示名取权威上传行。
