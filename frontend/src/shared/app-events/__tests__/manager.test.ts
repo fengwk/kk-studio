@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventManager } from '@/shared/app-events/manager'
 import { INVALID_EVENT_PAYLOAD } from '@/shared/app-events/protocol'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
-const URL = 'ws://test/ws/events'
+const URL = 'ws://test/ws/client'
 const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
 const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
@@ -42,7 +42,7 @@ function threadSnapshot(threadId: string, version = '1'): HarnessThreadSnapshotD
   }
 }
 
-function connectLatest(socket: ReturnType<FakeWebSocketHarness['openLatest']>, node = EVENT_NODE_A, connection = CONNECTION_A) {
+function connectLatest(socket: ReturnType<FakeApplicationEventChannelHarness['openLatest']>, node = EVENT_NODE_A, connection = CONNECTION_A) {
   socket.emitServer({
     type: 'connected',
     eventNodeId: node,
@@ -61,8 +61,8 @@ function usage(browserSessionId = BROWSER_SESSION_A, claimId = CLAIM_ID_DEFAULT)
 const CLAIM_ID_DEFAULT = CLAIM_A
 
 function setup() {
-  const harness = new FakeWebSocketHarness()
-  const manager = new ApplicationEventManager({ url: URL, socketFactory: harness.factory })
+  const harness = new FakeApplicationEventChannelHarness()
+  const manager = new ApplicationEventManager({ url: URL, channelFactory: harness.factory })
   manager.connect()
   return { manager, harness }
 }
@@ -309,7 +309,7 @@ describe('ApplicationEventManager', () => {
     // 断线重连：新 socket open 后再次重发。
     harness.latest?.fail()
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     harness.openLatest()
     expect(harness.latest?.sentMessages()).toEqual([
       {  type: 'subscribe', resource: THREAD_A },
@@ -340,9 +340,9 @@ describe('ApplicationEventManager', () => {
     // 首次退避 250ms（jitter 已固定为 0）后建立新连接。
     vi.advanceTimersByTime(60_000)
     expect(manager.getConnectionState().reason).toMatchObject({ cause: 'liveness-timeout' })
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
 
     // 新连接：Manager 立即重发订阅；重订阅 ack 携带新游标并再次回读快照，恢复数据而不是重放副作用。
     const reconnected = harness.openLatest()
@@ -702,11 +702,9 @@ describe('ApplicationEventManager', () => {
     expect(onError).not.toHaveBeenCalled()
 
     // 解码器合成的资源级坏载荷经既有 onError 分发，不带原始载荷。
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'event', resource: THREAD_A, name: 'snapshot', data: { version: 987654321 },
-      }),
-    })
+    socket.emitRawServer(JSON.stringify({
+      type: 'event', resource: THREAD_A, name: 'snapshot', data: { version: 987654321 },
+    }))
     expect(onError).toHaveBeenCalledWith(
       INVALID_EVENT_PAYLOAD,
       'received an invalid thread snapshot payload for this resource',
@@ -726,11 +724,9 @@ describe('ApplicationEventManager', () => {
     expect(manager.suspendThread(THREAD_A)).toBe(true)
 
     socket.emitServer({ type: 'snapshot-ref', resource: THREAD_A, version: '1' })
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'event', resource: THREAD_A, name: 'snapshot', data: { version: 987654321 },
-      }),
-    })
+    socket.emitRawServer(JSON.stringify({
+      type: 'event', resource: THREAD_A, name: 'snapshot', data: { version: 987654321 },
+    }))
     expect(onSnapshotRef).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
   })

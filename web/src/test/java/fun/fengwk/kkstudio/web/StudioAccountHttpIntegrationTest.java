@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -25,19 +26,17 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
+
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /** Account HTTP contract exercised against the shared Testcontainers PostgreSQL database. */
@@ -157,30 +156,28 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
   void websocketRequiresSessionAndExactLoopbackOriginAndRevokesLoggedOutSession() throws Exception {
     MvcResult login = login(ADMIN, PASSWORD);
     String cookie = sessionCookie(login);
-    String endpoint = "ws://127.0.0.1:" + port + "/ws/events";
+    String endpoint = "ws://127.0.0.1:" + port + ClientWebSocketHandler.PATH;
     HttpClient client = HttpClient.newHttpClient();
 
     assertHandshakeRejected(client, endpoint, null, "http://127.0.0.1:" + port);
     assertHandshakeRejected(
         client, endpoint, "studio_session=" + cookie, "http://localhost:" + port);
 
-    FrameCollector collector = new FrameCollector();
-    WebSocket socket =
-        client
-            .newWebSocketBuilder()
-            .header("Cookie", "studio_session=" + cookie)
-            .header("Origin", "http://127.0.0.1:" + port)
-            .buildAsync(URI.create(endpoint), collector)
-            .get(10, TimeUnit.SECONDS);
-    mvc.perform(
-            post("/api/auth/logout")
-                .with(origin())
-                .cookie(login.getResponse().getCookie("studio_session")))
-        .andExpect(status().isNoContent());
-    socket
-        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}", true)
-        .get(10, TimeUnit.SECONDS);
-    assertEquals(4001, collector.nextCloseCode());
+    try (MuxWebSocketTestClient socket =
+        MuxWebSocketTestClient.connect(
+            client, URI.create(endpoint), "studio_session=" + cookie, "http://127.0.0.1:" + port)) {
+      assertEquals("connected", mapper.readTree(socket.nextText()).path("type").asText());
+      mvc.perform(
+              post("/api/auth/logout")
+                  .with(origin())
+                  .cookie(login.getResponse().getCookie("studio_session")))
+          .andExpect(status().isNoContent());
+      socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
+      assertEquals("NOT_AUTHENTICATED", mapper.readTree(socket.nextText()).path("code").asText());
+      assertTrue(
+          socket.awaitEventsEnd(10, TimeUnit.SECONDS),
+          "login invalidation must end the event stream");
+    }
   }
 
   private void assertHandshakeRejected(
@@ -190,31 +187,12 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
       builder.header("Cookie", cookie);
     }
     try {
-      builder.buildAsync(URI.create(endpoint), new FrameCollector()).get(10, TimeUnit.SECONDS);
+      builder
+          .buildAsync(URI.create(endpoint), new WebSocket.Listener() {})
+          .get(10, TimeUnit.SECONDS);
       throw new AssertionError("WebSocket handshake should have been rejected");
     } catch (ExecutionException expected) {
       assertNotNull(expected.getCause());
-    }
-  }
-
-  private static final class FrameCollector implements WebSocket.Listener {
-    private final BlockingQueue<Integer> closeCodes = new LinkedBlockingQueue<>();
-
-    @Override
-    public void onOpen(WebSocket socket) {
-      socket.request(Long.MAX_VALUE);
-    }
-
-    @Override
-    public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
-      closeCodes.add(statusCode);
-      return CompletableFuture.completedFuture(null);
-    }
-
-    private int nextCloseCode() throws Exception {
-      Integer code = closeCodes.poll(10, TimeUnit.SECONDS);
-      assertNotNull(code, "expected a WebSocket close frame");
-      return code;
     }
   }
 

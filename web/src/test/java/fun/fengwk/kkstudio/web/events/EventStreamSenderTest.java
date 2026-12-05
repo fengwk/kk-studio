@@ -1,0 +1,102 @@
+package fun.fengwk.kkstudio.web.events;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxTransport;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+
+class EventStreamSenderTest {
+  @Test
+  @Timeout(10)
+  void nonReadingPeerLeavesMessageInFlightUntilDeadlineResetsOnlyThatStream() throws Exception {
+    // Drive the send deadline explicitly while the peer withholds its per-stream credits.
+    ScheduledExecutorService scheduler = mock(ScheduledExecutorService.class);
+    var deadline = new ArrayBlockingQueue<Runnable>(1);
+    when(scheduler.schedule(any(Runnable.class), eq(10_000L), eq(TimeUnit.MILLISECONDS)))
+        .thenAnswer(
+            invocation -> {
+              deadline.add(invocation.getArgument(0));
+              return mock(ScheduledFuture.class);
+            });
+    InetAddress loopback = InetAddress.getLoopbackAddress();
+    try (ServerSocket listener = new ServerSocket(0, 1, loopback);
+        Socket clientSocket = new Socket(loopback, listener.getLocalPort());
+        Socket serverSocket = listener.accept();
+        MuxSession client = MuxSession.plaintext(carrier(clientSocket), true);
+        MuxSession server = MuxSession.plaintext(carrier(serverSocket), false)) {
+      var incoming = client.open("events", 1, new byte[0]);
+      var outgoing = server.accept();
+      outgoing.acknowledge(new byte[0]);
+      incoming.awaitAcknowledgment();
+      var settings = new ApplicationEventSettings(1, 1024 * 1024, 10_000, 30_000);
+      var sender = new EventStreamSender(outgoing, settings, scheduler, Thread.currentThread());
+      assertTrue(sender.enqueue("x".repeat(512 * 1024))); // Twice the initial Mux stream window.
+      sender.start();
+      Runnable expire = deadline.poll(5, TimeUnit.SECONDS);
+      assertNotNull(expire);
+      assertFalse(sender.enqueue("second"), "the blocked write occupies the only queue slot");
+      expire.run();
+
+      var next = server.open("events", 1, new byte[0]);
+      client.accept().acknowledge(new byte[0]);
+      next.awaitAcknowledgment(); // This OPEN follows the reset on the same carrier.
+      var failure = assertThrows(MuxException.class, () -> incoming.input().read());
+      assertEquals(MuxException.TIMEOUT, failure.code());
+      assertEquals(EventFrameCodec.BACKPRESSURE, failure.getMessage());
+    }
+  }
+
+  @Test
+  void queueBudgetCountsUtf8PayloadBytesAndNotPrefixes() {
+    // Two UTF-8 messages fit exactly, but a further byte does not even with free message slots.
+    var settings = new ApplicationEventSettings(4, 6, 10_000, 30_000);
+    var sender = new EventStreamSender(null, settings, null, null);
+    assertTrue(sender.enqueue("中"));
+    assertTrue(sender.enqueue("文"));
+    assertFalse(sender.enqueue("!"));
+  }
+
+  private static MuxTransport carrier(Socket socket) throws IOException {
+    InputStream input = socket.getInputStream();
+    OutputStream output = socket.getOutputStream();
+    return new MuxTransport() {
+      @Override
+      public InputStream input() {
+        return input;
+      }
+
+      @Override
+      public OutputStream output() {
+        return output;
+      }
+
+      @Override
+      public void close() throws IOException {
+        socket.close();
+      }
+    };
+  }
+}

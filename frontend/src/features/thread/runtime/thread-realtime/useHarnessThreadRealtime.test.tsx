@@ -8,7 +8,7 @@ function sleep(ms: number): Promise<void> {
 }
 import { ApplicationEventProvider } from '@/shared/app-events'
 import * as apiClient from '@/shared/api/client'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useHarnessThreadRealtime } from '@/features/thread/runtime/thread-realtime/useHarnessThreadRealtime'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import type { RealtimeFrameSchedulerOptions } from '@/features/thread/runtime/thread-realtime/realtime-frame-scheduler'
@@ -42,7 +42,7 @@ function renderRealtime(
   initialProps: RealtimeProps = {},
   onCommit?: (state: ReturnType<typeof useHarnessThreadRealtime>, props: RealtimeProps) => void,
 ) {
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const rendered = renderHook(
     (props: RealtimeProps) => {
       const state = useHarnessThreadRealtime(
@@ -61,7 +61,7 @@ function renderRealtime(
       initialProps,
       wrapper: ({ children }: { children: ReactNode }) => (
         <QueryClientProvider client={client}>
-          <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+          <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
             {children}
           </ApplicationEventProvider>
         </QueryClientProvider>
@@ -71,7 +71,7 @@ function renderRealtime(
   return { ...rendered, sockets }
 }
 
-function emitRealtime(sockets: FakeWebSocketHarness, data: string, threadId = THREAD_ID) {
+function emitRealtime(sockets: FakeApplicationEventChannelHarness, data: string, threadId = THREAD_ID) {
   const socket = sockets.latest
   if (socket == null) {
     throw new Error('no socket created')
@@ -703,7 +703,7 @@ describe('useHarnessThreadRealtime', () => {
     // snapshot 对账，关闭断线窗口。
     for (let attempt = 0; attempt < 2; attempt++) {
       sockets.latest?.fail()
-      await waitFor(() => expect(sockets.sockets.length).toBe(attempt + 2), { timeout: 2000 })
+      await waitFor(() => expect(sockets.channels.length).toBe(attempt + 2), { timeout: 2000 })
       const next = sockets.openLatest()
       expect(next.sentMessages()).toEqual([{ type: 'subscribe', resource: threadResource }])
       act(() => next.emitServer({ type: 'subscribed', resource: threadResource, cursor: '0' }))

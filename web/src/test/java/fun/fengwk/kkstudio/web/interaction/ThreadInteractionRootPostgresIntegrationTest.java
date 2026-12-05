@@ -102,8 +102,10 @@ import fun.fengwk.kkstudio.platform.harness.http.HarnessThreadService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
 import fun.fengwk.kkstudio.platform.interaction.InteractionQueryService;
 import fun.fengwk.kkstudio.platform.interaction.InteractionService;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.io.IOException;
@@ -112,7 +114,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -124,7 +125,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -344,18 +344,16 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
     return jsonMapper.readTree(response.body());
   }
 
-  private WebSocket subscribeInteractions(HttpClient client, String token, InteractionFrames frames)
-      throws Exception {
-    var socket =
-        client
-            .newWebSocketBuilder()
-            .header("Origin", "http://localhost:" + port)
-            .header("Cookie", StudioBrowserSession.COOKIE + "=" + token)
-            .buildAsync(URI.create("ws://localhost:" + port + "/ws/events"), frames)
-            .get(10, TimeUnit.SECONDS);
-    socket
-        .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}", true)
-        .get(10, TimeUnit.SECONDS);
+  private MuxWebSocketTestClient subscribeInteractions(
+      HttpClient client, String token, InteractionFrames frames) throws Exception {
+    MuxWebSocketTestClient socket =
+        MuxWebSocketTestClient.connect(
+            client,
+            URI.create("ws://localhost:" + port + ClientWebSocketHandler.PATH),
+            StudioBrowserSession.COOKIE + "=" + token,
+            "http://localhost:" + port);
+    frames.attach(socket);
+    socket.sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
     return socket;
   }
 
@@ -364,28 +362,19 @@ class ThreadInteractionRootPostgresIntegrationTest extends WebPostgresTestSuppor
         "select pg_notify(?, ?)", HarnessNotificationChannel.TOOL_INTERACTION, root.toString());
   }
 
-  private final class InteractionFrames implements WebSocket.Listener {
-    private final LinkedBlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
-    private final StringBuilder pending = new StringBuilder();
+  private final class InteractionFrames {
+    private MuxWebSocketTestClient client;
 
-    @Override
-    public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
-      pending.append(data);
-      if (last) {
-        frames.add(jsonMapper.readTree(pending.toString()));
-        pending.setLength(0);
-      }
-      socket.request(1);
-      return null;
+    void attach(MuxWebSocketTestClient client) {
+      this.client = client;
     }
 
-    JsonNode next(String type) throws InterruptedException {
+    JsonNode next(String type) throws Exception {
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
       while (System.nanoTime() < deadline) {
-        var frame = frames.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-        if (frame != null
-            && (type.equals(frame.path("type").asText())
-                || "error".equals(frame.path("type").asText()))) {
+        var frame = jsonMapper.readTree(client.nextText());
+        if (type.equals(frame.path("type").asText())
+            || "error".equals(frame.path("type").asText())) {
           assertEquals(type, frame.path("type").asText(), frame.toString());
           return frame;
         }

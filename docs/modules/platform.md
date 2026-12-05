@@ -23,7 +23,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 `POST /api/auth/login` 登录后设置 `studio_session` Cookie，有效期 30 天，属性为 `HttpOnly`、`SameSite=Strict`、`Path=/`，`Secure` 随请求是否为 HTTPS。会话凭证是随机 bearer token，数据库只保存其 SHA-256 摘要；服务端每次请求检查账号启用状态与会话有效期。登出删除当前会话并清除 Cookie；改密保留当前会话、撤销该账号其他会话，管理员重置密码或停用账号会撤销其全部会话。
 
-`StudioAccountFilter` 保护 `/api`、`/ws/events` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/admin/workspaces` 及多数 `/api/platform` 操作要求 ADMIN；用户上传和只读 Agent、Model、Environment 摘要目录不要求管理员角色。管理员可管理所有空间元数据和成员分配，但管理权限不授予内容访问：工作台内容只对对应空间成员开放，管理员也须显式成为成员。账号停用时，该账号启用中的空间定时任务一并暂停。
+`StudioAccountFilter` 保护 `/api`、`/ws/client` 与 `/ide`。除登录接口及 Environment 安装/卸载脚本的 GET/HEAD 外均需有效会话；写 API 与 WebSocket 握手要求精确同源，API 响应禁止缓存。`/api/users`、`/api/admin/workspaces` 及多数 `/api/platform` 操作要求 ADMIN；用户上传和只读 Agent、Model、Environment 摘要目录不要求管理员角色。管理员可管理所有空间元数据和成员分配，但管理权限不授予内容访问：工作台内容只对对应空间成员开放，管理员也须显式成为成员。账号停用时，该账号启用中的空间定时任务一并暂停。
 
 [`PostgresqlPersistenceConfiguration`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/persistence/PostgresqlPersistenceConfiguration.java)
 提供 PostgreSQL 异常翻译器，Boot 自动配置的 `JdbcTemplate`、`NamedParameterJdbcTemplate` 和

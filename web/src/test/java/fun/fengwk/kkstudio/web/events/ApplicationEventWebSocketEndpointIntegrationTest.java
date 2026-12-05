@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.web.events;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -30,10 +29,12 @@ import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 import fun.fengwk.kkstudio.ide.cluster.IdeBrowserUseClient;
+import fun.fengwk.kkstudio.mux.MuxException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessNotificationChannel;
+import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.WebTestApplication;
@@ -43,19 +44,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.WebSocket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.UUID;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * {@code /ws/events} 的真实端到端覆盖（RANDOM_PORT + testcontainers PG）：真实 Jetty 握手、connected 首帧、
- * 严格帧解码、非法帧关闭、资源错误保活、合法订阅 ack，以及原生 ping 与文本共享同一物理 writer 串行发送。
+ * {@code /ws/client} 的真实端到端覆盖（RANDOM_PORT + testcontainers PG）：真实 Jetty 握手、Mux events 流、
+ * 应用事件、资源错误、合法订阅 ack，以及多条事件共享同一流的顺序。
  */
 class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSupport {
 
@@ -64,7 +62,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @LocalServerPort private int port;
   private UUID adminId;
 
-  @Autowired private ApplicationEventWebSocketHandler handler;
   @Autowired private IdeBrowserUseRegistry browserUseRegistry;
   @Autowired private IdeBrowserUseClient browserUseClient;
   @Autowired private StudioAccountService accounts;
@@ -81,9 +78,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void handshakeDecodesStrictlyAndClosesOnInvalidFrame() throws Exception {
+  void invalidApplicationFrameSendsErrorAndFinOnEventsStream() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     socket.sendText("{\"op\":\"subscribe\"}", true).get(10, TimeUnit.SECONDS);
@@ -91,13 +88,17 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type must be a string\"}",
         collector.nextText());
-    assertEquals(1002, collector.nextCloseCode(), "invalid protocol frame must close with 1002");
+    assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
+    MuxException rejection =
+        assertThrows(
+            MuxException.class, () -> socket.openStream("unsupported").awaitAcknowledgment());
+    assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, rejection.code());
   }
 
   @Test
   void workspacesRejectsClientSuppliedResourceIdAndLegacyKind() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     socket
@@ -109,20 +110,20 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     JsonNode error = MAPPER.readTree(collector.nextText());
     assertEquals("error", error.path("type").asText());
     assertEquals("INVALID_FRAME", error.path("code").asText());
-    assertEquals(1002, collector.nextCloseCode());
+    assertTrue(collector.awaitEventsEnd(), "invalid event frame must close the events stream");
 
     FrameCollector missingIdCollector = new FrameCollector();
-    WebSocket missingIdSocket = connect(missingIdCollector);
+    MuxWebSocketTestClient missingIdSocket = connect(missingIdCollector);
     assertConnected(missingIdCollector);
     missingIdSocket
         .sendText("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\"}}", true)
         .get(10, TimeUnit.SECONDS);
     assertEquals(
         "INVALID_FRAME", MAPPER.readTree(missingIdCollector.nextText()).path("code").asText());
-    assertEquals(1002, missingIdCollector.nextCloseCode());
+    assertTrue(missingIdCollector.awaitEventsEnd());
 
     FrameCollector legacyCollector = new FrameCollector();
-    WebSocket legacySocket = connect(legacyCollector);
+    MuxWebSocketTestClient legacySocket = connect(legacyCollector);
     assertConnected(legacyCollector);
     legacySocket
         .sendText(
@@ -131,13 +132,43 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         .get(10, TimeUnit.SECONDS);
     assertEquals(
         "INVALID_FRAME", MAPPER.readTree(legacyCollector.nextText()).path("code").asText());
-    assertEquals(1002, legacyCollector.nextCloseCode());
+    assertTrue(legacyCollector.awaitEventsEnd());
   }
 
   @Test
-  void ideUseOverRealJettyRegistersExactIntentAndPongTimeoutRevokesIt() throws Exception {
+  void unsupportedStreamTypeIsRejectedWithoutAffectingEvents() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient client = connect(collector);
+    assertConnected(collector);
+
+    MuxException rejection =
+        assertThrows(
+            MuxException.class, () -> client.openStream("unsupported").awaitAcknowledgment());
+    assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, rejection.code());
+
+    client.sendText(
+        "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\"00000000-0000-0000-0000-000000000999\"}}");
+    assertEquals("RESOURCE_NOT_FOUND", MAPPER.readTree(collector.nextText()).path("code").asText());
+  }
+
+  @Test
+  void malformedApplicationLengthClosesOnlyEventsStream() throws Exception {
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient client = connect(collector);
+    assertConnected(collector);
+
+    client.sendRawEventBytes(ByteBuffer.allocate(Integer.BYTES).putInt(-1).array());
+    assertTrue(collector.awaitEventsEnd(), "invalid u32 length must terminate the events stream");
+    MuxException rejection =
+        assertThrows(
+            MuxException.class, () -> client.openStream("unsupported").awaitAcknowledgment());
+    assertEquals(MuxException.UNSUPPORTED_STREAM_TYPE, rejection.code());
+  }
+
+  @Test
+  void ideUseOverRealJettyRegistersIntentAndDisconnectRevokesUsage() throws Exception {
+    FrameCollector collector = new FrameCollector();
+    MuxWebSocketTestClient socket = connect(collector);
     ConnectionIdentity identity = assertConnected(collector);
     UUID browserSessionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
     UUID environmentId = UUID.fromString("33333333-3333-3333-3333-333333333333");
@@ -204,9 +235,11 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         new IdeOpenAdmission.Result(IdeOpenAdmission.Decision.REPLAY, daemon),
         browserUseClient.claimOpenIntent(request));
 
-    // 以合成时间越过 45 秒：真实连接以 1013 关闭，事件节点立即撤销证明和开窗许可。
-    handler.ping(System.nanoTime() + TimeUnit.SECONDS.toNanos(46));
-    assertEquals(1013, collector.nextCloseCode());
+    socket.abort();
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+    while (browserUseRegistry.usage(identity).isPresent() && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
     assertFalse(browserUseRegistry.usage(identity).isPresent());
     assertEquals(
         "STALE_BINDING",
@@ -218,7 +251,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   void ideUseAfterHttpLogoutIsRejectedAndRevokesExistingProof() throws Exception {
     HttpClient http = HttpClient.newHttpClient();
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     ConnectionIdentity identity = assertConnected(collector);
     UUID browserSessionId = UUID.fromString("44444444-4444-4444-4444-444444444444");
     UUID environmentId = UUID.fromString("33333333-3333-3333-3333-333333333333");
@@ -248,14 +281,14 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(
         "{\"type\":\"error\",\"code\":\"NOT_AUTHENTICATED\",\"message\":\"Login required\"}",
         collector.nextText());
-    assertEquals(4001, collector.nextCloseCode());
+    assertTrue(collector.awaitEventsEnd());
     assertFalse(browserUseRegistry.usage(identity).isPresent());
   }
 
   @Test
   void ideUseAcceptsTheMaximumViewListOverRealJetty() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     String browserSessionId = UUID.randomUUID().toString();
@@ -295,7 +328,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   @Test
   void subscribeUnknownThreadSendsResourceErrorAndKeepsConnectionOpen() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
     String unknown = "00000000-0000-0000-0000-000000000999";
@@ -337,19 +370,19 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     String otherToken = accounts.login("ws-events-other", "StrongPass123!").token();
 
     FrameCollector ownerCollector = new FrameCollector();
-    WebSocket ownerSocket = connect(ownerCollector);
+    MuxWebSocketTestClient ownerSocket = connect(ownerCollector);
     assertConnected(ownerCollector);
     ownerSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
     assertEquals(workspacesSubscribedFrame(), ownerCollector.nextText());
 
     FrameCollector secondTabCollector = new FrameCollector();
-    WebSocket secondTabSocket = connect(secondTabCollector);
+    MuxWebSocketTestClient secondTabSocket = connect(secondTabCollector);
     assertConnected(secondTabCollector);
     secondTabSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
     assertEquals(workspacesSubscribedFrame(), secondTabCollector.nextText());
 
     FrameCollector otherCollector = new FrameCollector();
-    WebSocket otherSocket = connect(otherCollector, otherToken);
+    MuxWebSocketTestClient otherSocket = connect(otherCollector, otherToken);
     assertConnected(otherCollector);
     otherSocket.sendText(workspacesSubscribeFrame(), true).get(10, TimeUnit.SECONDS);
     assertEquals(workspacesSubscribedFrame(), otherCollector.nextText());
@@ -397,9 +430,9 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
             nodeB.getEnvironment().getRequiredProperty("local.server.port", Integer.class);
         assertNotEquals(port, nodeBPort);
         FrameCollector collector = new FrameCollector();
-        WebSocket socket = connect(http, collector, adminCookieHeader());
+        MuxWebSocketTestClient socket = connect(http, collector, adminCookieHeader());
         FrameCollector memberCollector = new FrameCollector();
-        WebSocket memberSocket = null;
+        MuxWebSocketTestClient memberSocket = null;
         try {
           memberSocket =
               connect(http, memberCollector, StudioBrowserSession.COOKIE + "=" + memberToken);
@@ -520,7 +553,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(threadId, expectedThread.path("id").asText());
 
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
     socket.sendText(workspaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
     assertEquals(workspaceSubscribedFrame(spaceId), collector.nextText());
@@ -528,7 +561,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     accounts.create("ws-thread-other", "StrongPass123!", StudioRole.USER);
     String otherToken = accounts.login("ws-thread-other", "StrongPass123!").token();
     FrameCollector otherCollector = new FrameCollector();
-    WebSocket otherSocket = connect(otherCollector, otherToken);
+    MuxWebSocketTestClient otherSocket = connect(otherCollector, otherToken);
     assertConnected(otherCollector);
     otherSocket.sendText(workspaceSubscribeFrame(spaceId), true).get(10, TimeUnit.SECONDS);
     assertEquals(
@@ -587,13 +620,12 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
   }
 
   @Test
-  void pingConnectedAndTextUseSerializedPhysicalWriter() throws Exception {
+  void applicationEventsRemainOrderedWithinTheMuxStream() throws Exception {
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
 
-    // 文本与原生 ping 全部经由 AsyncTextSender 的异步 Callback 串行队列发出。
-    // 连续触发文本、ping、文本，由同一物理 writer 串行排队发送，不产生并发写异常或帧损坏。
+    // Multiple application messages stay ordered on the Mux events stream.
     for (int i = 1; i <= 16; i++) {
       String unknown = new UUID(0L, i).toString();
       socket
@@ -603,7 +635,6 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
                   + "\"}}",
               true)
           .get(10, TimeUnit.SECONDS);
-      handler.ping();
     }
 
     for (int i = 1; i <= 16; i++) {
@@ -631,7 +662,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     assertEquals(base, UUID.fromString(base).toString());
 
     FrameCollector collector = new FrameCollector();
-    WebSocket socket = connect(collector);
+    MuxWebSocketTestClient socket = connect(collector);
     assertConnected(collector);
     socket
         .sendText(
@@ -695,7 +726,7 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     long originalMaxBytes = updateApplicationEventMaxBytes(http, maxBytes);
     try {
       FrameCollector collector = new FrameCollector();
-      WebSocket socket = connect(collector);
+      MuxWebSocketTestClient socket = connect(collector);
       assertConnected(collector);
 
       socket.sendText(subscribeThreadFrame(oversizedThread), true).get(10, TimeUnit.SECONDS);
@@ -938,23 +969,26 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
     return "http://localhost:" + port;
   }
 
-  private WebSocket connect(FrameCollector collector) throws Exception {
+  private MuxWebSocketTestClient connect(FrameCollector collector) throws Exception {
     String cookie = adminCookieHeader();
     return connect(collector, cookie.substring(cookie.indexOf('=') + 1));
   }
 
-  private WebSocket connect(FrameCollector collector, String token) throws Exception {
+  private MuxWebSocketTestClient connect(FrameCollector collector, String token) throws Exception {
     return connect(
         HttpClient.newHttpClient(), collector, StudioBrowserSession.COOKIE + "=" + token);
   }
 
-  private WebSocket connect(HttpClient http, FrameCollector collector, String cookie)
+  private MuxWebSocketTestClient connect(HttpClient http, FrameCollector collector, String cookie)
       throws Exception {
-    return http.newWebSocketBuilder()
-        .header("Cookie", cookie)
-        .header("Origin", origin())
-        .buildAsync(URI.create("ws://localhost:" + port + "/ws/events"), collector)
-        .get(10, TimeUnit.SECONDS);
+    MuxWebSocketTestClient client =
+        MuxWebSocketTestClient.connect(
+            http,
+            URI.create("ws://localhost:" + port + ClientWebSocketHandler.PATH),
+            cookie,
+            origin());
+    collector.attach(client);
+    return client;
   }
 
   private static String workspacesSubscribeFrame() {
@@ -981,48 +1015,24 @@ class ApplicationEventWebSocketEndpointIntegrationTest extends WebPostgresTestSu
         + "\"},\"cursor\":\"0\"}";
   }
 
-  private static final class FrameCollector implements WebSocket.Listener {
+  private static final class FrameCollector {
 
-    private final BlockingQueue<String> texts = new LinkedBlockingQueue<>();
-    private final BlockingQueue<Integer> closeCodes = new LinkedBlockingQueue<>();
-    private final StringBuilder currentMessage = new StringBuilder();
+    private MuxWebSocketTestClient client;
 
-    @Override
-    public void onOpen(WebSocket webSocket) {
-      webSocket.request(1);
-    }
-
-    @Override
-    public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
-      currentMessage.append(data);
-      if (last) {
-        texts.add(currentMessage.toString());
-        currentMessage.setLength(0);
-      }
-      webSocket.request(1);
-      return CompletableFuture.completedFuture(null);
-    }
-
-    @Override
-    public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-      closeCodes.add(statusCode);
-      return CompletableFuture.completedFuture(null);
+    private void attach(MuxWebSocketTestClient client) {
+      this.client = client;
     }
 
     private String pollText(long timeoutMillis) throws InterruptedException {
-      return texts.poll(timeoutMillis, TimeUnit.MILLISECONDS);
+      return client.pollText(timeoutMillis);
     }
 
     private String nextText() throws Exception {
-      String text = texts.poll(10, TimeUnit.SECONDS);
-      assertNotNull(text, "expected a server text frame within 10s");
-      return text;
+      return client.nextText();
     }
 
-    private int nextCloseCode() throws Exception {
-      Integer code = closeCodes.poll(10, TimeUnit.SECONDS);
-      assertNotNull(code, "expected a close frame within 10s");
-      return code;
+    private boolean awaitEventsEnd() throws InterruptedException {
+      return client.awaitEventsEnd(10, TimeUnit.SECONDS);
     }
   }
 }

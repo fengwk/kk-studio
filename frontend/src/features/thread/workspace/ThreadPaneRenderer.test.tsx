@@ -16,7 +16,7 @@ import type { HarnessThreadSnapshotDTO, WorkspaceTreeDTO } from '@/shared/api/ge
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 const THREAD = '11111111-2222-4333-8444-555555555555'
 const CHILD_THREAD = '77777777-2222-4333-8444-555555555555'
@@ -81,11 +81,11 @@ function idleThreadWithSentMessage(): HarnessThreadSnapshotDTO {
   }
 }
 
-let sockets: FakeWebSocketHarness
+let sockets: FakeApplicationEventChannelHarness
 let queryClient: QueryClient
 
 beforeEach(() => {
-  sockets = new FakeWebSocketHarness()
+  sockets = new FakeApplicationEventChannelHarness()
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fixture does not use network')))
   vi.spyOn(agentService, 'listAgents').mockResolvedValue([])
@@ -130,7 +130,7 @@ function renderThreadPane({
         refresh: async () => {},
         signOut: async () => {},
       }}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
               space={{ id: 'space', title: 'Workspace', version: '1', defaultYoloEnabled: false }}

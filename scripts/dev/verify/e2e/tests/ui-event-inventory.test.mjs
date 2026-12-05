@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { expectStorage, runComposerMatrix } from '../ui/composer-matrix.mjs'
@@ -33,15 +34,31 @@ test('workspace observer requires a thread ack, ignoring connected and other res
   let resolved = false
   pending.then(() => { resolved = true })
   const other = socket('/api/other')
-  const current = socket('/ws/events')
+  const current = socket('/ws/client')
   page.emit('websocket', other)
   page.emit('websocket', current)
   const ack = { type: 'subscribed', resource: { kind: 'thread', id: threadId }, cursor: '0' }
-  const emit = (target, frame) => target.emit('framereceived', { payload: JSON.stringify(frame) })
+  const encodeMuxData = frame => {
+    const json = Buffer.from(JSON.stringify(frame))
+    const message = Buffer.alloc(4 + json.length)
+    message.writeUInt32BE(json.length)
+    json.copy(message, 4)
+    const record = Buffer.alloc(2 + 12 + message.length)
+    record.writeUInt16BE(12 + message.length)
+    record[2] = 1
+    record[3] = 0
+    record[5] = 1
+    record.writeUInt32BE(1, 6)
+    record.writeUInt32BE(message.length, 10)
+    message.copy(record, 14)
+    return record
+  }
+  const emit = (target, frame) => target.emit('framereceived', { payload: encodeMuxData(frame) })
   emit(other, ack)
   emit(current, { type: 'connected', eventNodeId: threadId,
     connectionId: '22222222-2222-4222-8222-222222222222' })
   emit(current, { ...ack, resource: { kind: 'canvas', id: threadId } })
+  current.emit('framereceived', { payload: JSON.stringify(ack) })
   await Promise.resolve()
   assert.equal(resolved, false)
   emit(current, ack)

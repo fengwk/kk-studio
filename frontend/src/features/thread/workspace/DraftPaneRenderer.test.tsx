@@ -16,7 +16,7 @@ import type {
 } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
@@ -90,12 +90,12 @@ function renderDraftPane({
   onUnsentChange?: (unsent: boolean) => void
   focusTree?: () => void
 } = {}) {
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{ user, refresh: async () => {}, signOut: async () => {} }}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <DraftPaneRenderer
               space={{

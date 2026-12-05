@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { setLocale } from '@/shared/i18n'
 import { WorkspaceInbox } from './WorkspaceInbox'
 
@@ -119,11 +119,11 @@ describe('WorkspaceInbox', () => {
       return new Response('{}', { status: 404 })
     })
 
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const onOpen = vi.fn()
     const inbox = (ids: string[]) => <QueryClientProvider client={client}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <WorkspaceInbox userId="user-1" spaces={ids.map(id => ({ id }))} onOpen={onOpen} />
       </ApplicationEventProvider>
     </QueryClientProvider>
@@ -171,7 +171,7 @@ describe('WorkspaceInbox', () => {
     const onOpen = vi.fn()
     render(
       <QueryClientProvider client={client}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={new FakeWebSocketHarness().factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={new FakeApplicationEventChannelHarness().factory}>
           <WorkspaceInbox userId="user-2" spaces={[]} onOpen={onOpen} />
         </ApplicationEventProvider>
       </QueryClientProvider>,

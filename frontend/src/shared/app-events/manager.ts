@@ -1,8 +1,8 @@
 import {
   ApplicationEventConnection,
   type ApplicationEventConnectionState,
-  type ApplicationEventSocketFactory,
 } from '@/shared/app-events/connection'
+import type { ApplicationEventChannelFactory } from '@/shared/app-events/channel'
 import type {
   ApplicationEventConnectionIdentity,
   ApplicationEventIdeUse,
@@ -39,8 +39,8 @@ interface ApplicationEventListener {
 
 interface ApplicationEventManagerOptions {
   url: string
-  /** 测试注入；生产使用原生 WebSocket。 */
-  socketFactory?: ApplicationEventSocketFactory
+  /** 测试注入；生产使用浏览器 Mux 事件通道。 */
+  channelFactory?: ApplicationEventChannelFactory
 }
 
 /** ide-use 的异步确认；携带服务端已接受的 revision、各待确认意图 revision 与客户端 T1 时间戳。 */
@@ -100,7 +100,7 @@ export class ApplicationEventManager {
   constructor(options: ApplicationEventManagerOptions) {
     this.connection = new ApplicationEventConnection({
       url: options.url,
-      socketFactory: options.socketFactory,
+      channelFactory: options.channelFactory,
       onOpen: () => this.handleOpen(),
       onMessage: (message) => this.dispatch(message),
       onClose: () => this.handleClose(),

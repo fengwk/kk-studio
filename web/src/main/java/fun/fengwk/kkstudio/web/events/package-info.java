@@ -1,13 +1,13 @@
 /**
- * 浏览器单应用 WebSocket 事件通道（{@code /ws/events}）。
+ * 浏览器在 {@code /ws/client} 的明文 Mux 会话打开 {@code events} 流。每条消息由 u32 大端 UTF-8 字节长度定界，可跨 Mux DATA 帧。
  *
- * <p>连接建立后的第一帧（严格 JSON）：
+ * <p>流建立后的第一条消息（严格 JSON）：
  *
  * <pre>{@code
  * {"type":"connected","eventNodeId":"<canonical UUID>","connectionId":"<canonical UUID>","heartbeatIntervalMillis":"<positive decimal>"}
  * }</pre>
  *
- * <p>{@code connected} 的 {@code heartbeatIntervalMillis} 是服务端实际使用的文本 heartbeat
+ * <p>{@code connected} 的 {@code heartbeatIntervalMillis} 是服务端实际使用的应用 heartbeat
  * 间隔（字符串形式的正十进制，便于客户端按同一 canonical 规则校验）；客户端以它推导失联预算（连续若干个间隔没有合法帧即重连），不写死默认值。
  *
  * <p>客户端帧（严格 JSON，字段集精确）：
@@ -59,8 +59,7 @@
  * 非负十进制）而非合成 cursor；执行树不带 {@code version}。单帧放不下不等于发送积压，
  * 物理连接与其他资源不受影响，可发送的后续快照照常投递；只有队列帧数或待发字节总量越界才是真实过载。
  *
- * <p>非法帧（{@code INVALID_FRAME}）或发送过载 （{@code BACKPRESSURE}）时发送连接级 error 帧并关闭连接；未知资源只回资源级 {@code
- * RESOURCE_NOT_FOUND} 并保持连接。{@code ide-use} 冲突回连接级 {@code IDE_USE_REJECTED} 并保持连接。服务端每 15 秒发送原生
- * ping，45 秒没有有效 pong 即撤销该连接的 IDE 使用证明并关闭连接。
+ * <p>非法帧返回 {@code INVALID_FRAME} 并终止事件流。发送积压或等待 Mux 发送超时以 {@code BACKPRESSURE}
+ * 重置事件流；浏览器重连并重新订阅。未知资源与 {@code ide-use} 冲突只返回相应错误，保留事件流。底层连接由 Mux 保活。
  */
 package fun.fengwk.kkstudio.web.events;

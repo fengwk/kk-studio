@@ -52,7 +52,7 @@ async function createSession(ctx, spaceId, folderId, text) {
 }
 
 function openSpaceSocket(ctx) {
-  const socket = ctx.openWebSocket('/ws/events')
+  const socket = ctx.openWebSocket('/ws/client')
   const frames = []
   socket.addEventListener('message', (event) => {
     try {

@@ -6,6 +6,7 @@ import {
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, HttpError, sleep } from '../lib/http.mjs'
+import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 
 export const COMPOSER_DRAFT_STORAGE_PREFIX = 'kk-studio.composer-draft:'
 
@@ -639,7 +640,7 @@ export async function activeOptionText(palette) {
 export function waitForThreadSubscription(page, threadId) {
   return new Promise((resolve, reject) => {
     let settled = false
-    const tracked = new Set()
+    const tracked = new Map()
     const timer = setTimeout(() => {
       cleanup()
       reject(new Error(`WebSocket thread subscription was not confirmed within 15000ms for ${threadId}`))
@@ -652,19 +653,19 @@ export function waitForThreadSubscription(page, threadId) {
       resolve()
     }
 
-    function onFrame(frame) {
-      if (typeof frame.payload !== 'string') return
+    function onFrame(frame, decoder) {
       try {
-        const message = JSON.parse(frame.payload)
-        if (
-          message?.type === 'subscribed'
-          && message.resource?.kind === 'thread'
-          && message.resource?.id === threadId
-        ) {
-          finish()
+        for (const message of decoder.push(frame.payload)) {
+          if (
+            message?.type === 'subscribed'
+            && message.resource?.kind === 'thread'
+            && message.resource?.id === threadId
+          ) {
+            finish()
+          }
         }
       } catch {
-        // Ignore non-JSON frames.
+        // Ignore non-JSON or unrelated Mux frames.
       }
     }
 
@@ -675,16 +676,18 @@ export function waitForThreadSubscription(page, threadId) {
       } catch {
         pathname = ws.url()
       }
-      if (!pathname.endsWith('/ws/events')) return
-      tracked.add(ws)
-      ws.on('framereceived', onFrame)
+      if (!pathname.endsWith('/ws/client')) return
+      const decoder = new MuxApplicationEventDecoder()
+      const listener = frame => onFrame(frame, decoder)
+      tracked.set(ws, listener)
+      ws.on('framereceived', listener)
     }
 
     function cleanup() {
       clearTimeout(timer)
       page.off('websocket', onWebSocket)
-      for (const ws of tracked) {
-        ws.off('framereceived', onFrame)
+      for (const [ws, listener] of tracked) {
+        ws.off('framereceived', listener)
       }
       tracked.clear()
     }

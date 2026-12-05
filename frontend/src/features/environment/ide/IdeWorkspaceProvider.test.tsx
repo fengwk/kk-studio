@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { environmentService } from '@/features/environment/environment-service'
 import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { IdeWorkspaceProvider } from './IdeWorkspaceProvider'
@@ -32,9 +32,9 @@ it('always derives an independent UUID without reusing recovered views or claimi
     [VIEW]: { environmentId: ENV, viewId: VIEW, daemonInstanceId: 'd1000000-0000-4000-8000-000000000001', bindingEpoch: '1' },
   }, storage)).toBe(true)
   vi.mocked(environmentService.listEnvironmentSummaries).mockResolvedValue([{ id: ENV, name: 'Dev', status: 'READY', ready: true, capabilities: [] }])
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   render(<QueryClientProvider client={new QueryClient()}>
-    <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+    <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
       <IdeWorkspaceProvider userId="u-1" storage={storage}><Probe /></IdeWorkspaceProvider>
     </ApplicationEventProvider>
   </QueryClientProvider>)

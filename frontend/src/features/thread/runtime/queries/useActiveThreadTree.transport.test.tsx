@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HarnessThreadTreeNodeDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { ActiveThreadTree } from '../panes/ActiveThreadTree'
 import { useActiveThreadTree } from './useActiveThreadTree'
 
@@ -56,10 +56,10 @@ function BoundActiveTree({ threadId }: { threadId: string | null }) {
   return threadId == null ? null : <ActiveThreadTree tree={tree} currentThreadId={threadId} />
 }
 /** 同一个 QueryClient 与 socket 上的重复渲染外壳，用于在测试中切换 bound 目标。 */
-function eventHost(client: QueryClient, sockets: FakeWebSocketHarness) {
+function eventHost(client: QueryClient, sockets: FakeApplicationEventChannelHarness) {
   return (children: ReactNode) => (
     <QueryClientProvider client={client}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         {children}
       </ApplicationEventProvider>
     </QueryClientProvider>
@@ -73,7 +73,7 @@ async function findChildRow(): Promise<HTMLElement> {
 
 function renderActiveTree({ withEnvironmentsHint = false }: { withEnvironmentsHint?: boolean } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   render(eventHost(client, sockets)(
     <>
       <ActiveTree />
@@ -118,7 +118,7 @@ describe('execution tree HTTP Instant contract', () => {
   it('rebootstraps over HTTP when a Thread is re-entered after its cached tree was collected', async () => {
     reply([node(ROOT, null), node(CHILD, ROOT)])
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const host = eventHost(client, sockets)
     const { rerender } = render(host(<BoundActiveTree threadId={CHILD} />))
     await findChildRow()

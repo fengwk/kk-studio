@@ -127,7 +127,7 @@ Studio → Daemon → code-server 的真实链路入口是
 `-Dkk-studio.it.ide.code-server-release`。可用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
 该入口使用真实控制连接、Web 数据面和浏览器页面，不拦截 `/views`，并以服务端权威快照验证绑定。浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 等场景必须使用同一真实浏览器入口验证；只有实际完成并报告的场景才算覆盖，不预设或编造用例数。显式给出无效 Node、发行目录或 Playwright 路径必须使测试失败，不能降级为 skipped 或本地 stub。
 
-测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/events` 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
+测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/client` Mux 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
 
 ### CI 验证与镜像发布
 
@@ -307,7 +307,7 @@ ResizeObserver、DOMMatrix、SVG geometry、Canvas 2D、dialog、scrollIntoView 
 install、plugin、composer-editor、compaction、subagent-tree、mutation-review、account-settings、tool-card）。
 [`vite.browser.config.ts`](../../frontend/vite.browser.config.ts) 把真实组件与全部 harness 以多页模式预构建到
 `reports/browser-site/`，Playwright 通过 `preview:browser` 在 loopback 5174 端口提供静态页面；harness 只使用离线
-fixture，不访问 Backend、数据库或真实模型。
+fixture，不访问 Backend、数据库或真实模型。用例中的应用事件 WebSocket fixture 通过明文 Mux `events` 流模拟服务端，验证真实浏览器 Mux 客户端与应用事件 JSON 定界。
 
 ```bash
 npm --prefix frontend run test:browser
@@ -406,7 +406,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
-默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
+默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
 精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。

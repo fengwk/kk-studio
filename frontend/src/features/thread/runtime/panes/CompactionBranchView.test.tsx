@@ -7,7 +7,7 @@ import { CompactionBranchView } from '@/features/thread/runtime/panes/Compaction
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { ApiError } from '@/shared/api/client'
 import { setLocale } from '@/shared/i18n'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { harnessService } from '@/shared/api/harness-service'
 import type { HarnessSessionEntryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
@@ -118,7 +118,7 @@ function snapshot(status: 'RUNNING' | 'IDLE'): HarnessThreadSnapshotDTO {
 
 function renderBranch(onBack: () => void, { userId = 'u-branch' }: { userId?: string } = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
@@ -126,7 +126,7 @@ function renderBranch(onBack: () => void, { userId = 'u-branch' }: { userId?: st
         refresh: async () => {},
         signOut: async () => {},
       }}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <CompactionBranchView threadId={CHILD_ID} afterEntryId={CUT_ID} onBack={onBack} />
         </ApplicationEventProvider>
       </AccountContext.Provider>

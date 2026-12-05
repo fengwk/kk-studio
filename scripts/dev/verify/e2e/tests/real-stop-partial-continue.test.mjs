@@ -23,7 +23,7 @@ class FakeApplicationEventSocket {
   static instances = []
 
   constructor(url) {
-    assert.equal(new URL(url).pathname, '/ws/events')
+    assert.equal(new URL(url).pathname, '/ws/client')
     this.url = url
     this.listeners = new Map()
     this.sent = []
@@ -230,7 +230,7 @@ function createStopCaseContext({ exitConverges = true } = {}) {
       artifacts.push({ name, data: JSON.parse(text) })
     },
     openWebSocket(path) {
-      assert.equal(path, '/ws/events')
+      assert.equal(path, '/ws/client')
       return new FakeApplicationEventSocket(`ws://mock.invalid${path}`)
     },
     userId,

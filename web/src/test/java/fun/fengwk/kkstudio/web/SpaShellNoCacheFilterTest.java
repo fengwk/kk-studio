@@ -10,6 +10,8 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
+
 /** 验证 SPA 外壳在解析之前带上回源验证策略，且不影响 API、构建产物与其它静态文件。 */
 class SpaShellNoCacheFilterTest {
 
@@ -52,7 +54,7 @@ class SpaShellNoCacheFilterTest {
         "/api/platform/settings",
         "/api",
         "/actuator/health",
-        "/ws/events",
+        ClientWebSocketHandler.PATH,
         "/ide/missing",
         "/internal/realtime/payloads/x",
         "/assets/index-abc123.js",

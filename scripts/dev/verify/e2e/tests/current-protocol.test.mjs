@@ -26,7 +26,7 @@ async function heartbeat(frames) {
     writeArtifact() {},
   }
   await getCase('events.heartbeat_keepalive').run(ctx)
-  assert.equal(requestedPath, '/ws/events')
+  assert.equal(requestedPath, '/ws/client')
 }
 
 test('heartbeat case accepts production connected identity followed by heartbeat', async (t) => {

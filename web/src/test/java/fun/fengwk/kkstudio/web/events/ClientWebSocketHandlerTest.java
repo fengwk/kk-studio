@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -14,22 +15,12 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.withSettings;
 
-import org.eclipse.jetty.websocket.api.Callback;
-import org.eclipse.jetty.websocket.api.Session;
-import org.eclipse.jetty.websocket.api.StatusCode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.ArgumentCaptor;
-import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.PongMessage;
-import org.springframework.web.socket.TextMessage;
-import org.springframework.web.socket.WebSocketSession;
-import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,14 +28,11 @@ import fun.fengwk.kkstudio.canvas.notification.CanvasVersionEventSource;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscription;
 import fun.fengwk.kkstudio.harness.api.HarnessChangeSubscriptions;
 import fun.fengwk.kkstudio.harness.api.HarnessInvalidationChanges;
-import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.codec.RealtimeEventJsonCodec;
-import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.events.SourceSubscribed;
@@ -61,19 +49,16 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
-import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -84,10 +69,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
-/** ApplicationEventWebSocketHandler：帧路由、ack 先行、幂等、资源错误保活、backpressure 与断线释放。 */
-class ApplicationEventWebSocketHandlerTest {
+/** ClientWebSocketHandler events state: authorization, refresh, snapshots, and cleanup. */
+class ClientWebSocketHandlerTest {
 
   private static final UUID THREAD = new UUID(0L, 1L);
   private static final UUID BASE = new UUID(0L, 2L);
@@ -120,8 +107,9 @@ class ApplicationEventWebSocketHandlerTest {
   private WorkspaceNotifications workspaceNotifications;
   private WorkspaceService workspaces;
   private IdeBrowserUseRegistry browserUseRegistry;
-  private ApplicationEventWebSocketHandler handler;
-  private WebSocketSession springSession;
+  private ClientWebSocketHandler handler;
+  private ClientWebSocketHandler.ConnectionState connection;
+  private EventStreamSender sender;
   private SentRecorder recorder;
   private AtomicLong nowNanos;
   private StudioAccountService accounts;
@@ -192,16 +180,10 @@ class ApplicationEventWebSocketHandlerTest {
   }
 
   private void rebuildHandler(int capacity, long maxBytes) throws Exception {
-    rebuildHandler(capacity, maxBytes, Runnable::run);
-  }
-
-  private void rebuildHandler(int capacity, long maxBytes, Executor admissionExecutor)
-      throws Exception {
     if (heartbeatScheduler != null) {
       heartbeatScheduler.shutdownNow();
     }
     heartbeatScheduler = spy(new ScheduledThreadPoolExecutor(1));
-    // 心跳和 ping 由测试主动驱动，发送超时仍使用实际调度器。
     doReturn(mock(ScheduledFuture.class))
         .when(heartbeatScheduler)
         .scheduleAtFixedRate(any(Runnable.class), anyLong(), anyLong(), any(TimeUnit.class));
@@ -213,278 +195,99 @@ class ApplicationEventWebSocketHandlerTest {
     when(access.allows(any(), any(), any())).thenReturn(true);
     workspaces = mock(WorkspaceService.class);
     handler =
-        new ApplicationEventWebSocketHandler(
+        new ClientWebSocketHandler(
             hub,
-            new EventFrameCodec(new RealtimeEventJsonCodec(), JsonMapper.builder().build()),
+            testCodec(),
             new ApplicationEventSettings(
                 capacity, maxBytes, TEST_SEND_TIMEOUT_MILLIS, TEST_HEARTBEAT_INTERVAL_MILLIS),
             EVENT_NODE,
             browserUseRegistry,
             heartbeatScheduler,
-            admissionExecutor,
             nowNanos::get,
             accounts,
             access,
             workspaces);
-    recorder = new SentRecorder();
-    Session jettySession = mock(Session.class);
-    doAnswer(
-            inv -> {
-              String text = inv.getArgument(0);
-              Callback callback = inv.getArgument(1);
-              if (text.contains("\"type\":\"connected\"")) {
-                // connected 是最先发出的帧；测试自动完成它，后续断言仍以订阅/IDE 帧起点。
-                recorder.connectedFrame = text;
-                callback.succeed();
-                return null;
-              }
-              recorder.sent.add(text);
-              recorder.callbacks.add(callback);
-              return null;
-            })
-        .when(jettySession)
-        .sendText(any(String.class), any(Callback.class));
-    doAnswer(
-            inv -> {
-              recorder.pings.add(inv.getArgument(0));
-              Callback callback = inv.getArgument(1);
-              if (callback != null) {
-                callback.succeed();
-              }
-              return null;
-            })
-        .when(jettySession)
-        .sendPing(any(ByteBuffer.class), any(Callback.class));
-    springSession =
-        mock(WebSocketSession.class, withSettings().extraInterfaces(NativeWebSocketSession.class));
-    when(springSession.getId()).thenReturn("session-1");
-    when(springSession.getAttributes())
-        .thenReturn(
-            Map.of(
-                StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                principal,
-                StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
-                "test-session"));
-    when(((NativeWebSocketSession) springSession).getNativeSession()).thenReturn(jettySession);
+    recorder = new SentRecorder(capacity, maxBytes);
+    sender = recorder.sender;
+    connection = null;
   }
 
-  /** A queued frame must not use an old permission, with or without a delivered removal hint. */
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void queuedWorkspaceFramesCannotPassRevocation(boolean notificationArrivesDuringCheck)
-      throws Exception {
-    Queue<Runnable> admission = new ArrayDeque<>();
-    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, admission::add);
-    UUID revoked = UUID.randomUUID();
-    UUID unaffected = UUID.randomUUID();
-    when(workspaces.allows(any(), any())).thenReturn(true);
-    handler.afterConnectionEstablished(springSession);
-    for (UUID workspaceId : List.of(revoked, unaffected)) {
-      handler.handleTextMessage(
-          springSession,
-          textMessage(
-              "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-                  + workspaceId
-                  + "\"}}"));
-      admission.remove().run();
-      recorder.complete(recorder.sent.size() - 1);
-    }
-    workspaceNotifications.onNotification(revoked + ":workspace:1");
-    workspaceNotifications.onNotification(revoked + ":workspace:2");
-    workspaceNotifications.onNotification(unaffected + ":workspace:1");
-    assertEquals(2, recorder.sent.size());
-    when(workspaces.allows(any(), eq(revoked)))
-        .thenAnswer(
-            invocation -> {
-              if (notificationArrivesDuringCheck) {
-                workspaceNotifications.onWorkspacesNotification(
-                    EVENT_NODE + ":" + revoked + ":removed");
-                return true; // A pre-removal read may finish after the listener has invalidated its
-                // scope.
-              }
-              return false; // Without LISTEN delivery the fresh DB result still rejects the queued
-              // frame.
-            });
-    admission.remove().run();
-    assertEquals(2, recorder.sent.size());
-    admission.remove().run();
-    assertTrue(recorder.sent.getLast().contains("\"type\":\"event\""));
-    assertTrue(recorder.sent.getLast().contains(unaffected.toString()));
-    recorder.complete(2);
-    assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
-    assertTrue(recorder.sent.getLast().contains(revoked.toString()));
-    recorder.complete(3);
-    assertTrue(admission.isEmpty());
-    assertEquals(4, recorder.sent.size());
+  private ClientWebSocketHandler.ConnectionState openEvents() {
+    StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    return openEvents("test-session", principal, recorder);
+  }
+
+  private ClientWebSocketHandler.ConnectionState openEvents(
+      String token, StudioPrincipal principal, SentRecorder sentRecorder) {
+    return handler.openEvents(
+        token,
+        principal,
+        new ApplicationEventSettings(
+            sentRecorder.capacity,
+            sentRecorder.maxBytes,
+            TEST_SEND_TIMEOUT_MILLIS,
+            TEST_HEARTBEAT_INTERVAL_MILLIS),
+        sentRecorder.sender);
+  }
+
+  private void handleMessage(Object ignoredSession, String payload) {
+    connection.handle(payload);
+  }
+
+  private static String textMessage(String payload) {
+    return payload;
   }
 
   @Test
-  void removingThenReaddingMembershipDoesNotReplayQueuedInboxRoots() throws Exception {
-    Queue<Runnable> admission = new ArrayDeque<>();
-    rebuildHandler(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, admission::add);
-    var source = mock(HarnessInvalidationChanges.class);
-    when(harnessChanges.interactions()).thenReturn(source);
-    var release = mock(Runnable.class);
-    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> inboxEvents =
-        new AtomicReference<>();
-    when(source.subscribe(any(), any()))
-        .thenAnswer(
-            invocation -> {
-              inboxEvents.set(invocation.getArgument(1));
-              return new HarnessChangeSubscription(0L, release);
-            });
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(
-        springSession,
-        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
-    UUID workspace = UUID.randomUUID();
-    UUID oldRoot = UUID.randomUUID();
-    UUID newRoot = UUID.randomUUID();
-    // Hold the ack in transport so the old hint cannot start its permission check.
-    inboxEvents.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
-    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspace + ":removed");
-    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspace + ":added");
-    when(access.allowInteractionRoot(any(), any())).thenReturn(true);
-    inboxEvents.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
-
-    recorder.complete(0);
-    assertEquals(
-        "{\"type\":\"resync\",\"resource\":{\"kind\":\"interactions\"}}", recorder.sent.getLast());
-    assertTrue(admission.isEmpty());
-    recorder.complete(1);
-    admission.remove().run();
-    assertTrue(recorder.sent.getLast().contains(newRoot.toString()));
-    recorder.complete(2);
-    assertEquals(3, recorder.sent.size());
-    verify(access, never()).allowInteractionRoot(any(), eq(oldRoot));
-    verify(access, never()).rootSession(any());
-    verify(release, never()).run();
-  }
-
-  @Test
-  void periodicAuthenticationClosesRevokedSessionWithoutClientTraffic() throws Exception {
-    handler.afterConnectionEstablished(springSession);
+  void periodicAuthenticationEndsRevokedEventsStreamWithoutClientTraffic() throws Exception {
+    connection = openEvents();
     when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
     handler.heartbeatTick();
     assertTrue(recorder.sent.getFirst().contains("NOT_AUTHENTICATED"));
-    recorder.complete(0);
-    var nativeSession = (Session) ((NativeWebSocketSession) springSession).getNativeSession();
-    verify(nativeSession).close(eq(4001), eq("NOT_AUTHENTICATED"), any(Callback.class));
+    assertEquals(4001, recorder.closeCode);
+    assertEquals("NOT_AUTHENTICATED", recorder.closeReason);
   }
 
   /**
-   * 测试意图：单个连接的鉴权复核抛出运行时异常时，必须按安全失败立即撤销该连接的订阅与 IDE 证明并关闭会话，且不得中断同节点的其他连接或杀死 scheduleAtFixedRate
-   * 定时任务。
+   * A failing authentication check closes only its connection and releases its application state.
    */
   @Test
-  void heartbeatTickIsolatesAuthenticationRecheckExceptionAndKeepsOtherConnectionsAndScheduleAlive()
-      throws Exception {
+  void heartbeatTickIsolatesAuthenticationFailureBetweenConnections() throws Exception {
     AutoCloseable brokenSubscription = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any()))
-        .thenReturn(subscribed(0L, brokenSubscription))
-        .thenReturn(subscribed(0L, () -> {}));
+        .thenReturn(subscribed(0L, brokenSubscription));
+    UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+    StudioPrincipal brokenPrincipal =
+        new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
+    StudioPrincipal healthyPrincipal =
+        new StudioPrincipal(healthyUserId, "healthy-user", StudioRole.USER);
+    when(accounts.authenticate("broken-session")).thenReturn(Optional.of(brokenPrincipal));
+    when(accounts.authenticate("healthy-session")).thenReturn(Optional.of(healthyPrincipal));
 
-    ScheduledExecutorService realScheduler = Executors.newSingleThreadScheduledExecutor();
-    try {
-      StudioPrincipal principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
-      UUID healthyUserId = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
-      StudioPrincipal healthyPrincipal =
-          new StudioPrincipal(healthyUserId, "healthy-user", StudioRole.USER);
-      when(accounts.authenticate("broken-session")).thenReturn(Optional.of(principal));
-      when(accounts.authenticate("healthy-session")).thenReturn(Optional.of(healthyPrincipal));
+    SentRecorder brokenRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    SentRecorder healthyRecorder = new SentRecorder(DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES);
+    ClientWebSocketHandler.ConnectionState broken =
+        openEvents("broken-session", brokenPrincipal, brokenRecorder);
+    ClientWebSocketHandler.ConnectionState healthy =
+        openEvents("healthy-session", healthyPrincipal, healthyRecorder);
+    ConnectionIdentity brokenIdentity = identity(brokenRecorder);
+    broken.handle(subscribeFrame(THREAD));
+    broken.handle(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L));
+    assertTrue(browserUseRegistry.usage(brokenIdentity).isPresent());
 
-      ApplicationEventWebSocketHandler scheduledHandler =
-          new ApplicationEventWebSocketHandler(
-              hub,
-              new EventFrameCodec(new RealtimeEventJsonCodec(), JsonMapper.builder().build()),
-              new ApplicationEventSettings(
-                  DEFAULT_SENDER_CAPACITY, TEST_MAX_BYTES, 10_000L, 1_000L),
-              EVENT_NODE,
-              browserUseRegistry,
-              realScheduler,
-              Runnable::run,
-              nowNanos::get,
-              accounts,
-              access,
-              mock(WorkspaceService.class));
-      try {
-        SentRecorder brokenRecorder = new SentRecorder();
-        WebSocketSession brokenSession =
-            newMockSession("session-broken", principal, "broken-session", brokenRecorder);
-        SentRecorder healthyRecorder = new SentRecorder();
-        CountDownLatch healthySecondHeartbeat = new CountDownLatch(2);
-        WebSocketSession healthySession =
-            newMockSession(
-                "session-healthy",
-                healthyPrincipal,
-                "healthy-session",
-                healthyRecorder,
-                text -> {
-                  if (text.contains("\"type\":\"heartbeat\"")) {
-                    healthySecondHeartbeat.countDown();
-                  }
-                });
+    when(accounts.authenticate("broken-session"))
+        .thenThrow(new IllegalStateException("database unavailable"));
+    nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
+    handler.heartbeatTick();
 
-        scheduledHandler.afterConnectionEstablished(brokenSession);
-        scheduledHandler.afterConnectionEstablished(healthySession);
-
-        ConnectionIdentity brokenIdentity =
-            new ConnectionIdentity(
-                EVENT_NODE,
-                UUID.fromString(
-                    JsonMapper.builder()
-                        .build()
-                        .readTree(brokenRecorder.connectedFrame)
-                        .path("connectionId")
-                        .asText()));
-        scheduledHandler.handleTextMessage(brokenSession, textMessage(subscribeFrame(THREAD)));
-        brokenRecorder.complete(0);
-        scheduledHandler.handleTextMessage(
-            brokenSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
-        brokenRecorder.complete(1);
-        assertTrue(browserUseRegistry.usage(brokenIdentity).isPresent());
-
-        // 数据库复核对 broken-session 抛异常，不得杀死定时任务或放行未确认连接。
-        when(accounts.authenticate("broken-session"))
-            .thenThrow(new IllegalStateException("database unavailable"));
-        nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
-
-        // 等待真实 scheduleAtFixedRate 至少成功跑完两轮（推进时钟触发第二轮 heartbeat），证明定时任务未死亡。
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        boolean advancedForSecondTick = false;
-        while (healthySecondHeartbeat.getCount() > 0 && System.nanoTime() < deadline) {
-          if (healthySecondHeartbeat.getCount() == 1 && !advancedForSecondTick) {
-            for (int i = 0; i < healthyRecorder.callbacks.size(); i++) {
-              healthyRecorder.complete(i);
-            }
-            nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
-            advancedForSecondTick = true;
-          }
-          healthySecondHeartbeat.await(50, TimeUnit.MILLISECONDS);
-        }
-        assertEquals(
-            0L,
-            healthySecondHeartbeat.getCount(),
-            "scheduleAtFixedRate must remain alive and deliver subsequent heartbeats");
-
-        verify(brokenSubscription).close();
-        assertFalse(browserUseRegistry.usage(brokenIdentity).isPresent());
-        assertEquals(
-            "{\"type\":\"error\",\"code\":\"SEND_FAILED\",\"message\":\"Authentication check"
-                + " failed\"}",
-            brokenRecorder.sent.getLast());
-        brokenRecorder.complete(brokenRecorder.callbacks.size() - 1);
-        verify((Session) ((NativeWebSocketSession) brokenSession).getNativeSession())
-            .close(eq(StatusCode.SERVER_ERROR), eq("SEND_FAILED"), any(Callback.class));
-        verify((Session) ((NativeWebSocketSession) healthySession).getNativeSession(), never())
-            .close(any(int.class), any(String.class), any(Callback.class));
-      } finally {
-        scheduledHandler.shutdown();
-      }
-    } finally {
-      realScheduler.shutdownNow();
-    }
+    verify(brokenSubscription).close();
+    assertFalse(browserUseRegistry.usage(brokenIdentity).isPresent());
+    assertTrue(brokenRecorder.failureFrame.contains("Authentication check failed"));
+    assertTrue(healthyRecorder.sent.stream().anyMatch(frame -> frame.contains("heartbeat")));
+    healthy.handle(subscribeFrame(THREAD));
+    healthyRecorder.complete(healthyRecorder.sent.size() - 1);
+    assertTrue(healthyRecorder.sent.stream().anyMatch(frame -> frame.contains("subscribed")));
   }
 
   /** 测试意图：周期权限复核抛异常时必须移除未确认订阅并按安全失败关闭连接，绝不只吞异常继续推送。 */
@@ -492,12 +295,11 @@ class ApplicationEventWebSocketHandlerTest {
   void periodicAuthorizationRecheckExceptionFailsClosedAndReleasesSubscriptions() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     ConnectionIdentity identity = connectedIdentity();
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
     recorder.complete(0);
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     recorder.complete(1);
     assertTrue(browserUseRegistry.usage(identity).isPresent());
 
@@ -512,8 +314,6 @@ class ApplicationEventWebSocketHandlerTest {
         "{\"type\":\"error\",\"code\":\"SEND_FAILED\",\"message\":\"Authorization check failed\"}",
         recorder.sent.getLast());
     recorder.complete(2);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(eq(StatusCode.SERVER_ERROR), eq("SEND_FAILED"), any(Callback.class));
   }
 
   @Test
@@ -524,15 +324,16 @@ class ApplicationEventWebSocketHandlerTest {
     when(harnessChanges.interactions()).thenReturn(interactionSource);
     when(interactionSource.subscribe(any(), any())).thenReturn(subscribed(0L, releaseInteractions));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(releaseEnvironments);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     var interactions =
         textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}");
-    handler.handleTextMessage(springSession, interactions);
+    handleMessage(null, interactions);
     recorder.complete(0);
-    handler.handleTextMessage(
-        springSession,
-        textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
+    handleMessage(
+        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
     recorder.complete(1);
+    verify(releaseInteractions, never()).close();
+    verify(releaseEnvironments, never()).run();
 
     when(accounts.authenticate("test-session"))
         .thenReturn(Optional.of(new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.USER)));
@@ -542,13 +343,93 @@ class ApplicationEventWebSocketHandlerTest {
     verify(releaseEnvironments, never()).run();
     recorder.complete(2);
     int sentBeforeDuplicateSubscribe = recorder.sent.size();
-    handler.handleTextMessage(springSession, interactions);
+    handleMessage(null, interactions);
     assertEquals(sentBeforeDuplicateSubscribe, recorder.sent.size());
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void queuedWorkspaceEventsRecheckAuthorizationBeforeWriting(boolean removalHintDuringCheck)
+      throws Exception {
+    UUID revoked = UUID.randomUUID();
+    UUID unaffected = UUID.randomUUID();
+    when(workspaces.allows(any(), any())).thenReturn(true);
+    recorder.deferAdmissions = true;
+    connection = openEvents();
+
+    handleMessage(null, textMessage(workspaceSubscribeFrame(revoked)));
+    handleMessage(null, textMessage(workspaceSubscribeFrame(unaffected)));
+    recorder.drain();
+    workspaceNotifications.onNotification(revoked + ":workspace:1");
+    workspaceNotifications.onNotification(unaffected + ":workspace:1");
+    when(workspaces.allows(any(), eq(revoked)))
+        .thenAnswer(
+            invocation -> {
+              if (removalHintDuringCheck) {
+                workspaceNotifications.onWorkspacesNotification(
+                    EVENT_NODE + ":" + revoked + ":removed");
+                return true;
+              }
+              return false;
+            });
+    recorder.drain();
+
+    assertTrue(
+        recorder.sent.stream()
+            .noneMatch(
+                frame ->
+                    frame.contains(revoked.toString()) && frame.contains("\"type\":\"event\"")));
+    assertTrue(
+        recorder.sent.stream()
+            .anyMatch(
+                frame ->
+                    frame.contains("RESOURCE_NOT_FOUND") && frame.contains(revoked.toString())));
+    assertTrue(
+        recorder.sent.stream()
+            .anyMatch(
+                frame ->
+                    frame.contains(unaffected.toString()) && frame.contains("\"type\":\"event\"")));
+  }
+
+  @Test
+  void removingThenReaddingMembershipDoesNotReplayQueuedInboxRoots() throws Exception {
+    HarnessInvalidationChanges source = mock(HarnessInvalidationChanges.class);
+    when(harnessChanges.interactions()).thenReturn(source);
+    Runnable release = mock(Runnable.class);
+    AtomicReference<Consumer<HarnessInvalidationChanges.Event>> events = new AtomicReference<>();
+    when(source.subscribe(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              events.set(invocation.getArgument(1));
+              return new HarnessChangeSubscription(0L, release);
+            });
+    recorder.deferAdmissions = true;
+    connection = openEvents();
+    handleMessage(
+        null, textMessage("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"interactions\"}}"));
+
+    UUID workspaceId = UUID.randomUUID();
+    UUID oldRoot = UUID.randomUUID();
+    UUID newRoot = UUID.randomUUID();
+    events.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
+    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":removed");
+    workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":added");
+    when(access.allowInteractionRoot(any(), any())).thenReturn(true);
+    events.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
+
+    recorder.drain();
+    assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"resync\"")));
+    assertTrue(
+        recorder.sent.stream().anyMatch(frame -> frame.contains(newRoot.toString())),
+        recorder.sent.toString());
+    verify(access, never()).allowInteractionRoot(any(), eq(oldRoot));
+    verify(access, never()).rootSession(any());
+    verify(release, never()).run();
   }
 
   @Test
   void connectionStartsWithIdentityFrame() throws Exception {
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
     JsonNode connected = JsonMapper.builder().build().readTree(recorder.connectedFrame);
     assertFalse(connected.has("version"));
@@ -566,11 +447,10 @@ class ApplicationEventWebSocketHandlerTest {
 
   @Test
   void ideUseAcceptsIdenticalRevisionAndAtomicallyReplacesHigherRevision() throws Exception {
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     ConnectionIdentity identity = connectedIdentity();
 
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     assertEquals(1, recorder.sent.size());
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(0));
@@ -578,24 +458,20 @@ class ApplicationEventWebSocketHandlerTest {
     assertEquals(1L, browserUseRegistry.usage(identity).orElseThrow().revision());
 
     // 同 revision 同内容幂等 ack，不改变登记。
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"1\",\"intents\":[]}", recorder.sent.get(1));
     recorder.complete(1);
 
     // 同 revision 不同内容拒绝，但连接保持可用。
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", UUID.randomUUID(), 5L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "1", UUID.randomUUID(), 5L)));
     assertEquals(
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"ide-use revision must"
             + " increase and keep identical content for the same revision\"}",
         recorder.sent.get(2));
-    verify(springSession, never()).close(any());
     recorder.complete(2);
 
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "2", IDE_CLAIM, 6L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "2", IDE_CLAIM, 6L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"2\",\"intents\":[]}", recorder.sent.get(3));
     recorder.complete(3);
@@ -604,8 +480,7 @@ class ApplicationEventWebSocketHandlerTest {
     assertEquals(6L, accepted.views().getFirst().bindingEpoch());
 
     // 已固定的 document 不能在同一物理连接上改变。
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(UUID.randomUUID(), "3", IDE_CLAIM, 7L)));
+    handleMessage(null, textMessage(ideUseFrame(UUID.randomUUID(), "3", IDE_CLAIM, 7L)));
     assertEquals(
         "{\"type\":\"error\",\"code\":\"IDE_USE_REJECTED\",\"message\":\"browserSessionId is fixed for"
             + " this connection\"}",
@@ -615,7 +490,7 @@ class ApplicationEventWebSocketHandlerTest {
   /** ACK 区分名单 revision 与 pending 首次登记 revision；转为绑定后不再回 pending。 */
   @Test
   void usageAckCarriesStableIntentRevisionUntilThePendingBecomesBound() throws Exception {
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     String expected =
         "{\"type\":\"ide-use-accepted\",\"revision\":\"%s\",\"intents\":["
             + "{\"viewId\":\""
@@ -628,99 +503,20 @@ class ApplicationEventWebSocketHandlerTest {
       String pending =
           ideUseFrame(IDE_DOCUMENT, revision, IDE_CLAIM, 5L)
               .replace("\"bindingEpoch\":\"5\"", "\"action\":\"create\"");
-      handler.handleTextMessage(springSession, textMessage(pending));
+      handleMessage(null, textMessage(pending));
       assertEquals(expected.formatted(revision), recorder.sent.get(i));
       recorder.complete(i);
     }
 
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "9", IDE_CLAIM, 5L)));
+    handleMessage(null, textMessage(ideUseFrame(IDE_DOCUMENT, "9", IDE_CLAIM, 5L)));
     assertEquals(
         "{\"type\":\"ide-use-accepted\",\"revision\":\"9\",\"intents\":[]}", recorder.sent.get(2));
   }
 
   @Test
-  void backpressureRevokesUsageBeforeTheErrorFrameIsSent() throws Exception {
-    rebuildHandler(1);
-    handler.afterConnectionEstablished(springSession);
-    ConnectionIdentity identity = connectedIdentity();
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
-    assertTrue(browserUseRegistry.usage(identity).isPresent());
-
-    // ack 在途占满唯一槽位：heartbeat 入队失败应立即撤销使用证明，而不是等物理 close 回调。
-    handler.heartbeat();
-    assertFalse(
-        browserUseRegistry.usage(identity).isPresent(),
-        "failed connection must stop providing usage before the physical close");
-
-    recorder.complete(0);
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"BACKPRESSURE\",\"message\":\"event queue is full\"}",
-        recorder.sent.get(1));
-    recorder.complete(1);
-  }
-
-  @Test
-  void nativePingPongTimeoutClosesAndReleasesTheConnectionGeneration() throws Exception {
-    handler.afterConnectionEstablished(springSession);
-    ConnectionIdentity identity = connectedIdentity();
-    handler.handleTextMessage(
-        springSession, textMessage(ideUseFrame(IDE_DOCUMENT, "1", IDE_CLAIM, 5L)));
-    recorder.completeFirst();
-    assertTrue(browserUseRegistry.usage(identity).isPresent());
-
-    long start = nowNanos.get();
-    long second = TimeUnit.SECONDS.toNanos(15);
-    handler.ping(start + second);
-    assertEquals(1, recorder.pings.size());
-    nowNanos.set(start + second);
-    handler.handlePongMessage(springSession, new PongMessage());
-
-    handler.ping(start + 2 * second);
-    assertEquals(2, recorder.pings.size());
-    handler.ping(start + 3 * second);
-    assertEquals(3, recorder.pings.size());
-    verify(springSession, never()).close(any());
-
-    handler.ping(start + 4 * second);
-    assertFalse(browserUseRegistry.usage(identity).isPresent());
-    ArgumentCaptor<Integer> reason = ArgumentCaptor.forClass(Integer.class);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reason.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.TRY_AGAIN_LATER, reason.getValue());
-  }
-
-  @Test
-  void pingIsQueuedBehindInFlightTextAndSharesTheBoundedQueue() throws Exception {
-    rebuildHandler(2);
-    handler.afterConnectionEstablished(springSession);
-
-    handler.heartbeat(); // 在途文本
-    handler.ping();
-    assertEquals(1, recorder.sent.size());
-    assertTrue(recorder.pings.isEmpty(), "ping must not overtake in-flight text");
-
-    recorder.completeFirst();
-    assertEquals(1, recorder.pings.size());
-
-    rebuildHandler(1);
-    handler.afterConnectionEstablished(springSession);
-    handler.heartbeat(); // 占满唯一槽位
-    handler.ping(); // 入队失败，进入 backpressure 关闭路径
-    assertEquals(1, recorder.sent.size());
-    assertTrue(recorder.pings.isEmpty());
-
-    recorder.completeFirst();
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"BACKPRESSURE\",\"message\":\"event queue is full\"}",
-        recorder.sent.get(1));
-  }
-
-  @Test
   void threadSubscribeAcknowledgesWithZeroCursor() throws Exception {
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     JsonNode ack = JsonMapper.builder().build().readTree(recorder.sent.get(0));
     assertEquals("subscribed", ack.path("type").asText());
@@ -730,9 +526,9 @@ class ApplicationEventWebSocketHandlerTest {
 
   @Test
   void duplicateSubscribeIsIdempotent() {
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
     verify(realtimeSource, times(1)).subscribe(any(), any(), any());
@@ -744,39 +540,34 @@ class ApplicationEventWebSocketHandlerTest {
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
-    handler.handleTextMessage(springSession, textMessage(unsubscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(unsubscribeFrame(THREAD)));
 
     verify(versionHandle).close();
     verify(realtimeHandle).close();
   }
 
   @Test
-  void invalidFrameSendsErrorThenClosesWithProtocolError() throws Exception {
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage("{\"op\":\"subscribe\"}"));
+  void invalidFrameSendsErrorThenFailsEventsStream() throws Exception {
+    connection = openEvents();
+    handleMessage(null, textMessage("{\"op\":\"subscribe\"}"));
 
     assertEquals(1, recorder.sent.size());
     assertEquals(
         "{\"type\":\"error\",\"code\":\"INVALID_FRAME\",\"message\":\"invalid frame: frame.type"
             + " must be a string\"}",
         recorder.sent.get(0));
-    recorder.complete(0);
-    ArgumentCaptor<Integer> reasonCaptor = ArgumentCaptor.forClass(Integer.class);
-    verify(springSession, never()).close(any());
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reasonCaptor.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.PROTOCOL, reasonCaptor.getValue());
+    assertEquals(recorder.sent.getFirst(), recorder.failureFrame);
   }
 
   @Test
   void unknownResourceSendsResourceErrorAndKeepsConnectionOpen() throws Exception {
     when(threadSnapshotSource.subscribe(any(), any()))
         .thenThrow(new IllegalArgumentException("unknown thread: " + THREAD));
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     assertEquals(1, recorder.sent.size());
     assertEquals(
@@ -786,12 +577,10 @@ class ApplicationEventWebSocketHandlerTest {
             + "\"}}",
         recorder.sent.get(0));
     recorder.complete(0);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession(), never())
-        .close(any(int.class), any(String.class), any(Callback.class));
 
     // 连接保持：后续合法帧仍被处理。
     doReturn(subscribed(0L, () -> {})).when(threadSnapshotSource).subscribe(any(), any());
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
     assertEquals(2, recorder.sent.size());
     assertEquals(
         "{\"type\":\"subscribed\",\"resource\":{\"kind\":\"thread\",\"id\":\""
@@ -822,10 +611,10 @@ class ApplicationEventWebSocketHandlerTest {
             () -> 512,
             publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -861,9 +650,9 @@ class ApplicationEventWebSocketHandlerTest {
             });
 
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(
-        springSession,
+    connection = openEvents();
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -875,13 +664,12 @@ class ApplicationEventWebSocketHandlerTest {
 
   @Test
   void refreshRejectsUnsupportedAndUnsubscribedResources() throws Exception {
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
-    handler.handleTextMessage(
-        springSession,
-        textMessage("{\"type\":\"refresh\",\"resource\":{\"kind\":\"environments\"}}"));
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null, textMessage("{\"type\":\"refresh\",\"resource\":{\"kind\":\"environments\"}}"));
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -893,34 +681,30 @@ class ApplicationEventWebSocketHandlerTest {
     assertEquals(2, recorder.sent.size());
     assertTrue(recorder.sent.get(1).contains("\"code\":\"RESOURCE_NOT_SUBSCRIBED\""));
     assertTrue(recorder.sent.get(1).contains("\"kind\":\"thread-tree\""));
-    verify(springSession, never()).close(any());
   }
 
   @Test
-  void refreshWithRevokedSessionClosesWithoutRequestingSnapshot() throws Exception {
+  void refreshWithRevokedSessionFailsStreamWithoutRequestingSnapshot() throws Exception {
     AutoCloseable release = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     String resource = "{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}";
-    handler.handleTextMessage(
-        springSession, textMessage("{\"type\":\"subscribe\",\"resource\":" + resource + "}"));
+    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + resource + "}"));
     recorder.completeFirst();
 
     // 不推进时钟：下一次正常 refresh 自身必须发现登录已撤销。
     when(accounts.authenticate("test-session")).thenReturn(Optional.empty());
-    handler.handleTextMessage(
-        springSession, textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
+    handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + resource + "}"));
 
     verify(hub, never()).requestThreadSnapshot(any());
     verify(release).close();
     assertEquals(
         "{\"type\":\"error\",\"code\":\"NOT_AUTHENTICATED\",\"message\":\"Login required\"}",
         recorder.sent.getLast());
-    recorder.complete(1);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(eq(4001), eq("NOT_AUTHENTICATED"), any(Callback.class));
+    assertEquals(4001, recorder.closeCode);
+    assertEquals("NOT_AUTHENTICATED", recorder.closeReason);
   }
 
   @Test
@@ -934,24 +718,21 @@ class ApplicationEventWebSocketHandlerTest {
         .thenReturn(new SourceSubscribed(3L, releaseCanvas));
     hub = spy(hub);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     String tree = "{\"kind\":\"thread-tree\",\"id\":\"" + THREAD + "\"}";
     String canvas = "{\"kind\":\"canvas\",\"id\":\"" + CANVAS_KEY.id() + "\"}";
-    handler.handleTextMessage(
-        springSession, textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
+    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + tree + "}"));
     recorder.completeFirst();
     assertTrue(recorder.sent.getLast().contains("\"name\":\"snapshot\""));
     recorder.complete(1);
-    handler.handleTextMessage(
-        springSession, textMessage("{\"type\":\"subscribe\",\"resource\":" + canvas + "}"));
+    handleMessage(null, textMessage("{\"type\":\"subscribe\",\"resource\":" + canvas + "}"));
     recorder.complete(2);
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     when(access.allowsThread(any(), eq(THREAD))).thenReturn(false);
     when(access.allows(any(), any(), eq(CANVAS_KEY.id()))).thenReturn(false);
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
-    handler.handleTextMessage(
-        springSession, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
+    handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
     verify(hub, never()).requestThreadTreeSnapshot(THREAD_TREE_KEY);
     verify(releaseTree).close();
@@ -979,22 +760,22 @@ class ApplicationEventWebSocketHandlerTest {
     hub = spy(hub);
     doReturn(true).when(hub).requestThreadTreeSnapshot(THREAD_TREE_KEY);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
                 + "\"}}"));
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1014,8 +795,8 @@ class ApplicationEventWebSocketHandlerTest {
               resync.set(inv.getArgument(2));
               return (AutoCloseable) () -> {};
             });
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     resync.get().run();
     assertEquals(1, recorder.sent.size(), "resync frame must wait behind the in-flight ack");
@@ -1027,73 +808,15 @@ class ApplicationEventWebSocketHandlerTest {
   }
 
   @Test
-  void heartbeatUsesTheExistingAsyncQueueAndStopsAfterConnectionClose() {
-    handler.afterConnectionEstablished(springSession);
+  void heartbeatEnqueuesApplicationEventAndStopsAfterStreamClose() {
+    connection = openEvents();
 
     handler.heartbeat();
 
     assertEquals(List.of("{\"type\":\"heartbeat\"}"), recorder.sent);
-    handler.afterConnectionClosed(springSession, CloseStatus.NORMAL);
+    connection.close();
     handler.heartbeat();
     assertEquals(1, recorder.sent.size());
-  }
-
-  @Test
-  void heartbeatBackpressureClosesTheConnection() throws Exception {
-    rebuildHandler(1);
-    handler.afterConnectionEstablished(springSession);
-
-    handler.heartbeat(); // heartbeat 在途，占满容量
-    handler.heartbeat(); // 入队失败，error 排在在途 heartbeat 后
-
-    assertEquals(List.of("{\"type\":\"heartbeat\"}"), recorder.sent);
-    recorder.complete(0);
-    assertEquals(2, recorder.sent.size());
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"BACKPRESSURE\",\"message\":\"event queue is full\"}",
-        recorder.sent.get(1));
-    recorder.complete(1);
-    ArgumentCaptor<Integer> reasonCaptor = ArgumentCaptor.forClass(Integer.class);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reasonCaptor.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.TRY_AGAIN_LATER, reasonCaptor.getValue());
-  }
-
-  @Test
-  void ackEnqueueFailureClosesFreshSubscriptionWithoutKeepingIt() throws Exception {
-    AutoCloseable versionHandle1 = mock(AutoCloseable.class);
-    AutoCloseable versionHandle2 = mock(AutoCloseable.class);
-    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle1));
-    when(canvasVersionSource.subscribe(any(), any()))
-        .thenReturn(new SourceSubscribed(3L, versionHandle2));
-    // 容量 1：第一个订阅的 ack 在途后，第二个订阅的 ack 必然入队失败。
-    rebuildHandler(1);
-    handler.afterConnectionEstablished(springSession);
-
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
-    handler.handleTextMessage(
-        springSession,
-        textMessage(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"canvas\",\"id\":\""
-                + CANVAS_KEY.id()
-                + "\"}}"));
-
-    // 第二个订阅的 ack 入队失败：刚建订阅必须释放（不 activate、不留在订阅表），并回 BACKPRESSURE 后关闭。
-    verify(versionHandle2).close();
-    assertEquals(1, recorder.sent.size(), "error frame must wait behind the in-flight ack");
-    recorder.complete(0);
-    assertEquals(2, recorder.sent.size());
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"BACKPRESSURE\",\"message\":\"event queue is full\"}",
-        recorder.sent.get(1));
-    recorder.complete(1);
-    ArgumentCaptor<Integer> reasonCaptor = ArgumentCaptor.forClass(Integer.class);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reasonCaptor.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.TRY_AGAIN_LATER, reasonCaptor.getValue());
-
-    // fail 已关闭本代际：迟到 subscribe 不得重新建立上游。
-    verify(canvasVersionSource, times(1)).subscribe(any(), any());
   }
 
   @Test
@@ -1133,12 +856,12 @@ class ApplicationEventWebSocketHandlerTest {
             treePublisher(),
             publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
     String subscribe =
         "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread\",\"id\":\""
             + THREAD
             + "\"},\"afterEntryId\":\"00000000-0000-0000-0000-000000000002\"}";
-    handler.handleTextMessage(springSession, textMessage(subscribe));
+    handleMessage(null, textMessage(subscribe));
     assertEquals(1, recorder.sent.size());
     recorder.complete(0);
     assertEquals(2, recorder.sent.size());
@@ -1149,8 +872,8 @@ class ApplicationEventWebSocketHandlerTest {
         incremental.path("data").path("baseEntryId").asText());
     assertFalse(incremental.has("cursor"));
 
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}}"));
     recorder.complete(1);
@@ -1186,8 +909,8 @@ class ApplicationEventWebSocketHandlerTest {
         frameBytes(new Signal.ThreadSnapshot(oversizedSnapshot), THREAD_KEY) > maxBytes,
         "the oversized fixture must really exceed the derived single-frame budget");
     rebuildHandler(DEFAULT_SENDER_CAPACITY, maxBytes);
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     assertEquals(1, recorder.sent.size(), "the oversized catch-up waits behind the subscribed ACK");
     recorder.complete(0);
@@ -1220,8 +943,6 @@ class ApplicationEventWebSocketHandlerTest {
     JsonNode repeatedRef = JsonMapper.builder().build().readTree(recorder.sent.get(3));
     assertEquals("snapshot-ref", repeatedRef.path("type").asText());
     assertEquals("7", repeatedRef.path("version").asText());
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession(), never())
-        .close(any(int.class), any(String.class), any(Callback.class));
   }
 
   /**
@@ -1244,8 +965,8 @@ class ApplicationEventWebSocketHandlerTest {
             snapshotScheduler);
     hub = threadHub(publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY, snapshotRefBudget(versionedSnapshot(7L, "small")));
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
     recorder.complete(0);
     assertEquals(2, recorder.sent.size());
 
@@ -1263,8 +984,8 @@ class ApplicationEventWebSocketHandlerTest {
     recorder.complete(2);
 
     // 退订后重新订阅同一 version：去重状态已清除，因此可以重新提示。
-    handler.handleTextMessage(springSession, textMessage(unsubscribeFrame(THREAD)));
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(unsubscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
     assertEquals(4, recorder.sent.size(), "resubscribe acks before the ref");
     recorder.complete(3);
     assertEquals(5, recorder.sent.size());
@@ -1273,8 +994,8 @@ class ApplicationEventWebSocketHandlerTest {
     recorder.complete(4);
 
     // 显式 refresh 不在去重契约内：同一 version 仍不重复提示。
-    handler.handleTextMessage(
-        springSession,
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"refresh\",\"resource\":{\"kind\":\"thread\",\"id\":\"" + THREAD + "\"}}"));
     assertEquals(5, recorder.sent.size(), "refresh must not clear the overflow dedup state");
@@ -1311,9 +1032,9 @@ class ApplicationEventWebSocketHandlerTest {
             () -> DEFAULT_SENDER_CAPACITY,
             publisher);
     rebuildHandler(DEFAULT_SENDER_CAPACITY, treeSnapshotRefBudget());
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(
-        springSession,
+    connection = openEvents();
+    handleMessage(
+        null,
         textMessage(
             "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"thread-tree\",\"id\":\""
                 + THREAD
@@ -1336,41 +1057,6 @@ class ApplicationEventWebSocketHandlerTest {
     assertEquals("event", healthy.path("type").asText());
     assertEquals("snapshot", healthy.path("name").asText());
     assertEquals("small", healthy.path("data").path("nodes").get(0).path("name").asText());
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession(), never())
-        .close(any(int.class), any(String.class), any(Callback.class));
-  }
-
-  @Test
-  void realtimeBackpressureClosesTheConnection() throws Exception {
-    AtomicReference<Consumer<RealtimeEvent>> realtimeConsumer = new AtomicReference<>();
-    when(realtimeSource.subscribe(any(), any(), any()))
-        .thenAnswer(
-            invocation -> {
-              realtimeConsumer.set(invocation.getArgument(1));
-              return (AutoCloseable) () -> {};
-            });
-    // Realtime frames still use the existing per-connection bounded FIFO; overflow closes it.
-    rebuildHandler(2);
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
-    recorder.complete(0);
-    realtimeConsumer.get().accept(modelDelta(6L));
-    recorder.complete(1);
-    realtimeConsumer.get().accept(modelDelta(7L));
-    realtimeConsumer.get().accept(modelDelta(8L));
-    realtimeConsumer.get().accept(modelDelta(9L));
-
-    assertEquals(3, recorder.sent.size());
-    recorder.complete(2);
-    assertEquals(4, recorder.sent.size());
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"BACKPRESSURE\",\"message\":\"event queue is full\"}",
-        recorder.sent.get(3));
-    recorder.complete(3);
-    ArgumentCaptor<Integer> reasonCaptor = ArgumentCaptor.forClass(Integer.class);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reasonCaptor.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.TRY_AGAIN_LATER, reasonCaptor.getValue());
   }
 
   @Test
@@ -1379,54 +1065,45 @@ class ApplicationEventWebSocketHandlerTest {
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
-    handler.afterConnectionClosed(springSession, CloseStatus.NORMAL);
+    connection.close();
 
     verify(versionHandle).close();
     verify(realtimeHandle).close();
   }
 
   @Test
-  void shutdownClosesLiveConnectionsWithServiceRestartAndReleasesSubscriptions() throws Exception {
+  void shutdownFailsLiveStreamsAndReleasesSubscriptions() throws Exception {
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     AutoCloseable realtimeHandle = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
     when(realtimeSource.subscribe(any(), any(), any())).thenReturn(realtimeHandle);
-    handler.afterConnectionEstablished(springSession);
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     handler.shutdown();
 
-    // 订阅立即释放；error 帧排在在途 ack 之后作为最后一帧，出队后以 1012 关闭会话。
+    // Shutdown preserves the in-flight ACK, then terminates with its final error.
+    recorder.complete(0);
     verify(versionHandle).close();
     verify(realtimeHandle).close();
-    assertEquals(1, recorder.sent.size(), "error frame must wait behind the in-flight ack");
-    recorder.complete(0);
     assertEquals(2, recorder.sent.size());
-    assertEquals(
-        "{\"type\":\"error\",\"code\":\"SEND_FAILED\",\"message\":\"event channel is shutting"
-            + " down\"}",
-        recorder.sent.get(1));
-    recorder.complete(1);
-    ArgumentCaptor<Integer> reasonCaptor = ArgumentCaptor.forClass(Integer.class);
-    verify((Session) ((NativeWebSocketSession) springSession).getNativeSession())
-        .close(reasonCaptor.capture(), any(String.class), any(Callback.class));
-    assertEquals(StatusCode.SERVICE_RESTART, reasonCaptor.getValue());
+    assertTrue(recorder.failureFrame.contains("event channel is shutting down"));
 
     // 幂等：再次 shutdown 与后续帧均安全。
     handler.shutdown();
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
   }
 
   @Test
   void subscribeAfterConnectionCloseIsIgnored() {
-    handler.afterConnectionEstablished(springSession);
-    handler.afterConnectionClosed(springSession, CloseStatus.NORMAL);
+    connection = openEvents();
+    connection.close();
 
-    handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
 
     // 关闭后的帧不得再登记订阅或建立上游。
     verify(threadSnapshotSource, never()).subscribe(any(), any());
@@ -1447,17 +1124,14 @@ class ApplicationEventWebSocketHandlerTest {
             })
         .when(threadSnapshotSource)
         .subscribe(any(), any());
-    handler.afterConnectionEstablished(springSession);
+    connection = openEvents();
 
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
       Future<?> frame =
-          executor.submit(
-              () -> handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD))));
+          executor.submit(() -> handleMessage(null, textMessage(subscribeFrame(THREAD))));
       assertTrue(establishing.await(5, TimeUnit.SECONDS), "subscribe must reach hub establish");
-      executor
-          .submit(() -> handler.afterConnectionClosed(springSession, CloseStatus.NORMAL))
-          .get(5, TimeUnit.SECONDS);
+      executor.submit(() -> connection.close()).get(5, TimeUnit.SECONDS);
       establishDone.countDown();
       frame.get(5, TimeUnit.SECONDS);
     } finally {
@@ -1470,56 +1144,52 @@ class ApplicationEventWebSocketHandlerTest {
 
   @Test
   void concurrentDuplicateSubscribeRegistersOnlyOneSubscription() throws Exception {
-    // 第二个帧在第一个订阅 ack 入队后、登记前到达。closeLock 串行两个帧，
-    // 第二个帧只能看到已登记状态并幂等返回，不能建立或覆盖另一份订阅。
     AutoCloseable versionHandle = mock(AutoCloseable.class);
     when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, versionHandle));
     CountDownLatch ackEnqueued = new CountDownLatch(1);
     CountDownLatch ackRelease = new CountDownLatch(1);
     CountDownLatch secondTaskStarted = new CountDownLatch(1);
-    Session jettySession = (Session) ((NativeWebSocketSession) springSession).getNativeSession();
+    connection = openEvents();
     doAnswer(
-            inv -> {
-              String text = inv.getArgument(0);
-              Callback callback = inv.getArgument(1);
-              if (text.contains("\"type\":\"connected\"")) {
-                recorder.connectedFrame = text;
-                callback.succeed();
-                return null;
+            invocation -> {
+              String frame = invocation.getArgument(0);
+              if (frame.contains("\"type\":\"subscribed\"")) {
+                ackEnqueued.countDown();
+                ackRelease.await();
+                recorder.sent.add(frame);
               }
-              ackEnqueued.countDown();
-              ackRelease.await();
-              recorder.sent.add(text);
-              recorder.callbacks.add(callback);
-              return null;
+              return true;
             })
-        .when(jettySession)
-        .sendText(any(String.class), any(Callback.class));
-    handler.afterConnectionEstablished(springSession);
+        .when(sender)
+        .enqueue(any(String.class), nullable(BooleanSupplier.class));
 
     ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
-      Future<?> first =
-          executor.submit(
-              () -> handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD))));
+      Future<?> first = executor.submit(() -> connection.handle(subscribeFrame(THREAD)));
       assertTrue(ackEnqueued.await(5, TimeUnit.SECONDS), "first subscribe must reach ack enqueue");
       Future<?> second =
           executor.submit(
               () -> {
                 secondTaskStarted.countDown();
-                handler.handleTextMessage(springSession, textMessage(subscribeFrame(THREAD)));
+                connection.handle(subscribeFrame(THREAD));
               });
       assertTrue(secondTaskStarted.await(5, TimeUnit.SECONDS), "second frame task must start");
-      ackRelease.countDown(); // 放行第一个订阅登记
+      ackRelease.countDown();
       first.get(5, TimeUnit.SECONDS);
       second.get(5, TimeUnit.SECONDS);
     } finally {
       executor.shutdownNow();
     }
 
-    verify(threadSnapshotSource, times(1)).subscribe(any(), any()); // 重复帧只建立一次上游
-    handler.handleTextMessage(springSession, textMessage(unsubscribeFrame(THREAD)));
-    verify(versionHandle).close(); // 只登记了一个订阅：unsubscribe 后上游必须释放
+    verify(threadSnapshotSource, times(1)).subscribe(any(), any());
+    connection.handle(unsubscribeFrame(THREAD));
+    verify(versionHandle).close();
+  }
+
+  private static String workspaceSubscribeFrame(UUID workspaceId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
+        + workspaceId
+        + "\"}}";
   }
 
   private static String subscribeFrame(UUID threadId) {
@@ -1641,90 +1311,175 @@ class ApplicationEventWebSocketHandlerTest {
     return node;
   }
 
-  private static RealtimeEvent modelDelta(long sequence) {
-    return new RealtimeEvent.ModelDelta(
-        THREAD,
-        new UUID(0L, 9L),
-        1,
-        sequence,
-        new ProviderStreamEvent.TextDelta("delta-" + sequence),
-        Instant.parse("2026-08-05T00:00:00Z"));
-  }
-
-  private static TextMessage textMessage(String payload) {
-    return new TextMessage(payload);
-  }
-
-  private static WebSocketSession newMockSession(
-      String sessionId, StudioPrincipal principal, String token, SentRecorder sessionRecorder) {
-    return newMockSession(sessionId, principal, token, sessionRecorder, ignored -> {});
-  }
-
-  private static WebSocketSession newMockSession(
-      String sessionId,
-      StudioPrincipal principal,
-      String token,
-      SentRecorder sessionRecorder,
-      Consumer<String> onTextSent) {
-    Session jettySession = mock(Session.class);
-    doAnswer(
-            inv -> {
-              String text = inv.getArgument(0);
-              Callback callback = inv.getArgument(1);
-              if (text.contains("\"type\":\"connected\"")) {
-                sessionRecorder.connectedFrame = text;
-                callback.succeed();
-                return null;
-              }
-              sessionRecorder.sent.add(text);
-              sessionRecorder.callbacks.add(callback);
-              onTextSent.accept(text);
-              return null;
-            })
-        .when(jettySession)
-        .sendText(any(String.class), any(Callback.class));
-    doAnswer(
-            inv -> {
-              sessionRecorder.pings.add(inv.getArgument(0));
-              Callback callback = inv.getArgument(1);
-              if (callback != null) {
-                callback.succeed();
-              }
-              return null;
-            })
-        .when(jettySession)
-        .sendPing(any(ByteBuffer.class), any(Callback.class));
-    WebSocketSession mockSession =
-        mock(WebSocketSession.class, withSettings().extraInterfaces(NativeWebSocketSession.class));
-    when(mockSession.getId()).thenReturn(sessionId);
-    when(mockSession.getAttributes())
-        .thenReturn(
-            Map.of(
-                StudioBrowserSession.PRINCIPAL_ATTRIBUTE,
-                principal,
-                StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE,
-                token));
-    when(((NativeWebSocketSession) mockSession).getNativeSession()).thenReturn(jettySession);
-    return mockSession;
+  private static ConnectionIdentity identity(SentRecorder recorder) throws Exception {
+    JsonNode connected = JsonMapper.builder().build().readTree(recorder.connectedFrame);
+    return new ConnectionIdentity(
+        EVENT_NODE, UUID.fromString(connected.path("connectionId").asText()));
   }
 
   private static final class SentRecorder {
+    private record Pending(String frame, BooleanSupplier guard, int bytes) {}
+
+    private final int capacity;
+    private final long maxBytes;
+    private final EventStreamSender sender = mock(EventStreamSender.class);
     private final List<String> sent = new ArrayList<>();
-    private final List<Callback> callbacks = new ArrayList<>();
-    private final List<ByteBuffer> pings = new ArrayList<>();
-    private final List<Callback> pingCallbacks = new ArrayList<>();
+    private final ArrayDeque<Pending> pending = new ArrayDeque<>();
+    private Pending current;
+    private Pending active;
+    private int activeIndex = -1;
+    private int queuedBytes;
     private String connectedFrame;
+    private String failureFrame;
+    private String terminalFrame;
+    private int closeCode;
+    private String closeReason;
+    private boolean deferAdmissions;
+    private boolean accepting = true;
+
+    private SentRecorder(int capacity, long maxBytes) {
+      this.capacity = capacity;
+      this.maxBytes = maxBytes;
+      doAnswer(invocation -> enqueue(invocation.getArgument(0), null))
+          .when(sender)
+          .enqueue(any(String.class));
+      doAnswer(invocation -> enqueue(invocation.getArgument(0), invocation.getArgument(1)))
+          .when(sender)
+          .enqueue(any(String.class), nullable(BooleanSupplier.class));
+      doAnswer(
+              invocation -> {
+                terminalFrame = invocation.getArgument(0);
+                closeCode = invocation.getArgument(1);
+                closeReason = invocation.getArgument(2);
+                failureFrame = terminalFrame;
+                accepting = false;
+                discardQueued();
+                dispatch();
+                return null;
+              })
+          .when(sender)
+          .fail(any(String.class), any(int.class), any(String.class));
+      doAnswer(
+              invocation -> {
+                discardQueued();
+                return null;
+              })
+          .when(sender)
+          .discard();
+      doAnswer(
+              invocation -> {
+                @SuppressWarnings("unchecked")
+                Predicate<BooleanSupplier> matches = invocation.getArgument(0);
+                for (var iterator = pending.iterator(); iterator.hasNext(); ) {
+                  Pending item = iterator.next();
+                  if (item.guard() != null && matches.test(item.guard())) {
+                    iterator.remove();
+                    queuedBytes -= item.bytes();
+                  }
+                }
+                if (current != null && current.guard() != null && matches.test(current.guard())) {
+                  queuedBytes -= current.bytes();
+                  current = null;
+                }
+                return null;
+              })
+          .when(sender)
+          .discardMatching(any(Predicate.class));
+      when(sender.exceedsFrameBudget(any(String.class)))
+          .thenAnswer(
+              invocation ->
+                  invocation.<String>getArgument(0).getBytes(StandardCharsets.UTF_8).length
+                      > this.maxBytes);
+    }
+
+    private boolean enqueue(String frame, BooleanSupplier guard) {
+      int bytes = frame.getBytes(StandardCharsets.UTF_8).length;
+      if (!accepting || bytes > maxBytes) {
+        return false;
+      }
+      if (frame.contains("\"type\":\"connected\"")) {
+        connectedFrame = frame;
+        return true;
+      }
+      int frameCount = pending.size() + (current == null ? 0 : 1) + (active == null ? 0 : 1);
+      if (frameCount >= capacity || bytes > maxBytes - queuedBytes) {
+        return false;
+      }
+      pending.addLast(new Pending(frame, guard, bytes));
+      queuedBytes += bytes;
+      if (!deferAdmissions) {
+        dispatch();
+      }
+      return true;
+    }
+
+    private void dispatch() {
+      if (active != null || current != null) {
+        return;
+      }
+      while (!pending.isEmpty()) {
+        Pending item = current = pending.removeFirst();
+        boolean allowed = item.guard() == null || item.guard().getAsBoolean();
+        if (current != item) {
+          continue;
+        }
+        current = null;
+        if (!allowed) {
+          queuedBytes -= item.bytes();
+          continue;
+        }
+        active = item;
+        activeIndex = sent.size();
+        sent.add(item.frame());
+        return;
+      }
+      if (terminalFrame != null) {
+        Pending terminal =
+            new Pending(terminalFrame, null, terminalFrame.getBytes(StandardCharsets.UTF_8).length);
+        terminalFrame = null;
+        active = terminal;
+        activeIndex = sent.size();
+        queuedBytes += terminal.bytes();
+        sent.add(terminal.frame());
+      }
+    }
 
     private void complete(int index) {
-      callbacks.get(index).succeed();
+      if (active != null && index == activeIndex) {
+        queuedBytes -= active.bytes();
+        active = null;
+        activeIndex = -1;
+        dispatch();
+      }
     }
 
     private void completeFirst() {
-      callbacks.getFirst().succeed();
+      complete(0);
     }
 
-    private void completePing(int index) {
-      pingCallbacks.get(index).succeed();
+    private void drain() {
+      boolean previous = deferAdmissions;
+      deferAdmissions = false;
+      dispatch();
+      while (active != null || current != null || !pending.isEmpty() || terminalFrame != null) {
+        if (active != null) {
+          complete(activeIndex);
+        } else {
+          dispatch();
+        }
+      }
+      deferAdmissions = previous;
+    }
+
+    private void discardQueued() {
+      for (Pending item : pending) {
+        queuedBytes -= item.bytes();
+      }
+      pending.clear();
+      if (current != null) {
+        queuedBytes -= current.bytes();
+        current = null;
+      }
     }
   }
 }

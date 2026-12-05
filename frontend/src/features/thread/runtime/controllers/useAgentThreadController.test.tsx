@@ -43,7 +43,7 @@ function useTestController(
   return useAgentThreadController(projection, initialParts, buildBatch)
 }
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import { harnessService } from '@/shared/api/harness-service'
@@ -241,7 +241,7 @@ const assistantAgentEntry: AgentDTO = {
   updatedAt: 0,
 }
 
-let realtimeSockets: FakeWebSocketHarness
+let realtimeSockets: FakeApplicationEventChannelHarness
 
 const TEST_USER_ID = 'u-test'
 const TEST_ACCOUNT = {
@@ -257,7 +257,7 @@ function wrapper({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={client}>
       <AccountContext.Provider value={TEST_ACCOUNT}>
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={realtimeSockets.factory}>
           {children}
         </ApplicationEventProvider>
       </AccountContext.Provider>
@@ -270,7 +270,7 @@ function clientWrapper(client: QueryClient) {
     return (
       <QueryClientProvider client={client}>
         <AccountContext.Provider value={TEST_ACCOUNT}>
-          <ApplicationEventProvider url="ws://test/ws/events" socketFactory={realtimeSockets.factory}>
+          <ApplicationEventProvider url="ws://test/ws/client" channelFactory={realtimeSockets.factory}>
             {children}
           </ApplicationEventProvider>
         </AccountContext.Provider>
@@ -385,7 +385,7 @@ async function resetControllerTestEnvironment() {
   vi.clearAllMocks()
   localStorage.clear()
   await resetDraftStoreToReal()
-  realtimeSockets = new FakeWebSocketHarness()
+  realtimeSockets = new FakeApplicationEventChannelHarness()
   vi.mocked(agentService.listAgents).mockResolvedValue([assistantAgentEntry])
   vi.mocked(agentService.listModels).mockResolvedValue([
       {

@@ -16,7 +16,7 @@ import { sessionExpiry } from '@/shared/api/session-expiry'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { setLocale } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { FakeWebSocket, FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannel, FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 
 const id = (n: number) => `780cbbd3-a765-45df-aec6-${String(n).padStart(12, '0')}`
 const first = id(1), recent = id(2), thread = id(3), canvas = id(4), blob = id(5)
@@ -47,21 +47,20 @@ vi.mock('@/features/canvas/CanvasWorkbench', () => ({ CanvasWorkbench: function 
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })
 const summary = (id: string, title: string): WorkspaceDTO => ({ id, title, version: '0', defaultYoloEnabled: false })
 
-function renderApp(path: string) {
-  const router = createMemoryRouter([{ path: '*', element: <AppProviders><App /></AppProviders> }], { initialEntries: [path] })
+function renderApp(path: string, channels = new FakeApplicationEventChannelHarness()) {
+  const router = createMemoryRouter([{
+    path: '*',
+    element: <AppProviders channelFactory={channels.factory}><App /></AppProviders>,
+  }], { initialEntries: [path] })
   render(<RouterProvider router={router} />)
   return router
 }
 
-function fakeSockets() {
-  const sockets: FakeWebSocket[] = []
-  vi.stubGlobal('WebSocket', class extends FakeWebSocket {
-    constructor(url: string) { super(url); sockets.push(this) }
-  })
-  return sockets
+function fakeChannels() {
+  return new FakeApplicationEventChannelHarness()
 }
 
-function connect(socket: FakeWebSocket) {
+function connect(socket: FakeApplicationEventChannel) {
   act(() => {
     socket.open()
     socket.emitServer({ type: 'connected', eventNodeId: first, connectionId: recent, heartbeatIntervalMillis: '60000' })
@@ -106,10 +105,10 @@ describe('workspace routes', () => {
 
   it('syncs assignments, rename and archive without reloading the active tree', async () => {
     spaces = []
-    const sockets = fakeSockets()
-    const router = renderApp(`/workspaces/${first}`)
-    await waitFor(() => expect(sockets).toHaveLength(1))
-    const socket = sockets[0]
+    const sockets = fakeChannels()
+    const router = renderApp(`/workspaces/${first}`, sockets)
+    await waitFor(() => expect(sockets.channels).toHaveLength(1))
+    const socket = sockets.openLatest()
     connect(socket)
     const changes = () => socket.emitServer(listChanged)
     const countTreeGets = () => vi.mocked(fetch).mock.calls.filter(([path]) => String(path).endsWith('/tree')).length
@@ -132,7 +131,7 @@ describe('workspace routes', () => {
     await screen.findByRole('menuitem', { name: 'Archived' })
     expect(screen.queryByRole('menuitem', { name: 'Another workspace' })).not.toBeInTheDocument()
     expect(countTreeGets()).toBe(baseline)
-    expect(sockets).toHaveLength(1)
+    expect(sockets.channels).toHaveLength(1)
   })
 
   it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
@@ -166,7 +165,7 @@ describe('workspace routes', () => {
   })
 
   it.each(['resource error', 'membership list'])('purges protected panes and rejects late results after revocation by %s, preserving personal drafts', async source => {
-    const sockets = fakeSockets()
+    const sockets = fakeChannels()
     tree = { treeVersion: '0', folders: [{ id: id(6), name: 'Root', children: [], resources: [
       { kind: 'SESSION', id: id(7), title: 'Session', threads: [{ id: thread, title: 'Thread', state: 'IDLE', version: '0', lastActivityAt: 1 }] },
       { kind: 'CANVAS', id: canvas, title: 'Canvas' },
@@ -182,15 +181,15 @@ describe('workspace routes', () => {
     const personalDraft = createTextPart(draftText)
     storeComposerDraft(draftScope(first), [personalDraft])
     storeComposerDraft(draftScope(recent), [personalDraft])
-    const router = renderApp(`/workspaces/${first}`)
+    const router = renderApp(`/workspaces/${first}`, sockets)
     await screen.findByText('Old thread content')
     expect(await screen.findByText('Old canvas contentOld signed URL')).toBeInTheDocument()
     const old = scopedClient!
     const signal = debugSignal!
     const resolve = completeDebug!
     expect(signal.aborted).toBe(false)
-    connect(sockets[0])
-    const socket = sockets[0]
+    const socket = sockets.openLatest()
+    connect(socket)
     await waitFor(() => expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: workspaceResource }))
 
     spaces = [summary(recent, 'Recent')]
@@ -212,7 +211,7 @@ describe('workspace routes', () => {
   it('does not open a cached workspace when the initial membership read fails', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     query.setQueryData(workspaceKeys.spaces('member'), [summary(first, 'Previous workspace title')])
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     let failing = true
@@ -221,7 +220,7 @@ describe('workspace routes', () => {
       : fetchCurrent(path, init))
     render(<QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: 'member', username: 'member', role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider socketFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={sockets.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>)
 
@@ -241,7 +240,7 @@ describe('workspace routes', () => {
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: {
       request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) => callback({ name, mode: 'exclusive' }),
     } }))
-    const sockets = fakeSockets()
+    const sockets = fakeChannels()
     const env = id(6), view = id(7), pane = id(8)
     localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'vscode', environmentId: env, viewId: view } },
@@ -259,15 +258,12 @@ describe('workspace routes', () => {
       }
       return baseFetch(path, init)
     })
-    renderApp(`/workspaces/${first}`)
+    renderApp(`/workspaces/${first}`, sockets)
     await screen.findByRole('button', { name: 'First' })
-    const socket = sockets[0]
-    const send = socket.send.bind(socket)
-    socket.send = (raw: string) => {
-      send(raw)
-      const message = JSON.parse(raw)
+    const socket = sockets.openLatest()
+    socket.onSend = (message) => {
       if (message.type === 'ide-use') socket.emitServer({ type: 'ide-use-accepted', revision: message.revision,
-        intents: message.views.filter((view: { action?: string }) => view.action).map((view: { viewId: string; claimId: string }) => ({
+        intents: message.views.filter((view) => 'action' in view).map((view) => ({
           viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision,
         })) })
     }
@@ -311,17 +307,17 @@ describe('workspace routes', () => {
 
   // A failed background check hides the old title and editor without discarding in-memory edits.
   it('preserves the mounted editor until a failed membership check can be retried', async () => {
-    const sockets = fakeSockets()
-    renderApp(`/workspaces/${first}`)
+    const sockets = fakeChannels()
+    renderApp(`/workspaces/${first}`, sockets)
     const editor = await screen.findByRole('textbox')
     await userEvent.setup().type(editor, 'Unsent draft')
-    connect(sockets[0])
+    connect(sockets.openLatest())
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([path]) => path === '/api/workspaces')).toHaveLength(2))
     const fetchCurrent = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
       ? Promise.resolve(new Response(null, { status: 503 }))
       : fetchCurrent(path, init))
-    act(() => sockets[0].emitServer(listChanged))
+    act(() => sockets.openLatest().emitServer(listChanged))
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
     expect(editor).toBeInTheDocument()
@@ -337,11 +333,11 @@ describe('workspace routes', () => {
 
   it('does not reuse another account’s workspace or issue placement reads for an unassigned deep link', async () => {
     const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const socket = new FakeWebSocketHarness()
+    const socket = new FakeApplicationEventChannelHarness()
     const router = createMemoryRouter([{ path: '/workspaces/:workspaceId', element: <WorkspaceRoute /> }], { initialEntries: [`/workspaces/${first}?thread=${thread}`] })
     const wrap = (user: string) => <QueryClientProvider client={query}>
       <AccountContext.Provider value={{ user: { id: user, username: user, role: 'USER', profile: {} }, refresh: async () => undefined, signOut: async () => undefined }}>
-        <ApplicationEventProvider socketFactory={socket.factory}><RouterProvider router={router} /></ApplicationEventProvider>
+        <ApplicationEventProvider channelFactory={socket.factory}><RouterProvider router={router} /></ApplicationEventProvider>
       </AccountContext.Provider>
     </QueryClientProvider>
     const view = render(wrap('member'))
@@ -362,7 +358,7 @@ describe('workspace routes', () => {
     'gates workspace during expiry and re-verifies fresh membership on same-account relogin (%s)',
     async (outcome) => {
       const user = userEvent.setup()
-      const sockets = fakeSockets()
+      const sockets = fakeChannels()
       tree = {
         treeVersion: '0',
         folders: [{
@@ -383,7 +379,7 @@ describe('workspace routes', () => {
       const draftScope = `workspace-draft:${JSON.stringify(['member', first, draft])}`
       storeComposerDraft(draftScope, [createTextPart('Personal draft')])
 
-      const router = renderApp(`/workspaces/${first}`)
+      const router = renderApp(`/workspaces/${first}`, sockets)
       await screen.findByRole('button', { name: 'First' })
       expect(await screen.findByText('Old thread content')).toBeVisible()
       const editor = await screen.findByRole('textbox')
@@ -433,7 +429,7 @@ describe('workspace routes', () => {
       await user.click(relogin.getByRole('button', { name: 'Sign in' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session expired' })).toBeNull())
       await waitFor(() => expect(workspaceReads).toBe(1))
-      expect(sockets.every(socket => socket.sent.length === 0)).toBe(true)
+      expect(sockets.channels.every(channel => channel.sent.length === 0)).toBe(true)
       expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
       expect(editor).toBeInTheDocument()
       expect(editor).not.toBeVisible()
@@ -464,7 +460,7 @@ describe('workspace routes', () => {
   // 意图：SpaceMenu 切换工作区触发 keyed WorkspaceSelection 重挂载时，保持同一 WS 与同一 browserSessionId/恢复记录并隔离旧工作区 QueryClient。
   it('preserves browserSessionId, recovery state and single WS across SpaceMenu workspace switches', async () => {
     const user = userEvent.setup()
-    const sockets = fakeSockets()
+    const sockets = fakeChannels()
     const heldLocks = new Set<string>()
     const originalLocks = Object.getOwnPropertyDescriptor(navigator, 'locks')
     Object.defineProperty(navigator, 'locks', {
@@ -491,12 +487,12 @@ describe('workspace routes', () => {
     }))
 
     try {
-      const router = renderApp(`/workspaces/${first}`)
+      const router = renderApp(`/workspaces/${first}`, sockets)
       await screen.findByText('Old thread content')
       const oldClient = scopedClient!
-      await waitFor(() => expect(sockets).toHaveLength(1))
+      await waitFor(() => expect(sockets.channels).toHaveLength(1))
       await waitFor(() => expect(heldLocks.size).toBe(1))
-      connect(sockets[0]!)
+      connect(sockets.openLatest())
 
       await user.click(await screen.findByRole('button', { name: 'First' }))
       await user.click(await screen.findByRole('menuitem', { name: 'Recent' }))
@@ -504,7 +500,7 @@ describe('workspace routes', () => {
 
       expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
       expect(oldClient.getQueryCache().getAll()).toEqual([])
-      expect(sockets).toHaveLength(1)
+      expect(sockets.channels).toHaveLength(1)
       await waitFor(() => expect(navigator.locks.request).toHaveBeenCalledTimes(2))
       await waitFor(() => expect(heldLocks.size).toBe(1))
       expect(JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null')).toMatchObject({

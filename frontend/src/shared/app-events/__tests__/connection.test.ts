@@ -4,10 +4,11 @@ import {
   createApplicationEventUrl,
   type ApplicationEventConnectionState,
 } from '@/shared/app-events/connection'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
+import { sessionExpiry } from '@/shared/api/session-expiry'
 import { INVALID_EVENT_PAYLOAD, type ApplicationEventServerMessage } from '@/shared/app-events/protocol'
 
-const URL = 'ws://test/ws/events'
+const URL = 'ws://test/ws/client'
 const THREAD_ID = '11111111-2222-4333-8444-555555555555'
 const CANVAS_ID = 'cccccccc-0000-4000-8000-000000000001'
 const HEARTBEAT_INTERVAL_MS = 1000
@@ -19,13 +20,13 @@ const CONNECTED = {
   heartbeatIntervalMillis: String(HEARTBEAT_INTERVAL_MS),
 } as const
 
-function openConnection(harness = new FakeWebSocketHarness()) {
+function openConnection(harness = new FakeApplicationEventChannelHarness()) {
   const onOpen = vi.fn()
   const onMessage = vi.fn<(message: ApplicationEventServerMessage) => void>()
   const onClose = vi.fn()
   const connection = new ApplicationEventConnection({
     url: URL,
-    socketFactory: harness.factory,
+    channelFactory: harness.factory,
     onOpen,
     onMessage,
     onClose,
@@ -34,7 +35,7 @@ function openConnection(harness = new FakeWebSocketHarness()) {
 }
 
 /** 打开最新 socket 并完成 connected 握手，返回 ready 状态的 socket。 */
-function readyLatest(harness: FakeWebSocketHarness) {
+function readyLatest(harness: FakeApplicationEventChannelHarness) {
   const socket = harness.openLatest()
   socket.emitServer({ ...CONNECTED })
   return socket
@@ -56,8 +57,8 @@ describe('ApplicationEventConnection', () => {
 
     connection.connect()
     expect(connection.getStatus()).toBe('connecting')
-    expect(harness.sockets).toHaveLength(1)
-    expect(harness.sockets[0]?.url).toBe(URL)
+    expect(harness.channels).toHaveLength(1)
+    expect(harness.channels[0]?.url).toBe(URL)
 
     // transport open 只是握手进行中：connected 未到前不算就绪。
     harness.openLatest()
@@ -79,14 +80,12 @@ describe('ApplicationEventConnection', () => {
     expect(onMessage).toHaveBeenCalledTimes(1)
 
     // 可定位资源的坏载荷：解码器直接合成资源级错误，物理连接继续。（version 为数字）
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'event',
-        resource: { kind: 'thread', id: THREAD_ID },
-        name: 'snapshot',
-        data: { version: 987654321, extra: 'should-not-leak' },
-      }),
-    })
+    socket.emitRawServer(JSON.stringify({
+      type: 'event',
+      resource: { kind: 'thread', id: THREAD_ID },
+      name: 'snapshot',
+      data: { version: 987654321, extra: 'should-not-leak' },
+    }))
     expect(socket.closed).toBe(false)
     expect(connection.getStatus()).toBe('ready')
     expect(onClose).not.toHaveBeenCalled()
@@ -118,7 +117,7 @@ describe('ApplicationEventConnection', () => {
     // 合法服务端帧仍刷新活性基线（出现过坏载荷不会被误当失联）。
     vi.advanceTimersByTime(2 * HEARTBEAT_INTERVAL_MS)
     expect(connection.getStatus()).toBe('ready')
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
   })
 
   it('keeps strict termination for frames that cannot locate a resource', () => {
@@ -128,14 +127,12 @@ describe('ApplicationEventConnection', () => {
 
     // 握手完成前的可定位坏载荷同样不能把连接当成 ready。
     const beforeReady = harness.openLatest()
-    beforeReady.onmessage?.({
-      data: JSON.stringify({
-        type: 'event',
-        resource: { kind: 'thread', id: THREAD_ID },
-        name: 'snapshot',
-        data: { version: 987654321 },
-      }),
-    })
+    beforeReady.emitRawServer(JSON.stringify({
+      type: 'event',
+      resource: { kind: 'thread', id: THREAD_ID },
+      name: 'snapshot',
+      data: { version: 987654321 },
+    }))
     expect(connection.getStatus()).toBe('connecting')
     expect(beforeReady.closed).toBe(false)
 
@@ -154,7 +151,7 @@ describe('ApplicationEventConnection', () => {
       const violation = openConnection()
       violation.connection.connect()
       const socket = readyLatest(violation.harness)
-      socket.onmessage?.({ data: raw })
+      socket.emitRawServer(raw)
       expect(socket.closed).toBe(true)
       expect(violation.connection.getStatus()).toBe('stopped')
       expect(violation.connection.getState().reason).toEqual({ kind: 'stopped', cause: 'protocol' })
@@ -182,7 +179,7 @@ describe('ApplicationEventConnection', () => {
     })
 
     // decoder 返回 null = 服务端协议违规：本连接 terminal stop（无 code 安全关闭）。
-    socket.onmessage?.({ data: 'not json' })
+    socket.emitRawServer('not json')
     expect(socket.closed).toBe(true)
     expect(connection.getStatus()).toBe('stopped')
     expect(connection.getState().reason).toEqual({ kind: 'stopped', cause: 'protocol' })
@@ -193,11 +190,11 @@ describe('ApplicationEventConnection', () => {
 
     // 不无限重连：退避定时器不存在，online 事件与显式 connect() 都无效。
     vi.advanceTimersByTime(60_000)
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
     window.dispatchEvent(new Event('online'))
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
     connection.connect()
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
   })
 
   it('sends encoded client messages only while the transport is open', () => {
@@ -236,7 +233,7 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getStatus()).toBe('backoff')
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
   })
 
   it('reconnects with backoff 250/500/1000/2000/5000/10000 capped at 10s', () => {
@@ -251,10 +248,10 @@ describe('ApplicationEventConnection', () => {
       harness.latest?.fail()
       // 退避时刻之前绝不重连。
       vi.advanceTimersByTime(expected - 1)
-      expect(harness.sockets).toHaveLength(attempt + 1)
+      expect(harness.channels).toHaveLength(attempt + 1)
       // 到达退避时刻（jitter=0）后立即创建下一个 socket。
       vi.advanceTimersByTime(1)
-      expect(harness.sockets).toHaveLength(attempt + 2)
+      expect(harness.channels).toHaveLength(attempt + 2)
     }
   })
 
@@ -275,9 +272,9 @@ describe('ApplicationEventConnection', () => {
         retryAt: Date.now() + delay,
       })
       vi.advanceTimersByTime(delay - 1)
-      expect(harness.sockets).toHaveLength(attempt + 1)
+      expect(harness.channels).toHaveLength(attempt + 1)
       vi.advanceTimersByTime(1)
-      expect(harness.sockets).toHaveLength(attempt + 2)
+      expect(harness.channels).toHaveLength(attempt + 2)
     }
   })
 
@@ -299,11 +296,11 @@ describe('ApplicationEventConnection', () => {
       harness.latest?.fail()
       // 退避时刻之前绝不重连。
       vi.advanceTimersByTime(total - 1)
-      expect(harness.sockets).toHaveLength(expectedSockets)
+      expect(harness.channels).toHaveLength(expectedSockets)
       // 到达退避时刻后立即创建下一个 socket。
       vi.advanceTimersByTime(1)
       expectedSockets += 1
-      expect(harness.sockets).toHaveLength(expectedSockets)
+      expect(harness.channels).toHaveLength(expectedSockets)
       // 完成 connected 握手才能重置退避序列（每个用例都从 base=250 开始）。
       readyLatest(harness)
     }
@@ -321,7 +318,7 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getState().reason).toMatchObject({ cause: 'server-restart', retryAt: Date.now() })
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(0)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     expect(connection.getStatus()).toBe('connecting')
   })
 
@@ -342,14 +339,44 @@ describe('ApplicationEventConnection', () => {
 
       // 不无限重试。
       vi.advanceTimersByTime(60_000)
-      expect(harness.sockets).toHaveLength(1)
+      expect(harness.channels).toHaveLength(1)
       // lifecycle listeners 已解绑：online/visible 不再触发重试，显式 connect() 也无效。
       window.dispatchEvent(new Event('online'))
       document.dispatchEvent(new Event('visibilitychange'))
-      expect(harness.sockets).toHaveLength(1)
+      expect(harness.channels).toHaveLength(1)
       connection.connect()
-      expect(harness.sockets).toHaveLength(1)
+      expect(harness.channels).toHaveLength(1)
     }
+  })
+
+  it('stops on an INVALID_FRAME message without depending on the WebSocket close code', () => {
+    vi.useFakeTimers()
+    const { connection, harness } = openConnection()
+    connection.connect()
+    readyLatest(harness)
+
+    // Over Mux the server sends its protocol error and ends the stream, not the WebSocket.
+    harness.latest?.emitServer({ type: 'error', code: 'INVALID_FRAME', message: 'invalid frame' })
+    expect(connection.getState().reason).toEqual({ kind: 'stopped', cause: 'protocol' })
+    vi.advanceTimersByTime(60_000)
+    expect(harness.channels).toHaveLength(1)
+  })
+
+  it('expires the session on unauthorized JSON errors and close code 4001', () => {
+    const expired = vi.fn()
+    sessionExpiry.addEventListener('expired', expired)
+    const jsonUnauthorized = openConnection()
+    jsonUnauthorized.connection.connect()
+    const jsonChannel = jsonUnauthorized.harness.openLatest()
+    jsonChannel.emitServer({ type: 'error', code: 'NOT_AUTHENTICATED', message: 'Login required' })
+    expect(jsonUnauthorized.connection.getStatus()).toBe('stopped')
+
+    const closeUnauthorized = openConnection()
+    closeUnauthorized.connection.connect()
+    closeUnauthorized.harness.openLatest().closeWith(4001)
+    expect(closeUnauthorized.connection.getStatus()).toBe('stopped')
+    expect(expired).toHaveBeenCalledTimes(2)
+    sessionExpiry.removeEventListener('expired', expired)
   })
 
   it('backs off normally on close code 1013 and network disconnects', () => {
@@ -362,13 +389,13 @@ describe('ApplicationEventConnection', () => {
     harness.latest?.closeWith(1013)
     expect(connection.getStatus()).toBe('backoff')
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     readyLatest(harness)
 
     // 网络断线（1006）→ 正常退避。
     harness.latest?.closeWith(1006)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(3)
+    expect(harness.channels).toHaveLength(3)
   })
 
   it('retries immediately on online and on visibility becoming visible', () => {
@@ -381,21 +408,21 @@ describe('ApplicationEventConnection', () => {
     harness.latest?.fail()
     expect(vi.getTimerCount()).toBe(1)
     window.dispatchEvent(new Event('online'))
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     // 新连接自带 15s 握手预算定时器，因此 pending 的 timer 数为 1 而不是 0。
     expect(vi.getTimerCount()).toBe(1)
 
     // 再次断线：visibility visible 立即重试（visibilitychange 派发在 document 上）。
     harness.latest?.fail()
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(harness.sockets).toHaveLength(3)
+    expect(harness.channels).toHaveLength(3)
 
     // ready 状态下的事件不重建连接。
     readyLatest(harness)
-    const count = harness.sockets.length
+    const count = harness.channels.length
     window.dispatchEvent(new Event('online'))
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(harness.sockets).toHaveLength(count)
+    expect(harness.channels).toHaveLength(count)
   })
 
   it('keeps a healthy connection on visibility return and recovers a stale one', () => {
@@ -407,38 +434,38 @@ describe('ApplicationEventConnection', () => {
     // 失联预算未到：healthy 连接在 visible 时保留，不重建。
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3 - 1)
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
 
     // 越过预算：visible 时立即按失联恢复。
     vi.advanceTimersByTime(1)
     document.dispatchEvent(new Event('visibilitychange'))
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     expect(connection.getStatus()).toBe('connecting')
   })
 
   it('enters backoff when the socket factory throws synchronously and retries', () => {
     vi.useFakeTimers()
-    const harness = new FakeWebSocketHarness()
+    const harness = new FakeApplicationEventChannelHarness()
     let calls = 0
     const connection = new ApplicationEventConnection({
       url: URL,
-      socketFactory: (url) => {
+      channelFactory: (url, handlers) => {
         calls += 1
         if (calls === 1) {
           throw new Error('factory boom')
         }
-        return harness.factory(url)
+        return harness.factory(url, handlers)
       },
     })
     // 同步抛错绝不逃逸到调用方（Provider effect）：进入 backoff。
     expect(() => connection.connect()).not.toThrow()
     expect(connection.getStatus()).toBe('backoff')
-    expect(harness.sockets).toHaveLength(0)
+    expect(harness.channels).toHaveLength(0)
     expect(vi.getTimerCount()).toBe(1)
 
     // 退避到期后重试：factory 第二次成功。
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
     expect(connection.getStatus()).toBe('connecting')
   })
 
@@ -449,13 +476,14 @@ describe('ApplicationEventConnection', () => {
     const socket = harness.openLatest()
     socket.closeThrows = true
 
-    // onerror 路径：close 同步抛错不逃逸；fence 掉当前 socket 进入 backoff 并重连。
-    expect(() => socket.onerror?.()).not.toThrow()
+    // A synchronous channel send failure with a failed close must fence and reconnect.
+    socket.sendThrows = true
+    expect(() => connection.send({ type: 'subscribe', resource: { kind: 'thread', id: THREAD_ID } })).not.toThrow()
     expect(socket.closed).toBe(false)
     expect(connection.getStatus()).toBe('backoff')
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     // 完成 connected 握手会重置退避序列，因此 send 失败后的重连重新从 250ms 起算。
     const second = readyLatest(harness)
 
@@ -472,7 +500,7 @@ describe('ApplicationEventConnection', () => {
     expect(sent).toBe(false)
     expect(connection.getStatus()).toBe('backoff')
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(3)
+    expect(harness.channels).toHaveLength(3)
     const third = harness.openLatest()
 
     // disconnect 路径：close 抛错不逃逸、不重连，状态直接 stopped。
@@ -481,7 +509,7 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getStatus()).toBe('stopped')
     expect(connection.getState().reason).toEqual({ kind: 'stopped', cause: 'manual' })
     vi.advanceTimersByTime(60_000)
-    expect(harness.sockets).toHaveLength(3)
+    expect(harness.channels).toHaveLength(3)
   })
 
   it('never lets stale generation callbacks affect the current connection', () => {
@@ -495,19 +523,19 @@ describe('ApplicationEventConnection', () => {
     first.fail()
     vi.advanceTimersByTime(250)
     const second = readyLatest(harness)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     expect(onOpen).toHaveBeenCalledTimes(2)
 
     // 旧 socket 迟到的 open/message/close 一律无效：不触发 onOpen/onMessage/重连。
     first.open()
     first.closeWith(1006)
-    first.onerror?.()
-    const socketsAfterStale = harness.sockets.length
+    first.fail()
+    const socketsAfterStale = harness.channels.length
     const messagesBeforeStale = onMessage.mock.calls.length
     first.emitServer({ type: 'subscribed', resource: { kind: 'thread', id: THREAD_ID }, cursor: '1' })
     // 只推进到新连接活性预算之内：失联 fence 的行为由专项用例覆盖。
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3 - 1)
-    expect(harness.sockets).toHaveLength(socketsAfterStale)
+    expect(harness.channels).toHaveLength(socketsAfterStale)
     expect(onOpen).toHaveBeenCalledTimes(2)
     // 旧 socket 的迟到帧不会送达 listeners。
     expect(onMessage).toHaveBeenCalledTimes(messagesBeforeStale)
@@ -535,11 +563,11 @@ describe('ApplicationEventConnection', () => {
 
     // 断开的连接不再重连（真实卸载语义），旧 socket 的 close 也不调度重连。
     vi.advanceTimersByTime(10_000)
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
 
     // 显式 connect() 可以重启（StrictMode mount->cleanup->mount）。
     connection.connect()
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
     expect(connection.getStatus()).toBe('connecting')
     readyLatest(harness)
     expect(connection.getStatus()).toBe('ready')
@@ -553,7 +581,7 @@ describe('ApplicationEventConnection', () => {
 
     // transport open 后预算继续计时：预算内不动作。
     vi.advanceTimersByTime(15_000 - 1)
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
     expect(connection.getStatus()).toBe('connecting')
 
     // 超时立即 fence：旧 socket 被 close、onClose 已通知，随后按退避重连。
@@ -564,7 +592,7 @@ describe('ApplicationEventConnection', () => {
     expect(connection.getState().reason).toMatchObject({ cause: 'handshake-timeout' })
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
   })
 
   it('terminates with the handshake budget even when the transport never opens', () => {
@@ -577,7 +605,7 @@ describe('ApplicationEventConnection', () => {
     expect(harness.latest?.closed).toBe(true)
     expect(connection.getStatus()).toBe('backoff')
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
   })
 
   it('fences the old generation after 3 missed heartbeat cycles and reconnects', () => {
@@ -589,7 +617,7 @@ describe('ApplicationEventConnection', () => {
     // connected 帧本身刷新活性基线；其后 3 个整周期（3s）内没有合法帧即在边界失联。
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3 - 1)
     expect(connection.getStatus()).toBe('ready')
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
 
     vi.advanceTimersByTime(1)
     expect(connection.getStatus()).toBe('backoff')
@@ -599,7 +627,7 @@ describe('ApplicationEventConnection', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(vi.getTimerCount()).toBe(1)
     vi.advanceTimersByTime(250)
-    expect(harness.sockets).toHaveLength(2)
+    expect(harness.channels).toHaveLength(2)
 
     // 旧 socket 迟到的帧不再触发任何回调（connected 帧已计数，onMessage 只收到它一次）。
     const messagesBefore = onMessage.mock.calls.length
@@ -619,7 +647,7 @@ describe('ApplicationEventConnection', () => {
       socket.emitServer({ type: 'heartbeat' })
     }
     expect(connection.getStatus()).toBe('ready')
-    expect(harness.sockets).toHaveLength(1)
+    expect(harness.channels).toHaveLength(1)
 
     // 最后一帧之后 3 个周期无帧才失联。
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3)
@@ -644,10 +672,10 @@ describe('ApplicationEventConnection', () => {
 
   it('publishes read-only state snapshots to subscribers with the structured reason', () => {
     vi.useFakeTimers()
-    const harness = new FakeWebSocketHarness()
+    const harness = new FakeApplicationEventChannelHarness()
     const connection = new ApplicationEventConnection({
       url: URL,
-      socketFactory: harness.factory,
+      channelFactory: harness.factory,
     })
     const states: ApplicationEventConnectionState[] = []
     const unsubscribe = connection.subscribeState((state) => states.push(state))
@@ -693,17 +721,17 @@ describe('ApplicationEventConnection', () => {
     // 失联 fence 携带的唯一 timer 是退避；旧 socket 的迟到 close 不得再叠加定时器。
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS * 3)
     expect(vi.getTimerCount()).toBe(1)
-    const stale = harness.sockets[0] as NonNullable<typeof harness.sockets[0]>
-    stale.onclose?.({ code: 1006 })
+    const stale = harness.channels[0] as NonNullable<typeof harness.channels[0]>
+    stale.lateClose(1006)
     expect(vi.getTimerCount()).toBe(1)
   })
 })
 
 describe('createApplicationEventUrl', () => {
-  it('builds ws://<origin>/ws/events and clears search/hash', () => {
+  it('builds ws://<origin>/ws/client and clears search/hash', () => {
     window.history.replaceState({}, '', '/workspaces/abc?thread=1#top')
     const url = createApplicationEventUrl()
-    expect(url).toBe(`ws://${window.location.host}/ws/events`)
+    expect(url).toBe(`ws://${window.location.host}/ws/client`)
     expect(url).not.toContain('?')
     expect(url).not.toContain('#')
   })

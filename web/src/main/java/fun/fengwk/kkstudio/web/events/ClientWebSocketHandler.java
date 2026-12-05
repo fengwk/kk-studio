@@ -2,22 +2,25 @@ package fun.fengwk.kkstudio.web.events;
 
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
+import org.eclipse.jetty.websocket.api.Callback;
 import org.eclipse.jetty.websocket.api.Session;
 import org.eclipse.jetty.websocket.api.StatusCode;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
-import org.springframework.web.socket.PongMessage;
-import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.adapter.NativeWebSocketSession;
-import org.springframework.web.socket.handler.TextWebSocketHandler;
+import org.springframework.web.socket.handler.BinaryWebSocketHandler;
 
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUse;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry;
 import fun.fengwk.kkstudio.ide.browser.IdeBrowserUseRegistry.Registration;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxSession;
+import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -34,6 +37,12 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
 import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
+import java.io.DataInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -41,65 +50,49 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 
-/**
- * 浏览器事件通道 {@code /ws/events} 的 Spring WebSocket 适配器。
- *
- * <p>连接建立时解包 {@link NativeWebSocketSession} 获得 {@link Session}，正文与原生 ping 全部经 {@link
- * AsyncTextSender} 异步串行发送，不使用同步 Spring sendMessage。会话状态（订阅表、发送队列、IDE 使用登记）按物理连接维护：重复 subscribe
- * 幂等、断线释放全部订阅与本次连接自己的 IDE 证明。
- *
- * <p>连接建立后的第一帧是 {@code connected{eventNodeId,connectionId,heartbeatIntervalMillis}}，其中 heartbeat
- * 间隔是服务端实际配置值；服务端每 15 秒发送原生 ping，45 秒没有收到有效 pong 即停止 为该连接提供使用证明并关闭连接；浏览器的后台 JS 定时器不参与保活。资源不存在只回资源级
- * error（{@code RESOURCE_NOT_FOUND}）并保持连接； 非法协议帧与发送过载/失败才关闭连接。
- *
- * <p>单帧放不下与发送积压是两件事：{@code ThreadSnapshot} / {@code ThreadTreeSnapshot} 的完整帧超过本连接 UTF-8 单帧预算时，按资源发
- * {@code snapshot-ref{resource[,version]}}（Thread 带真实 DTO version，执行树不带），
- * 订阅与物理连接保持不变，后续可发送快照照常投递；只有队列帧数或待发字节总量越界才算过载，仍以 {@code BACKPRESSURE} 收尾。
- */
+/** Authenticated plaintext Mux carrier and browser event stream lifecycle. */
 @Slf4j
 @Component
-public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler {
+public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
-  public static final String PATH = "/ws/events";
+  public static final String PATH = "/ws/client";
 
-  static final long PING_INTERVAL_MILLIS = 15_000L;
   static final long HEARTBEAT_CHECK_INTERVAL_MILLIS = 1_000L;
   private static final long AUTHENTICATION_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(59);
   static final int LOGIN_REQUIRED_CLOSE_CODE = 4001;
-  static final long PONG_TIMEOUT_NANOS = TimeUnit.SECONDS.toNanos(45);
 
   private final ApplicationEventHub hub;
   private final EventFrameCodec codec;
   private final UUID eventNodeId;
   private final IdeBrowserUseRegistry browserUseRegistry;
   private final Supplier<ApplicationEventSettings> settingsProvider;
-  private final ScheduledExecutorService heartbeatScheduler;
-  private final Executor admissionExecutor;
+  private final ScheduledThreadPoolExecutor sendScheduler =
+      new ScheduledThreadPoolExecutor(
+          1, Thread.ofPlatform().name("events-send-timeout").daemon(true).factory());
   private final LongSupplier nanoClock;
-  private final Map<String, ConnectionState> connections = new ConcurrentHashMap<>();
+  private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
+  private final Map<UUID, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
   private final ResourceAccess access;
   private final WorkspaceService spaces;
   private final ScheduledFuture<?> heartbeatTask;
-  private final ScheduledFuture<?> pingTask;
 
   @Autowired
-  public ApplicationEventWebSocketHandler(
+  public ClientWebSocketHandler(
       ApplicationEventHub hub,
       EventFrameCodec codec,
       Supplier<ApplicationEventSettings> settingsProvider,
       @Qualifier("nodeInstanceId") UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
-      @Qualifier("applicationEventAdmissionExecutor") Executor admissionExecutor,
       StudioAccountService accounts,
       ResourceAccess access,
       WorkspaceService spaces) {
@@ -110,21 +103,19 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         eventNodeId,
         browserUseRegistry,
         heartbeatScheduler,
-        admissionExecutor,
         System::nanoTime,
         accounts,
         access,
         spaces);
   }
 
-  ApplicationEventWebSocketHandler(
+  ClientWebSocketHandler(
       ApplicationEventHub hub,
       EventFrameCodec codec,
       Supplier<ApplicationEventSettings> settingsProvider,
       UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       ScheduledExecutorService heartbeatScheduler,
-      Executor admissionExecutor,
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
@@ -134,31 +125,26 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
     this.browserUseRegistry = Objects.requireNonNull(browserUseRegistry, "browserUseRegistry");
     this.settingsProvider = Objects.requireNonNull(settingsProvider, "settingsProvider");
-    this.admissionExecutor = Objects.requireNonNull(admissionExecutor, "admissionExecutor");
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.access = Objects.requireNonNull(access, "access");
     this.spaces = Objects.requireNonNull(spaces, "spaces");
-    this.heartbeatScheduler = Objects.requireNonNull(heartbeatScheduler, "heartbeatScheduler");
+    sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
         heartbeatScheduler.scheduleAtFixedRate(
             this::heartbeatTick,
             HEARTBEAT_CHECK_INTERVAL_MILLIS,
             HEARTBEAT_CHECK_INTERVAL_MILLIS,
             TimeUnit.MILLISECONDS);
-    this.pingTask =
-        heartbeatScheduler.scheduleAtFixedRate(
-            this::ping, PING_INTERVAL_MILLIS, PING_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
   }
 
-  ApplicationEventWebSocketHandler(
+  ClientWebSocketHandler(
       ApplicationEventHub hub,
       EventFrameCodec codec,
       ApplicationEventSettings settings,
       UUID eventNodeId,
       IdeBrowserUseRegistry browserUseRegistry,
       ScheduledExecutorService heartbeatScheduler,
-      Executor admissionExecutor,
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
@@ -170,7 +156,6 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         eventNodeId,
         browserUseRegistry,
         heartbeatScheduler,
-        admissionExecutor,
         nanoClock,
         accounts,
         access,
@@ -181,23 +166,112 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
   public void afterConnectionEstablished(WebSocketSession session) {
     ApplicationEventSettings settings = Objects.requireNonNull(settingsProvider.get(), "settings");
     Session nativeSession = requireNativeSession(session);
-    // 先构造发送器再登记：发送器构造失败时不会留下无主的 IDE 使用登记。
-    AsyncTextSender sender =
-        new AsyncTextSender(
-            nativeSession,
-            settings.queueCapacity(),
-            settings.maxBytes(),
-            settings.sendTimeoutMillis(),
-            heartbeatScheduler,
-            admissionExecutor);
     String token =
         (String) session.getAttributes().get(StudioAccountHandshakeInterceptor.TOKEN_ATTRIBUTE);
     StudioPrincipal principal =
         (StudioPrincipal) session.getAttributes().get(StudioBrowserSession.PRINCIPAL_ATTRIBUTE);
     if (token == null || principal == null) {
-      sender.close(StatusCode.POLICY_VIOLATION, "authentication required");
+      nativeSession.close(StatusCode.POLICY_VIOLATION, "authentication required", Callback.NOOP);
       return;
     }
+    var carrier = new ClientWebSocketTransport(nativeSession, settings.sendTimeoutMillis());
+    carriers.put(session.getId(), carrier);
+    Thread.startVirtualThread(() -> serve(session.getId(), carrier, token, principal, settings));
+  }
+
+  private void serve(
+      String id,
+      ClientWebSocketTransport carrier,
+      String token,
+      StudioPrincipal principal,
+      ApplicationEventSettings settings) {
+    try (MuxSession mux = MuxSession.plaintext(carrier, false)) {
+      while (true) {
+        MuxStream stream = mux.accept();
+        if (!stream.name().equals("events")) {
+          stream.reset(MuxException.UNSUPPORTED_STREAM_TYPE, "Unsupported stream type");
+        } else if (stream.parameters().length != 0) {
+          stream.reset(MuxException.PROTOCOL_ERROR, "events does not take parameters");
+        } else {
+          Thread.startVirtualThread(() -> serveEvents(stream, carrier, token, principal, settings));
+        }
+      }
+    } catch (IOException ended) {
+      log.debug("Browser Mux session {} ended", id, ended);
+    } finally {
+      carriers.remove(id, carrier);
+      carrier.close();
+    }
+  }
+
+  private void serveEvents(
+      MuxStream stream,
+      ClientWebSocketTransport carrier,
+      String token,
+      StudioPrincipal principal,
+      ApplicationEventSettings settings) {
+    var sender = new EventStreamSender(stream, settings, sendScheduler, Thread.currentThread());
+    ConnectionState state = null;
+    try {
+      var actor = accounts.authenticate(token).orElse(null);
+      if (actor == null || !actor.userId().equals(principal.userId())) {
+        stream.reset(MuxException.UNAUTHORIZED, "Login required");
+        carrier.close(LOGIN_REQUIRED_CLOSE_CODE, "NOT_AUTHENTICATED");
+        return;
+      }
+      stream.acknowledge(new byte[0]);
+      state = openEvents(token, principal, settings, sender);
+      sender.start();
+      DataInputStream input = new DataInputStream(stream.input());
+      while (!state.isClosed()) {
+        int first = input.read();
+        if (first < 0) {
+          break;
+        }
+        long length =
+            (long) first << 24
+                | input.readUnsignedByte() << 16
+                | input.readUnsignedByte() << 8
+                | input.readUnsignedByte();
+        if (length == 0 || length > settings.maxBytes() || length > Integer.MAX_VALUE) {
+          state.fail(EventFrameCodec.INVALID_FRAME, "Invalid event length", StatusCode.PROTOCOL);
+          break;
+        }
+        byte[] payload = input.readNBytes((int) length);
+        if (payload.length != length) {
+          throw new EOFException("Truncated event payload");
+        }
+        String json =
+            StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload)).toString();
+        state.handle(json);
+      }
+    } catch (EOFException | CharacterCodingException invalid) {
+      if (state != null) {
+        state.fail(EventFrameCodec.INVALID_FRAME, "Invalid event payload", StatusCode.PROTOCOL);
+      }
+    } catch (IOException ended) {
+      log.debug("Browser events stream ended", ended);
+    } catch (RuntimeException failure) {
+      log.warn("Browser events stream failed", failure);
+      if (state != null) {
+        state.fail(
+            EventFrameCodec.SEND_FAILED, "Event channel internal failure", StatusCode.SERVER_ERROR);
+      }
+    } finally {
+      if (state != null) {
+        connections.remove(state.identity.connectionId(), state);
+        state.close();
+      }
+      // A terminal application error, if queued, is written before FIN by the sender.
+      sender.finish();
+    }
+  }
+
+  ConnectionState openEvents(
+      String token,
+      StudioPrincipal principal,
+      ApplicationEventSettings settings,
+      EventStreamSender sender) {
     ConnectionIdentity identity = new ConnectionIdentity(eventNodeId, UUID.randomUUID());
     long generation = browserUseRegistry.register(identity, principal.userId());
     ConnectionState state =
@@ -215,22 +289,21 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
             access,
             spaces,
             nanoClock.getAsLong());
-    ConnectionState previous = connections.putIfAbsent(session.getId(), state);
-    if (previous != null) {
+    try {
+      state.start();
+    } catch (RuntimeException failure) {
       state.close();
-      throw new IllegalStateException("event channel session is already established");
+      throw failure;
     }
-    state.start();
-    if (state.isClosed()) {
-      connections.remove(session.getId(), state);
-    }
+    connections.put(identity.connectionId(), state);
+    return state;
   }
 
   @Override
-  protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-    ConnectionState state = connections.get(session.getId());
-    if (state != null) {
-      state.handle(message.getPayload());
+  protected void handleBinaryMessage(WebSocketSession session, BinaryMessage message) {
+    var carrier = carriers.get(session.getId());
+    if (carrier != null) {
+      carrier.receive(message.getPayload());
     }
   }
 
@@ -244,26 +317,17 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     close(session.getId());
   }
 
-  /** Spring 的原生适配器已经把 PongMessage 路由到这里；按物理 session 刷新该连接的有效 pong 时间。 */
-  @Override
-  public void handlePongMessage(WebSocketSession session, PongMessage message) {
-    ConnectionState state = connections.get(session.getId());
-    if (state != null) {
-      state.pong(nanoClock.getAsLong());
-    }
-  }
-
-  /**
-   * 应用 shutdown：让现存浏览器连接以 1012 {@code SERVICE_RESTART} 收敛（error 帧出队后关闭），并释放全部订阅与使用证明。
-   * 幂等；之后到达的帧按正常断线路径处理。
-   */
+  /** Close active carriers and release the event subscriptions and IDE registrations. */
   @PreDestroy
   public void shutdown() {
     heartbeatTask.cancel(false);
-    pingTask.cancel(false);
     for (ConnectionState state : connections.values()) {
       state.shutdown();
     }
+    carriers
+        .values()
+        .forEach(carrier -> carrier.close(StatusCode.SERVICE_RESTART, "Service restart"));
+    sendScheduler.shutdownNow();
   }
 
   /** 测试接缝：立即为所有连接发送一次 heartbeat。 */
@@ -275,7 +339,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
 
   void heartbeatTick() {
     long nowNanos = nanoClock.getAsLong();
-    for (Map.Entry<String, ConnectionState> entry : connections.entrySet()) {
+    for (Map.Entry<UUID, ConnectionState> entry : connections.entrySet()) {
       ConnectionState state = entry.getValue();
       try {
         state.authenticationTick(nowNanos);
@@ -291,30 +355,10 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     }
   }
 
-  /** 单次共享原生 ping tick；过期连接立即撤销使用证明并关闭。 */
-  void ping() {
-    ping(nanoClock.getAsLong());
-  }
-
-  void ping(long nowNanos) {
-    for (Map.Entry<String, ConnectionState> entry : connections.entrySet()) {
-      ConnectionState state = entry.getValue();
-      try {
-        state.ping(nowNanos);
-      } catch (RuntimeException error) {
-        log.warn("closing event channel session {} after ping tick failure", entry.getKey(), error);
-        failCloseSafely(state);
-      }
-      if (state.isClosed()) {
-        connections.remove(entry.getKey(), state);
-      }
-    }
-  }
-
   private static void failCloseSafely(ConnectionState state) {
     try {
-      state.close();
-      state.sender.close(StatusCode.SERVER_ERROR, "event channel internal failure");
+      state.fail(
+          EventFrameCodec.SEND_FAILED, "Event channel internal failure", StatusCode.SERVER_ERROR);
     } catch (RuntimeException closeError) {
       log.warn(
           "failed to close broken event channel connection {}",
@@ -324,9 +368,9 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
   }
 
   private void close(String sessionId) {
-    ConnectionState state = connections.remove(sessionId);
-    if (state != null) {
-      state.close();
+    var carrier = carriers.remove(sessionId);
+    if (carrier != null) {
+      carrier.close();
     }
   }
 
@@ -341,8 +385,8 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         "event channel requires a servlet NativeWebSocketSession with a Jetty native Session");
   }
 
-  /** 单连接的协议状态：订阅表 + 发送队列 + 使用证明；closeLock 使建立、登记与关闭互斥。 */
-  private static final class ConnectionState {
+  /** 单条 events 流的协议状态：订阅、发送队列和 IDE 使用证明。 */
+  static final class ConnectionState {
 
     private final ApplicationEventHub hub;
     private final EventFrameCodec codec;
@@ -350,7 +394,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     private final ConnectionIdentity identity;
     private final long generation;
     private final long heartbeatIntervalMillis;
-    private final AsyncTextSender sender;
+    private final EventStreamSender sender;
     private final String token;
     private final UUID userId;
     private final StudioAccountService accounts;
@@ -370,7 +414,6 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     private final Map<ResourceKey, Long> overflowedSnapshotVersions = new HashMap<>();
 
     private final Object closeLock = new Object();
-    private long lastPongNanos;
     private long lastHeartbeatNanos;
     private volatile boolean closed;
 
@@ -381,7 +424,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
         ConnectionIdentity identity,
         long generation,
         long heartbeatIntervalMillis,
-        AsyncTextSender sender,
+        EventStreamSender sender,
         String token,
         UUID userId,
         StudioAccountService accounts,
@@ -401,7 +444,6 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       this.access = access;
       this.spaces = spaces;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
-      this.lastPongNanos = nowNanos;
       this.lastHeartbeatNanos = nowNanos;
     }
 
@@ -424,7 +466,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       return closed;
     }
 
-    private void handle(String payload) {
+    void handle(String payload) {
       if (closed) {
         return;
       }
@@ -721,8 +763,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
      * 资源信号编码为帧后入队。
      *
      * <p>完整快照本身超出单帧 UTF-8 预算时只对该资源改发 {@code snapshot-ref}（Thread 带真实 DTO
-     * version，执行树不带），订阅与物理连接保持：Thread 同版本不重复提示，正常的可发送快照照常投递并清除 该资源的簿记。队列帧数或待发字节总量越界仍是真实过载，发
-     * BACKPRESSURE 后关闭连接。
+     * version，执行树不带），订阅与事件流保持。Thread 同版本不重复提示；后续可发送快照照常投递。队列容量或字节预算耗尽时以 BACKPRESSURE 重置流。
      *
      * @return 该资源是否已接受本次投递（正常帧或 {@code snapshot-ref}，含同版本去重）；真实失败或已关闭时为 {@code false}，Thread
      *     发布器据此决定是否推进订阅游标
@@ -817,25 +858,6 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
     private void enqueueHeartbeat() {
       if (!sender.enqueue(codec.heartbeat())) {
         fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
-      }
-    }
-
-    private void ping(long nowNanos) {
-      boolean expired;
-      synchronized (closeLock) {
-        if (closed) {
-          return;
-        }
-        expired = nowNanos - lastPongNanos >= PONG_TIMEOUT_NANOS;
-        if (!expired && !sender.enqueuePing()) {
-          fail(EventFrameCodec.BACKPRESSURE, "event queue is full", StatusCode.TRY_AGAIN_LATER);
-          return;
-        }
-      }
-      if (expired) {
-        // 先撤销证明与订阅，再关闭物理连接；两者都在 closeLock 内完成测量，迟到 pong 不能复活本代际。
-        close();
-        sender.close(StatusCode.TRY_AGAIN_LATER, "pong timeout");
       }
     }
 
@@ -972,15 +994,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       return current;
     }
 
-    private void pong(long nowNanos) {
-      synchronized (closeLock) {
-        if (!closed) {
-          lastPongNanos = nowNanos;
-        }
-      }
-    }
-
-    /** 发送 error 帧并在其出队后关闭连接；立即撤销本代际的订阅与使用证明。 */
+    /** 立即撤销订阅与使用证明；发送器以末尾 error + FIN 或背压 RST 结束事件流。 */
     private void fail(String code, String message, int closeCode) {
       try {
         sender.fail(codec.error(code, message), closeCode, code);
@@ -989,7 +1003,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       }
     }
 
-    private void close() {
+    void close() {
       synchronized (closeLock) {
         if (closed) {
           return;
@@ -1006,7 +1020,7 @@ public final class ApplicationEventWebSocketHandler extends TextWebSocketHandler
       }
     }
 
-    /** 应用 shutdown：先以 1012 收敛发送链（error 帧出队后关闭会话），再释放全部订阅。 */
+    /** 应用 shutdown：停止该流的事件投递，再由宿主关闭承载。 */
     private void shutdown() {
       fail(
           EventFrameCodec.SEND_FAILED,

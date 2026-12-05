@@ -53,18 +53,16 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.WebSocket;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletionStage;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
@@ -658,40 +656,34 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
     }
   }
 
-  private WebSocket connect(HttpClient client, Cookie cookie, SocketFrames frames) {
-    return client
-        .newWebSocketBuilder()
-        .header("Origin", "http://localhost:" + port)
-        .header("Cookie", cookie.getName() + "=" + cookie.getValue())
-        .buildAsync(URI.create("ws://localhost:" + port + "/ws/events"), frames)
-        .join();
+  private MuxWebSocketTestClient connect(HttpClient client, Cookie cookie, SocketFrames frames)
+      throws Exception {
+    MuxWebSocketTestClient socket =
+        MuxWebSocketTestClient.connect(
+            client,
+            URI.create("ws://localhost:" + port + ClientWebSocketHandler.PATH),
+            cookie.getName() + "=" + cookie.getValue(),
+            "http://localhost:" + port);
+    frames.attach(socket);
+    return socket;
   }
 
-  private final class SocketFrames implements WebSocket.Listener {
-    private final LinkedBlockingQueue<JsonNode> frames = new LinkedBlockingQueue<>();
-    private final StringBuilder pending = new StringBuilder();
+  private final class SocketFrames {
+    private MuxWebSocketTestClient client;
 
-    @Override
-    public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
-      pending.append(data);
-      if (last) {
-        frames.add(mapper.readTree(pending.toString()));
-        pending.setLength(0);
-      }
-      socket.request(1);
-      return null;
+    void attach(MuxWebSocketTestClient client) {
+      this.client = client;
     }
 
-    JsonNode next(String type) throws InterruptedException {
+    JsonNode next(String type) throws Exception {
       return next(type, null);
     }
 
-    JsonNode next(String type, String name) throws InterruptedException {
+    JsonNode next(String type, String name) throws Exception {
       long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
       while (System.nanoTime() < deadline) {
-        var frame = frames.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-        if (frame != null
-            && type.equals(frame.get("type").asText())
+        var frame = mapper.readTree(client.nextText());
+        if (type.equals(frame.get("type").asText())
             && (name == null || name.equals(frame.path("name").asText()))) {
           return frame;
         }
@@ -699,13 +691,17 @@ class WorkspaceHttpIntegrationTest extends WebPostgresTestSupport {
       throw new AssertionError("Missing " + type + " frame");
     }
 
-    JsonNode nextIfAny(String type, String name, long timeoutMillis) throws InterruptedException {
+    JsonNode nextIfAny(String type, String name, long timeoutMillis) throws Exception {
       long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
       while (System.nanoTime() < deadline) {
-        var frame = frames.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-        if (frame != null
-            && type.equals(frame.path("type").asText())
-            && name.equals(frame.path("name").asText())) {
+        String text =
+            client.pollText(
+                Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+        if (text == null) {
+          return null;
+        }
+        var frame = mapper.readTree(text);
+        if (type.equals(frame.path("type").asText()) && name.equals(frame.path("name").asText())) {
           return frame;
         }
       }

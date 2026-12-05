@@ -18,6 +18,36 @@ const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4})
 const epoch = value => typeof value === 'string' && /^[1-9][0-9]*$/.test(value)
 const durations = ['t1MinusT0Ms', 't2MinusT1Ms', 't3MinusT2Ms', 't4MinusT3Ms', 'totalMs']
 
+function createEventsDecoder() {
+  let streamId = null
+  const buffers = { sent: Buffer.alloc(0), received: Buffer.alloc(0) }
+  return (payload, direction) => {
+    const bytes = Buffer.from(payload)
+    if (bytes.length < 14 || bytes.readUInt16BE(0) !== bytes.length - 2) return []
+    const frame = bytes.subarray(2)
+    if (frame[0] !== 1 || frame.length !== 12 + frame.readUInt32BE(8)) return []
+    const type = frame[1]
+    const id = frame.readUInt32BE(4)
+    const body = frame.subarray(12)
+    if (type === 1 && body.length >= 7 && body[0] === 6 && body.subarray(1, 7).toString() === 'events') {
+      streamId = id
+      return []
+    }
+    if (type !== 0 || id !== streamId) return []
+    let buffered = Buffer.concat([buffers[direction], body])
+    const messages = []
+    while (buffered.length >= 4) {
+      const length = buffered.readUInt32BE(0)
+      if (length === 0 || length > 16 * 1024 * 1024) return []
+      if (buffered.length < 4 + length) break
+      messages.push(buffered.subarray(4, 4 + length).toString('utf8'))
+      buffered = buffered.subarray(4 + length)
+    }
+    buffers[direction] = buffered
+    return messages
+  }
+}
+
 async function observe(context, config, lines) {
   const { baseUrl, environmentId, workspaceId } = config
   const separator = config.accountCookie.indexOf('=')
@@ -42,30 +72,35 @@ async function observe(context, config, lines) {
     documentLoads += 1
   })
   page.on('websocket', socket => {
-    if (socket.url() !== `${baseUrl.replace(/^http/, 'ws')}/ws/events`) return
+    if (socket.url() !== `${baseUrl.replace(/^http/, 'ws')}/ws/client`) return
     sockets.push(socket)
+    const decodeEvents = createEventsDecoder()
     socket.on('close', () => {
       wsClosed += 1
     })
     socket.on('framesent', ({ payload }) => {
-      const frame = JSON.parse(payload)
-      if (frame.type === 'ide-use') {
-        ideUseRevisions.push(BigInt(frame.revision))
-        for (const view of frame.views) {
-          if (view.action != null) {
-            intents.push({ socket, browserSessionId: frame.browserSessionId, revision: frame.revision, order: ++order, view })
+      for (const text of decodeEvents(payload, 'sent')) {
+        const frame = JSON.parse(text)
+        if (frame.type === 'ide-use') {
+          ideUseRevisions.push(BigInt(frame.revision))
+          for (const view of frame.views) {
+            if (view.action != null) {
+              intents.push({ socket, browserSessionId: frame.browserSessionId, revision: frame.revision, order: ++order, view })
+            }
           }
         }
       }
     })
     socket.on('framereceived', ({ payload }) => {
-      const frame = JSON.parse(payload)
-      if (frame.type === 'ide-use-accepted') {
-        for (const intent of frame.intents) {
-          acks.push({ socket, revision: frame.revision, order: ++order, intent })
+      for (const text of decodeEvents(payload, 'received')) {
+        const frame = JSON.parse(text)
+        if (frame.type === 'ide-use-accepted') {
+          for (const intent of frame.intents) {
+            acks.push({ socket, revision: frame.revision, order: ++order, intent })
+          }
+        } else if (frame.type === 'error') {
+          wsErrors.push({ code: frame.code, resource: frame.resource ?? null })
         }
-      } else if (frame.type === 'error') {
-        wsErrors.push({ code: frame.code, resource: frame.resource ?? null })
       }
     })
   })

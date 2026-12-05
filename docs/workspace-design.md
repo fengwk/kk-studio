@@ -130,7 +130,7 @@ VS Code 复用现有的 Daemon 连接、视图绑定、退出确认和释放流�
 - **跨站防护**：登录、退出、非 GET/HEAD 的 Studio API 请求与浏览器 WebSocket 握手必须携带唯一且有效的 `Origin`，且与 Studio 的 scheme、host、有效端口完全一致。GET/HEAD 不改变业务状态，不要求 `Origin`；IDE 数据面继续使用自身的 HTTP 准入规则，共用相同的精确源比较。部署只信任受控代理转发的外部协议、主机和端口；边缘代理覆盖客户端送来的转发头。开发代理不改写浏览器的 Host 或 Origin；脚本和 E2E 使用 Cookie 时也须为这些受检请求发送 Studio Origin。
 - **登录尝试**：用户不存在和密码错误返回同一个错误；用户不存在时同样计算一次哈希，耗时一致。不锁定账户；部署到公网时在反向代理上限制 `/api/auth/login` 的请求频率。
 
-浏览器的 `/api/**`、`/ws/events` 和 `/ide/**` 默认要求登录。SPA 外壳、静态资源和登录端点公开，读取当前用户无有效登录时返回 401。目标主机下载安装脚本沿用一次性安装码，卸载脚本沿用现有契约；`/ws/daemon` 用环境令牌，`/internal/**` 用节点 HMAC，不使用浏览器登录。
+浏览器的 `/api/**`、`/ws/client` 和 `/ide/**` 默认要求登录。SPA 外壳、静态资源和登录端点公开，读取当前用户无有效登录时返回 401。目标主机下载安装脚本沿用一次性安装码，卸载脚本沿用现有契约；`/ws/daemon` 用环境令牌，`/internal/**` 用节点 HMAC，不使用浏览器登录。
 
 空间管理与成员访问走不同入口，见[接口与实时更新](#接口与实时更新)。全局配置与同步仅限管理员；Agent、Model、Environment 摘要及 Canvas 函数目录可供已登录用户选择，不包含凭据。IDE 视图仍绑定登录用户、浏览器与视图代次；访问空间附件还须通过成员和持有关系校验。
 
@@ -248,6 +248,6 @@ Harness、Canvas 和 IDE 的空间资源入口按目标解析 Workspace 并校�
 | 409 | `USERNAME_EXISTS` / `LAST_ADMIN` | 用户名重复时保留输入；拒绝降级或禁用最后一名启用的管理员。 |
 | 409 | `FOLDER_NOT_EMPTY` / `LAST_ROOT_FOLDER` / `RESOURCE_IN_USE` / `EXECUTION_NOT_SETTLED` | 解释具体目录、公开 Thread 或定时任务；返回安全的 ID/标题供用户打开。Canvas 活跃或未知运行走同一阻塞规则。 |
 
-浏览器沿用 `/ws/events` 的订阅帧，握手时凭登录 cookie 认证。空间内事件订阅 `{kind:'workspace',id:workspaceId}`，服务端按当前成员校验；空间列表订阅 `{kind:'workspaces'}`，不含空间 ID。「待处理」按用户可访问的 Workspace 读取，来源字段 `source.kind` 为 `WORKSPACE` 或 `AGENT_TASK`。分配、撤销及空间元数据变化后，列表订阅收到 `data.change='workspaces'` 提示并重读；事件不携带空间 ID 或成员名单。撤权后移除对应空间订阅，并在发送受保护正文前重新授权。
+浏览器在 `/ws/client` 的明文 Mux `events` 流上沿用现有订阅帧；WebSocket 握手时凭登录 cookie 认证。空间内事件订阅 `{kind:'workspace',id:workspaceId}`，服务端按当前成员校验；空间列表订阅 `{kind:'workspaces'}`，不含空间 ID。「待处理」按用户可访问的 Workspace 读取，来源字段 `source.kind` 为 `WORKSPACE` 或 `AGENT_TASK`。分配、撤销及空间元数据变化后，列表订阅收到 `data.change='workspaces'` 提示并重读；事件不携带空间 ID 或成员名单。撤权后移除对应空间订阅，并在发送受保护正文前重新授权。
 
 目录结构或可见树投影变化递增 `treeVersion` 并发 `tree`（`data:{treeVersion}`）；客户端只在版本高于当前目录快照时读取完整目录。公开 Thread 状态变化发 `threads`，数据为 `{change:'threads',treeVersion,thread}`，`thread` 是该执行根的单个 `WorkspaceThreadDTO`，不包含内部子执行列表。目录版本一致且目标已存在时，客户端用完整摘要替换旧行，无须补齐中间 Thread 版本；子执行变化可能在相同根版本下更新状态或最近活动时间。没有基线、目录版本超前、目标不存在、载荷无效、收到 `resync` 或重连时读取完整目录恢复。任务配置或触发记录提交后发送 `schedules`，帧数据为 `{scheduleId}`；空间改名、归档或默认配置变化发 `workspaces` 列表通知。客户端按空间合并 500ms 内的提示，读取对应任务数据。尚未翻页时同步刷新已展开的首页；开始翻页后保留本次已读的页与游标，后台新增记录不改变页边界，收起再展开可查新首页。Thread 改名或删除时从当前目录快照更新记录的标题和可用链接，不改变分页；点击时仍复验。Thread 正文、Canvas patch 与 IDE 事件沿用原有资源订阅。Event 丢失、重连或版本落后时按服务端最新快照对账，旧版本事件不回退状态。事件送达晚于用户另一次操作时，不抢当前焦点或擅自打开刚创建的资源。

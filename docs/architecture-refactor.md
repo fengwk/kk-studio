@@ -142,7 +142,7 @@ flowchart TD
 | [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
 | [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
 | [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |
-| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | `/ws/events` 并入 `/ws/client` |
+| [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | 应用事件走 `/ws/client` 的 `events` 流 |
 | [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件 | 见 §7；复用 [internal/native](../daemon/internal/native/)、[internal/ide](../daemon/internal/ide/)、[internal/runtime/journal.go](../daemon/internal/runtime/journal.go)；删除 `h2xconnect` 与 ZIP Skill 安装器 |
 
 Catalog 在同一物理事务内通过所属领域的窄仓储操作目录与冷却，不强转 Harness 事务类型，不解释产品外键名。Work 客户端在调用方事务中通过 `work` API 登记或删除调度项，不直接写队列表。IDE 只依赖平台的视图与使用授权，不依赖 ChatSpace 实现；`mux` 不解释角色或业务命令。
@@ -660,7 +660,7 @@ erDiagram
 
 - **契约冻结**：撤权竞争与失通知收敛、1A 的执行身份/重挂/真实退出、1B 的 IK 确认注册与三端有界互操作均须以隔离验证举证。相关 P0、原型及对应约束探针通过后才冻结 V1/公开协议、进入生产实现路径；V1 用空库 DDL 和 seed 验证。code-server 分支构建、受管视图回归与各平台实际归档的 `bundledNode` 单独验收，不用开发 Node 代替。
 - **2a 独立硬门槛**：必须同时证明跨用户不能靠去重命中取得持有权、真实提交同字节仍物理去重。它不后移到 Temp/Plugin 全量交付；若已有不互信用户共用部署，独立安排修复。各后续切片只在必要能力已接通后验收，例如双 Driver 交接前先有可见投影和最小 Temp/附件能力。
-- **单线切换与发布**：各入口接通即退役对应旧 Workspace/默认选择、旧工具与 Skill/MCP 平台入口、旧 H2 隧道和 `/ws/events` 的生产接线，同步 POM、表归属、V1/seed、生成契约、真实前端、安装更新、E2E inventory 与文档；不发布半套基线。全功能联调完成后才发布 code-server 新 tag，核验发行归档、包内 Node 和 SHA256 后再更新 Daemon manifest。随后按仓库版本与 CI 规则发布对应 Daemon，并核验 Release 资产与 SHA256。
+- **单线切换与发布**：各入口接通即退役对应旧 Workspace/默认选择、旧工具与 Skill/MCP 平台入口、旧 H2 隧道和浏览器事件端点的旧接线，同步 POM、表归属、V1/seed、生成契约、真实前端、安装更新、E2E inventory 与文档；不发布半套基线。全功能联调完成后才发布 code-server 新 tag，核验发行归档、包内 Node 和 SHA256 后再更新 Daemon manifest。随后按仓库版本与 CI 规则发布对应 Daemon，并核验 Release 资产与 SHA256。
 
 ## 11. 风险与限制
 

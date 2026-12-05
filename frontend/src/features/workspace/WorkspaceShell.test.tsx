@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import type { WorkspaceDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { setLocale } from '@/shared/i18n'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import type { PaneOpenTarget, PaneRendererProps, PaneRenderers, PaneTarget } from './pane-target'
 import { isPaneTarget } from './pane-target'
 import { workspaceKeys } from './queries'
@@ -196,7 +196,7 @@ describe('WorkspaceShell', () => {
     spaces?: WorkspaceDTO[]
     renderers?: Partial<PaneRenderers>
   } = {}) {
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const selectSpace = overrides.selectSpace ?? vi.fn()
     const openInteraction = overrides.openInteraction ?? vi.fn()
@@ -208,7 +208,7 @@ describe('WorkspaceShell', () => {
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <ApplicationEventProvider socketFactory={sockets.factory}>
+        <ApplicationEventProvider channelFactory={sockets.factory}>
           <WorkspaceShell
             userId={userId}
             space={(overrides.spaces ?? baseSpaces)[0]!}
@@ -462,8 +462,8 @@ describe('WorkspaceShell', () => {
     expect(document.querySelector('.workspace-shell')).not.toHaveAttribute('data-drawer')
 
     // Realtime WebSocket events
-    await waitFor(() => expect(sockets.sockets.length).toBe(1))
-    const sock = sockets.sockets[0]!
+    await waitFor(() => expect(sockets.channels.length).toBe(1))
+    const sock = sockets.channels[0]!
     act(() => {
       sock.open()
       sock.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
@@ -787,8 +787,8 @@ describe('WorkspaceShell', () => {
 
     // 即便后台 treeVersion 推进到 '7'，点击「Retry creation」仍原样携带原 expectedTreeVersion 与原 Idempotency-Key
     tree.treeVersion = '7'
-    await waitFor(() => expect(sockets.sockets.length).toBe(1))
-    const sock = sockets.sockets[0]!
+    await waitFor(() => expect(sockets.channels.length).toBe(1))
+    const sock = sockets.channels[0]!
     act(() => {
       sock.open()
       sock.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
@@ -1047,12 +1047,12 @@ describe('WorkspaceShell', () => {
       // User manually collapses Nested Session; WebSocket status patch does not fight user collapse
       fireEvent.click(nestedSessionRow)
       expect(nestedSessionRow).toHaveAttribute('aria-expanded', 'false')
-      await waitFor(() => expect(sockets.sockets.length).toBe(1))
+      await waitFor(() => expect(sockets.channels.length).toBe(1))
       act(() => {
-        sockets.sockets[0]!.open()
-        sockets.sockets[0]!.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
-        sockets.sockets[0]!.emitServer({ type: 'subscribed', resource: { kind: 'workspace', id: spaceId }, cursor: '0' })
-        sockets.sockets[0]!.emitServer({
+        sockets.channels[0]!.open()
+        sockets.channels[0]!.emitServer({ type: 'connected', eventNodeId: id(1), connectionId: id(2), heartbeatIntervalMillis: '60000' })
+        sockets.channels[0]!.emitServer({ type: 'subscribed', resource: { kind: 'workspace', id: spaceId }, cursor: '0' })
+        sockets.channels[0]!.emitServer({
           type: 'event',
           resource: { kind: 'workspace', id: spaceId },
           name: 'threads',

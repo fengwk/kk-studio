@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useCanvasVersionEvents } from '@/features/canvas/canvas-version-events'
 
 const CANVAS_ID = '8d3b8a2e-4b9f-4c5d-9e6f-1a2b3c4d5e6f'
@@ -14,7 +14,7 @@ interface Props {
 }
 
 function renderEvents(initialProps: Props = {}) {
-  const sockets = new FakeWebSocketHarness()
+  const sockets = new FakeApplicationEventChannelHarness()
   const onSnapshot = vi.fn()
   const rendered = renderHook(
     (props: Props) =>
@@ -27,7 +27,7 @@ function renderEvents(initialProps: Props = {}) {
     {
       initialProps,
       wrapper: ({ children }: { children: ReactNode }) => (
-        <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+        <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           {children}
         </ApplicationEventProvider>
       ),
@@ -36,7 +36,7 @@ function renderEvents(initialProps: Props = {}) {
   return { ...rendered, sockets, onSnapshot }
 }
 
-function versionEvent(sockets: FakeWebSocketHarness, revision: string) {
+function versionEvent(sockets: FakeApplicationEventChannelHarness, revision: string) {
   const socket = sockets.latest
   if (socket == null) {
     throw new Error('no socket created')
@@ -122,7 +122,7 @@ describe('useCanvasVersionEvents', () => {
     // 断线重连由共享 Connection 负责：新 socket 上重发 subscribe，
     // 重连后的 subscribed ack 再次同步，关闭断线窗口内的版本缺口。
     first.fail()
-    await waitFor(() => expect(sockets.sockets.length).toBe(2), { timeout: 2000 })
+    await waitFor(() => expect(sockets.channels.length).toBe(2), { timeout: 2000 })
     const second = sockets.openLatest()
     expect(second.sentMessages()).toEqual([{ type: 'subscribe', resource: canvasResource }])
     act(() => second.emitServer({ type: 'subscribed', resource: canvasResource, cursor: '0' }))

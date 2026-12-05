@@ -11,7 +11,7 @@ import { decodeServerMessage } from '@/shared/app-events/protocol'
 import type { HarnessActiveAssistantOutputDTO, HarnessThreadSnapshotDTO, ToolInvocationDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useThreadSnapshotSync } from './thread-snapshot-sync'
 
 const THREAD = '11111111-2222-4333-8444-555555555555'
@@ -108,7 +108,7 @@ function snapshotFrame<T>(data: T) {
   return { type: 'event', resource: { kind: 'thread', id: THREAD }, name: 'snapshot', data } as const
 }
 
-let sockets: FakeWebSocketHarness
+let sockets: FakeApplicationEventChannelHarness
 let queryClient: QueryClient
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={queryClient}>
@@ -117,7 +117,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
       refresh: async () => {},
       signOut: async () => {},
     }}>
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         {children}
       </ApplicationEventProvider>
     </AccountContext.Provider>
@@ -125,7 +125,7 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 )
 
 beforeEach(() => {
-  sockets = new FakeWebSocketHarness()
+  sockets = new FakeApplicationEventChannelHarness()
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 })
 
@@ -194,7 +194,7 @@ describe('useThreadSnapshotSync', () => {
     await act(async () => socket.emitServer(snapshotFrame(terminal)))
     expect(queryClient.getQueryData(key)).toEqual(terminal)
     expect(socket.closed).toBe(false)
-    expect(sockets.sockets).toEqual([socket])
+    expect(sockets.channels).toEqual([socket])
     expect(get).not.toHaveBeenCalled()
     expect(result.current.error).toBeNull()
   })
@@ -474,16 +474,16 @@ describe('useThreadSnapshotSync', () => {
       connectionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', heartbeatIntervalMillis: '20000',
     }))
     const corrupt = snapshotFrame({ ...snapshot(), version: 1 })
-    await act(async () => socket.onmessage?.({ data: JSON.stringify(corrupt) }))
+    await act(async () => socket.emitRawServer(JSON.stringify(corrupt)))
     expect(get).toHaveBeenCalledTimes(1)
     expect(result.current.error).toBeNull()
-    await act(async () => socket.onmessage?.({ data: JSON.stringify(corrupt) }))
+    await act(async () => socket.emitRawServer(JSON.stringify(corrupt)))
     expect(get).toHaveBeenCalledTimes(1)
     expect(result.current.error).toContain('invalid')
 
     await act(async () => socket.emitServer(snapshotFrame(snapshot('3'))))
     expect(result.current.error).toBeNull()
-    await act(async () => socket.onmessage?.({ data: JSON.stringify({ ...snapshotFrame(snapshot()), name: 'unknown' }) }))
+    await act(async () => socket.emitRawServer(JSON.stringify({ ...snapshotFrame(snapshot()), name: 'unknown' })))
     expect(result.current.error).toContain('此 Thread 的内容可能已过期')
     expect(queryClient.getQueryData(queryKeys.threads.snapshot(THREAD))).toEqual(snapshot('3'))
   })
@@ -526,7 +526,7 @@ describe('useThreadSnapshotSync', () => {
     expect(get).toHaveBeenCalledTimes(2)
     expect(queryClient.getQueryData(key)).toEqual(terminal)
     expect(result.current.error).toBeNull()
-    expect(sockets.sockets).toEqual([socket])
+    expect(sockets.channels).toEqual([socket])
   })
 
   it('rereads a same-version overflow once after a physical reconnect', async () => {

@@ -1,5 +1,5 @@
 /**
- * 应用事件 WebSocket 协议（/ws/events）。
+ * 应用事件 JSON 消息协议；由 /ws/client 上 Mux 的 events 流承载。
  *
  * client -> server（JSON 文本）：
  * - Thread subscribe 可附带 afterEntryId（canonical UUID；无 head 时省略）。

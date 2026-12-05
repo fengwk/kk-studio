@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ApplicationEventProvider } from '@/shared/app-events'
-import { FakeWebSocketHarness } from '@/test-support/fake-websocket'
+import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-channel'
 import { useResourceSync } from '../useResourceSync'
 
 const TREE = { kind: 'thread-tree', id: '11111111-2222-4333-8444-555555555555' } as const
@@ -16,9 +16,9 @@ describe('useResourceSync', () => {
     const rejected = new Error('read failed')
     const sync = vi.fn().mockRejectedValue(rejected)
     const onSyncError = vi.fn()
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const view = render(
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <ResourceSyncHarness options={{ sync, onSyncError }} />
       </ApplicationEventProvider>,
     )
@@ -35,9 +35,9 @@ describe('useResourceSync', () => {
   it('can skip sync on subscribed and handle resource errors without automatic retries', async () => {
     const sync = vi.fn()
     const onError = vi.fn()
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const view = render(
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <ResourceSyncHarness options={{ sync, syncOnSubscribed: false, onError }} />
       </ApplicationEventProvider>,
     )
@@ -60,9 +60,9 @@ describe('useResourceSync', () => {
   it('forwards snapshot-ref to the caller hook', async () => {
     const sync = vi.fn()
     const onSnapshotRef = vi.fn()
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const view = render(
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <ResourceSyncHarness options={{ sync, syncOnSubscribed: false, onSnapshotRef }} />
       </ApplicationEventProvider>,
     )
@@ -79,9 +79,9 @@ describe('useResourceSync', () => {
 
   it('falls back to an authoritative sync when the caller has no snapshot-ref handler', async () => {
     const sync = vi.fn()
-    const sockets = new FakeWebSocketHarness()
+    const sockets = new FakeApplicationEventChannelHarness()
     const view = render(
-      <ApplicationEventProvider url="ws://test/ws/events" socketFactory={sockets.factory}>
+      <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
         <ResourceSyncHarness options={{ sync, syncOnSubscribed: false }} />
       </ApplicationEventProvider>,
     )
