@@ -35,7 +35,6 @@ import java.util.concurrent.TimeoutException;
 /** Authenticated one-hop relay ingress; it never looks up or forwards to a remote daemon. */
 @Controller
 public final class ClusterRelayController {
-  private static final int MAX_PARAMETERS = 2048;
   private static final int MAX_BINARY_MESSAGE_SIZE = 16 * 1024;
   private static final long ACK_TIMEOUT_SECONDS = 10;
 
@@ -161,7 +160,8 @@ public final class ClusterRelayController {
     }
     String encoded = rawQuery.substring("metadata=".length());
     byte[] decoded = Base64.getUrlDecoder().decode(encoded);
-    if (decoded.length > MAX_PARAMETERS || !RelayTickets.encode(decoded).equals(encoded)) {
+    if (decoded.length > RelayNodeClient.MAX_PARAMETERS
+        || !RelayTickets.encode(decoded).equals(encoded)) {
       throw new IllegalArgumentException("Invalid relay metadata");
     }
     return decoded;

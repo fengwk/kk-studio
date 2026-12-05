@@ -46,7 +46,8 @@ public final class TempRelayAuthorization {
       @Nullable String createRequestHash,
       UUID operationId) {
     if (cwd == null
-        || cwd.indexOf('\0') >= 0
+        || cwd.getBytes(StandardCharsets.UTF_8).length > 2048
+        || cwd.codePoints().anyMatch(Character::isISOControl)
         || (!cwd.startsWith("/") && !WINDOWS_ABSOLUTE.matcher(cwd).matches())) {
       throw DomainException.validation("cwd", "Expected an absolute host directory");
     }

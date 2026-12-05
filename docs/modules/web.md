@@ -294,9 +294,11 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ### 点对点中转
 
-浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，带 `requestId`、`environmentId`、`publicKey` 和可选 `chatSpaceId`；收到同一 `requestId` 的 `relay-ticket-result` 后，使用其中的 `issued` 打开优先级 1 的 `relay`，没有 `issued` 表示拒绝。其 OPEN 参数是 `{ticketRef,targetEnvironmentId}`。Studio 在目标 Daemon 的外层连接上打开另一条同级 `relay`，传入 `{ticketRef,sourceKey,target,operation,expiresAt}`。`target` 是 `{environmentId,instanceId,generation,publicKey}`，`expiresAt` 是毫秒时间戳，密钥和引用均采用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。
+浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，共同字段为 `requestId`、浏览器 Noise `publicKey`、`chatSpaceId` 与 `mode`。`upload` 模式需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createRequestHash` 二选一；查询同一次上传时重用这些绑定重签票据。`read` 模式只需要 `receiptId`，目标 Environment 由 Storage 回执确定。`relay-ticket-result` 按 `requestId` 关联，包含 `issued` 或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
 
-Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点只使用一次内部 WebSocket 升级路径：`GET /internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}?metadata=<Base64URL>`。HMAC 绑定完整路径（含 query）、目标节点、时间戳和 nonce；接收节点只查本机已注册的 READY 连接。只有明确的 `409 NOT_OWNER` 才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
+浏览器使用 `issued` 在原连接上打开优先级 1 的 `relay`，OPEN 为 `{ticketRef,targetEnvironmentId}`。目标 owner 复核空间/放置或读取回执，只把其解析出来的上传 cwd、操作 ID、操作键，或读取条目 ID 传给 Daemon。`target` 包含 Environment、实例、路由代次和公钥，`expiresAt` 是毫秒时间戳；密钥和引用使用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。票据的 30 秒有效期限制新连接认证，不限制已受理流的上传时长。
+
+Studio 不解码内层 Noise 记录；两个方向独立泵送，任一端结束即关闭双向中转。跨节点只使用一次内部 WebSocket 升级路径：`GET /internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}?metadata=<Base64URL>`。HMAC 绑定完整路径（含 query）、目标节点、时间戳和 nonce；接收节点只查本机已注册的 READY 连接，并按受认证的 metadata 重新检查 Temp 权限。目标 owner 将已受理的上传授权与中转载体绑定；Daemon 的报告通过其已认证 `control` 流到达该 owner，按票据引用、当前路由和操作 ID 对账并调用 S2 登记。只有明确的 `409 NOT_OWNER` 才允许刷新路由一次，且不接受变化后的代次。Studio 对活动中转设 15 秒复核期限，访问变更、归档和账号停用通知触发提前复核；复核失败时关闭两侧流。
 
 底层准入与会话裁决由 [Platform Daemon 连接服务](platform.md#daemon-连接服务)负责，协议细节见 [Harness Environment](harness-environment.md)。
 

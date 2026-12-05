@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
@@ -47,6 +48,8 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @Autowired private PlatformTransactionManager transactionManager;
   // Exercise the port's access decision without loading the downstream ChatSpace composition root.
   @MockitoBean private ChatSpaceAccess access;
+  // The platform-only context does not have the product ports used by unrelated execution calls.
+  @MockitoBean private ChatSpaceRelations relations;
   @MockitoBean private StorageMaintenance maintenance;
 
   private final UUID owner = UUID.randomUUID();

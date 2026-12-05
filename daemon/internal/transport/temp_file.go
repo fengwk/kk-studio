@@ -128,6 +128,11 @@ func stageTempFile(stream io.Reader, writer *temp.Writer, upload temp.Upload) (t
 func serveTempRead(stream *mux.Stream, manager *temp.Manager, entryID string) bool {
 	file, receipt, release, err := manager.OpenRead(entryID)
 	if err != nil {
+		// An authorized receipt refers to a prior publication. If this host
+		// no longer has its manifest record, the file is unavailable here.
+		if errors.Is(err, temp.ErrNotPublished) {
+			err = temp.ErrRemoved
+		}
 		rejectTempFile(stream, err)
 		return false
 	}
