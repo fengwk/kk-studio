@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
-import type { InteractionInput, InteractionPageDTO } from '@/shared/api/generated/contracts'
+import type { HarnessThreadSnapshotDTO, HarnessToolInputResultDTO, InteractionInput, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { makeSettingsDto, makeSettingsSchema } from '@/test-support/settings-test-fixtures'
@@ -48,7 +48,22 @@ const workspaceInput: InteractionInput = {
 }
 const firstPagePath = '/api/harness/interactions?limit=20'
 const nextPagePath = '/api/harness/interactions?cursor=more&limit=20'
-const inputPath = `/api/harness/threads/${pluginInput.threadId}/tool-invocations/${pluginInput.toolInvocationId}/input`
+const snapshotPath = `/api/harness/threads/${pluginInput.threadId}`
+const inputPath = `${snapshotPath}/tool-invocations/${pluginInput.toolInvocationId}/input`
+const pluginTurnId = '47900000-0000-4000-8000-000000000001'
+const pluginSnapshot: HarnessThreadSnapshotDTO = {
+  version: '1',
+  thread: {
+    threadId: pluginInput.threadId, parentThreadId: pluginInput.rootThreadId, name: '插件子任务',
+    sessionId: pluginInput.sessionId, rootThreadId: pluginInput.rootThreadId, headEntryId: 'head',
+    status: 'WAITING', executionControl: 'RUNNABLE', yoloEnabled: false,
+    branchSettings: { agentName: 'plugin-agent', execution: { driver: 'builtin', settings: { modelName: 'plugin-model' } } },
+    nextCommandSequence: '1', version: '1', createdAt: pluginInput.createdAt, updatedAt: pluginInput.createdAt,
+  },
+  activeTurnId: pluginTurnId,
+  baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null, generationFailures: [],
+  toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
+}
 const page = (response: InteractionPageDTO) => Response.json(response)
 
 // The mixed account feed may start with only Workspace items; keep its cursor but never render those cards.
@@ -62,11 +77,12 @@ it('filters Workspace interactions across pages and submits the plugin questionn
     if (path === '/api/me/plugins') return Response.json([])
     if (path === firstPagePath) return page({ items: workspacePage, total: answered ? 21 : 22, nextCursor: 'more' })
     if (path === nextPagePath) return page({ items: answered ? [workspaceInput] : [workspaceInput, pluginInput], total: answered ? 21 : 22 })
+    if (path === snapshotPath && init.method === 'GET') return Response.json(pluginSnapshot)
     if (path === inputPath && init.method === 'POST') {
       answered = true
       const { submissionId } = JSON.parse(String(init.body))
       return Response.json({ threadId: pluginInput.threadId, toolInvocationId: pluginInput.toolInvocationId,
-        submissionId, actor: 'account', acceptedAt: pluginInput.createdAt + 1, materialized: false })
+        submissionId, actor: 'account', acceptedAt: pluginInput.createdAt + 1, materialized: false } satisfies HarnessToolInputResultDTO)
     }
     throw new Error(`Unexpected request: ${path}`)
   })
@@ -86,9 +102,13 @@ it('filters Workspace interactions across pages and submits the plugin questionn
   await user.click(dialog.getByRole('radio', { name: '确认方案' }))
   await user.click(dialog.getByRole('button', { name: '提交回答' }))
   await waitFor(() => expect(dialog.queryByText('确认插件操作？')).not.toBeInTheDocument())
+  expect(fetch).toHaveBeenCalledWith(snapshotPath, expect.objectContaining({ method: 'GET' }))
   const posts = fetch.mock.calls.filter(([, init]) => init.method === 'POST')
   expect(posts.map(([path, init]) => [path, JSON.parse(String(init.body))])).toEqual([
-    [inputPath, { type: 'ANSWER', submissionId: expect.any(String), answers: [['确认方案']] }],
+    [inputPath, {
+      type: 'ANSWER', submissionId: expect.any(String), turnId: pluginTurnId,
+      questionId: pluginInput.toolInvocationId, answers: [['确认方案']],
+    }],
   ])
   expect(queryClient.getQueryCache().findAll({ queryKey: queryKeys.interactions.all })).toEqual([])
   expect(fetch.mock.calls.every(([path]) => !path.startsWith('/api/workspaces'))).toBe(true)

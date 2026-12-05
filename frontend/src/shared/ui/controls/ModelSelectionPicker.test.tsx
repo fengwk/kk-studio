@@ -5,6 +5,7 @@ import type { ModelDTO } from '@/shared/api/generated/contracts'
 
 const models: ModelDTO[] = [
   {
+    id: 'de507000-0000-4000-8000-000000000001',
     type: 'MODEL',
     name: 'solo',
     providerName: 'provider',
@@ -22,6 +23,7 @@ const models: ModelDTO[] = [
     updatedAt: 0,
   },
   {
+    id: 'de507000-0000-4000-8000-000000000002',
     type: 'GROUP',
     name: 'group',
     description: null,

@@ -9,24 +9,29 @@ import {
 import { makeSettingsDto } from '@/test-support/settings-test-fixtures'
 
 describe('system settings draft codec', () => {
-  // 默认关闭和清空代理都必须明确发送 null；绕过列表保留为字符串，不能产生模块覆盖。
-  it('round-trips direct connections and serializes only the two backend proxy fields', () => {
+  // 代理地址可清空为 null；绕过规则与内网目的地分别作为字符串保存。
+  it('round-trips direct connections and keeps private destinations independent of the proxy', () => {
     const dto = makeSettingsDto()
     const draft = settingsSectionsToDraft(dto)
-    expect(draft.backendNetwork).toEqual({ proxyUrl: '', noProxyHosts: 'localhost,127.*,::1' })
+    expect(draft.backendNetwork).toEqual({
+      proxyUrl: '', noProxyHosts: 'localhost,127.*,::1', allowedPrivateDestinations: '',
+    })
     expect(assembleSettingsUpdate(draft, dto.version).backendNetwork).toEqual(dto.backendNetwork)
 
     draft.backendNetwork.proxyUrl = '  http://proxy.internal:8080  '
     draft.backendNetwork.noProxyHosts = 'localhost,127.*,::1,minio,*.internal'
+    draft.backendNetwork.allowedPrivateDestinations = 'api.internal'
     expect(assembleSettingsUpdate(draft, dto.version).backendNetwork).toEqual({
       proxyUrl: 'http://proxy.internal:8080',
       noProxyHosts: 'localhost,127.*,::1,minio,*.internal',
+      allowedPrivateDestinations: 'api.internal',
     })
     draft.backendNetwork.proxyUrl = '   '
     draft.backendNetwork.noProxyHosts = ''
     expect(assembleSettingsUpdate(draft, dto.version).backendNetwork).toEqual({
       proxyUrl: null,
       noProxyHosts: '',
+      allowedPrivateDestinations: 'api.internal',
     })
   })
 

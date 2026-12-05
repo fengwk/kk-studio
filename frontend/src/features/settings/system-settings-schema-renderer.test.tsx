@@ -39,6 +39,7 @@ function catalogModel(): ModelDTO {
   return {
     providerName: 'minimax',
     type: 'MODEL',
+    id: '00000000-0000-4000-8000-000000000001',
     name: 'MiniMax',
     modelId: 'minimax-model-id',
     description: null,

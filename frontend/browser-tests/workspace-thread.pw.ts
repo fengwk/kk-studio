@@ -1,6 +1,7 @@
 import type { BrowserContext } from '@playwright/test'
 import { expect, test, type Page } from './fixture'
 import { routeApplicationEvents } from './application-events-mux'
+import type { AgentDTO } from '@/shared/api/generated/contracts'
 
 const harness = '/browser-tests/workspace-thread-harness.html'
 const spaceId = '10000000-0000-4000-8000-000000000001'
@@ -11,8 +12,9 @@ const ids = ['10000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-00
 const secondThreadId = '10000000-0000-4000-8000-000000000009'
 const secondSessionId = '10000000-0000-4000-8000-000000000010'
 const inspectionChildThreadId = '10000000-0000-4000-8000-000000000011'
+const assistantAgentId = '10000000-0000-4000-8000-000000000012'
 const execution = { driver: 'builtin', settings: { modelName: 'Code model', variant: 'max' } }
-const branchSettings = { agentName: 'assistant', execution, environmentName: null }
+const branchSettings = { agentName: 'assistant', execution }
 const api = `/api/workspaces/${spaceId}`
 const referenceMessage = '对比三种缓存 ID 方案对 prompt cache 命中率的影响。'
 
@@ -22,9 +24,9 @@ async function captureWidths(page: Page, state: string) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(async () => (await panel.boundingBox())?.width).toBe(width)
     if (width === 320 && state === 'draft') {
-      const environment = page.getByRole('button', { name: 'Environment', exact: true })
-      await expect(environment).toHaveText('None')
-      expect(await environment.locator('span').evaluate(label => label.scrollWidth - label.clientWidth)).toBe(0)
+      const permission = page.getByRole('button', { name: 'Permission mode' })
+      await expect(permission).toHaveText('Default')
+      expect(await permission.locator('span').evaluate(label => label.scrollWidth - label.clientWidth)).toBe(0)
       const footerLine = panel.locator('.thread-status-line')
       await expect(footerLine).toHaveCSS('overflow-x', 'auto')
       expect(await footerLine.evaluate(line => {
@@ -53,6 +55,30 @@ async function serve(target: Page | BrowserContext, { agents = true, admin = fal
     const json = (value: unknown) => route.fulfill({ json: value })
     if (path === '/api/auth/me') return json({ id: 'user', username: 'tester', role: admin ? 'ADMIN' : 'USER', enabled: true })
     if (path === '/api/platform/agent-summaries') return json(agents ? [{ name: 'assistant', driver: 'builtin', modelName: 'Code model', variant: 'max' }] : [])
+    if (path === '/api/platform/agents') {
+      const agent: AgentDTO = {
+        id: assistantAgentId,
+        name: 'assistant',
+        description: null,
+        driver: 'builtin',
+        systemPrompt: null,
+        defaultModelId: null,
+        variant: 'max',
+        tools: [],
+        skills: [],
+        subagentIds: [],
+        runtime: null,
+        model: null,
+        effort: null,
+        nativeAgent: null,
+        launchArgs: [],
+        archived: false,
+        version: '1',
+        createdAt: 1790812800,
+        updatedAt: 1790812800,
+      }
+      return json(agents ? [agent] : [])
+    }
     if (path === '/api/platform/model-summaries') return json([{ name: 'Code model', type: 'MODEL', defaultVariant: 'max', variantIds: ['max'] }])
     if (path === '/api/platform/models' || path === '/api/platform/environment-summaries') return json([])
     if (path === '/api/harness/interactions') return json({ items: [], total: 0, nextCursor: null })
@@ -256,7 +282,7 @@ for (const scenario of ['available', 'admin', 'user'] as const) {
         path: `${api}/sessions`,
         key: draftId,
         body: {
-          agentName: 'assistant',
+          agentName: assistantAgentId,
           message: [{ type: 'TEXT', text: referenceMessage }],
         },
       })
@@ -265,8 +291,7 @@ for (const scenario of ['available', 'admin', 'user'] as const) {
       await expect(page.getByRole('button', { name: 'Session Agent' })).toHaveCount(0)
       await expect(page.getByText('No Agents available')).toBeVisible()
       const link = page.getByRole('link', { name: 'Agent settings' })
-      if (scenario === 'admin') await expect(link).toHaveAttribute('href', '/settings/agents')
-      else await expect(link).toHaveCount(0)
+      await expect(link).toHaveAttribute('href', '/settings/agents')
       expect(posts).toHaveLength(0)
       await captureWidths(page, `no-agent-${scenario}`)
     }
@@ -385,7 +410,8 @@ test('a determined application rejection allows correcting and resending the fir
   expect(posts[0].body).toMatchObject({ message: [{ type: 'TEXT', text: 'Request the server rejects' }] })
   expect(posts[1].body).toMatchObject({ message: [{ type: 'TEXT', text: 'Corrected first message' }] })
   expect(posts[0].key).toBe(draftId)
-  expect(posts[1].key).toBe(draftId)
+  expect(posts[1].key).not.toBe(draftId)
+  expect(posts[1].key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
 })
 
 test('an invalid folder leaves the unsent draft and explains the failure', async ({ page }) => {

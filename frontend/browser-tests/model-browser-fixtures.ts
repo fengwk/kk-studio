@@ -10,6 +10,7 @@ import type {
  * 候选价格完整且包含 TTL/推理/覆盖/倍率，用来验证一键填入的全部可写字段。
  */
 export const FIXTURE_PROVIDER: ProviderDTO = {
+  id: '00000000-0000-4000-8000-000000001001',
   name: 'acme',
   description: 'Offline fixture provider',
   providerType: 'openai',
@@ -25,6 +26,7 @@ export const FIXTURE_PROVIDER: ProviderDTO = {
 }
 
 const FIXTURE_MAIN_MODEL: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000001002',
   name: 'main',
   type: 'MODEL',
   description: 'Primary fixture model',
@@ -54,6 +56,7 @@ const FIXTURE_MAIN_MODEL: ModelDTO = {
 }
 
 const FIXTURE_BACKUP_MODEL: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000001003',
   name: 'backup',
   type: 'MODEL',
   description: 'Backup fixture model',
@@ -83,6 +86,7 @@ const FIXTURE_BACKUP_MODEL: ModelDTO = {
 }
 
 const FIXTURE_GROUP: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000001004',
   name: 'coding',
   type: 'GROUP',
   description: 'Ordered coding fallback',
@@ -113,6 +117,7 @@ export const FIXTURE_MODELS: ModelDTO[] = [
 ]
 
 export const FIXTURE_CREATED_MODEL: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000001005',
   name: 'new-model',
   type: 'MODEL',
   description: null,

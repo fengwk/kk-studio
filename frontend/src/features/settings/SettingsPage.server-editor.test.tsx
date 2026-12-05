@@ -115,7 +115,7 @@ describe('SettingsPage server editor', () => {
 
     await userEvent.click(await serverTab('后端网络'))
     const panel = screen.getByRole('region', { name: '设置内容' })
-    expect(within(panel).getAllByRole('textbox')).toHaveLength(2)
+    expect(within(panel).getAllByRole('textbox')).toHaveLength(3)
     expect(within(panel).queryByRole('switch')).not.toBeInTheDocument()
     expect(within(panel).getByLabelText('代理地址')).toHaveAttribute('placeholder', '直连')
     const proxyHelp = within(panel).getByRole('button', { name: '帮助：代理地址' })
@@ -126,14 +126,18 @@ describe('SettingsPage server editor', () => {
     )
     const proxy = within(panel).getByLabelText('代理地址')
     const bypass = within(panel).getByLabelText('代理绕过规则')
+    const allowedPrivateDestinations = within(panel).getByLabelText('允许的内网目的地')
     expect(proxy).toHaveValue('')
     expect(proxy).toHaveAttribute('maxlength', '2048')
     expect(bypass).toHaveValue('localhost,127.*,::1')
     expect(bypass).toHaveAttribute('maxlength', '4096')
+    expect(allowedPrivateDestinations).toHaveValue('')
+    expect(allowedPrivateDestinations).toHaveAttribute('maxlength', '4096')
 
     await userEvent.type(proxy, 'http://proxy.internal:8080')
     await userEvent.clear(bypass)
     await userEvent.type(bypass, 'localhost,127.*,::1,minio,*.internal')
+    await userEvent.type(allowedPrivateDestinations, 'api.internal,10.0.0.0/8')
     await userEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(screen.getByText('所有更改已保存')).toBeInTheDocument())
     const sections = {
@@ -149,6 +153,7 @@ describe('SettingsPage server editor', () => {
       backendNetwork: {
         proxyUrl: 'http://proxy.internal:8080',
         noProxyHosts: 'localhost,127.*,::1,minio,*.internal',
+        allowedPrivateDestinations: 'api.internal,10.0.0.0/8',
       },
       expectedVersion: initial.version,
     })
@@ -158,7 +163,11 @@ describe('SettingsPage server editor', () => {
     await waitFor(() => expect(screen.getByText('所有更改已保存')).toBeInTheDocument())
     expect(mocks.update.mock.calls[1]![0]).toEqual({
       ...sections,
-      backendNetwork: { proxyUrl: null, noProxyHosts: 'localhost,127.*,::1,minio,*.internal' },
+      backendNetwork: {
+        proxyUrl: null,
+        noProxyHosts: 'localhost,127.*,::1,minio,*.internal',
+        allowedPrivateDestinations: 'api.internal,10.0.0.0/8',
+      },
       expectedVersion: '1',
     })
     expect(screen.getByLabelText('代理地址')).toHaveValue('')

@@ -42,6 +42,7 @@ export function makeSettingsDto(overrides: { version?: string } = {}): SystemSet
     backendNetwork: {
       proxyUrl: null,
       noProxyHosts: 'localhost,127.*,::1',
+      allowedPrivateDestinations: '',
     },
     mux: {
       stunUrls: ['stun:stun.cloudflare.com:3478'],
@@ -332,7 +333,7 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
             key: 'backendNetwork.proxy',
             labelKey: 'settings.section.backendNetwork.proxy.title',
             descriptionKey: 'settings.section.backendNetwork.proxy.description',
-               fields: [
+            fields: [
               {
                 path: 'backendNetwork.proxyUrl',
                 labelKey: 'settings.field.backendNetwork.proxyUrl',
@@ -347,6 +348,23 @@ export function makeSettingsSchema(): SystemSettingsSchemaDTO {
                 path: 'backendNetwork.noProxyHosts',
                 labelKey: 'settings.field.backendNetwork.noProxyHosts',
                 hintKey: 'settings.field.backendNetwork.noProxyHosts.hint',
+                type: 'TEXT',
+                nullable: false,
+                min: null,
+                max: 4096,
+                options: null,
+              },
+            ],
+          },
+          {
+            key: 'backendNetwork.destinations',
+            labelKey: 'settings.section.backendNetwork.destinations.title',
+            descriptionKey: 'settings.section.backendNetwork.destinations.description',
+            fields: [
+              {
+                path: 'backendNetwork.allowedPrivateDestinations',
+                labelKey: 'settings.field.backendNetwork.allowedPrivateDestinations',
+                hintKey: 'settings.field.backendNetwork.allowedPrivateDestinations.hint',
                 type: 'TEXT',
                 nullable: false,
                 min: null,
