@@ -29,7 +29,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`i
 ### Agent 上下文
 
 `agent.context` 按调用传入的绝对 `cwd` 读取宿主上下文，不执行技能或安装器。技能来自
-`~/.agents/skills/*/SKILL.md` 和 `<cwd>/.agents/skills/*/SKILL.md`，使用 YAML front matter 的
+`~/.agents/skills/*/SKILL.md` 和 `<cwd>/.agents/skills/*/SKILL.md`，使用单一 YAML front matter 文档中的
 `name` 与 `description`；同名时项目技能优先。每个技能根最多扫描 512 项、读取 128 个技能，每个技能文件最多
 64 KiB。技能根内只允许不越界的相对符号链接。Daemon 每次调用重新检查文件和目录，只按文件内容缓存解析后的技能元数据；
 修改、替换或删除源文件在下次调用生效。

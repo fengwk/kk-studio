@@ -84,8 +84,11 @@ public final class SchemaJsonCodec {
 
   private static ObjectNode writeSchema(SchemaElement schema) {
     ObjectNode target = NODES.objectNode();
-    if (schema instanceof StringSchema) {
+    if (schema instanceof StringSchema stringSchema) {
       target.put("type", "string");
+      if (stringSchema.minLength() != null) {
+        target.put("minLength", stringSchema.minLength());
+      }
     } else if (schema instanceof IntegerSchema) {
       target.put("type", "integer");
     } else if (schema instanceof NumberSchema) {
@@ -96,9 +99,15 @@ public final class SchemaJsonCodec {
       target.put("type", "string");
       ArrayNode values = target.putArray("enum");
       enumSchema.values().forEach(values::add);
+      if (enumSchema.minLength() != null) {
+        target.put("minLength", enumSchema.minLength());
+      }
     } else if (schema instanceof ArraySchema arraySchema) {
       target.put("type", "array");
       target.set("items", writeSchema(arraySchema.items()));
+      if (arraySchema.maxItems() != null) {
+        target.put("maxItems", arraySchema.maxItems());
+      }
     } else if (schema instanceof ObjectSchema objectSchema) {
       return writeObjectSchema(
           objectSchema.description(),
@@ -196,11 +205,12 @@ public final class SchemaJsonCodec {
     String description = optionalText(node, "description", context);
     switch (type) {
       case "string" -> {
-        Set<String> allowed = Set.of("type", "description", "enum");
+        Set<String> allowed = Set.of("type", "description", "enum", "minLength");
         rejectUnknownFields(node, allowed, context);
+        Integer minLength = optionalNonNegativeInt(node, "minLength", context);
         JsonNode enumNode = node.get("enum");
         if (enumNode == null) {
-          return constructStringSchema(description);
+          return constructStringSchema(description, minLength);
         }
         if (!enumNode.isArray()) {
           throw new IllegalArgumentException(context + " 'enum' must be an array");
@@ -225,7 +235,7 @@ public final class SchemaJsonCodec {
           values.add(text);
           enumIndex++;
         }
-        return constructEnumSchema(description, values);
+        return constructEnumSchema(description, values, minLength);
       }
       case "integer" -> {
         Set<String> allowed = Set.of("type", "description");
@@ -243,12 +253,13 @@ public final class SchemaJsonCodec {
         return constructBooleanSchema(description);
       }
       case "array" -> {
-        Set<String> allowed = Set.of("type", "description", "items");
+        Set<String> allowed = Set.of("type", "description", "items", "maxItems");
         rejectUnknownFields(node, allowed, context);
+        Integer maxItems = optionalNonNegativeInt(node, "maxItems", context);
         JsonNode items = node.get("items");
         ObjectNode itemsObject = requiredObject(items, context + " items");
         SchemaElement itemsSchema = readSchemaElement(itemsObject, context + " items");
-        return constructArraySchema(description, itemsSchema);
+        return constructArraySchema(description, itemsSchema, maxItems);
       }
       case "object" -> {
         Set<String> allowed =
@@ -285,17 +296,18 @@ public final class SchemaJsonCodec {
     }
   }
 
-  private static StringSchema constructStringSchema(String description) {
+  private static StringSchema constructStringSchema(String description, Integer minLength) {
     try {
-      return new StringSchema(description);
+      return new StringSchema(description, minLength);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("string schema invalid: " + error.getMessage(), error);
     }
   }
 
-  private static EnumSchema constructEnumSchema(String description, List<String> values) {
+  private static EnumSchema constructEnumSchema(
+      String description, List<String> values, Integer minLength) {
     try {
-      return new EnumSchema(description, List.copyOf(values));
+      return new EnumSchema(description, List.copyOf(values), minLength);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("enum schema invalid: " + error.getMessage(), error);
     }
@@ -325,9 +337,10 @@ public final class SchemaJsonCodec {
     }
   }
 
-  private static ArraySchema constructArraySchema(String description, SchemaElement items) {
+  private static ArraySchema constructArraySchema(
+      String description, SchemaElement items, Integer maxItems) {
     try {
-      return new ArraySchema(description, items);
+      return new ArraySchema(description, items, maxItems);
     } catch (IllegalArgumentException error) {
       throw new IllegalArgumentException("array schema invalid: " + error.getMessage(), error);
     }
@@ -406,6 +419,18 @@ public final class SchemaJsonCodec {
         throw new IllegalArgumentException(context + " unknown field: '" + name + "'");
       }
     }
+  }
+
+  private static Integer optionalNonNegativeInt(ObjectNode node, String field, String context) {
+    JsonNode value = node.get(field);
+    if (value == null) {
+      return null;
+    }
+    if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
+      throw new IllegalArgumentException(
+          context + " '" + field + "' must be a non-negative integer");
+    }
+    return value.intValue();
   }
 
   private static String requiredText(JsonNode node, String field, String context) {

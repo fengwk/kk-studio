@@ -84,6 +84,43 @@ func TestAgentContextDanglingGlobalRulesDirectory(t *testing.T) {
 	assertContextError(t, invoke(map[string]any{"cwd": cwd, "skillNames": []string{}}), "read rule file")
 }
 
+// Missing HOME is an error rather than a fallback to the process working directory.
+func TestAgentContextMissingHome(t *testing.T) {
+	_, cwd, invoke := agentContextFixture(t)
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertContextError(t, invoke(map[string]any{"cwd": cwd, "skillNames": []string{}}), "daemon user home directory is unavailable")
+}
+
+// An absolute cwd must still identify an existing directory on the daemon host.
+func TestAgentContextInvalidWorkingDirectory(t *testing.T) {
+	_, cwd, invoke := agentContextFixture(t)
+	file := filepath.Join(cwd, "file")
+	writeContextFile(t, file, "not a directory")
+	for _, path := range []string{filepath.Join(cwd, "missing"), file} {
+		assertContextError(t, invoke(map[string]any{"cwd": path, "skillNames": []string{}}), "open project directory")
+	}
+}
+
+// Neither invalid YAML nor a valid first document followed by another document is usable.
+func TestAgentContextRejectsInvalidFrontMatter(t *testing.T) {
+	for _, tc := range []struct {
+		name, frontMatter, want string
+	}{
+		{"syntax", "name: one\ndescription: [unterminated\n", "invalid YAML front matter"},
+		{"multiple documents", "name: one\ndescription: First\n...\n--- # second document\nname: two\ndescription: Second\n", "YAML front matter must contain exactly one document"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, cwd, invoke := agentContextFixture(t)
+			writeContextFile(t, contextSkillPath(cwd, "one"), "---\n"+tc.frontMatter+"---\n")
+			assertContextError(t, invoke(map[string]any{"cwd": cwd, "skillNames": []string{"one"}}), tc.want)
+		})
+	}
+}
+
 // Oversized sources and failed rule reads never produce a successful partial context.
 func TestAgentContextLimitsAndReadFailures(t *testing.T) {
 	for _, tc := range []struct {
