@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -137,6 +138,7 @@ import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -145,6 +147,7 @@ import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 /**
  * DatabaseTurnResolver 契约：精确的 branch 引用（无回退）、不可变的 EnvironmentId 路由、严格有序的工具/skill 能力、唯一的 registry
@@ -1068,8 +1071,9 @@ class DatabaseTurnResolverTest {
     ProviderFactory factory = fixture.resolverProviderFactory();
     JdkHttpSseTransport transport = mock(JdkHttpSseTransport.class);
     when(factory.create(any())).thenReturn(new OpenAiResponsesProviderAdapter(transport, null));
-    Entry root = fixture.path(settings("default")).head();
-    Entry turn = turnEntry(id(997), root.id(), settings("default"));
+    EntryPath acceptedPath = fixture.path(settings("default"));
+    Entry root = acceptedPath.root();
+    Entry turn = acceptedPath.head();
     Entry user = userEntry(id(998), turn.id(), "first user");
     EntryPath path = new EntryPath(List.of(root, turn, user));
     ModelRequestSpec spec = fixture.resolved(path);
@@ -1099,7 +1103,7 @@ class DatabaseTurnResolverTest {
 
     Entry reply = assistantEntry(id(999), user.id(), "first reply");
     Entry end = turnEnd(id(1000), reply.id(), turn.id());
-    Entry nextTurn = turnEntry(id(1001), end.id(), settings("default"));
+    Entry nextTurn = fixture.turnEntry(id(1001), end.id(), settings("default"));
     EntryPath nextPath =
         new EntryPath(
             List.of(
@@ -2095,12 +2099,13 @@ class DatabaseTurnResolverTest {
             "compact",
             pricing()));
     narrow.compactionModel(compactor);
+    EntryPath narrowPath = narrow.path(settings("default"));
     assertInstanceOf(
         TurnResolver.CompactionRequired.class,
-        narrow.resolver.resolve(THREAD_ID, SESSION_ID, path, null));
+        narrow.resolver.resolve(THREAD_ID, SESSION_ID, narrowPath, null));
     // 未配置压缩模型时沿用对话窗口，因此同一估算可以正常解析（压缩模型不参与）。
     narrow.compactionModel(null);
-    narrow.resolvedResult(path, null);
+    narrow.resolvedResult(narrowPath, null);
   }
 
   @Test
@@ -2313,14 +2318,17 @@ class DatabaseTurnResolverTest {
     model.put("ownerId", OWNER_ID.toString());
     model.put("providerId", id(9400).toString());
     model.put("providerType", fixture.provider.providerType().wireValue());
-    model.put("name", "model");
-    model.put("modelId", "wire-model");
+    ModelSelection selection = BuiltinExecution.model(settings.execution());
+    model.put("name", selection.modelName());
+    model.put(
+        "modelId", selection.modelName().equals("model") ? "wire-model" : selection.modelName());
     model.put("kind", "MODEL");
     model.put("version", 0);
-    model.put("variant", "default");
+    model.put("variant", selection.variant());
     model.putObject("config");
-    when(fixture.modelConfigParser.parse("{}"))
-        .thenAnswer(call -> fixture.modelConfigParser.parse("model-config"));
+    doAnswer(call -> fixture.modelConfigParser.parse("model-config"))
+        .when(fixture.modelConfigParser)
+        .parse("{}");
     var frozenSubagents = parameters.putArray("subagents");
     for (int i = 0; i < subagents.size(); i++) {
       SubagentBinding subagent = subagents.get(i);
@@ -2372,6 +2380,7 @@ class DatabaseTurnResolverTest {
     private ModelSelection compactionModel;
     private Agent agent;
     private final AgentConfigDTO agentConfig = new AgentConfigDTO();
+    private final Map<String, String> subagentDescriptions = new HashMap<>();
     private Provider provider;
     private final ProviderFactory providerFactory = mock(ProviderFactory.class);
 
@@ -2638,6 +2647,7 @@ class DatabaseTurnResolverTest {
     }
 
     private void subagent(String name, String description) {
+      subagentDescriptions.put(name, description);
       Agent subagent =
           Agent.builder().ownerUserId(OWNER_ID).name(name).description(description).build();
       when(agents.getByName(OWNER_ID, name)).thenReturn(subagent);
@@ -2767,17 +2777,87 @@ class DatabaseTurnResolverTest {
     }
 
     private EntryPath path(BranchSettings settings) {
-      return rootPath(settings);
+      return frozenTurnPath(this, settings, frozenSubagents());
+    }
+
+    private Entry turnEntry(UUID entryId, UUID parentId, BranchSettings settings) {
+      TurnIdentity template = ((TurnStartPayload) path(settings).head().payload()).identity();
+      TurnIdentity identity =
+          new TurnIdentity(
+              template.turnId(),
+              template.actorId(),
+              template.agent(),
+              template.placement(),
+              template.authorizationSource(),
+              parentId);
+      return new Entry(
+          entryId,
+          SESSION_ID,
+          parentId,
+          new TurnStartPayload(
+              TurnStartReason.INPUT, settings, THREAD_ID, null, null, null, null, null, identity),
+          NOW);
+    }
+
+    private List<SubagentBinding> frozenSubagents() {
+      return agentConfig.getSubagents().stream()
+          .filter(subagentDescriptions::containsKey)
+          .map(name -> new SubagentBinding(name, subagentDescriptions.get(name)))
+          .toList();
+    }
+
+    private EntryPath acceptedPath(EntryPath path) {
+      Entry open = path.openTurnStart().orElse(null);
+      if (open == null || !(open.payload() instanceof TurnStartPayload start)) {
+        return path;
+      }
+      if (start.identity() != null) {
+        return path;
+      }
+      TurnIdentity template =
+          ((TurnStartPayload)
+                  frozenTurnPath(this, start.settings(), frozenSubagents()).head().payload())
+              .identity();
+      TurnIdentity identity =
+          new TurnIdentity(
+              template.turnId(),
+              template.actorId(),
+              template.agent(),
+              template.placement(),
+              template.authorizationSource(),
+              open.parentEntryId());
+      List<Entry> entries = new ArrayList<>(path.entries());
+      int index =
+          IntStream.range(0, entries.size())
+              .filter(position -> entries.get(position).id().equals(open.id()))
+              .findFirst()
+              .orElseThrow();
+      TurnStartPayload identified =
+          new TurnStartPayload(
+              start.reason(),
+              start.settings(),
+              start.ownerThreadId(),
+              start.contextWindow(),
+              start.maxOutputTokens(),
+              start.compaction(),
+              start.executedSelection(),
+              start.capabilities(),
+              identity);
+      entries.set(
+          index,
+          new Entry(
+              open.id(), open.sessionId(), open.parentEntryId(), identified, open.createdAt()));
+      return new EntryPath(entries);
     }
 
     private LiveTurnPlan planLive(EntryPath path) {
-      return resolver.planLive(THREAD_ID, SESSION_ID, path);
+      return resolver.planLive(THREAD_ID, SESSION_ID, acceptedPath(path));
     }
 
     private LiveTurnPlan.Planned plannedWithSettings(EntryPath path, BranchSettings settings) {
       return assertInstanceOf(
           LiveTurnPlan.Planned.class,
-          resolver.planLiveWithSettings(THREAD_ID, SESSION_ID, path, settings));
+          resolver.planLiveWithSettings(THREAD_ID, SESSION_ID, acceptedPath(path), settings));
     }
 
     private LiveTurnPlan.Planned planned(EntryPath path) {
@@ -2798,18 +2878,21 @@ class DatabaseTurnResolverTest {
 
     private TurnResolver.CompactionResolved resolvedCompaction(
         EntryPath path, CompactionPreparation preparation) {
-      TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
+      TurnResolver.Result result =
+          resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath(path), preparation);
       return assertInstanceOf(TurnResolver.CompactionResolved.class, result);
     }
 
     private TurnResolver.Resolved resolvedResult(
         EntryPath path, CompactionPreparation preparation) {
-      TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, preparation);
+      TurnResolver.Result result =
+          resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath(path), preparation);
       return assertInstanceOf(TurnResolver.Resolved.class, result, result::toString);
     }
 
     private TurnResolver.Rejected rejected(EntryPath path) {
-      TurnResolver.Result result = resolver.resolve(THREAD_ID, SESSION_ID, path, null);
+      TurnResolver.Result result =
+          resolver.resolve(THREAD_ID, SESSION_ID, acceptedPath(path), null);
       return assertInstanceOf(TurnResolver.Rejected.class, result);
     }
 
