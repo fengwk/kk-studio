@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -46,21 +45,20 @@ type pluginFile struct {
 
 func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity, request executionipc.Request,
 	forward executionipc.Handler, transfer pluginCallForward, networks *networkRuntimeStore, storage *temp.Manager, tempDir string) (json.RawMessage, error) {
-	if transfer == nil {
-		return nil, executionipc.ErrUnavailable
-	}
 	if len(request.Args) == 0 {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	target, name, err := toolcli.TargetTool(request.Args[0])
-	if err != nil {
+	if _, _, err := toolcli.TargetTool(request.Args[0]); err != nil {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	listed, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginList, Args: []string{target}})
+	if len(request.Files) == 0 {
+		return forward(ctx, identity, request)
+	}
+	listed, err := forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginList})
 	if err != nil {
 		return nil, err
 	}
-	schema, err := exactPluginSchema(listed, target, name)
+	schema, err := exactPluginSchema(listed, request.Args[0])
 	if err != nil {
 		return nil, executionipc.ErrInvalidArguments
 	}
@@ -68,10 +66,14 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	if err != nil {
 		return nil, executionipc.ErrInvalidArguments
 	}
-	if len(files) == 0 {
-		return forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: append([]string{request.Args[0]}, args...)})
+	invokeArgs := append([]string{request.Args[0]}, args...)
+	if protocol.ValidateExecutionArguments(string(executionipc.PluginCall), invokeArgs) != nil {
+		return nil, executionipc.ErrInvalidArguments
 	}
-	if networks == nil || storage == nil {
+	if len(files) == 0 {
+		return forward(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: invokeArgs})
+	}
+	if transfer == nil || networks == nil || storage == nil {
 		return nil, executionipc.ErrUnavailable
 	}
 	opened, err := openPluginFiles(files)
@@ -82,7 +84,7 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 
 	operation := &protocol.PluginTransfer{Phase: protocol.PluginTransferPhase_PLUGIN_TRANSFER_RESERVE}
 	reserveArgs := make([]string, 0, len(opened)+1)
-	reserveArgs = append(reserveArgs, target)
+	reserveArgs = append(reserveArgs, request.Args[0])
 	for _, file := range opened {
 		metadata, marshalErr := json.Marshal(file.meta)
 		if marshalErr != nil {
@@ -93,12 +95,12 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	reserveRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: reserveArgs}
 	reserved, err := transfer(ctx, identity, reserveRequest, operation)
 	if err != nil {
-		bestEffortPluginAbort(identity, target, operation, transfer)
+		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
 		return nil, err
 	}
 	uploads, err := parsePluginUploads(reserved, opened)
 	if err != nil {
-		bestEffortPluginAbort(identity, target, operation, transfer)
+		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
 		return nil, executionipc.ErrInvalidArguments
 	}
 	for i, upload := range uploads {
@@ -106,15 +108,14 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 			continue
 		}
 		if err := putPluginFile(ctx, networks, opened[i], upload); err != nil {
-			bestEffortPluginAbort(identity, target, operation, transfer)
-			return nil, errors.New("plugin file upload failed")
+			bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
+			return json.RawMessage(`{"error":true}`), nil
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		bestEffortPluginAbort(identity, target, operation, transfer)
+		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
 		return nil, err
 	}
-	invokeArgs := append([]string{request.Args[0]}, args...)
 	invokeRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: invokeArgs}
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_INVOKE
 	result, invokeErr := transfer(ctx, identity, invokeRequest, operation)
@@ -122,12 +123,13 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 		return result, nil
 	}
 	if definitePluginFailure(invokeErr) {
+		bestEffortPluginAbort(identity, request.Args[0], operation, transfer)
 		return nil, invokeErr
 	}
 	statusCtx, cancel := context.WithTimeout(context.Background(), pluginTransferTimeout)
 	defer cancel()
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_STATUS
-	statusRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{target}}
+	statusRequest := executionipc.Request{Operation: executionipc.PluginCall, Args: []string{request.Args[0]}}
 	status, statusErr := transfer(statusCtx, identity, statusRequest, operation)
 	if statusErr != nil || !json.Valid(status) {
 		return json.RawMessage(`{"issue":"tool result is unknown; call was not retried"}`), nil
@@ -135,7 +137,7 @@ func pluginCallWithTransfers(ctx context.Context, identity executionipc.Identity
 	return status, nil
 }
 
-func exactPluginSchema(listed json.RawMessage, target, name string) (json.RawMessage, error) {
+func exactPluginSchema(listed json.RawMessage, identifier string) (json.RawMessage, error) {
 	var response struct {
 		Tools []struct {
 			Target      string          `json:"target"`
@@ -148,7 +150,7 @@ func exactPluginSchema(listed json.RawMessage, target, name string) (json.RawMes
 	}
 	var match json.RawMessage
 	for _, tool := range response.Tools {
-		if tool.Target == target && tool.Name == name {
+		if tool.Target+"."+tool.Name == identifier {
 			if len(match) != 0 {
 				return nil, errors.New("ambiguous plugin tool")
 			}
@@ -166,9 +168,7 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 		return append([]string(nil), args...), nil, nil
 	}
 	var object struct {
-		Properties map[string]struct {
-			Type json.RawMessage `json:"type"`
-		} `json:"properties"`
+		Properties map[string]json.RawMessage `json:"properties"`
 	}
 	if json.Unmarshal(schema, &object) != nil || object.Properties == nil {
 		return nil, nil, errors.New("invalid plugin schema")
@@ -196,13 +196,16 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 		if !exists {
 			return nil, nil, errors.New("file argument is absent from the tool schema")
 		}
-		isString, err := schemaIsString(property.Type)
+		isString, err := schemaIsStringProperty(property)
 		if err != nil {
 			return nil, nil, err
 		}
 		if isString {
-			// Keep the CLI's string-file marker semantics without exposing any local path.
-			values[key] = "@path"
+			text, err := readPluginText(path)
+			if err != nil {
+				return nil, nil, err
+			}
+			values[key] = text
 			continue
 		}
 		delete(values, key)
@@ -218,6 +221,48 @@ func pluginTransferArguments(args []string, files map[string]string, schema json
 		}
 	}
 	return result, fileKeys, nil
+}
+
+func readPluginText(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	data, err := toolcli.ReadArgumentText(file)
+	if err != nil {
+		return "", err
+	}
+	return string(data), nil
+}
+
+func schemaIsStringProperty(raw json.RawMessage) (bool, error) {
+	var property struct {
+		Type json.RawMessage   `json:"type"`
+		Enum []json.RawMessage `json:"enum"`
+	}
+	if json.Unmarshal(raw, &property) != nil {
+		return false, errors.New("invalid property schema")
+	}
+	isString := false
+	var err error
+	if len(property.Type) != 0 {
+		isString, err = schemaIsString(property.Type)
+		if err != nil || isString {
+			return isString, err
+		}
+		return false, nil
+	}
+	if len(property.Enum) == 0 {
+		return false, nil
+	}
+	for _, value := range property.Enum {
+		var text string
+		if json.Unmarshal(value, &text) != nil {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func schemaIsString(raw json.RawMessage) (bool, error) {
@@ -346,7 +391,7 @@ func parsePluginUploads(raw json.RawMessage, files []pluginFile) ([]pluginUpload
 
 func validatePluginURL(raw string) error {
 	parsed, err := url.Parse(raw)
-	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Opaque != "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.Opaque != "" || parsed.Fragment != "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return errors.New("invalid signed plugin upload URL")
 	}
 	return nil
@@ -376,7 +421,11 @@ func putPluginFile(ctx context.Context, networks *networkRuntimeStore, file plug
 	if _, err := file.file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, *upload.URL, io.NewSectionReader(file.file, 0, file.meta.Size))
+	var body io.Reader = http.NoBody
+	if file.meta.Size != 0 {
+		body = io.NewSectionReader(file.file, 0, file.meta.Size)
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, *upload.URL, body)
 	if err != nil {
 		return errors.New("could not prepare plugin upload")
 	}
@@ -394,17 +443,16 @@ func putPluginFile(ctx context.Context, networks *networkRuntimeStore, file plug
 	})
 }
 
-func bestEffortPluginAbort(identity executionipc.Identity, target string, operation *protocol.PluginTransfer, transfer pluginCallForward) {
+func bestEffortPluginAbort(identity executionipc.Identity, identifier string, operation *protocol.PluginTransfer, transfer pluginCallForward) {
 	ctx, cancel := context.WithTimeout(context.Background(), pluginTransferTimeout)
 	defer cancel()
 	operation.Phase = protocol.PluginTransferPhase_PLUGIN_TRANSFER_ABORT
-	_, _ = transfer(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{target}}, operation)
+	_, _ = transfer(ctx, identity, executionipc.Request{Operation: executionipc.PluginCall, Args: []string{identifier}}, operation)
 }
 
 func definitePluginFailure(err error) bool {
 	return errors.Is(err, executionipc.ErrForbidden) || errors.Is(err, executionipc.ErrUnavailable) ||
-		errors.Is(err, executionipc.ErrInvalidArguments) || errors.Is(err, executionipc.ErrExecutionRequired) ||
-		fmt.Sprint(err) == "execution command failed"
+		errors.Is(err, executionipc.ErrInvalidArguments) || errors.Is(err, executionipc.ErrExecutionRequired)
 }
 
 func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, storage *temp.Manager, dir string, result json.RawMessage) (json.RawMessage, error) {
@@ -430,14 +478,17 @@ func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, st
 		if marker.Type != "download" {
 			continue
 		}
+		if networks == nil || storage == nil {
+			return nil, errors.New("plugin download service is unavailable")
+		}
 		var download struct {
 			URL      string            `json:"url"`
 			Headers  map[string]string `json:"headers"`
-			Size     int64             `json:"size"`
+			Size     *int64            `json:"size,string"`
 			SHA256   string            `json:"sha256"`
 			MIMEType string            `json:"mimeType"`
 		}
-		if json.Unmarshal(raw, &download) != nil || download.Size < 0 || download.Size > temp.Quota || len(download.SHA256) != sha256.Size*2 || validatePluginURL(download.URL) != nil || validatePluginHeaders(download.Headers) != nil {
+		if json.Unmarshal(raw, &download) != nil || download.Size == nil || *download.Size < 0 || *download.Size > temp.Quota || len(download.SHA256) != sha256.Size*2 || validatePluginURL(download.URL) != nil || validatePluginHeaders(download.Headers) != nil {
 			return nil, errors.New("invalid plugin download descriptor")
 		}
 		if _, err := hex.DecodeString(download.SHA256); err != nil || strings.ToLower(download.SHA256) != download.SHA256 {
@@ -447,7 +498,7 @@ func downloadPluginResult(ctx context.Context, networks *networkRuntimeStore, st
 		if err != nil || mediaType == "" {
 			return nil, errors.New("invalid plugin download media type")
 		}
-		path, err := downloadPluginFile(ctx, networks, storage, dir, download.URL, download.Headers, download.Size, download.SHA256, mediaType)
+		path, err := downloadPluginFile(ctx, networks, storage, dir, download.URL, download.Headers, *download.Size, download.SHA256, mediaType)
 		if err != nil {
 			return nil, err
 		}
@@ -485,7 +536,7 @@ func downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, stor
 	}()
 	digest := sha256.New()
 	err = network.WithResponse(ctx, request, func(response *http.Response) error {
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if response.StatusCode != http.StatusOK {
 			return errors.New("plugin download was rejected")
 		}
 		n, copyErr := io.Copy(io.MultiWriter(writer, digest), io.LimitReader(response.Body, size+1))
@@ -511,6 +562,9 @@ func downloadPluginFile(ctx context.Context, networks *networkRuntimeStore, stor
 }
 
 func downloadSuffix(mediaType string) string {
+	if mediaType == "text/plain" {
+		return ".txt"
+	}
 	extensions, _ := mime.ExtensionsByType(mediaType)
 	if len(extensions) > 0 {
 		return extensions[0]

@@ -2,6 +2,8 @@ package protocol
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"unicode"
 )
 
@@ -129,7 +131,48 @@ func validateExecutionCall(v *ExecutionCall) error {
 	default:
 		return invalid("executionCall.operation is not allowed")
 	}
-	return ValidateExecutionArguments(v.GetOperation(), v.GetArgs())
+	if err := ValidateExecutionArguments(v.GetOperation(), v.GetArgs()); err != nil {
+		return err
+	}
+	if v.PluginTransfer != nil {
+		return validatePluginTransfer(v.GetOperation(), v.GetArgs(), v.PluginTransfer)
+	}
+	return nil
+}
+
+func validatePluginTransfer(operation string, args []string, transfer *PluginTransfer) error {
+	if operation != "plugin.call" {
+		return invalid("executionCall.pluginTransfer is only valid for plugin.call")
+	}
+	if err := uuid(transfer.GetOperationId(), "executionCall.pluginTransfer.operationId"); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return invalid("executionCall.pluginTransfer requires a composite tool identifier")
+	}
+	if strings.IndexByte(args[0], '.') <= 0 || strings.HasSuffix(args[0], ".") {
+		return invalid("executionCall.pluginTransfer requires a composite tool identifier")
+	}
+	switch transfer.GetPhase() {
+	case PluginTransferPhase_PLUGIN_TRANSFER_RESERVE:
+		if len(args) < 2 || len(args) > 33 {
+			return invalid("plugin transfer reserve requires 1 to 32 files")
+		}
+		for _, raw := range args[1:] {
+			var metadata map[string]json.RawMessage
+			if json.Unmarshal([]byte(raw), &metadata) != nil || metadata == nil {
+				return invalid("plugin transfer reserve metadata must be JSON objects")
+			}
+		}
+	case PluginTransferPhase_PLUGIN_TRANSFER_INVOKE:
+	case PluginTransferPhase_PLUGIN_TRANSFER_ABORT, PluginTransferPhase_PLUGIN_TRANSFER_STATUS:
+		if len(args) != 1 {
+			return invalid("plugin transfer abort/status accepts only the composite tool identifier")
+		}
+	default:
+		return invalid("executionCall.pluginTransfer.phase is invalid")
+	}
+	return nil
 }
 
 // ValidateExecutionArguments checks the control envelope's text argument bounds.

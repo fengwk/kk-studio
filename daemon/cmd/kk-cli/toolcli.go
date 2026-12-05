@@ -63,7 +63,7 @@ func runToolCall(ctx context.Context, group string, op executionipc.Operation, o
 	var canonical []string
 	var files map[string]string
 	if op == executionipc.PluginCall {
-		canonical, files, err = toolcli.NormalizePluginArguments(operands[1:])
+		canonical, files, err = toolcli.NormalizePluginArguments(operands[1:], os.Stdin)
 	} else {
 		canonical, err = toolcli.NormalizeArguments(operands[1:], os.Stdin, readToolArgumentFile)
 	}

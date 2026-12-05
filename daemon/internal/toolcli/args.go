@@ -95,9 +95,9 @@ func NormalizeArguments(args []string, stdin io.Reader, readFile FileReader) ([]
 }
 
 // NormalizePluginArguments preserves explicit @path references and returns their local paths
-// separately for daemon-side schema resolution. The original @path remains the value for string
-// schema properties; only the daemon may convert eligible non-string arguments to file transfers.
-func NormalizePluginArguments(args []string) ([]string, map[string]string, error) {
+// separately for daemon-side schema resolution. The daemon reads text for a string parameter
+// and uploads the original for an eligible non-string parameter.
+func NormalizePluginArguments(args []string, stdin io.Reader) ([]string, map[string]string, error) {
 	canonical := make([]string, 0, len(args))
 	files := make(map[string]string)
 	for i := 0; i < len(args); i++ {
@@ -106,7 +106,7 @@ func NormalizePluginArguments(args []string) ([]string, map[string]string, error
 			if len(canonical) != 0 || len(files) != 0 {
 				return nil, nil, errors.New("--args must be the only argument source")
 			}
-			result, err := NormalizeArguments(args[i:], nil, nil)
+			result, err := NormalizeArguments(args[i:], stdin, nil)
 			return result, nil, err
 		}
 		if strings.HasPrefix(arg, "--") {

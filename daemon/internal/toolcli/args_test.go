@@ -26,7 +26,7 @@ func TestNormalizeArguments(t *testing.T) {
 }
 
 func TestNormalizePluginArgumentsPreservesFileReference(t *testing.T) {
-	got, files, err := NormalizePluginArguments([]string{"--file", "@upload.bin", "text=@literal"})
+	got, files, err := NormalizePluginArguments([]string{"--file", "@upload.bin", "text=@literal"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,8 +36,15 @@ func TestNormalizePluginArgumentsPreservesFileReference(t *testing.T) {
 	if !filepath.IsAbs(files["file"]) || filepath.Base(files["file"]) != "upload.bin" || len(files) != 1 {
 		t.Fatalf("file references = %#v", files)
 	}
-	if _, _, err := NormalizePluginArguments([]string{"--args", `{}`, "--file", "@upload.bin"}); err == nil {
+	if _, _, err := NormalizePluginArguments([]string{"--args", `{}`, "--file", "@upload.bin"}, nil); err == nil {
 		t.Fatal("JSON arguments and file references should not be combined")
+	}
+}
+
+func TestNormalizePluginJSONArgumentsFromStdin(t *testing.T) {
+	args, files, err := NormalizePluginArguments([]string{"--args", "-"}, bytes.NewBufferString(`{"input":"@literal"}`))
+	if err != nil || len(files) != 0 || !reflect.DeepEqual(args, []string{"--args", `{"input":"@literal"}`}) {
+		t.Fatalf("plugin stdin = %q, files %v, err %v", args, files, err)
 	}
 }
 
