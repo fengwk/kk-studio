@@ -66,6 +66,8 @@ Java long 游标保持字符串，版本比较使用长度与字典序，保留�
 
 [`platform/mux`](../../frontend/src/platform/mux) 实现 [Mux 线协议](mux.md)的明文与 Noise profile。
 `muxOverWebSocket` 接管已打开的二进制 WebSocket；任意有序字节承载也可直接对接 `MuxSession`。
+
+应用事件管理器的 `openRelay(environmentId, chatSpaceId?)` 在当前物理连接上申请一次性文件许可，再用同一连接的 `relay` 流发起内层 Noise IK。标签页 X25519 私钥只保存在内存；只向 Studio 发送公钥，票据秘密只作为内层首个加密 `AUTH` 的载荷。返回的内层 Mux 由调用方关闭；断线不会自动重放申请或文件操作。
 调用方等待 `session.ready`、用 `openStream` 开流；`onStream` 负责受理或拒绝入站流，业务载荷由调用方解释。
 流支持异步迭代读取、写入、半关闭和重置。Noise 的认证由调用方验证，密码原语不依赖安全上下文。
 

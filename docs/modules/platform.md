@@ -33,6 +33,12 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 链路追踪采用 Spring Boot 4 官方 Micrometer Tracing（OpenTelemetry 桥接与 W3C 上下文传播）。
 
+## 点对点中转授权
+
+`RelayGrants` 在发起端所在节点签发 30 秒有效的单次许可。浏览器须有 `canUseEnv` 资格，许可绑定当前登录用户、物理连接、标签页公钥、可选 ChatSpace 和目标 Daemon 的 READY 实例、公钥与路由代次，只准许 `file`。Daemon 签发入口从 `ExecutionLookup` 回读原执行的 Actor、空间和源 Daemon，再复核双方 Environment 的使用资格；未装配执行解析时不签发。
+
+票据由随机 32 字节秘密与其 SHA-256 引用组成。Studio 为匹配的外层 `relay` 预留引用一次，目标 Daemon 在内层 Noise 的首个受保护 `AUTH` 中校验并消费秘密；已受理的中转持续复核授权。承载与集群转发见 [Web](web.md#点对点中转)。
+
 ## NotificationBus
 
 Common 定义通用发布与订阅契约，Platform Runtime 提供 `PostgresNotificationBus`。通知是尽力而为的跨节点提示，不承载业务事实；订阅方通过 resync 回调重读数据库事实。发布在当前事务中登记，提交后发送，回滚不发送。重复 resync 请求会合并；连接重建或检测到通知缺口时触发订阅方 resync，但无法保证识别所有静默丢失。

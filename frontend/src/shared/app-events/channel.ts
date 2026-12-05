@@ -1,5 +1,5 @@
-import { muxOverWebSocket } from '@/platform/mux'
-import type { MuxSession, MuxStream } from '@/platform/mux'
+import { muxOverWebSocket, openRelay } from '@/platform/mux'
+import type { IssuedRelay, MuxSession, MuxStream } from '@/platform/mux'
 import { decodeServerMessage, encodeClientMessage } from '@/shared/app-events/protocol'
 import type {
   ApplicationEventClientMessage,
@@ -16,6 +16,8 @@ export interface ApplicationEventChannelHandlers {
 /** Typed application-message boundary above Mux and the WebSocket carrier. */
 export interface ApplicationEventChannel {
   send(message: ApplicationEventClientMessage): boolean
+  /** Opens a ticket over the same physical Mux session as this channel. */
+  openRelay?(issued: IssuedRelay): Promise<MuxSession>
   close(): void
 }
 
@@ -196,6 +198,10 @@ export function createApplicationEventMuxChannel(
   }
 
   return {
+    openRelay(issued) {
+      if (closed || session == null) return Promise.reject(new Error('application event connection is not open'))
+      return openRelay(session, issued)
+    },
     send(message) {
       if (!opened || closed || stream == null) return false
       const payload = encoder.encode(encodeClientMessage(message))

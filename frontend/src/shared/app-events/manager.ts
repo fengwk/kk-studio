@@ -1,3 +1,5 @@
+import { relayPublicKey } from '@/platform/mux'
+import type { MuxSession } from '@/platform/mux'
 import {
   ApplicationEventConnection,
   type ApplicationEventConnectionState,
@@ -15,7 +17,7 @@ import type {
   ApplicationEventServerMessage,
   SnapshotRefMessage,
 } from '@/shared/app-events/protocol'
-import { isCanonicalUuid } from '@/shared/lib/uuid'
+import { createUuid, isCanonicalUuid } from '@/shared/lib/uuid'
 import { hasExactKeys, isRecord, isValidIdeDirectory } from '@/shared/lib/value'
 
 interface ApplicationEventListener {
@@ -68,10 +70,18 @@ interface PendingUsage {
   reject: (error: Error) => void
 }
 
+interface PendingRelay {
+  environmentId: string
+  resolve: (session: MuxSession) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
 const CANONICAL_POSITIVE_DECIMAL = /^[1-9][0-9]*$/
 const MAX_SIGNED_LONG_DECIMAL = '9223372036854775807'
 const MAX_SIGNED_LONG = BigInt(MAX_SIGNED_LONG_DECIMAL)
 const MAX_IDE_USE_VIEWS = 64
+const RELAY_TICKET_TIMEOUT_MS = 15_000
 
 /**
  * 应用事件订阅管理：资源 listener/refcount、连接身份和 IDE 使用列表确认。
@@ -94,6 +104,7 @@ export class ApplicationEventManager {
   >()
   private readonly threadResubscribeAttempts = new Set<string>()
   private readonly pendingUsages = new Map<string, PendingUsage>()
+  private readonly pendingRelays = new Map<string, PendingRelay>()
   private connectionIdentity: ApplicationEventConnectionIdentity | null = null
   private acceptedBrowserSessionId: string | null = null
   private usageRevision = 0n
@@ -255,6 +266,41 @@ export class ApplicationEventManager {
     return this.connection.send({ type: 'refresh', resource })
   }
 
+  /** Request one relay ticket and open it over this connection's physical Mux session. */
+  openRelay(environmentId: string, chatSpaceId?: string): Promise<MuxSession> {
+    if (!isCanonicalUuid(environmentId) || (chatSpaceId !== undefined && !isCanonicalUuid(chatSpaceId))) {
+      return Promise.reject(new Error('relay target IDs must be canonical UUIDs'))
+    }
+    if (this.connectionIdentity == null || this.connection.getStatus() !== 'ready') {
+      return Promise.reject(new Error('application event connection is not ready'))
+    }
+    const requestId = createUuid()
+    let resolve!: (session: MuxSession) => void
+    let reject!: (error: Error) => void
+    const promise = new Promise<MuxSession>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise
+      reject = rejectPromise
+    })
+    const pending: PendingRelay = {
+      environmentId,
+      resolve,
+      reject,
+      timer: setTimeout(() => {
+        if (this.pendingRelays.get(requestId) !== pending) return
+        this.pendingRelays.delete(requestId)
+        reject(new Error('relay ticket request timed out'))
+      }, RELAY_TICKET_TIMEOUT_MS),
+    }
+    this.pendingRelays.set(requestId, pending)
+    if (!this.connection.send({
+      type: 'relay-ticket', requestId, environmentId, publicKey: relayPublicKey,
+      ...(chatSpaceId === undefined ? {} : { chatSpaceId }),
+    })) {
+      this.finishRelay(requestId, new Error('application event connection is not open'))
+    }
+    return promise
+  }
+
   /**
    * 为当前物理连接分配单调递增的 {@code revision}，发送完整 IDE 使用列表并等待服务端
    * {@code ide-use-accepted}。
@@ -325,6 +371,7 @@ export class ApplicationEventManager {
     this.acceptedBrowserSessionId = null
     this.usageRevision = 0n
     this.rejectPendingUsages('application event connection reopened')
+    this.rejectPendingRelays('application event connection reopened')
     this.resubscribeAll()
   }
 
@@ -335,6 +382,7 @@ export class ApplicationEventManager {
     this.acceptedBrowserSessionId = null
     this.usageRevision = 0n
     this.rejectPendingUsages('application event connection closed')
+    this.rejectPendingRelays('application event connection closed')
   }
 
   private clearSubscribedCursors(): void {
@@ -370,6 +418,29 @@ export class ApplicationEventManager {
         eventNodeId: message.eventNodeId,
         connectionId: message.connectionId,
         heartbeatIntervalMillis: message.heartbeatIntervalMillis,
+      })
+      return
+    }
+    if (message.type === 'relay-ticket-result') {
+      const pending = this.pendingRelays.get(message.requestId)
+      if (pending == null) return
+      if (message.issued == null) {
+        this.finishRelay(message.requestId, new Error('relay ticket was denied'))
+        return
+      }
+      if (message.issued.target.environmentId !== pending.environmentId) {
+        this.finishRelay(message.requestId, new Error('relay ticket target did not match the request'))
+        return
+      }
+      void this.connection.openRelay(message.issued).then((session) => {
+        if (this.pendingRelays.get(message.requestId) !== pending) {
+          session.close()
+          return
+        }
+        this.clearRelay(message.requestId)
+        pending.resolve(session)
+      }, (error: unknown) => {
+        this.finishRelay(message.requestId, asError(error))
       })
       return
     }
@@ -452,6 +523,26 @@ export class ApplicationEventManager {
       } catch (error) {
         console.error('application event identity listener failed', error)
       }
+    }
+  }
+
+  private finishRelay(requestId: string, error: Error): void {
+    const pending = this.pendingRelays.get(requestId)
+    if (pending == null) return
+    this.clearRelay(requestId)
+    pending.reject(error)
+  }
+
+  private clearRelay(requestId: string): void {
+    const pending = this.pendingRelays.get(requestId)
+    if (pending == null) return
+    clearTimeout(pending.timer)
+    this.pendingRelays.delete(requestId)
+  }
+
+  private rejectPendingRelays(message: string): void {
+    for (const [requestId] of this.pendingRelays) {
+      this.finishRelay(requestId, new Error(message))
     }
   }
 
