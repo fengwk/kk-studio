@@ -5,6 +5,7 @@ import type { CanvasDraftAck } from '@/features/canvas/canvas-operation-storage'
 import type { ResourceNode } from '@/features/canvas/domain'
 import type { CanvasLocalState } from '@/features/canvas/types'
 import { useI18n } from '@/shared/i18n'
+import { createUuid } from '@/shared/lib/uuid'
 import type {
   CanvasCommandDTO,
   CanvasSnapshotDTO,
@@ -153,7 +154,7 @@ export function useCanvasTextEditor({
     const alias = reserveNodeAlias(editor.name)
     void executeCommands([{
       type: 'CREATE_NODE',
-      nodeId: crypto.randomUUID(),
+      nodeId: createUuid(),
       name: alias,
       transform: nextTransform(),
       resources: [{ type: 'TEXT', name: 'text', textContent: editor.markdown }],

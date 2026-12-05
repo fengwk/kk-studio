@@ -5,6 +5,7 @@ import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
 import type { TurnCutDTO } from '@/shared/api/generated/contracts'
 import { useI18n } from '@/shared/i18n'
+import { createUuid } from '@/shared/lib/uuid'
 import { Button } from '@/shared/ui/controls/Button'
 import { Checkbox } from '@/shared/ui/controls/Checkbox'
 import { FieldError } from '@/shared/ui/controls/FieldError'
@@ -63,7 +64,7 @@ export function TurnCutDialog({ kind, initialName, spaceId, sessionId, sourceThr
       if (create.isPending) return
       const attempt = frozen ?? (canCreate ? {
         kind, path: { workspaceId: spaceId, id: sessionId },
-        body: { title, sourceThreadId, turnEndEntryId }, key: crypto.randomUUID(),
+        body: { title, sourceThreadId, turnEndEntryId }, key: createUuid(),
       } : undefined)
       if (attempt) create.mutate(attempt, { onSuccess: ({ threadId }) => onCreated(threadId) })
     }}>
