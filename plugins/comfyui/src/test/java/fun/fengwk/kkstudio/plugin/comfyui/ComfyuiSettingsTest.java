@@ -41,7 +41,9 @@ class ComfyuiSettingsTest {
         () -> ComfyuiSettings.parse(config("authMode", "\"DIGEST\"")));
   }
 
-  /** 连接与超时只能是既有安全预算内的正整数，且轮询间隔必须小于整体等待上限。 */
+  /**
+   * Connection shape and timeout values stay bounded, with polling below the overall wait limit.
+   */
   @Test
   void parseEnforcesTheBoundedTimeoutBudgets() {
     assertThrows(
@@ -84,10 +86,13 @@ class ComfyuiSettingsTest {
                 config(config("pollIntervalMillis", "2001"), "maxWaitMillis", "2000")));
   }
 
-  /** 普通配置的校验与 {@code enabled} 无关：停用状态下的非法连接目标、args schema、输出名与引用策略同样必须在保存时失败，而不是等启用后才爆。 */
+  /**
+   * URI shape and workflow definitions are checked regardless of enabled state; policy runs at
+   * configure time only when enabled.
+   */
   @Test
   void disabledConfigurationsValidateEveryOrdinaryFieldPurely() {
-    // 连接目标复用客户端同一份 URI 门禁：userInfo / 非 HTTP / 路径 / query / 无 scheme 都必须拒绝。
+    // URI shape errors are configuration errors independent of destination policy.
     for (String baseUrl :
         List.of(
             "http://user:pass@127.0.0.1:8188",

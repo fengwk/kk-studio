@@ -9,17 +9,15 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -49,55 +47,23 @@ public class OpenCliHubClient implements AutoCloseable {
 
   private final OpenCliSettings settings;
   private final ObjectMapper mapper;
-  private final HttpClient httpClient;
-  private final boolean ownedClient;
   private final OpenCliHubTransport transport;
   private final AtomicBoolean closed = new AtomicBoolean();
-
-  public OpenCliHubClient(
-      OpenCliSettings settings, ObjectMapper mapper, PluginCredentialAccess credentials) {
-    this(
-        settings,
-        mapper,
-        credentials,
-        HttpClient.newBuilder()
-            .proxy(ProxySelector.getDefault())
-            .connectTimeout(
-                Duration.ofMillis(
-                    Objects.requireNonNull(settings, "settings").connectTimeoutMillis()))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build(),
-        true);
-  }
 
   OpenCliHubClient(
       OpenCliSettings settings,
       ObjectMapper mapper,
       PluginCredentialAccess credentials,
-      HttpClient httpClient) {
-    this(settings, mapper, credentials, httpClient, false);
-  }
-
-  private OpenCliHubClient(
-      OpenCliSettings settings,
-      ObjectMapper mapper,
-      PluginCredentialAccess credentials,
-      HttpClient httpClient,
-      boolean ownedClient) {
+      PluginHttpClient httpClient) {
     this.settings = Objects.requireNonNull(settings, "settings");
     this.mapper = PluginHttpSupport.strictJson(mapper);
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
-    this.ownedClient = ownedClient;
+    Objects.requireNonNull(httpClient, "httpClient");
     this.transport = new OpenCliHubTransport(this.mapper, credentials, httpClient, settings);
   }
 
   @Override
   public void close() {
-    if (closed.compareAndSet(false, true)) {
-      if (ownedClient) {
-        httpClient.close();
-      }
-    }
+    closed.set(true);
   }
 
   /** 以定长 multipart 流上传资源，并校验 Hub 返回的虚拟资源路径。 */
@@ -241,7 +207,7 @@ public class OpenCliHubClient implements AutoCloseable {
         transport.resolveResourceUri(firstText(resource.downloadUrl(), resource.contentUrl()));
     OpenCliHubTransport.Response result =
         transport.send(HttpRequest.newBuilder(uri).GET(), requestTimeout());
-    HttpResponse<InputStream> response = result.response();
+    PluginHttpClient.Response response = result.response();
     DeadlineResponseBody body = result.body();
     try {
       long contentLength;
@@ -328,6 +294,9 @@ public class OpenCliHubClient implements AutoCloseable {
   }
 
   private void requireEnabled() {
+    if (closed.get()) {
+      throw new OpenCliHubException(Kind.DISABLED, "OpenCLI Hub client is closed");
+    }
     if (!settings.enabled()) {
       throw new OpenCliHubException(Kind.DISABLED, "OpenCLI Hub integration is disabled");
     }

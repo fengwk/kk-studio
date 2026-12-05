@@ -8,13 +8,11 @@ import tools.jackson.databind.node.ObjectNode;
 import fun.fengwk.kkstudio.common.uri.UrlEncoding;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
-import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -30,7 +28,7 @@ import java.util.UUID;
  *
  * <p>{@link #history(String)} 只回传远端协议对象，不解释任何输出节点；输出节点的解释由冻结工作流的 selector 在定义侧完成。
  */
-public final class StandardComfyuiClient implements Closeable {
+public final class StandardComfyuiClient {
 
   private final ComfyuiHttpTransport transport;
   private final ObjectMapper mapper;
@@ -41,40 +39,8 @@ public final class StandardComfyuiClient implements Closeable {
       Duration connectTimeout,
       Duration requestTimeout,
       ObjectMapper objectMapper,
-      PluginCredentialAccess credentialAccess) {
-    this(
-        baseUrl,
-        authMode,
-        requestTimeout,
-        objectMapper,
-        credentialAccess,
-        HttpClient.newBuilder()
-            .proxy(ProxySelector.getDefault())
-            .connectTimeout(ComfyuiHttpTransport.requirePositive(connectTimeout, "connectTimeout"))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build(),
-        true);
-  }
-
-  /** 测试注入 HttpClient，不改变生产构造。 */
-  StandardComfyuiClient(
-      String baseUrl,
-      ComfyuiSettings.AuthMode authMode,
-      Duration requestTimeout,
-      ObjectMapper objectMapper,
       PluginCredentialAccess credentialAccess,
-      HttpClient httpClient) {
-    this(baseUrl, authMode, requestTimeout, objectMapper, credentialAccess, httpClient, false);
-  }
-
-  private StandardComfyuiClient(
-      String baseUrl,
-      ComfyuiSettings.AuthMode authMode,
-      Duration requestTimeout,
-      ObjectMapper objectMapper,
-      PluginCredentialAccess credentialAccess,
-      HttpClient httpClient,
-      boolean ownsClient) {
+      PluginHttpClient httpClient) {
     this.transport =
         new ComfyuiHttpTransport(
             baseUrl,
@@ -83,7 +49,7 @@ public final class StandardComfyuiClient implements Closeable {
             objectMapper,
             credentialAccess,
             httpClient,
-            ownsClient);
+            connectTimeout);
     this.mapper = transport.mapper();
   }
 
@@ -257,12 +223,6 @@ public final class StandardComfyuiClient implements Closeable {
       throw ComfyuiHttpTransport.readFailure(error);
     }
     return true;
-  }
-
-  /** 只释放本实例自建的 transport；注入的宿主 client 绝不被关闭。 */
-  @Override
-  public void close() {
-    transport.close();
   }
 
   private static byte[] multipartHeader(

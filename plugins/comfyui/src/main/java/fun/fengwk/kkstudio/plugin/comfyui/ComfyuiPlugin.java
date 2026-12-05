@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginConfigSchema;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.util.List;
 import java.util.Map;
@@ -66,9 +67,11 @@ public final class ComfyuiPlugin implements Plugin {
   }
 
   private final ObjectMapper mapper;
+  private final PluginHttpClient httpClient;
 
-  public ComfyuiPlugin() {
+  public ComfyuiPlugin(PluginHttpClient httpClient) {
     this.mapper = JsonMapper.builder().build();
+    this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
   }
 
   @Override
@@ -92,7 +95,14 @@ public final class ComfyuiPlugin implements Plugin {
     Objects.requireNonNull(context, "context");
     ComfyuiSettings settings =
         ComfyuiSettings.parse(CONFIGURATION_SCHEMA.resolveValues(config.valuesJson()));
-    return ComfyuiInstance.create(settings, mapper, context);
+    if (settings.enabled()) {
+      try {
+        httpClient.validate(ComfyuiHttpTransport.normalizedOrigin(settings.baseUrl()));
+      } catch (PluginHttpClient.DestinationException error) {
+        throw new PluginHttpClient.DestinationConfigurationException("ComfyUI", error);
+      }
+    }
+    return ComfyuiInstance.create(settings, mapper, httpClient, context);
   }
 
   /** H3 Agent UUID field is a dependency only when an enabled H3 workflow uses it. */

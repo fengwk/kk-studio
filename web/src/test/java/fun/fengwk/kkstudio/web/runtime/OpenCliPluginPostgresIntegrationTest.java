@@ -102,6 +102,9 @@ import fun.fengwk.kkstudio.platform.pluginhost.service.PluginContextFactory;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginManagementService;
 import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import fun.fengwk.kkstudio.platform.settings.HttpProxySelector;
+import fun.fengwk.kkstudio.platform.settings.OutboundHttpConfiguration;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.web.StrictHttpJsonMapperTestSupport;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
@@ -944,15 +947,31 @@ class OpenCliPluginPostgresIntegrationTest {
     }
 
     return new ApplicationContextRunner()
-        .withUserConfiguration(PluginCatalogConfiguration.class, RegistryConfiguration.class)
+        .withUserConfiguration(
+            PluginCatalogConfiguration.class,
+            RegistryConfiguration.class,
+            OutboundHttpConfiguration.class)
         .withConfiguration(AutoConfigurations.of(openCliConfigClass))
         // 隔离组合根提供直连的 selector 依赖，不安装 JVM 全局代理。
         .withBean(
             "systemProxySelector", ProxySelector.class, () -> HttpProxySelector.fixed(null, ""))
         .withBean(
+            SystemSettingsSnapshot.class, OpenCliPluginPostgresIntegrationTest::outboundSettings)
+        .withBean(
             PluginContextFactory.class,
             () -> new PluginContextFactory(credentialStore, () -> null, () -> null, () -> null))
         .withBean(PluginConfigurationRepository.class, () -> configurationRepository);
+  }
+
+  /** Admin-equivalent outbound settings for local HTTP stubs; no hostname lookup is needed. */
+  private static SystemSettingsSnapshot outboundSettings() {
+    SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
+    SystemSettings settings = mock(SystemSettings.class);
+    SystemSettings.BackendNetwork backendNetwork = mock(SystemSettings.BackendNetwork.class);
+    when(snapshot.get()).thenReturn(settings);
+    when(settings.backendNetwork()).thenReturn(backendNetwork);
+    when(backendNetwork.allowedPrivateDestinations()).thenReturn("127.0.0.1");
+    return snapshot;
   }
 
   /** 与生产一致的用户归属写入口。 */

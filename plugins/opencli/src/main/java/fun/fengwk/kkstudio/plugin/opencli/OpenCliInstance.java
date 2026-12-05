@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheck;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 import java.util.List;
 import java.util.Objects;
@@ -35,12 +36,17 @@ final class OpenCliInstance implements PluginInstance {
   }
 
   static OpenCliInstance create(
-      OpenCliSettings settings, ObjectMapper mapper, PluginContext context) {
+      OpenCliSettings settings,
+      ObjectMapper mapper,
+      PluginHttpClient httpClient,
+      PluginContext context) {
     Objects.requireNonNull(settings, "settings");
     Objects.requireNonNull(mapper, "mapper");
+    Objects.requireNonNull(httpClient, "httpClient");
     Objects.requireNonNull(context, "context");
 
-    OpenCliHubClient client = new OpenCliHubClient(settings, mapper, context.credentialAccess());
+    OpenCliHubClient client =
+        new OpenCliHubClient(settings, mapper, context.credentialAccess(), httpClient);
     CanvasFunctionAdapter gptImage2Adapter = new GptImage2CanvasFunctionAdapter(settings, client);
     CanvasFunctionAdapter seedanceAdapter = new SeedanceCanvasFunctionAdapter(settings, client);
     return new OpenCliInstance(

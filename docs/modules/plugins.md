@@ -47,6 +47,7 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - 内置工作流模板：[`minimax-h3-ref2va-workflow.json`](../../plugins/comfyui/src/main/resources/fun/fengwk/kkstudio/plugin/comfyui/minimax-h3-ref2va-workflow.json)，基于 MiniMax H3 架构实现参考图加音频生成视频；
   - 执行流程：由 [`ComfyuiCanvasFunctionAdapter`](../../plugins/comfyui/src/main/java/fun/fengwk/kkstudio/plugin/comfyui/ComfyuiCanvasFunctionAdapter.java) 校验入参，前置下载或读取引用的图像/音频资源，通过 [`StandardComfyuiClient`](../../plugins/comfyui/src/main/java/fun/fengwk/kkstudio/plugin/comfyui/StandardComfyuiClient.java) 上传素材至 ComfyUI 输入目录，提交 Prompt 队列并通过 `/history/{promptId}` 轮询结果；路径段与 query 值统一经 `common.uri.UrlEncoding` 编码；
   - 产物物化：解析输出节点中的视频文件，下载并写入 Storage 形成不可变 `Blob`，返回 Canvas 节点执行结果。
+- **出站目标策略**：启用配置在保存/实例装配时校验目标，Config Sync 的预检与应用也执行目的地校验；DNS 校验覆盖目标的全部实际解析地址，连接固定使用同一次解析的已校验 IP。请求不会自动跟随重定向；若响应包含重定向目标，只校验该目标是否符合策略，不连接目标，也不向其转发凭据。ComfyUI API 不经系统 HTTP 代理，以保证连接可固定到已校验 IP。
 
 ---
 
@@ -55,9 +56,9 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
 [`plugins/media`](../../plugins/media/pom.xml) 提供通用的本地或无凭据媒体处理能力。
 
 - **类与包**：[`fun.fengwk.kkstudio.plugin.media`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/)，安装定义为 [`MediaPlugin`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaPlugin.java)，自动配置为 [`MediaAutoConfiguration`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaAutoConfiguration.java)。
-- **认证契约**：`PluginAuthSpec.None`，无需认证，不持有凭据，配置与执行均不联网。
+- **认证契约**：`PluginAuthSpec.None`，无需认证，不持有凭据；本地 `image.crop` 配置与执行均不发起网络请求。
 - **配置项**：`enabled`（布尔值，默认 `true`）。停用时实例贡献的 Canvas 函数目录为空。
-- **Canvas 适配器**：[`MediaFunctionAdapter`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaFunctionAdapter.java)，在 Canvas 域仅注册单个 `image.crop` 函数，解码完整栅格前先通过 `ImageIO` 读取头部真实宽高以校验单边与总像素上限，再执行本地无模型依赖的矩形裁剪并输出 PNG 格式图像。
+- **Canvas 适配器**：[`MediaFunctionAdapter`](../../plugins/media/src/main/java/fun/fengwk/kkstudio/plugin/media/MediaFunctionAdapter.java)，在 Canvas 域仅注册单个 `image.crop` 函数，解码完整栅格前先通过 `ImageIO` 读取头部真实宽高以校验单边与总像素上限，再执行本地无模型依赖的矩形裁剪并输出 PNG 格式图像。该函数只处理已授权的 Storage 资源，不发起 HTTP 请求；远端媒体 staging 是宿主资源端口的独立能力，不由本地 crop 调用。
 
 ---
 
@@ -70,8 +71,8 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - Prepare 阶段返回官方登录链接与单次 `authAttemptId`；
   - Complete 阶段接收回调，以 capability catalog 验证 callback token 并换取凭据持久化，未验签 JWT claim 仅约束本地期限；
   - 自动续期：实现 [`PluginCredentialRefresher`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginCredentialRefresher.java)，由 [`MiniMaxMavisCredentialRefresher`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisCredentialRefresher.java) 在凭据即将过期且租约有效时自动向网关续期。
-- **配置项**：`enabled`（布尔值，默认 `true`）；受控配置 Schema 仅有此开关，传输超时与固定 CN/EN origin 由内部常量定义，静态工具 Schema 保持稳定并在调用期解析当前 endpoint。
-- **执行边界**：调用在访问凭据、解析资源和请求网关前，先归一化参数并按静态输入 Schema 校验。生成类调用可能产生外部副作用；工具自行将断连或超时等不确定结果保留为失败，不自动重放；批量调用部分成功时逐项表达结果。
+- **配置项**：`enabled`（布尔值，默认 `true`）；受控配置 Schema 仅有此开关，传输超时与固定 CN/EN origin 由内部常量定义，静态工具 Schema 保持稳定并在调用期解析当前 endpoint。网关 API 使用 HTTPS。
+- **执行边界**：调用在访问凭据、解析资源和请求网关前，先归一化参数并按静态输入 Schema 校验。生成类调用可能产生外部副作用；工具自行将断连或超时等不确定结果保留为失败，不自动重放；批量调用部分成功时逐项表达结果。请求不自动跟随重定向，重定向目标只作目的地策略校验，不建立连接或转发凭据。Mavis API 直连，以确保连接固定到宿主策略已校验的地址。
 - **PluginTool 工具集**：
   由 [`MiniMaxMavisInstance`](../../plugins/minimax-mavis/src/main/java/fun/fengwk/kkstudio/plugin/minimaxmavis/MiniMaxMavisInstance.java) 通过 `contributions(PluginTool.class)` 贡献 15 项独立工具（能力标识为 kebab-case；工具名称与描述来自静态定义，不代表模型工具面）：
   - **搜索与提取**：
@@ -106,7 +107,7 @@ Agent 在持有有效执行句柄时用 `kk-cli plugin list [<plugin>]` 查阅�
   - `gptImage2` 子配置：`paidEnabled`、`askTimeoutSeconds`、`hubExecutionTimeoutMillis`、`maxWaitMillis`；
   - `seedance` 子配置：`enabled`、可选 `workspaceId`、`retry`、`hubExecutionTimeoutMillis`、`statusPollIntervalMillis`、`maxWaitMillis`。
 - **HTTP 预算与去敏边界**：每次请求前解析局部单 Bearer 凭据并冻结单调时钟 deadline，覆盖握手与完整响应体读取且不随 read 重置；资源响应要求正数 `Content-Length` 与元数据大小一致，拒绝短读和超长，到期由独立线程触发 watchdog 关闭流并在 EOF、失败或显式关闭时注销。非 2xx 响应、未知状态与提交失败只暴露固定分类、HTTP 状态和阶段名，远端响应体、URL/Header 及底层异常细节均不进入公开异常或诊断日志。
-- **连接检查能力**：实现 [`PluginConnectionCheck`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConnectionCheck.java)（[`OpenCliConnectionCheck`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliConnectionCheck.java)），通过 `probeConnection()` 进行用户触发的只读连通性探测，并将类型化结果投影为 `Reachability`、`Authentication` 与 `BrowserSession` 三个维度。
+- **连接检查能力**：实现 [`PluginConnectionCheck`](../../platform/plugin-api/src/main/java/fun/fengwk/kkstudio/platform/plugin/PluginConnectionCheck.java)（[`OpenCliConnectionCheck`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/OpenCliConnectionCheck.java)），通过 `probeConnection()` 进行用户触发的只读连通性探测，并将类型化结果投影为 `Reachability`、`Authentication` 与 `BrowserSession` 三个维度。配置保存、Config Sync 预检/应用和连接检查均校验启用目标；DNS 校验覆盖全部实际解析地址，连接固定到同一次解析中的已校验 IP。OpenCLI Hub API 使用 HTTP(S)，不自动跟随重定向；重定向目标只作策略校验，不会被联系或转发凭据。OpenCLI API 直连，不经可能妨碍 IP 固定的系统 HTTP 代理。
 - **Canvas 适配器**：
   提供两个独立的 Canvas 函数适配器，画布任务将规范化后的 Hub origin 与外部执行 ID、上传引用或资产 ID 一并写入 checkpoint，恢复、重试与取消只接受当前 Hub 来源的引用（来源不匹配或缺少来源时恢复为 `UNKNOWN` 并跳过远端取消）：
   - [`GptImage2CanvasFunctionAdapter`](../../plugins/opencli/src/main/java/fun/fengwk/kkstudio/plugin/opencli/GptImage2CanvasFunctionAdapter.java)：适配 ChatGPT 图像生成，通过 OpenCLI Hub 提交 Prompt，等待执行并收集输出图像写入 Storage；

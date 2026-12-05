@@ -4,6 +4,7 @@ import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationResolver;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
@@ -34,15 +35,15 @@ public final class StoragePluginResourceGateway implements PluginResourceGateway
       SessionBlobRefManager sessionBlobRefManager,
       StorageBlobManager storageBlobManager,
       StorageUploadService storageUploadService,
-      PluginProperties properties) {
+      PluginProperties properties,
+      OutboundDestinationResolver destinationResolver) {
     this(
         sessionBlobRefManager,
         storageBlobManager,
         storageUploadService,
         properties,
         new HttpRemoteMediaTransport(
-            properties.getResource().getConnectTimeout(),
-            new PublicAddressDnsResolver(new PublicAddressPolicy(HostResolver.system()))));
+            properties.getResource().getConnectTimeout(), destinationResolver));
   }
 
   /** 测试用装配：传输可替换，使安全规则无需真实网络即可验证。 */

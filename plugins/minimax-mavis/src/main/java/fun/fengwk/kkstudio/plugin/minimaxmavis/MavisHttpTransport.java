@@ -1,42 +1,29 @@
 package fun.fengwk.kkstudio.plugin.minimaxmavis;
 
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 /**
- * 基于 JDK {@link HttpClient} 的生产传输实现。
+ * 基于宿主 {@link PluginHttpClient} 的 Mavis 传输实现。
  *
- * <p>固定 HTTP/1.1、禁止自动 redirect、显式 connect timeout，并且每次 {@link #send(MavisHttpRequest)} 只发送一个请求：不做
- * 自动重试，因为生成类调用是非幂等的，断连后的结果是不确定的。
+ * <p>通过宿主客户端验证 destination 并发送单次请求；不做自动重试，因为生成类调用是非幂等的，断连后的结果是不确定的。
  */
 public class MavisHttpTransport {
 
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
-  private final HttpClient client;
+  private final PluginHttpClient client;
 
-  public MavisHttpTransport() {
-    this(
-        HttpClient.newBuilder()
-            .proxy(ProxySelector.getDefault())
-            .version(HttpClient.Version.HTTP_1_1)
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .connectTimeout(CONNECT_TIMEOUT)
-            .build());
-  }
-
-  MavisHttpTransport(HttpClient client) {
+  public MavisHttpTransport(PluginHttpClient client) {
     this.client = client;
   }
 
@@ -49,8 +36,7 @@ public class MavisHttpTransport {
     }
     long deadline = System.nanoTime() + request.timeout().toNanos();
     try {
-      HttpResponse<InputStream> response =
-          client.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+      PluginHttpClient.Response response = client.send(httpRequest, CONNECT_TIMEOUT);
       try (InputStream body = new DeadlineResponseBody(response.body(), deadline)) {
         if (PluginHttpSupport.isAuthRejected(response.statusCode())) {
           return new MavisHttpResponse(response.statusCode(), "");
@@ -60,6 +46,8 @@ public class MavisHttpTransport {
             new String(
                 PluginHttpSupport.readBounded(body, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8));
       }
+    } catch (PluginHttpClient.DestinationException error) {
+      throw new MavisTransportException(error.getMessage());
     } catch (IOException error) {
       throw new MavisTransportException(error.getClass().getSimpleName());
     } catch (InterruptedException error) {

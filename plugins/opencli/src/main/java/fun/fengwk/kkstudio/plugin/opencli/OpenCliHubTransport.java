@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialUnavailableException;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.support.DeadlineResponseBody;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport;
 import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpSupport.ResponseTooLargeException;
 import fun.fengwk.kkstudio.plugin.opencli.OpenCliHubException.Kind;
@@ -23,10 +24,8 @@ import java.net.PortUnreachableException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Locale;
@@ -52,17 +51,19 @@ final class OpenCliHubTransport {
 
   private final ObjectMapper mapper;
   private final PluginCredentialAccess credentials;
-  private final HttpClient httpClient;
+  private final PluginHttpClient httpClient;
+  private final Duration connectTimeout;
   private final URI origin;
 
   OpenCliHubTransport(
       ObjectMapper mapper,
       PluginCredentialAccess credentials,
-      HttpClient httpClient,
+      PluginHttpClient httpClient,
       OpenCliSettings settings) {
     this.mapper = Objects.requireNonNull(mapper, "mapper");
     this.credentials = Objects.requireNonNull(credentials, "credentials");
     this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
+    this.connectTimeout = Duration.ofMillis(settings.connectTimeoutMillis());
     this.origin = configuredOrigin(settings);
   }
 
@@ -147,7 +148,7 @@ final class OpenCliHubTransport {
   /** 发送 HTTP 请求并校验解包 OpenCLI Hub 标准响应信封中的业务数据。 */
   JsonNode sendEnvelope(CredentialedRequest requestFactory, Duration timeout) {
     Response result = send(requestFactory, timeout);
-    HttpResponse<InputStream> response = result.response();
+    PluginHttpClient.Response response = result.response();
     try (InputStream body = result.body()) {
       String contentType = response.headers().firstValue("Content-Type").orElse("");
       if (!contentType.toLowerCase(Locale.ROOT).startsWith("application/json")) {
@@ -206,9 +207,13 @@ final class OpenCliHubTransport {
           Kind.CREDENTIAL_UNAVAILABLE, "OpenCLI Hub credential is invalid");
     }
     long deadline = System.nanoTime() + timeout.toNanos();
-    HttpResponse<InputStream> response;
+    PluginHttpClient.Response response;
     try {
-      response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+      response = httpClient.send(request, connectTimeout);
+    } catch (PluginHttpClient.DestinationException exception) {
+      throw new OpenCliHubException(
+          Kind.DESTINATION_REJECTED,
+          "OpenCLI Hub destination rejected by outbound policy: " + exception.getMessage());
     } catch (IOException exception) {
       throw hubFailure(transportKind(exception), "OpenCLI Hub request failed", exception);
     } catch (IllegalArgumentException exception) {
@@ -430,5 +435,5 @@ final class OpenCliHubTransport {
     HttpRequest.Builder build(ScopedCredential credential);
   }
 
-  record Response(HttpResponse<InputStream> response, DeadlineResponseBody body) {}
+  record Response(PluginHttpClient.Response response, DeadlineResponseBody body) {}
 }

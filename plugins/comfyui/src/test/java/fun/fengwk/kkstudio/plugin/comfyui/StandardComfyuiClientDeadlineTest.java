@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
 import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import tools.jackson.databind.ObjectMapper;
@@ -43,6 +44,11 @@ import java.util.concurrent.TimeoutException;
  */
 @Timeout(15)
 class StandardComfyuiClientDeadlineTest {
+
+  @AfterEach
+  void tearDown() {
+    ComfyuiTestClients.closeTestClients();
+  }
 
   @Test
   void stalledJsonBodyExpiresUnderRequestTimeoutAndClosesRealConnection() throws Exception {
@@ -149,7 +155,7 @@ class StandardComfyuiClientDeadlineTest {
     server.start();
     try {
       StandardComfyuiClient client =
-          new StandardComfyuiClient(
+          ComfyuiTestClients.testClient(
               "http://127.0.0.1:" + server.getAddress().getPort(),
               ComfyuiSettings.AuthMode.NONE,
               Duration.ofSeconds(1),
@@ -203,7 +209,7 @@ class StandardComfyuiClientDeadlineTest {
         .when(failing)
         .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     StandardComfyuiClient client =
-        new StandardComfyuiClient(
+        ComfyuiTestClients.testClient(
             "http://127.0.0.1:1",
             ComfyuiSettings.AuthMode.NONE,
             Duration.ofSeconds(1),
@@ -296,7 +302,7 @@ class StandardComfyuiClientDeadlineTest {
         .when(interrupted)
         .send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class));
     StandardComfyuiClient client =
-        new StandardComfyuiClient(
+        ComfyuiTestClients.testClient(
             "http://127.0.0.1:1",
             ComfyuiSettings.AuthMode.NONE,
             Duration.ofSeconds(1),
@@ -323,7 +329,7 @@ class StandardComfyuiClientDeadlineTest {
         assertThrows(
             IllegalArgumentException.class,
             () ->
-                new StandardComfyuiClient(
+                ComfyuiTestClients.testClient(
                     "http://user:synthetic-marker-credential@host name",
                     ComfyuiSettings.AuthMode.NONE,
                     Duration.ofSeconds(1),
@@ -405,7 +411,7 @@ class StandardComfyuiClientDeadlineTest {
     }
 
     StandardComfyuiClient client(Duration requestTimeout) {
-      return new StandardComfyuiClient(
+      return ComfyuiTestClients.testClient(
           origin(), ComfyuiSettings.AuthMode.NONE, requestTimeout, new ObjectMapper(), null, http);
     }
 

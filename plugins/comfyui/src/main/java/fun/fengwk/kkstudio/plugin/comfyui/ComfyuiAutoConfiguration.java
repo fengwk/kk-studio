@@ -5,6 +5,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean;
 
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
 /**
  * ComfyUI 插件的 Spring Boot 自动装配入口，由 {@code AutoConfiguration.imports} 声明。
@@ -16,7 +17,7 @@ public class ComfyuiAutoConfiguration {
 
   @Bean
   @ConditionalOnMissingBean
-  public ComfyuiPlugin comfyuiPlugin() {
-    return new ComfyuiPlugin();
+  public ComfyuiPlugin comfyuiPlugin(PluginHttpClient pluginHttpClient) {
+    return new ComfyuiPlugin(pluginHttpClient);
   }
 }

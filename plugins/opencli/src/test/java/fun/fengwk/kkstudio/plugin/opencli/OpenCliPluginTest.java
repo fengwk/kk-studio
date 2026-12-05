@@ -5,8 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
@@ -20,14 +23,17 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
+import fun.fengwk.kkstudio.platform.plugin.support.PluginHttpClient;
 
+import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
 
 /** {@link OpenCliPlugin} 安装期定义、受控配置 Schema、静态认证契约与零出网配置装配测试。 */
 class OpenCliPluginTest {
 
-  private final OpenCliPlugin plugin = new OpenCliPlugin();
+  private final PluginHttpClient httpClient = mock(PluginHttpClient.class);
+  private final OpenCliPlugin plugin = new OpenCliPlugin(JsonMapper.builder().build(), httpClient);
 
   @Test
   void descriptorMatchesContract() {
@@ -116,9 +122,56 @@ class OpenCliPluginTest {
   }
 
   @Test
+  void enabledOriginIsValidatedAfterNormalization() throws Exception {
+    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
+    PluginContext context =
+        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+    PluginConfig config =
+        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com:443\"}");
+
+    PluginInstance instance = plugin.configure(config, context);
+    instance.close();
+
+    verify(httpClient).validate(URI.create("https://example.com/"));
+  }
+
+  @Test
+  void disabledOriginSkipsPolicyValidation() {
+    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
+    PluginContext context =
+        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+    PluginConfig config =
+        new PluginConfig(1L, "{\"enabled\":false,\"baseUrl\":\"https://Example.com\"}");
+
+    PluginInstance instance = plugin.configure(config, context);
+    instance.close();
+
+    verifyNoInteractions(httpClient);
+  }
+
+  @Test
+  void policyValidationFailureIsSafeIllegalArgumentException() throws Exception {
+    PluginCredentialAccess credentialAccess = mock(PluginCredentialAccess.class);
+    PluginContext context =
+        new PluginContext(credentialAccess, Optional.empty(), Optional.empty(), Optional.empty());
+    PluginConfig config =
+        new PluginConfig(1L, "{\"enabled\":true,\"baseUrl\":\"https://Example.com\"}");
+    PluginHttpClient.DestinationException policyFailure =
+        mock(PluginHttpClient.DestinationException.class);
+    when(policyFailure.getMessage()).thenReturn("private destination is not allowed");
+    doThrow(policyFailure).when(httpClient).validate(URI.create("https://example.com/"));
+
+    assertThatThrownBy(() -> plugin.configure(config, context))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(
+            "OpenCLI baseUrl rejected by outbound policy: private destination is not allowed")
+        .hasNoCause();
+  }
+
+  @Test
   void customObjectMapperConstructor() {
     ObjectMapper mapper = JsonMapper.builder().build();
-    OpenCliPlugin customPlugin = new OpenCliPlugin(mapper);
+    OpenCliPlugin customPlugin = new OpenCliPlugin(mapper, mock(PluginHttpClient.class));
     assertEquals("opencli", customPlugin.descriptor().pluginId());
   }
 }

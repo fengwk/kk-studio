@@ -19,7 +19,7 @@ interface RemoteMediaTransport extends AutoCloseable {
   record MediaResponse(int status, Map<String, List<String>> headers, InputStream body) {}
 
   /**
-   * 发起一次 GET：实现必须让地址准入作用于真正建连使用的地址（校验通过的那批地址必须就是连接使用的地址），禁止自动重定向（3xx 必须作为普通响应返回给调用方判定）， 并使用给定的整体期限。
+   * 发起一次 GET：实现必须让地址准入作用于真正建连使用的地址（校验通过的那批地址必须就是连接使用的地址），禁止自动重定向（3xx 必须作为普通响应返回给调用方判定），并使用给定的期限。
    *
    * @throws fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException
    *     地址不可用、连接失败、超时或响应无法读取
@@ -27,9 +27,8 @@ interface RemoteMediaTransport extends AutoCloseable {
   MediaResponse get(URI uri, Duration timeout);
 
   /**
-   * 发起一次预签名 PUT：把本地文件作为请求体流式上传，并原样带上调用方给出的已签名头（restricted header 已由调用方过滤）。
-   *
-   * <p>目标地址由本部署签发，属于可信路径，因此实现不得对上传目标施加公网地址准入。
+   * 发起一次预签名 PUT：把本地文件作为请求体流式上传，并原样带上调用方给出的已签名头（restricted header 已由调用方过滤）。目标地址仍须按部署出站策略校验，且
+   * 必须用校验通过的解析结果建连。自动重定向禁止；如响应包含 Location，传输可校验其目标但不得跟随。
    *
    * @return HTTP 状态码；2xx 之外由调用方判定失败
    * @throws fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceUnavailableException
