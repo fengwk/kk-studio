@@ -496,3 +496,46 @@ message IdeStreamResponse {
   repeated IdeStreamHeader headers = 2;
   bool websocket_accepted = 3;
 }
+
+// Inner Mux exec stream (not a control Envelope payload). OPEN parameters are
+// an unframed ExecOpen; DATA is a sequence of big-endian uint32 lengths and
+// ExecPacket bodies. ACK carries no parameters. See docs/modules/daemon.md.
+message ExecOpen {
+  string operation_id = 1;
+  oneof request {
+    ExecStart start = 2;
+    ExecStatusQuery status = 3;
+  }
+}
+
+message ExecStart {
+  string workdir = 1;
+  repeated string argv = 2;
+  bytes stdin = 3;
+}
+
+message ExecStatusQuery {}
+message ExecRenew {}
+
+message ExecPacket {
+  oneof body {
+    ExecRenew renew = 1;
+    bytes stdout = 2;
+    bytes stderr = 3;
+    ExecOutcome outcome = 4;
+  }
+}
+
+message ExecOutcome {
+  enum State {
+    STATE_UNSPECIFIED = 0;
+    RUNNING = 1;
+    EXITED = 2;
+    UNKNOWN = 3;
+  }
+  State state = 1;
+  // Present only when native supervision obtained the actual exit code.
+  optional uint32 exit_code = 2;
+  // Independent of code availability: the scope is proven gone (or never started).
+  bool exit_confirmed = 3;
+}
