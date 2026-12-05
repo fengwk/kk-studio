@@ -2,13 +2,17 @@ import type {
   AskUserOption,
   AskUserQuestion,
   AskUserQuestionnaire,
+  NativeAnswers,
   QuestionDraft,
 } from './questionnaire-types'
 
 /**
  * 健壮解析 JSON 中的问卷定义。
  */
-export function parseQuestionnaire(argumentsJson: string | null | undefined): AskUserQuestionnaire | null {
+export function parseQuestionnaire(
+  argumentsJson: string | null | undefined,
+  native = false,
+): AskUserQuestionnaire | null {
   if (!argumentsJson || typeof argumentsJson !== 'string') {
     return null
   }
@@ -21,15 +25,17 @@ export function parseQuestionnaire(argumentsJson: string | null | undefined): As
     const questions: AskUserQuestion[] = []
     for (const rawQ of parsed.questions) {
       if (!rawQ || typeof rawQ !== 'object' || typeof rawQ.question !== 'string') {
+        if (native) return null
         continue
       }
+      if (native && (typeof rawQ.id !== 'string' || !rawQ.id.trim())) return null
 
       const options: AskUserOption[] = []
       if (Array.isArray(rawQ.options)) {
         for (const rawOpt of rawQ.options) {
           if (rawOpt && typeof rawOpt === 'object' && typeof rawOpt.label === 'string' && rawOpt.label.trim()) {
             options.push({
-              label: rawOpt.label.trim(),
+              label: native ? rawOpt.label : rawOpt.label.trim(),
               description: typeof rawOpt.description === 'string' ? rawOpt.description.trim() : undefined,
               recommended: rawOpt.recommended === true,
             })
@@ -39,8 +45,13 @@ export function parseQuestionnaire(argumentsJson: string | null | undefined): As
 
       questions.push({
         question: rawQ.question.trim(),
-        multiple: rawQ.multiple === true,
+        multiple: native ? rawQ.multiSelect === true : rawQ.multiple === true,
         options,
+        ...(native ? {
+          nativeId: rawQ.id,
+          allowOther: rawQ.allowOther === true,
+          secret: rawQ.secret === true,
+        } : {}),
       })
     }
 
@@ -133,4 +144,23 @@ export function normalizeAnswers(
   }
 
   return results
+}
+
+/** Keep native selection and free text distinct, even when they have the same label. */
+export function normalizeNativeAnswers(
+  questionnaire: AskUserQuestionnaire,
+  drafts: Record<number, QuestionDraft | undefined>,
+): NativeAnswers | null {
+  const entries: [string, NativeAnswers[string]][] = []
+  for (const [index, question] of questionnaire.questions.entries()) {
+    const draft = drafts[index]
+    if (!draft || !question.nativeId || question.secret) return null
+    const selected = [...new Set(draft.selectedLabels)]
+    const text = question.allowOther ? draft.customText.trim() : ''
+    if ((!selected.length && !text) || (!question.multiple && selected.length + Number(Boolean(text)) !== 1)) {
+      return null
+    }
+    entries.push([question.nativeId, { ...(selected.length ? { selected } : {}), ...(text ? { text } : {}) }])
+  }
+  return entries.length ? Object.fromEntries(entries) : null
 }

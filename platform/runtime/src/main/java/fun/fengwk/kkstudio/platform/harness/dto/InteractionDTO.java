@@ -8,12 +8,13 @@ import tools.jackson.databind.JsonNode;
 import java.time.Instant;
 
 /**
- * 一个待处理 Interaction 的稳定投影，由 {@code type} 区分三种只读条目：
+ * 一个待处理 Interaction 的稳定投影，由 {@code type} 区分只读条目：
  *
  * <ul>
  *   <li>{@code INPUT}：等待人工输入的 {@code WAITING_INPUT} ToolInvocation；{@code toolInvocationId}
  *       是原始调用主键， 可经 {@code POST
  *       /api/harness/threads/{threadId}/tool-invocations/{toolInvocationId}/input} 提交问卷；
+ *   <li>{@code LOCAL_QUESTION}：原 Actor 待回答的 Local 原生问题，使用原 turnId 和 questionId 提交；
  *   <li>{@code APPROVAL}：等待审批的 {@code WAITING_APPROVAL} ToolInvocation；{@code toolInvocationId}
  *       是原始调用主键，携带 durable {@code approval}；
  *   <li>{@code ENVIRONMENT_WAIT}：按 {@code (真实执行根, 所需环境)} 聚合的一组待领取 TOOL 调用的只读投影。它没有可操作的调用
@@ -28,11 +29,15 @@ import java.time.Instant;
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
 @JsonSubTypes({
   @JsonSubTypes.Type(value = InteractionDTO.Input.class, name = "INPUT"),
+  @JsonSubTypes.Type(value = InteractionDTO.LocalQuestion.class, name = "LOCAL_QUESTION"),
   @JsonSubTypes.Type(value = InteractionDTO.Approval.class, name = "APPROVAL"),
   @JsonSubTypes.Type(value = InteractionDTO.EnvironmentWait.class, name = "ENVIRONMENT_WAIT")
 })
 public sealed interface InteractionDTO
-    permits InteractionDTO.Input, InteractionDTO.Approval, InteractionDTO.EnvironmentWait {
+    permits InteractionDTO.Input,
+        InteractionDTO.LocalQuestion,
+        InteractionDTO.Approval,
+        InteractionDTO.EnvironmentWait {
 
   /** 来源所属执行树的真实根 Thread：后代来源也指向同一根，永远非空。 */
   String rootThreadId();
@@ -52,6 +57,19 @@ public sealed interface InteractionDTO
       InteractionSourceDTO source,
       String toolCallId,
       String toolName,
+      String argumentsJson,
+      Instant createdAt)
+      implements InteractionDTO {}
+
+  /** A pending native question is not a ToolInvocation. */
+  record LocalQuestion(
+      String interactionId,
+      String threadId,
+      String sessionId,
+      String rootThreadId,
+      InteractionSourceDTO source,
+      String turnId,
+      String questionId,
       String argumentsJson,
       Instant createdAt)
       implements InteractionDTO {}

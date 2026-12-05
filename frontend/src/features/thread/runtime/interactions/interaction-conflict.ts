@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ApplicationEventManager } from '@/shared/app-events/manager'
 import type { InteractionDTO, InteractionPageDTO } from '@/shared/api/generated/contracts'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { interactionActionId } from '@/shared/lib/interactions'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 
 /** 409 回读后该事项的去向：已不在待处理事实里、仍待处理、或本次没有可判断的回读证据。 */
@@ -65,5 +66,5 @@ export async function reconcileInteractionConflict({
 }
 
 function isSameInvocation(item: InteractionDTO, toolInvocationId: string): boolean {
-  return item.type !== 'ENVIRONMENT_WAIT' && item.toolInvocationId === toolInvocationId
+  return interactionActionId(item) === toolInvocationId
 }

@@ -1323,7 +1323,7 @@ create table local_turn_execution (
     daemon_instance_id   uuid,
     route_generation     uuid,
     native_session_id    text check (btrim(native_session_id) <> ''),
-    stream_epoch         uuid,
+    stream_epoch         text check (btrim(stream_epoch) <> ''),
     event_cursor         bigint check (event_cursor >= 0),
     start_state          varchar(16) not null default 'READY',
     terminal_status      varchar(16),

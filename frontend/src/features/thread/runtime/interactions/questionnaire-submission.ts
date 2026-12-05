@@ -8,6 +8,7 @@ import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/th
 import { interactionDraftStore } from './interaction-draft-store'
 import { reconcileInteractionConflict } from './interaction-conflict'
 import type { HarnessToolInputResultDTO } from '@/shared/api/generated/contracts'
+import type { QuestionnaireAnswers } from './questionnaire-types'
 
 /**
  * 问卷提交：先冻结 submissionId（精确重试身份），结果只通过草稿 store 与 query 失效发布。
@@ -22,6 +23,7 @@ export async function submitQuestionnaireAnswer({
   submissionId,
   answers,
   declined,
+  localQuestion,
   queryClient,
   applicationEvents,
   conflictErrorText,
@@ -32,8 +34,9 @@ export async function submitQuestionnaireAnswer({
   interactionId: string
   threadId: string
   submissionId: string
-  answers?: string[][]
+  answers?: QuestionnaireAnswers
   declined?: boolean
+  localQuestion?: { turnId: string; questionId: string }
   queryClient: QueryClient
   applicationEvents: ApplicationEventManager
   /** 回读无法判断（409 且没有新待处理事实）时的只读围栏文案。 */
@@ -45,18 +48,29 @@ export async function submitQuestionnaireAnswer({
 }): Promise<void> {
   interactionDraftStore.setSubmitting(interactionId, true)
   try {
-    const snapshot = await harnessService.getThreadSnapshot(threadId)
-    const turnId = snapshot.activeTurnId
-    if (!turnId) {
-      throw new Error('The active turn is unavailable')
+    let res: HarnessToolInputResultDTO | undefined
+    if (localQuestion) {
+      if (!declined && (!answers || Array.isArray(answers))) throw new Error('The Local answer is unavailable')
+      await interactionService.submitLocalQuestion(threadId, localQuestion.turnId, {
+        questionId: localQuestion.questionId,
+        requestId: submissionId,
+        answer: declined ? { kind: 'declined' } : { kind: 'answered', answers },
+      })
+    } else {
+      const snapshot = await harnessService.getThreadSnapshot(threadId)
+      const turnId = snapshot.activeTurnId
+      if (!turnId) {
+        throw new Error('The active turn is unavailable')
+      }
+      if (!declined && !Array.isArray(answers)) throw new Error('The questionnaire answer is unavailable')
+      res = await interactionService.submitToolInput(
+        threadId,
+        interactionId,
+        declined
+          ? { type: 'DECLINE', submissionId, turnId }
+          : { type: 'ANSWER', submissionId, turnId, questionId: interactionId, answers: Array.isArray(answers) ? answers : [] },
+      )
     }
-    const res = await interactionService.submitToolInput(
-      threadId,
-      interactionId,
-      declined
-        ? { type: 'DECLINE', submissionId, turnId }
-        : { type: 'ANSWER', submissionId, turnId, questionId: interactionId, answers: answers ?? [] },
-    )
     // 提交成功，清理草稿并刷新 queries
     interactionDraftStore.clearDraft(interactionId)
     await Promise.all([

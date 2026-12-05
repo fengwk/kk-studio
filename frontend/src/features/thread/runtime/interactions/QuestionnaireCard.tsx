@@ -13,6 +13,7 @@ import {
 } from './interaction-draft-store'
 import {
   normalizeAnswers,
+  normalizeNativeAnswers,
   parseCompletedResult,
   parseQuestionnaire,
 } from './questionnaire-parser'
@@ -26,6 +27,7 @@ import {
   QuestionnaireErrorBanner,
   QuestionnaireInvalidView,
 } from './questionnaire-views'
+import type { QuestionnaireAnswers } from './questionnaire-types'
 import './interaction-cards.css'
 import './interaction-card-content.css'
 import type { HarnessToolInputResultDTO } from '@/shared/api/generated/contracts'
@@ -35,6 +37,7 @@ interface QuestionnaireCardProps {
   threadId: string
   argumentsJson: string
   result?: unknown
+  localQuestion?: { turnId: string; questionId: string }
   onSuccess?: (result?: HarnessToolInputResultDTO) => void
 }
 
@@ -43,6 +46,7 @@ export function QuestionnaireCard({
   threadId,
   argumentsJson,
   result,
+  localQuestion,
   onSuccess,
 }: QuestionnaireCardProps) {
   const { t } = useI18n()
@@ -54,9 +58,10 @@ export function QuestionnaireCard({
   const [focusedOption, setFocusedOption] = useState<Record<number, number>>({})
   const optionRefs = useRef<Record<number, Array<HTMLButtonElement | null>>>({})
 
+  const native = localQuestion !== undefined
   const questionnaire = useMemo(
-    () => parseQuestionnaire(argumentsJson),
-    [argumentsJson],
+    () => parseQuestionnaire(argumentsJson, native),
+    [argumentsJson, native],
   )
   const completed = useMemo(
     () => parseCompletedResult(result),
@@ -71,7 +76,7 @@ export function QuestionnaireCard({
 
   const submit = (
     submissionId: string,
-    answers?: string[][],
+    answers?: QuestionnaireAnswers,
     declined?: boolean,
   ) => {
     void submitQuestionnaireAnswer({
@@ -80,6 +85,7 @@ export function QuestionnaireCard({
       submissionId,
       answers,
       declined,
+      localQuestion,
       queryClient,
       applicationEvents,
       conflictErrorText: t('ai.interaction.nonRecoverable'),
@@ -116,7 +122,9 @@ export function QuestionnaireCard({
     )
   }
 
-  const validAnswers = normalizeAnswers(questionnaire, draft.questionDrafts)
+  const validAnswers = localQuestion
+    ? normalizeNativeAnswers(questionnaire, draft.questionDrafts)
+    : normalizeAnswers(questionnaire, draft.questionDrafts)
   const canSubmit = validAnswers != null && !locked
 
   const handleSelectOption = (qIdx: number, label: string, multiple: boolean) => {
@@ -215,7 +223,7 @@ export function QuestionnaireCard({
                 </span>
               </div>
 
-              {optionCount > 0 ? (
+              {!q.secret && optionCount > 0 ? (
                 <div
                   className="interaction-options-grid"
                   role={isMultiple ? 'group' : 'radiogroup'}
@@ -282,7 +290,7 @@ export function QuestionnaireCard({
                 </div>
               ) : null}
 
-              {/* 固定提供的自定义输入框 */}
+              {!q.secret && q.allowOther !== false ? (
               <div className="interaction-custom-input-wrap">
                 <TextInput
                   type="text"
@@ -297,6 +305,7 @@ export function QuestionnaireCard({
                   }
                 />
               </div>
+              ) : null}
             </div>
           )
         })}

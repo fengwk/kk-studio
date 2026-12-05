@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.runtime.processor.ThreadProcessor;
 import fun.fengwk.kkstudio.harness.runtime.processor.ToolProcessor;
+import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.compaction.CompactionConfigProvider;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.execution.LocalExecutionLifecycle;
@@ -125,10 +126,12 @@ public class HarnessRuntimeConfiguration {
   public AgentDriver localAgentDriver(
       HarnessStore store,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
+      RealtimeEventSink realtime,
       ObjectProvider<EnvironmentDaemonServer> daemon) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
+        realtime,
         environment ->
             daemon.stream().findFirst().flatMap(server -> server.localTurn(environment)));
   }

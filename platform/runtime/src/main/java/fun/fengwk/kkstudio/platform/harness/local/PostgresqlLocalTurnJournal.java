@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.local;
 
+import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -10,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnProjection;
@@ -19,6 +21,7 @@ import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.spi.RealtimeEventSink;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -35,27 +38,34 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 
 /** Owns the short, fenced database transactions between LocalTurnWorker and the host journal. */
+@Slf4j
 public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal {
   private static final Duration RECHECK = Duration.ofMillis(500);
   private static final String GAP = "{\"type\":\"error\",\"code\":\"history_gap\"}";
 
   private final HarnessStore store;
   private final UUID nodeId;
+  private final RealtimeEventSink realtime;
 
-  public PostgresqlLocalTurnJournal(HarnessStore store, UUID nodeId) {
+  public PostgresqlLocalTurnJournal(HarnessStore store, UUID nodeId, RealtimeEventSink realtime) {
     this.store = Objects.requireNonNull(store);
     this.nodeId = Objects.requireNonNull(nodeId);
+    this.realtime = Objects.requireNonNull(realtime);
   }
 
   public static AgentDriver driver(
-      HarnessStore store, UUID nodeId, EnvironmentLocalTurnClients clients) {
+      HarnessStore store,
+      UUID nodeId,
+      RealtimeEventSink realtime,
+      EnvironmentLocalTurnClients clients) {
     return new LocalAgentDriver(
-        new LocalTurnWorker(clients, new PostgresqlLocalTurnJournal(store, nodeId)));
+        new LocalTurnWorker(clients, new PostgresqlLocalTurnJournal(store, nodeId, realtime)));
   }
 
   @Override
@@ -65,10 +75,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         route,
         work -> {
           var fact = work.fact;
+          var turn = work.turn;
           if (fact != null && fact.state().confirmed() || fact == null && work.stopped()) {
             return null;
           }
-          var turn = work.turn;
           UUID daemon = turn.daemonInstanceId();
           UUID generation = turn.routeGeneration();
           if (fact == null) {
@@ -88,7 +98,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     claim.leaseToken(),
                     ExecutionExitKind.LOCAL_TURN,
                     null,
-                    claim.requiredEnvironmentId());
+                    claim.requiredEnvironmentId(),
+                    turn.startEntryId());
           }
           var authorization =
               LocalLaunchAuthorization.newBuilder()
@@ -102,7 +113,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               authorization,
               LocalAgentDriver.decodePlan(turn.frozenPlan()),
               turn.accepted(),
-              turn.epoch() == null ? "" : turn.epoch().toString(),
+              turn.epoch() == null ? "" : turn.epoch(),
               turn.cursor(),
               work.stopped() || fact.abandonedAt() != null,
               work.data.has("answerReceipt") || answer.isMissingNode()
@@ -184,7 +195,7 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
               snapshot.getHistory() == LocalTurnHistory.LOCAL_HISTORY_COMPLETE
                   && !snapshot.getStreamEpoch().isEmpty()
                   && (work.turn.epoch() == null
-                      || work.turn.epoch().toString().equals(snapshot.getStreamEpoch()))
+                      || work.turn.epoch().equals(snapshot.getStreamEpoch()))
                   && snapshot.getLastCursor() > work.turn.cursor();
           if (!replayable
               && (snapshot.hasTerminal()
@@ -252,15 +263,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                   case "session" -> nativeId = frame.required("nativeSessionId").asString();
                   case "question" -> {
                     work.data.set("question", frame);
+                    work.data.put("questionInteractionId", work.tx.nextId().toString());
+                    work.data.put("questionCreatedAt", work.tx.now().toEpochMilli());
                     work.data.remove("answer");
                     work.data.remove("answerReceipt");
                     work.tx.threads().update(work.thread.touchVersion(work.tx.now()));
                   }
-                  case "event" -> work.data.put(
-                      "projection",
-                      LocalTurnProjection.runtimeEvent(
-                          work.data.path("projection").asString(null),
-                          event.getRuntimeEventJson()));
+                  case "event" -> projectEvent(work, frame, event.getRuntimeEventJson());
                   default -> {}
                 }
               }
@@ -276,10 +285,35 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
             }
             case BODY_NOT_SET -> throw new IllegalArgumentException("Local turn event has no body");
           }
-          work.local.advance(
-              work.turn.id(), UUID.fromString(event.getStreamEpoch()), event.getCursor(), nativeId);
+          work.local.advance(work.turn.id(), event.getStreamEpoch(), event.getCursor(), nativeId);
           work.save();
           return null;
+        });
+  }
+
+  private void projectEvent(Work work, JsonNode frame, String json) {
+    String checkpoint =
+        LocalTurnProjection.runtimeEvent(work.data.path("projection").asString(null), json);
+    work.data.put("projection", checkpoint);
+    var delta = LocalTurnProjection.delta(frame, checkpoint);
+    if (delta == null) {
+      return;
+    }
+    long sequence = work.data.path("outputSequence").asLong(0) + 1;
+    work.data.put("outputSequence", sequence);
+    var now = work.tx.now();
+    var threadId = work.thread.id();
+    var turnId = work.turn.id();
+    store.afterCommit(
+        () -> {
+          try {
+            realtime.appendAll(
+                List.of(
+                    new RealtimeEvent.ModelDelta(threadId, turnId, 1, sequence, delta, now),
+                    new RealtimeEvent.ModelCheckpoint(threadId, turnId, 1, sequence, now)));
+          } catch (RuntimeException failure) {
+            log.warn("Failed to publish Local turn output for {}", turnId, failure);
+          }
         });
   }
 

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { InteractionDraft, QuestionDraft } from './questionnaire-types'
+import type { InteractionDraft, QuestionDraft, QuestionnaireAnswers } from './questionnaire-types'
 
 const draftMap = new Map<string, InteractionDraft>()
 const listeners = new Set<() => void>()
@@ -47,7 +47,7 @@ export const interactionDraftStore = {
   freezeSubmission(
     interactionId: string,
     submissionId: string,
-    answers?: string[][],
+    answers?: QuestionnaireAnswers,
     declined?: boolean,
   ) {
     const draft = this.getDraft(interactionId)

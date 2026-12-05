@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,8 +47,7 @@ public final class LocalTurnProjection {
     if (event == null || !event.isObject() || projection.path("overflow").asBoolean()) {
       return write(projection);
     }
-    JsonNode agentPath = event.get("agentPath");
-    if (agentPath == null || !agentPath.isArray() || !agentPath.isEmpty()) {
+    if (!rootEvent(event)) {
       return write(projection);
     }
     switch (text(event, "kind")) {
@@ -73,6 +73,44 @@ public final class LocalTurnProjection {
     }
     String encoded = write(projection);
     return encoded.length() <= MAX_TEXT_CHARS ? encoded : "{\"overflow\":true}";
+  }
+
+  private static boolean rootEvent(JsonNode event) {
+    JsonNode agentPath = event.path("agentPath");
+    return agentPath.isArray() && agentPath.isEmpty();
+  }
+
+  /** Only root text and reasoning contribute to the live assistant output. */
+  public static ProviderStreamEvent delta(JsonNode envelope, String checkpoint) {
+    JsonNode event = envelope.path("event");
+    if (!rootEvent(event) || parseProjection(checkpoint).path("overflow").asBoolean()) {
+      return null;
+    }
+    if ("text_delta".equals(text(event, "kind"))) {
+      String value = text(event, "text");
+      return value.isEmpty() ? null : new ProviderStreamEvent.TextDelta(value);
+    }
+    var content = event.path("content");
+    if ("reasoning".equals(text(event, "kind")) && "text".equals(text(content, "kind"))) {
+      String value = text(content, "text");
+      return value.isEmpty() ? null : new ProviderStreamEvent.ThinkingDelta(value);
+    }
+    return null;
+  }
+
+  /** The committed prefix used to rehydrate a lossy realtime stream after reconnect. */
+  public static List<AgentMessageContent> outputContents(String checkpoint) {
+    var projection = parseProjection(checkpoint);
+    var contents = new ArrayList<AgentMessageContent>();
+    String thinking = text(projection, "thinking");
+    if (!thinking.isEmpty()) {
+      contents.add(new ThinkingMessageContent(thinking));
+    }
+    String text = text(projection, "text");
+    if (!text.isEmpty()) {
+      contents.add(new TextMessageContent(text));
+    }
+    return List.copyOf(contents);
   }
 
   private static void toolEvent(ObjectNode projection, JsonNode event) {

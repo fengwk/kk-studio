@@ -185,6 +185,10 @@ public class LocalQuestionService {
         boolean known = false;
         for (JsonNode item : question.path("questions")) {
           if (entry.getKey().equals(item.path("id").asString())) {
+            if (item.path("secret").asBoolean()) {
+              throw DomainException.validation(
+                  "answer.answers", "Secret answers cannot be journaled");
+            }
             known = true;
             break;
           }
@@ -193,11 +197,16 @@ public class LocalQuestionService {
         boolean validValue =
             value != null
                 && value.isObject()
-                && value.size() == 1
-                && ((value.has("text") && value.path("text").isString())
-                    || (value.has("selected")
-                        && value.path("selected").isArray()
-                        && allStrings(value.path("selected"))));
+                && !value.isEmpty()
+                && value.properties().stream()
+                    .allMatch(
+                        field ->
+                            switch (field.getKey()) {
+                              case "text" -> field.getValue().isString();
+                              case "selected" -> field.getValue().isArray()
+                                  && allStrings(field.getValue());
+                              default -> false;
+                            });
         if (!known || !validValue) {
           throw DomainException.validation(
               "answer.answers", "answer values must match known question items");

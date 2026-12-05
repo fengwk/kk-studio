@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
+import fun.fengwk.kkstudio.platform.harness.local.LocalPendingQuestionQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
@@ -139,7 +140,13 @@ class InteractionQueryServiceTest {
               }
               return result;
             });
-    service = new InteractionQueryService(access, environmentService, runtimes, placements);
+    service =
+        new InteractionQueryService(
+            access,
+            environmentService,
+            runtimes,
+            placements,
+            mock(LocalPendingQuestionQuery.class));
   }
 
   private void visibleWorkspace(UUID source, UUID root, UUID session) {
