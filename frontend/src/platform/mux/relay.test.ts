@@ -2,7 +2,7 @@ import { x25519 } from '@noble/curves/ed25519.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MuxSession } from './session'
 import type { MuxStream } from './session'
-import { openRelay, relayPublicKey } from './relay'
+import { openRelay, openWithRelayRelocation, RelayTargetRelocated, relayPublicKey } from './relay'
 
 const sessions: MuxSession[] = []
 const streams: MuxStream[] = []
@@ -70,6 +70,17 @@ async function pump(stream: MuxStream, session: MuxSession): Promise<void> {
     session.close()
   }
 }
+
+it('relocates once only on a positively identified pre-accept refusal', async () => {
+  const marker = new RelayTargetRelocated('old route')
+  const routeDrift = vi.fn().mockRejectedValue(marker)
+  await expect(openWithRelayRelocation(routeDrift)).rejects.toBe(marker)
+  expect(routeDrift).toHaveBeenCalledTimes(2)
+
+  const otherFailure = vi.fn().mockRejectedValue(new Error('disconnected after acceptance'))
+  await expect(openWithRelayRelocation(otherFailure)).rejects.toThrow('disconnected after acceptance')
+  expect(otherFailure).toHaveBeenCalledOnce()
+})
 
 afterEach(() => {
   sessions.splice(0).forEach(session => session.close())

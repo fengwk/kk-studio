@@ -93,6 +93,15 @@ export function ThreadModelRequestDebug({
         </div>
       ) : null}
 
+      {debug.historySummary != null ? (
+        <div className="thread-debug-section">
+          <div className="thread-debug-section-header">
+            {t('ai.runtime.debug.inspector.requestBodyJson')}
+          </div>
+          <Code tabIndex={0}>{JSON.stringify(debug.historySummary, null, 2)}</Code>
+        </div>
+      ) : null}
+
       {/* PLANNING ERROR */}
       {debug.planningError ? (
         <div role="alert" className="thread-debug-planning-error">

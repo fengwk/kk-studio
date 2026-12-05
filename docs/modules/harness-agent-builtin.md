@@ -42,6 +42,8 @@ groupExecution?
 
 完整历史、Provider tools、YOLO、凭证与端点都留在各自事实源里；`systemInstruction` 是这些 sections 按名称自然排序、以空行连接的当前值视图。SYSTEM 历史只保存模型可见工具定义；Environment、Contributor 等执行路由保留在冻结的 `ModelRequestSpec` / `ToolBinding` 中。[`ModelRequestMaterializer`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/model/ModelRequestMaterializer.java) 每次 attempt 从不可变 `EntryPath` 与冻结 Spec 纯内存重建供应商中立的 `ProviderRequest`。存在完成压缩时，以摘要 wrapper 替代切点前历史，并从切点原样回放保留段；Claude 保留段的 thinking 因签名绑定旧前缀而被移除。Anthropic 压缩分支的首个请求可尝试复用切点前最后一条 assistant 的输入前缀。只有该回复记录了相同逻辑模型与 variant、原请求的 `requestedAt`，且全部非零缓存写入都归入同一个已报告 TTL 桶时，才以 `requestedAt + TTL` 作为到期时间；时间顺序不可信或分支开始时已到期则不生成候选。候选指向该 assistant 之前的逻辑消息，由 [Harness Model](harness-model.md) 在编码时再次校验时效、当前端点能力和目标块。当前请求仍使用冻结的 `ModelVariant.promptCacheRetention` 档位和 Session UUID 缓存键。
 
+请求先经 `VisibleHistory.forExecution`：跨 Actor、Agent 配置或 Provider 时，旧段只回放共享消息和工具结果，当前指令按冻结配置重建。跨身份不复用旧请求缓存前缀；Local 原生工具摘要以文本参与历史，不生成协议工具调用。
+
 Invocation 冻结所选 Model 与 Variant；模型组按顺序冻结每个成员及其所选 Variant，成员切换时整体使用该成员快照。assistant 回复持久化本次请求实际声明的 effort（未声明或 `off` 时为空）；后续回放读取该历史事实，不根据当前模型 variants 反查。新 invocation 使用最新配置，重试与重启沿用冻结请求。
 
 [`ProviderMessageProjector`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/request/ProviderMessageProjector.java) 把语义上下文投影为 `ProviderMessage`，投影只影响本次请求，从不改写 durable 历史：

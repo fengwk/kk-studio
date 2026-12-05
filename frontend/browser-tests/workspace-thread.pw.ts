@@ -73,6 +73,7 @@ async function serve(target: Page | BrowserContext, { agents = true, admin = fal
         nativeAgent: null,
         launchArgs: [],
         archived: false,
+        sharedSpaceCount: 0,
         version: '1',
         createdAt: 1790812800,
         updatedAt: 1790812800,

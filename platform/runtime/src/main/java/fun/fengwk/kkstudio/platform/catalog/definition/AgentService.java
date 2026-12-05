@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
 import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
@@ -46,6 +47,7 @@ public class AgentService {
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
   private final AgentAccessQuery access;
+  private ChatSpaceRelations chatSpaces;
   private ProductAccessRevocation revocation;
 
   public AgentService(
@@ -63,6 +65,11 @@ public class AgentService {
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
     this.access = Objects.requireNonNull(access, "access");
+  }
+
+  @Autowired(required = false)
+  void setChatSpaceRelations(ChatSpaceRelations chatSpaces) {
+    this.chatSpaces = chatSpaces;
   }
 
   public List<AgentDTO> listAgents(UUID owner) {
@@ -157,6 +164,30 @@ public class AgentService {
             AssetKind.AGENT,
             agent.id(),
             () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
+  }
+
+  @Transactional
+  public AgentDTO restoreAgent(UUID owner, UUID agentId, long expectedVersion) {
+    Agent locked = repository.getByIdForUpdate(owner, agentId);
+    if (locked == null) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(locked, expectedVersion);
+    if (!locked.archived()) {
+      throw DomainException.conflict("AGENT_NOT_ARCHIVED", "Agent is not archived");
+    }
+    try {
+      if (!repository.restore(owner, agentId, expectedVersion)) {
+        Agent actual = repository.getById(owner, agentId);
+        if (actual == null) {
+          throw DomainException.notFound(RESOURCE);
+        }
+        throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
+      }
+    } catch (DuplicateKeyException ex) {
+      throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
+    }
+    return toDto(repository.getById(owner, agentId));
   }
 
   private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
@@ -274,6 +305,12 @@ public class AgentService {
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
     }
+    if ("local".equals(properties.getDriver())) {
+      validateLocalRuntime(
+          properties.getRuntime(),
+          trim(properties.getNativeAgent()),
+          nullableStrings("launchArgs", properties.getLaunchArgs()));
+    }
   }
 
   public AgentDTO toDto(Agent agent) {
@@ -294,6 +331,9 @@ public class AgentService {
     dto.setNativeAgent(agent.nativeAgent());
     dto.setLaunchArgs(agent.launchArgs());
     dto.setArchived(agent.archived());
+    if (!agent.archived() && chatSpaces != null) {
+      dto.setSharedSpaceCount(chatSpaces.visibleSharedAgentCount(agent.ownerUserId(), agent.id()));
+    }
     dto.setVersion(agent.version());
     dto.setCreatedAt(agent.createdAt());
     dto.setUpdatedAt(agent.updatedAt());
@@ -361,19 +401,11 @@ public class AgentService {
         throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
       }
       runtime = dto.getRuntime();
-      if (runtime == null || !RUNTIMES.contains(runtime)) {
-        throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
-      }
       model = trim(dto.getModel());
       effort = trim(dto.getEffort());
       nativeAgent = trim(dto.getNativeAgent());
-      if (nativeAgent != null && !"claude".equals(runtime)) {
-        throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
-      }
       List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
-      if ("pi".equals(runtime) && !args.isEmpty()) {
-        throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
-      }
+      validateLocalRuntime(runtime, nativeAgent, args);
       return Agent.builder()
           .id(id)
           .ownerUserId(owner)
@@ -464,6 +496,19 @@ public class AgentService {
       throw DomainException.validation(RESOURCE, "subagentIds must not contain duplicates");
     }
     return sorted;
+  }
+
+  private static void validateLocalRuntime(
+      String runtime, String nativeAgent, List<String> launchArgs) {
+    if (runtime == null || !RUNTIMES.contains(runtime)) {
+      throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
+    }
+    if (nativeAgent != null && !"claude".equals(runtime)) {
+      throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
+    }
+    if ("pi".equals(runtime) && !launchArgs.isEmpty()) {
+      throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
+    }
   }
 
   private static List<String> nullableStrings(String field, List<String> values) {

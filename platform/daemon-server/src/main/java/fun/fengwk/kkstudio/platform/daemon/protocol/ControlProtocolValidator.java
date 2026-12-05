@@ -96,6 +96,7 @@ public final class ControlProtocolValidator {
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
+          MessageType.RELAY_RTC_SIGNAL,
           MessageType.ERROR);
 
   private static final Set<MessageType> INVOCATION =
@@ -132,6 +133,7 @@ public final class ControlProtocolValidator {
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
+          MessageType.RELAY_RTC_SIGNAL,
           MessageType.LOCAL_TURN_CONTROL,
           MessageType.LOCAL_TURN_RESULT);
 
@@ -175,6 +177,17 @@ public final class ControlProtocolValidator {
           TEMPORARY_RESOURCE_POLICY -> ControlProtocolTransferChecks.validatePayload(
           envelope, messageType);
       case TEMP_PUBLICATION, TEMP_PUBLICATION_RESULT -> TempPublicationChecks.validate(envelope);
+      case RELAY_RTC_SIGNAL -> {
+        requirePayload(envelope, Envelope.PayloadCase.RELAY_RTC_SIGNAL, "RELAY_RTC_SIGNAL");
+        var signal = envelope.getRelayRtcSignal();
+        requireNoUnknown(signal, "relayRtcSignal");
+        int size = signal.getOfferBytes().size() + signal.getAnswerBytes().size();
+        if (!signal.getTicketRef().matches("[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]")
+            || size == 0
+            || size > 16384) {
+          throw new ControlProtocolException("Invalid RTC signaling message");
+        }
+      }
       case UPDATE, UPDATE_RESULT -> validateUpdatePayload(envelope, messageType);
       case IDE_COMMAND, IDE_RESULT, IDE_LEASE -> ControlProtocolIdeChecks.validatePayload(
           envelope, messageType);

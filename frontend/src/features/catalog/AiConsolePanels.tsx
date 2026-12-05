@@ -10,6 +10,8 @@ export function AgentsPanel({
   agents,
   models = [],
   deletePending,
+  restorePending,
+  onRestore,
   onCreate,
   onEdit,
   onDelete,
@@ -17,6 +19,8 @@ export function AgentsPanel({
   agents: AgentDTO[]
   models?: ModelDTO[]
   deletePending: boolean
+  restorePending: boolean
+  onRestore: (agent: AgentDTO) => void
   onCreate: () => void
   onEdit: (agent: AgentDTO) => void
   onDelete: (agent: AgentDTO) => void
@@ -31,11 +35,13 @@ export function AgentsPanel({
       />
       {agents.map((agent) => (
         <AgentResourceCard
-          key={agent.name}
+          key={agent.id}
           agent={agent}
           models={models}
           onEdit={() => onEdit(agent)}
           onDelete={() => onDelete(agent)}
+          onRestore={() => onRestore(agent)}
+          restorePending={restorePending}
           deletePending={deletePending}
         />
       ))}
