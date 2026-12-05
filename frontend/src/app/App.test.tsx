@@ -118,6 +118,79 @@ describe('workspace routes', () => {
     expect(sockets.channels).toHaveLength(1)
   })
 
+  it('creates, renames, archives and restores a space with the current metadata version', async () => {
+    const created = id(12)
+    const defaultFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (path, init) => {
+      if (path === '/api/chat-spaces' && init?.method === 'POST') {
+        const space = summary(created, JSON.parse(String(init.body)).title)
+        spaces = [...spaces, space]
+        return json(space)
+      }
+      if (path === `/api/chat-spaces/${created}/tree`) return json(tree)
+      if (path === `/api/chat-spaces/${created}/members`) return json([{ userId: 'member', role: 'OWNER', username: 'member' }])
+      if (path === `/api/chat-spaces/${created}` || path === `/api/chat-spaces/${created}/archive`) {
+        const body = JSON.parse(String(init?.body))
+        const space = spaces.find(item => item.id === created)!
+        expect(body.expectedVersion).toBe(space.version)
+        const next = { ...space, title: body.title ?? space.title, version: String(Number(space.version) + 1), archivedAt: body.archived ? 123 : null }
+        spaces = spaces.map(item => item.id === created ? next : item)
+        return json(next)
+      }
+      return defaultFetch(path, init)
+    })
+    const router = renderApp(`/workspaces/${first}`)
+    fireEvent.click(await screen.findByRole('button', { name: 'First' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New space' }))
+    const create = within(screen.getByRole('dialog', { name: 'New space' }))
+    fireEvent.change(create.getByRole('textbox', { name: 'Name' }), { target: { value: 'Ideas' } })
+    fireEvent.click(create.getByRole('button', { name: 'Save' }))
+    async function openMembers(title: string) {
+      fireEvent.click(await screen.findByRole('button', { name: title }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Space members' }))
+      return within(screen.getByRole('dialog', { name: 'Space members' }))
+    }
+    const members = await openMembers('Ideas')
+    expect(router.state.location.pathname).toBe(`/workspaces/${created}`)
+    fireEvent.click(await members.findByRole('button', { name: 'Rename space' }))
+    const rename = within(screen.getByRole('dialog', { name: 'Rename space' }))
+    fireEvent.change(rename.getByRole('textbox', { name: 'Name' }), { target: { value: 'Workshop' } })
+    fireEvent.click(rename.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('button', { name: 'Workshop' })
+    fireEvent.click(await members.findByRole('button', { name: 'Archive space' }))
+    const archive = within(screen.getByRole('alertdialog', { name: 'Archive space' }))
+    expect(archive.getByText(/Enabled schedules keep running/)).toBeVisible()
+    fireEvent.click(archive.getByRole('button', { name: 'Archive space' }))
+    const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
+    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'First' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archived' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Workshop' }))
+    const archived = await openMembers('Workshop')
+    fireEvent.click(await archived.findByRole('button', { name: 'Restore space' }))
+    expect(await archived.findByRole('button', { name: 'Archive space' })).toBeVisible()
+    expect(router.state.location.pathname).toBe(`/workspaces/${created}`)
+  })
+
+  // A live space becoming archived is different from choosing an archived space explicitly.
+  it('switches away from the current space on archive and allows reopening from Archived', async () => {
+    const sockets = fakeChannels()
+    const router = renderApp(`/workspaces/${first}`, sockets)
+    await screen.findByRole('button', { name: 'First' })
+    const socket = sockets.openLatest()
+    connect(socket)
+    spaces = [{ ...spaces[0]!, archivedAt: 123, version: '1' }, spaces[1]!]
+    act(() => socket.emitServer(listChanged))
+    const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
+    fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Recent' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Archived' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'First' }))
+    await screen.findByRole('button', { name: 'First' })
+    expect(router.state.location.pathname).toBe(`/workspaces/${first}`)
+  })
+
   it.each(['/interactions', `/chat-spaces/${first}`])('does not mount the old route %s', async path => {
     renderApp(path)
     expect(await screen.findByRole('alert')).toHaveTextContent('Resource unavailable')
@@ -130,7 +203,7 @@ describe('workspace routes', () => {
     renderApp('/')
     expect(await screen.findByText('No workspaces assigned')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', path)
-    expect(screen.queryByRole('button', { name: /New workspace/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New space' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: 'member' }))
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeVisible()
   })
@@ -173,6 +246,7 @@ describe('workspace routes', () => {
     act(() => socket.emitServer(source === 'per-space error'
       ? { type: 'error', resource: workspaceResource, code: 'RESOURCE_NOT_FOUND', message: 'Not found' }
       : listChanged))
+    await screen.findByRole('dialog', { name: 'You no longer have access to this space.' })
     await screen.findByRole('button', { name: 'Recent' })
     expect(router.state.location.pathname).toBe(`/workspaces/${recent}`)
     expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: workspaceResource })

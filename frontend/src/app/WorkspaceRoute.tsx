@@ -10,8 +10,10 @@ import { IdeWorkspaceProvider } from '@/features/environment/ide/IdeWorkspacePro
 import { VsCodePaneRenderer } from '@/features/environment/ide/VsCodePaneRenderer'
 import { WorkspaceShell, type WorkspaceShellProps } from '@/features/workspace/WorkspaceShell'
 import type { PaneRendererProps, PaneRenderers, PaneTarget } from '@/features/workspace/pane-target'
+import { SpaceNameDialog } from '@/features/workspace/SpaceNameDialog'
+import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { listChatSpaces } from '@/features/workspace/workspace-api'
+import { createChatSpace, listChatSpaces } from '@/features/workspace/workspace-api'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
 import { useResourceSync } from '@/shared/app-events/useResourceSync'
 import { useI18n } from '@/shared/i18n'
@@ -59,6 +61,10 @@ export function WorkspaceRoute() {
 function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: boolean; expired: boolean }) {
   const { t } = useI18n()
   const { workspaceId } = useParams()
+  const location = useLocation()
+  const navigate = useNavigate()
+  const notice = (location.state as { spaceNotice?: 'workspace.accessLost' | 'workspace.spaceArchived' } | null)?.spaceNotice
+  const [creating, setCreating] = useState(false)
   const query = useQueryClient()
   const { refetch } = useQuery({
     queryKey: workspaceKeys.spaces(userId), queryFn: ({ signal }) => listChatSpaces(signal), enabled: false,
@@ -116,46 +122,64 @@ function WorkspaceAccess({ userId, admin, expired }: { userId: string; admin: bo
       {!spaces && settings}
     </>} />
     : <StateBlock title={t('workspace.loading')} />
-  if (!spaces) return verification
-  if (workspaceId) {
-    return <>{checking && verification}<WorkspaceSelection key={workspaceId} id={workspaceId} userId={userId} storageKey={storageKey}
-      spaces={spaces} onAccessLost={refreshMembership} verifyingAccess={checking}
-      unavailable={<StateBlock tone="danger" title={t('workspace.unavailable')} action={<Link to="/">{t('workspace.spaces')}</Link>} />} /></>
+  function content() {
+    if (!spaces) return verification
+    if (workspaceId) {
+      return <>{checking && verification}<WorkspaceSelection key={workspaceId} id={workspaceId} userId={userId} storageKey={storageKey}
+        spaces={spaces} onAccessLost={refreshMembership} verifyingAccess={checking} openCreate={() => setCreating(true)}
+        unavailable={<StateBlock tone="danger" title={t('workspace.unavailable')} action={<Link to="/">{t('workspace.spaces')}</Link>} />} /></>
+    }
+    if (checking) return verification
+    const active = spaces.filter(space => space.archivedAt == null)
+    let recent: string | null = null
+    try { recent = localStorage.getItem(storageKey) } catch { /* Storage may be unavailable. */ }
+    const next = active.find(space => space.id === recent) ?? active[0]
+    if (next) return <Navigate to={pathToWorkspace(next.id)} replace state={location.state} />
+    return <StateBlock title={t(spaces.length ? 'workspace.noActive' : 'workspace.noSpace')} action={<>
+      <AccountMenu hasUnsentContent={false} />
+      <Button onClick={() => setCreating(true)}>{t('workspace.newSpace')}</Button>
+      {settings}
+      {spaces.length > 0 && <Button aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>{t('workspace.archived')}</Button>}
+      {showArchived && spaces.map(space => <Link key={space.id} to={pathToWorkspace(space.id)}>{space.title}</Link>)}
+    </>} />
   }
-  if (checking) return verification
-  const active = spaces.filter(space => !space.archivedAt)
-  let recent: string | null = null
-  try { recent = localStorage.getItem(storageKey) } catch { /* Storage may be unavailable. */ }
-  const next = active.find(space => space.id === recent) ?? active[0]
-  if (next) return <Navigate to={pathToWorkspace(next.id)} replace />
-  return <StateBlock title={t(spaces.length ? 'workspace.noActive' : 'workspace.noSpace')} action={<>
-    <AccountMenu hasUnsentContent={false} />
-    {settings}
-    {spaces.length > 0 && <Button aria-expanded={showArchived} onClick={() => setShowArchived(!showArchived)}>{t('workspace.archived')}</Button>}
-    {showArchived && spaces.map(space => <Link key={space.id} to={pathToWorkspace(space.id)}>{space.title}</Link>)}
-  </>} />
+  return <>{content()}
+    {!expired && creating && <SpaceNameDialog close={() => setCreating(false)} save={async title => {
+      const space = await createChatSpace({ title })
+      await refreshMembership()
+      void navigate(pathToWorkspace(space.id))
+    }} />}
+    {!checking && notice && (workspaceId || !spaces?.some(space => space.archivedAt == null)) &&
+      <Dialog title={t(notice)} onClose={() => { void navigate(location.pathname, { replace: true, state: null }) }}>{null}</Dialog>}
+  </>
 }
 
-function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verifyingAccess, onAccessLost }: {
+function WorkspaceSelection({ id, userId, storageKey, spaces, unavailable, verifyingAccess, onAccessLost, openCreate }: {
   id: string; userId: string; storageKey: string; spaces: ChatSpaceDTO[]; unavailable: ReactNode
-  verifyingAccess: boolean; onAccessLost: () => Promise<void>
+  verifyingAccess: boolean; onAccessLost: () => Promise<void>; openCreate: () => void
 }) {
   const location = useLocation()
   const navigate = useNavigate()
   const current = spaces.find(space => space.id === id)
-  const [listed, setListed] = useState(false)
-  if (current && !listed && !verifyingAccess) setListed(true)
+  const [listed, setListed] = useState<'active' | 'archived'>()
+  if (current && !verifyingAccess && (!listed || (listed === 'archived' && current.archivedAt == null))) {
+    setListed(current.archivedAt == null ? 'active' : 'archived')
+  }
   const [rejected, setRejected] = useState(false)
   const lost = useCallback(() => { setRejected(true); void onAccessLost() }, [onAccessLost])
   useEffect(() => {
-    if (current && !current.archivedAt && !verifyingAccess) {
+    if (current && current.archivedAt == null && !verifyingAccess && !rejected) {
       try { localStorage.setItem(storageKey, current.id) } catch { /* Storage may be unavailable. */ }
     }
-  }, [current, storageKey, verifyingAccess])
-  if (!current && listed) return <Navigate to="/" replace />
+  }, [current, rejected, storageKey, verifyingAccess])
+  if (!verifyingAccess && listed && !current) return <Navigate to="/" replace state={{ spaceNotice: 'workspace.accessLost' }} />
+  if (!verifyingAccess && listed === 'active' && current?.archivedAt != null) {
+    return <Navigate to="/" replace state={{ spaceNotice: 'workspace.spaceArchived' }} />
+  }
   if (verifyingAccess && (!listed || rejected)) return null
   if (!current || rejected) return unavailable
   return <WorkspacePage userId={userId} space={current} spaces={spaces} verifyingAccess={verifyingAccess} onAccessLost={lost}
+    openCreateSpace={openCreate} refreshSpaces={onAccessLost}
     selectSpace={id => { void navigate(pathToWorkspace(id)) }}
     goToSettings={() => { void navigate('/settings/preferences', { state: { from: `${location.pathname}${location.search}${location.hash}` } }) }}
     link={{ search: location.search, consume: () => { void navigate({ pathname: location.pathname, hash: location.hash }, { replace: true }) } }} />

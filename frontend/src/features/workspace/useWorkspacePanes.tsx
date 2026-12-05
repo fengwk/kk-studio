@@ -267,7 +267,7 @@ export function useWorkspacePanes({
         const resolvedTarget = target.folderId !== undefined || !defaultDraftFolderId
           ? target
           : { ...target, folderId: defaultDraftFolderId }
-        return { title: renderers.draft ? t('pane.newSession') : t('workspace.unavailable'), content: renderers.draft && <renderers.draft key={key} {...props} target={resolvedTarget} /> }
+        return { title: renderers.draft ? t('pane.newSession') : t('pane.empty'), content: renderers.draft && <renderers.draft key={key} {...props} target={resolvedTarget} /> }
       }
     }
   }

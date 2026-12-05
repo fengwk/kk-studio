@@ -6,11 +6,11 @@ import { useQueryClient } from '@tanstack/react-query'
 export function useWorkspaceRealtime(spaceId: string, onAccessLost?: () => void) {
   const query = useQueryClient()
   useResourceSync({ kind: 'chat-space', id: spaceId }, {
-    sync: () => query.invalidateQueries({ queryKey: workspaceKeys.tree(spaceId), exact: true }),
+    sync: () => query.invalidateQueries({ queryKey: workspaceKeys.space(spaceId) }),
     syncOn: name => name === 'changed',
     onError: code => {
       if (code === 'RESOURCE_NOT_FOUND') onAccessLost?.()
-      else void query.invalidateQueries({ queryKey: workspaceKeys.tree(spaceId), exact: true })
+      else void query.invalidateQueries({ queryKey: workspaceKeys.space(spaceId) })
     },
   })
 }

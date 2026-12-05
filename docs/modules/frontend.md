@@ -14,9 +14,11 @@ Pane 布局、未发送输入、上传进度与编辑草稿由浏览器保存。
 QueryClient → ApplicationContributions → Account。账号进入已登录状态后挂载 ApplicationEvent，由共享 manager 管理订阅。
 查询默认关闭自动 retry 与窗口聚焦刷新。
 
-[`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/workspaces/:workspaceId` 交给 `WorkspaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；`/` 在本次成员列表中选择仍可访问的活跃空间。无分配显示空态，只有归档项时显示归档入口，不隐式创建空间。
+[`AppRouter`](../../frontend/src/app/router.tsx) 将 `/` 和 `/workspaces/:workspaceId` 交给 `WorkspaceRoute`，将 `/settings/:section` 交给 `SettingsRoute`；未匹配的路径显示不可用状态。登录不改变地址；`/` 从服务端核实的成员列表中打开上次使用的活跃空间，或选择第一个活跃空间。个人默认空间由服务端在首次读取列表时创建；浏览器只在用户选择「新建空间」时发送创建请求。
 
-[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单、Thread、Canvas、IDE 与 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx) 组合。外壳通过窗格契约提供目录、空间内内容、定时任务、跨空间待办及环境操作；布局、目录展开和侧栏宽度按 `(userId, workspaceId)` 保存。空间资源使用 `/api/workspaces/{workspaceId}/…`；空间管理使用 `/api/admin/workspaces`。工作区路由与成员访问按 Workspace ID 定位。更多现行交互见[工作区设计](../workspace-design.md)与[工作区交互契约](../workspace-interactions.md)。
+[`WorkspaceRoute`](../../frontend/src/app/WorkspaceRoute.tsx) 将账号菜单、Canvas、个人 IDE 与 [`WorkspaceShell`](../../frontend/src/features/workspace/WorkspaceShell.tsx) 组合。工作台路径中的 `workspaceId` 是 ChatSpace ID；布局、目录展开和侧栏宽度按账号和空间保存。空间菜单用于切换、新建及进入成员列表；成员可以退出，OWNER 可管理成员角色、空间名称及归档。当前空间被归档或成员失去访问资格时，工作台切出原空间并提示；归档空间可从空间菜单单独打开。
+
+目录与环境视图读取 [ChatSpace API](chat-space.md)。目录对分组和内容分别排序，结构写入提交 `expectedTreeVersion`；版本冲突重新读取目录，操作由用户核对后重试。环境页区分自有、共享与在线状态，分享自己的 Environment 时先确认宿主账号权限；目录中的个人 IDE 入口继续服务自有环境。空间事件用于失效重读，不替代 HTTP 的成员、目录和共享事实。
 [`WorkspaceSidebar`](../../frontend/src/features/workspace/WorkspaceSidebar.tsx) 负责侧栏尺寸、折叠状态和页签；`WorkspaceShell` 保持目录和窗格的操作边界。全屏卸载侧栏控件但保留侧栏布局，退出全屏时恢复原样。
 i18n 文案按同一划分放在 [`catalogs`](../../frontend/src/shared/i18n/catalogs)，key 按业务领域维护固定前缀。
 [`application-contributions.ts`](../../frontend/src/app/application-contributions.ts) 在应用组合边界

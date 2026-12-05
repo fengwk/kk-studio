@@ -55,7 +55,9 @@
 .workspace-row:is(:hover, :focus-within, [aria-selected='true']) .workspace-more { opacity: 1; }
 .workspace-row[data-tree-movable] { -webkit-touch-callout: none; }
 .workspace-row[data-tree-dragging] { opacity: .45; }
-.workspace-row[data-tree-drop='into'] { background: var(--accent-soft-hover); }
+.workspace-row[data-tree-drop='into'], .workspace-tree-root-drop[data-tree-drop='into'] { background: var(--accent-soft-hover); }
+.workspace-tree-root-drop { display: none; border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--fg-muted); padding: var(--space-2); }
+.workspace-tree[data-tree-dragging] .workspace-tree-root-drop { display: block; }
 .workspace-row:is([data-tree-drop='before'], [data-tree-drop='after'])::after { content: ''; position: absolute; inset-inline: 0; height: 1px; background: var(--accent); pointer-events: none; }
 .workspace-row[data-tree-drop='before']::after { inset-block-start: 0; }
 .workspace-row[data-tree-drop='after']::after { inset-block-end: 0; }
@@ -73,6 +75,15 @@
 .workspace-tree [data-thread-state='NEEDS_YOU'] { color: var(--warning); }
 .workspace-tree [data-thread-state='FAILED'] { color: var(--danger); }
 .workspace-environments { flex: none; max-height: 28%; overflow: auto; }
+.workspace-space-fields, .workspace-space-asset, .workspace-space-list { display: grid; gap: var(--space-2); align-content: start; }
+.workspace-space-list { list-style: none; margin: 0; padding: 0; }
+.workspace-space-row, .workspace-space-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.workspace-space-row { padding-block: var(--space-2); border-block-end: 1px solid var(--border); }
+.workspace-space-row > :first-child { flex: 1; min-width: 0; }
+.workspace-space-account-select { flex: 1 1 10rem; }
+.workspace-space-name { overflow-wrap: anywhere; }
+.workspace-space-hint { margin: 0; color: var(--fg-muted); }
+.workspace-space-asset { gap: var(--space-1); }
 @media (pointer: coarse) {
   .workspace-shell .workspace-inline-actions .workspace-touch { min-width: var(--touch-target); min-height: var(--touch-target); }
 }

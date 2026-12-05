@@ -60,7 +60,7 @@ export function moveTreeRow(spaceId: string, row: TreeRow, drop: TreeDrop, tree:
       path: { spaceId, groupId: row.id }, body,
     })
   }
-  if (row.kind === 'canvas' && row.itemId) {
+  if ((row.kind === 'canvas' || row.kind === 'session') && row.itemId) {
     const siblings = tree.items.filter(item => (item.groupId ?? null) === drop.parentId && item.id !== row.itemId)
       .sort((a, b) => a.position - b.position)
     const beforeItem = drop.beforeId ? index.get(drop.beforeId)?.itemId : undefined
