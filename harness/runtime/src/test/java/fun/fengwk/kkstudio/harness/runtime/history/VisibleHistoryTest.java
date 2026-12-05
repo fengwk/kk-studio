@@ -12,13 +12,19 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
+import fun.fengwk.kkstudio.harness.api.history.NativeCompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
+import fun.fengwk.kkstudio.harness.api.history.ToolResultStatus;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
@@ -26,6 +32,8 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInputReceipt;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 
@@ -131,6 +139,57 @@ class VisibleHistoryTest {
             new TextMessageContent("answer"), new TextMessageContent("Native tool operations: 1")),
         message(projected, answer).message().contents());
     assertTrue(message(projected, answer).nativeToolCalls().isEmpty());
+  }
+
+  @Test
+  void keepsToolResultSemanticsWithoutInputReplayReceiptOrNestedDiagnostics() {
+    var source =
+        new MessagePayload(
+            new AgentMessage(
+                AgentMessageRole.TOOL,
+                List.of(
+                    new ToolResultMessageContent(
+                        "call",
+                        "tool",
+                        "tool",
+                        List.of(
+                            new TextMessageContent("shared result"),
+                            new ThinkingMessageContent("private reasoning")),
+                        false,
+                        "{}"))),
+            null,
+            new ToolResultMetadata(
+                uuid(4),
+                uuid(3),
+                "call",
+                0,
+                ToolResultStatus.SUCCEEDED,
+                false,
+                null,
+                new ToolInputReceipt(uuid(2), "operator", Instant.EPOCH),
+                "tool"));
+    var projected = VisibleHistory.publicPayload(source).toString();
+    assertTrue(projected.contains("shared result"));
+    assertFalse(projected.contains("private reasoning"));
+    assertFalse(projected.contains("operator"));
+  }
+
+  @Test
+  void projectsOnlySafeFailureFactsAndHidesNativeCoordinates() {
+    var error =
+        new AssistantError("PROVIDER_FAILURE", "upstream private error", "native.detail", null);
+    var output =
+        VisibleHistory.publicPayload(
+            new AssistantErrorPayload(
+                error, new ModelAttemptSnapshot(1, 2, "partial answer", "private trace")));
+    assertEquals("Execution failed", output.path("error").path("message").asString());
+    assertFalse(output.toString().contains("native.detail"));
+    assertFalse(output.toString().contains("private trace"));
+    assertTrue(output.toString().contains("partial answer"));
+    assertTrue(
+        VisibleHistory.publicPayload(
+                new NativeCompactionPayload("auto", 2L, 1L, null, null, "head", "anchor", "tail"))
+            .isEmpty());
   }
 
   private static MessagePayload message(EntryPath path, Entry source) {

@@ -25,11 +25,13 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
 import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
@@ -227,7 +229,7 @@ public final class VisibleHistory {
     return new BranchSettings(settings.agentName(), publicSelection(settings.execution()));
   }
 
-  public static AssistantError publicError(AssistantError error) {
+  private static AssistantError publicError(AssistantError error) {
     return new AssistantError(error.code(), publicErrorMessage(error.code()));
   }
 
@@ -265,9 +267,16 @@ public final class VisibleHistory {
   }
 
   private static AgentMessage sharedMessage(AgentMessage message, int nativeCalls) {
+    return new AgentMessage(message.role(), sharedContents(message.contents(), nativeCalls));
+  }
+
+  private static List<AgentMessageContent> sharedContents(
+      List<AgentMessageContent> source, int nativeCalls) {
     List<AgentMessageContent> contents = new ArrayList<>();
-    for (AgentMessageContent content : message.contents()) {
+    for (AgentMessageContent content : source) {
       switch (content) {
+        case AttachmentMessageContent
+        ignored -> {} // Only retained Resource references are portable.
         case NativeAssistantBlockContent ignored -> {}
         case RedactedThinkingMessageContent ignored -> {}
         case ThinkingMessageContent ignored -> {}
@@ -279,6 +288,14 @@ public final class VisibleHistory {
                 call.rendererKey(),
                 call.argumentsJson(),
                 call.historyAction()));
+        case ToolResultMessageContent result -> contents.add(
+            new ToolResultMessageContent(
+                result.toolCallId(),
+                result.toolName(),
+                result.rendererKey(),
+                sharedContents(result.contents(), 0),
+                result.error(),
+                result.detailsJson()));
         default -> contents.add(content);
       }
     }
@@ -291,6 +308,6 @@ public final class VisibleHistory {
                 content -> content instanceof TextMessageContent text && text.text().isEmpty()))) {
       contents.add(new TextMessageContent("[No shared output]"));
     }
-    return new AgentMessage(message.role(), contents);
+    return contents;
   }
 }
