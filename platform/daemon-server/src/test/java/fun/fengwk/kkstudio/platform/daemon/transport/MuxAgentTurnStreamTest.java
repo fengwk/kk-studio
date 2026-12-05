@@ -31,7 +31,7 @@ class MuxAgentTurnStreamTest {
   void readsConsecutiveEventsAndOnlyExplicitlyAcknowledgesCommittedCursor() throws Exception {
     try (ServerSocket listener = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
       CompletableFuture<Void> peerDone = new CompletableFuture<>();
-      CountDownLatch peerRelease = new CountDownLatch(1);
+      CountDownLatch subscriptionClosed = new CountDownLatch(1);
       Thread peerThread =
           Thread.startVirtualThread(
               () -> {
@@ -50,10 +50,11 @@ class MuxAgentTurnStreamTest {
                           .setRuntimeEventJson("{}")
                           .build()
                           .toByteArray());
+                  assertTrue(subscriptionClosed.await(5, TimeUnit.SECONDS));
                   AgentTurnAck ack = readAck(stream);
                   assertEquals(Long.MIN_VALUE, ack.getCommittedCursor());
+                  assertEquals(-1, stream.input().read());
                   peerDone.complete(null);
-                  peerRelease.await(5, TimeUnit.SECONDS);
                 } catch (Throwable error) {
                   peerDone.completeExceptionally(error);
                 }
@@ -76,10 +77,11 @@ class MuxAgentTurnStreamTest {
           assertEquals(Long.MIN_VALUE, stream.acknowledgedCursor());
           stream.acknowledge(Long.MIN_VALUE);
           assertThrows(IllegalArgumentException.class, () -> stream.acknowledge(Long.MAX_VALUE));
-          peerDone.get(5, TimeUnit.SECONDS);
+          stream.finish();
         }
+        subscriptionClosed.countDown();
+        peerDone.get(5, TimeUnit.SECONDS);
       }
-      peerRelease.countDown();
       peerThread.join();
     }
   }

@@ -1,7 +1,9 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
 import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.seedTurnBaseline;
+import static fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.userMessagePayload;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,24 +12,27 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
-import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnWorker;
-import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
-import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport.TurnBaseline;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimedWork;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnExit;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnTerminal;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
 import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 
 import java.time.Duration;
@@ -36,7 +41,7 @@ import java.util.UUID;
 
 class PostgresqlLocalTurnStorageTest {
   @Test
-  void staleOwnerCannotCommitTerminalOrAdvanceCursor() {
+  void replacementResumesAtCommittedCursorAndOnlyConfirmedExitClearsBusy() {
     PostgresqlHarnessStoreFixture.reset();
     var dataSource = PostgresqlHarnessStoreFixture.dataSource();
     var store =
@@ -48,39 +53,60 @@ class PostgresqlLocalTurnStorageTest {
             List.of(PostgresqlLocalTurnStorage.factory()));
     var jdbc = new JdbcTemplate(dataSource);
     UUID turnId = UUID.randomUUID();
-    UUID executionId = UUID.randomUUID();
     UUID node1 = UUID.randomUUID();
     UUID node2 = UUID.randomUUID();
     UUID daemon = UUID.randomUUID();
-    UUID route = UUID.randomUUID();
-    UUID epoch = UUID.randomUUID();
+    UUID generation = UUID.randomUUID();
+    String epoch = UUID.randomUUID().toString();
     var env = EnvironmentId.of(UUID.randomUUID());
-    seedRoute(jdbc, env, node1, daemon, route);
-    TurnBaseline baseline = seedTurnBaseline(store);
+    seedRoute(jdbc, env, node1, daemon, generation);
+    var route1 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
+    var baseline = seedTurnBaseline(store);
     var target = new WorkTarget(LocalTurnWorker.TYPE, turnId);
-    store.transaction(
-        tx -> {
-          lockThread(tx, baseline);
-          privateStore(tx)
-              .insert(
-                  new LocalTurnStore.Turn(
-                      turnId,
-                      baseline.sessionId(),
-                      baseline.threadId(),
-                      baseline.turnStartEntryId(),
-                      env.value(),
-                      "{}",
-                      null,
-                      null,
-                      false,
-                      null,
-                      0,
-                      null,
-                      null,
-                      null));
-          tx.work().request(target, env);
-          return null;
-        });
+    var plan =
+        LocalTurnPlan.newBuilder()
+            .setRuntime("claude")
+            .setCwd("/fixture")
+            .setInput("fixture")
+            .build();
+    UUID input =
+        store.transaction(
+            tx -> {
+              tx.sessions().lockForKeyShare(baseline.sessionId());
+              var thread = tx.threads().lock(baseline.threadId()).orElseThrow();
+              UUID message = tx.nextId();
+              tx.entries()
+                  .insert(
+                      new Entry(
+                          message,
+                          baseline.sessionId(),
+                          baseline.turnStartEntryId(),
+                          userMessagePayload(),
+                          tx.now()));
+              tx.threads().update(thread.advanceHead(message, tx.now()));
+              privateStore(tx)
+                  .insert(
+                      new LocalTurnStore.Turn(
+                          turnId,
+                          baseline.sessionId(),
+                          baseline.threadId(),
+                          baseline.turnStartEntryId(),
+                          env.value(),
+                          HarnessJson.STRICT_DECIMAL
+                              .createObjectNode()
+                              .put("protocolPlan", plan.toByteArray())
+                              .toString(),
+                          null,
+                          null,
+                          false,
+                          null,
+                          0,
+                          null,
+                          null,
+                          null));
+              tx.work().request(target, env);
+              return message;
+            });
     assertTrue(
         store
             .transaction(
@@ -89,109 +115,95 @@ class PostgresqlLocalTurnStorageTest {
                         .claimNext(target.type(), UUID.randomUUID(), Duration.ofMinutes(2), node2))
             .isEmpty());
     ClaimedWork stale = claim(store, target, node1);
-    store.transaction(
-        tx -> {
-          lockThread(tx, baseline);
-          var local = privateStore(tx);
-          local.lock(turnId).orElseThrow();
-          local.authorize(turnId, daemon, route);
-          local.accept(turnId);
-          ExecutionExitLedger.register(
-              tx,
-              executionId,
-              baseline.threadId(),
-              turnId,
-              1,
-              stale.leaseToken(),
-              ExecutionExitKind.LOCAL_TURN,
-              null,
-              env);
-          return null;
-        });
+    var first = new PostgresqlLocalTurnJournal(store, node1);
+    var authorization = first.prepare(stale, route1).authorization();
+    first.beforeStart(stale, route1);
+    first.commitEvent(
+        stale,
+        route1,
+        event(turnId, epoch, 1)
+            .setRuntimeEventJson(
+                """
+        {"type":"event","event":{"kind":"text_delta","agentPath":[],"text":"fixture result"}}
+        """)
+            .build());
+    UUID route2Generation = UUID.randomUUID();
     jdbc.update(
         "update environment_connection set owner_node_id = ?, route_generation = ? where environment_id = ?",
         node2,
-        UUID.randomUUID(),
+        route2Generation,
         env.value());
+    var terminal =
+        event(turnId, epoch, 2)
+            .setTerminal(
+                LocalTurnTerminal.newBuilder()
+                    .setEventJson(
+                        """
+        {"type":"turn_ended","outcome":{"kind":"completed"}}
+        """))
+            .build();
+    assertThrows(ClaimLostSignal.class, () -> first.commitEvent(stale, route1, terminal));
     jdbc.update(
         "update durable_work set lease_until = statement_timestamp() - interval '1 second' where target_id = ?",
         turnId);
+    var route2 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
+    var second = new PostgresqlLocalTurnJournal(store, node2);
+    var resumed = second.prepare(replacement, route2);
+    assertEquals(authorization, resumed.authorization());
+    assertEquals(epoch, resumed.epoch());
+    assertEquals(1L, resumed.cursor());
 
-    // Synthetic logical-end event: private cursor, status and public head must all roll back
-    // together.
-    UUID end = UUID.randomUUID();
-    assertThrows(ClaimLostSignal.class, () -> commitTerminal(store, baseline, stale, epoch, end));
-    assertTrue(store.transaction(tx -> tx.entries().find(end)).isEmpty());
-    LocalTurnStore.Turn rolledBack =
-        store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
-    assertEquals(0L, rolledBack.cursor());
+    // Run the mutation with a stale token on the valid route to exercise rollback at the final Work
+    // fence.
+    assertThrows(ClaimLostSignal.class, () -> second.commitEvent(stale, route2, terminal));
+    var rolledBack = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
+    assertEquals(1L, rolledBack.cursor());
+    assertNull(rolledBack.endEntryId());
     assertEquals(
-        baseline.turnStartEntryId(),
+        input,
         store.transaction(
             tx -> tx.threads().find(baseline.threadId()).orElseThrow().headEntryId()));
 
-    commitTerminal(store, baseline, replacement, epoch, end);
-    assertTrue(store.transaction(tx -> tx.entries().find(end)).isPresent());
-    var committed = store.transaction(tx -> privateStore(tx).find(turnId).orElseThrow());
-    assertEquals(1L, committed.cursor());
-    assertEquals(end, committed.endEntryId());
-    assertEquals(route, committed.routeGeneration());
+    second.commitEvent(replacement, route2, terminal);
+    store.transaction(
+        tx -> {
+          var turn = privateStore(tx).find(turnId).orElseThrow();
+          assertEquals(2L, turn.cursor());
+          var end = tx.entries().find(turn.endEntryId()).orElseThrow();
+          assertEquals(TurnEndOutcome.COMPLETED, ((TurnEndPayload) end.payload()).outcome());
+          var result =
+              (MessagePayload) tx.entries().find(end.parentEntryId()).orElseThrow().payload();
+          assertEquals(
+              "fixture result",
+              ((TextMessageContent) result.message().contents().getFirst()).text());
+          assertEquals(
+              ExecutionExitState.UNCONFIRMED, tx.exits().find(turnId).orElseThrow().state());
+          return null;
+        });
+    second.commitEvent(
+        replacement,
+        route2,
+        event(turnId, epoch, 3).setExit(LocalTurnExit.getDefaultInstance()).build());
     assertEquals(
         ExecutionExitState.UNCONFIRMED,
-        store.transaction(tx -> tx.exits().find(executionId).orElseThrow().state()));
-
-    // Only a separate, synthetic positive remote receipt can settle this generation in the ledger.
-    store.transaction(
-        tx -> {
-          lockThread(tx, baseline);
-          var fact = tx.exits().find(executionId).orElseThrow();
-          assertTrue(
-              ExecutionExitLedger.confirm(
-                      tx, fact, ExecutionExitState.REMOTE_ACKNOWLEDGED, tx.now())
-                  .orElseThrow()
-                  .changed());
-          return null;
-        });
+        store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    second.commitEvent(
+        replacement,
+        route2,
+        event(turnId, epoch, 4).setExit(LocalTurnExit.newBuilder().setConfirmed(true)).build());
+    second.yield(replacement);
     assertEquals(
         ExecutionExitState.REMOTE_ACKNOWLEDGED,
-        store.transaction(tx -> tx.exits().find(executionId).orElseThrow().state()));
+        store.transaction(tx -> tx.exits().find(turnId).orElseThrow().state()));
+    assertTrue(store.transaction(tx -> tx.work().find(target)).isEmpty());
   }
 
-  private static void commitTerminal(
-      HarnessStore store, TurnBaseline base, ClaimedWork claim, UUID epoch, UUID end) {
-    store.transaction(
-        tx -> {
-          var thread = lockThread(tx, base);
-          var local = privateStore(tx);
-          UUID turnId = claim.target().id();
-          local.lock(turnId).orElseThrow();
-          var commit = DriverCommits.of(tx, LocalAgentDriver.ID, thread.id());
-          commit.insertEntry(
-              new Entry(
-                  end,
-                  base.sessionId(),
-                  thread.headEntryId(),
-                  new TurnEndPayload(
-                      base.turnStartEntryId(),
-                      TurnEndOutcome.CANCELLED,
-                      false,
-                      TurnEndReason.CANCELLED,
-                      null),
-                  tx.now()));
-          tx.threads().update(thread.advanceHead(end, tx.now()));
-          local.end(turnId, end, "CANCELLED");
-          local.advance(turnId, epoch, 1, null);
-          if (tx.work().lockClaimed(claim).isEmpty()) {
-            throw new ClaimLostSignal();
-          }
-          return null;
-        });
-  }
-
-  private static ThreadState lockThread(HarnessStore.Transaction tx, TurnBaseline base) {
-    tx.sessions().lockForKeyShare(base.sessionId());
-    return tx.threads().lock(base.threadId()).orElseThrow();
+  private static AgentTurnEvent.Builder event(UUID turn, String epoch, long cursor) {
+    return AgentTurnEvent.newBuilder()
+        .setTurnId(turn.toString())
+        .setStreamEpoch(epoch)
+        .setCursor(cursor);
   }
 
   private static LocalTurnStore privateStore(HarnessStore.Transaction tx) {

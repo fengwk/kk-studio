@@ -406,7 +406,7 @@ const moduleDependencies = {
   'harness/model': ['common'],
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
-  'harness/agent-local': ['harness-runtime', 'platform-daemon-server'],
+  'harness/agent-local': ['common', 'harness-runtime', 'platform-daemon-server'],
   'platform/plugin-api': ['common'],
   'platform/daemon-server': ['common', 'harness-environment', 'mux'],
   'platform/runtime': [
@@ -820,6 +820,7 @@ const harnessStoreRoots = [
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/builtin/store/',
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/dispatch/',
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/model/',
+  'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/local/',
 ]
 const harnessStoreFiles = new Set([
   'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/package-info.java',

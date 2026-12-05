@@ -141,11 +141,17 @@ public class HarnessThreadService {
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
       StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
+    Supplier<ThreadSnapshot> abandon =
+        () -> runtime.abandonExecution(threadId, executionId, expectedVersion);
+    UUID localTurn = runtime.findLocalExecutionTurn(threadId, executionId).orElse(null);
     ThreadSnapshot snapshot =
-        withVisibleThread(
-            actor,
-            threadId,
-            () -> runtime.abandonExecution(threadId, executionId, expectedVersion));
+        localTurn == null
+            ? withVisibleThread(actor, threadId, abandon)
+            : withTurnLock(
+                actor,
+                threadId,
+                turnIdentity(threadId, localTurn),
+                () -> runtime.abandonExecution(threadId, executionId, expectedVersion, localTurn));
     return snapshotResponse(snapshot);
   }
 

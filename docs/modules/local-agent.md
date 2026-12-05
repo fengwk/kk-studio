@@ -10,6 +10,10 @@ Agent-turn 流的 ACK 表示 Studio 已提交这一事件对应的 Entry、状�
 
 ## 实现位置
 
-[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动。`PostgresqlLocalTurnStorage` 通过 Driver 私有视图接入 Harness 事务。本模块不单独注册 Web Driver；当前可直接验证的是协议与事务边界。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
+[`harness/agent-local`](../../harness/agent-local) 提供 `LocalAgentDriver` 的冻结计划和 `LocalTurnWorker` 的协议驱动，由 Web 组合根注册。`PostgresqlLocalTurnJournal` 在同一事务验证 READY 路由、锁定 Thread 和私有行，并在提交前复核 Work 租约。增量只聚合到有界私有 checkpoint，用于接管后生成完整的历史消息，不逐条生成 Entry。流正文缺失时保留游标不动，逻辑终态可记录为历史缺口；独立退出回执仍按原代次结算。
+
+挂起原生问题通过 `GET /api/harness/threads/{threadId}/local-turns/{turnId}/question` 读取。对同一路径 POST 时，使用原问题的 `questionId` 与调用方生成的稳定 UUID `requestId` 提交 `answer`。读写都复核冻结 Actor 和当前授权。Stop 后不再接受回答；已派出的操作仍须对账。未证实 steer 的追加由 Studio 排队，进程退出后才恢复收割。原 Actor 在 Stop 后显式放弃等待不等于退出，旧代次仍可接收真实退出回执。
+
+原生历史绑定只从成功且已确认退出的回合建立。复用还要求线程、Actor、Agent、Environment、cwd、runtime、有效配置指纹及接纳前历史 head 匹配，并有运行时版本证据；没有版本证据时冻结新会话与 reminder。Daemon 端的安全模型、打包路径和调试入口见 [Daemon](daemon.md)。
 
 上级：[System](../system-design.md)。

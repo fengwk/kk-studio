@@ -165,6 +165,25 @@ class LocalTurnWorkerTest {
     assertEquals(4, mismatchClient.controls.get(0).getAttach().getCommittedCursor());
   }
 
+  @Test
+  void stopAttachesBeforeAbortAndAbortReceiptDoesNotSettleExit() {
+    var journal =
+        new FakeJournal(
+            new LocalTurnWorker.Launch(AUTHORIZATION, PLAN, true, EPOCH, 1, true, null));
+    var client = new FakeClient(REPLACEMENT_ROUTE);
+    client.reply(LocalTurnState.LOCAL_TURN_RUNNING, EPOCH, 1);
+    client.reply(LocalTurnState.LOCAL_TURN_RUNNING, EPOCH, 1);
+
+    worker(client, journal).accept(claim());
+
+    assertEquals(
+        List.of(LocalTurnControl.ActionCase.ATTACH, LocalTurnControl.ActionCase.ABORT),
+        actionCases(client));
+    assertEquals(EXECUTION_ID, client.controls.get(1).getAbort().getExecutionId());
+    assertFalse(journal.logicalTerminalCommitted);
+    assertFalse(journal.exitCommitted);
+  }
+
   private static LocalTurnWorker worker(FakeClient client, FakeJournal journal) {
     client.journal = journal;
     EnvironmentLocalTurnClients clients =
@@ -246,7 +265,8 @@ class LocalTurnWorkerTest {
     }
 
     @Override
-    public void beforeControl(ClaimedWork claim, LocalTurnRouteIdentity route) {
+    public void beforeControl(
+        ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnWorker.Answer answer) {
       order.add("beforeControl");
     }
 
@@ -373,6 +393,9 @@ class LocalTurnWorkerTest {
               ? open.getCommittedCursor()
               : acknowledgements.get(acknowledgements.size() - 1);
         }
+
+        @Override
+        public void finish() {}
 
         @Override
         public void close() {}

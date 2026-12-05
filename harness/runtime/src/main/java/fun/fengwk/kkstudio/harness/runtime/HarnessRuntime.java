@@ -26,6 +26,8 @@ import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SessionEntryPage;
@@ -181,6 +183,18 @@ public final class HarnessRuntime {
    * Internal pre-read for platform authorization; writes still revalidate the target under the
    * lock.
    */
+  public Optional<UUID> findLocalExecutionTurn(UUID threadId, UUID executionId) {
+    return store.transaction(
+        tx ->
+            tx.exits()
+                .find(executionId)
+                .filter(
+                    fact ->
+                        fact.threadId().equals(threadId)
+                            && fact.kind() == ExecutionExitKind.LOCAL_TURN)
+                .map(ExecutionExitFact::invocationId));
+  }
+
   public Optional<TurnIdentity> findActiveTurn(UUID rootThreadId) {
     return store.readSnapshot(
         tx ->
@@ -621,12 +635,18 @@ public final class HarnessRuntime {
    * 失败；执行不属于目标 Thread、Thread 仍 RUNNABLE 或版本过期均拒绝。Thread 深删后不存在可放弃事实。
    */
   public ThreadSnapshot abandonExecution(UUID threadId, UUID executionId, long expectedVersion) {
+    return abandonExecution(threadId, executionId, expectedVersion, null);
+  }
+
+  /** The platform must reauthorize the frozen Local turn before supplying this turn ID. */
+  public ThreadSnapshot abandonExecution(
+      UUID threadId, UUID executionId, long expectedVersion, UUID authorizedLocalTurn) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(executionId, "executionId");
     if (expectedVersion < 0) {
       throw DomainException.validation("expectedVersion", "expectedVersion must not be negative");
     }
-    exitAbandonment.abandon(threadId, executionId, expectedVersion);
+    exitAbandonment.abandon(threadId, executionId, expectedVersion, authorizedLocalTurn);
     return getThreadSnapshot(threadId);
   }
 

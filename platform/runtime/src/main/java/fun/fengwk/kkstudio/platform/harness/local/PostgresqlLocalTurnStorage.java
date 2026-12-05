@@ -190,6 +190,77 @@ public final class PostgresqlLocalTurnStorage
   }
 
   @Override
+  public void journal(UUID id, String json) {
+    requireLockedTurn(id);
+    PostgresqlHarnessTransaction.requireSingleUpdate(
+        tx.updateJdbc(
+            """
+        update local_turn_execution set frozen_plan = jsonb_set(frozen_plan, '{journal}', cast(? as jsonb)),
+            updated_at = current_timestamp where id = ?
+        """,
+            json,
+            id),
+        "local turn",
+        id);
+  }
+
+  @Override
+  public Optional<Binding> binding(UUID threadId) {
+    tx.checkOpen();
+    return tx.queryOne(
+        "select * from local_thread_binding where thread_id = ?",
+        (rs, row) ->
+            new Binding(
+                rs.getObject("thread_id", UUID.class),
+                rs.getObject("session_id", UUID.class),
+                rs.getObject("actor_user_id", UUID.class),
+                rs.getObject("agent_id", UUID.class),
+                rs.getObject("environment_id", UUID.class),
+                rs.getString("cwd"),
+                rs.getString("runtime"),
+                rs.getString("config_fingerprint"),
+                rs.getObject("last_head_entry_id", UUID.class),
+                rs.getString("native_session_id"),
+                rs.getString("last_context_hash")),
+        threadId);
+  }
+
+  @Override
+  public void bind(Binding b) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.thread(b.threadId()));
+    tx.updateJdbc(
+        """
+        insert into local_thread_binding (thread_id, session_id, actor_user_id, agent_id,
+            environment_id, cwd, runtime, config_fingerprint, last_head_entry_id,
+            native_session_id, last_context_hash) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        on conflict (thread_id) do update set actor_user_id = excluded.actor_user_id,
+            agent_id = excluded.agent_id, environment_id = excluded.environment_id, cwd = excluded.cwd,
+            runtime = excluded.runtime, config_fingerprint = excluded.config_fingerprint,
+            last_head_entry_id = excluded.last_head_entry_id, native_session_id = excluded.native_session_id,
+            last_context_hash = excluded.last_context_hash
+        """,
+        b.threadId(),
+        b.sessionId(),
+        b.actorId(),
+        b.agentId(),
+        b.environmentId(),
+        b.cwd(),
+        b.runtime(),
+        b.fingerprint(),
+        b.head(),
+        b.nativeSessionId(),
+        b.contextHash());
+  }
+
+  @Override
+  public void unbind(UUID threadId) {
+    tx.checkOpen();
+    tx.requireLocked(LockKey.thread(threadId));
+    tx.updateJdbc("delete from local_thread_binding where thread_id = ?", threadId);
+  }
+
+  @Override
   public void deleteThread(UUID threadId) {
     tx.checkOpen();
     Objects.requireNonNull(threadId, "threadId");
@@ -197,6 +268,7 @@ public final class PostgresqlLocalTurnStorage
     for (Turn turn : forThread(threadId)) {
       tx.requireLocked(LockKey.driver(turn.id()));
     }
+    unbind(threadId);
     tx.updateJdbc("delete from local_turn_execution where thread_id = ?", threadId);
   }
 

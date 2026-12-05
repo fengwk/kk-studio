@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.execution;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
@@ -25,7 +26,8 @@ public final class ExecutionExitAbandonment {
   }
 
   /** 执行一次放弃；成功与 replay 都不改变调用方随后读取快照的方式。 */
-  public void abandon(UUID threadId, UUID executionId, long expectedVersion) {
+  public void abandon(
+      UUID threadId, UUID executionId, long expectedVersion, UUID authorizedLocalTurn) {
     store.transaction(
         tx -> {
           ExecutionExitLedger.lockAncestorChain(tx, threadId);
@@ -42,6 +44,12 @@ public final class ExecutionExitAbandonment {
             throw conflict(
                 HarnessConflictReason.EXIT_ABANDON_NOT_APPLICABLE,
                 "execution " + executionId + " does not belong to thread " + threadId);
+          }
+          if (stored.kind() == ExecutionExitKind.LOCAL_TURN
+              && !stored.invocationId().equals(authorizedLocalTurn)) {
+            throw conflict(
+                HarnessConflictReason.EXIT_ABANDON_NOT_APPLICABLE,
+                "An authorized Local turn must own the execution");
           }
           if (stored.state() == ExecutionExitState.ABANDONED || stored.state().confirmed()) {
             return null;

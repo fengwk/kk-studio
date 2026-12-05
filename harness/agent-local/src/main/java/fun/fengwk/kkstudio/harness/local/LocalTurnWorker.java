@@ -111,7 +111,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
       return; // A subsequent ATTACH establishes the stream coordinates.
     }
     if (launch.abort() && isLive(snapshot.getState())) {
-      journal.beforeControl(claim, route);
+      journal.beforeControl(claim, route, null);
       exchange(
           client,
           request(turnId)
@@ -123,8 +123,8 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
         && isLive(snapshot.getState())
         && launch.answer() != null
         && launch.answer().questionId().equals(snapshot.getQuestionId())) {
-      journal.beforeControl(claim, route);
       Answer answer = launch.answer();
+      journal.beforeControl(claim, route, answer);
       var reply =
           exchange(
               client,
@@ -173,6 +173,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
         journal.commitEvent(claim, client.routeIdentity(), event);
         stream.acknowledge(cursor);
       }
+      stream.finish();
     }
   }
 
@@ -238,7 +239,7 @@ public final class LocalTurnWorker implements Consumer<ClaimedWork> {
     /** Rejects when STOP or abandonment has invalidated permission to start. */
     void beforeStart(ClaimedWork claim, LocalTurnRouteIdentity route);
 
-    void beforeControl(ClaimedWork claim, LocalTurnRouteIdentity route);
+    void beforeControl(ClaimedWork claim, LocalTurnRouteIdentity route, Answer answer);
 
     /** Records ATTACH facts, without skipping replayable bodies or advancing the cursor. */
     void observe(ClaimedWork claim, LocalTurnRouteIdentity route, LocalTurnResult snapshot);

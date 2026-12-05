@@ -22,6 +22,14 @@ public interface LocalTurnStore {
 
   void end(UUID id, UUID endEntryId, String terminalStatus);
 
+  void journal(UUID id, String json);
+
+  Optional<Binding> binding(UUID threadId);
+
+  void bind(Binding binding);
+
+  void unbind(UUID threadId);
+
   void deleteThread(UUID threadId);
 
   record Turn(
@@ -39,4 +47,17 @@ public interface LocalTurnStore {
       String nativeSessionId,
       UUID endEntryId,
       String terminalStatus) {}
+
+  record Binding(
+      UUID threadId,
+      UUID sessionId,
+      UUID actorId,
+      UUID agentId,
+      UUID environmentId,
+      String cwd,
+      String runtime,
+      String fingerprint,
+      UUID head,
+      String nativeSessionId,
+      String contextHash) {}
 }
