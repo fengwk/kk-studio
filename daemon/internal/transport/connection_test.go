@@ -46,19 +46,19 @@ func TestRegistrationAckRequiresCanonicalRouteGeneration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := validateRegistrationAck(valid); err != nil {
-		t.Fatalf("valid registration ACK rejected: %v", err)
+	if generation, err := parseRegistrationAck(valid); err != nil || generation != productionEnvironmentID {
+		t.Fatalf("valid registration ACK: generation %q, error %v", generation, err)
 	}
 	for _, routeGeneration := range []string{"", "not-a-uuid", "123E4567-E89B-42D3-A456-426614174000"} {
 		payload, err := proto.Marshal(&protocol.RegisterAck{RouteGeneration: routeGeneration})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := validateRegistrationAck(payload); err == nil {
+		if _, err := parseRegistrationAck(payload); err == nil {
 			t.Errorf("accepted route generation %q", routeGeneration)
 		}
 	}
-	if err := validateRegistrationAck([]byte{0x0a, 0x02, 'x'}); err == nil {
+	if _, err := parseRegistrationAck([]byte{0x0a, 0x02, 'x'}); err == nil {
 		t.Fatal("accepted malformed registration ACK")
 	}
 }
