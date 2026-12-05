@@ -85,6 +85,7 @@ public final class ConfigSyncExporter {
     if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"))) {
       SystemSettingsSectionsDTO sections =
           systemSettingsCodec.toSections(snapshot.settings().settings());
+      sections.getBackendNetwork().setAllowedPrivateDestinations("");
       document.put(ConfigSyncKind.SETTINGS.wireValue(), yaml.toMap(sections, "settings"));
     }
 
