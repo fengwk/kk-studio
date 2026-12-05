@@ -29,6 +29,7 @@ type webRTCCarrier struct {
 	opened         chan *webrtc.DataChannel
 	drain          chan struct{}
 	done           chan struct{}
+	closed         chan struct{}
 	closeOnce      sync.Once
 	channel        atomic.Pointer[webrtc.DataChannel] // published before handoff to Mux
 	maxMessageSize int
@@ -48,7 +49,7 @@ func newWebRTCCarrier(stunURLs []string, receiveLimit uint32) (*webRTCCarrier, e
 	input, incoming := io.Pipe()
 	c := &webRTCCarrier{
 		peer: peer, input: input, incoming: incoming,
-		opened: make(chan *webrtc.DataChannel, 1), drain: make(chan struct{}, 1), done: make(chan struct{}),
+		opened: make(chan *webrtc.DataChannel, 1), drain: make(chan struct{}, 1), done: make(chan struct{}), closed: make(chan struct{}),
 	}
 	peer.OnConnectionStateChange(func(state webrtc.PeerConnectionState) {
 		if state == webrtc.PeerConnectionStateFailed || state == webrtc.PeerConnectionStateClosed {
@@ -223,6 +224,7 @@ func (c *webRTCCarrier) Write(record []byte) (int, error) {
 func (c *webRTCCarrier) Close() error {
 	var err error
 	c.closeOnce.Do(func() {
+		defer close(c.closed)
 		close(c.done)
 		_ = c.input.Close()
 		_ = c.incoming.Close()

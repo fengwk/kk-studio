@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
@@ -224,12 +225,14 @@ public final class HarnessRuntimeRequestMapper {
                 requireText(dto.getModelName(), "model.modelName"), dto.getVariant()));
   }
 
-  /** Legacy preview dimensions; the resolver fails closed without a trusted actor. */
+  /** Validates the draft dimensions without changing the diagnostic authorization. */
   public static ModelRequestDebugSelection toModelRequestDebugSelection(
       HarnessModelRequestDebugRequestDTO dto) {
     requireNonNull(dto, "modelRequestDebugRequest");
+    String environment = dto.getEnvironmentName();
     return new ModelRequestDebugSelection(
-        toModelSelection(dto.getModel()), dto.getEnvironmentName());
+        toModelSelection(dto.getModel()),
+        environment == null ? null : EnvironmentService.validateName(environment));
   }
 
   /** Model Request Debug 的草稿选择：canonical model selection 与可空 Environment name。 */

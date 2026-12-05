@@ -1,6 +1,8 @@
 // @vitest-environment node
 
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { chromium } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
@@ -14,7 +16,7 @@ function required(name: string): string {
   return value
 }
 
-it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE)('uses production /ws/client Temp tickets and reads', async () => {
+it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE || process.env.KK_TEMP_INTEROP_PHASE === 'rtc')('uses production /ws/client Temp tickets and reads', async () => {
   const origin = required('KK_TEMP_INTEROP_ORIGIN')
   const cookie = required('KK_TEMP_INTEROP_COOKIE')
   // jsdom's WebSocket dependency supplies a Node carrier with an explicit test Cookie and Origin.
@@ -116,3 +118,43 @@ it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE)('uses production /ws/client Temp t
     vi.unstubAllGlobals()
   }
 }, 25_000)
+
+it.skipIf(process.env.KK_TEMP_INTEROP_PHASE !== 'rtc')('commits one direct or fallback carrier through production signaling', async () => {
+  const origin = required('KK_TEMP_INTEROP_ORIGIN')
+  const bundle = execFileSync('node_modules/.bin/esbuild', [
+    'src/platform/mux/relay.rtc.fixture.ts', '--bundle', '--platform=browser', '--global-name=RTCProbe',
+    '--tsconfig=tsconfig.app.json',
+  ], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 })
+  const browser = await chromium.launch({ channel: 'chromium' })
+  try {
+    const context = await browser.newContext()
+    const cookie = required('KK_TEMP_INTEROP_COOKIE')
+    const separator = cookie.indexOf('=')
+    await context.addCookies([{ name: cookie.slice(0, separator), value: cookie.slice(separator + 1), url: origin }])
+    const page = await context.newPage()
+    const socketErrors: string[] = []
+    page.on('websocket', socket => socket.on('socketerror', error => socketErrors.push(error)))
+    await page.goto(`${origin}/actuator/health`)
+    await page.addScriptTag({ content: bundle })
+    const intent = {
+      mode: 'upload', chatSpaceId: required('KK_TEMP_INTEROP_SPACE'), environmentId: required('KK_TEMP_INTEROP_ENV'),
+      cwd: required('KK_TEMP_INTEROP_CWD'), sessionId: required('KK_TEMP_INTEROP_SESSION'),
+    } as const
+    for (const mode of ['direct', 'fallback', 'wrong-ticket', 'wrong-relay-ticket', 'cut-after-open'] as const) {
+      const result = await page.evaluate(({ mode, intent }) => {
+        const { RTCProbe } = globalThis as typeof globalThis & { RTCProbe: typeof import('./relay.rtc.fixture') }
+        return RTCProbe.probeRtc({ ...intent, operationId: crypto.randomUUID() }, mode)
+      }, { mode, intent }).catch(error => {
+        throw new Error(`${mode}: ${String(error)}; ${socketErrors.join('; ')}`)
+      })
+      expect(result.answers).toBe(1)
+      if (mode === 'fallback' || mode === 'wrong-relay-ticket') expect(result.records).toBe(0)
+      else expect(result.records).toBeGreaterThan(0)
+      if (mode === 'wrong-ticket' || mode === 'wrong-relay-ticket') expect(result.rejected).toBe(true)
+      else if (mode === 'cut-after-open') expect(result.receipt).toBe('closed')
+      else expect(result.receipt).toMatch(/^[0-9a-f-]{36}$/)
+    }
+  } finally {
+    await browser.close()
+  }
+}, 20_000)

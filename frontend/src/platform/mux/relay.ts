@@ -1,6 +1,8 @@
 import { x25519 } from '@noble/curves/ed25519.js'
-import { MuxSession } from './session'
+import { ErrorCode } from './frame'
+import { MuxError, MuxSession } from './session'
 import type { MuxStream } from './session'
+import { offerWebRTC } from './webrtc'
 
 const encoder = new TextEncoder()
 const browserStaticPrivateKey = crypto.getRandomValues(new Uint8Array(32))
@@ -46,8 +48,24 @@ function requireText(value: string, name: string): void {
   if (!value || value.trim() !== value) throw new TypeError(`Invalid ${name}`)
 }
 
+export class RelayTargetRelocated extends Error {}
+
+/** Retry only an explicit Studio refusal before carrier acceptance, never inner AUTH or OPEN. */
+export async function openWithRelayRelocation<T>(open: () => Promise<T>): Promise<T> {
+  try {
+    return await open()
+  } catch (error) {
+    if (!(error instanceof RelayTargetRelocated)) throw error
+    return open()
+  }
+}
+
 /** Opens a FILE-scoped relay ticket and returns its authenticated inner Noise session. */
-export async function openRelay(outer: MuxSession, issued: IssuedRelay): Promise<MuxSession> {
+export async function openRelay(
+  outer: MuxSession,
+  issued: IssuedRelay,
+  exchangeRtc?: (ref: string, offer: string, signal: AbortSignal) => Promise<string>,
+): Promise<MuxSession> {
   requireText(issued.ticketRef, 'relay ticket reference')
   requireText(issued.target.environmentId, 'target environment ID')
   const auth = decodeBase64Url(issued.ticket, 'relay ticket')
@@ -58,30 +76,63 @@ export async function openRelay(outer: MuxSession, issued: IssuedRelay): Promise
   const params = encoder.encode(JSON.stringify({
     ticketRef: issued.ticketRef,
     targetEnvironmentId: issued.target.environmentId,
+    ...(exchangeRtc && typeof RTCPeerConnection !== 'undefined' ? { rtc: true } : {}),
   }))
   const relay = outer.openStream('relay', params, 1)
   const openTimeout = setTimeout(() => relay.reset(), 15_000)
+  let acknowledgement: Uint8Array
   try {
-    const acknowledgement = await relay.accepted
-    if (acknowledgement.length !== 0) throw new Error('Unexpected relay OPEN_ACK payload')
+    acknowledgement = await relay.accepted
   } catch (error) {
     relay.reset()
+    if (error instanceof MuxError && error.code === ErrorCode.REFUSED_STREAM && error.message === 'TARGET_RELOCATED') {
+      throw new RelayTargetRelocated('Relay target relocated before OPEN_ACK')
+    }
     throw error
   } finally {
     clearTimeout(openTimeout)
   }
 
-  const inner = new MuxSession({
-    send: bytes => relay.write(bytes),
-    close: () => relay.reset(),
-  }, {
-    profile: 'noise',
-    initiator: true,
-    staticPrivateKey: browserStaticPrivateKey,
-    remoteStaticPublicKey,
-    auth,
-  })
-  void pumpRelay(relay, inner)
+  const options = {
+    profile: 'noise', initiator: true, staticPrivateKey: browserStaticPrivateKey, remoteStaticPublicKey, auth,
+  } as const
+  let direct: Awaited<ReturnType<typeof offerWebRTC>> | undefined
+  if (acknowledgement.length) {
+    try {
+      const setup = JSON.parse(new TextDecoder().decode(acknowledgement)) as { stunUrls?: unknown }
+      if (!exchangeRtc || !Array.isArray(setup.stunUrls) || setup.stunUrls.length > 16 ||
+          setup.stunUrls.some(url => typeof url !== 'string')) throw new Error('Invalid RTC setup')
+      try {
+        direct = await offerWebRTC(setup.stunUrls, (offer, signal) => exchangeRtc(issued.ticketRef, offer, signal),
+          AbortSignal.timeout(5_000))
+      } catch {
+        // No inner session or AUTH has started; use the already authorized relay.
+      }
+      await relay.write(Uint8Array.of(direct ? 1 : 0))
+    } catch (error) {
+      direct?.close()
+      relay.reset()
+      throw error
+    }
+  }
+  let inner: MuxSession
+  try {
+    inner = direct?.connect(options) ?? new MuxSession({
+      send: bytes => relay.write(bytes),
+      close: () => relay.reset(),
+    }, options)
+  } catch (error) {
+    direct?.close()
+    relay.reset()
+    throw error
+  }
+  if (direct) {
+    void inner.closed.then(() => relay.reset())
+    // A direct-session lease stays idle. Any input or closure ends it.
+    void relay[Symbol.asyncIterator]().next().then(() => inner.close(), () => inner.close())
+  } else {
+    void pumpRelay(relay, inner)
+  }
   try {
     await inner.ready
     return inner

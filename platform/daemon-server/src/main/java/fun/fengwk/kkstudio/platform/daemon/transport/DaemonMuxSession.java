@@ -13,6 +13,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Register;
 import fun.fengwk.kkstudio.platform.daemon.protocol.RegisterAck;
+import fun.fengwk.kkstudio.platform.daemon.protocol.RelayRtcSignal;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublicationResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
@@ -34,6 +35,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 
 /** A daemon carrier owns one protected registration and one control stream. */
@@ -51,7 +53,8 @@ public final class DaemonMuxSession {
       ScheduledExecutorService timers,
       RelayConnections relays,
       RelayConnections.Incoming incoming,
-      BiFunction<Daemon, TempPublication, UUID> registerTemp)
+      BiFunction<Daemon, TempPublication, UUID> registerTemp,
+      BiConsumer<Daemon, RelayRtcSignal> rtcSignal)
       throws IOException {
     UUID expectedGeneration = sessions.routeGeneration(hintedEnvironment).orElse(null);
     var closed = new CountDownLatch(1);
@@ -84,7 +87,17 @@ public final class DaemonMuxSession {
               registration.daemonInstanceId(),
               admitted.routeGeneration(),
               RelayTickets.encode(registration.peerStatic()));
-      runControl(mux, sessions, admitted, timers, closed, identity, relays, incoming, registerTemp);
+      runControl(
+          mux,
+          sessions,
+          admitted,
+          timers,
+          closed,
+          identity,
+          relays,
+          incoming,
+          registerTemp,
+          rtcSignal);
     } finally {
       if (!writerOwnsClose) {
         mux.close();
@@ -124,7 +137,8 @@ public final class DaemonMuxSession {
       Daemon relayIdentity,
       RelayConnections relays,
       RelayConnections.Incoming incoming,
-      BiFunction<Daemon, TempPublication, UUID> registerTemp)
+      BiFunction<Daemon, TempPublication, UUID> registerTemp,
+      BiConsumer<Daemon, RelayRtcSignal> rtcSignal)
       throws IOException {
     var deadline = timers.schedule(mux::close, CONTROL_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     MuxStream control;
@@ -144,7 +158,19 @@ public final class DaemonMuxSession {
       channel.close();
       throw error;
     }
-    Runnable unregister = relays.register(relayIdentity, mux, session::isReady);
+    Runnable unregister =
+        relays.register(
+            relayIdentity,
+            mux,
+            session::isReady,
+            signal ->
+                channel.offer(
+                        Envelope.newBuilder()
+                            .setEnvironmentId(relayIdentity.environmentId().toString())
+                            .setMessageType(MessageType.RELAY_RTC_SIGNAL)
+                            .setRelayRtcSignal(signal)
+                            .build())
+                    == DaemonOfferResult.ACCEPTED);
     Thread.startVirtualThread(() -> acceptPeerStreams(mux, session, relayIdentity, incoming));
     try {
       for (; ; ) {
@@ -169,6 +195,12 @@ public final class DaemonMuxSession {
               != DaemonOfferResult.ACCEPTED) {
             throw new IOException("Temp report response could not be queued");
           }
+        } else if (envelope.getMessageType() == MessageType.RELAY_RTC_SIGNAL) {
+          if (!session.isReady()
+              || !relayIdentity.environmentId().toString().equals(envelope.getEnvironmentId())) {
+            throw new ControlProtocolException("RTC signal requires the bound READY route");
+          }
+          rtcSignal.accept(relayIdentity, envelope.getRelayRtcSignal());
         } else {
           session.receive(envelope);
         }

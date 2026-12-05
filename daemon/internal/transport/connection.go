@@ -192,6 +192,8 @@ type ControlConnection struct {
 	localTurnCalls chan struct{}
 	exec           *ExecTarget
 	temporary      *temp.Manager
+	rtcOffers      sync.Map // ticket reference -> one pending SDP offer
+	rtcAnswers     sync.Map // ticket reference -> one pending SDP answer
 	publications   sync.Map // request ID -> chan string, scoped to this control connection
 }
 
@@ -213,6 +215,13 @@ func (c *ControlConnection) Receive(ctx context.Context) (*protocol.Envelope, er
 	defer releaseCancellation()
 	for {
 		envelope, err := c.receiveEnvelope(ctx)
+		if err == nil && envelope.GetMessageType() == protocol.MessageType_RELAY_RTC_SIGNAL {
+			if envelope.GetEnvironmentId() != c.environmentID {
+				return nil, errors.New("RTC signal environment mismatch")
+			}
+			c.receiveRTC(envelope.GetRelayRtcSignal())
+			continue
+		}
 		if err != nil || envelope.GetMessageType() != protocol.MessageType_TEMP_PUBLICATION_RESULT {
 			return envelope, err
 		}
@@ -314,7 +323,7 @@ func (c *ControlConnection) acceptPeerStreams() {
 			} else if stream.Type() == "agent-turn" && stream.Priority() == 1 && c.localTurns != nil {
 				go serveAgentTurn(c.ctx, stream, c.localTurns)
 			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
-				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c.exec)
+				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile, c)
 			} else {
 				_ = stream.Reset(mux.RefusedStream)
 			}

@@ -89,7 +89,7 @@ class HarnessProviderRequestControllerTest {
     preview.setBodyJson("{}");
     preview.setSourceHeadEntryId(ENTRY_ID.toString());
     preview.setNotice(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE);
-    when(service.previewHistorical(SESSION_ID, ENTRY_ID)).thenReturn(preview);
+    when(service.previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID)).thenReturn(preview);
 
     mvc.perform(
             get(
@@ -106,7 +106,7 @@ class HarnessProviderRequestControllerTest {
         .andExpect(jsonPath("$.notice").value(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE));
 
     verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
-    verify(service).previewHistorical(SESSION_ID, ENTRY_ID);
+    verify(service).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);
   }
 
   @Test
@@ -125,13 +125,13 @@ class HarnessProviderRequestControllerTest {
 
     assertInstanceOf(DomainException.class, failure.getCause());
     verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
-    verify(service, never()).previewHistorical(SESSION_ID, ENTRY_ID);
+    verify(service, never()).previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID);
   }
 
   @Test
   void domainConflictPassesThroughWithoutHttpBoundaryTranslation() {
     DomainException conflict = DomainException.conflict("PREVIEW_UNSUPPORTED", "unsupported");
-    when(service.previewHistorical(SESSION_ID, ENTRY_ID)).thenThrow(conflict);
+    when(service.previewHistorical(PRINCIPAL.userId(), SESSION_ID, ENTRY_ID)).thenThrow(conflict);
 
     ServletException failure =
         assertThrows(

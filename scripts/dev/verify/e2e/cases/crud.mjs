@@ -482,6 +482,36 @@ registerCase({
 })
 
 registerCase({
+  id: 'crud.agent.archive_restore',
+  level: 'L1',
+  title: '个人 Agent 归档与恢复',
+  docs: '恢复按 UUID 和字符串 version 校验；过期版本返回 409，成功恢复保持 UUID、推进版本并返回 sharedSpaceCount；不依赖模型或宿主',
+  async run(ctx) {
+    const base = '/api/platform/agents'
+    const name = `e2e-restore-${cid().slice(0, 8)}`
+    const path = `${base}/${name}`
+    const { json: agent } = await ctx.call('POST', base, { name, driver: 'local', runtime: 'pi' })
+    try {
+      await ctx.call('POST', `${path}/archive?expectedVersion=${agent.version}`)
+      const agents = listResults((await ctx.call('GET', base)).json)
+      const archived = agents.find((item) => item.id === agent.id)
+      assert(archived?.archived === true, 'Agent must be archived')
+      const restore = `${base}/${encodeURIComponent(agent.id)}/restore`
+      await expectHttpError(() => ctx.call('POST', restore, { version: agent.version }), {
+        status: 409, code: 'version_conflict',
+      })
+      const { json: restored } = await ctx.call('POST', restore, { version: archived.version })
+      assert(restored.id === agent.id && restored.archived === false, 'restore must reactivate the same Agent')
+      assert(BigInt(restored.version) === BigInt(archived.version) + 1n, 'restore must advance the version')
+      assert(restored.sharedSpaceCount === 0, 'unshared Agent must have zero shared spaces')
+    } finally {
+      const current = listResults((await ctx.call('GET', base)).json).find((item) => item.id === agent.id)
+      if (current) await ctx.call('DELETE', `${path}?expectedVersion=${current.version}`)
+    }
+  },
+})
+
+registerCase({
   id: 'crud.agent.subagent_reference_lifecycle',
   level: 'L1',
   title: 'Agent subagents 名称引用与删除保护',

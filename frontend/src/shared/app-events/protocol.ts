@@ -207,6 +207,7 @@ export type ApplicationEventClientMessage =
       views: ApplicationEventIdeUseView[]
     }
   | ({ type: 'relay-ticket'; requestId: string; publicKey: string } & TempFileIntent)
+  | { type: 'relay-rtc-offer'; ticketRef: string; offer: string }
 
 /** thread 的 realtime 事件：data 为 delta envelope JSON 对象，绝不携带 cursor。 */
 type ApplicationEventThreadSnapshotEvent = {
@@ -326,6 +327,7 @@ export type ApplicationEventServerMessage =
       | { issued: IssuedRelay; status?: never }
       | { status: string; issued?: never }
     ))
+  | { type: 'relay-rtc-answer'; ticketRef: string; answer: string }
   | { type: 'error'; resource?: ApplicationEventResource; code: string; message: string }
 
 const CANONICAL_DECIMAL = /^(0|[1-9][0-9]*)$/
@@ -371,6 +373,11 @@ function decodeMessage(parsed: Record<string, unknown>): ApplicationEventServerM
       return decodeHeartbeat(parsed)
     case 'ide-use-accepted':
       return decodeIdeUseAccepted(parsed)
+    case 'relay-rtc-answer':
+      if (!hasExactFields(parsed, ['type', 'ticketRef', 'answer']) ||
+          typeof parsed.ticketRef !== 'string' || !/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(parsed.ticketRef) ||
+          typeof parsed.answer !== 'string' || parsed.answer.length === 0 || parsed.answer.length > 16384) return null
+      return { type: 'relay-rtc-answer', ticketRef: parsed.ticketRef, answer: parsed.answer }
     case 'relay-ticket-result':
       return decodeRelayTicketResult(parsed)
     case 'subscribed':

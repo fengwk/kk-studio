@@ -17,10 +17,7 @@ import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import java.util.Objects;
 import java.util.UUID;
 
-/**
- * 按 UI 当前草稿 model / environment 现算结构化 Model Request Debug 投影（read-only）：与正式 Turn 共用同一 planner， 不检查
- * branch HEAD、不发布 Package、不触发 sync、不产生写入，也不改动任何持久事实。
- */
+/** 已授权 Thread 的只读请求历史诊断。 */
 @RestController
 @RequestMapping("/api/harness/builtin/threads")
 public class HarnessModelRequestDebugController {
@@ -45,6 +42,6 @@ public class HarnessModelRequestDebugController {
     HarnessRuntimeRequestMapper.ModelRequestDebugSelection selection =
         HarnessRuntimeRequestMapper.toModelRequestDebugSelection(request);
     return modelRequestDebugService.getModelRequestDebug(
-        threadId, selection.model(), selection.environmentName());
+        principal.userId(), threadId, selection.model(), selection.environmentName());
   }
 }

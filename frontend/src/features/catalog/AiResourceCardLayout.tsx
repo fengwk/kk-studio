@@ -27,6 +27,7 @@ export function ResourceCardLayout({
   subtitle,
   badge,
   rows,
+  extraAction,
   onStart,
   onEdit,
   onDelete,
@@ -42,6 +43,7 @@ export function ResourceCardLayout({
   subtitle: string
   badge?: ReactNode
   rows: ResourceCardRow[]
+  extraAction?: ReactNode
   onStart?: () => void
   onEdit?: () => void
   onDelete?: () => void
@@ -65,6 +67,7 @@ export function ResourceCardLayout({
       meta={rows}
       actions={
         <>
+          {extraAction}
           {onStart ? (
             <Button
               size="compact"

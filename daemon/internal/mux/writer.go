@@ -127,7 +127,7 @@ func (s *Session) nextFrame() (*Frame, *dataWrite) {
 			q.Remove(e)
 			st.ready = nil
 			request := st.pending
-			n := min(int(s.connSend), int(st.send), len(request.data), maxDataPayload)
+			n := min(int(s.connSend), int(st.send), len(request.data), maxDataPayload, s.wire.maxFramePayload())
 			// Reset can return Write while this frame is in carrier I/O.
 			// Keep the frame independent of the caller's write buffer.
 			p := append([]byte(nil), request.data[:n]...)

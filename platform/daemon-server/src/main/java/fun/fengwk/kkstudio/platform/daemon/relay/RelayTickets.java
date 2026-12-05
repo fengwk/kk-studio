@@ -200,7 +200,7 @@ public final class RelayTickets {
     return grant;
   }
 
-  private static boolean sameConnection(Source issued, Source opened) {
+  public static boolean sameConnection(Source issued, Source opened) {
     return switch (issued) {
       case BrowserSource browser -> browser.equals(opened);
       case DaemonSource daemon -> opened instanceof DaemonSource current

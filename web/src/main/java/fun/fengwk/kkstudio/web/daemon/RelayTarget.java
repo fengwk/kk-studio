@@ -4,6 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.mux.MuxStream;
@@ -24,6 +25,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -69,9 +71,14 @@ final class RelayTarget {
       Operation operation,
       long expiresAt,
       FileGrant file,
-      ExecScope execGrant) {}
+      ExecScope execGrant,
+      List<String> stunUrls) {}
 
   Opened open(Daemon target, byte[] params) throws IOException {
+    return open(target, params, null);
+  }
+
+  Opened open(Daemon target, byte[] params, List<String> stunUrls) throws IOException {
     Open open = JSON.readValue(params, Open.class);
     if (open == null
         || open.ticketRef() == null
@@ -96,7 +103,8 @@ final class RelayTarget {
                   open.operation(),
                   open.expiresAt(),
                   null,
-                  open.execGrant()));
+                  open.execGrant(),
+                  stunUrls));
       MuxStream stream = connections.open(target, daemonParams);
       return stream == null ? null : new Opened(stream, () -> {});
     }
@@ -104,7 +112,13 @@ final class RelayTarget {
       throw new IOException("Invalid relay operation scope");
     }
     if (open.file() == null) {
-      MuxStream stream = connections.open(target, params);
+      byte[] metadata = params;
+      if (stunUrls != null) {
+        var rtcMetadata = (ObjectNode) JSON.readTree(params);
+        rtcMetadata.set("stunUrls", JSON.valueToTree(stunUrls));
+        metadata = JSON.writeValueAsBytes(rtcMetadata);
+      }
+      MuxStream stream = connections.open(target, metadata);
       return stream == null ? null : new Opened(stream, () -> {});
     }
     FileIntent file = open.file();
@@ -141,7 +155,8 @@ final class RelayTarget {
                 open.operation(),
                 open.expiresAt(),
                 resolved,
-                null));
+                null,
+                stunUrls));
     Runnable release = () -> {};
     if (upload != null) {
       if (uploads.putIfAbsent(open.ticketRef(), upload) != null) {
