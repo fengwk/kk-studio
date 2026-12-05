@@ -82,7 +82,8 @@ final class TempArchiveTransfer {
                 clock.millis() + 30_000,
                 actor,
                 space,
-                new FileIntent(null, null, null, null, receiptId)));
+                new FileIntent(null, null, null, null, receiptId),
+                null));
     try (MuxTransport carrier =
         route.local() ? local.open(identity, params) : remote.open(route, identity, params)) {
       if (carrier == null) {

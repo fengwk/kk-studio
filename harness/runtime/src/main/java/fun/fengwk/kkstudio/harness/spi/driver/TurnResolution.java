@@ -59,6 +59,11 @@ public sealed interface TurnResolution
     /** Baseline or append-only context change to insert before this turn's TURN_START. */
     SystemPayload systemChange();
 
+    /** Exact private context sent before the first user message, or null if not injected. */
+    default String injectedContext() {
+      return null;
+    }
+
     /** 实际执行的执行选择；与设置一致时 Runtime 不写 executedSelection。 */
     ExecutionSelection executedSelection();
 

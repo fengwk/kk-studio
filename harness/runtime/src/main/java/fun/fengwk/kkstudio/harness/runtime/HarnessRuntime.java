@@ -179,10 +179,6 @@ public final class HarnessRuntime {
     return store.transaction(tx -> TurnAdmission.submit(tx, command, preflight, driverRegistry));
   }
 
-  /**
-   * Internal pre-read for platform authorization; writes still revalidate the target under the
-   * lock.
-   */
   public Optional<TurnIdentity> findActiveTurn(UUID rootThreadId) {
     return store.readSnapshot(
         tx ->

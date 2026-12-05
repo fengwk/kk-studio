@@ -1179,11 +1179,13 @@ export type ExecutionExitKind =
   | 'DRIVER'
   | 'TOOL'
   | 'REMOTE'
+  | 'LOCAL_TURN'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
+  'LOCAL_TURN',
 ]
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.FolderCreateDTO */
@@ -1795,6 +1797,13 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
 export interface LiveEnvironmentCapabilityDTO {
   id: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalQuestionController.AnswerRequest */
+export interface LocalQuestionControllerAnswerRequest {
+  requestId: string
+  questionId: string
+  answer: unknown
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
@@ -3221,6 +3230,10 @@ export interface ApiRoutes {
     path: { threadId: string }
     response: HarnessManualCompactionDTO
   }
+  'GET /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
+    path: { threadId: string; turnId: string }
+    response: unknown
+  }
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
     response: HarnessThreadTreeNodeDTO[]
@@ -3469,6 +3482,11 @@ export interface ApiRoutes {
     path: { executionId: string; threadId: string }
     body: HarnessExecutionAbandonDTO
     response: HarnessThreadSnapshotDTO
+  }
+  'POST /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
+    path: { threadId: string; turnId: string }
+    body: LocalQuestionControllerAnswerRequest
+    response: void
   }
   'POST /api/harness/threads/{threadId}/stop': {
     path: { threadId: string }

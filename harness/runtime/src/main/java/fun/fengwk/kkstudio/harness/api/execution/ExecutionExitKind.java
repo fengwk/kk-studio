@@ -7,5 +7,7 @@ public enum ExecutionExitKind {
   /** Studio 发起的一次 Tool body。 */
   TOOL,
   /** 一次实际 transport invocation；必须关联本地 TOOL 或 DRIVER 代次。 */
-  REMOTE
+  REMOTE,
+  /** The Daemon-supervised process scope of a Local turn, independent of its Worker. */
+  LOCAL_TURN
 }

@@ -1,12 +1,14 @@
 package fun.fengwk.kkstudio.platform.environment.server;
 
 import fun.fengwk.kkstudio.platform.daemon.protocol.DaemonConfiguration;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LspConfiguration;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LspServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpHttp;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpServer;
 import fun.fengwk.kkstudio.platform.daemon.protocol.McpStdio;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonConfigDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.DaemonLocalAgentConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspConfiguration;
 import fun.fengwk.kkstudio.platform.environment.dto.DaemonLspServerConfiguration;
 
@@ -27,6 +29,13 @@ public final class DaemonConfigProtocolMapper {
         DaemonConfiguration.newBuilder().setStudioUrl(config.getStudioUrl());
     if (config.getBashExecutable() != null) {
       builder.setBashExecutable(config.getBashExecutable());
+    }
+    DaemonLocalAgentConfiguration localAgent = config.getLocalAgent();
+    if (localAgent != null) {
+      builder.setLocalAgent(
+          LocalAgentConfiguration.newBuilder()
+              .setMaxConcurrentSessions(localAgent.getMaxConcurrentSessions())
+              .build());
     }
     DaemonLspConfiguration lsp = config.getLsp();
     if (lsp != null) {
