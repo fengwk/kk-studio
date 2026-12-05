@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolResultMessageContent;
-import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 
 import java.util.Collection;
 import java.util.List;
@@ -24,13 +23,6 @@ import java.util.UUID;
 final class SessionEntryResources {
 
   private SessionEntryResources() {}
-
-  /** Retains each distinct resource referenced by copied history for the target session. */
-  static void retain(SessionBlobRefManager refManager, UUID sessionId, Collection<Entry> entries) {
-    for (UUID id : blobIds(entries)) {
-      refManager.retainRef(sessionId, id);
-    }
-  }
 
   /** Scans structured resources and links registered by tool-result materialization. */
   static List<UUID> blobIds(Collection<Entry> entries) {

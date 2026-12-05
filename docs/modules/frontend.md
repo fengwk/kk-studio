@@ -163,16 +163,8 @@ RUNNABLE 时提供“停止并处理”的既有 Stop 入口，不开放放弃�
 从根 Thread 的 Composer 执行 `/debug`，在同一窗格切换到只读诊断。输入控制区暂停，不改工作区布局；
 用“关闭 Debug”退出时恢复对话阅读位置和 Composer 焦点。主区域包含下一次请求预览、事件与详情：
 宽 Pane 三列，窄 Pane 用页签切换。内部检查器和弹层先处理 Escape，未处理时退出 Debug。
-Tool、Subagent 和 Cache 检查器展示结构化事实。
-诊断 POST 从已加载的 Thread 设置取得 model 与可空 environmentName，复用服务端只读规划；
-模型、环境与调用身份共同隔离查询，迟到响应不能覆盖当前选择，也不写回历史或触发执行。
-响应区分 NEXT_REQUEST_PREVIEW 与活动 FROZEN_INVOCATION，包含发送/过滤工具与冻结请求，排除 credential、认证 header 和 Base64 正文。Subagent 详情展示自己的能力声明与
-配置 JSON，不递归展开下级；缓存 NONE 表示无显式缓存控制，不排除 Provider 自动缓存。
-
-运行中的 Thread 另给 FROZEN_INVOCATION：只读取当时已存在的活动 Invocation 的冻结请求，不新建、
-复制或延长任何持久事实。事件详情可按需重建某个历史模型输出的请求：
-普通模型输出的请求前缀严格截断在该输出的 parent，压缩结果使用冻结的子执行重建；
-展示的是用当前 catalog 与配置重建的结果，不是原始网络快照。
+诊断查询按模型、环境与用户隔离，迟到响应不能覆盖当前选择，也不写回历史或触发执行。
+当前回合和历史模型输出可查看请求历史摘要，摘要仅向当时的配置所有者显示。历史输出的摘要在该输出的父节点截止，不显示 Provider 请求或私有指令。
 
 ## Workspace 与 Thread 提交控制
 

@@ -164,8 +164,8 @@ export function PreviewSection({ preview }: { preview: ThreadProviderRequestPrev
         </Badge>
       </div>
       <KeyValue>
-        <KeyValueRow label={t('ai.runtime.debug.inspector.providerType')}><Mono>{preview.providerType}</Mono></KeyValueRow>
-        <KeyValueRow label={t('ai.runtime.debug.inspector.modelName')}><Mono>{preview.modelName}</Mono></KeyValueRow>
+        <KeyValueRow label={t('ai.runtime.debug.inspector.providerType')}><Mono>{preview.providerType || '—'}</Mono></KeyValueRow>
+        <KeyValueRow label={t('ai.runtime.debug.inspector.modelName')}><Mono>{preview.modelName || '—'}</Mono></KeyValueRow>
         <KeyValueRow label={t('ai.runtime.debug.inspector.bodyByteSize')}><Mono>{formatByteCount(preview.bodyByteSize)} ({preview.bodyByteSize} B)</Mono></KeyValueRow>
         <KeyValueRow label={t('ai.runtime.debug.inspector.recordedAt')}><Mono>{preview.generatedAt}</Mono></KeyValueRow>
         <KeyValueRow label={t('ai.runtime.debug.inspector.sourceHeadEntryId')}><Mono>{preview.sourceHeadEntryId || '—'}</Mono></KeyValueRow>
@@ -173,8 +173,7 @@ export function PreviewSection({ preview }: { preview: ThreadProviderRequestPrev
           <KeyValueRow label={t('ai.runtime.debug.inspector.previewNotice')}>{preview.notice}</KeyValueRow>
         ) : null}
       </KeyValue>
-      <p className="inline-hint">{t('ai.runtime.debug.historicalNotice')}</p>
-      <p className="inline-hint">{t('ai.runtime.debug.httpOriginalUnavailable')}</p>
+
       <div className="thread-debug-payload-section">
         <span className="thread-debug-payload-title">
           {t('ai.runtime.debug.inspector.requestBodyJson')}

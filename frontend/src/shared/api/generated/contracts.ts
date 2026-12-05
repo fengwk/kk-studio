@@ -1349,6 +1349,7 @@ export interface HarnessModelRequestDebugDTO {
   cacheControl: HarnessModelRequestDebugCacheControlDTO | null
   planningError: string | null
   frozenInvocation: HarnessModelRequestDebugFrozenInvocationDTO | null
+  historySummary?: unknown | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.FrozenInvocationDTO */
@@ -1408,8 +1409,8 @@ export interface HarnessModelSelectionDTO {
 export interface HarnessProviderRequestPreviewDTO {
   kind: HarnessProviderRequestPreviewKind
   generatedAt: number
-  providerType: string
-  modelName: string
+  providerType?: string | null
+  modelName?: string | null
   bodyByteSize: number
   bodyJson: string
   sourceHeadEntryId?: string | null
@@ -1432,6 +1433,12 @@ export interface HarnessSessionEntryDTO {
   payload: unknown
   createdAt: number
   usageCost: HarnessUsageCostDTO | null
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessSessionEntryPageDTO */
+export interface HarnessSessionEntryPageDTO {
+  items: HarnessSessionEntryDTO[]
+  nextCursor: string | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessStoppedThreadReceiptDTO */
@@ -3165,6 +3172,11 @@ export interface ApiRoutes {
   'GET /api/harness/interactions': {
     query: { cursor?: string; limit?: number; rootThreadId?: string }
     response: InteractionPageDTO
+  }
+  'GET /api/harness/sessions/{sessionId}/entries': {
+    path: { sessionId: string }
+    query: { cursor?: string; limit?: number }
+    response: HarnessSessionEntryPageDTO
   }
   'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': {
     path: { resourceId: string; sessionId: string }

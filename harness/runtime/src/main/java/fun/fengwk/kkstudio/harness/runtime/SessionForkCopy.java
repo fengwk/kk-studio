@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.api.history.ToolResultMetadata;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionTurns;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
@@ -52,10 +53,14 @@ final class SessionForkCopy {
     List<Entry> copiedEntries = new ArrayList<>();
     for (int i = copyStartIndex; i <= forkCutIndex; i++) {
       Entry source = entries.get(i);
+      EntryPayload shared = VisibleHistory.sharedPayload(source.payload());
+      if (shared == null) {
+        continue;
+      }
       UUID newId = tx.nextId();
       newIds.put(source.id(), newId);
       Entry copied =
-          new Entry(newId, newSessionId, parentId, remapPayload(source.payload(), newIds), now);
+          new Entry(newId, newSessionId, parentId, remapPayload(tx, shared, newIds), now);
       tx.entries().insert(copied);
       parentId = newId;
       copiedEntries.add(copied);
@@ -115,14 +120,15 @@ final class SessionForkCopy {
   }
 
   /** 重写跨 Entry 引用到复制后的新身份；其它 payload 原样保留为历史事实。 */
-  private static EntryPayload remapPayload(EntryPayload payload, Map<UUID, UUID> newIds) {
+  private static EntryPayload remapPayload(
+      HarnessStore.Transaction tx, EntryPayload payload, Map<UUID, UUID> newIds) {
     if (payload instanceof TurnEndPayload end) {
       return new TurnEndPayload(
           requireMapped(end.turnStartEntryId(), newIds),
           end.outcome(),
           end.continueModel(),
           end.reason(),
-          end.closeRequestId());
+          end.closeRequestId() == null ? null : tx.nextId());
     }
     if (payload instanceof TurnStartPayload start && start.compaction() != null) {
       CompactionStart compaction = start.compaction();
@@ -132,13 +138,8 @@ final class SessionForkCopy {
           start.ownerThreadId(),
           start.contextWindow(),
           start.maxOutputTokens(),
-          new CompactionStart(
-              compaction.trigger(),
-              compaction.execution(),
-              compaction.outputBudget(),
-              requireMapped(compaction.cutEntryId(), newIds),
-              compaction.childThreadId(),
-              compaction.joinInvocationId()),
+          CompactionStart.pending(
+              compaction.trigger(), requireMapped(compaction.cutEntryId(), newIds)),
           null);
     }
     if (payload instanceof MessagePayload message) {
@@ -147,7 +148,7 @@ final class SessionForkCopy {
           metadata == null
               ? null
               : new ToolResultMetadata(
-                  metadata.invocationId(),
+                  metadata.synthetic() ? null : tx.nextId(),
                   requireMapped(metadata.assistantEntryId(), newIds),
                   metadata.toolCallId(),
                   metadata.callIndex(),
@@ -156,8 +157,6 @@ final class SessionForkCopy {
                   metadata.reason(),
                   metadata.inputReceipt(),
                   metadata.toolName());
-      // Forks copy shared conversation history, never private injected prompts or native
-      // diagnostics.
       return new MessagePayload(message.message(), message.assistantMetadata(), copiedMetadata);
     }
     return payload;
