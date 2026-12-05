@@ -153,6 +153,7 @@ if (rootEl) {
 }
 
 const SAMPLE_MODEL: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000002001',
   providerName: 'openai',
   type: 'MODEL',
   name: 'gpt-4o',
@@ -185,6 +186,7 @@ const SAMPLE_MODEL: ModelDTO = {
 
 const LONG_MODEL: ModelDTO = {
   ...SAMPLE_MODEL,
+  id: '00000000-0000-4000-8000-000000002002',
   type: 'MODEL',
   name: 'gpt-4o-extended',
   modelId: 'gpt-4o-extended-wire-long-identifier',
@@ -201,6 +203,7 @@ const LONG_MODEL: ModelDTO = {
 }
 
 const SAMPLE_PROVIDER: ProviderDTO = {
+  id: '00000000-0000-4000-8000-000000002004',
   name: 'openai',
   description: 'OpenAI 官方 API 服务提供方',
   providerType: 'openai',
@@ -217,6 +220,7 @@ const SAMPLE_PROVIDER: ProviderDTO = {
 
 const ALT_PROVIDER: ProviderDTO = {
   ...SAMPLE_PROVIDER,
+  id: '00000000-0000-4000-8000-000000002005',
   name: 'anthropic',
   description: 'Anthropic API',
   providerType: 'anthropic',
@@ -227,6 +231,7 @@ const ALT_PROVIDER: ProviderDTO = {
 
 const THIRD_PROVIDER: ProviderDTO = {
   ...SAMPLE_PROVIDER,
+  id: '00000000-0000-4000-8000-000000002006',
   name: 'deepseek',
   description: 'DeepSeek 长链路模型服务商，支持高并发推理与多状态码自动重试配置说明',
   providerType: 'openai',
@@ -235,6 +240,7 @@ const THIRD_PROVIDER: ProviderDTO = {
 }
 
 const GROUP_MODEL: ModelDTO = {
+  id: '00000000-0000-4000-8000-000000002003',
   type: 'GROUP',
   name: 'routing-group',
   description: '主备路由组',
@@ -253,30 +259,48 @@ const GROUP_MODEL: ModelDTO = {
 }
 
 const MINIMAL_AGENT: AgentDTO = {
+  id: '00000000-0000-4000-8000-000000002007',
   name: 'quick-assistant',
   description: '轻量问答',
+  driver: 'builtin',
   systemPrompt: null,
-  execution: { driver: 'builtin', settings: { modelName: 'gpt-4o', variant: 'standard' } },
-  config: {
-    tools: [],
-    skills: [],
-    subagents: [],
-  },
+  defaultModelId: '00000000-0000-4000-8000-000000002001',
+  variant: 'standard',
+  tools: [],
+  skills: [],
+  subagentIds: [],
+  runtime: null,
+  model: null,
+  effort: null,
+  nativeAgent: null,
+  launchArgs: [],
+  archived: false,
   version: '1',
   createdAt: 0,
   updatedAt: 0,
 }
 
 const FULL_AGENT: AgentDTO = {
+  id: '00000000-0000-4000-8000-000000002008',
   name: 'coding-architect',
   description: '全功能代码与架构分析 Agent',
+  driver: 'builtin',
   systemPrompt: null,
-  execution: { driver: 'builtin', settings: { modelName: 'gpt-4o-extended', variant: 'variant-alpha-primary' } },
-  config: {
-    tools: ['read', 'grep', 'bash', 'edit'],
-    skills: ['dev', 'review', 'test'],
-    subagents: ['explorer', 'helper', 'reviewer'],
-  },
+  defaultModelId: '00000000-0000-4000-8000-000000002002',
+  variant: 'variant-alpha-primary',
+  tools: ['read', 'grep', 'bash', 'edit'],
+  skills: ['dev', 'review', 'test'],
+  subagentIds: [
+    '00000000-0000-4000-8000-000000002011',
+    '00000000-0000-4000-8000-000000002012',
+    '00000000-0000-4000-8000-000000002013',
+  ],
+  runtime: null,
+  model: null,
+  effort: null,
+  nativeAgent: null,
+  launchArgs: [],
+  archived: false,
   version: '1',
   createdAt: 0,
   updatedAt: 0,
@@ -284,13 +308,11 @@ const FULL_AGENT: AgentDTO = {
 
 const EXTRA_AGENT: AgentDTO = {
   ...MINIMAL_AGENT,
+  id: '00000000-0000-4000-8000-000000002009',
   name: 'ops-helper',
   description: '运维巡检',
-  config: {
-    tools: ['bash'],
-    skills: [],
-    subagents: [],
-  },
+  tools: ['bash'],
+  subagentIds: [],
 }
 
 function PanelsHarness() {
@@ -558,6 +580,7 @@ function ProviderCardHarness() {
 
 const FORM_PROVIDER: ProviderDTO = {
   ...SAMPLE_PROVIDER,
+  id: '00000000-0000-4000-8000-000000002010',
   name: 'demo-provider',
   description: null,
   baseUrl: 'https://api.example.com/v1',

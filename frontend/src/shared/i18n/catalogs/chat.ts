@@ -84,10 +84,6 @@ export const chatCatalog = {
     'en-US': 'YOLO',
     'zh-CN': 'YOLO',
   },
-  'ai.runtime.composer.environment': {
-    'en-US': 'Environment',
-    'zh-CN': '环境',
-  },
   'ai.runtime.composer.environmentOptions': {
     'en-US': 'Environment options',
     'zh-CN': '环境选项',

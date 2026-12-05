@@ -25,6 +25,7 @@ export function ModelFormDemo() {
         mode="create"
         providers={[
           {
+            id: '00000000-0000-4000-8000-000000003001',
             name: 'openai',
             description: null,
             providerType: 'openai',

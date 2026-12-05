@@ -1,5 +1,6 @@
-import type { Route, WebSocketRoute } from '@playwright/test'
+import type { Route } from '@playwright/test'
 import type { HarnessSessionEntryDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import { routeApplicationEvents } from './application-events-mux'
 import { expect, test } from './fixture'
 
 const HARNESS_URL = '/browser-tests/compaction-lifecycle-harness.html'
@@ -7,6 +8,17 @@ const CHILD_ID = '00000000-0000-4000-8000-000000000010'
 const CUT_ID = '00000000-0000-4000-8000-000000000011'
 const ROOT_ID = '00000000-0000-4000-8000-000000000001'
 const SESSION_ID = '00000000-0000-4000-8000-000000000099'
+const TURN_START_ID = '00000000-0000-4000-8000-00000000000a'
+const TURN_ID = '00000000-0000-4000-8000-00000000000b'
+
+function isChildThreadResource(resource: unknown): resource is { kind: 'thread'; id: string } {
+  return resource != null
+    && typeof resource === 'object'
+    && 'kind' in resource
+    && resource.kind === 'thread'
+    && 'id' in resource
+    && resource.id === CHILD_ID
+}
 
 function entry(
   entryId: string,
@@ -30,6 +42,7 @@ function entry(
 function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshotDTO {
   return {
     version: stopped ? '8' : '7',
+    activeTurnId: stopped ? null : TURN_ID,
     baseEntryId: null,
     thread: {
       threadId: CHILD_ID,
@@ -46,7 +59,6 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
       branchSettings: {
         agentName: 'coder',
         execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
-        environmentName: null,
       },
       createdAt: 1767225600000,
       updatedAt: 1767225600000,
@@ -66,14 +78,14 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
         sourceEntryId: CUT_ID,
         sourceThreadId: null,
       }, CUT_ID),
-      entry('00000000-0000-4000-8000-00000000000a', 'TURN_START', { reason: 'INPUT' },
+      entry(TURN_START_ID, 'TURN_START', { reason: 'INPUT' },
         '00000000-0000-4000-8000-000000000014'),
       entry('00000000-0000-4000-8000-000000000015', 'CUSTOM_MESSAGE', {
         message: {
           role: 'USER',
           contents: [{ type: 'text', text: '[Compaction mode]\nSummarize the conversation.' }],
         },
-      }, '00000000-0000-4000-8000-00000000000a'),
+      }, TURN_START_ID),
       entry('00000000-0000-4000-8000-000000000016', 'MESSAGE', {
         message: { role: 'ASSISTANT', contents: [{ type: 'text', text: 'draft' }] },
         assistantMetadata: {
@@ -102,7 +114,7 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
         },
       }, '00000000-0000-4000-8000-000000000016'),
       ...(stopped ? [entry('00000000-0000-4000-8000-000000000018', 'TURN_END', {
-        turnStartEntryId: '00000000-0000-4000-8000-00000000000a',
+        turnStartEntryId: TURN_START_ID,
         outcome: 'STOPPED',
         continueModel: false,
         reason: 'USER_STOP',
@@ -111,7 +123,7 @@ function branchSnapshot(stopped = false, updated = false): HarnessThreadSnapshot
     queuedCommands: [],
     activeAssistantOutput: stopped ? null : {
       generationId: '00000000-0000-4000-8000-000000000019',
-      turnStartEntryId: '00000000-0000-4000-8000-00000000000a',
+      turnStartEntryId: TURN_START_ID,
       requestHeadEntryId: '00000000-0000-4000-8000-000000000017',
       status: 'RUNNING',
       attempt: 1,
@@ -135,32 +147,23 @@ test('shows every compaction lifecycle state and opens the execution view', asyn
   let stopped = false
   let updated = false
   let pushSnapshot: (() => void) | undefined
-  const sendThreadSnapshot = (socket: WebSocketRoute) => socket.send(JSON.stringify({
-    type: 'event',
-    resource: { kind: 'thread', id: CHILD_ID },
-    name: 'snapshot',
-    data: branchSnapshot(stopped, updated),
-  }))
-  await page.routeWebSocket(/\/ws\/events$/, (socket) => {
-    socket.send(JSON.stringify({
-      type: 'connected',
-      eventNodeId: 'a1000000-0000-4000-8000-0000000000e1',
-      connectionId: 'a1000000-0000-4000-8000-0000000000e2',
-      heartbeatIntervalMillis: '60000',
-    }))
-    socket.onMessage((message) => {
-      const frame = JSON.parse(String(message))
-      if (frame.type === 'subscribe') {
-        socket.send(JSON.stringify({ type: 'subscribed', resource: frame.resource, cursor: '0' }))
-        if (frame.resource.kind === 'thread' && frame.resource.id === CHILD_ID) {
-          pushSnapshot = () => sendThreadSnapshot(socket)
-          pushSnapshot()
-        }
-      } else if (frame.type === 'refresh' && frame.resource.kind === 'thread'
-        && frame.resource.id === CHILD_ID) {
-        sendThreadSnapshot(socket)
+  const sendThreadSnapshot = (
+    send: (frame: unknown) => void,
+    resource: { kind: 'thread'; id: string },
+  ) => {
+    send({ type: 'event', resource, name: 'snapshot', data: branchSnapshot(stopped, updated) })
+  }
+  await routeApplicationEvents(page, (frame, send) => {
+    if (frame.type === 'subscribe' && frame.resource != null) {
+      send({ type: 'subscribed', resource: frame.resource, cursor: '0' })
+      if (isChildThreadResource(frame.resource)) {
+        const resource = frame.resource
+        pushSnapshot = () => sendThreadSnapshot(send, resource)
+        pushSnapshot()
       }
-    })
+    } else if (frame.type === 'refresh' && isChildThreadResource(frame.resource)) {
+      sendThreadSnapshot(send, frame.resource)
+    }
   })
   await page.route((url) => url.pathname.startsWith('/api/'), async (route: Route) => {
     const url = new URL(route.request().url())
@@ -270,7 +273,11 @@ test('shows every compaction lifecycle state and opens the execution view', asyn
   await expect(stop).toBeVisible()
   await stop.click()
   await expect.poll(() => stopRequests.length).toBe(1)
-  expect(stopRequests[0]?.body).toMatchObject({ expectedVersion: '7' })
+  expect(stopRequests[0]?.body).toMatchObject({
+    stopRequestId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/),
+    expectedVersion: '7',
+    turnId: TURN_ID,
+  })
   expect(stopRequests[0]?.path).toBe(`/api/harness/threads/${CHILD_ID}/stop`)
   await expect(stop).toHaveCount(0)
   await expect(branch.getByRole('status')).toContainText('上下文压缩已停止 · 候选摘要')

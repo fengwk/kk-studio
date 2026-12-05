@@ -438,10 +438,6 @@ export const resourcesCatalog = {
     'en-US': 'Context Window',
     'zh-CN': '上下文窗口',
   },
-  'ai.catalog.form.executionDriver': {
-    'en-US': 'Execution driver',
-    'zh-CN': '执行驱动',
-  },
   'ai.catalog.form.maxOutputTokens': {
     'en-US': 'Max Output Tokens',
     'zh-CN': '最大输出 token 数',
@@ -623,10 +619,6 @@ export const resourcesCatalog = {
     'en-US': 'Create a Model first to configure an Agent.',
     'zh-CN': '需要先创建模型才能配置 Agent。',
   },
-  'ai.catalog.form.fillFirstModel': {
-    'en-US': 'Use the first model',
-    'zh-CN': '使用第一个模型',
-  },
   'ai.catalog.form.unavailable': {
     'en-US': 'Unavailable',
     'zh-CN': '不可用',
@@ -634,10 +626,6 @@ export const resourcesCatalog = {
   'ai.catalog.form.unavailableIdentityHint': {
     'en-US': 'Unavailable; the original identity is retained when saving other fields.',
     'zh-CN': '不可用；保存其他字段时仍保留原始身份。',
-  },
-  'ai.catalog.form.unavailableModelVariants': {
-    'en-US': 'Variant options are unavailable because the referenced Model is not loaded; the saved override is preserved.',
-    'zh-CN': '引用的模型未加载，无法选择模型预设；已保存的覆盖值会保留。',
   },
   'ai.catalog.form.offline': {
     'en-US': 'Offline',
