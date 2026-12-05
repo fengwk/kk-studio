@@ -130,9 +130,12 @@ public final class LocalAgentDriver implements AgentDriver {
       return rejected("A Local turn requires an input message.");
     }
     var placement = identity.placement();
-    String reminder = reminder(thread, identity);
+    String handoff = JSON.readTree(identity.agent().effectiveParameters()).path("localHandoff").asString("");
+    String reminder = reminder(thread, identity) + (handoff.isBlank() ? "" : "\n\n" + handoff);
     var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
-    boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
+    boolean available = JSON.readTree(identity.agent().effectiveParameters())
+        .path("localHistoryAvailable").asBoolean(false);
+    boolean reuse = previous != null && available && hasRuntimeVersion(identity) && matches(previous, next);
     var plan =
         LocalTurnPlan.newBuilder()
             .setRuntime(settings.runtime())

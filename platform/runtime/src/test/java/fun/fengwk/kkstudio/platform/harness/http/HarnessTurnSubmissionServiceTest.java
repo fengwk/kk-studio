@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -115,7 +116,14 @@ class HarnessTurnSubmissionServiceTest {
             mock(ModelImageCountLimitResolver.class),
             transactions,
             host,
+            localTurns(),
             probe);
+  }
+
+  private static LocalTurnPreparation localTurns() {
+    LocalTurnPreparation preparation = mock(LocalTurnPreparation.class);
+    when(preparation.prepare(any(), any(), any(), any())).thenAnswer(call -> call.getArgument(0));
+    return preparation;
   }
 
   @Test

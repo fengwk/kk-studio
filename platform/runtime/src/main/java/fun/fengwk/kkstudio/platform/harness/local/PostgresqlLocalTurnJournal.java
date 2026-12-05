@@ -65,10 +65,13 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
         route,
         work -> {
           var fact = work.fact;
+          var turn = work.turn;
+          if (fact != null && fact.abandonedAt() != null) {
+            work.local.unbind(turn.threadId());
+          }
           if (fact != null && fact.state().confirmed() || fact == null && work.stopped()) {
             return null;
           }
-          var turn = work.turn;
           UUID daemon = turn.daemonInstanceId();
           UUID generation = turn.routeGeneration();
           if (fact == null) {
@@ -88,7 +91,8 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
                     claim.leaseToken(),
                     ExecutionExitKind.LOCAL_TURN,
                     null,
-                    claim.requiredEnvironmentId());
+                    claim.requiredEnvironmentId(),
+                    turn.startEntryId());
           }
           var authorization =
               LocalLaunchAuthorization.newBuilder()

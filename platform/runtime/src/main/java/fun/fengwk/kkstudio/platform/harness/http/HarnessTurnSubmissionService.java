@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
@@ -30,6 +31,7 @@ public class HarnessTurnSubmissionService {
   private final ModelImageCountLimitResolver imageLimits;
   private final TransactionTemplate writes;
   private final BuiltinHostPreparation host;
+  private final LocalTurnPreparation localTurns;
   private final TurnStartProbe startProbe;
 
   private record Selection(Grant grant, AgentSnapshot snapshot) {}
@@ -44,6 +46,7 @@ public class HarnessTurnSubmissionService {
       ModelImageCountLimitResolver imageLimits,
       PlatformTransactionManager transactions,
       BuiltinHostPreparation host,
+      LocalTurnPreparation localTurns,
       TurnStartProbe startProbe) {
     this.runtime = runtime;
     this.authorization = authorization;
@@ -51,6 +54,7 @@ public class HarnessTurnSubmissionService {
     this.acceptance = acceptance;
     this.imageLimits = imageLimits;
     this.host = host;
+    this.localTurns = localTurns;
     this.startProbe = startProbe;
     this.writes = new TransactionTemplate(transactions);
     this.writes.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -95,7 +99,9 @@ public class HarnessTurnSubmissionService {
       return probe.replay();
     }
     var selection = probe.selection();
-    var prepared = host.prepare(selection.snapshot(), selection.grant().placement());
+    var prepared = localTurns.prepare(
+        host.prepare(selection.snapshot(), selection.grant().placement()),
+        selection.grant().placement(), input.threadId(), actorId);
     return Objects.requireNonNull(
         writes.execute(
             status -> {
