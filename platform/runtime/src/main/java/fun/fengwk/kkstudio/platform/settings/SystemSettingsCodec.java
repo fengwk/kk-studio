@@ -134,7 +134,7 @@ public class SystemSettingsCodec {
       throws JacksonException {
     JsonNode stored = canonicalMapper.readTree(storedJson);
     JsonNode required = canonicalMapper.valueToTree(settings);
-    String missing = firstMissingRequiredField(required, stored);
+    String missing = firstMissingRequiredField(required, stored, "");
     if (missing != null) {
       throw new IllegalStateException(
           "stored system settings config is invalid: missing required field " + missing);
@@ -142,19 +142,23 @@ public class SystemSettingsCodec {
   }
 
   /** 返回 required 树中在 actual 树里缺失或为 null 的第一个字段路径；全部覆盖返回 null。 */
-  private static String firstMissingRequiredField(JsonNode required, JsonNode actual) {
+  private static String firstMissingRequiredField(JsonNode required, JsonNode actual, String path) {
     if (required.isObject()) {
       if (!actual.isObject()) {
         return null;
       }
       for (Map.Entry<String, JsonNode> field : required.properties()) {
         JsonNode actualValue = actual.get(field.getKey());
+        String fieldPath = path.isEmpty() ? field.getKey() : path + "." + field.getKey();
         if (actualValue == null || actualValue.isNull()) {
-          return field.getKey();
+          if (!"backendNetwork.allowedPrivateDestinations".equals(fieldPath)) {
+            return fieldPath;
+          }
+          continue;
         }
-        String nested = firstMissingRequiredField(field.getValue(), actualValue);
+        String nested = firstMissingRequiredField(field.getValue(), actualValue, fieldPath);
         if (nested != null) {
-          return field.getKey() + "." + nested;
+          return nested;
         }
       }
     }
@@ -276,7 +280,10 @@ public class SystemSettingsCodec {
     if (dto == null) {
       throw new IllegalArgumentException("backendNetwork is required");
     }
-    return new SystemSettings.BackendNetwork(dto.getProxyUrl(), dto.getNoProxyHosts());
+    return new SystemSettings.BackendNetwork(
+        dto.getProxyUrl(),
+        requiredText(dto.getNoProxyHosts(), "backendNetwork.noProxyHosts"),
+        dto.getAllowedPrivateDestinations() == null ? "" : dto.getAllowedPrivateDestinations());
   }
 
   private static SystemSettingsBackendNetworkDTO fromBackendNetwork(
@@ -284,6 +291,7 @@ public class SystemSettingsCodec {
     SystemSettingsBackendNetworkDTO dto = new SystemSettingsBackendNetworkDTO();
     dto.setProxyUrl(backendNetwork.proxyUrl());
     dto.setNoProxyHosts(backendNetwork.noProxyHosts());
+    dto.setAllowedPrivateDestinations(backendNetwork.allowedPrivateDestinations());
     return dto;
   }
 

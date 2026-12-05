@@ -15,19 +15,19 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmissionProperties;
+import fun.fengwk.kkstudio.platform.settings.OutboundDestinationPolicy;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.net.ProxySelector;
-import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 
@@ -50,26 +50,20 @@ public class ModelExecutionConfiguration {
     return new ConcurrencyAdmission(properties.getModel());
   }
 
-  /** 模型执行线程（每次调用一个阻塞的虚拟线程）与 HttpClient 内部使用的虚拟线程 executor。 */
-  @Bean(name = "modelExecutionExecutor", destroyMethod = "close")
-  @ConditionalOnMissingBean(name = "modelExecutionExecutor")
-  public ExecutorService modelExecutionExecutor() {
-    return Executors.newThreadPerTaskExecutor(
-        Thread.ofVirtual().name("model-provider-", 0L).factory());
-  }
-
-  /** 模型调用固定使用 HTTP/1.1，避免明文网关链路的 h2c 升级；禁止重定向并复用受管虚拟线程 executor。 */
-  @Bean(name = "modelExecutionHttpClient", destroyMethod = "close")
-  @ConditionalOnMissingBean(name = "modelExecutionHttpClient")
-  public HttpClient modelExecutionHttpClient(
-      @Qualifier("modelExecutionExecutor") ExecutorService modelExecutionExecutor,
-      @Qualifier("systemProxySelector") ProxySelector proxySelector) {
-    return HttpClient.newBuilder()
-        .proxy(proxySelector)
-        .version(HttpClient.Version.HTTP_1_1)
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .executor(modelExecutionExecutor)
-        .build();
+  /**
+   * Common production HTTP sender: routes must be direct and each socket is pinned to a
+   * policy-approved address.
+   */
+  @Bean(name = "modelExecutionRequestSender", destroyMethod = "close")
+  @ConditionalOnMissingBean(name = "modelExecutionRequestSender")
+  public PolicyHttpRequestSender modelExecutionRequestSender(
+      @Qualifier("systemProxySelector") ProxySelector proxySelector,
+      SystemSettingsSnapshot systemSettingsSnapshot) {
+    return new PolicyHttpRequestSender(
+        proxySelector,
+        () ->
+            new OutboundDestinationPolicy(
+                systemSettingsSnapshot.get().backendNetwork().allowedPrivateDestinations()));
   }
 
   /** 生产环境流式传输巡检专用的 daemon 调度器，随应用上下文关闭。 */
@@ -80,21 +74,21 @@ public class ModelExecutionConfiguration {
         Thread.ofPlatform().name("model-watchdog-", 0L).daemon(true).factory());
   }
 
-  /** 基于 JDK 21 HttpClient 与 Watchdog 调度器的长生命周期阻塞 SSE 传输器。 */
+  /** 基于共享出站 HTTP 发送器与 Watchdog 调度器的长生命周期阻塞 SSE 传输器。 */
   @Bean(name = "modelExecutionTransport")
   @ConditionalOnMissingBean(name = "modelExecutionTransport")
   public JdkHttpSseTransport modelExecutionTransport(
-      @Qualifier("modelExecutionHttpClient") HttpClient httpClient,
+      @Qualifier("modelExecutionRequestSender") HttpRequestSender requestSender,
       @Qualifier("modelExecutionWatchdogScheduler") ScheduledExecutorService scheduler) {
-    return new JdkHttpSseTransport(httpClient, scheduler);
+    return new JdkHttpSseTransport(requestSender, scheduler);
   }
 
-  /** Catalog 添加模型时查询 Provider 模型列表；复用模型调用的 HttpClient 与系统代理。 */
+  /** Catalog 添加模型时查询 Provider 模型列表；复用同一策略化请求发送器。 */
   @Bean
   @ConditionalOnMissingBean
   public ProviderModelDiscovery providerModelDiscovery(
-      @Qualifier("modelExecutionHttpClient") HttpClient httpClient) {
-    return new ProviderModelDiscovery(httpClient, Duration.ofSeconds(15));
+      @Qualifier("modelExecutionRequestSender") HttpRequestSender requestSender) {
+    return new ProviderModelDiscovery(requestSender, Duration.ofSeconds(15));
   }
 
   @Bean

@@ -161,7 +161,12 @@ public record SystemSettings(
   }
 
   /** backendNetwork section：仅 Backend 出站请求使用，保存后新发起请求生效；null 地址明确直连，不读取宿主代理。 */
-  public record BackendNetwork(String proxyUrl, String noProxyHosts) {
+  public record BackendNetwork(
+      String proxyUrl, String noProxyHosts, String allowedPrivateDestinations) {
+
+    public BackendNetwork(String proxyUrl, String noProxyHosts) {
+      this(proxyUrl, noProxyHosts, "");
+    }
 
     public BackendNetwork {
       if (proxyUrl != null && proxyUrl.length() > 2048) {
@@ -174,6 +179,17 @@ public record SystemSettings(
       if (noProxyHosts.length() > 4096) {
         throw new IllegalArgumentException(
             "backendNetwork.noProxyHosts must not exceed 4096 characters");
+      }
+      allowedPrivateDestinations =
+          allowedPrivateDestinations == null ? "" : allowedPrivateDestinations;
+      if (allowedPrivateDestinations.length() > 4096) {
+        throw new IllegalArgumentException(
+            "backendNetwork.allowedPrivateDestinations must not exceed 4096 characters");
+      }
+      try {
+        OutboundDestinationPolicy.validateAllowlist(allowedPrivateDestinations);
+      } catch (IllegalArgumentException error) {
+        throw new IllegalArgumentException("backendNetwork.allowedPrivateDestinations is invalid");
       }
       // 分步委托同一公共解析器，给出精确字段错误；绝不传播可能携带凭据的解析消息或 cause。
       try {

@@ -10,4 +10,6 @@ public class SystemSettingsBackendNetworkDTO {
   private @Nullable String proxyUrl;
 
   private String noProxyHosts;
+
+  private String allowedPrivateDestinations;
 }

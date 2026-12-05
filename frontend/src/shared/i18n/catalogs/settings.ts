@@ -597,8 +597,8 @@ export const settingsCatalog = {
     'zh-CN': '后端网络',
   },
   'settings.section.backendNetwork.description': {
-    'en-US': 'Configure the HTTP proxy used by backend outbound requests.',
-    'zh-CN': '配置后端发起外部请求时使用的 HTTP 代理。',
+    'en-US': 'Configure backend proxy routes and trusted private Provider destinations.',
+    'zh-CN': '配置后端代理路由和可信的 Provider 内网目的地。',
   },
   'settings.section.backendNetwork.proxy.title': {
     'en-US': 'Backend HTTP proxy',
@@ -624,6 +624,22 @@ export const settingsCatalog = {
   'settings.field.backendNetwork.noProxyHosts.hint': {
     'en-US': 'Comma-separated rules, e.g. localhost,127.*,::1,192.168.0.0/16,minio,*.internal. IPv4/IPv6 CIDR matches only the target URL numeric IP, not resolved hostnames.',
     'zh-CN': '绕过规则以逗号分隔，例如 localhost,127.*,::1,192.168.0.0/16,minio,*.internal；IPv4/IPv6 CIDR 只匹配目标 URL 中的数值 IP，不解析主机名。',
+  },
+  'settings.section.backendNetwork.destinations.title': {
+    'en-US': 'Private Provider destinations',
+    'zh-CN': 'Provider 内网目的地',
+  },
+  'settings.section.backendNetwork.destinations.description': {
+    'en-US': 'Allow direct connections to trusted private Providers.',
+    'zh-CN': '允许直连可信的内网 Provider。',
+  },
+  'settings.field.backendNetwork.allowedPrivateDestinations': {
+    'en-US': 'Allowed private destinations',
+    'zh-CN': '允许的内网目的地',
+  },
+  'settings.field.backendNetwork.allowedPrivateDestinations.hint': {
+    'en-US': 'Separate exact hostnames or CIDR ranges with commas.',
+    'zh-CN': '使用逗号分隔精确主机名或 CIDR 网段。',
   },
   'settings.section.mux.title': {
     'en-US': 'Network traversal',

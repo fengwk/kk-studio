@@ -67,7 +67,7 @@ class SystemSettingsSchemaProviderTest {
     assertEquals("backendNetwork", section.getKey());
     assertEquals("settings.tabs.backendNetwork", section.getLabelKey());
     assertEquals("settings.section.backendNetwork.description", section.getDescriptionKey());
-    assertEquals(1, section.getGroups().size());
+    assertEquals(2, section.getGroups().size());
     SystemSettingsSchemaDTO.GroupDTO group = section.getGroups().get(0);
     assertEquals("backendNetwork.proxy", group.getKey());
     assertEquals("settings.section.backendNetwork.proxy.title", group.getLabelKey());
@@ -84,6 +84,15 @@ class SystemSettingsSchemaProviderTest {
     assertEquals("backendNetwork.noProxyHosts", group.getFields().get(1).getPath());
     assertEquals(false, group.getFields().get(1).isNullable());
     assertEquals(4096, group.getFields().get(1).getMax());
+
+    SystemSettingsSchemaDTO.GroupDTO destinations = section.getGroups().get(1);
+    assertEquals("backendNetwork.destinations", destinations.getKey());
+    assertEquals(1, destinations.getFields().size());
+    SystemSettingsSchemaDTO.FieldDTO allowlist = destinations.getFields().get(0);
+    assertEquals("backendNetwork.allowedPrivateDestinations", allowlist.getPath());
+    assertEquals(SystemSettingsSchemaDTO.FieldType.TEXT, allowlist.getType());
+    assertEquals(false, allowlist.isNullable());
+    assertEquals(4096, allowlist.getMax());
   }
 
   /** STUN 使用可留空但不可为 null 的有界文本列表。 */
