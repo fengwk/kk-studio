@@ -6,7 +6,6 @@ import tools.jackson.databind.JsonNode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.common.schema.SchemaJsonCodec;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthHandler;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
@@ -17,6 +16,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginCredentialMaterial;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialStatus;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialProjection;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
@@ -39,7 +39,6 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -283,7 +282,11 @@ public final class PluginManagementService {
         appliedVersion == desired.version() ? null : pendingError(applicationError));
     dto.setConnectionCheckSupported(
         applied.flatMap(entry -> entry.instance().connectionCheck()).isPresent());
-    dto.setHarnessToolNames(applied.map(entry -> toolNames(snapshot, entry)).orElse(List.of()));
+    dto.setPluginToolNames(
+        snapshot.pluginTools(pluginId).stream()
+            .map(PluginTool::definition)
+            .map(PluginTool.Definition::name)
+            .toList());
     dto.setCanvasFunctionNames(
         applied
             .map(entry -> functionNamesProjection.functionNames(snapshot, entry))
@@ -293,17 +296,6 @@ public final class PluginManagementService {
 
   private static String pendingError(String applicationError) {
     return applicationError != null ? applicationError : PENDING_APPLICATION_ERROR;
-  }
-
-  private static List<String> toolNames(
-      PluginCatalogSnapshot snapshot, PluginCatalogSnapshot.ConfiguredPlugin plugin) {
-    List<String> names = new ArrayList<>();
-    for (ToolContribution tool : snapshot.harnessCatalog().tools()) {
-      if (plugin.contributorIds().contains(tool.id().contributorId())) {
-        names.add(tool.definition().descriptor().name());
-      }
-    }
-    return List.copyOf(names);
   }
 
   private static PluginConfigurationDTO configurationOf(

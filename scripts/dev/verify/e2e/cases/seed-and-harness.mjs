@@ -168,8 +168,8 @@ registerCase({
 registerCase({
   id: 'catalog.internal_tools_hidden',
   level: 'L1',
-  title: '内部 HOST Tool 不进入 Agent 可选目录',
-  docs: 'GET /api/platform/tools 只返回 SELECTABLE Tool；load_skill/task 由 skills/subagents 派生激活，不能直接写入 Agent config.tools；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
+  title: '内部 HOST Tool 与插件工具不进入 Agent 可选目录',
+  docs: 'GET /api/platform/tools 只返回 SELECTABLE Tool，不含独立插件工具；load_skill/task 由 skills/subagents 派生激活，不能直接写入 Agent config.tools；每条目录项精确为 name/description/environmentSupport/provider，provider 精确为 kind/id/name',
   async run(ctx) {
     const tools = (await ctx.call('GET', '/api/platform/tools')).json
     assert(Array.isArray(tools), JSON.stringify(tools))
@@ -179,6 +179,7 @@ registerCase({
     for (const tool of tools) {
       assertExactFields(tool, ['name', 'description', 'environmentSupport', 'provider'], 'Tool catalog entry')
       assertExactFields(tool.provider, ['kind', 'id', 'name'], 'Tool catalog entry provider')
+      assert(tool.provider.kind !== 'PLUGIN', 'independent plugin tools must not be selectable')
     }
   },
 })

@@ -76,7 +76,7 @@ const samplePlugin: PluginDTO = {
   },
   appliedVersion: '3',
   connectionCheckSupported: false,
-  harnessToolNames: ['search'],
+  pluginToolNames: ['search'],
   canvasFunctionNames: [],
   applicationError: null,
 }

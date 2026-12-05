@@ -47,7 +47,7 @@ const plugin: PluginDTO = {
   },
   appliedVersion: '1',
   connectionCheckSupported: false,
-  harnessToolNames: [],
+  pluginToolNames: [],
   canvasFunctionNames: [],
   applicationError: null,
 }

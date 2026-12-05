@@ -9,10 +9,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -52,9 +51,8 @@ class MiniMaxMavisAutoConfigurationTest {
               assertThat(context).hasSingleBean(Plugin.class);
               assertThat(context).hasSingleBean(MiniMaxMavisPlugin.class);
 
-              // 验证未向容器注册全局 Contributor 或 Tool bean
-              assertThat(context.getBeansOfType(HarnessContributor.class)).isEmpty();
-              assertThat(context.getBeansOfType(Tool.class)).isEmpty();
+              // PluginTool 实例贡献在 configure 阶段创建，不作为容器 bean。
+              assertThat(context.getBeansOfType(PluginTool.class)).isEmpty();
 
               // 唯一注册点仍是安装定义：默认配置由它装配出完整 15 工具的实例。
               Plugin plugin = context.getBean(Plugin.class);
@@ -87,10 +85,7 @@ class MiniMaxMavisAutoConfigurationTest {
             });
   }
 
-  /**
-   * 验证当没有加载 MiniMaxMavisAutoConfiguration 时（模拟 classpath 上没有该插件）， 容器中绝不包含 Plugin、HarnessContributor
-   * 或任何 MiniMax 工具。
-   */
+  /** 验证当没有加载 MiniMaxMavisAutoConfiguration 时（模拟 classpath 上没有该插件），容器中不包含插件或 PluginTool。 */
   @Test
   void withoutAutoConfigurationContextContainsNoPluginOrTools() {
     baseRunner.run(
@@ -99,9 +94,7 @@ class MiniMaxMavisAutoConfigurationTest {
           assertThat(context).doesNotHaveBean(Plugin.class);
           assertThat(context).doesNotHaveBean(MiniMaxMavisPlugin.class);
           assertThat(context).doesNotHaveBean(PluginInstance.class);
-          assertThat(context).doesNotHaveBean(HarnessContributor.class);
-          assertThat(context).doesNotHaveBean(MiniMaxMavisHarnessContributor.class);
-          assertThat(context.getBeansOfType(Tool.class)).isEmpty();
+          assertThat(context).doesNotHaveBean(PluginTool.class);
         });
   }
 

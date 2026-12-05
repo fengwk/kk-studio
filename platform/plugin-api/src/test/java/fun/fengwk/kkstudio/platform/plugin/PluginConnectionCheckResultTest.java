@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
-
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -91,11 +89,6 @@ class PluginConnectionCheckResultTest {
   void instancesDeclareNoConnectionCheckByDefault() {
     PluginInstance instance =
         new PluginInstance() {
-          @Override
-          public List<HarnessContributor> harnessContributors() {
-            return List.of();
-          }
-
           @Override
           public <T> List<T> contributions(Class<T> type) {
             return List.of();

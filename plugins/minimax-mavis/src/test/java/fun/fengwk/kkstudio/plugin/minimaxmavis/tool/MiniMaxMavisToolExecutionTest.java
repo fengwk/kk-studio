@@ -13,11 +13,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.common.result.ResourceResultContent;
-import fun.fengwk.kkstudio.harness.contributor.api.Tool;
-import fun.fengwk.kkstudio.harness.contributor.api.ToolExecutionRequest;
-import fun.fengwk.kkstudio.harness.tool.ToolCall;
-import fun.fengwk.kkstudio.harness.tool.ToolResult;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.platform.plugin.PluginCredentialSnapshot;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 import fun.fengwk.kkstudio.platform.plugin.credential.PluginCredentialAccess;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginMediaFamily;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
@@ -29,219 +27,209 @@ import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisHttpTransport;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MavisRegion;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisCapabilityCache;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisCredentialPayload;
-import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisHarnessContributor;
-import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisPlugin;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisResourceAccess;
 
 import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicReference;
 
-/**
- * MiniMax Mavis 全部 15 项能力工具的真实执行与传输对齐测试。
- *
- * <p>用假 HTTP 传输记录请求并驱动真实 MavisClient，断言发往网关 MCP endpoint 的完整请求路径、 POST 方法、Bearer 授权头与 JSON
- * 参数体；验证目录请求先发生且在缓存 TTL 内不重复发送； 验证纯文本能力返回 JsonResultContent，媒体能力经网关暂存返回 ResourceResultContent 且
- * detailsJson 不泄露第三方 URL； 验证构造与初始化阶段不发生任何网络调用（未联网启动）。
- */
+/** Exercises the direct PluginTool SPI request and result contracts. */
 class MiniMaxMavisToolExecutionTest {
 
-  private static final String TEST_TOKEN = "mavis-execution-test-token-12345";
+  private static final String TOKEN = "mavis-execution-test-token-12345";
   private static final String CLIENT_UUID = "11111111-2222-3333-4444-555555555555";
-  private static final String STAGED_BLOB_ID = "22222222-3333-4444-5555-666666666666";
-  private static final String MOCK_MEDIA_URL =
-      "https://cdn.minimax.chat/generated/media-output.bin";
-  private static final String CATALOG_RESPONSE =
+  private static final String CATALOG =
       "{\"tools\":["
-          + "{\"endpoint\":\"web_search\"},"
-          + "{\"endpoint\":\"extract_content_from_websites\"},"
-          + "{\"endpoint\":\"images_search_and_download\"},"
-          + "{\"endpoint\":\"image_reverse_search\"},"
-          + "{\"endpoint\":\"images_understand\"},"
-          + "{\"endpoint\":\"audios_understand\"},"
-          + "{\"endpoint\":\"videos_understand\"},"
-          + "{\"endpoint\":\"listen_audio\"},"
-          + "{\"endpoint\":\"get_voice_list\"},"
-          + "{\"endpoint\":\"synthesize_speech\"},"
-          + "{\"endpoint\":\"batch_text_to_audio\"},"
-          + "{\"endpoint\":\"image_synthesize\"},"
-          + "{\"endpoint\":\"batch_text_to_music\"},"
-          + "{\"endpoint\":\"submit_video_generation\"},"
-          + "{\"endpoint\":\"query_video_generation\"}"
-          + "]}";
+          + "{\"endpoint\":\"web_search\"},{\"endpoint\":\"extract_content_from_websites\"},"
+          + "{\"endpoint\":\"images_search_and_download\"},{\"endpoint\":\"image_reverse_search\"},"
+          + "{\"endpoint\":\"images_understand\"},{\"endpoint\":\"audios_understand\"},"
+          + "{\"endpoint\":\"videos_understand\"},{\"endpoint\":\"listen_audio\"},"
+          + "{\"endpoint\":\"get_voice_list\"},{\"endpoint\":\"synthesize_speech\"},"
+          + "{\"endpoint\":\"batch_text_to_audio\"},{\"endpoint\":\"image_synthesize\"},"
+          + "{\"endpoint\":\"batch_text_to_music\"},{\"endpoint\":\"submit_video_generation\"},"
+          + "{\"endpoint\":\"query_video_generation\"}]}";
 
-  private FakeMavisTransport transport;
-  private FakeResourceGateway gateway;
-  private final Semaphore executor = new Semaphore(8);
-  private PluginCredentialAccess credentialAccess;
-  private MiniMaxMavisHarnessContributor contributor;
-  private Map<MavisCapability, Tool> tools;
+  private RecordingTransport transport;
+  private MiniMaxMavisTool tool;
 
   @BeforeEach
   void setUp() {
-    this.transport = new FakeMavisTransport();
-    this.gateway = new FakeResourceGateway();
-
+    transport = new RecordingTransport();
     PluginCredentialSnapshot snapshot =
         new PluginCredentialSnapshot(
             UUID.randomUUID(),
-            MiniMaxMavisPlugin.PLUGIN_ID,
-            MavisRegion.CN.id().toUpperCase(),
+            "minimax-mavis",
+            MavisRegion.CN.id(),
             Instant.now().plusSeconds(3600),
             0L,
-            new MiniMaxMavisCredentialPayload(TEST_TOKEN, CLIENT_UUID, Instant.now()).toJson());
-    this.credentialAccess = new FakeCredentialAccess(snapshot);
+            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID, Instant.now()).toJson());
+    PluginCredentialAccess credentials =
+        new PluginCredentialAccess() {
+          @Override
+          public PluginCredentialSnapshot resolve() {
+            return snapshot;
+          }
 
+          @Override
+          public boolean rejectUsed(PluginCredentialSnapshot used, String error) {
+            return true;
+          }
+        };
     MavisClient client = new MavisClient(transport);
-    MiniMaxMavisCapabilityCache capabilityCache = new MiniMaxMavisCapabilityCache(client);
-    MiniMaxMavisResourceAccess resourceAccess = new MiniMaxMavisResourceAccess(gateway);
-
-    MiniMaxMavisHarnessContributor.ToolDependencies dependencies =
-        new MiniMaxMavisHarnessContributor.ToolDependencies(
-            credentialAccess, client, capabilityCache, resourceAccess, executor);
-    this.contributor = MiniMaxMavisHarnessContributor.create(dependencies);
-    this.tools = contributor.tools();
+    tool =
+        new MiniMaxMavisTool(
+            MavisCapability.WEB_SEARCH,
+            MavisToolDefinitions.load(MavisCapability.WEB_SEARCH),
+            credentials,
+            client,
+            new MiniMaxMavisCapabilityCache(client),
+            new MiniMaxMavisResourceAccess(null),
+            new Semaphore(8));
   }
 
-  /** 构造工具与 contributor 的全过程不得触发任何 transport 调用（未联网启动）。 */
   @Test
-  void initializationDoesNotTriggerAnyTransportRequests() {
-    FakeMavisTransport freshTransport = new FakeMavisTransport();
-    MavisClient client = new MavisClient(freshTransport);
-    MiniMaxMavisCapabilityCache cache = new MiniMaxMavisCapabilityCache(client);
-    MiniMaxMavisResourceAccess access = new MiniMaxMavisResourceAccess(gateway);
-
-    MiniMaxMavisHarnessContributor freshContributor =
-        MiniMaxMavisHarnessContributor.create(
-            new MiniMaxMavisHarnessContributor.ToolDependencies(
-                credentialAccess, client, cache, access, executor));
-
-    assertEquals(15, freshContributor.tools().size());
-    assertTrue(
-        freshTransport.requests().isEmpty(),
-        "Plugin and tool initialization must not make any network transport calls");
+  void definitionUsesOnlyPluginToolMetadata() {
+    PluginTool.Definition definition = tool.definition();
+    assertEquals("mavis_web_search", definition.name());
+    assertEquals(
+        MavisToolDefinitions.load(MavisCapability.WEB_SEARCH).description(),
+        definition.description());
+    assertEquals(
+        MavisToolDefinitions.load(MavisCapability.WEB_SEARCH).inputSchema(),
+        definition.inputSchema());
+    assertTrue(transport.requests.isEmpty(), "Tool initialization must not call Mavis transport");
   }
 
-  /**
-   * 参数化测试全部 15 个能力的执行： 验证 MCP endpoint 请求路径、POST 方法、Bearer token、body 匹配； 验证纯文本结果为
-   * JsonResultContent，媒体能力结果为 ResourceResultContent 且 detailsJson 不含 http。
-   */
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(MavisCapability.class)
-  void executesEveryCapabilitySuccessfully(MavisCapability capability) {
-    Tool tool = tools.get(capability);
-    String arguments = sampleArguments(capability);
-    ToolCall call = new ToolCall("call-" + capability.id(), capability.toolName(), arguments);
-    ToolExecutionRequest request =
-        new ToolExecutionRequest(tool.descriptor(), call, capability.requestTimeout());
-
-    TestToolExecutionListener listener = new TestToolExecutionListener();
-    listener.run(tool, request);
-
-    ToolResult result = listener.result();
-    assertTrue(result != null, "Tool execution must invoke the completion listener");
-    assertFalse(result.error(), () -> "Tool execution failed: " + result);
-    assertEquals("call-" + capability.id(), result.toolCallId());
-
-    // 校验发出的 HTTP 请求
-    List<MavisHttpRequest> sentRequests = transport.requests();
-    assertTrue(
-        sentRequests.size() >= 2, "Must send at least catalog request and MCP invoke request");
-
-    // 目录请求先发生
-    MavisHttpRequest catalogRequest = sentRequests.get(0);
-    assertEquals("GET", catalogRequest.method());
-    assertEquals("https://agent.minimaxi.com/mavis/api/v1/mcp/tools", catalogRequest.url());
-    assertEquals("Bearer " + TEST_TOKEN, catalogRequest.headers().get("Authorization"));
-
-    // 能力调用请求
-    MavisHttpRequest invokeRequest = sentRequests.get(sentRequests.size() - 1);
-    assertEquals("POST", invokeRequest.method());
-    assertEquals(
-        "https://agent.minimaxi.com/mavis/api/v1/mcp/" + capability.endpoint(),
-        invokeRequest.url(),
-        "MCP request URL must match region baseUrl + /mavis/api/v1/mcp/<endpoint>");
-    assertEquals("Bearer " + TEST_TOKEN, invokeRequest.headers().get("Authorization"));
-    assertEquals(
-        arguments, invokeRequest.body(), "MCP request body must match input arguments JSON");
-
-    // 校验结果内容形态
-    if (stagesMedia(capability)) {
-      assertFalse(result.contents().isEmpty(), "Media capability must produce contents");
-      for (var content : result.contents()) {
-        assertInstanceOf(
-            ResourceResultContent.class,
-            content,
-            "Media capability content must be ResourceResultContent");
-        ResourceResultContent mediaContent = (ResourceResultContent) content;
-        assertEquals(
-            "blob-upload:" + STAGED_BLOB_ID,
-            mediaContent.resource().uri(),
-            "ResourceRef URI must originate from gateway staging");
-      }
-      assertFalse(
-          result.detailsJson().contains("http"),
-          () ->
-              "Media capability detailsJson must not contain third-party HTTP/HTTPS URL: "
-                  + result.detailsJson());
-    } else {
-      assertEquals(
-          1, result.contents().size(), "Text capability must return exactly one result content");
-      assertInstanceOf(
-          JsonResultContent.class,
-          result.contents().get(0),
-          "Text capability content must be JsonResultContent");
-      JsonResultContent textContent = (JsonResultContent) result.contents().get(0);
+  @Test
+  void invalidJsonAndSchemaMismatchesAreRejectedBeforeTransport() throws InterruptedException {
+    // Standalone execution must keep the validation previously applied before Harness dispatched.
+    for (String json :
+        List.of(
+            "{",
+            "[]",
+            "null",
+            "{} {}",
+            "{}",
+            "{\"query\":42}",
+            "{\"query\":\"test\",\"unknown\":true}",
+            "{\"query\":\"a\",\"query\":\"b\"}")) {
+      PluginTool.Result result = tool.execute(new PluginTool.Request("invalid", json, null));
+      assertTrue(result.error(), () -> "Expected invalid arguments: " + json);
       assertTrue(
-          textContent.json().contains("\"status_code\":0"),
-          "Text content must equal provider response JSON");
+          ((TextResultContent) result.contents().get(0)).text().startsWith("MAVIS_CALL_FAILED"));
     }
+    assertTrue(transport.requests.isEmpty(), "Invalid inputs must never reach Mavis transport");
   }
 
-  /** 验证 capability catalog 目录请求先发生且只发生一次，有缓存时后续调用不再重复发送 catalog 请求。 */
-  @Test
-  void capabilityCatalogIsRequestedOnlyOnceWithinTtl() {
-    Tool tool = tools.get(MavisCapability.WEB_SEARCH);
-    String arguments = sampleArguments(MavisCapability.WEB_SEARCH);
+  @ParameterizedTest
+  @EnumSource(MavisCapability.class)
+  void allCapabilitiesExecuteWithTheirDefinitionsAndTransportContract(MavisCapability capability)
+      throws InterruptedException {
+    MavisClient client = new MavisClient(transport);
+    MiniMaxMavisCapabilityCache cache = new MiniMaxMavisCapabilityCache(client);
+    MavisToolDefinition definition = MavisToolDefinitions.load(capability);
+    MiniMaxMavisTool capabilityTool =
+        new MiniMaxMavisTool(
+            capability,
+            definition,
+            credentials(),
+            client,
+            cache,
+            new MiniMaxMavisResourceAccess(new NoopGateway()),
+            new Semaphore(8));
+    String arguments = sampleArguments(capability);
+    PluginTool.Result result =
+        capabilityTool.execute(
+            new PluginTool.Request("operation-" + capability.id(), arguments, null));
 
-    // 第一次调用：应产生 1 次 catalog 请求 + 1 次 invoke 请求
-    ToolCall call1 = new ToolCall("call-first", tool.descriptor().name(), arguments);
-    TestToolExecutionListener listener1 = new TestToolExecutionListener();
-    listener1.run(
-        tool, new ToolExecutionRequest(tool.descriptor(), call1, Duration.ofSeconds(120)));
-    assertFalse(listener1.result().error());
-    assertEquals(2, transport.requests().size(), "First call should send catalog GET and MCP POST");
+    PluginTool.Definition exposedDefinition = capabilityTool.definition();
+    assertEquals(capability.toolName(), exposedDefinition.name());
+    assertEquals(definition.description(), exposedDefinition.description());
+    assertEquals(definition.inputSchema(), exposedDefinition.inputSchema());
+    assertFalse(result.error(), () -> "Tool failed for " + capability + ": " + result);
+    assertFalse(result.contents().isEmpty());
+    if (stagesMedia(capability)) {
+      assertInstanceOf(ResourceResultContent.class, result.contents().get(0));
+    } else {
+      assertInstanceOf(JsonResultContent.class, result.contents().get(0));
+    }
 
-    // 第二次调用同能力或不同能力：catalog 请求命中缓存，只产生 1 次 invoke 请求
-    Tool tool2 = tools.get(MavisCapability.LIST_VOICES);
-    String arguments2 = sampleArguments(MavisCapability.LIST_VOICES);
-    ToolCall call2 = new ToolCall("call-second", tool2.descriptor().name(), arguments2);
-    TestToolExecutionListener listener2 = new TestToolExecutionListener();
-    listener2.run(
-        tool2, new ToolExecutionRequest(tool2.descriptor(), call2, Duration.ofSeconds(120)));
-    assertFalse(listener2.result().error());
+    assertEquals(2, transport.requests.size());
+    MavisHttpRequest catalog = transport.requests.get(0);
+    assertEquals("GET", catalog.method());
+    assertEquals("https://agent.minimaxi.com/mavis/api/v1/mcp/tools", catalog.url());
+    assertEquals("Bearer " + TOKEN, catalog.headers().get("Authorization"));
 
+    MavisHttpRequest invocation = transport.requests.get(1);
+    assertEquals("POST", invocation.method());
     assertEquals(
-        3,
-        transport.requests().size(),
-        "Second call must reuse cached catalog; total requests should be 3 (1 catalog + 2 invokes)");
-
-    long catalogRequests =
-        transport.requests().stream()
-            .filter(req -> req.url().endsWith("/mavis/api/v1/mcp/tools"))
-            .count();
-    assertEquals(1, catalogRequests, "Catalog /tools request must happen exactly once when cached");
+        "https://agent.minimaxi.com/mavis/api/v1/mcp/" + capability.endpoint(), invocation.url());
+    assertEquals("Bearer " + TOKEN, invocation.headers().get("Authorization"));
+    assertEquals(arguments, invocation.body());
   }
 
-  /** 为 15 个能力构造满足 inputSchema 的最简合法参数 JSON。 */
-  static String sampleArguments(MavisCapability capability) {
+  @Test
+  void capabilityCatalogIsReusedWithinTtl() throws InterruptedException {
+    MavisClient client = new MavisClient(transport);
+    MiniMaxMavisCapabilityCache cache = new MiniMaxMavisCapabilityCache(client);
+
+    for (MavisCapability capability :
+        List.of(MavisCapability.WEB_SEARCH, MavisCapability.LIST_VOICES)) {
+      MiniMaxMavisTool capabilityTool =
+          new MiniMaxMavisTool(
+              capability,
+              MavisToolDefinitions.load(capability),
+              credentials(),
+              client,
+              cache,
+              new MiniMaxMavisResourceAccess(new NoopGateway()),
+              new Semaphore(8));
+      PluginTool.Result result =
+          capabilityTool.execute(
+              new PluginTool.Request(
+                  "catalog-cache-" + capability.id(), sampleArguments(capability), null));
+      assertFalse(result.error(), () -> "Tool failed for " + capability + ": " + result);
+    }
+
+    assertEquals(3, transport.requests.size());
+    assertEquals("/mavis/api/v1/mcp/tools", URI.create(transport.requests.get(0).url()).getPath());
+    assertEquals(
+        "/mavis/api/v1/mcp/web_search", URI.create(transport.requests.get(1).url()).getPath());
+    assertEquals(
+        "/mavis/api/v1/mcp/get_voice_list", URI.create(transport.requests.get(2).url()).getPath());
+    assertEquals(
+        1,
+        transport.requests.stream()
+            .filter(request -> request.url().endsWith("/mavis/api/v1/mcp/tools"))
+            .count());
+  }
+
+  private PluginCredentialAccess credentials() {
+    PluginCredentialSnapshot snapshot =
+        new PluginCredentialSnapshot(
+            UUID.randomUUID(),
+            "minimax-mavis",
+            MavisRegion.CN.id(),
+            Instant.now().plusSeconds(3600),
+            0L,
+            new MiniMaxMavisCredentialPayload(TOKEN, CLIENT_UUID, Instant.now()).toJson());
+    return new PluginCredentialAccess() {
+      @Override
+      public PluginCredentialSnapshot resolve() {
+        return snapshot;
+      }
+
+      @Override
+      public boolean rejectUsed(PluginCredentialSnapshot used, String error) {
+        return true;
+      }
+    };
+  }
+
+  private static String sampleArguments(MavisCapability capability) {
     return switch (capability) {
       case WEB_SEARCH -> "{\"query\":\"test query\"}";
       case EXTRACT_WEB -> "{\"prompt\":\"summarize\",\"urls\":[\"https://example.com/page\"]}";
@@ -274,122 +262,39 @@ class MiniMaxMavisToolExecutionTest {
     };
   }
 
-  /** 记录所有 HTTP 请求并在匹配 MCP 契约时返回成功 JSON 的假传输。 */
-  static final class FakeMavisTransport extends MavisHttpTransport {
-    private final List<MavisHttpRequest> requests = Collections.synchronizedList(new ArrayList<>());
+  private static final class RecordingTransport extends MavisHttpTransport {
+    private final List<MavisHttpRequest> requests = new ArrayList<>();
 
     @Override
     public MavisHttpResponse send(MavisHttpRequest request) {
       requests.add(request);
       if (request.url().endsWith("/mavis/api/v1/mcp/tools")) {
-        return new MavisHttpResponse(200, CATALOG_RESPONSE);
+        return new MavisHttpResponse(200, CATALOG);
       }
-      // 包含媒体 URL 的响应，供媒体暂存能力测试
-      String responseBody =
+      return new MavisHttpResponse(
+          200,
           "{\"base_resp\":{\"status_code\":0,\"status_msg\":\"ok\"},"
-              + "\"media_url\":\""
-              + MOCK_MEDIA_URL
-              + "\","
-              + "\"result\":\"success\"}";
-      return new MavisHttpResponse(200, responseBody);
-    }
-
-    public List<MavisHttpRequest> requests() {
-      return requests;
+              + "\"media_url\":\"https://cdn.example/media.bin\",\"result\":\"success\"}");
     }
   }
 
-  /** 假 scoped 凭据访问：记录被判定失效的本次已用凭据。 */
-  static final class FakeCredentialAccess implements PluginCredentialAccess {
-    private final PluginCredentialSnapshot snapshot;
-    private final List<PluginCredentialSnapshot> rejected =
-        Collections.synchronizedList(new ArrayList<>());
-
-    FakeCredentialAccess(PluginCredentialSnapshot snapshot) {
-      this.snapshot = snapshot;
-    }
-
-    @Override
-    public PluginCredentialSnapshot resolve() {
-      return snapshot;
-    }
-
-    @Override
-    public boolean rejectUsed(PluginCredentialSnapshot snapshot, String error) {
-      rejected.add(snapshot);
-      return true;
-    }
-
-    List<PluginCredentialSnapshot> rejected() {
-      return List.copyOf(rejected);
-    }
-  }
-
-  /** 假资源网关。 */
-  static final class FakeResourceGateway implements PluginResourceGateway {
-    private final List<UUID> resolvedSessionIds = Collections.synchronizedList(new ArrayList<>());
-    private final List<String> resolvedUris = Collections.synchronizedList(new ArrayList<>());
-    private final List<Runnable> stagedBeforeRequests =
-        Collections.synchronizedList(new ArrayList<>());
+  private static final class NoopGateway implements PluginResourceGateway {
 
     @Override
     public URI resolveSessionResource(UUID sessionId, String resourceUri) {
-      resolvedSessionIds.add(sessionId);
-      resolvedUris.add(resourceUri);
-      return URI.create("https://stage.kkstudio.local/download/mock-file");
+      return URI.create("https://stage.example/resource");
     }
 
     @Override
     public ResourceRef stageRemoteMedia(
         URI remoteUri, PluginMediaFamily family, String name, Runnable beforeRequest) {
-      // 记录并执行宿主授权检查，模拟真实网关「每次出网前紧前检查」的收口。
-      stagedBeforeRequests.add(beforeRequest);
       beforeRequest.run();
       return new ResourceRef(
-          "blob-upload:" + STAGED_BLOB_ID,
-          "image/png",
+          "blob-upload:11111111-2222-3333-4444-555555555555",
+          "application/octet-stream",
           name,
-          1024L,
+          1L,
           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
-    }
-
-    List<Runnable> stagedBeforeRequests() {
-      return List.copyOf(stagedBeforeRequests);
-    }
-
-    public List<UUID> resolvedSessionIds() {
-      return Collections.unmodifiableList(resolvedSessionIds);
-    }
-
-    public List<String> resolvedUris() {
-      return Collections.unmodifiableList(resolvedUris);
-    }
-
-    public int resolveCallCount() {
-      return resolvedUris.size();
-    }
-  }
-
-  /** 收集回调结果的同步测试 Listener。 */
-  static final class TestToolExecutionListener {
-    private final AtomicReference<ToolResult> resultRef = new AtomicReference<>();
-    private final AtomicReference<Throwable> errorRef = new AtomicReference<>();
-
-    /** 阻塞执行一次工具并记录结果或抛出的异常。 */
-    void run(Tool tool, ToolExecutionRequest request) {
-      try {
-        resultRef.set(tool.execute(request, partial -> {}).result());
-      } catch (Throwable failure) {
-        errorRef.set(failure);
-      }
-    }
-
-    public ToolResult result() {
-      return resultRef.get();
-    }
-
-    public Throwable error() {
-      return errorRef.get();
     }
   }
 }

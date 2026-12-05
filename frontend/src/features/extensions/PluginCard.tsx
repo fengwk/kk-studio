@@ -70,7 +70,7 @@ export function PluginCard({
   const connectionCheckAvailable = pluginConnectionCheckExpected(plugin) !== null
 
   const activeCapabilities = [
-    ...plugin.harnessToolNames,
+    ...plugin.pluginToolNames,
     ...plugin.canvasFunctionNames,
   ]
 

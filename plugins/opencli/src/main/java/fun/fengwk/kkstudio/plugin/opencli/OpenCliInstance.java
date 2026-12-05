@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.plugin.opencli;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.canvas.function.CanvasFunctionAdapter;
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.PluginConnectionCheck;
 import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
@@ -16,8 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /**
  * OpenCLI 插件的运行期实例。
  *
- * <p>按一次配置装配 Client、GPT Image 2 与 Seedance 函数适配器；Harness Contributor 为空。 实例拥有其创建的 Client 资源，{@link
- * #close()} 幂等释放自身资源，不关闭宿主共享资源。它还声明可选的只读连接检查能力，复用同一 Client 的 scoped 认证路径。
+ * <p>按一次配置装配 Client、GPT Image 2 与 Seedance 函数适配器。实例拥有其创建的 Client 资源，{@link #close()}
+ * 幂等释放自身资源，不关闭宿主共享资源。它还声明可选的只读连接检查能力，复用同一 Client 的 scoped 认证路径。
  */
 final class OpenCliInstance implements PluginInstance {
 
@@ -46,11 +45,6 @@ final class OpenCliInstance implements PluginInstance {
     CanvasFunctionAdapter seedanceAdapter = new SeedanceCanvasFunctionAdapter(settings, client);
     return new OpenCliInstance(
         List.of(gptImage2Adapter, seedanceAdapter), client, new OpenCliConnectionCheck(client));
-  }
-
-  @Override
-  public List<HarnessContributor> harnessContributors() {
-    return List.of();
   }
 
   @Override

@@ -54,11 +54,10 @@ SPRING_PROFILES_ACTIVE=prod "$JAVA_HOME_21/bin/java" -jar "$jar"
 
 可选 Plugin 是构建期依赖，不从运行目录动态发现。把对应 artifact 以 runtime scope 加入
 [`web/pom.xml`](../../web/pom.xml) 后，上面的 `-pl web -am` 会构建并把它写入 Fat JAR；
-移除 dependency 并重新构建后，该 Plugin 的管理端口、调度任务和模型工具都不存在。
+移除 dependency 并重新构建后，该 Plugin 的管理入口、调度任务、插件工具和产品能力都不存在。
 顶层 `plugins` aggregator 只定义可构建模块，不决定发行物包含哪些 Plugin。
-共享数据库且启用 Worker 的 App 节点必须运行同一 Fat JAR 和 Plugin 集合；改变 Plugin
-依赖时先停止旧 Worker 领取新 Work、排空在途调用，再整体切换，不能让不同 Tool catalog
-长期混跑。
+共享数据库且启用 Worker 的 App 节点必须运行同一 Fat JAR 和 Plugin 集合；改变 Plugin 依赖时先停止旧 Worker
+领取新 Work、排空在途调用，再整体切换。
 
 验证静态资源已进入产物：
 

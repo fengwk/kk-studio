@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -58,7 +59,7 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
     assertEquals("Built-in", readEntry.path("provider").path("name").asText());
   }
 
-  /** 目录上每个条目都带 provider；当前目录至少覆盖 BUILTIN 与 PLUGIN。 */
+  /** 目录上每个条目都带 provider；当前目录覆盖 BUILTIN 且不包含 Mavis 插件工具。 */
   @Test
   void everyEntryCarriesAProvider() throws Exception {
     MvcResult result =
@@ -67,6 +68,9 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
     JsonNode root = jsonMapper.readTree(result.getResponse().getContentAsString());
     Set<String> kinds = new HashSet<>();
     for (JsonNode entry : root) {
+      assertFalse(
+          entry.path("name").asText().startsWith("mavis_"),
+          "Mavis tools must not appear in the catalog: " + entry);
       JsonNode provider = entry.path("provider");
       assertTrue(provider.isObject(), "provider must be an object: " + entry);
       assertTrue(
@@ -75,6 +79,5 @@ class ToolCatalogControllerTest extends WebPostgresTestSupport {
       kinds.add(provider.path("kind").asText());
     }
     assertTrue(kinds.contains("BUILTIN"), "builtin tools must be present: " + kinds);
-    assertTrue(kinds.contains("PLUGIN"), "plugin tools must be present: " + kinds);
   }
 }

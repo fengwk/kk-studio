@@ -75,12 +75,11 @@ class MediaPluginTest {
     instance.close();
   }
 
-  /** 启用时贡献一个 IMAGE 裁剪 adapter，Harness 贡献为空。 */
+  /** 启用时贡献一个 IMAGE 裁剪 adapter。 */
   @Test
   void enabledConfigurationContributesOneImageCropAdapter() {
     PluginInstance instance = plugin.configure(new PluginConfig(0, "{\"enabled\":true}"), CONTEXT);
 
-    assertTrue(instance.harnessContributors().isEmpty());
     List<CanvasFunctionAdapter> adapters = instance.contributions(CanvasFunctionAdapter.class);
     assertEquals(1, adapters.size());
     assertEquals(List.copyOf(adapters), instance.contributions(Object.class), "没有其它贡献");
@@ -102,7 +101,6 @@ class MediaPluginTest {
     PluginInstance instance = plugin.configure(new PluginConfig(0, "{\"enabled\":false}"), CONTEXT);
 
     assertTrue(instance.contributions(CanvasFunctionAdapter.class).isEmpty());
-    assertTrue(instance.harnessContributors().isEmpty());
     verifyNoInteractions(CONTEXT);
     instance.close();
   }

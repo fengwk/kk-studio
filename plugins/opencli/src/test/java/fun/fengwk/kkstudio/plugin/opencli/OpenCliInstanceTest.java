@@ -32,7 +32,6 @@ class OpenCliInstanceTest {
 
     assertNotNull(instance);
 
-    assertTrue(instance.harnessContributors().isEmpty());
     List<CanvasFunctionAdapter> adapters = instance.contributions(CanvasFunctionAdapter.class);
     assertEquals(2, adapters.size());
     assertThat(adapters.get(0)).isInstanceOf(GptImage2CanvasFunctionAdapter.class);

@@ -15,6 +15,7 @@ import fun.fengwk.kkstudio.platform.plugin.PluginContext;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
 import fun.fengwk.kkstudio.platform.plugin.PluginRegistry;
+import fun.fengwk.kkstudio.platform.plugin.PluginTool;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -27,8 +28,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /**
- * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例、与内置贡献合并后的 {@link
- * HarnessCatalog}，以及由注入的产品目录投影冻结的产品目录视图。
+ * 一次 configure 出的 Plugin 快照：每个已安装 Plugin 的实例与工具、独立的宿主 Harness 目录，以及冻结的产品目录视图。
  *
  * <p>平台只拥有它自己解释的 Harness 目录；产品目录（例如 Canvas 的函数目录）由对应产品模块提供的 {@link Function} 构建并冻结，平台随后只用 {@link
  * #productCatalog(Class)} 按类型读取，不 import 也不解释产品类型。因此每个产品只有一份已构建好的目录视图，租用快照的执行路径不会重复读取 adapter 定义。
@@ -41,11 +41,10 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   private final List<ConfiguredPlugin> configuredPlugins;
   private final HarnessCatalog harnessCatalog;
 
-  /**
-   * 构建期冻结的 contributor 来源：每个 contributor 到其 provider（kind/id/name）。插件实例贡献为 PLUGIN（名称取插件
-   * descriptor），宿主 contributor 中 BuiltinHarnessContributor 为 BUILTIN，其余为 APP。
-   */
+  /** 宿主 contributor 中 BuiltinHarnessContributor 为 BUILTIN，其余为 APP。 */
   private final Map<ContributorId, ToolProviderDTO> providers;
+
+  private final Map<String, List<PluginTool>> toolsByPlugin;
 
   /** 构建期由产品目录投影一次性冻结，快照发布前完成赋值，此后只读。 */
   private Object productCatalog;
@@ -56,10 +55,12 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
   private PluginCatalogSnapshot(
       List<ConfiguredPlugin> configuredPlugins,
       HarnessCatalog harnessCatalog,
-      Map<ContributorId, ToolProviderDTO> providers) {
+      Map<ContributorId, ToolProviderDTO> providers,
+      Map<String, List<PluginTool>> toolsByPlugin) {
     this.configuredPlugins = configuredPlugins;
     this.harnessCatalog = harnessCatalog;
     this.providers = Map.copyOf(providers);
+    this.toolsByPlugin = Map.copyOf(toolsByPlugin);
   }
 
   /**
@@ -78,7 +79,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       Function<PluginCatalogSnapshot, ?> productCatalog) {
     Objects.requireNonNull(productCatalog, "productCatalog");
     List<ConfiguredPlugin> configured = new ArrayList<>();
-    List<HarnessContributor> contributors = new ArrayList<>(builtins);
+    Map<String, List<PluginTool>> toolsByPlugin = new LinkedHashMap<>();
     Map<ContributorId, ToolProviderDTO> providers = new LinkedHashMap<>();
     for (HarnessContributor builtin : builtins) {
       ContributorDescriptor descriptor = builtin.descriptor();
@@ -111,18 +112,20 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
         ConfiguredPlugin entry = new ConfiguredPlugin(plugin.descriptor(), config, instance);
         configured.add(entry);
         stage = "collect-contributions";
-        contributors.addAll(instance.harnessContributors());
-        ToolProviderDTO provider =
-            new ToolProviderDTO(ToolProviderKind.PLUGIN, activeId, plugin.descriptor().name());
-        for (HarnessContributor contributor : instance.harnessContributors()) {
-          providers.put(contributor.descriptor().id(), provider);
+        List<PluginTool> tools = List.copyOf(instance.contributions(PluginTool.class));
+        Set<String> names = new LinkedHashSet<>();
+        for (PluginTool tool : tools) {
+          if (!names.add(tool.definition().name())) {
+            throw new IllegalStateException("duplicate plugin tool name");
+          }
         }
+        toolsByPlugin.put(activeId, tools);
       }
       stage = "catalog";
       activeId = null;
       PluginCatalogSnapshot candidate =
           new PluginCatalogSnapshot(
-              List.copyOf(configured), HarnessCatalog.from(contributors), providers);
+              List.copyOf(configured), HarnessCatalog.from(builtins), providers, toolsByPlugin);
       candidate.productCatalog =
           Objects.requireNonNull(productCatalog.apply(candidate), "product catalog view");
       return candidate;
@@ -152,15 +155,17 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     return configuredPlugins;
   }
 
-  /** 插件贡献与内置贡献合并后的完整 Harness 目录。 */
+  /** 按声明顺序读取某插件冻结的工具；实例只在当前快照的租用期间可执行。 */
+  public List<PluginTool> pluginTools(String pluginId) {
+    return toolsByPlugin.getOrDefault(pluginId, List.of());
+  }
+
+  /** 仅由宿主贡献构建的 Harness 目录。 */
   public HarnessCatalog harnessCatalog() {
     return harnessCatalog;
   }
 
-  /**
-   * 构建期冻结的 contributor provider：插件实例贡献为 PLUGIN（名称取插件 descriptor），宿主 contributor 中
-   * BuiltinHarnessContributor 为 BUILTIN，其余为 APP。
-   */
+  /** 构建期冻结的宿主 contributor 来源。 */
   public Map<ContributorId, ToolProviderDTO> providers() {
     return providers;
   }
@@ -232,15 +237,6 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       Objects.requireNonNull(descriptor, "descriptor");
       Objects.requireNonNull(config, "config");
       Objects.requireNonNull(instance, "instance");
-    }
-
-    /** 该实例贡献的 ContributorId。 */
-    public Set<ContributorId> contributorIds() {
-      Set<ContributorId> ids = new LinkedHashSet<>();
-      for (HarnessContributor contributor : instance.harnessContributors()) {
-        ids.add(contributor.descriptor().id());
-      }
-      return ids;
     }
   }
 }

@@ -59,8 +59,8 @@ public class PluginDTO {
   /** 本节点已应用实例是否声明显式只读连接检查能力。 */
   private boolean connectionCheckSupported;
 
-  /** 本节点已应用快照中该 Plugin 真实冻结的模型可见工具名；没有贡献时为空列表。 */
-  private List<String> harnessToolNames;
+  /** 本节点已应用快照中该 Plugin 冻结的独立插件工具名；没有贡献时为空列表。 */
+  private List<String> pluginToolNames;
 
   /** 本节点已应用快照中该 Plugin 真实冻结的 Canvas 函数名；没有贡献时为空列表。 */
   private List<String> canvasFunctionNames;

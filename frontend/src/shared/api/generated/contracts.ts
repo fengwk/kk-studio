@@ -2048,7 +2048,7 @@ export interface PluginDTO {
   configuration: PluginConfigurationDTO
   appliedVersion?: string | null
   connectionCheckSupported: boolean
-  harnessToolNames: string[]
+  pluginToolNames: string[]
   canvasFunctionNames: string[]
   applicationError?: string | null
 }
@@ -2878,13 +2878,11 @@ export interface ToolProviderDTO {
 export type ToolProviderKind =
   | 'BUILTIN'
   | 'APP'
-  | 'PLUGIN'
   | 'MCP'
 
 export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
   'BUILTIN',
   'APP',
-  'PLUGIN',
   'MCP',
 ]
 

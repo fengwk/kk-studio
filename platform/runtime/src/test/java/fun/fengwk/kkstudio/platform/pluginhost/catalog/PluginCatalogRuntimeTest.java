@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verify;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.platform.plugin.Plugin;
 import fun.fengwk.kkstudio.platform.plugin.PluginAuthSpec;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
@@ -251,11 +250,6 @@ class PluginCatalogRuntimeTest {
     private static final List<Object> CONTRIBUTIONS = List.of(new FakeAdapter("product.run"));
 
     private int closeCount;
-
-    @Override
-    public List<HarnessContributor> harnessContributors() {
-      return List.of();
-    }
 
     @Override
     public <T> List<T> contributions(Class<T> type) {
