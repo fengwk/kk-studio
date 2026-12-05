@@ -140,6 +140,29 @@ describe('EnvironmentConfigModal', () => {
     await waitFor(() => expect(close).toHaveBeenCalled())
   })
 
+  it('preserves configuration fields that are not exposed by the editor', async () => {
+    const user = userEvent.setup()
+    const mcpServers = { local: { command: 'node', args: ['server.js'] } }
+    const environmentWithNewFields = {
+      ...card,
+      daemonConfig: {
+        ...card.daemonConfig,
+        builtinAgentsMdPath: '/etc/kk/agents.md',
+        localAgent: { maxConcurrentSessions: 9 },
+        mcpServers,
+      },
+    } as typeof card
+    open(environmentWithNewFields)
+    await user.click(saveButton())
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalled())
+    expect(vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1].daemonConfig)
+      .toMatchObject({
+        builtinAgentsMdPath: '/etc/kk/agents.md',
+        localAgent: { maxConcurrentSessions: 9 },
+        mcpServers,
+      })
+  })
+
   it('preserves the draft across a CAS conflict and saves again with the refreshed version', async () => {
     const user = userEvent.setup()
     vi.mocked(environmentService.updateEnvironment).mockRejectedValueOnce(

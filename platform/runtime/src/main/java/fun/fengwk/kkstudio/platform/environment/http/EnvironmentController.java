@@ -1,11 +1,14 @@
 package fun.fengwk.kkstudio.platform.environment.http;
 
-import lombok.AllArgsConstructor;
+import jakarta.servlet.http.HttpServletRequest;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,120 +17,191 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentInstallScripts;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindCodeRequestDTO;
+import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentBindResponseDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentEventDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentInstallCodeRequestDTO;
-import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRotateTokenDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 
+import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
-/**
- * Environment 卡片 REST API：CRUD、安装 code 与按卡片脚本、token 轮换。
- *
- * <p>{@code registrationToken} 仅在 create、rotate-token 和经安装 code 授权的脚本响应中返回；这些响应均带 {@code
- * Cache-Control: no-store}，避免敏感凭据进入 HTTP 缓存。最近一次 READY 的宿主 metadata 直接随 Environment 返回，因此没有独立端点；最近
- * 200 条以内的运维事件走只读 events 端点。当前 Daemon 运行版本与更新进度由集群 owner 单跳的 runtime 端点提供。
- */
-@AllArgsConstructor
+/** Owner-scoped Environment management and one-time Daemon binding HTTP API. */
 @RestController
+@Slf4j
 public class EnvironmentController {
 
   private static final String NO_STORE = "no-store";
   private static final String RESOURCE = "environment";
   private static final MediaType PLAIN_TEXT =
       new MediaType(MediaType.TEXT_PLAIN, StandardCharsets.UTF_8);
+  private static final String BIND_INVALID = "BIND_CODE_INVALID";
+  private static final int MAX_BIND_BODY_BYTES = 4096;
 
   private final EnvironmentService environmentService;
+  private final JsonMapper jsonMapper;
+  private final String daemonReleaseVersion;
+
+  public EnvironmentController(
+      EnvironmentService environmentService,
+      JsonMapper jsonMapper,
+      @Qualifier("daemonReleaseVersion") String daemonReleaseVersion) {
+    this.environmentService = environmentService;
+    this.jsonMapper =
+        jsonMapper
+            .rebuild()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION)
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .build();
+    this.daemonReleaseVersion = daemonReleaseVersion;
+  }
 
   @GetMapping("/api/platform/environments")
-  public List<EnvironmentDTO> listEnvironments() {
-    return environmentService.list();
+  public List<EnvironmentDTO> listEnvironments(StudioPrincipal principal) {
+    return environmentService.list(principal.userId());
   }
 
   @GetMapping("/api/platform/environments/{environmentId}")
-  public EnvironmentDTO getEnvironment(@PathVariable UUID environmentId) {
-    return environmentService.get(EnvironmentId.of(environmentId));
+  public EnvironmentDTO getEnvironment(
+      @PathVariable UUID environmentId, StudioPrincipal principal) {
+    return environmentService.get(principal.userId(), EnvironmentId.of(environmentId));
   }
 
   @PostMapping("/api/platform/environments")
   public ResponseEntity<EnvironmentDTO> createEnvironment(
-      @RequestBody EnvironmentCreateDTO request) {
-    return noStore(HttpStatus.CREATED, environmentService.create(request));
+      @RequestBody EnvironmentCreateDTO request, StudioPrincipal principal) {
+    return noStore(HttpStatus.CREATED, environmentService.create(principal.userId(), request));
   }
 
-  /** 整体替换 note 与 daemonConfig；name 不可变，期望版本缺失或冲突时不写入。 */
   @PutMapping("/api/platform/environments/{environmentId}")
   public EnvironmentDTO updateEnvironment(
-      @PathVariable UUID environmentId, @RequestBody EnvironmentUpdateDTO request) {
-    return environmentService.update(EnvironmentId.of(environmentId), request);
+      @PathVariable UUID environmentId,
+      @RequestBody EnvironmentUpdateDTO request,
+      StudioPrincipal principal) {
+    return environmentService.update(principal.userId(), EnvironmentId.of(environmentId), request);
   }
 
-  /** 按时间正序返回最近的事件窗口（最多 200 条）；管理面按需轮询，不引入实时协议。 */
   @GetMapping("/api/platform/environments/{environmentId}/events")
-  public List<EnvironmentEventDTO> listEnvironmentEvents(@PathVariable UUID environmentId) {
-    return environmentService.listEvents(EnvironmentId.of(environmentId));
+  public List<EnvironmentEventDTO> listEnvironmentEvents(
+      @PathVariable UUID environmentId, StudioPrincipal principal) {
+    return environmentService.listEvents(principal.userId(), EnvironmentId.of(environmentId));
   }
 
-  /** 签发五分钟安装 code；校验当前版本，不写环境状态。 */
-  @PostMapping("/api/platform/environments/{environmentId}/install-codes")
-  public ResponseEntity<EnvironmentInstallCodeDTO> issueInstallCode(
-      @PathVariable UUID environmentId, @RequestBody EnvironmentInstallCodeRequestDTO request) {
+  @PostMapping("/api/platform/environments/{environmentId}/bind-codes")
+  public ResponseEntity<EnvironmentBindCodeDTO> issueBindCode(
+      @PathVariable UUID environmentId,
+      @RequestBody EnvironmentBindCodeRequestDTO request,
+      StudioPrincipal principal) {
     return noStore(
         HttpStatus.OK,
-        environmentService.issueInstallCode(
-            EnvironmentId.of(environmentId), requireExpectedVersion(request.getExpectedVersion())));
+        environmentService.issueBindCode(
+            principal.userId(),
+            EnvironmentId.of(environmentId),
+            requireExpectedVersion(request.getExpectedVersion())));
   }
 
-  /** 校验 code 后签发新凭证并返回完整安装脚本；目标 OS 只属于本次安装命令，code 随即失效。 */
+  @PostMapping("/api/platform/environments/{environmentId}/archive")
+  public EnvironmentDTO archiveEnvironment(
+      @PathVariable UUID environmentId,
+      @RequestBody EnvironmentBindCodeRequestDTO request,
+      StudioPrincipal principal) {
+    return environmentService.archive(
+        principal.userId(),
+        EnvironmentId.of(environmentId),
+        requireExpectedVersion(request.getExpectedVersion()));
+  }
+
   @GetMapping(
       value = "/api/platform/environments/{environmentId}/install-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> installationScript(
       @PathVariable UUID environmentId,
-      @RequestParam String code,
-      @RequestParam DaemonOperatingSystem operatingSystem) {
+      @RequestParam("os") DaemonOperatingSystem operatingSystem,
+      HttpServletRequest request) {
+    // The shell has no browser session. This script is a pure template with no Environment read.
+    String origin = URI.create(request.getRequestURL().toString()).resolve("/").toString();
     return script(
-        environmentService.installationScript(
-            EnvironmentId.of(environmentId), code, operatingSystem));
+        EnvironmentInstallScripts.install(
+            environmentId, origin, operatingSystem, daemonReleaseVersion));
   }
 
-  /** 按卡片 UUID 与目标 OS 返回卸载脚本；不读取 token，也不改变 Environment。 */
   @GetMapping(
       value = "/api/platform/environments/{environmentId}/uninstall-script",
       produces = MediaType.TEXT_PLAIN_VALUE)
   public ResponseEntity<String> uninstallationScript(
-      @PathVariable UUID environmentId, @RequestParam DaemonOperatingSystem operatingSystem) {
+      @PathVariable UUID environmentId, @RequestParam("os") DaemonOperatingSystem operatingSystem) {
     return script(
-        environmentService.uninstallationScript(EnvironmentId.of(environmentId), operatingSystem));
-  }
-
-  @PostMapping("/api/platform/environments/{environmentId}/rotate-token")
-  public ResponseEntity<EnvironmentDTO> rotateToken(
-      @PathVariable UUID environmentId, @RequestBody EnvironmentRotateTokenDTO request) {
-    return noStore(
-        HttpStatus.OK,
-        environmentService.rotateToken(
-            EnvironmentId.of(environmentId), requireExpectedVersion(request.getExpectedVersion())));
+        EnvironmentInstallScripts.uninstall(environmentId, operatingSystem, daemonReleaseVersion));
   }
 
   @DeleteMapping("/api/platform/environments/{environmentId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteEnvironment(
-      @PathVariable UUID environmentId, @RequestParam long expectedVersion) {
-    environmentService.delete(EnvironmentId.of(environmentId), expectedVersion);
+      @PathVariable UUID environmentId,
+      @RequestParam long expectedVersion,
+      StudioPrincipal principal) {
+    environmentService.delete(principal.userId(), EnvironmentId.of(environmentId), expectedVersion);
   }
 
-  /** 脚本按原文字节返回，禁止缓存，并阻止浏览器按附件内容嗅探。 */
+  /**
+   * This public CLI endpoint deliberately ignores browser sessions and normalizes every bad input.
+   */
+  @PostMapping("/api/daemon/bind")
+  public ResponseEntity<EnvironmentBindResponseDTO> redeemBindCode(HttpServletRequest request) {
+    String environmentId;
+    String bindCode;
+    try {
+      byte[] bytes = request.getInputStream().readNBytes(MAX_BIND_BODY_BYTES + 1);
+      if (bytes.length > MAX_BIND_BODY_BYTES) {
+        throw new InvalidBind();
+      }
+      JsonNode body = jsonMapper.readTree(bytes);
+      if (body == null
+          || !body.isObject()
+          || body.size() != 2
+          || !body.has("environmentId")
+          || !body.get("environmentId").isString()
+          || !body.has("bindCode")
+          || !body.get("bindCode").isString()) {
+        throw new InvalidBind();
+      }
+      environmentId = body.get("environmentId").stringValue();
+      bindCode = body.get("bindCode").stringValue();
+    } catch (JacksonException | IOException error) {
+      throw new InvalidBind();
+    }
+    EnvironmentBindResponseDTO bound;
+    try {
+      bound = environmentService.redeemBindCode(environmentId, bindCode).orElse(null);
+    } catch (RuntimeException error) {
+      // Do not include request/SQL data in logs even for operational failures.
+      log.warn("Daemon binding transaction failed: {}", error.getClass().getSimpleName());
+      throw new InvalidBind();
+    }
+    if (bound == null) {
+      throw new InvalidBind();
+    }
+    return noStore(HttpStatus.OK, bound);
+  }
+
   private static ResponseEntity<String> script(String body) {
     return ResponseEntity.ok()
         .contentType(PLAIN_TEXT)
@@ -136,7 +210,6 @@ public class EnvironmentController {
         .body(body);
   }
 
-  /** 期望版本是必填请求字段；缺失在 HTTP 边界拒绝，绝不以缺省 0 参与 CAS。 */
   private static long requireExpectedVersion(Long expectedVersion) {
     if (expectedVersion == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
@@ -144,8 +217,17 @@ public class EnvironmentController {
     return expectedVersion;
   }
 
-  /** 携带凭据的响应必须禁止任何中间缓存。 */
   private static <T> ResponseEntity<T> noStore(HttpStatus status, T body) {
     return ResponseEntity.status(status).header(HttpHeaders.CACHE_CONTROL, NO_STORE).body(body);
   }
+
+  @ExceptionHandler(InvalidBind.class)
+  public ResponseEntity<Map<String, String>> invalidBind() {
+    return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+        .contentType(MediaType.APPLICATION_JSON)
+        .header(HttpHeaders.CACHE_CONTROL, NO_STORE)
+        .body(Map.of("code", BIND_INVALID));
+  }
+
+  private static final class InvalidBind extends RuntimeException {}
 }

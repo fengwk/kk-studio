@@ -1,0 +1,191 @@
+package card
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/native"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+)
+
+var ErrBindCodeInvalid = errors.New("BIND_CODE_INVALID: ask Studio for a new binding code")
+
+// Bind validates the channel and checks the local destination before requesting the code.
+// Publication creates an entire card or nothing; an existing card is never rebound in place.
+func (s Store) Bind(ctx context.Context, studio, id string, readCode func() (string, error)) (err error) {
+	origin, err := trustedOrigin(studio)
+	if err != nil {
+		return err
+	}
+	id = strings.ToLower(id)
+	if !uuid.Canonical(id) {
+		return errors.New("environmentId must be a UUID")
+	}
+	root, err := s.root(true)
+	if err != nil {
+		return err
+	}
+	lock, err := native.AcquireDirectoryLock(root, native.InstallLockFileName)
+	if errors.Is(err, native.ErrDirectoryLockBusy) {
+		return errors.New("another local environment binding is in progress")
+	}
+	if err != nil {
+		return fmt.Errorf("lock local card storage: %w", err)
+	}
+	defer func() { err = errors.Join(err, lock.Close()) }()
+
+	target := filepath.Join(root, id)
+	if _, err := os.Lstat(target); err == nil {
+		return ErrAlreadyBound
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("check card destination: %w", err)
+	}
+	code, err := readCode()
+	if err != nil {
+		return err
+	}
+	if code == "" || len(code) > maxToken || strings.ContainsAny(code, "\r\n") {
+		return errors.New("enter one non-empty binding code")
+	}
+
+	stage := filepath.Join(root, ".bind-"+uuid.New())
+	if err := makePrivateDirectory(stage); err != nil {
+		return fmt.Errorf("stage environment card: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(stage)) }()
+	if err := verifyPrivate(stage, true); err != nil {
+		return fmt.Errorf("stage environment card: %w", err)
+	}
+	metadata, token, err := exchange(ctx, *origin, id, code)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(metadata)
+	if err != nil {
+		return errors.New("cannot encode card metadata")
+	}
+	if err := native.WritePrivateFile(filepath.Join(stage, metadataFile), append(data, '\n')); err != nil {
+		return fmt.Errorf("write daemon.json: %w", err)
+	}
+	if err := native.WritePrivateFile(filepath.Join(stage, tokenFile), []byte(token)); err != nil {
+		return fmt.Errorf("write daemon.token: %w", err)
+	}
+	if err := publishDirectory(stage, target); err != nil {
+		return fmt.Errorf("publish environment card: %w", err)
+	}
+	return nil
+}
+
+func trustedOrigin(value string) (*url.URL, error) {
+	invalid := errors.New("use a Studio origin (HTTPS or loopback HTTP); first binding requires a trusted channel")
+	u, err := url.Parse(value)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.Opaque != "" || strings.ContainsAny(value, "?#") ||
+		(u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		return nil, invalid
+	}
+	host := u.Hostname()
+	ip, ipErr := netip.ParseAddr(host)
+	if strings.HasPrefix(u.Host, "[") {
+		if ipErr != nil || !ip.Is6() || ip.Zone() != "" {
+			return nil, invalid
+		}
+	} else if strings.Contains(host, ":") {
+		return nil, invalid
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			return nil, invalid
+		}
+	} else if strings.HasSuffix(u.Host, ":") {
+		return nil, invalid
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if !strings.EqualFold(host, "localhost") && (ipErr != nil || !ip.Unmap().IsLoopback()) {
+			return nil, invalid
+		}
+	default:
+		return nil, invalid
+	}
+	u.Path, u.RawPath = "", ""
+	return u, nil
+}
+
+func exchange(ctx context.Context, origin url.URL, id, code string) (Metadata, string, error) {
+	dialer := net.Dialer{Timeout: 10 * time.Second}
+	if origin.Scheme == "http" {
+		// Do not trust name resolution (including hosts files) to keep localhost local.
+		dialer.Control = func(_, address string, _ syscall.RawConn) error {
+			addr, err := netip.ParseAddrPort(address)
+			if err != nil || !addr.Addr().Unmap().IsLoopback() {
+				return errors.New("plain HTTP binding requires a loopback peer")
+			}
+			return nil
+		}
+	}
+	transport := &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10}
+	client := http.Client{
+		Transport: transport, Timeout: 20 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	endpoint := origin
+	endpoint.Path = "/api/daemon/bind"
+	body, err := json.Marshal(map[string]string{"environmentId": id, "bindCode": code})
+	if err != nil {
+		return Metadata{}, "", errors.New("cannot encode bind request")
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint.String(), bytes.NewReader(body))
+	if err != nil {
+		return Metadata{}, "", errors.New("cannot create bind request")
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		// Transport errors may include input or data supplied by the peer.
+		return Metadata{}, "", errors.New("could not reach Studio over the trusted channel")
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusOK:
+	case http.StatusUnauthorized:
+		return Metadata{}, "", ErrBindCodeInvalid
+	default:
+		if response.StatusCode >= 300 && response.StatusCode < 400 {
+			return Metadata{}, "", errors.New("Studio bind redirects are not followed; use the Studio origin directly")
+		}
+		return Metadata{}, "", fmt.Errorf("Studio bind failed (HTTP %d)", response.StatusCode)
+	}
+	data, err := readBounded(response.Body, maxMetadata)
+	if err != nil {
+		return Metadata{}, "", fmt.Errorf("Studio bind response: %w", err)
+	}
+	out := Metadata{StudioOrigin: origin.String()}
+	var token string
+	if !decodeFields(data, map[string]*string{
+		"environmentId": &out.EnvironmentID, "environmentName": &out.EnvironmentName,
+		"daemonToken": &token, "studioPublicKey": &out.StudioPublicKey,
+	}) {
+		return Metadata{}, "", errors.New("Studio returned an invalid bind response")
+	}
+	if err := out.validate(id); err != nil {
+		return Metadata{}, "", fmt.Errorf("Studio bind response: %w", err)
+	}
+	if !validToken(token) {
+		return Metadata{}, "", errors.New("Studio returned an invalid daemon token")
+	}
+	return out, token, nil
+}

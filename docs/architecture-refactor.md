@@ -207,7 +207,7 @@ Daemon 不提供文件系统沙箱；回环与同一 OS 账号都不是不同用
 ### 4.5 ChatSpace、成员与视图
 
 - 每个 User 首次进入工作台时，在同一事务内创建个人默认 ChatSpace 并成为 OWNER；`default_for_user_id` 唯一约束防止并发重复创建。默认空间不能归档。
-- 任何 User 都可以创建 ChatSpace 并成为 OWNER。OWNER 从用户目录选择已启用的账号加入（用户目录只返回 `id`、`username`、`displayName`），并管理改名、归档与恢复、成员与角色。最后一个 OWNER 不能退出或降级。
+- 任何 User 都可以创建 ChatSpace 并成为 OWNER。OWNER 从用户目录选择已启用的账号加入（用户目录只返回 `id` 与 `username`），并管理改名、归档与恢复、成员与角色。最后一个 OWNER 不能退出或降级。
 - 归档只把空间收进归档列表，不暂停定时任务；归档前提示仍启用的定时任务。
 - `ADMIN` 管理账号与系统设置（含 STUN 地址、存储与网络设置），不获得空间成员资格。
 
@@ -512,7 +512,7 @@ Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、A
 | 连接 | 端点 | 认证 |
 | --- | --- | --- |
 | Client ↔ Studio | `/ws/client` | `LoginSession` Cookie 与精确同源校验 |
-| Daemon ↔ Studio | `/ws/daemon` | IK 握手完成后，在首条受保护的 transport 消息中 `REGISTER`（§8.3） |
+| Daemon ↔ Studio | `/ws/daemon` | IK 握手完成后，首个受保护的 Mux `AUTH` 帧携带 `REGISTER`（§8.3） |
 | Client ↔ Daemon、Daemon ↔ Daemon | 经 Studio 转接两端的 `relay`；或经 WebRTC 直连 | Studio 分发当前公钥并签发短效单次票据，端到端 IK 后确认（§8.3） |
 
 中转只泵送内层密文字节，内层 Mux 仅在两个端点运行；WebRTC 只替换承载。协议 profile 统一版本、定界和限制：使用可靠有序承载；记录先用大端无符号 16 位长度定界，长度不含前缀。在加密连接上，握手和注册完成后的每个 Mux 帧各占一条 Noise transport record（完整帧头在密文内）；浏览器到 Studio 的外层连接使用同样的帧与定界但无 Noise。WebSocket、可靠有序的 DataChannel 和内层 relay 都按此解析，relay 的 DATA 切片可跨记录边界。
@@ -540,8 +540,8 @@ Daemon 访问对象存储仍用预签名 URL 直连，不经过 MuxChannel。
 
 Daemon 参与的连接固定使用 `Noise_IK_25519_ChaChaPoly_SHA256`。Client ↔ Studio 不使用 Noise，页面脚本、REST、登录 Cookie 与 WebSocket 的安全性依赖部署的 TLS 或受信网络。
 
-- **Daemon 注册**：Daemon 为发起端，以绑定时锚定的 Studio 静态公钥完成 IK。握手首包不改路由、公钥或消费业务许可。握手后，Studio 收到发起方首条受保护的 `REGISTER(environmentId, daemonInstanceId, daemon.token)` 才校验 token 和实际握手公钥，并按本次握手关联的当前租约/代次原子登记实例和公钥。CAS 必须匹配当前状态；已被更新的代次、未授权接管仍有效租约的连接均不得变更在线记录。只在注册确认及 READY 后受理业务流。
-- **点对点确认**：浏览器（每标签页一个内存密钥对）或发起 Daemon 用 Studio 授权分发的对端当前公钥建立 IK。Studio 签发短效单次票据，绑定双方公钥、实例/路由代次、用户或原执行、空间及准许操作；对端在握手后的首条受保护 transport 消息验证并消费票据，之后按可信授权验证每次开流，§5.5 的复核期限同样适用。
+- **Daemon 注册**：Daemon 为发起端，以绑定时锚定的 Studio 静态公钥完成 IK。握手首包不改路由、公钥或消费业务许可。握手后，发起方的首个受保护帧是携带 `REGISTER(environmentId, daemonInstanceId, daemon.token)` 的 Mux `AUTH`。Studio 校验 token 和实际握手公钥，按本次握手关联的当前租约/代次原子登记实例和公钥后才回 `AUTH_ACK`，否则以 `UNAUTHORIZED` 关闭。CAS 必须匹配当前状态；已被更新的代次、未授权接管仍有效租约的连接均不得变更在线记录。`AUTH_ACK` 后 Daemon 打开唯一的 `control` 流，连接 READY 后才受理业务流。
+- **点对点确认**：浏览器（每标签页一个内存密钥对）或发起 Daemon 用 Studio 授权分发的对端当前公钥建立 IK。Studio 签发短效单次票据，绑定双方公钥、实例/路由代次、用户或原执行、空间及准许操作；发起方以首个受保护的 Mux `AUTH` 帧提交票据，对端验证并消费后才回 `AUTH_ACK`，之后按可信授权验证每次开流，§5.5 的复核期限同样适用。
 - **保管与轮换**：Studio 静态私钥存 `system_setting.mux_static_key`，集群共用；保护数据库备份，不通过设置 API 或配置同步读写。Daemon 静态密钥每次进程启动在内存生成，重启更新代次；token 丢失或 Studio 静态密钥轮换后重新绑定。
 - **实现门槛**：优先验证维护状态、许可证和跨端适用性合格的完整 Noise 实现，浏览器路径须支持非安全上下文。具备原语不代表实现 IK，也不预设手写；如确无可用实现，单列状态机成本与安全复核。用独立 Noise 向量和跨端互操作同时核验，不只用同一实现生成的 golden。
 

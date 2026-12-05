@@ -20,8 +20,7 @@ import java.util.function.Function;
 /**
  * 本节点当前 Plugin 快照的所有者。
  *
- * <p>启动时为新安装的 Plugin 写入默认配置并构建首个快照；{@link #refresh()} 回读全部配置，修订有变化时构建新快照并原子替换，构建失败时保留旧快照并记录 {@link
- * #applicationError()}。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭，因此在途调用不会看到实例被关闭。
+ * <p>启动快照只包含宿主贡献，不创建插件配置或实例。快照按引用计数退役：被替换的快照在最后一个租用释放后才关闭。
  *
  * <p>产品目录视图由注入的 {@link Function} 在每次快照构建时冻结一次；平台只保存结果，不解释产品类型。
  */
@@ -52,11 +51,10 @@ public final class PluginCatalogRuntime implements AutoCloseable {
     this.contexts = Objects.requireNonNull(contexts, "contexts");
     this.builtins = List.copyOf(builtins);
     this.productCatalog = Objects.requireNonNull(productCatalog, "productCatalog");
-    for (Plugin plugin : registry.plugins()) {
-      repository.insertIfMissing(
-          plugin.descriptor().pluginId(), plugin.configurationSchema().defaultsJson());
-    }
-    this.current = new View(build(readConfigurations()));
+    this.current =
+        new View(
+            PluginCatalogSnapshot.build(
+                new PluginRegistry(List.of()), Map.of(), contexts, builtins, productCatalog));
   }
 
   /** 回读配置；有修订变化时重建并替换当前快照。失败保留旧快照。 */

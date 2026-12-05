@@ -8,7 +8,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Import;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.annotation.DirtiesContext;
@@ -21,8 +20,6 @@ import fun.fengwk.kkstudio.canvas.infra.function.ClaimedRun;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
-import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.web.runtime.PluginCatalogRefresher;
@@ -47,13 +44,7 @@ import java.util.UUID;
  * 与 fixture seed 迁移，保证任何 Spring 上下文创建前 {@code system_setting} 等表与默认行已经存在 （SystemSettingsSnapshot
  * 在上下文启动时读取权威配置）。
  *
- * <p>共享库的状态边界有两处，二者共同保证「一个 Context 只看见自己的插件配置」：
- *
- * <ul>
- *   <li>{@link #overrideDataSource} 在每次新 Context 构造前重置到 baseline，因此任何新 Context 启动时都按自身安装定义写入默认配置。
- *   <li>{@link #resetAndApplySchema} 在每次测试方法前重置后，按本 Context 当前 {@link PluginCatalogSnapshot}
- *       的修订与值原样写回 {@code plugin_configuration}，使缓存复用的 Context 与库内配置一致；这里不重新 configure。
- * </ul>
+ * <p>插件没有全局配置行；需要持久化配置的测试应按用户设置，不从节点快照恢复数据库。
  *
  * <p>Schema 重置与后台数据库任务互斥：重置会 drop 并重建 {@code public} schema，因此 {@link #resetAndApplySchema} 先暂停本
  * Context 中确已运行的数据库后台生命周期（PostgreSQL notification bus、插件目录对账、凭据刷新、存储维护）， 待 schema 与 fixture
@@ -104,10 +95,6 @@ public abstract class WebPostgresTestSupport {
     return POSTGRES.getPassword();
   }
 
-  @Autowired private PluginCatalogRuntime baselineRuntime;
-
-  @Autowired private JdbcClient baselineJdbc;
-
   @Autowired private StudioAccountService accountService;
 
   @Autowired private WebAccountMockMvcTestConfiguration.AdminCredentials adminCredentials;
@@ -122,7 +109,7 @@ public abstract class WebPostgresTestSupport {
 
   @DynamicPropertySource
   static void overrideDataSource(DynamicPropertyRegistry registry) {
-    // 新 Context 构造前先回到 baseline：启动时按本 Context 的安装定义写入默认配置，而不是沿用上一个测试类的配置。
+    // 新 Context 构造前先回到 baseline，不沿用上一个测试类的配置。
     try (Connection conn = newConnection()) {
       resetAndMigrateDevDatabase(conn);
     } catch (SQLException error) {
@@ -147,7 +134,6 @@ public abstract class WebPostgresTestSupport {
       resetAndMigrateDevDatabase(conn);
       verifyDevSeed(conn);
     }
-    persistBaselineConfigurations();
     adminCredentials.setToken(
         accountService
             .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
@@ -204,23 +190,6 @@ public abstract class WebPostgresTestSupport {
       throw new IllegalStateException("cannot migrate the isolated test database", error);
     }
     return dataSource;
-  }
-
-  /** 按本 Context 当前快照的修订与值写回插件配置，使库内配置与运行期快照一致。 */
-  private void persistBaselineConfigurations() {
-    try (PluginCatalogRuntime.Lease lease = baselineRuntime.acquire()) {
-      for (PluginCatalogSnapshot.ConfiguredPlugin configured :
-          lease.snapshot().configuredPlugins()) {
-        baselineJdbc
-            .sql(
-                "insert into plugin_configuration (plugin_id, version, values_json)"
-                    + " values (:pluginId, :revision, :valuesJson)")
-            .param("pluginId", configured.descriptor().pluginId())
-            .param("revision", configured.config().revision())
-            .param("valuesJson", configured.config().valuesJson())
-            .update();
-      }
-    }
   }
 
   private static Connection newConnection() throws SQLException {

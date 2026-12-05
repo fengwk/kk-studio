@@ -6,7 +6,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentRuntimeStatusDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateStartDTO;
 import fun.fengwk.kkstudio.web.environment.cluster.EnvironmentRuntimeRoutingService;
@@ -23,10 +26,13 @@ import java.util.UUID;
 public class EnvironmentRuntimeController {
 
   private final EnvironmentRuntimeRoutingService environmentRuntimeRoutingService;
+  private final EnvironmentAccessQuery access;
 
   /** 读取当前 READY owner 的运行快照；没有本代快照时返回明确的 unavailable 错误，绝不伪造 update=null。 */
   @GetMapping("/api/platform/environments/{environmentId}/runtime")
-  public EnvironmentRuntimeStatusDTO getEnvironmentRuntime(@PathVariable UUID environmentId) {
+  public EnvironmentRuntimeStatusDTO getEnvironmentRuntime(
+      @PathVariable UUID environmentId, StudioPrincipal principal) {
+    requireActiveOwner(environmentId, principal);
     return environmentRuntimeRoutingService.runtimeStatus(EnvironmentId.of(environmentId));
   }
 
@@ -36,7 +42,20 @@ public class EnvironmentRuntimeController {
    * <p>返回当前运行快照；Server 不插入任务行。目标不可用、已有更新在途或存在在途调用/工作时以冲突拒绝。
    */
   @PostMapping("/api/platform/environments/{environmentId}/update-daemon")
-  public EnvironmentUpdateStartDTO startEnvironmentUpdate(@PathVariable UUID environmentId) {
+  public EnvironmentUpdateStartDTO startEnvironmentUpdate(
+      @PathVariable UUID environmentId, StudioPrincipal principal) {
+    requireActiveOwner(environmentId, principal);
     return environmentRuntimeRoutingService.startUpdate(EnvironmentId.of(environmentId));
+  }
+
+  private void requireActiveOwner(UUID environmentId, StudioPrincipal principal) {
+    access
+        .find(environmentId)
+        .filter(
+            state ->
+                state.ownerUserId().equals(principal.userId())
+                    && !state.archived()
+                    && state.ownerEnabled())
+        .orElseThrow(() -> DomainException.notFound("environment"));
   }
 }

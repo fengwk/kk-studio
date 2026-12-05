@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 
+import fun.fengwk.kkstudio.common.notification.NotificationBus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -66,9 +68,9 @@ class EnvironmentRegistryTest extends PostgresSchemaSupport {
             POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword(), true);
     this.jdbcTemplate = new JdbcTemplate(ds);
     JdbcClient jdbcClient = JdbcClient.create(ds);
-    // 写入口必须走真实事务边界：围栏 SQL 与 pg_notify 共享同一 DataSource 的同一事务连接。
+    // 写入口必须走真实事务边界：围栏 SQL 与通知登记共享同一 DataSource 的同一事务连接。
     DataSourceTransactionManager transactionManager = new DataSourceTransactionManager(ds);
-    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(jdbcClient);
+    EnvironmentChangeNotifier notifier = new EnvironmentChangeNotifier(mock(NotificationBus.class));
     this.registry1 =
         new EnvironmentRegistry(jdbcClient, node1, Clock.systemUTC(), transactionManager, notifier);
     this.registry2 =

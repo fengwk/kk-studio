@@ -36,7 +36,9 @@ stdout/stderr。
 
 ## 在 Web 中配置卡片并生成安装命令
 
-1. 用管理员账号打开设置中的 [Environment](http://localhost:8080/settings/environments)，创建卡片并填写配置：
+Environment 卡片属于创建它的 User；只有卡片所有者可以读取和修改，管理员不获得额外访问权限。
+
+1. 用自己的账号打开设置中的 [Environment](http://localhost:8080/settings/environments)，创建卡片并填写配置：
    - **名称**：创建后不可变。
    - **备注**：卡片展示与提示词使用，保存后立即生效，不由 Daemon 消费。
    - **Studio 地址（仅 origin）**：例如 `https://studio.example.com`，不要带路径、查询或片段。
@@ -44,35 +46,31 @@ stdout/stderr。
    - **LSP servers**：可留空；一旦启用须声明至少一个 server（JSON `servers`），不需要选择本地
      文件路径，也没有 LSP 上传。
    - **代理地址**：可留空；留空表示该 Daemon 的自身请求明确直连。
-2. 保存卡片。保存成功即写入 Studio 的完整配置快照；已安装且在线连接的 Daemon 会**全量热更新**，
-   无需重装或重启。安装或覆盖安装使用当前快照，不需要另存“安装设置”。
-3. 在卡片上点击**“安装 / 覆盖”**，打开安装弹窗。弹窗只选择**目标操作系统**（默认按当前浏览器平台
-   预选，可改），直接使用已保存的卡片配置快照。
-4. 点击生成命令。Studio 先签发 **5 分钟有效**的一次性安装 code，再把一行下载执行命令写入剪贴板；
-   请在有效期内到目标主机执行。
+2. 保存卡片。Studio 记录配置；保存不代表宿主已连接。
+3. 在卡片上打开安装弹窗，选择**目标操作系统**并复制安装命令。在目标主机执行命令，只安装已验证
+   SHA-256 的二进制，不创建服务、配置文件或凭据。二进制当前使用 `kk-studio-daemon` 名称；下文是
+   CLI 完成装配后的绑定命令。
+4. 单独签发 **5 分钟有效**的一次性绑定码。通过能验证 Studio 身份的 HTTPS 或可信本机执行绑定命令，
+   在不回显的提示中输入绑定码。到期或重签后使用新码。后续 Noise 握手不能保护首次普通 HTTP 兑换。
 
-命令从当前 Studio 地址下载脚本，不在终端粘贴配置或长期注册令牌。Linux/macOS 形如：
+绑定命令格式为：
 
-```bash
-(set -o pipefail; curl -fsSL 'https://studio.example.com/api/platform/environments/<id>/install-script?code=<code>&operatingSystem=linux' | bash)
+```sh
+kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid>
 ```
 
-Windows 先完整下载脚本，再在 PowerShell 的局部作用域执行，下载或安装失败都会返回失败；下载执行前
-会关闭调试回显。两条命令都只携带卡片 UUID、一次性 code 与目标 OS，完整配置和本次新令牌由服务端
-在兑换脚本时写入。
+`POST /api/platform/environments/{environmentId}/bind-codes` 接收 `{expectedVersion}` 并返回
+`{code, expiresAt}`。Studio 只保存绑定码的 SHA-256 摘要。安装脚本下载使用
+`GET /api/platform/environments/{environmentId}/install-script?os=linux`（OS 可为 `linux`、`macos`
+或 `windows`），返回的纯文本脚本在安装后打印上述绑定命令。两个脚本下载不需要 Cookie：它们只根据 URL
+和目标 OS 渲染，不查询卡片且不包含绑定码、卡片配置或注册 token。
 
-Studio 只保存注册令牌的摘要；兑换 code 会为本次安装签发新令牌并写进脚本，因此 code 只能使用一次：
-再次安装请重新复制命令。新令牌生效后，用旧令牌连接的 Daemon 下次握手会被拒绝；已经下载的脚本不会因
-code 到期而中断。安装脚本把 `daemon.json` 与 `daemon.token` 写在私有系统暂存目录，下载该版本 tag 的
-官方安装器并执行安装；暂存目录在命令退出时删除。
+`kk-cli daemon bind` 使用 `POST /api/daemon/bind` 兑换绑定码。绑定码只能使用一次，重绑使此前注册凭据
+失效；过期、错误及重复使用均返回 `401 {"code":"BIND_CODE_INVALID"}`。请勿分享绑定码或临时凭据。
 
-配置弹窗与安装弹窗相互独立：保存配置不签发 code，也不复制命令。保存发生版本冲突时提示刷新卡片
-版本后重试，保留当前草稿。安装弹窗签发 code 失败时刷新卡片版本后重新生成；复制失败时可重新生成命令，
+配置弹窗与安装弹窗相互独立：保存配置不签发绑定码，也不复制命令。保存发生版本冲突时提示刷新卡片
+版本后重试，保留当前草稿。绑定码签发失败时刷新卡片版本后重新生成；复制失败可重新生成绑定码与命令，
 已保存的配置不受影响。
-
-> 安装命令中的 code 可下载含凭据的脚本，请勿分享。**保存不等于已应用**；安装/覆盖只影响该 UUID 的
-> 受管安装，同用户的其它卡片继续运行。重装会以本次脚本中的配置与令牌为引导缓存，随后仍由 Studio
-> 对账最新配置。
 
 Environment 卡片的“卸载”按钮生成一行按卡片定位的卸载命令，不读取或保存配置，也不需要 code 或
 token。
@@ -82,7 +80,7 @@ token。
 - `/api/platform/environments/{environmentId}/install-script`
 - `/api/platform/environments/{environmentId}/uninstall-script`
 
-安装下载由 code 校验授权；签发 code 的 POST 与其它管理 API 仍须受入口访问控制保护。
+安装和卸载脚本只接收 `os` 查询参数；签发绑定码的 POST 与其它管理 API 仍须受入口访问控制保护。
 
 ## 安装器契约
 
@@ -267,22 +265,24 @@ Studio 保存的完整卡片配置：
 - `note` 是卡片备注，最多 512 字符，trim 后单行、不含控制字符；空值保存为 `null`。
 - 目标 OS 是生成安装命令的参数，不是卡片运行配置；实际 OS 与架构来自 READY。
 
-安装 UI 不读取长期 token，只请求一次性 code：
+安装 UI 不读取长期 token，只请求一次性绑定码：
 
 | 入口 | 契约 |
 | --- | --- |
 | `PUT /api/platform/environments/{id}` | `{expectedVersion, note, daemonConfig}` 整体替换可编辑属性；无 `name` 字段。每次显式保存都会推进版本，即使内容相同；版本不匹配返回冲突 |
-| `POST /api/platform/environments/{id}/install-codes` | `{expectedVersion}`；返回 `{code, expiresAt}`，不改变环境版本或配置 |
-| `GET /api/platform/environments/{id}/install-script?code=...&operatingSystem=...` | 校验并消费 code，轮换 token、推进版本，返回包含卡片 UUID、兑换后版本、完整配置与新 token 的 UTF-8 纯文本脚本 |
-| `GET /api/platform/environments/{id}/uninstall-script?operatingSystem=...` | 返回只定位本卡片的卸载脚本，不含配置或凭据 |
-| `POST /api/platform/environments/{id}/rotate-token` | `{expectedVersion}`；返回一次新 token，不改变配置 |
+| `POST /api/platform/environments/{id}/bind-codes` | `{expectedVersion}`；返回 `{code, expiresAt}`，不改变环境版本或配置 |
+| `POST /api/daemon/bind` | `{environmentId, bindCode}`；一次性兑换并签发新的 Daemon 凭据，失败统一为 `401 BIND_CODE_INVALID` |
+| `GET /api/platform/environments/{id}/install-script?os=...` | 只按 OS 返回不含凭据的 UTF-8 纯文本指引，打印 `kk-cli daemon bind --studio <origin> --env <uuid>` |
+| `GET /api/platform/environments/{id}/uninstall-script?os=...` | 返回只定位本卡片的卸载脚本，不含配置或凭据 |
+| `POST /api/platform/environments/{id}/archive` | `{expectedVersion}`；归档卡片并返回 `archivedAt` |
 | `GET /api/platform/environments/{id}/runtime` | 返回当前 owner 的运行快照；CONNECTING 期间也可读取已上报的配置错误 |
 | `GET /api/platform/environments/{id}/events` | 最近 200 条以内的连接与运行事件 |
 
-脚本响应均禁止缓存，并阻止浏览器按附件内容嗅探。code 是 256 bit 安全随机值，服务端只保存
-SHA-256 摘要与数据库时间下的 5 分钟有效期。每个环境最多保留一张待兑换 code，新签发立即替换旧
-code；到期、篡改、错环境、已被兑换，或配置/凭据变化后，下载被拒绝。兑换在同一事务内消费 code、
-轮换 token、推进版本并生成脚本，失败全部回滚；临时 code 记录不参与配置导出。
+脚本响应与绑定码响应均禁止缓存，并阻止浏览器按附件内容嗅探。绑定码是 256 bit 安全随机值，服务端只保存
+SHA-256 摘要与数据库时间下的 5 分钟有效期。每个环境最多保留一张待兑换绑定码，新签发立即替换旧码；
+过期、篡改、错环境或已兑换的绑定码均不可使用。安装脚本只显示绑定命令，不签发或泄露绑定码、配置和 token。
+归档在同一事务中作废 token 与绑定码并删除共享关联；事务提交后断开连接并发布 `environment_archived`
+（payload 为裸 Environment UUID）。普通 Environment 写入继续通过 `environment_changed` 发布裸 UUID。
 
 ### 配置同步
 
@@ -470,9 +470,8 @@ Backend 自身的模型、插件与 S3 SDK 请求由 Studio 的**系统设置 �
 缓存回读与 READY 重发采用相同规则，已接受版本不能改写实质内容。仅版本推进而内容相同的保存只更新确认版本，
 不重建客户端或 LSP。配置错误时已有可用快照继续运行，新版本报错并等待下一次保存或重连。
 
-**轮换 token** 会立即使旧令牌的下次握手失效。已安装 Daemon 需要新的 `daemon.token`：可在 Web 重新
-签发安装 code 并执行安装命令，或安全替换 `daemon.token` 文件后重启受管服务。Daemon 每次连接准入前
-读取 token 文件。
+重新绑定会立即使旧令牌的下次握手失效。需要在 Studio 为该环境签发新绑定码，并在目标主机执行
+`kk-cli daemon bind --studio <origin> --env <uuid>`；Daemon 连接准入前读取本地注册凭据。
 
 ### 受管在线更新
 
@@ -582,9 +581,9 @@ Unix 若只剩 `.work/previous-lib` 而 `lib/` 缺失，先按上文重试更新
 
 | 现象 | 处理 |
 | --- | --- |
-| 下载脚本返回 HTTP 400 | 安装 code 已过期、被修改，或因配置/凭据变化失效；回 Studio 重新复制安装命令 |
+| 绑定失败 | 绑定码已过期、被替换、使用过或不匹配；回到 Studio 为当前 Environment 所有者重新签发绑定码 |
 | `配置属于另一张环境卡片` | 安装输入不是本 UUID 的配置；重新从该卡片生成命令，不要复用其它卡片的暂存文件 |
-| `配置格式不是当前版本` | 输入不是 `{environmentId, version, daemonConfig}` 结构；重新生成安装命令 |
+| `配置格式不是当前版本` | 本地配置缓存不是当前格式；确认目标 Environment UUID 与 Studio 地址后重新完成绑定 |
 | GitHub 下载或 SHA 校验失败 | 检查网络、宿主代理与 release 是否含成对资产；不要跳过校验，现有受管安装保持不动 |
 | `unmanaged unit` / `unmanaged plist` / `unmanaged Scheduled Task` | 按[管理身份与冲突处理](#管理身份与冲突处理)确认归属，检查、导出、停止并移开非受管定义；不要伪造所有权标记 |
 | `该环境的另一个安装操作正在执行` | 同一卡片已有 install/update/uninstall 持锁；等待其结束，不要删除锁文件 |

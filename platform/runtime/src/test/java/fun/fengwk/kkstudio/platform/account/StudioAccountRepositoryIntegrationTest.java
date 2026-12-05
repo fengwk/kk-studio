@@ -10,7 +10,6 @@ import org.junit.jupiter.api.Test;
 import org.postgresql.Driver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
 
@@ -40,7 +39,7 @@ class StudioAccountRepositoryIntegrationTest {
                 PostgresSchemaSupport.POSTGRES.getJdbcUrl(),
                 PostgresSchemaSupport.POSTGRES.getUsername(),
                 PostgresSchemaSupport.POSTGRES.getPassword()));
-    repository = new StudioAccountRepository(jdbc, JsonMapper.builder().build());
+    repository = new StudioAccountRepository(jdbc);
     userLock = new StudioUserLock(jdbc);
   }
 
@@ -54,7 +53,6 @@ class StudioAccountRepositoryIntegrationTest {
     assertEquals("hash-1", created.passwordHash());
     assertEquals(StudioRole.ADMIN, created.role());
     assertTrue(created.enabled());
-    assertEquals("{}", repository.profile(id).toString());
     assertTrue(repository.list().contains(created));
 
     repository.save(id, "alice.2", "hash-2", StudioRole.USER, false);

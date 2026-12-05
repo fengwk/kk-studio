@@ -1048,6 +1048,14 @@ function checkTableOwnership() {
         ) {
           continue
         }
+        // Environment 凭据准入只读账号启用状态；归档在同一事务移除该环境的共享关系。
+        if (
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java' &&
+          ((table === 'studio_user' && readOnly) ||
+            (table === 'chat_space_environment' && operation === 'delete from'))
+        ) {
+          continue
+        }
         // 远端订阅只有在所属节点的租约也有效时才参与投递。
         if (
           table === 'cluster_node' &&

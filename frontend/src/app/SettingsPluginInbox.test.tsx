@@ -13,15 +13,18 @@ import { SettingsRoute } from './SettingsRoute'
 vi.mock('@/features/settings/system-settings-service', () => ({
   systemSettingsService: { get: async () => makeSettingsDto(), getSchema: async () => makeSettingsSchema() },
 }))
+vi.mock('@/features/environment/environment-service', () => ({
+  environmentService: { listEnvironments: vi.fn().mockResolvedValue([]) },
+}))
 
 afterEach(() => vi.unstubAllGlobals())
 
-function mount(role: 'ADMIN' | 'USER' = 'ADMIN') {
+function mount(role: 'ADMIN' | 'USER' = 'ADMIN', section = 'plugins') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(<QueryClientProvider client={queryClient}>
     <ApplicationEventProvider enabled={false}>
       <AccountContext.Provider value={{ user: { id: 'account', username: 'account', role, profile: {} }, refresh: async () => {}, signOut: async () => {} }}>
-        <MemoryRouter initialEntries={['/settings/plugins']}>
+        <MemoryRouter initialEntries={[`/settings/${section}`]}>
           <Routes><Route path="/settings/:section" element={<SettingsRoute />} /></Routes>
         </MemoryRouter>
       </AccountContext.Provider>
@@ -89,6 +92,13 @@ it('filters Workspace interactions across pages and submits the plugin questionn
   ])
   expect(queryClient.getQueryCache().findAll({ queryKey: queryKeys.interactions.all })).toEqual([])
   expect(fetch.mock.calls.every(([path]) => !path.startsWith('/api/workspaces'))).toBe(true)
+})
+
+it('exposes Environment settings to signed-in non-admin users', async () => {
+  mount('USER', 'environments')
+  expect(await screen.findByRole('link', { name: '环境' })).toHaveAttribute('aria-current', 'page')
+  expect(await screen.findByRole('button', { name: '新建环境' })).toBeVisible()
+  expect(screen.queryByRole('link', { name: '智能体' })).not.toBeInTheDocument()
 })
 
 // No workspace context is required. A new open must not render the prior dialog's protected response.

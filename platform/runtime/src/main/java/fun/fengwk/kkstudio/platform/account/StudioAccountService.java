@@ -64,10 +64,7 @@ public class StudioAccountService {
     random.nextBytes(token);
     String encodedToken = Base64.getUrlEncoder().withoutPadding().encodeToString(token);
     repository.session(hash(encodedToken.getBytes(StandardCharsets.UTF_8)), user.id());
-    return new Login(
-        encodedToken,
-        new StudioAccountDTO(
-            user.id(), user.username(), user.role(), repository.profile(user.id())));
+    return new Login(encodedToken, new StudioAccountDTO(user.id(), user.username(), user.role()));
   }
 
   @Transactional(readOnly = true)
@@ -84,8 +81,7 @@ public class StudioAccountService {
   public StudioAccountDTO me(StudioPrincipal principal) {
     var user =
         repository.byId(principal.userId()).orElseThrow(() -> DomainException.notFound("user"));
-    return new StudioAccountDTO(
-        user.id(), user.username(), user.role(), repository.profile(user.id()));
+    return new StudioAccountDTO(user.id(), user.username(), user.role());
   }
 
   @Transactional

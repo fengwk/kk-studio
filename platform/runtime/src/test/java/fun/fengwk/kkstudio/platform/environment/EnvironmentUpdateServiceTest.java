@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentCreateDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentDTO;
 import fun.fengwk.kkstudio.platform.environment.dto.EnvironmentUpdateDTO;
 import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 
@@ -33,6 +34,7 @@ import java.util.UUID;
 class EnvironmentUpdateServiceTest {
 
   private static final UUID ENV_ID = UUID.fromString("11111111-1111-1111-1111-111111111111");
+  private static final UUID OWNER_ID = UUID.fromString("22222222-2222-2222-2222-222222222222");
   private static final Instant NOW = Instant.parse("2026-07-26T00:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
@@ -40,14 +42,14 @@ class EnvironmentUpdateServiceTest {
   void updateReplacesNoteAndCompleteConfigThroughCas() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = environment(3L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(env, 3L)).thenReturn(true);
     Environment updated = environment(4L);
     updated.setNote("新备注");
     DaemonConfigDTO config = daemonConfig();
     config.setProxyUrl("http://127.0.0.1:7890");
     updated.setDaemonConfig(config);
-    when(repo.getById(ENV_ID)).thenReturn(updated);
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(updated);
 
     EnvironmentService service = service(repo);
     EnvironmentUpdateDTO request = new EnvironmentUpdateDTO();
@@ -55,7 +57,7 @@ class EnvironmentUpdateServiceTest {
     request.setNote("  新备注  ");
     request.setDaemonConfig(config);
 
-    EnvironmentDTO card = service.update(EnvironmentId.of(ENV_ID), request);
+    EnvironmentDTO card = service.update(OWNER_ID, EnvironmentId.of(ENV_ID), request);
 
     assertEquals("新备注", card.getNote());
     assertEquals("http://127.0.0.1:7890", card.getDaemonConfig().getProxyUrl());
@@ -70,9 +72,9 @@ class EnvironmentUpdateServiceTest {
   void updateWritesEvenWhenTheRequestedContentIsUnchanged() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     Environment env = environment(7L);
-    when(repo.lockById(ENV_ID)).thenReturn(env);
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(env);
     when(repo.updateById(env, 7L)).thenReturn(true);
-    when(repo.getById(ENV_ID)).thenReturn(environment(8L));
+    when(repo.findOwned(OWNER_ID, ENV_ID, false)).thenReturn(environment(8L));
 
     EnvironmentService service = service(repo);
     EnvironmentUpdateDTO request = new EnvironmentUpdateDTO();
@@ -80,7 +82,7 @@ class EnvironmentUpdateServiceTest {
     request.setNote(env.getNote());
     request.setDaemonConfig(env.getDaemonConfig());
 
-    service.update(EnvironmentId.of(ENV_ID), request);
+    service.update(OWNER_ID, EnvironmentId.of(ENV_ID), request);
 
     verify(repo).updateById(env, 7L);
   }
@@ -90,36 +92,39 @@ class EnvironmentUpdateServiceTest {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
     EnvironmentService service = service(repo);
 
-    assertThrows(DomainException.class, () -> service.update(EnvironmentId.of(ENV_ID), null));
+    assertThrows(
+        DomainException.class, () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), null));
 
     EnvironmentUpdateDTO missingVersion = new EnvironmentUpdateDTO();
     missingVersion.setDaemonConfig(daemonConfig());
     assertThrows(
-        DomainException.class, () -> service.update(EnvironmentId.of(ENV_ID), missingVersion));
+        DomainException.class,
+        () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), missingVersion));
 
     EnvironmentUpdateDTO missingConfig = new EnvironmentUpdateDTO();
     missingConfig.setExpectedVersion(0L);
     assertThrows(
-        DomainException.class, () -> service.update(EnvironmentId.of(ENV_ID), missingConfig));
+        DomainException.class,
+        () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), missingConfig));
 
     EnvironmentUpdateDTO stale = new EnvironmentUpdateDTO();
     stale.setExpectedVersion(0L);
     stale.setDaemonConfig(daemonConfig());
-    when(repo.lockById(ENV_ID)).thenReturn(environment(2L));
-    assertThrows(DomainException.class, () -> service.update(EnvironmentId.of(ENV_ID), stale));
+    when(repo.findOwned(OWNER_ID, ENV_ID, true)).thenReturn(environment(2L));
+    assertThrows(
+        DomainException.class, () -> service.update(OWNER_ID, EnvironmentId.of(ENV_ID), stale));
     verify(repo, never()).updateById(any(), anyLong());
   }
 
   @Test
   void createRequiresCompleteConfigAndNormalizesBlankNote() {
     EnvironmentRepository repo = mock(EnvironmentRepository.class);
-    when(repo.existsByName("card")).thenReturn(false);
     when(repo.create(any())).thenReturn(true);
-    when(repo.getById(any()))
+    when(repo.findOwned(eq(OWNER_ID), any(), eq(false)))
         .thenAnswer(
             invocation -> {
               Environment created = environment(0L);
-              created.setId(invocation.getArgument(0));
+              created.setId(invocation.getArgument(1));
               created.setName("card");
               created.setNote(null);
               return created;
@@ -129,10 +134,10 @@ class EnvironmentUpdateServiceTest {
     EnvironmentCreateDTO create = new EnvironmentCreateDTO();
     create.setName("card");
     create.setNote("   ");
-    assertThrows(DomainException.class, () -> service.create(create));
+    assertThrows(DomainException.class, () -> service.create(OWNER_ID, create));
 
     create.setDaemonConfig(daemonConfig());
-    EnvironmentDTO card = service.create(create);
+    EnvironmentDTO card = service.create(OWNER_ID, create);
 
     assertNull(card.getNote());
     assertEquals("https://studio.example.com", card.getDaemonConfig().getStudioUrl());
@@ -141,12 +146,14 @@ class EnvironmentUpdateServiceTest {
   private static EnvironmentService service(EnvironmentRepository repo) {
     SystemSettingsSnapshot snapshot = mock(SystemSettingsSnapshot.class);
     when(snapshot.get()).thenReturn(SystemSettingsTestFixture.DEFAULT);
-    return new EnvironmentService(repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, "3.0.0");
+    return new EnvironmentService(
+        repo, mock(EnvironmentRegistry.class), snapshot, CLOCK, mock(StudioNoiseKeys.class));
   }
 
   private static Environment environment(long version) {
     Environment env = new Environment();
     env.setId(ENV_ID);
+    env.setOwnerUserId(OWNER_ID);
     env.setName("local-env");
     env.setNote("旧备注");
     env.setRegistrationTokenHash(RegistrationTokens.hash("token"));

@@ -28,8 +28,8 @@ import java.sql.SQLException;
  * 上声明的单一 {@code postgres:17-alpine} 容器，并将数据源配置连接到该容器，使 {@code PlatformTestApplication} 把 {@code
  * spring.datasource} 绑定到 PostgreSQL 而不是 H2。
  *
- * <p>禁用自动 Flyway；本类在静态初始化阶段即执行 baseline 迁移，保证任何 Spring 上下文创建前 {@code system_setting} 等表与默认行已经
- * 存在（SystemSettingsSnapshot 在上下文启动时读取权威配置）。{@link #resetAndApplySchema} 在每个测试前再次重置并迁移，保持测试隔离。
+ * <p>禁用自动 Flyway；每个新 Spring 上下文启动前先重置并执行 baseline，保证启动快照从默认 {@code system_setting}
+ * 行读取，而不是沿用上个测试类的配置。 {@link #resetAndApplySchema} 在每个测试前再次重置并迁移，保持数据库隔离。
  *
  * <p>共享 schema 重置要求每类结束后关闭上下文，释放连接池和后台维护后再运行下一类；数据库容器仍保持单例。
  *
@@ -46,19 +46,14 @@ public abstract class PostgresSpringTestSupport {
   @Autowired(required = false)
   private StorageMaintenance storageMaintenance;
 
-  static {
-    // SystemSettingsSnapshot 作为共享启动快照，在上下文创建期读取一次 system_setting 默认行；任何 Spring 测试上下文加载前
-    // 都必须先有 baseline 迁移，否则缺行上下文启动失败。@BeforeEach 仍负责每个测试前的 reset+baseline。
+  @DynamicPropertySource
+  static void overrideDataSource(DynamicPropertyRegistry registry) {
     try (Connection conn = newConnection()) {
       resetDatabase(conn);
       applyBaseline(conn);
     } catch (SQLException error) {
-      throw new ExceptionInInitializerError(error);
+      throw new IllegalStateException("cannot reset the platform test database", error);
     }
-  }
-
-  @DynamicPropertySource
-  static void overrideDataSource(DynamicPropertyRegistry registry) {
     registry.add("spring.datasource.driver-class-name", Driver.class::getName);
     registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
     registry.add("spring.datasource.username", POSTGRES::getUsername);

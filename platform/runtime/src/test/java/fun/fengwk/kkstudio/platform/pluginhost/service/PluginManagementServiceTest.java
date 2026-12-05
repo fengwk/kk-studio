@@ -105,6 +105,7 @@ class PluginManagementServiceTest {
                     Optional.empty()),
             List.of(),
             snapshot -> new Object());
+    runtime.refresh();
     service =
         new PluginManagementService(
             registry,

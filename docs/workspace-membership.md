@@ -11,8 +11,9 @@
 | 列出所有空间及成员；创建、改名、归档、恢复、设置空间默认值、分配成员 | 已启用的 `ADMIN`；只返回管理所需元数据 |
 | 列出我的空间 | 仅返回当前登录用户有成员行的空间；管理员也一样 |
 | 打开目录、对话、画布、查看待办和历史；创建、编辑、移动、运行或删除内容 | 是对应空间成员，并满足对象自己的版本、归属、执行状态等条件 |
-| 用某个 Agent、模型变体或 Environment 发起会话 | 是空间成员；可选项来自无凭据的全局目录摘要 |
-| 管理全局 Provider、Model、Agent、Environment、Plugin 和配置同步 | `ADMIN`；不需要、也不授予任何空间成员资格 |
+| 用某个 Agent、模型变体或 Environment 发起会话 | 是空间成员；Agent/Model 摘要与 Environment 所有者授权的可选目录均不包含凭据 |
+| 管理 Provider、Model、Agent、Plugin 和配置同步 | `ADMIN`；不需要、也不授予任何空间成员资格 |
+| 管理 Environment 卡片、签发绑定码和归档 | 该 Environment 的所有者；`ADMIN` 没有额外访问权限 |
 | 处理系统插件后台任务 | `ADMIN`，且目标有明确的系统插件任务来源；不是任意未放置的 Session |
 
 例如管理员 M 建立 W，分配给 A、B：M 能看 W 的名称、默认配置和成员，但不能打开 W 的目录树；A 的消息由 B 在同一 Thread 中看到。M 只有**显式**把自己分配给 W，才和其他成员一样获得访问权。这是防止隐式越权的边界，不是对能自行授权的系统管理员的物理隔离。
@@ -22,8 +23,8 @@
 ## 从登录到使用执行资源
 
 1. **拿到账号不等于拿到工作台。** 管理员在[账号管理](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/account/http/StudioAccountController.java)建号，没有普通用户自助注册入口。登录后[首页](../frontend/src/app/WorkspaceRoute.tsx)从“我的空间”选最近使用的活跃空间，没有分配则显示空态。它不创建个人空间；管理员也必须被分配才有空间正文。
-2. **空间提供内容，目录提供能力。** 成员在空间目录发出首条消息，[创建服务](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceSessions.java)在同一事务建立 Session、根 Thread 和放置关系。可以选全局 Agent、模型和 Environment，不指定时使用相应的空间或 Agent 默认值。Agent 必须有效；Environment 可空，不使用宿主能力时不必安装 Daemon。其他成员随后可以读写这份会话，不会因此获得全局目录的管理权。
-3. **连接一台主机涉及三种身份。** 当前只有管理员能建 Environment 卡片、签发安装码和轮换注册凭据。能操作目标主机的人在自己的操作系统账号下安装；此后 [Daemon](operations/environment-daemon.md)以卡片身份连接，不使用人的 Studio 登录会话。[Environment 摘要](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/http/EnvironmentSummaryController.java)来自全局列表，未按用户或空间过滤。IDE 另验当前登录用户、浏览器使用意图和视图绑定；这保护的是视图，不是个人环境所有权。
+2. **空间提供内容，目录提供能力。** 成员在空间目录发出首条消息，[创建服务](../apps/workspace/src/main/java/fun/fengwk/kkstudio/workspace/WorkspaceSessions.java)在同一事务建立 Session、根 Thread 和放置关系。可以选可用的 Agent、模型和 Environment，不指定时使用相应的空间或 Agent 默认值；Environment 的读写和绑定码签发由卡片所有者授权。Agent 必须有效；Environment 可空，不使用宿主能力时不必安装 Daemon。其他成员随后可以读写这份会话，不会因此获得全局目录的管理权。
+3. **连接一台主机涉及三种身份。** Environment 卡片由创建它的 User 所有；只有所有者能读取或修改卡片、签发五分钟绑定码及归档，`ADMIN` 不获得额外权限。目标主机通过 `kk-cli daemon bind --studio <origin> --env <uuid>` 兑换绑定码，Daemon 随后以卡片凭据连接，不使用人的 Studio 登录会话。`POST /api/daemon/bind` 无需浏览器 Cookie，兑换失败统一返回 `401 BIND_CODE_INVALID`。IDE 另验当前登录用户、浏览器使用意图和视图绑定；它不授予对 Environment 的所有权。
 4. **使用模型不等于掌握密钥。** 成员看到[Agent 和模型摘要](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/http/CatalogSummaryController.java)，不直接配置 Provider。Builtin 在每个回合解析当前模型或组；模型请求使用实际 Provider 连接的凭据。定时任务按自动执行人或当次手动操作者授权，但这个身份不决定要使用哪一把 Provider 密钥。
 
 直接引用用户的五个外键及其区别见 [Schema：账号关联与资源归属](modules/schema.md#账号关联与资源归属)。
@@ -45,7 +46,7 @@ studio_user ──< login_session
 - **`workspace_member`**：仅 `workspace_id`、`user_id`，均非空。主键 `(workspace_id, user_id)`；反向索引 `(user_id, workspace_id)` 用于“我的空间”。两列分别外键到空间和用户。删除成员行只撤销分配；没有 `owner`、角色、状态、成员数缓存或资源级成员副本。用户禁用不是用户删除，首版不提供硬删账号或空间的管理入口。
 - **目录与资源**：所有原空间外键指向 `workspace`。成员共用一套目录顺序、Session/Canvas 归属边和执行历史；资源只能在同一空间内移动。保留类型恰一项、领域外键、同空间复合外键、唯一归属和同级排序约束。成员变化无需改写任何内容或附件行。
 - **定时规则**：`workspace_schedule.run_as_user_id UUID NOT NULL` 外键到 `studio_user`，不外键到成员行；移出成员后必须能够保留原任务并显示其暂停状态。对启用任务按 `(run_as_user_id, workspace_id, id)` 建部分索引，支持定向暂停。`workspace_schedule_run.actor_user_id UUID NOT NULL REFERENCES studio_user(id)` 保存本次手动请求人或自动触发所绑定的账号，不跟随后续接手而改变；`SKIPPED` 不表示该账号实际执行过模型调用。
-- **身份与配置**：`studio_user`、`login_session` 结构及固定 30 天登录有效期不变；Cookie 不携带成员列表。`storage_upload.owner_user_id` 是上传者身份，照常保留。Provider、Model、Agent、Environment、Plugin 等保持全局；不增加用户或 Workspace 外键。`version` 管配置，`tree_version` 管目录，均不作为权限票据。
+- **身份与配置**：`studio_user`、`login_session` 结构及固定 30 天登录有效期不变；Cookie 不携带成员列表。`storage_upload.owner_user_id` 是上传者身份，照常保留。Environment 使用 `owner_user_id` 归 User 所有，环境版本用于配置 CAS，不作为权限票据；其他资源按各自领域的所有权和授权规则管理。`tree_version` 管目录版本。
 
 ## 对外接口和工作台
 
@@ -61,7 +62,7 @@ studio_user ──< login_session
 | `/api/workspaces/{workspaceId}/…` | 树、目录、Session/分支、Canvas 放置、Thread 定位、定时任务等工作台接口；空间 ID 和目标资源归属必须一致 |
 | 单个 Thread、Session、Canvas、会话附件和 IDE 附件的领域入口 | 原领域负责内容或命令；服务端从目标解析 Workspace 并校验成员，不以客户端传入的空间 ID、角色或用户 ID 授权 |
 
-[账号过滤器](../web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)将 `/api/admin` 纳入管理员边界。未登录返回 401，普通用户直接调用管理接口返回 403。访问未分配、未放置或不存在的工作台资源统一返回 404；不先通过错误详情、版本冲突或幂等回执透露对象存在。写入仍要求现有精确同源检查。成员名单来自 Workspace，批量用户名/启用状态来自账号服务；Workspace 不接管账号表的 SQL。现有 Agent/Model/Environment 摘要和 `GET /api/canvas/functions` 是供已登录用户选择能力的全局目录，不是空间正文，不返回凭据；运行某个 Canvas Function 则必须校验具体画布。
+[账号过滤器](../web/src/main/java/fun/fengwk/kkstudio/web/StudioAccountFilter.java)将 `/api/admin` 纳入管理员边界。未登录返回 401，普通用户直接调用管理接口返回 403。访问未分配、未放置或不存在的工作台资源统一返回 404；不先通过错误详情、版本冲突或幂等回执透露对象存在。写入仍要求现有精确同源检查。成员名单来自 Workspace，批量用户名/启用状态来自账号服务；Workspace 不接管账号表的 SQL。Agent/Model 摘要和 `GET /api/canvas/functions` 是供已登录用户选择能力的目录；Environment 只按所有者授权读取，不返回凭据；运行某个 Canvas Function 则必须校验具体画布。
 
 页面统一 `/workspaces/:workspaceId`，Thread 深链为 `/workspaces/:workspaceId?thread=…`；首选空间仅是按用户保存的提示，必须命中本次成员列表。无成员显示「尚未分配工作空间」，只有归档项则显示归档入口。两种空态都保留账号和设置入口；管理员即便零成员也能进入管理页，普通用户没有创建按钮。对于明确但无权的深链，显示不可访问，不用其他空间冒充目标。
 

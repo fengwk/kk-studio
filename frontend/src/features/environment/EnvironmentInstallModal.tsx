@@ -13,6 +13,7 @@ import {
   INSTALL_OPERATING_SYSTEMS,
   detectInstallOS,
   generateInstallCommand,
+  generateBindCommand,
   generateUninstallCommand,
   type InstallOperatingSystem,
 } from './install-command'
@@ -37,8 +38,7 @@ export interface EnvironmentInstallModalProps {
 }
 
 /**
- * 安装/卸载命令弹窗只选择目标 OS，然后签发一次性安装 code 或直接生成按卡片卸载命令。
- * 卡片配置不在弹窗内编辑；安装脚本由服务端在兑换 code 时写入完整配置与新 token。
+ * 安装/卸载命令弹窗只选择目标 OS；安装脚本不含凭据，绑定码由独立操作签发。
  */
 export function EnvironmentInstallModal({
   environment,
@@ -51,6 +51,7 @@ export function EnvironmentInstallModal({
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
+  const [bindCode, setBindCode] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
   const active = useRef(true)
   const busy = useRef(false)
@@ -94,11 +95,7 @@ export function EnvironmentInstallModal({
         )
         return
       }
-      const issued = await environmentService.createInstallCode(environment.id, version)
-      if (!active.current) return
-      await copyCommand(
-        generateInstallCommand(downloadOrigin, environment.id, os, issued.code),
-      )
+      await copyCommand(generateInstallCommand(downloadOrigin, environment.id, os))
     } catch (err) {
       if (!active.current) return
       if (!uninstall && isConflictError(err)) {
@@ -112,7 +109,38 @@ export function EnvironmentInstallModal({
     }
   }
 
-  /** 冲突刷新只更新期望版本；OS 选择保持不变，重新签发安装 code。 */
+  async function copyBindCommand() {
+    const copied = await copyTextToClipboard(generateBindCommand(window.location.origin, environment.id))
+    if (!active.current) return
+    if (!copied) {
+      setError(t('ai.environment.install.clipboardFailed'))
+      return
+    }
+    setFeedback(t('ai.environment.install.bindCommandCopied'))
+  }
+
+  async function issueBindCode() {
+    if (busy.current || disabled) return
+    busy.current = true
+    setPending(true)
+    setError(null)
+    setBindCode(null)
+    try {
+      const issued = await environmentService.createBindCode(environment.id, version)
+      if (!active.current) return
+      setBindCode(issued.code)
+      setFeedback(t('ai.environment.install.bindCodeIssued'))
+    } catch (err) {
+      if (!active.current) return
+      if (isConflictError(err)) setConflict(presentConflict(err))
+      else setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      busy.current = false
+      if (active.current) setPending(false)
+    }
+  }
+
+  /** 冲突刷新只更新期望版本；OS 选择保持不变。 */
   async function refreshVersion() {
     try {
       const fresh = await environmentService.getEnvironment(environment.id)
@@ -165,9 +193,21 @@ export function EnvironmentInstallModal({
             </p>
           )}
           {!uninstall && (
-            <p className="field-help install-credential-note">
-              {t('ai.environment.install.credentialNote')}
-            </p>
+            <>
+              <p className="field-help install-credential-note">{t('ai.environment.install.credentialNote')}</p>
+              <Button type="button" variant="secondary" onClick={() => void issueBindCode()} disabled={disabled}>
+                {t('ai.environment.install.issueBindCode')}
+              </Button>
+              {bindCode && (
+                <div className="field-help" role="status">
+                  <p>{t('ai.environment.install.bindCodeLabel')}: <code>{bindCode}</code></p>
+                  <p>{t('ai.environment.install.bindCommandLabel')}: <code>{generateBindCommand(window.location.origin, environment.id)}</code></p>
+                  <Button type="button" variant="secondary" onClick={() => void copyBindCommand()}>
+                    {t('ai.environment.install.copyBindCommand')}
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </div>
         <div className="modal-footer">

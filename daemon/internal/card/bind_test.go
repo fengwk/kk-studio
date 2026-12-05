@@ -1,0 +1,163 @@
+package card
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+const testEnvironmentID = "123e4567-e89b-12d3-a456-426614174000"
+const testEnvironmentID2 = "123e4567-e89b-12d3-a456-426614174001"
+const testEnvironmentID3 = "123e4567-e89b-12d3-a456-426614174002"
+const testBindToken = "daemon-token-for-tests"
+const testPublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+func newTestStore(t *testing.T) Store {
+	t.Helper()
+	store, err := NewStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store
+}
+
+func bindResponse(id, name, token string) []byte {
+	data, _ := json.Marshal(map[string]string{
+		"environmentId": id, "environmentName": name,
+		"daemonToken": token, "studioPublicKey": testPublicKey,
+	})
+	return data
+}
+
+func TestBindPostsTrustedRequestAndCreatesCard(t *testing.T) {
+	store := newTestStore(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/daemon/bind" {
+			t.Errorf("request = %s %s, want POST /api/daemon/bind", r.Method, r.URL.Path)
+		}
+		if got := r.Header.Get("Content-Type"); got != "application/json" {
+			t.Errorf("Content-Type = %q, want application/json", got)
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode bind request: %v", err)
+		}
+		if body["environmentId"] != testEnvironmentID || body["bindCode"] != "one-time-code" {
+			t.Errorf("request body = %#v", body)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(bindResponse(testEnvironmentID, "Production", testBindToken))
+	}))
+	defer server.Close()
+
+	readCodeCalls := 0
+	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+		readCodeCalls++
+		return "one-time-code", nil
+	})
+	if err != nil {
+		t.Fatalf("Bind() error = %v", err)
+	}
+	if readCodeCalls != 1 {
+		t.Fatalf("readCode called %d times, want once", readCodeCalls)
+	}
+	running, err := store.Open(testEnvironmentID)
+	if err != nil {
+		t.Fatalf("Open() after bind: %v", err)
+	}
+	defer running.Close()
+	if running.Metadata.EnvironmentName != "Production" || running.Metadata.StudioOrigin != server.URL {
+		t.Errorf("metadata = %#v", running.Metadata)
+	}
+	if running.Token() != testBindToken {
+		t.Error("card did not persist the issued token")
+	}
+	if err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) {
+		t.Fatal("must not redeem a binding code for an existing card")
+		return "", nil
+	}); !errors.Is(err, ErrAlreadyBound) {
+		t.Fatalf("rebinding an existing card: %v", err)
+	}
+}
+
+func TestBindRejectsUntrustedHTTPBeforeReadingCode(t *testing.T) {
+	store := newTestStore(t)
+	called := false
+	err := store.Bind(context.Background(), "http://studio.example.test", testEnvironmentID, func() (string, error) {
+		called = true
+		return "should-not-be-read", nil
+	})
+	if err == nil || called {
+		t.Fatalf("Bind() error = %v, readCode called = %v; want rejection before reading code", err, called)
+	}
+}
+
+func TestBindUnauthorizedIsSanitized(t *testing.T) {
+	store := newTestStore(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("peer-secret-response"))
+	}))
+	defer server.Close()
+	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	if !errors.Is(err, ErrBindCodeInvalid) || strings.Contains(err.Error(), "peer-secret-response") {
+		t.Fatalf("Bind() error = %v, want sanitized ErrBindCodeInvalid", err)
+	}
+	assertCardAbsent(t, store, testEnvironmentID)
+}
+
+func TestBindDoesNotFollowCrossOriginRedirect(t *testing.T) {
+	var destinationRequests atomic.Int32
+	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		destinationRequests.Add(1)
+	}))
+	defer destination.Close()
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", destination.URL+"/stolen")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+	}))
+	defer source.Close()
+	store := newTestStore(t)
+	err := store.Bind(context.Background(), source.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	if err == nil || !strings.Contains(err.Error(), "redirects are not followed") {
+		t.Fatalf("Bind() error = %v, want redirect rejection", err)
+	}
+	if got := destinationRequests.Load(); got != 0 {
+		t.Fatalf("redirect destination received %d requests, want none", got)
+	}
+	assertCardAbsent(t, store, testEnvironmentID)
+}
+
+func TestBindMalformedSuccessIsSanitizedAndAtomic(t *testing.T) {
+	store := newTestStore(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"environmentId":"` + testEnvironmentID + `","daemonToken":"peer-secret`))
+	}))
+	defer server.Close()
+	err := store.Bind(context.Background(), server.URL, testEnvironmentID, func() (string, error) { return "code", nil })
+	if err == nil || strings.Contains(err.Error(), "peer-secret") {
+		t.Fatalf("Bind() error = %v, want sanitized malformed-response error", err)
+	}
+	assertCardAbsent(t, store, testEnvironmentID)
+}
+
+func assertCardAbsent(t *testing.T, store Store, id string) {
+	t.Helper()
+	root, err := store.root(false)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return
+		}
+		t.Fatalf("card storage: %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, id)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("card destination exists or could not be checked: %v", err)
+	}
+}
