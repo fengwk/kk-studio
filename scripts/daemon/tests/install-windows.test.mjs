@@ -63,6 +63,8 @@ describe('Windows installer surface: public entry, UUID helper and PowerShell 5.
       'no mutable "latest" release',
       'no backup',
       'no automatic rollback',
+      '[-DeleteCardData]',
+      'Pass -DeleteCardData to explicitly remove',
       'Task Scheduler does not capture daemon stdout/stderr',
       'best effort settings',
     ])
@@ -168,7 +170,8 @@ describe('Windows installer security: card isolation, credentials and task owner
 
   it('rejects removed config inputs and unknown or misplaced options', () => {
     assertIncludesAll(functionBody('Assert-OptionSet'), [
-      '$script:InstallParameterNames',
+      '$script:InstallParameterNames + "DeleteCardData"',
+      '$script:InvocationParameters.ContainsKey($name)',
       '$Allowed -notcontains $name',
       'does not accept -$name',
     ])
@@ -176,10 +179,29 @@ describe('Windows installer security: card isolation, credentials and task owner
     assertIncludesAll(install, ['Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames'])
     const update = functionBody('Invoke-Update')
     assertIncludesAll(update, ['Assert-OptionSet -ForCommand "update" -Allowed $script:UpdateParameterNames'])
-    for (const name of ['Invoke-Status', 'Invoke-Uninstall']) {
-      assertIncludesAll(functionBody(name), [`Assert-OptionSet -ForCommand `, '-Allowed @("EnvironmentId")'])
-    }
+    assertIncludesAll(functionBody('Invoke-Status'), ['Assert-OptionSet -ForCommand ', '-Allowed @("EnvironmentId")'])
+    assertIncludesAll(functionBody('Invoke-Uninstall'), [
+      'Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")',
+    ])
     assert.doesNotMatch(scriptText(), /ConfigFile|TokenFile/)
+  })
+
+  it('detects unsupported global install files without deleting them and deletes card data only under the held lock', () => {
+    const baseline = functionBody('Assert-SupportedInstallBaseline')
+    assertIncludesAll(baseline, ['daemon.json', 'daemon.token', '不受支持的旧版全局 Daemon 安装', '未清理或修改旧数据'])
+    assertIncludesNone(baseline, ['Remove-Item', 'Move-Item'])
+    const remove = functionBody('Remove-CardData')
+    assertIncludesAll(remove, [
+      'Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force',
+      'daemon.lock',
+      'install.lock',
+      'last-operation.json',
+      'Remove-CardDataItem -Item $item',
+    ])
+    const item = functionBody('Remove-CardDataItem')
+    assertInOrder(item, 'ReparsePoint', '[IO.Directory]::Delete($Item.FullName, $false)', 'return', 'Get-ChildItem')
+    assertIncludesNone(item, ['-Recurse'])
+    assertInOrder(functionBody('Invoke-Main'), 'Remove-CardData', 'Write-LastOperation -Result "succeeded"')
   })
 
   it('owns the task through an exact per-user, per-card marker', () => {

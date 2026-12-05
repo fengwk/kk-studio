@@ -1,0 +1,681 @@
+package fun.fengwk.kkstudio.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.common.result.TextResultContent;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
+import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
+import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCall;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityCatalog;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
+import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
+import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
+import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
+import fun.fengwk.kkstudio.mux.MuxException;
+import fun.fengwk.kkstudio.mux.MuxStream;
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
+import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.web.environment.DaemonBinary;
+
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
+
+/**
+ * Exercises scoped env.exec through the production CLI, native process.exec, Studio, and Daemons.
+ */
+class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
+
+  private static final UUID ADMIN_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final String PASSWORD = "kkstudio";
+
+  @LocalServerPort private int port;
+  @Autowired private EnvironmentDaemonServer daemonServer;
+  @MockitoSpyBean private RelayConnections relayConnections;
+  @Autowired private HarnessStore store;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private ChatSpaceService chatSpaces;
+  @Autowired private StudioAccountService accounts;
+  @Autowired private JsonMapper mapper;
+
+  @Test
+  void realCliExecStreamsAndRejectsCrossSpaceAndInactiveExecution(@TempDir Path temp)
+      throws Exception {
+    URI studio = URI.create("http://127.0.0.1:" + port);
+    HttpClient http = HttpClient.newHttpClient();
+    StudioAccountService.Login admin = accounts.login("kkstudio", PASSWORD);
+    accounts.create("env-exec-outsider", PASSWORD, StudioRole.USER);
+    StudioAccountService.Login outsiderLogin = accounts.login("env-exec-outsider", PASSWORD);
+
+    Environment fixtureSource = createEnvironment(http, studio, admin.token(), "env-exec-source");
+    Environment fixtureTarget = createEnvironment(http, studio, admin.token(), "env-exec-target");
+    Environment crossSpaceTarget =
+        createEnvironment(http, studio, outsiderLogin.token(), "env-exec-private-target");
+
+    Path binary =
+        DaemonBinary.build(
+            Path.of("..").toAbsolutePath().normalize(),
+            temp.resolve("kk-cli" + (isWindows() ? ".exe" : "")));
+    Path sourceWorkdir = Files.createDirectory(temp.resolve("source-workspace"));
+    Path targetWorkdir = Files.createDirectory(temp.resolve("target-workspace"));
+    Path crossSpaceWorkdir = Files.createDirectory(temp.resolve("private-workspace"));
+    Path cardRoot = temp.resolve("cards");
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), fixtureSource));
+    DaemonBinary.provisionCard(cardRoot, bind(http, studio, admin.token(), fixtureTarget));
+    DaemonBinary.provisionCard(
+        cardRoot, bind(http, studio, outsiderLogin.token(), crossSpaceTarget));
+
+    try (DaemonProcess source = startDaemon(binary, fixtureSource, cardRoot, sourceWorkdir);
+        DaemonProcess target = startDaemon(binary, fixtureTarget, cardRoot, targetWorkdir);
+        DaemonProcess privateTarget =
+            startDaemon(binary, crossSpaceTarget, cardRoot, crossSpaceWorkdir)) {
+      awaitReady(fixtureSource.id());
+      awaitReady(fixtureTarget.id());
+      awaitReady(crossSpaceTarget.id());
+
+      UUID space = chatSpaces.create(ADMIN_ID, "env-exec-" + UUID.randomUUID()).id();
+      Seed seed = seedRunningShell(fixtureSource.id().value(), space);
+      claimToolWork(seed, fixtureSource.id().value());
+      registerExecution(seed, fixtureSource.id().value());
+
+      CapabilityOutcome execution =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              targetWorkdir,
+              seed,
+              "printf 'target-stdout\\n'; printf 'target-stderr\\n' >&2; exit 7");
+      assertTrue(execution.error(), "the remote exit status must make process.exec fail");
+      execution.assertCapabilityFailure();
+      String output = execution.text();
+      assertTrue(output.contains("target-stdout"), output);
+      assertTrue(output.contains("target-stderr"), output);
+      assertTrue(output.contains("7"), output);
+      assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
+
+      CapabilityOutcome success =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              targetWorkdir,
+              seed,
+              "printf 'target-success\\n'");
+      assertFalse(success.error(), "a zero remote exit status must succeed");
+      assertTrue(success.text().contains("target-success"));
+      assertEquals(2L, acknowledgedRemoteCount(seed, fixtureTarget.id()));
+
+      var relayOpens = new ConcurrentLinkedQueue<RelayOpen>();
+      doAnswer(
+              call -> {
+                Daemon daemon = call.getArgument(0);
+                byte[] parameters = call.getArgument(1);
+                MuxStream stream = (MuxStream) call.callRealMethod();
+                JsonNode metadata = mapper.readTree(parameters);
+                if (fixtureTarget.id().value().equals(daemon.environmentId())
+                    && "EXEC".equals(metadata.path("operation").asText())) {
+                  JsonNode scope = metadata.path("execGrant");
+                  relayOpens.add(
+                      new RelayOpen(
+                          stream,
+                          scope.path("operationId").asText(),
+                          scope.path("statusOnly").asBoolean()));
+                }
+                return stream;
+              })
+          .when(relayConnections)
+          .open(any(Daemon.class), any(byte[].class));
+
+      Path marker = targetWorkdir.resolve("exec-accepted.marker");
+      CompletableFuture<CapabilityOutcome> cut =
+          invokeProcessExecAsync(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              targetWorkdir,
+              seed,
+              "printf 'accepted\\n' >> "
+                  + shellQuote(marker.toAbsolutePath().toString())
+                  + "; sleep 30; exit 23");
+      awaitMarker(marker);
+      RelayOpen start = awaitRelayOpen(relayOpens, relay -> !relay.statusOnly());
+      assertFalse(start.operationId().isBlank(), "EXEC start must carry an operationId");
+      start.stream().reset(MuxException.CANCEL, "controlled integration-test relay cut");
+
+      CapabilityOutcome cutResult = cut.get(30, TimeUnit.SECONDS);
+      assertTrue(cutResult.error(), "a terminated remote process has no known exit code");
+      cutResult.assertCapabilityFailure();
+      assertTrue(cutResult.text().contains("command outcome is unknown"), cutResult.text());
+      assertEquals(List.of("accepted"), Files.readAllLines(marker));
+      var status = awaitRelayOpen(relayOpens, RelayOpen::statusOnly);
+      assertEquals(start.operationId(), status.operationId());
+      assertEquals(
+          1,
+          relayOpens.stream().filter(relay -> !relay.statusOnly()).count(),
+          "the CLI must not retry EXEC start after relay loss");
+      assertTrue(
+          relayOpens.stream()
+              .filter(RelayOpen::statusOnly)
+              .allMatch(relay -> start.operationId().equals(relay.operationId())));
+      assertRemoteExit(seed, fixtureTarget.id(), ExecutionExitState.REMOTE_ACKNOWLEDGED);
+      assertEquals(3L, acknowledgedRemoteCount(seed, fixtureTarget.id()));
+
+      CapabilityOutcome denied =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              crossSpaceTarget.id(),
+              crossSpaceWorkdir,
+              seed,
+              "printf 'must-not-run\\n'");
+      assertTrue(denied.error(), "Studio must reject a target outside the source channel access");
+      denied.assertCapabilityFailure();
+      assertFalse(denied.text().contains("must-not-run"));
+      assertFalse(
+          hasAcknowledgedRemote(seed, crossSpaceTarget.id()),
+          "an inaccessible target must never report a remote execution exit");
+
+      long remoteCountBeforeInactive = remoteFactCount(seed);
+      CapabilityOutcome invalidWorkdir =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              Path.of("relative"),
+              seed,
+              "exit 0");
+      invalidWorkdir.assertCapabilityFailure();
+      assertTrue(invalidWorkdir.text().contains("invalid execution command arguments"));
+      assertEquals(remoteCountBeforeInactive, remoteFactCount(seed));
+      store.transaction(
+          tx -> {
+            var thread = tx.threads().lock(seed.threadId()).orElseThrow();
+            tx.threads()
+                .update(
+                    thread.reserveCommandSequencesAndSetControl(
+                        1, ThreadExecutionControl.STOPPED, tx.now()));
+            return null;
+          });
+      CapabilityOutcome inactive =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              targetWorkdir,
+              seed,
+              "printf 'inactive-must-not-run\\n'");
+      assertTrue(inactive.error(), "a stopped source execution must no longer be authorized");
+      inactive.assertCapabilityFailure();
+      assertFalse(inactive.text().contains("inactive-must-not-run"));
+      assertEquals(
+          remoteCountBeforeInactive,
+          remoteFactCount(seed),
+          "inactive execution must be denied before creating a child execution fact");
+    }
+  }
+
+  private Environment createEnvironment(HttpClient http, URI studio, String token, String name)
+      throws Exception {
+    HttpRequest request =
+        HttpRequest.newBuilder(studio.resolve("/api/platform/environments"))
+            .timeout(Duration.ofSeconds(15))
+            .header("Origin", studio.toString())
+            .header("Cookie", StudioBrowserSession.COOKIE + "=" + token)
+            .header("Content-Type", "application/json")
+            .POST(
+                HttpRequest.BodyPublishers.ofString(
+                    mapper.writeValueAsString(
+                        Map.of(
+                            "name", name, "daemonConfig", Map.of("studioUrl", studio.toString())))))
+            .build();
+    HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
+    assertEquals(201, response.statusCode(), response.body());
+    var json = mapper.readTree(response.body());
+    return new Environment(
+        EnvironmentId.parse(json.path("id").asText()), json.path("version").asText());
+  }
+
+  private DaemonBinary.BoundCard bind(
+      HttpClient http, URI studio, String token, Environment environment) throws Exception {
+    return DaemonBinary.bind(
+        http,
+        studio,
+        StudioBrowserSession.COOKIE + "=" + token,
+        environment.id().value().toString(),
+        environment.version());
+  }
+
+  private DaemonProcess startDaemon(
+      Path binary, Environment environment, Path cardRoot, Path workdir) throws IOException {
+    ProcessBuilder builder =
+        new ProcessBuilder(
+            binary.toString(),
+            "daemon",
+            "start",
+            environment.id().value().toString(),
+            "--card-root",
+            cardRoot.toAbsolutePath().toString());
+    builder.directory(workdir.toFile());
+    builder.environment().put("HOME", workdir.toString());
+    builder.environment().put("USERPROFILE", workdir.toString());
+    builder.environment().remove("GODEBUG");
+    Path log = workdir.resolve("daemon.log");
+    builder.redirectErrorStream(true).redirectOutput(log.toFile());
+    return new DaemonProcess(builder.start());
+  }
+
+  private void awaitReady(EnvironmentId environment) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+    while (System.nanoTime() < deadline && daemonServer.connectionIdentity(environment).isEmpty()) {
+      Thread.sleep(50);
+    }
+    assertTrue(
+        daemonServer.connectionIdentity(environment).isPresent(),
+        "real daemon did not become READY: " + environment);
+  }
+
+  private Seed seedRunningShell(UUID environment, UUID space) {
+    UUID sessionId = UUID.randomUUID();
+    UUID rootId = UUID.randomUUID();
+    UUID turnStartId = UUID.randomUUID();
+    UUID userEntryId = UUID.randomUUID();
+    UUID assistantId = UUID.randomUUID();
+    UUID threadId = UUID.randomUUID();
+    UUID invocationId = UUID.randomUUID();
+    UUID turnId = UUID.randomUUID();
+    UUID parentExecutionId = UUID.randomUUID();
+    UUID remoteId = UUID.randomUUID();
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = 'default-assistant'",
+            UUID.class,
+            ADMIN_ID);
+    UUID agentOwnerId =
+        jdbc.queryForObject("select owner_user_id from agent where id = ?", UUID.class, agentId);
+    var settings = StoreTestSupport.branchSettings();
+    var identity =
+        new TurnIdentity(
+            turnId,
+            ADMIN_ID,
+            new TurnIdentity.AgentSnapshot(
+                agentId, agentOwnerId, "fixture-v1", "builtin", settings, "{}"),
+            new TurnIdentity.Placement(environment, "/workspace"),
+            "chat-space-member",
+            userEntryId);
+    var turnStart =
+        new TurnStartPayload(
+            TurnStartReason.INPUT,
+            settings,
+            threadId,
+            StoreTestSupport.CONTEXT_WINDOW,
+            StoreTestSupport.MAX_OUTPUT_TOKENS,
+            null,
+            null,
+            new TurnCapabilities(List.of()),
+            identity);
+    var binding = shellBinding(environment);
+    var now = StoreTestSupport.T1;
+    var invocation =
+        new ToolInvocation(
+            invocationId,
+            threadId,
+            turnStartId,
+            assistantId,
+            0,
+            new ToolCall("shell-call", "shell", "{}"),
+            binding,
+            ToolInvocationStatus.READY,
+            0,
+            null,
+            null,
+            null,
+            now,
+            now);
+    UUID ownerLease = UUID.randomUUID();
+    store.transaction(
+        tx -> {
+          tx.sessions().insert(StoreTestSupport.session(sessionId));
+          tx.entries().insert(StoreTestSupport.rootEntry(rootId, sessionId));
+          tx.entries().insert(new Entry(turnStartId, sessionId, rootId, turnStart, now));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      userEntryId,
+                      sessionId,
+                      turnStartId,
+                      StoreTestSupport.userMessagePayload(),
+                      now));
+          tx.entries()
+              .insert(
+                  new Entry(
+                      assistantId,
+                      sessionId,
+                      userEntryId,
+                      StoreTestSupport.assistantPayloadForTool("shell", "shell-call"),
+                      now));
+          tx.threads()
+              .insert(
+                  StoreTestSupport.threadState(
+                      threadId, sessionId, assistantId, 1, 0, StoreTestSupport.T0, now));
+          tx.tools().insert(List.of(invocation));
+          tx.work()
+              .request(
+                  new WorkTarget(WorkTargetType.TOOL, invocationId), EnvironmentId.of(environment));
+          return null;
+        });
+    jdbc.update(
+        "insert into chat_space_item (chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id) values (?, ?, 0, ?, '/workspace', ?)",
+        space,
+        sessionId,
+        environment,
+        ADMIN_ID);
+    return new Seed(
+        sessionId, threadId, invocationId, turnId, parentExecutionId, remoteId, ownerLease);
+  }
+
+  private void claimToolWork(Seed seed, UUID environment) {
+    UUID ownerNode =
+        jdbc.queryForObject(
+            "select owner_node_id from environment_connection where environment_id = ?",
+            UUID.class,
+            environment);
+    store.transaction(
+        tx -> {
+          tx.tools().lock(seed.invocationId()).orElseThrow();
+          var invocation = tx.tools().find(seed.invocationId()).orElseThrow();
+          var approved = invocation.markApprovalNotRequired(tx.now());
+          tx.tools().update(List.of(approved));
+          tx.tools().update(List.of(approved.markRunning(tx.now())));
+          return null;
+        });
+    var claim =
+        store
+            .transaction(
+                tx ->
+                    tx.work()
+                        .claimNext(
+                            WorkTargetType.TOOL,
+                            seed.ownerLease(),
+                            Duration.ofMinutes(30),
+                            ownerNode))
+            .orElseThrow();
+    store.transaction(
+        tx -> {
+          tx.threads().lock(seed.threadId()).orElseThrow();
+          ExecutionExitLedger.register(
+              tx,
+              seed.parentExecutionId(),
+              seed.threadId(),
+              seed.invocationId(),
+              1,
+              claim.leaseToken(),
+              ExecutionExitKind.TOOL,
+              null);
+          ExecutionExitLedger.register(
+              tx,
+              seed.remoteId(),
+              seed.threadId(),
+              seed.invocationId(),
+              1,
+              claim.leaseToken(),
+              ExecutionExitKind.REMOTE,
+              seed.parentExecutionId(),
+              EnvironmentId.of(environment));
+          return null;
+        });
+  }
+
+  private CapabilityOutcome invokeProcessExec(
+      EnvironmentId source,
+      Path binary,
+      Path sourceWorkdir,
+      EnvironmentId target,
+      Path workdir,
+      Seed seed,
+      String command)
+      throws Exception {
+    return invokeProcessExecAsync(source, binary, sourceWorkdir, target, workdir, seed, command)
+        .get(100, TimeUnit.SECONDS);
+  }
+
+  private CompletableFuture<CapabilityOutcome> invokeProcessExecAsync(
+      EnvironmentId source,
+      Path binary,
+      Path sourceWorkdir,
+      EnvironmentId target,
+      Path workdir,
+      Seed seed,
+      String command)
+      throws Exception {
+    var execution = new Execution(seed.remoteId(), seed.turnId());
+    var request =
+        new EnvironmentCapabilityExecutionRequest(
+            EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.PROCESS_EXEC),
+            new EnvironmentCapabilityCall(
+                UUID.randomUUID().toString(),
+                mapper.writeValueAsString(
+                    Map.of(
+                        "command",
+                        shellQuote(binary.toAbsolutePath().toString())
+                            + " env exec --env "
+                            + target.value()
+                            + " --workdir "
+                            + shellQuote(workdir.toString())
+                            + " -- sh -c "
+                            + shellQuote(command),
+                        "workdir",
+                        sourceWorkdir.toAbsolutePath().toString()))),
+            Duration.ofSeconds(90),
+            execution);
+    var done = new CompletableFuture<CapabilityOutcome>();
+    daemonServer.invoke(
+        source,
+        request,
+        new EnvironmentCapabilityExecutionListener() {
+          @Override
+          public void onComplete(EnvironmentCapabilityResult result) {
+            done.complete(new CapabilityOutcome(result, null));
+          }
+
+          @Override
+          public void onError(Throwable error) {
+            done.complete(new CapabilityOutcome(null, error));
+          }
+
+          @Override
+          public void onExitConfirmed() {}
+        });
+    return done;
+  }
+
+  private void awaitMarker(Path marker) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (System.nanoTime() < deadline && !Files.isRegularFile(marker)) {
+      Thread.sleep(20);
+    }
+    assertTrue(Files.isRegularFile(marker), "remote command was not accepted before the timeout");
+  }
+
+  private RelayOpen awaitRelayOpen(
+      ConcurrentLinkedQueue<RelayOpen> opens, Predicate<RelayOpen> predicate) throws Exception {
+    long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
+    while (System.nanoTime() < deadline) {
+      for (RelayOpen open : opens) {
+        if (predicate.test(open)) {
+          return open;
+        }
+      }
+      Thread.sleep(20);
+    }
+    throw new AssertionError("expected EXEC relay open was not observed before the timeout");
+  }
+
+  private long acknowledgedRemoteCount(Seed seed, EnvironmentId environment) {
+    return store.readSnapshot(
+        tx ->
+            tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                .filter(fact -> environment.equals(fact.environmentId()))
+                .filter(fact -> fact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED)
+                .count());
+  }
+
+  private record RelayOpen(MuxStream stream, String operationId, boolean statusOnly) {}
+
+  private record CapabilityOutcome(EnvironmentCapabilityResult result, Throwable failure) {
+    boolean error() {
+      return failure != null || result.error();
+    }
+
+    String text() {
+      if (failure != null) {
+        return failure.getMessage();
+      }
+      return ((TextResultContent) result.contents().getFirst()).text();
+    }
+
+    void assertCapabilityFailure() {
+      assertInstanceOf(EnvironmentCapabilityFailedException.class, failure);
+    }
+  }
+
+  private ToolBinding shellBinding(UUID environment) {
+    var descriptor =
+        new ToolDescriptor(
+            "shell",
+            "shell",
+            "shell",
+            new InputSchema("arguments", Map.of(), Set.of(), false),
+            ToolSideEffect.READ_ONLY,
+            Duration.ofSeconds(90));
+    return new ToolBinding(
+        new AgentToolDefinition(descriptor, ToolVisibility.SELECTABLE),
+        StoreTestSupport.hostBinding().contributor(),
+        EnvironmentSupport.REQUIRED,
+        EnvironmentId.of(environment),
+        "source");
+  }
+
+  private boolean hasAcknowledgedRemote(Seed seed, EnvironmentId environment) {
+    return store.readSnapshot(
+        tx ->
+            tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                .anyMatch(
+                    fact ->
+                        environment.equals(fact.environmentId())
+                            && fact.state() == ExecutionExitState.REMOTE_ACKNOWLEDGED));
+  }
+
+  private long remoteFactCount(Seed seed) {
+    return store.readSnapshot(tx -> tx.exits().loadRemote(seed.invocationId(), 1).size());
+  }
+
+  private void assertRemoteExit(Seed seed, EnvironmentId environment, ExecutionExitState expected) {
+    boolean recorded =
+        store.readSnapshot(
+            tx ->
+                tx.exits().loadRemote(seed.invocationId(), 1).stream()
+                    .anyMatch(
+                        fact ->
+                            environment.equals(fact.environmentId()) && fact.state() == expected));
+    assertTrue(recorded, "expected " + expected + " receipt for target " + environment);
+  }
+
+  private void registerExecution(Seed seed, UUID environment) {
+    var fact = store.readSnapshot(tx -> tx.exits().find(seed.remoteId()).orElseThrow());
+    assertEquals(environment, fact.environmentId().value());
+    assertEquals(seed.parentExecutionId(), fact.parentExecutionId());
+  }
+
+  private static String shellQuote(String value) {
+    return "'" + value.replace("'", "'\\''") + "'";
+  }
+
+  private static boolean isWindows() {
+    return System.getProperty("os.name").toLowerCase().contains("win");
+  }
+
+  private record Environment(EnvironmentId id, String version) {}
+
+  private record Seed(
+      UUID sessionId,
+      UUID threadId,
+      UUID invocationId,
+      UUID turnId,
+      UUID parentExecutionId,
+      UUID remoteId,
+      UUID ownerLease) {}
+
+  private record DaemonProcess(Process process) implements AutoCloseable {
+    @Override
+    public void close() throws Exception {
+      process.destroy();
+      if (!process.waitFor(20, TimeUnit.SECONDS)) {
+        process.destroyForcibly();
+        assertTrue(process.waitFor(10, TimeUnit.SECONDS), "daemon process did not stop");
+      }
+    }
+  }
+}

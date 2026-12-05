@@ -2,7 +2,7 @@
 
 Environment Daemon 是部署在目标宿主上的 Go 独立进程，负责把 Platform 的能力调用安全地执行在该主机的文件系统、进程与工具链中，并托管 code-server IDE。控制连接只承载协议与数据；连接中断后，进程内已接受的任务仍由同一 Daemon 管理。每个 Environment 使用自己的配置、注册凭据、运行数据与 Daemon 实例。安装与运行入口见 [Environment Daemon 安装与运行](../operations/environment-daemon.md)；模型工具契约见 [内置工具](builtin-tools.md)。
 
-Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一可执行文件 `kk-cli`；扩展宿主桥接使用 JavaScript，随 IDE 扩展目录一起分发。发行归档中的 Node 和 ripgrep 属于受管 code-server，分别用于运行 IDE 和支持工作区搜索、快速打开。目标主机无需安装 Go、JDK、Node 或 ripgrep；Bash 与配置中的语言服务器由宿主提供。
+Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为唯一可执行文件 `kk-cli`；扩展宿主桥接使用 JavaScript，随 IDE 扩展目录一起分发。发行归档复用受管 code-server 的 Node 24 运行 IDE 与 LocalAgent bridge，归档中的 ripgrep 支持工作区搜索、快速打开。目标主机无需安装 Go、JDK、Node 或 ripgrep；Bash 与配置中的语言服务器由宿主提供。
 
 ## 启动与本地状态
 
@@ -16,10 +16,10 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 
 重新绑定会先取得卡片锁，兑换成功后原子替换绑定元数据与 token；正在运行的卡片被拒绝，先停止 Daemon 再重试。`kk-cli daemon start <name|uuid> [--card-root <absolute-dir>] [--runtime-dir <absolute-dir>]` 按 UUID 或精确名称选择卡片，重名时使用 UUID；选项都跟在 selector 后。启动取得 `daemon.lock` 后装配并常驻运行。状态与配置默认目录按卡片隔离；OS 服务调用同一 `kk-cli daemon start` 命令。
 
-发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
+发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`，LocalAgent bridge 和 Node 许可证位于 `runtime/localagent/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
-`plugin list|call`。命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
+`plugin list|call`。常规执行期命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
 以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
@@ -34,8 +34,9 @@ Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`�
 Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
 
 - `kk-cli mcp list [<server>]` 和 `kk-cli plugin list [<plugin>]` 输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。
-- `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。`--key @path` 读取本地 UTF-8 文本作为参数值，不上传文件原件。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。
-- 成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
+- `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。字符串与枚举参数的 `@path` 读取本地 UTF-8 文本作为参数值；其他声明为文件的参数通过 Studio 授权的签名 PUT 流式上传文件原件，不把文件内容放入命令行参数。
+- 文件参数上传完成并校验 S1 完整状态、大小与 SHA-256 后，调用参数使用操作范围内的 `resource://files/<id>` 引用；数组文件参数使用单项列表。上传失败会过期或释放已知操作资源；操作过期时间为 5 分钟，并由 sweeper 清理，节点丢失后 Durable Storage 仍独立清理对象。调用状态查询只查询原操作，不重放调用；回执仅保存在当前 Daemon 节点。
+- 授权的 staged/session 资源在对应操作范围内保留；Daemon 通过签名 GET 获取资源并校验，再原子发布到受管 Temp。对象存储字节通过直接 HTTP 访问传输，并按已验证元数据校验；输出不包含签名 URL。成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
 
 ## 控制会话与运行时
 
@@ -53,12 +54,14 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 #### `exec` 流契约
 
-[`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)可独立验证；当前生产 relay 尚未接入该处理器。线协议定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
+`kk-cli env exec --env <Environment UUID> --workdir <绝对目录> -- <cmd...>` 通过本机 `POST /v1/exec` 校验执行句柄。源 Daemon 向 Studio 申请仅允许 `exec` 的票据，再经认证的点对点连接执行；CLI 分别输出 stdout/stderr 并以目标退出码退出。不确定结果显示原 `operationId`，不自动重跑命令。CLI 不读取 stdin；`exec` 线协议及本机 IPC 支持有限的可选 stdin 字节。
+
+[`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)使用同一线协议。定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
 
 - 内层流类型为 `exec`、优先级为 2。OPEN 是至多 8 KiB 的 `ExecOpen`，包含 `operationId` 和 `start` 或 `status`。`start` 携带绝对工作目录、原样 argv、可选的有限字节 stdin；目标不拼接 shell 命令或传递执行句柄。ACK 无负载，只表示接受流，不证明进程已经启动。
-- 目标用票据方提供的执行 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
+- 目标用 Studio 票据绑定的执行 ID、回合 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
-- 回执按执行 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
+- 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
 
 连接同一 Studio 节点的点对点端点可优先使用 WebRTC DataChannel；跨 Studio 节点走签名单跳中转。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。
 
@@ -119,7 +122,7 @@ macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与
 
 ## 受管 IDE
 
-IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 的 Node 运行时属于 IDE 发行文件，不承载 Daemon 逻辑。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
+IDE 由 Daemon 管理 code-server 进程与视图生命周期，相关代码位于 [`internal/ide`](../../daemon/internal/ide/)。IDE HTTP 请求和 WebSocket 数据经 transport 与控制连接复用转发。本地视图取消时，transport 立即让 IDE 流的写入超时，以解除流控阻塞，无需等待对端回帧；请求退出前等待已启动的期限回调结束，再释放视图租约。JavaScript 扩展位于 [`ide-extension/`](../../daemon/ide-extension/)，通过 loopback 桥接与 Daemon 通信，使用 VS Code 公共 API 管理终端、工作区、脏文档、恢复内容与窄屏布局。code-server 随附的 Node 运行 IDE 与 LocalAgent bridge；Daemon 和监管器仍由 `kk-cli` 承担。视图绑定、租约和浏览器入口见 [IDE 模块](ide.md)。
 
 ## 开发与验证
 

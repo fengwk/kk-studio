@@ -40,6 +40,7 @@ import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlobState;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageMediaFacts;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageUpload;
+import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Reference;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -286,6 +287,21 @@ public class StorageUploadService {
    * @param maxBytes 允许的最大字节数
    */
   public StagedUpload stage(String filename, String mediaType, InputStream content, long maxBytes) {
+    return stage(filename, mediaType, content, maxBytes, null);
+  }
+
+  /** Rechecks host bytes against publication facts before staging or deduplicating a Blob. */
+  public StagedUpload stageTemp(Reference receipt, InputStream content) {
+    return stage(
+        receipt.filename(),
+        receipt.mediaType(),
+        content,
+        Math.max(1, receipt.sizeBytes()),
+        new FileFacts(receipt.sizeBytes(), receipt.sha256()));
+  }
+
+  private StagedUpload stage(
+      String filename, String mediaType, InputStream content, long maxBytes, FileFacts expected) {
     rejectActiveTransaction();
     Objects.requireNonNull(content, "content must not be null");
     if (maxBytes <= 0) {
@@ -313,12 +329,17 @@ public class StorageUploadService {
           output.write(buffer, 0, read);
         }
       }
+      var actual = new FileFacts(total, HexFormat.of().formatHex(digest.digest()));
+      if (expected != null && !expected.equals(actual)) {
+        throw DomainException.conflict(
+            "TEMP_CONTENT_CHANGED", "Temp bytes no longer match the publication");
+      }
       validateSize(total);
       return stageSpooled(
           normalizedFilename,
           normalizedMediaType,
           spool,
-          new FileFacts(total, HexFormat.of().formatHex(digest.digest())),
+          actual,
           settingsSnapshot.get().storageMedia().uploadExpiresSeconds());
     } catch (IOException error) {
       throw new UncheckedIOException("failed to spool staged content", error);

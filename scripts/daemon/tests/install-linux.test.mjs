@@ -52,7 +52,9 @@ function withInstall(body) {
         '--version', overrides.version ?? '1.2.0',
       ], { extraEnv }),
       status: (environmentId = ENVIRONMENT_ID) => fixture.run(['status', '--env', environmentId]),
-      uninstall: (environmentId = ENVIRONMENT_ID) => fixture.run(['uninstall', '--env', environmentId]),
+      uninstall: (environmentId = ENVIRONMENT_ID, deleteCardData = false) => fixture.run([
+        'uninstall', '--env', environmentId, ...(deleteCardData ? ['--delete-card-data'] : []),
+      ]),
     }
     return body(context)
   })
@@ -447,6 +449,47 @@ exec "${realMv}" "$@"
       assert.equal(lastOperation(fixture).result, 'succeeded')
       // 再次卸载保持成功且不虚构错误。
       assert.equal(uninstall().status, 0)
+    }))
+
+  it('explicitly deletes only this card data when requested, keeping the active lock and result record', () =>
+    withInstall(({ fixture, install, uninstall }) => {
+      assert.equal(install().status, 0)
+      const root = envRoot(fixture)
+      mkdirSync(path.join(root, 'ide/nested'), { recursive: true, mode: 0o700 })
+      chmodSync(path.join(root, 'ide'), 0o700)
+      writeFileSync(path.join(root, 'ide/nested/user.txt'), 'card data')
+      // Preserve lock names even though the fake CLI fixture does not create kernel lock files.
+      writeFileSync(path.join(root, 'daemon.lock'), '')
+      writeFileSync(path.join(root, 'install.lock'), '')
+      const result = uninstall(ENVIRONMENT_ID, true)
+      assert.equal(result.status, 0, result.stderr)
+      assert.ok(!existsSync(path.join(root, 'daemon.json')))
+      assert.ok(!existsSync(path.join(root, 'daemon.token')))
+      assert.ok(!existsSync(path.join(root, 'ide')))
+      assert.ok(!existsSync(path.join(root, 'skills')))
+      assert.ok(!existsSync(path.join(root, 'lib')))
+      assert.ok(existsSync(path.join(root, 'install.lock')))
+      assert.ok(existsSync(path.join(root, 'last-operation.json')))
+      assert.equal(lastOperation(fixture).result, 'succeeded')
+      assert.ok(!existsSync(path.join(fixture.home, '.local/bin/kk-cli')))
+      assert.ok(!existsSync(unitPath(fixture)))
+    }))
+
+  it('does not modify unsupported global-baseline files', () =>
+    withInstall(({ fixture, install }) => {
+      const config = path.join(fixture.installRoot, 'daemon.json')
+      const token = path.join(fixture.installRoot, 'daemon.token')
+      writeFileSync(config, '{"baseline":"unsupported"}\n', { mode: 0o600 })
+      writeFileSync(token, 'do-not-touch', { mode: 0o600 })
+      const beforeConfig = bytes(config)
+      const beforeToken = bytes(token)
+      const result = install()
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /不受支持的旧版全局 Daemon 安装/)
+      assert.deepEqual(bytes(config), beforeConfig)
+      assert.deepEqual(bytes(token), beforeToken)
+      assert.ok(!existsSync(unitPath(fixture)))
+      assert.ok(!existsSync(path.join(envRoot(fixture), 'lib')))
     }))
 
   it('does not disable an unowned Linux unit', () =>

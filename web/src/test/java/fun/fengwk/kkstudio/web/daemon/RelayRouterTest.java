@@ -68,10 +68,12 @@ class RelayRouterTest {
             target,
             Operation.FILE,
             Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
+            null,
             null);
 
     RelayGrants grants = mock(RelayGrants.class);
     when(grants.reserve(eq(TICKET_REF), eq(ENVIRONMENT), eq(source))).thenReturn(grant);
+    when(grants.isCurrent(target)).thenReturn(true);
     AtomicBoolean revoked = new AtomicBoolean();
     when(grants.allowed(grant)).thenAnswer(ignored -> !revoked.get());
     ClusterNodeRegistry nodes = mock(ClusterNodeRegistry.class);

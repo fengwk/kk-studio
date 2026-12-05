@@ -18,6 +18,17 @@ import java.util.List;
 class DaemonConfigProtocolMapperTest {
 
   @Test
+  void projectsLocalAgentSessionLimit() {
+    DaemonConfigDTO config =
+        DaemonConfigCodec.read(
+            "{\"studioUrl\":\"https://studio.example\","
+                + "\"localAgent\":{\"maxConcurrentSessions\":12}}");
+
+    DaemonConfiguration protocol = DaemonConfigProtocolMapper.toProtocol(config);
+    assertEquals(12, protocol.getLocalAgent().getMaxConcurrentSessions());
+  }
+
+  @Test
   void projectsMcpTransportsAndOnlyProjectsSecretsFromInternalConfiguration() {
     DaemonConfigDTO config =
         DaemonConfigCodec.read(

@@ -1235,6 +1235,7 @@ class ToolProcessorRecoveryTest {
             claimed,
             fixture.baseline.threadId(),
             1,
+            fixture.baseline.turnStartEntryId(),
             fixture.request,
             new ToolProcessorConfig(
                 ToolProcessorTestSupport.LEASE_CONFIG_PROVIDER,

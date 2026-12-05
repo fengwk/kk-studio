@@ -818,6 +818,24 @@ public final class ControlProtocolValidator {
           "plugin.call" -> {}
       default -> throw new ControlProtocolException("executionCall.operation is not allowed");
     }
+    if (call.hasPluginTransfer()) {
+      var transfer = call.getPluginTransfer();
+      requireUuid(true, transfer.getOperationId(), "executionCall.pluginTransfer.operationId");
+      int count = call.getArgsCount();
+      boolean argsValid =
+          switch (transfer.getPhase()) {
+            case PLUGIN_TRANSFER_RESERVE -> count >= 2 && count <= 33;
+            case PLUGIN_TRANSFER_INVOKE -> count >= 1;
+            case PLUGIN_TRANSFER_ABORT, PLUGIN_TRANSFER_STATUS -> count == 1;
+            default -> false;
+          };
+      if (!"plugin.call".equals(call.getOperation())
+          || !argsValid
+          || call.getArgs(0).indexOf('.') <= 0
+          || call.getArgs(0).endsWith(".")) {
+        throw new ControlProtocolException("executionCall.pluginTransfer is invalid");
+      }
+    }
     if (call.getArgsCount() > 256) {
       throw new ControlProtocolException("executionCall.args exceeds its limit");
     }

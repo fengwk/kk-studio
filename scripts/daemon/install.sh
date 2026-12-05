@@ -17,6 +17,7 @@ VERSION_PATTERN='^[0-9A-Za-z._+-]{1,64}$'
 ACTION=help
 ACTION_LABEL=安装
 ENV_ID=
+DELETE_CARD_DATA=false
 VERSION=
 VERSION_JSON=null
 SEEN_OPTIONS=
@@ -60,7 +61,7 @@ usage() {
 Usage: bash install.sh install --env <UUID> --version <version>
        bash install.sh update --env <UUID> --version <version>
        bash install.sh status --env <UUID>
-       bash install.sh uninstall --env <UUID>
+       bash install.sh uninstall --env <UUID> [--delete-card-data]
        bash install.sh help
 
 Installs, updates, inspects or removes the official Environment Daemon of exactly one Studio
@@ -89,7 +90,9 @@ After publication there is no automatic rollback; rerun the installer to repair 
 last-operation.json holds at most one bounded diagnostic record without secrets.
 
 Uninstall stops and removes only this card's service and program; configuration, credentials,
-skills and other user data remain. It does not delete the Studio card.
+skills and other user data remain by default. Pass --delete-card-data to explicitly remove
+this card's data while retaining the operation-lock files and bounded diagnostic record. It does
+not delete the Studio card.
 
 Status exits 0 when the service is active/loaded, 1 when it is absent, 3 when it is installed
 but inactive/not loaded. Loaded is not a running-process check.
@@ -144,6 +147,14 @@ ensure_private_root() {
   local path=$1
   if [ ! -e "$path" ]; then mkdir -m 0700 "$path" || fail "无法创建受管目录。"; fi
   check_private_directory "$path"
+}
+reject_unsupported_baseline() {
+  local path
+  for path in "$INSTALL_ROOT/daemon.json" "$INSTALL_ROOT/daemon.token"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      fail "检测到不受支持的旧版全局 Daemon 安装（$path）；未清理或修改旧数据。请先人工确认并迁移后重试。"
+    fi
+  done
 }
 check_managed_paths() {
   local path
@@ -713,6 +724,25 @@ cmd_install_arguments() {
 cmd_update_arguments() {
   cmd_install_arguments "$@"
 }
+cmd_uninstall_arguments() {
+  local option
+  while [ $# -gt 0 ]; do
+    option=$1
+    case "$option" in
+      --env)
+        [ -z "$ENV_ID" ] || fail "duplicate option: --env"
+        [ $# -ge 2 ] || fail "missing value for --env"
+        validate_environment_id_value "$2"
+        shift 2 ;;
+      --delete-card-data)
+        [ "$DELETE_CARD_DATA" = false ] || fail "duplicate option: --delete-card-data"
+        DELETE_CARD_DATA=true
+        shift ;;
+      *) fail "unknown option (value not echoed)" ;;
+    esac
+  done
+  [ -n "$ENV_ID" ] || fail "uninstall requires --env <UUID>"
+}
 check_existing_program() {
   if [ "$ACTION" = install ]; then
     if { [ -e "$INSTALLED_LIB" ] || needs_program_restore; } && [ ! -f "$SERVICE_PATH" ] &&
@@ -815,6 +845,17 @@ cmd_status() {
     [ "$loaded" = true ] || return 3
   fi
 }
+remove_card_data() {
+  local path name
+  # The current operation lock remains held. Keep both lock files and the result record so the
+  # installer never unlinks a live lock inode or races another operation by recreating it.
+  for path in "$ENV_ROOT"/* "$ENV_ROOT"/.[!.]* "$ENV_ROOT"/..?*; do
+    [ -e "$path" ] || [ -L "$path" ] || continue
+    name=${path##*/}
+    case "$name" in daemon.lock | install.lock | last-operation.json) continue ;; esac
+    rm -rf "$path" || fail "无法删除卡片数据：$path"
+  done
+}
 cmd_uninstall() {
   ACTION_LABEL=卸载
   stage '1/3 检查环境与输入' input
@@ -838,6 +879,9 @@ cmd_uninstall() {
   fi
   # 只有配置/数据而没有服务定义或程序时无事可做；服务已被移除但 lib 仍残留时仍要完成清理。
   if [ "$has_service" = false ] && [ ! -d "$INSTALLED_LIB" ]; then
+    if [ "$DELETE_CARD_DATA" = true ]; then
+      fail "无法取得卡片操作锁；受管程序不存在，未删除任何卡片数据。"
+    fi
     echo "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
     return 0
   fi
@@ -864,6 +908,7 @@ cmd_uninstall() {
   rm -rf "$WORK_DIR" || fail "无法清理受管暂存。"
   rm -f "$SERVICE_PATH" || fail "无法移除受管服务定义。"
   rm -rf "$INSTALLED_LIB" || fail "无法移除受管程序目录。"
+  if [ "$DELETE_CARD_DATA" = true ]; then remove_card_data; fi
   if [ -L "$HOME/.local/bin/kk-cli" ] &&
     [ "$(readlink "$HOME/.local/bin/kk-cli")" = "$INSTALLED_LIB/kk-cli" ]; then
     check_path_directory "$HOME/.local"
@@ -872,9 +917,13 @@ cmd_uninstall() {
   fi
   if [ "$HOST_OS" = Linux ]; then systemctl --user daemon-reload >/dev/null 2>&1 || true; fi
   PHASE_CODE=done
-  SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务和程序已移除。
+  if [ "$DELETE_CARD_DATA" = true ]; then
+    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务、程序与卡片数据已移除（操作锁文件和诊断记录保留）。"
+  else
+    SUCCESS_OUTPUT="KK Studio 环境已卸载，受管服务和程序已移除。
 
 配置、凭据、技能与用户数据已保留。"
+  fi
 }
 
 main() {
@@ -887,7 +936,8 @@ main() {
       return 0 ;;
     install | update)
       if [ $# -eq 1 ] && { [ "$1" = --help ] || [ "$1" = -h ]; }; then usage; return 0; fi ;;
-    status | uninstall) ;;
+    status) ;;
+    uninstall) ;;
     *) fail "unknown command (value not echoed)" ;;
   esac
   [ -n "${HOME:-}" ] || fail "HOME must be set"
@@ -908,10 +958,13 @@ main() {
     update)
       ACTION=update
       cmd_update_arguments "$@" ;;
-    status | uninstall)
+    status)
       [ $# -eq 2 ] && [ "$1" = --env ] || fail "$action requires exactly --env <UUID>"
       validate_environment_id_value "$2"
-      ACTION=$action ;;
+      ACTION=status ;;
+    uninstall)
+      ACTION=uninstall
+      cmd_uninstall_arguments "$@" ;;
   esac
   INSTALL_ROOT="$HOME/.kk-studio"
   ENV_ROOT="$INSTALL_ROOT/environments/$ENV_ID"
@@ -942,9 +995,13 @@ main() {
       SERVICE_MARKER=$PLIST_MARKER ;;
   esac
   case "$ACTION" in
-    install | update) cmd_install_or_update "$ACTION" ;;
+    install | update)
+      reject_unsupported_baseline
+      cmd_install_or_update "$ACTION" ;;
     status) cmd_status ;;
-    uninstall) cmd_uninstall ;;
+    uninstall)
+      reject_unsupported_baseline
+      cmd_uninstall ;;
   esac
 }
 main "$@"

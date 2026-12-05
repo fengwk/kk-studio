@@ -14,6 +14,10 @@ public interface AgentTurnSubscription extends AutoCloseable {
 
   long acknowledgedCursor();
 
+  /** Finishes a successful batch, flushing queued ACK data before closing the write side. */
+  void finish() throws IOException;
+
+  /** Aborts an unfinished subscription, including any blocked read. */
   @Override
   void close();
 }

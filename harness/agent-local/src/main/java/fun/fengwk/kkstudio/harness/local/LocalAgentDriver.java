@@ -1,0 +1,479 @@
+package fun.fengwk.kkstudio.harness.local;
+
+import com.google.protobuf.InvalidProtocolBufferException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
+
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
+import fun.fengwk.kkstudio.harness.api.history.AssistantError;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
+import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Binding;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverWork;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
+import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
+import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
+import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+/** Freezes the accepted Catalog snapshot and installs one environment-affine Work per turn. */
+public final class LocalAgentDriver implements AgentDriver {
+  public static final String ID = "local";
+  private static final Set<String> RUNTIMES =
+      Set.of("claude", "codex", "opencode", "pi", "antigravity");
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  private final LocalTurnWorker worker;
+
+  public LocalAgentDriver(LocalTurnWorker worker) {
+    this.worker = Objects.requireNonNull(worker, "worker");
+  }
+
+  @Override
+  public String id() {
+    return ID;
+  }
+
+  @Override
+  public DriverCapabilities capabilities() {
+    return new DriverCapabilities(true, false);
+  }
+
+  @Override
+  public List<DriverWork> works() {
+    return List.of(new DriverWork(LocalTurnWorker.TYPE, worker));
+  }
+
+  @Override
+  public void validateSettings(String settingsJson) {
+    settings(settingsJson);
+  }
+
+  @Override
+  public TurnResolution resolveTurn(
+      UUID rootSessionId, ThreadState thread, EntryPath path, CompactionPreparation preparation) {
+    return plan(thread, path, null);
+  }
+
+  @Override
+  public TurnResolution resolveTurn(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath path,
+      CompactionPreparation preparation,
+      DriverStorage storage) {
+    return plan(
+        thread,
+        path,
+        storage.privateStorage(LocalTurnStore.class).binding(thread.id()).orElse(null));
+  }
+
+  private static TurnResolution plan(ThreadState thread, EntryPath path, Binding previous) {
+    var anchor = path.openTurnStart().orElseThrow();
+    var identity = ((TurnStartPayload) anchor.payload()).identity();
+    if (identity == null
+        || !ID.equals(identity.agent().driverId())
+        || identity.placement() == null
+        || identity.placement().cwd().isBlank()) {
+      return rejected("A Local turn requires a frozen Agent and Environment placement.");
+    }
+    var settings = settings(identity.agent().settings().execution().settingsJson());
+    List<String> inputs = new ArrayList<>();
+    boolean inTurn = false;
+    for (Entry entry : path.entries()) {
+      if (entry.id().equals(anchor.id())) {
+        inTurn = true;
+      } else if (inTurn
+          && entry.payload() instanceof MessagePayload message
+          && message.message().role() == AgentMessageRole.USER) {
+        for (var content : message.message().contents()) {
+          if (!(content instanceof TextMessageContent text)) {
+            return rejected("Local input requires text or a materialized Environment path.");
+          }
+          inputs.add(text.text());
+        }
+      }
+    }
+    String input = String.join("\n\n", inputs);
+    if (input.isBlank()) {
+      return rejected("A Local turn requires an input message.");
+    }
+    var placement = identity.placement();
+    String reminder = reminder(thread, identity);
+    var next = binding(thread, identity, identity.acceptedHeadEntryId(), null);
+    boolean reuse = previous != null && hasRuntimeVersion(identity) && matches(previous, next);
+    var plan =
+        LocalTurnPlan.newBuilder()
+            .setRuntime(settings.runtime())
+            .setModel(settings.model())
+            .setEffort(settings.effort())
+            .setNativeAgent(settings.nativeAgent())
+            .addAllLaunchArgs(settings.launchArgs())
+            .setCwd(placement.cwd())
+            .setInput(input);
+    if (reuse) {
+      plan.setNativeSessionId(previous.nativeSessionId());
+    }
+    if (!reuse || !next.contextHash().equals(previous.contextHash())) {
+      plan.setInjectedContext(reminder);
+    }
+    if (plan.build().getSerializedSize() > 256 * 1024) {
+      return rejected("The frozen Local turn exceeds the Daemon request limit.");
+    }
+    return new Accepted(
+        thread.sessionId(), identity.turnId(), placement.environmentId(), plan.build());
+  }
+
+  static boolean matches(Binding previous, Binding next) {
+    return previous.threadId().equals(next.threadId())
+        && previous.actorId().equals(next.actorId())
+        && previous.agentId().equals(next.agentId())
+        && previous.environmentId().equals(next.environmentId())
+        && previous.cwd().equals(next.cwd())
+        && previous.runtime().equals(next.runtime())
+        && previous.fingerprint().equals(next.fingerprint())
+        && previous.head().equals(next.head());
+  }
+
+  private static boolean hasRuntimeVersion(TurnIdentity identity) {
+    return !runtimeVersion(identity).isBlank();
+  }
+
+  private static String runtimeVersion(TurnIdentity identity) {
+    return JSON.readTree(identity.agent().effectiveParameters())
+        .path("localRuntimeVersion")
+        .asString("");
+  }
+
+  public static Binding binding(
+      ThreadState thread, TurnIdentity identity, UUID head, String nativeId) {
+    var agent = identity.agent();
+    var execution = agent.settings().execution();
+    var placement = identity.placement();
+
+    String fingerprint =
+        Sha256.hex(
+            JSON.createArrayNode()
+                .add(agent.version())
+                .add(execution.settingsJson())
+                .add(runtimeVersion(identity))
+                .toString());
+    return new Binding(
+        thread.id(),
+        thread.sessionId(),
+        identity.actorId(),
+        agent.agentId(),
+        placement.environmentId(),
+        placement.cwd(),
+        settings(execution.settingsJson()).runtime(),
+        fingerprint,
+        head,
+        nativeId,
+        Sha256.hex(reminder(thread, identity)));
+  }
+
+  private static String reminder(ThreadState thread, TurnIdentity identity) {
+    var placement = identity.placement();
+    return """
+        <system-reminder>
+        You are working in a shared ChatSpace. A Session is a conversation tree bound to one Environment (a host machine) and one working directory (cwd). You are executing on one Thread (branch) of it.
+
+        Context:
+        - session_id: %s
+        - thread_id: %s
+        - environment: %s
+        - cwd: %s
+        </system-reminder>
+        """
+        .formatted(
+            thread.sessionId(),
+            thread.id(),
+            placement.environmentId(),
+            escapeContext(placement.cwd()))
+        .stripTrailing();
+  }
+
+  private static String escapeContext(String cwd) {
+    return cwd.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\n", "&#10;")
+        .replace("\r", "&#13;");
+  }
+
+  private static TurnResolution.Rejected rejected(String message) {
+    return new TurnResolution.Rejected(new AssistantError("LOCAL_PLAN_REJECTED", message));
+  }
+
+  private static Settings settings(String json) {
+    JsonNode node = JSON.readTree(json);
+    if (!node.isObject()) {
+      throw new IllegalArgumentException("Local Agent settings must be an object");
+    }
+    String runtime = text(node, "runtime");
+    String nativeAgent = text(node, "nativeAgent");
+    List<String> args = new ArrayList<>();
+    var launchArgs = node.get("launchArgs");
+    if (launchArgs != null && !launchArgs.isNull()) {
+      if (!launchArgs.isArray()) {
+        throw new IllegalArgumentException("launchArgs must be an array");
+      }
+      for (var arg : launchArgs) {
+        if (!arg.isString() || arg.asString().indexOf(0) >= 0) {
+          throw new IllegalArgumentException("launchArgs must contain valid command arguments");
+        }
+        args.add(arg.asString());
+      }
+    }
+    if (!RUNTIMES.contains(runtime)
+        || (!nativeAgent.isEmpty() && !runtime.equals("claude"))
+        || (!args.isEmpty() && runtime.equals("pi"))) {
+      throw new IllegalArgumentException("Unsupported Local Agent runtime or options");
+    }
+    return new Settings(runtime, text(node, "model"), text(node, "effort"), nativeAgent, args);
+  }
+
+  private static String text(JsonNode node, String field) {
+    var value = node.get(field);
+    if (value == null || value.isNull()) {
+      return "";
+    }
+    if (!value.isString() || value.asString().indexOf(0) >= 0) {
+      throw new IllegalArgumentException(field + " must be a string");
+    }
+    return value.asString();
+  }
+
+  public static LocalTurnPlan decodePlan(String storedPlan) {
+    try {
+      return LocalTurnPlan.parseFrom(
+          JSON.readTree(storedPlan).required("protocolPlan").binaryValue());
+    } catch (InvalidProtocolBufferException malformed) {
+      throw new IllegalStateException("Invalid frozen Local turn plan", malformed);
+    }
+  }
+
+  @Override
+  public LockedDriverState readState(
+      DriverStorage storage, ThreadState thread, EntryCurrentState state) {
+    return state(storage, thread, state, false);
+  }
+
+  @Override
+  public LockedDriverState lockState(
+      DriverStorage storage, ThreadState thread, EntryCurrentState state) {
+    return state(storage, thread, state, true);
+  }
+
+  private static LockedDriverState state(
+      DriverStorage storage, ThreadState thread, EntryCurrentState state, boolean lock) {
+    Entry anchor = state.openTurnStartEntry();
+    if (anchor != null
+        && anchor.payload() instanceof TurnStartPayload start
+        && thread.id().equals(start.ownerThreadId())
+        && start.identity() != null) {
+      var turns = storage.privateStorage(LocalTurnStore.class);
+      UUID id = start.identity().turnId();
+      var turn = lock ? turns.lock(id) : turns.find(id);
+      if (turn.isPresent() && turn.get().endEntryId() == null) {
+        return new State(id, thread.headEntryId());
+      }
+    }
+    return new State(null, null);
+  }
+
+  @Override
+  public boolean allowsQueuedInputHarvest(
+      DriverStorage storage, ThreadState thread, EntryPath path) {
+    var turns = storage.privateStorage(LocalTurnStore.class);
+    return turns.forThread(thread.id()).stream().noneMatch(turn -> turn.endEntryId() == null);
+  }
+
+  @Override
+  public DriverApplied applyResponse(
+      ThreadState thread, EntryPath path, LockedDriverState state, DriverCommit commit) {
+    throw new IllegalStateException("Local responses are committed by LOCAL_TURN Work");
+  }
+
+  @Override
+  public void completeToolBatch(
+      ThreadState thread,
+      EntryPath path,
+      LockedDriverState state,
+      List<ToolInvocation> siblings,
+      DriverCommit commit) {}
+
+  @Override
+  public DriverStopResult stop(
+      ThreadState thread,
+      EntryPath path,
+      LockedDriverState state,
+      DriverCommit commit,
+      UUID stopRequestId) {
+    // Runtime materializes the logical Stop. Do not declare this Work for deletion on Stop:
+    // the daemon scope remains attached until there is independent exit evidence.
+    var local = commit.privateStorage(LocalTurnStore.class);
+    local.unbind(thread.id());
+    if (state.activity() != DriverActivity.ACTIVE) {
+      return new DriverStopResult(null, List.of());
+    }
+    var turn = local.find(state.generationId()).orElseThrow();
+    var root = JSON.readTree(turn.frozenPlan());
+    var journal = root.has("journal") ? (ObjectNode) root.get("journal") : JSON.createObjectNode();
+    journal.put("stop", true);
+    journal.remove("question");
+    local.journal(turn.id(), journal.toString());
+    UUID barrier = commit.nextId();
+    commit.insertEntry(
+        new Entry(
+            barrier,
+            thread.sessionId(),
+            path.head().id(),
+            new AssistantErrorPayload(
+                new AssistantError(AssistantError.CANCELLED_CODE, "The Local turn was stopped."),
+                null),
+            commit.now()));
+    return new DriverStopResult(barrier, List.of());
+  }
+
+  @Override
+  public void completeStop(ThreadState thread, DriverCommit commit) {
+    var local = commit.privateStorage(LocalTurnStore.class);
+    for (var turn : local.forThread(thread.id())) {
+      if (turn.endEntryId() == null
+          && JSON.readTree(turn.frozenPlan()).path("journal").path("stop").asBoolean()) {
+        local.end(turn.id(), thread.headEntryId(), "CANCELLED");
+      }
+    }
+  }
+
+  @Override
+  public List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
+    var turns = storage.privateStorage(LocalTurnStore.class);
+    return threadIds.stream()
+        .flatMap(threadId -> turns.forThread(threadId).stream())
+        .map(LocalTurnStore.Turn::id)
+        .sorted(UuidOrder.COMPARATOR)
+        .map(turns::lock)
+        .map(Optional::orElseThrow)
+        .map(turn -> new WorkTarget(LocalTurnWorker.TYPE, turn.id()))
+        .toList();
+  }
+
+  @Override
+  public void deleteLockedThreadState(
+      DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+    threadIds.forEach(storage.privateStorage(LocalTurnStore.class)::deleteThread);
+  }
+
+  private record Settings(
+      String runtime, String model, String effort, String nativeAgent, List<String> launchArgs) {}
+
+  private record State(UUID generationId, UUID requestHeadEntryId) implements LockedDriverState {
+    @Override
+    public DriverActivity activity() {
+      return generationId == null ? DriverActivity.NONE : DriverActivity.ACTIVE;
+    }
+
+    @Override
+    public UUID resultEntryId() {
+      return null;
+    }
+
+    @Override
+    public GenerationProjection projection() {
+      return null;
+    }
+  }
+
+  private record Accepted(UUID sessionId, UUID turnId, UUID environmentId, LocalTurnPlan plan)
+      implements TurnResolution.Accepted {
+    @Override
+    public Integer contextWindow() {
+      return null;
+    }
+
+    @Override
+    public Integer maxOutputTokens() {
+      return null;
+    }
+
+    @Override
+    public TurnCapabilities capabilities() {
+      return new TurnCapabilities(List.of());
+    }
+
+    @Override
+    public SystemPayload systemChange() {
+      return null;
+    }
+
+    @Override
+    public String injectedContext() {
+      return plan.getInjectedContext().isEmpty() ? null : plan.getInjectedContext();
+    }
+
+    @Override
+    public ExecutionSelection executedSelection() {
+      return null;
+    }
+
+    @Override
+    public List<DriverWorkRequest> install(
+        DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
+      String frozen = JSON.createObjectNode().put("protocolPlan", plan.toByteArray()).toString();
+      commit
+          .privateStorage(LocalTurnStore.class)
+          .insert(
+              new LocalTurnStore.Turn(
+                  turnId,
+                  sessionId,
+                  threadId,
+                  turnStartEntryId,
+                  environmentId,
+                  frozen,
+                  null,
+                  null,
+                  false,
+                  null,
+                  0,
+                  null,
+                  null,
+                  null));
+      return List.of(
+          new DriverWorkRequest(
+              new WorkTarget(LocalTurnWorker.TYPE, turnId), EnvironmentId.of(environmentId)));
+    }
+  }
+}

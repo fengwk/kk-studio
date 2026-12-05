@@ -10,6 +10,7 @@ export type SessionSendRecord = { value: SessionSend; raw: string }
 
 function isMessagePart(value: unknown): boolean {
   if (!isRecord(value)) return false
+  if (value.type === 'TEMP_ATTACHMENT') return hasExactKeys(value, ['type', 'receiptId']) && isCanonicalUuid(value.receiptId)
   if (value.type === 'TEXT') return hasExactKeys(value, ['type', 'text']) && typeof value.text === 'string'
   const tier = Object.hasOwn(value, 'imageTier') ? ['imageTier'] : []
   if (value.imageTier != null && !isImageTier(value.imageTier)) return false

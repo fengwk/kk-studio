@@ -130,6 +130,14 @@ public class HarnessTurnAuthorization {
         : null;
   }
 
+  static UUID authorizedSpace(String authorizationSource) {
+    var source = HarnessJson.STRICT.readTree(authorizationSource);
+    if (source.has("delegations")) {
+      source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());
+    }
+    return HarnessJson.STRICT.treeToValue(source, AuthorizationSource.class).spaceId();
+  }
+
   /** Matches the exact direct share frozen at admission, not an asset the Actor owns. */
   public static boolean dependsOnShare(
       TurnIdentity identity,

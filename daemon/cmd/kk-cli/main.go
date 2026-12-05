@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
 
@@ -56,6 +55,10 @@ func main() {
 	})
 	stop()
 	if err != nil {
+		var remoteErr *remoteExitError
+		if errors.As(err, &remoteErr) {
+			os.Exit(int(remoteErr.code))
+		}
 		var cliErr *toolcli.CLIError
 		if errors.As(err, &cliErr) {
 			fmt.Fprintln(os.Stdout, string(cliErr.JSON()))
@@ -147,6 +150,9 @@ func run(ctx context.Context, args []string, out io.Writer, readCode func() (str
 		}
 		return startDaemon(ctx, store, operands[0], distribution)
 	}
+	if op == executionipc.EnvExec {
+		return runEnvExec(ctx, operands, out, os.Stderr)
+	}
 	if !validOperands(op, operands) {
 		return invalid
 	}
@@ -196,10 +202,6 @@ func validOperands(op executionipc.Operation, args []string) bool {
 	case executionipc.EnvCopy:
 		from, to := flags.String("from", "", ""), flags.String("to", "", "")
 		return flags.Parse(args) == nil && flags.NArg() == 2 && *from != "" && *to != "" && flags.Arg(0) != "" && flags.Arg(1) != ""
-	case executionipc.EnvExec:
-		env, workdir := flags.String("env", "", ""), flags.String("workdir", "", "")
-		i := slices.Index(args, "--")
-		return i >= 0 && i+1 < len(args) && args[i+1] != "" && flags.Parse(args[:i]) == nil && flags.NArg() == 0 && *env != "" && *workdir != ""
 	case executionipc.MCPList, executionipc.PluginList:
 		if len(args) > 0 && args[len(args)-1] == "--all-parameters" {
 			args = args[:len(args)-1]

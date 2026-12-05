@@ -21,6 +21,7 @@ export interface AttachmentUpload {
   localId: string
   /** 服务端 upload 句柄：USER_MESSAGE ATTACHMENT 引用它，释放也删除它。 */
   uploadId: string | null
+  temp?: { receiptId?: string; error?: string }
   filename: string
   mediaType: string
   sizeBytes: number

@@ -213,6 +213,7 @@ class ExecutionConcurrentDeletionTest {
             claim,
             support.baseline.threadId(),
             1,
+            support.baseline.turnStartEntryId(),
             support.request,
             new ToolProcessorConfig(
                 ToolProcessorTestSupport.LEASE_CONFIG_PROVIDER,
@@ -364,6 +365,7 @@ class ExecutionConcurrentDeletionTest {
               events::add,
               claim,
               threadId,
+              ThreadProcessorTestSupport.model(rawStore, invocationId).turnStartEntryId(),
               1,
               false,
               ThreadProcessorTestSupport.plainRequest().toolBindings(),

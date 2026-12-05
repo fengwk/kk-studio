@@ -141,12 +141,19 @@ public class HarnessThreadService {
   /** 显式放弃一个执行代次；与读取快照使用相同的投影语义。 */
   public HarnessThreadSnapshotDTO abandonExecution(
       StudioPrincipal actor, UUID threadId, UUID executionId, long expectedVersion) {
-    ThreadSnapshot snapshot =
-        withVisibleThread(
-            actor,
-            threadId,
-            () -> runtime.abandonExecution(threadId, executionId, expectedVersion));
-    return snapshotResponse(snapshot);
+    var target =
+        runtime
+            .findExecutionAbandonmentTarget(threadId, executionId)
+            .orElseThrow(HarnessVisibility::notFound);
+    withTurnLock(
+        actor,
+        target.rootThreadId(),
+        target.identity(),
+        () -> {
+          runtime.abandonExecution(threadId, executionId, actor.userId(), target, expectedVersion);
+          return null;
+        });
+    return snapshotResponse(readSnapshot(actor, threadId, null));
   }
 
   /** 提交手动压缩并回读提交后的当前 Thread。 */

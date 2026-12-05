@@ -7,10 +7,12 @@ import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
@@ -81,7 +83,20 @@ final class TurnCommitter {
       candidateEntries =
           insertSystemChange(tx, plan, candidateEntries, accepted.systemChange(), now);
     }
+    String injectedContext = accepted == null ? null : accepted.injectedContext();
     for (Entry entry : candidateEntries) {
+      if (injectedContext != null
+          && entry.payload() instanceof MessagePayload message
+          && message.message().role() == AgentMessageRole.USER) {
+        entry =
+            new Entry(
+                entry.id(),
+                entry.sessionId(),
+                entry.parentEntryId(),
+                new MessagePayload(message.message(), null, null, injectedContext, List.of()),
+                entry.createdAt());
+        injectedContext = null;
+      }
       tx.entries()
           .insert(
               withCreatedAt(

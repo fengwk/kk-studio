@@ -51,6 +51,17 @@ final class PostgresqlHarnessLocks {
     return locked.contains(key);
   }
 
+  boolean hasLockedTree(UUID rootThreadId) {
+    return lockedTrees.contains(rootThreadId);
+  }
+
+  void recordNewRootThreadLock(UUID threadId) {
+    lockResource(LockKey.thread(threadId));
+    if (highestThreadId == null || UuidOrder.COMPARATOR.compare(threadId, highestThreadId) > 0) {
+      highestThreadId = threadId;
+    }
+  }
+
   boolean hasLockedTrees() {
     return !lockedTrees.isEmpty();
   }

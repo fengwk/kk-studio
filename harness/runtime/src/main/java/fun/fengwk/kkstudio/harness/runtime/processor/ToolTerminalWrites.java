@@ -85,7 +85,9 @@ final class ToolTerminalWrites {
               attempt,
               claim.leaseToken(),
               ExecutionExitKind.TOOL,
-              null);
+              null,
+              null,
+              tool.turnStartEntryId());
         });
   }
 
@@ -116,7 +118,9 @@ final class ToolTerminalWrites {
               attempt,
               claim.leaseToken(),
               ExecutionExitKind.TOOL,
-              null);
+              null,
+              null,
+              tool.turnStartEntryId());
         });
   }
 

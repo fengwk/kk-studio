@@ -121,6 +121,7 @@ final class ModelClaimPreparer {
     }
     return new Result.Dispatched(
         thread.id(),
+        model.turnStartEntryId(),
         model.requestHeadEntryId(),
         model.attempt(),
         model.requestSpec(),
@@ -305,6 +306,7 @@ final class ModelClaimPreparer {
      */
     record Dispatched(
         UUID threadId,
+        UUID turnStartEntryId,
         UUID requestHeadEntryId,
         int attempt,
         ModelRequestSpec request,

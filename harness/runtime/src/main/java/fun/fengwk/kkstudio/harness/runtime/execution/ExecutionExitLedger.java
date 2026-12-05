@@ -60,7 +60,9 @@ public final class ExecutionExitLedger {
         ownerLeaseToken,
         kind,
         parentExecutionId,
-        null);
+        null,
+        null,
+        false);
   }
 
   /** 登记一次尚未退出的本地或远端执行。重复登记相同身份是幂等的。 */
@@ -74,13 +76,98 @@ public final class ExecutionExitLedger {
       ExecutionExitKind kind,
       UUID parentExecutionId,
       EnvironmentId environmentId) {
+    return register(
+        tx,
+        executionId,
+        threadId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        null,
+        false);
+  }
+
+  /**
+   * Register a real execution with its explicit owning TURN_START; never resolve it from a current
+   * head.
+   */
+  public static ExecutionExitFact register(
+      HarnessStore.Transaction tx,
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      UUID turnStartEntryId) {
+    Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
+    return register(
+        tx,
+        executionId,
+        threadId,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        turnStartEntryId,
+        true);
+  }
+
+  private static ExecutionExitFact register(
+      HarnessStore.Transaction tx,
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      UUID turnStartEntryId,
+      boolean explicitAssociation) {
     Objects.requireNonNull(tx, "tx");
+    Objects.requireNonNull(threadId, "threadId");
+    UUID association = turnStartEntryId;
+    if (kind == ExecutionExitKind.REMOTE) {
+      ExecutionExitFact parent =
+          tx.exits()
+              .find(Objects.requireNonNull(parentExecutionId, "parentExecutionId"))
+              .orElseThrow(
+                  () -> new IllegalArgumentException("remote parent execution does not exist"));
+      if (explicitAssociation && !Objects.equals(turnStartEntryId, parent.turnStartEntryId())) {
+        throw new IllegalArgumentException("remote execution must inherit its parent's TURN_START");
+      }
+      association = parent.turnStartEntryId();
+    }
+    if (association != null) {
+      UUID validatedAssociation = association;
+      Entry start =
+          tx.entries()
+              .find(validatedAssociation)
+              .orElseThrow(
+                  () ->
+                      new IllegalArgumentException(
+                          "turnStartEntryId " + validatedAssociation + " does not exist"));
+      if (!(start.payload() instanceof TurnStartPayload payload)
+          || !threadId.equals(payload.ownerThreadId())) {
+        throw new IllegalArgumentException(
+            "turnStartEntryId must identify a TURN_START owned by the execution thread");
+      }
+    }
     Instant now = tx.now();
     return tx.exits()
         .register(
             new ExecutionExitFact(
                 executionId,
                 threadId,
+                association,
                 invocationId,
                 attempt,
                 ownerLeaseToken,

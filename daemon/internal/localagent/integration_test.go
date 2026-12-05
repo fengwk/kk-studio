@@ -40,7 +40,18 @@ func TestNodeBridgeIntegration(t *testing.T) {
 		}
 		return path
 	}
-	bundle := copyFile("dist/bridge.mjs", "bridge.mjs", 0600)
+	bundleSource := os.Getenv("KK_LOCALAGENT_TEST_BUNDLE")
+	if bundleSource == "" {
+		bundleSource = filepath.Join("../../localagent-bridge", "dist/bridge.mjs")
+	}
+	bundleData, err := os.ReadFile(bundleSource)
+	if err != nil {
+		t.Fatalf("read bridge bundle %s: %v", bundleSource, err)
+	}
+	bundle := filepath.Join(cwd, "bridge.mjs")
+	if err := os.WriteFile(bundle, bundleData, 0600); err != nil {
+		t.Fatal(err)
+	}
 	fake := copyFile("fake-claude.mjs", "claude", 0700)
 	t.Setenv("OAR_CLAUDE_BIN", fake)
 	t.Setenv("HOME", cwd)

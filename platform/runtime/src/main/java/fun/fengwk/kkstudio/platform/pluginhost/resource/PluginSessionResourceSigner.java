@@ -39,12 +39,15 @@ final class PluginSessionResourceSigner {
       throw new PluginResourceUnavailableException(
           "session resource access requires an invocation session id");
     }
-    boolean authorized;
-    try {
-      authorized = sessionBlobRefManager.contains(sessionId, blobId);
-    } catch (RuntimeException error) {
-      throw new PluginResourceUnavailableException(
-          "cannot verify session resource ownership", error);
+    boolean verifiedInput = PluginResourceScope.isVerifiedInput(sessionId, blobId);
+    boolean authorized = verifiedInput;
+    if (!verifiedInput) {
+      try {
+        authorized = sessionBlobRefManager.contains(sessionId, blobId);
+      } catch (RuntimeException error) {
+        throw new PluginResourceUnavailableException(
+            "cannot verify session resource ownership", error);
+      }
     }
     if (!authorized) {
       throw new PluginResourceUnavailableException(

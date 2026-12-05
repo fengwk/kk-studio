@@ -175,24 +175,38 @@ bin 目录置于 PATH 首位，不依赖 runner 默认版本。本地运行 [scr
 在仓库根运行 `node --test scripts/daemon/tests/*.test.mjs`，覆盖 Unix/Windows 安装器契约、受管更新、
 下载校验、发布打包和归档验收。Unix PTY 用例需要宿主 `python3`：它只用标准库 `pty` 让安装器在真实
 TTY stderr 下运行（stdin 仍重定向），属于测试依赖，产品运行时不依赖 Python。Fixtures 替代网络与服务管理命令，
-验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及卸载只移除受管服务与程序。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
+验证 SHA256 校验、文件替换、显式版本与归档版本匹配、按卡片 UUID 管理安装、受管身份判定、覆盖安装替换，以及默认保留、按需删除本机卡片数据的卸载流程。安装器不构建 Daemon；发行版以唯一可执行文件 `kk-cli` 为载荷，安装后绑定卡片并由 `kk-cli daemon start <name|uuid>` 启动。
 
 [scripts/daemon/prepare-release.sh](../../scripts/daemon/prepare-release.sh) 根据[运行时清单](../../daemon/runtime-manifest.json)
 选择固定的 code-server `4.146.0-kk.1` 上游资产：Linux AMD64/ARM64、macOS AMD64/ARM64、Windows AMD64。
 脚本校验上游 SHA256 并解包，再用 Python 3.11+ 标准库向暂存运行时写入受管主题、启动配色与工作台就绪信号；
-校验或接线不匹配即失败。归档内 `runtime-manifest.json` 保留该平台上游 URL 和 SHA256，发行元数据另记上游 SHA256、
-overlay 文件摘要与最终归档 SHA256。安装器校验的是最终归档，不是上游 code-server 摘要；宿主无需安装 Go、Node、JDK 或 Python。
+校验或接线不匹配即失败。用 Node 24 和 `npm ci --ignore-scripts` 从锁文件构建生产 bridge，打包到
+`runtime/localagent/bridge.mjs`，包含上游 license/notice。归档复用 `runtime/code-server/lib/node`
+（Windows 为 `node.exe`）；`runtime-manifest.json` 保留该平台 code-server URL/SHA256、精确 Node 版本及 Node
+许可证 URL/SHA256。发行元数据另记 overlay 和最终归档摘要。安装器校验最终归档，包含上述所有文件；宿主无需 Go、Node、JDK 或 Python。
 
 五个固定上游资产均已通过 CLI 的 SHA256 校验、解包和 overlay 静态检查；其中 Linux AMD64 还走完 Daemon 打包入口，
 生成的归档在隔离环境通过 CLI 烟测，归档内运行时通过 Chromium 的启动像素、主题偏好与 T4 就绪信号探针。
 其余四个平台没有由这次检查验证原生启动；这些结果不等于 Studio 全链路验收或生产发布。
 
-`daemon-release` 在各原生平台解包并检查 Daemon、code-server、IDE 扩展与法律文件，执行 Daemon `--version`。
+`daemon-release` 的手动候选模式构建并校验五平台归档及其 SHA256，不打 tag 或发布。原生烟测用 `kk-cli --version`、归档文件名、运行时清单与 IDE 扩展版本交叉核对，并用包内 Node 验证 Node 版本、许可证摘要与 bridge。
 归档保留 IDE 工作区搜索和快速打开所需的 `@vscode/ripgrep-universal`。烟测用归档自带的 Node 从
 `runtime/code-server/lib/vscode` 解析并加载该包，确认 `rgPath` 指向归档内 code-server 运行时中的文件，并执行
 `--version`。Windows 使用 `windows-latest` runner 默认的 Windows PowerShell 运行
 [scripts/daemon/smoke-archive.ps1](../../scripts/daemon/smoke-archive.ps1)，不单独运行 PowerShell 7 矩阵。
-该步骤只做归档烟测，不执行安装。
+该步骤只做归档烟测，不执行安装。没有 `act` 时，可在本地构建容器用同一 `prepare-release.sh`，再在对应的临时容器中运行归档 smoke。Linux/amd64 安装生命周期还可执行：
+
+```bash
+# 在 Linux 构建容器内，从 daemon/ 编译 A1 的测试二进制到候选暂存目录。
+CGO_ENABLED=0 go test -c -o /staging/localagent.test ./internal/localagent
+# 宿主只编排本地容器，不运行候选二进制。
+KK_LOCALAGENT_TEST_BINARY=/staging/localagent.test scripts/daemon/smoke-candidate.sh \
+  "/staging/a/kk-cli-v${version}-linux-amd64.tar.gz" "/staging/b/kk-cli-v${version}-linux-amd64.tar.gz"
+```
+
+两个归档来自不同候选构建、使用同一版本，且各有相邻的 `.sha256`。`--help` 列出 Docker、工具镜像和 Z0
+可信 HTTPS 测试栈的前置条件。该路径只替换固定发行 URL 和 `systemctl` 为临时测试桩，不替换 `kk-cli`；检查实际绑定、
+READY、安装后的包内 Node/bridge 与 A1 假 CLI、更新后的二进制或资源及卸载保留行为。它不测试真实模型、Studio 在线更新的远端发布编排或原生服务管理器。
 Windows 安装器与受管更新的源码契约由上述 Node 测试覆盖；它们不注册真实 ScheduledTasks。
 
 `npm --prefix frontend run test:install:windows` 是 Windows 上的手动入口，验证一行下载命令的 UTF-8、
@@ -227,11 +241,11 @@ KK_RELAY_CROSS_LANGUAGE=1 mvn -q -pl platform/daemon-server -am \
   -Dtest=RelayBridgeCrossLanguageTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
-受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 请求票据并传输超出初始流窗口的文件，Daemon 通过 `control` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。需要 Docker；依赖安装和 JDK 设置同上。
+受管 Temp 的三端场景由 `TempFileRelayPostgresIntegrationTest` 通过生产 `/ws/client`、`/ws/daemon` 与真实 PostgreSQL 验证。TypeScript 请求票据并传输超出初始流窗口的文件，Daemon 通过 `control` 报告，Studio 只登记一次回执。测试也覆盖失败不发布、重放与查询、原字节读取、错放置、过期、移除和离线。归档使用同一真实 Daemon 读取，拒绝被改动的原件，验证 Session 持有及宿主下线、回执清理后仍能下载原字节；对象存储使用内存 S3 测试替身。`TempUploadReceiptHarnessAdmissionPostgresIntegrationTest` 覆盖 Harness 发送准入、回滚、重放与并发消费。需要 Docker；依赖安装和 JDK 设置同上。
 
 ```bash
 KK_TEMP_INTEROP=1 mvn -q -pl web -am \
-  -Dtest=TempFileRelayPostgresIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
+  -Dtest=TempFileRelayPostgresIntegrationTest,TempUploadReceiptHarnessAdmissionPostgresIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
 ## Java 质量检查

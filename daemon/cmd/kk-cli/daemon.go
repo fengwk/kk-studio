@@ -16,8 +16,9 @@ import (
 )
 
 type executionForwarder struct {
-	mu      sync.RWMutex
-	handler executionipc.Handler
+	mu          sync.RWMutex
+	handler     executionipc.Handler
+	execHandler executionipc.ExecHandler
 }
 
 func (f *executionForwarder) call(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
@@ -30,9 +31,12 @@ func (f *executionForwarder) call(ctx context.Context, identity executionipc.Ide
 	return handler(ctx, identity, request)
 }
 
-func (f *executionForwarder) attach(handler executionipc.Handler) {
+func (f *executionForwarder) attach(handler executionipc.Handler, execHandlers ...executionipc.ExecHandler) {
 	f.mu.Lock()
 	f.handler = handler
+	if len(execHandlers) > 0 {
+		f.execHandler = execHandlers[0]
+	}
 	f.mu.Unlock()
 }
 
@@ -58,7 +62,7 @@ func runCard(ctx context.Context, store card.Store, selector, distribution strin
 	}
 	registry := new(executionipc.Registry)
 	forwarder := new(executionForwarder)
-	ipc, err := executionipc.Listen(registry, forwarder.call)
+	ipc, err := executionipc.Listen(registry, forwarder.call, forwarder.exec)
 	if err != nil {
 		return errors.New("could not start local execution IPC")
 	}

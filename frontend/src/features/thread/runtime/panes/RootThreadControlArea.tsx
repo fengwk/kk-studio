@@ -114,6 +114,7 @@ export function RootThreadControlArea({
         queuedUserMessages={queuedUserMessages}
         settings={settings}
         scope={scope}
+        tempUpload={composer.tempUpload}
       />
       {interactionPanel}
     </div>
