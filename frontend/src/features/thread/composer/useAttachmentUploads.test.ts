@@ -9,6 +9,7 @@ import { TempFileError } from '@/platform/mux/tempFile'
 import { loadUnknownUploads, persistPendingUnknownUpload } from '@/features/thread/composer/composer-draft'
 import { createWorkerHasher } from '@/shared/lib/upload-file'
 import { scaleImageFile } from '@/shared/lib/image-scaler'
+import type { TempAttachmentUpload } from './temp-attachments'
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
@@ -88,7 +89,7 @@ describe('Attachment uploads lifecycle & safety', () => {
   it('keeps the original file and operation through offline retry and emits only the Temp receipt', async () => {
     const service = createFakeStorageService()
     const receiptId = '77777777-7777-4777-8777-777777777777'
-    const upload = vi.fn<typeof import('./temp-attachments').TempAttachmentUpload>()
+    const upload = vi.fn<TempAttachmentUpload>()
       .mockRejectedValueOnce(new TempFileError('OFFLINE'))
       .mockImplementationOnce(async (_id, _file, progress) => { progress(0.5); return receiptId })
     const file = new File(['original bytes'], 'photo.webp', { type: 'image/webp' })

@@ -9,6 +9,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 const maxExecutionCalls = 64
@@ -128,8 +129,7 @@ func clonePluginTransfer(transfer *protocol.PluginTransfer) *protocol.PluginTran
 	if transfer == nil {
 		return nil
 	}
-	copy := *transfer
-	return &copy
+	return proto.Clone(transfer).(*protocol.PluginTransfer)
 }
 
 func (r *Runtime) handleExecutionResult(active *activeConnection, e *protocol.Envelope) error {
