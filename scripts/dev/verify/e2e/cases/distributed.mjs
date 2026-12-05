@@ -18,11 +18,17 @@ const registerCase = createCaseAdder(cases)
 
 const ENV_C_NAME = 'distributed-c'
 
-async function relayThrough(node, environmentId, hooks) {
+async function createRelaySpace(ctx) {
+  const space = await ctx.call('POST', '/api/chat-spaces', { title: `relay-${randomUUID()}` })
+  assert(typeof space.json?.id === 'string', 'could not create a relay ChatSpace')
+  return space.json.id
+}
+
+async function relayThrough(node, environmentId, chatSpaceId, hooks) {
   const port = node === 'a' ? process.env.DISTRIBUTED_HTTPS_A_PORT ?? 18482
     : process.env.DISTRIBUTED_HTTPS_B_PORT ?? 18483
   const baseUrl = `https://127.0.0.1:${port}`
-  return runRelayProbe({ baseUrl, environmentId, cookie: await loginStudio(baseUrl), ...hooks })
+  return runRelayProbe({ baseUrl, environmentId, chatSpaceId, cookie: await loginStudio(baseUrl), ...hooks })
 }
 
 registerCase({
@@ -30,24 +36,24 @@ registerCase({
   title: 'Trusted cross-node FILE relay',
   level: 'L5',
   requires: ['distributed'],
-  docs: '核验目标租约属于节点 B；经节点 A 的受信 WSS /ws/client 签票并执行内层 Noise FILE 回显。',
+  docs: '核验目标租约属于节点 B；经节点 A 的受信 WSS /ws/client 签票，执行内层 Noise FILE 上传并取得 Temp 回执。',
   async run(ctx) {
     assertDistributedContext(ctx)
     const a = readDistributedReadyLease(ENV_A_ID)
     const b = readDistributedReadyLease(ENV_B_ID)
     assert(a && b && a.owner !== b.owner, 'expected distinct READY owners for daemon-a and daemon-b')
-    const relay = await relayThrough('a', ENV_B_ID)
-    assert(relay.targetGeneration === b.generation, 'FILE echo must use the current node B generation')
+    const relay = await relayThrough('a', ENV_B_ID, await createRelaySpace(ctx))
+    assert(relay.targetGeneration === b.generation, 'FILE upload must use the current node B generation')
     ctx.writeArtifact('relay.json', JSON.stringify(relay, null, 2))
   },
 })
 
 registerCase({
   id: 'distributed-lease-generation-failover',
-  title: 'Daemon lease takeover and stale relay rejection',
+  title: 'Daemon lease takeover and one pre-accept relay relocation',
   level: 'L5',
   requires: ['distributed'],
-  docs: '节点 A 停机后核验 Daemon C 在 B 以新代次 READY；旧票据不能 OPEN、已受理的 FILE 不继续，显式新签票验证恢复后的跨节点回显。',
+  docs: '节点 A 停机后核验 Daemon C 在 B 以新代次 READY；旧代次未受理的 OPEN 只重新签票一次并取得 Temp 回执；已受理的 FILE 中断，不重放。',
   async run(ctx) {
     assertDistributedContext(ctx)
     await ensureDistributedCRouteOwner(ctx, 'a')
@@ -64,7 +70,8 @@ registerCase({
       barrier.resolve(performance.now())
       await release.promise
     }
-    const startProbe = (barrier, hooks) => relayThrough('b', ENV_C_ID, hooks).then(
+    const space = await createRelaySpace(ctx)
+    const startProbe = (barrier, hooks) => relayThrough('b', ENV_C_ID, space, hooks).then(
       (result) => ({ result }),
       (error) => { barrier.reject(error); return { error } },
     )
@@ -82,14 +89,16 @@ registerCase({
       const [stale, interrupted] = await Promise.all([unopened, inFlight])
       // A timeout alone must not pass this check: tickets are only valid for 30 seconds.
       assert(performance.now() - pendingAt < 25_000, 'takeover test exceeded the live ticket window')
-      assert(stale.error?.code === 7, 'old-generation ticket must be rejected with UNAUTHORIZED before OPEN_ACK')
+      assert(stale.result, `unaccepted relay did not relocate: ${stale.error?.message}`)
+      assert(JSON.stringify(stale.result.targetGenerations) === JSON.stringify([old.generation, moved.generation]),
+        'unaccepted relay must obtain exactly one replacement ticket and complete on the new generation')
       assert(interrupted.error && !interrupted.error.message.startsWith('timed out'), 'accepted FILE must terminate, not complete on the new route')
 
       ctx.runDistributedCommand('start-app-a')
       stopped = false
-      const relay = await relayThrough('a', ENV_C_ID)
+      const relay = await relayThrough('a', ENV_C_ID, space)
       assert(relay.targetGeneration === moved.generation, 'new ticket must use the takeover generation on B')
-      ctx.writeArtifact('failover.json', JSON.stringify({ old, moved, staleOpenCode: stale.error.code, relay }, null, 2))
+      ctx.writeArtifact('failover.json', JSON.stringify({ old, moved, relocated: stale.result, relay }, null, 2))
     } finally {
       release.resolve()
       await Promise.all([unopened, inFlight])

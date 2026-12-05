@@ -1,5 +1,6 @@
 import { x25519 } from '@noble/curves/ed25519.js'
-import { MuxSession } from './session'
+import { ErrorCode } from './frame'
+import { MuxError, MuxSession } from './session'
 import type { MuxStream } from './session'
 
 const encoder = new TextEncoder()
@@ -46,6 +47,18 @@ function requireText(value: string, name: string): void {
   if (!value || value.trim() !== value) throw new TypeError(`Invalid ${name}`)
 }
 
+export class RelayTargetRelocated extends Error {}
+
+/** Retry only an explicit Studio refusal before carrier acceptance, never inner AUTH or OPEN. */
+export async function openWithRelayRelocation<T>(open: () => Promise<T>): Promise<T> {
+  try {
+    return await open()
+  } catch (error) {
+    if (!(error instanceof RelayTargetRelocated)) throw error
+    return open()
+  }
+}
+
 /** Opens a FILE-scoped relay ticket and returns its authenticated inner Noise session. */
 export async function openRelay(outer: MuxSession, issued: IssuedRelay): Promise<MuxSession> {
   requireText(issued.ticketRef, 'relay ticket reference')
@@ -66,6 +79,9 @@ export async function openRelay(outer: MuxSession, issued: IssuedRelay): Promise
     if (acknowledgement.length !== 0) throw new Error('Unexpected relay OPEN_ACK payload')
   } catch (error) {
     relay.reset()
+    if (error instanceof MuxError && error.code === ErrorCode.REFUSED_STREAM && error.message === 'TARGET_RELOCATED') {
+      throw new RelayTargetRelocated('Relay target relocated before OPEN_ACK')
+    }
     throw error
   } finally {
     clearTimeout(openTimeout)

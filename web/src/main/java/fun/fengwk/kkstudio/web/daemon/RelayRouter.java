@@ -41,6 +41,7 @@ import java.util.function.BooleanSupplier;
 @Slf4j
 public final class RelayRouter {
   private static final ObjectMapper JSON = JsonMapper.builder().build();
+  private static final String TARGET_RELOCATED = "TARGET_RELOCATED";
   private static final long REVIEW_NANOS = TimeUnit.SECONDS.toNanos(15);
   private final RelayGrants grants;
   private final RelayConnections connections;
@@ -116,12 +117,19 @@ public final class RelayRouter {
       var review = timers.scheduleAtFixedRate(relay::tick, 1, 1, TimeUnit.SECONDS);
       try {
         if (!relay.allowed()) {
-          stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+          if (!rejectRelocated(grant, stream, authenticated)) {
+            stream.reset(MuxException.UNAUTHORIZED, "relay denied");
+          }
           return;
         }
         MuxTransport peer = openPeer(grant, relay);
-        if (peer == null || !relay.attach(peer)) {
-          stream.reset(MuxException.REFUSED_STREAM, "relay target unavailable");
+        if (peer == null) {
+          if (!rejectRelocated(grant, stream, authenticated)) {
+            stream.reset(MuxException.REFUSED_STREAM, "relay target unavailable");
+          }
+          return;
+        }
+        if (!relay.attach(peer)) {
           return;
         }
         if (grant.expiresAt() <= clock.millis() || !relay.allowed()) {
@@ -139,6 +147,19 @@ public final class RelayRouter {
       // OPEN parameters may contain credentials supplied by an untrusted peer. Never log them.
       log.debug("Relay closed: {}", failure.getClass().getSimpleName());
     }
+  }
+
+  // Call only before any downstream OPEN may have been accepted. The caller
+  // must request a fresh ticket, subject to full authorization on the new route.
+  private boolean rejectRelocated(Grant grant, MuxStream stream, BooleanSupplier authenticated)
+      throws IOException {
+    if (grant.expiresAt() > clock.millis()
+        && authenticated.getAsBoolean()
+        && grants.hasReplacement(grant.target())) {
+      stream.reset(MuxException.REFUSED_STREAM, TARGET_RELOCATED);
+      return true;
+    }
+    return false;
   }
 
   private record Open(String ticketRef, UUID targetEnvironmentId) {}
@@ -163,7 +184,7 @@ public final class RelayRouter {
         RelayTarget.Opened opened = destination.open(target, params);
         if (opened != null) {
           if (!activeRelay.attach(opened)) {
-            return null;
+            throw new IOException("Relay closed during target OPEN");
           }
           var timeout = timers.schedule(() -> RelayBridge.close(opened), 10, TimeUnit.SECONDS);
           try {
