@@ -33,7 +33,7 @@ afterEach(() => vi.unstubAllGlobals())
 // The app's global role does not grant space-management rights.
 it('allows an ordinary member to see roles and leave, without fetching the account directory', async () => {
   const left = vi.fn()
-  const fetcher = vi.fn(async (path: string) => path.endsWith('/members') ? json([owner, member]) : empty())
+  const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : empty())
   mount(memberView('sam', { onLeft: left }), fetcher)
   expect(await screen.findByText('Owner')).toBeVisible()
   expect(screen.getByText('Member')).toBeVisible()
@@ -44,12 +44,12 @@ it('allows an ordinary member to see roles and leave, without fetching the accou
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Leave space' }))
   await waitFor(() => expect(left).toHaveBeenCalledOnce())
   expect(fetcher).toHaveBeenCalledWith(`${base}/membership`, expect.objectContaining({ method: 'DELETE' }))
-  expect(fetcher.mock.calls.some(([path]) => path.endsWith('/user-directory'))).toBe(false)
+  expect(fetcher.mock.calls.some(([input]) => String(input).endsWith('/user-directory'))).toBe(false)
 })
 
 // The last owner's restrictions are visible before any write, including on a default space.
 it('shows the last-owner restriction and does not offer archiving the default space', async () => {
-  mount(memberView('alex', { personalSpace: true }), async path => String(path).endsWith('/members') ? json([owner, member]) : json([]))
+  mount(memberView('alex', { personalSpace: true }), async (input: RequestInfo | URL) => String(input).endsWith('/members') ? json([owner, member]) : json([]))
   expect(await screen.findByText(/Assign another owner/)).toBeVisible()
   expect(screen.getByRole('button', { name: 'Leave space' })).toBeDisabled()
   expect(screen.queryByRole('button', { name: 'Role for Alex' })).not.toBeInTheDocument()
@@ -60,7 +60,8 @@ it('shows the last-owner restriction and does not offer archiving the default sp
 // Another owner can leave between rendering and the submitted role update.
 it('refreshes and explains a concurrent last-owner rejection', async () => {
   let members = [owner, { ...member, role: 'OWNER' }]
-  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
     if (path.endsWith('/members/alex') && init?.method === 'PUT') {
       members = [owner]
       return new Response(JSON.stringify({ code: 'conflict', reason: 'LAST_OWNER' }),
@@ -77,7 +78,8 @@ it('refreshes and explains a concurrent last-owner rejection', async () => {
 
 // The warning precedes the share write; rows owned by another member have no share controls.
 it('confirms sharing an owned environment and can stop sharing it', async () => {
-  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
     if (path === `${base}/environments`) return json([
       { id: 'local', name: 'Dev', ownerId: 'alex', online: true },
       { id: 'remote', name: 'Build', ownerId: 'sam', online: false },
@@ -109,7 +111,8 @@ it('confirms sharing an owned environment and can stop sharing it', async () => 
 // P2 exposes only existing Agent shares; only the asset owner can withdraw one.
 it('withdraws an existing Agent share and refreshes the list', async () => {
   let shared = [{ id: 'mine', ownerId: 'alex' }, { id: 'theirs', ownerId: 'sam' }]
-  const fetcher = vi.fn(async (path: string, init?: RequestInit) => {
+  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(input)
     if (path === `${base}/environments`) return json([])
     if (path === `${base}/agents`) return json(shared)
     expect(path).toBe(`${base}/agents/mine`)

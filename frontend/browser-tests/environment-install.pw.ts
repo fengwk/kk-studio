@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { tokenColor } from './fixture'
 import { url } from '@/shared/api/client'
-import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentBindCodeDTO, EnvironmentDTO } from '@/shared/api/generated/contracts'
 import {
   testDaemonConfig,
   testEnvironment,
@@ -163,7 +163,7 @@ async function api(page: Page) {
     if (path.endsWith('/bind-codes')) {
       expect(request.postDataJSON()).toEqual({ expectedVersion: card.version })
       return route.fulfill({
-        json: { code: 'browser-install-code', expiresAt: '2026-10-05T09:05:00.000Z' },
+        json: { code: 'browser-install-code', expiresAt: 1_791_191_100_000 } satisfies EnvironmentBindCodeDTO,
       })
     }
     if (method === 'POST') {
@@ -222,7 +222,7 @@ for (const width of [1440, 390, 320]) {
     await expect(manage.locator('.environment-management-actions button')).toHaveText([
       '更新 Daemon',
       '卸载',
-      '重新生成 Token',
+      '归档环境',
     ])
     await expect(manage.locator('.env-mgmt-section')).toHaveCount(3)
     await page.screenshot({ path: testInfo.outputPath(`manage-${width}.png`), fullPage: true })
@@ -293,8 +293,8 @@ for (const width of [1440, 390, 320]) {
     const command = await page.evaluate(() => navigator.clipboard.readText())
     const pageOrigin = new URL(page.url()).origin
     const installUrl = `${pageOrigin}${url(
-      'GET /api/platform/environments/{environmentId}/install-script' as never,
-      { path: { environmentId: 'env-1' }, query: { os: 'macos' } } as never,
+      'GET /api/platform/environments/{environmentId}/install-script',
+      { path: { environmentId: 'env-1' }, query: { os: 'macos' } },
     )}`
     expect(command).toBe(`(set -o pipefail; curl -fsSL $'${installUrl}' | bash)`)
     expect(command).not.toContain(token)
@@ -318,8 +318,8 @@ for (const width of [1440, 390, 320]) {
     await expect(page.getByRole('status')).toContainText('卸载命令已复制')
     const uninstallCommand = await page.evaluate(() => navigator.clipboard.readText())
     const uninstallUrl = `${pageOrigin}${url(
-      'GET /api/platform/environments/{environmentId}/uninstall-script' as never,
-      { path: { environmentId: 'env-1' }, query: { os: 'windows' } } as never,
+      'GET /api/platform/environments/{environmentId}/uninstall-script',
+      { path: { environmentId: 'env-1' }, query: { os: 'windows' } },
     )}`
     expect(uninstallCommand).toContain(uninstallUrl)
     expect(uninstallCommand).not.toContain(token)
@@ -512,7 +512,7 @@ test('archives the environment before deletion and hides active actions', async 
     const path = pathAndQuery.pathname
     if (path.endsWith('/archive')) {
       archiveBodies.push(request.postDataJSON())
-      card = { ...card, archivedAt: '2026-10-05T09:05:00.000Z', version: String(BigInt(card.version) + 1n) }
+      card = { ...card, archivedAt: 1_791_191_100_000, version: String(BigInt(card.version) + 1n) }
       return route.fulfill({ json: card })
     }
     if (request.method() === 'DELETE') {

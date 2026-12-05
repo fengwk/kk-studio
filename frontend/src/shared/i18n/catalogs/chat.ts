@@ -1735,10 +1735,6 @@ export const chatCatalog = {
     'en-US': '{{count}} tool calls waiting for {{environmentName}}',
     'zh-CN': '{{count}} 个工具调用等待 {{environmentName}} 上线',
   },
-  'ai.resource.unsupported': {
-    'en-US': 'Skill resources are not available yet',
-    'zh-CN': '技能资源暂不可用',
-  },
   'ai.interaction.queuedSameFile.one': {
     'en-US': '1 more change to this file will ask for approval after this one',
     'zh-CN': '处理后，此文件还有 1 个修改将依次请求审批',

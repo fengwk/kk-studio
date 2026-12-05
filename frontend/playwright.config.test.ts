@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
+import type { JSONReport, JSONReportSpec, JSONReportSuite } from '@playwright/test/reporter'
 import { describe, expect, it } from 'vitest'
 import { resolveBrowserPort } from './browser-test-config'
 import playwrightConfig from './playwright.config'
@@ -102,63 +104,30 @@ describe('playwright projects inventory', () => {
   })
 })
 
-describe('test file matching coverage and exclusivity', () => {
-  // 简易 glob 匹配，用于断言测试文件精确落入且仅落入一个 project
-  function matchesPattern(filename: string, pattern: string): boolean {
-    if (pattern === '**/*.pw.ts') {
-      return filename.endsWith('.pw.ts')
-    }
-    if (pattern === '**/environment-install.pw.ts' || pattern === 'environment-install.pw.ts') {
-      return filename === 'environment-install.pw.ts'
-    }
-    if (pattern === '**/account-settings.pw.ts') return filename === 'account-settings.pw.ts'
-    if (pattern === '**/tool-card.pw.ts' || pattern === 'tool-card.pw.ts') {
-      return filename === 'tool-card.pw.ts'
-    }
-    if (pattern === '**/plugin-*.pw.ts') {
-      return filename.startsWith('plugin-') && filename.endsWith('.pw.ts')
-    }
-    if (pattern === '**/composer-editor-editing.browser.ts' || pattern === 'composer-editor-editing.browser.ts') {
-      return filename === 'composer-editor-editing.browser.ts'
-    }
-    if (pattern === '**/compaction-card.browser.ts' || pattern === 'compaction-card.browser.ts') {
-      return filename === 'compaction-card.browser.ts'
-    }
-    if (pattern === '**/subagent-tree.browser.ts' || pattern === 'subagent-tree.browser.ts') {
-      return filename === 'subagent-tree.browser.ts'
-    }
-    if (pattern.startsWith('**/')) {
-      return filename === pattern.slice(3)
-    }
-    return filename === pattern
+describe('browser test collection coverage and exclusivity', () => {
+  function collectSpecs(suite: JSONReportSuite): JSONReportSpec[] {
+    return [...suite.specs, ...(suite.suites ?? []).flatMap(collectSpecs)]
   }
 
-  function matchesProject(filename: string, project: NonNullable<typeof playwrightConfig.projects>[number]): boolean {
-    const matchesPatterns = (patterns: unknown) => {
-      if (typeof patterns === 'string') return matchesPattern(filename, patterns)
-      if (Array.isArray(patterns)) return patterns.some((p) => matchesPattern(filename, String(p)))
-      return false
-    }
-
-    const matched = matchesPatterns(project.testMatch)
-    if (!matched) return false
-
-    if (project.testIgnore) {
-      const ignored = matchesPatterns(project.testIgnore)
-      if (ignored) return false
-    }
-    return true
-  }
-
-  // 验证 browser-tests 下全部测试文件被项目划分且互不重叠
-  it('maps every browser test file to exactly one project with zero overlap or omission', () => {
+  // 使用 Playwright 的实际收集结果，验证文件匹配和用例级标签过滤共同生效。
+  it('covers every browser test file without running any collected case in multiple projects', () => {
+    const cli = createRequire(import.meta.url).resolve('@playwright/test/cli')
+    const stdout = execFileSync(process.execPath, [cli, 'test', '--list', '--reporter=json'], {
+      cwd: __dirname,
+      encoding: 'utf8',
+      timeout: 10000,
+      env: childEnv(undefined),
+    })
+    const report: JSONReport = JSON.parse(stdout)
+    const specs = report.suites.flatMap(collectSpecs)
     const browserTestsDir = path.resolve(__dirname, 'browser-tests')
     const allTestFiles = fs
       .readdirSync(browserTestsDir)
-      .filter((file) => (file.endsWith('.pw.ts') || file.endsWith('.browser.ts')) && file !== 'fixture.ts')
+      .filter((file) => file.endsWith('.pw.ts') || file.endsWith('.browser.ts'))
       .sort()
 
-    expect(allTestFiles.length).toBeGreaterThan(0)
+    // A case declared by a shared helper can have a different source file than its suite.
+    expect(report.suites.map((suite) => suite.file).sort()).toEqual(allTestFiles)
     expect(allTestFiles).toContain('shared-ui-visual.pw.ts')
     expect(allTestFiles).toContain('canvas-editor.pw.ts')
     expect(allTestFiles).toContain('resource-attachment-ide.pw.ts')
@@ -168,39 +137,26 @@ describe('test file matching coverage and exclusivity', () => {
     expect(allTestFiles).toContain('questionnaire-card.pw.ts')
     expect(allTestFiles).toContain('ide-views-inventory.pw.ts')
 
-    const projects = playwrightConfig.projects ?? []
-    expect(
-      projects
-        .filter((project) => matchesProject('custom-message-queue.pw.ts', project))
-        .map((project) => project.name),
-    ).toEqual(['layout'])
-    expect(
-      projects
-        .filter((project) => matchesProject('viz.pw.ts', project))
-        .map((project) => project.name),
-    ).toEqual(['layout'])
-    expect(
-      projects
-        .filter((project) => matchesProject('workspace-schedules.pw.ts', project))
-        .map((project) => project.name),
-    ).toEqual(['layout'])
-    expect(
-      projects
-        .filter((project) => matchesProject('ide-views-inventory.pw.ts', project))
-        .map((project) => project.name),
-    ).toEqual(['layout'])
-    for (const testFile of allTestFiles) {
-      const matchingProjects = projects.filter((project) => matchesProject(testFile, project))
-      expect(
-        matchingProjects.map((p) => p.name),
-        `file ${testFile} must match exactly 1 project`,
-      ).toHaveLength(1)
+    const projectsFor = (cases: JSONReportSpec[]) => [...new Set(
+      cases.flatMap((spec) => spec.tests.map((test) => test.projectName)),
+    )].sort()
+    expect(projectsFor(specs)).toEqual((playwrightConfig.projects ?? []).map((p) => p.name).sort())
+
+    for (const spec of specs) {
+      expect(spec.tests, `${spec.file}: ${spec.title}`).toHaveLength(1)
     }
-    for (const project of projects) {
-      expect(
-        allTestFiles.some((testFile) => matchesProject(testFile, project)),
-        `project ${project.name} must match at least 1 browser test file`,
-      ).toBe(true)
+    const layoutFiles = ['custom-message-queue.pw.ts', 'viz.pw.ts', 'workspace-schedules.pw.ts', 'ide-views-inventory.pw.ts']
+    for (const file of allTestFiles) {
+      const cases = report.suites.filter((suite) => suite.file === file).flatMap(collectSpecs)
+      if (file === 'ide-pane.pw.ts') {
+        const isWorkspacePane = (spec: JSONReportSpec) => spec.tags.includes('workspace-pane')
+        expect(projectsFor(cases.filter(isWorkspacePane))).toEqual(['pane'])
+        expect(projectsFor(cases.filter((spec) => !isWorkspacePane(spec)))).toEqual(['layout'])
+      } else if (layoutFiles.includes(file)) {
+        expect(projectsFor(cases), file).toEqual(['layout'])
+      } else {
+        expect(projectsFor(cases), file).toHaveLength(1)
+      }
     }
   })
 })
@@ -251,10 +207,15 @@ describe('browser port contract (KK_BROWSER_PORT)', () => {
 
 describe('vite browser build contract', () => {
   // 验证所有 HTML 输入统一被收集为 MPA 入口
-  it('registers all remaining HTML harnesses including custom-message-queue-harness.html', () => {
+  it('registers every HTML harness as an MPA entry', () => {
     const effective = loadViteBrowserConfig(undefined)
     const inputs = effective.inputs
     const keys = Object.keys(inputs)
+    const browserTestsDir = path.resolve(__dirname, 'browser-tests')
+    const htmlFiles = fs.readdirSync(browserTestsDir).filter((file) => file.endsWith('.html'))
+    expect(inputs).toEqual(Object.fromEntries(
+      htmlFiles.map((file) => [path.basename(file, '.html'), path.join(browserTestsDir, file)]),
+    ))
     expect(keys).toContain('compaction-card')
     expect(keys).toContain('workspace-thread-harness')
     expect(keys).toContain('tool-card-harness')
@@ -265,13 +226,11 @@ describe('vite browser build contract', () => {
     expect(keys).toContain('composer-controls-harness')
     expect(keys).toContain('model-browser-harness')
     expect(keys).toContain('settings-catalog-harness')
-    expect(inputs['custom-message-queue-harness']).toBe(
-      path.resolve(__dirname, 'browser-tests/custom-message-queue-harness.html'),
-    )
+    expect(keys).toContain('custom-message-queue-harness')
     expect(keys).toContain('resource-attachment-ide-harness')
     expect(keys).toContain('questionnaire-card-harness')
     expect(keys).toContain('canvas-editor-harness')
-    expect(keys.length).toBe(34)
+    expect(keys).toContain('chat-space-collaboration-harness')
   })
 
   // 验证静态构建目标与 MPA 模式

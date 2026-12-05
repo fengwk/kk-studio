@@ -518,7 +518,7 @@ describe('EnvironmentsPage', () => {
       environment({ id: 'env-1', name: 'my-box', version: '1' }),
     ])
     vi.mocked(environmentService.archiveEnvironment).mockResolvedValue(
-      environment({ id: 'env-1', name: 'my-box', version: '2', archivedAt: '2026-10-05T09:05:00.000Z' }),
+      environment({ id: 'env-1', name: 'my-box', version: '2', archivedAt: 1_791_191_100_000 }),
     )
     renderPage()
     await user.click(within(await cardFor('my-box')).getByRole('button', { name: '归档环境 my-box' }))

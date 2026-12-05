@@ -54,7 +54,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
   })
 
   it('translates UI sibling positions to ChatSpace group/item position endpoints', async () => {
-    const fetchMock = vi.fn(async () => json({}))
+    const fetchMock = vi.fn<typeof fetch>(async () => json({}))
     vi.stubGlobal('fetch', fetchMock)
     const canvasRow: TreeRow = { kind: 'canvas', id: canvasId, itemId, name: 'Architecture', parentId: groupId, level: 2, children: [] }
     const nested: TreeRow = { kind: 'folder', id: id(33), name: 'Nested', parentId: groupId, level: 2, children: [canvasRow] }
@@ -101,7 +101,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
   })
 
   it('cancels a new-group editor without sending a mutation', async () => {
-    const fetchMock = vi.fn(async () => json(tree))
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     setup(fetchMock)
     await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }))
@@ -110,7 +110,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
   })
 
   it('keeps an inline group rename uncommitted when focus moves outside the editor', async () => {
-    const fetchMock = vi.fn(async () => json(tree))
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     setup(fetchMock)
     const directory = await screen.findByRole('tree', { name: 'Directory' })
     fireEvent.keyDown(within(directory).getByRole('treeitem', { name: 'General' }), { key: 'F2' })
@@ -154,7 +154,7 @@ describe('WorkspaceShell with ChatSpace data', () => {
   })
 
   it('does not resolve a thread deep link through the legacy workspace endpoint', async () => {
-    const fetchMock = vi.fn(async () => json(tree))
+    const fetchMock = vi.fn<typeof fetch>(async () => json(tree))
     const { consume } = setup(fetchMock, `?thread=${id(50)}`)
     expect(await screen.findByRole('dialog', { name: 'Resource unavailable' })).toBeInTheDocument()
     expect(consume).toHaveBeenCalledOnce()
