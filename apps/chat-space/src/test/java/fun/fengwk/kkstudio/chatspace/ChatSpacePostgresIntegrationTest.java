@@ -1010,8 +1010,14 @@ class ChatSpacePostgresIntegrationTest {
         .param("space", space)
         .param("group", group)
         .update();
-    jdbc.sql(
-            "insert into harness_session(id, name, created_at) values (:session, 'Session', current_timestamp)")
+    seedHarnessRoot(
+        session,
+        head,
+        root,
+        new BranchSettings(
+            "inspect",
+            new ExecutionSelection("builtin", "{\"modelName\":\"test-model\",\"variant\":null}")));
+    jdbc.sql("update harness_session set name = 'Session' where id = :session")
         .param("session", session)
         .update();
     jdbc.sql(
@@ -1027,20 +1033,11 @@ class ChatSpacePostgresIntegrationTest {
         .update();
     jdbc.sql(
             """
-        insert into harness_entry(id, session_id, entry_type, payload, created_at)
-        values (:head,:session,'ROOT','{}',current_timestamp)
-        """)
-        .param("head", head)
-        .param("session", session)
-        .update();
-    jdbc.sql(
-            """
         insert into harness_thread(id, session_id, head_entry_id, creation_request_hash, name,
           root_thread_id, kind, constraints, execution_control, next_command_sequence, version, created_at, updated_at)
-        values (:root,:session,:head,repeat('0',64),'Public',:root,'USER','{}','RUNNABLE',1,0,current_timestamp,current_timestamp),
-               (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK','{}','RUNNABLE',1,0,current_timestamp,current_timestamp)
+        values (:private,:session,:head,repeat('1',64),'Private',:private,'PLUGIN_TASK',
+          '{"maxOutputTokens":null,"allowAutoCompaction":true}','RUNNABLE',1,0,current_timestamp,current_timestamp)
         """)
-        .param("root", root)
         .param("private", privateThread)
         .param("session", session)
         .param("head", head)
