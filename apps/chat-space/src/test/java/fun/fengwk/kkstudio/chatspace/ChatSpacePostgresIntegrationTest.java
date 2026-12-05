@@ -50,6 +50,7 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
@@ -83,6 +84,7 @@ class ChatSpacePostgresIntegrationTest {
   private ChatSpaceShares shares;
   private ChatSpaceDirectory directory;
   private ChatSpaceAccess access;
+  private ChatSpaceRevocations revocations;
 
   @BeforeAll
   static void migrate() {
@@ -103,6 +105,7 @@ class ChatSpacePostgresIntegrationTest {
         StudioUserLock.class,
         AgentAccessQuery.class,
         EnvironmentAccessQuery.class,
+        ChatSpaceDirectoryInputs.class,
         CanvasDocuments.class,
         CanvasDocumentJdbcStore.class,
         CanvasNodeJdbcStore.class,
@@ -132,6 +135,7 @@ class ChatSpacePostgresIntegrationTest {
     shares = context.getBean(ChatSpaceShares.class);
     directory = context.getBean(ChatSpaceDirectory.class);
     access = context.getBean(ChatSpaceAccess.class);
+    revocations = context.getBean(ChatSpaceRevocations.class);
   }
 
   @AfterEach
@@ -393,6 +397,129 @@ class ChatSpacePostgresIntegrationTest {
         0L,
         jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
             .param("id", schedule)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where id=:id")
+            .param("id", run)
+            .query(Long.class)
+            .single());
+  }
+
+  @Test
+  void archiveAndAccountDisableRevokeDependenciesInOneTransactionAndPreserveAccountShares() {
+    UUID assetOwner = user("revoke-owner", false);
+    UUID actor = user("revoke-actor", false);
+    UUID space = spaces.create(assetOwner, "Transactional revocation").id();
+    spaces.putMember(assetOwner, space, actor, Role.MEMBER);
+    UUID env = environment(assetOwner, "transactional-revoke-env");
+    UUID actorEnvironment = environment(actor, "transactional-actor-env");
+    UUID agent = agent(assetOwner, "transactional-revoke-agent");
+    shares.share(assetOwner, space, AssetKind.ENVIRONMENT, env);
+    shares.share(assetOwner, space, AssetKind.AGENT, agent);
+
+    UUID archivedSchedule = UUID.randomUUID();
+    UUID disabledSchedule = UUID.randomUUID();
+    for (UUID schedule : List.of(archivedSchedule, disabledSchedule)) {
+      jdbc.sql(
+              """
+          insert into chat_space_schedule (id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,
+            create_request_hash,target_type,agent_id,environment_id,cwd)
+          values (:id,:space,'schedule','message',true,'{}'::jsonb,'UTC',:actor,:hash,'NEW_SESSION',:agent,:env,'/work')
+          """)
+          .param("id", schedule)
+          .param("space", space)
+          .param("actor", actor)
+          .param("hash", UUID.randomUUID().toString().replace("-", "").repeat(2))
+          .param("agent", agent)
+          .param("env", schedule.equals(archivedSchedule) ? env : actorEnvironment)
+          .update();
+      jdbc.sql(
+              "insert into durable_work(target_type,target_id,available_at,wake_version) values ('SCHEDULE',:id,current_timestamp,1)")
+          .param("id", schedule)
+          .update();
+    }
+    UUID run = UUID.randomUUID();
+    jdbc.sql(
+            "insert into chat_space_schedule_run (id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result)"
+                + " values (:id,:schedule,:actor,'preserved',current_timestamp,'UTC','SKIPPED')")
+        .param("id", run)
+        .param("schedule", archivedSchedule)
+        .param("actor", actor)
+        .update();
+
+    var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+    transactions.executeWithoutResult(
+        status ->
+            revocations.archiveAsset(
+                assetOwner,
+                AssetKind.ENVIRONMENT,
+                env,
+                () ->
+                    jdbc.sql("update environment set archived_at=current_timestamp where id=:id")
+                        .param("id", env)
+                        .update()));
+
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from chat_space_environment where environment_id=:id")
+            .param("id", env)
+            .query(Long.class)
+            .single());
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", archivedSchedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from durable_work where target_type='SCHEDULE' and target_id in (:ids)")
+            .param("ids", List.of(archivedSchedule, disabledSchedule))
+            .query(Long.class)
+            .single());
+    assertTrue(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", disabledSchedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql("select count(*) from chat_space_schedule_run where id=:id")
+            .param("id", run)
+            .query(Long.class)
+            .single());
+
+    // Account disable additionally revokes every schedule depending on the owner's Agent, but does
+    // not
+    // delete the shared Agent edge; consumers determine eligibility from the disabled account
+    // state.
+    transactions.executeWithoutResult(
+        status ->
+            revocations.disableAccount(
+                assetOwner,
+                () ->
+                    jdbc.sql("update studio_user set disabled_at=current_timestamp where id=:id")
+                        .param("id", assetOwner)
+                        .update()));
+    assertFalse(
+        jdbc.sql("select enabled from chat_space_schedule where id=:id")
+            .param("id", disabledSchedule)
+            .query(Boolean.class)
+            .single());
+    assertEquals(
+        0L,
+        jdbc.sql("select count(*) from durable_work where target_type='SCHEDULE' and target_id=:id")
+            .param("id", disabledSchedule)
+            .query(Long.class)
+            .single());
+    assertEquals(
+        1L,
+        jdbc.sql(
+                "select count(*) from chat_space_agent where chat_space_id=:space and agent_id=:agent")
+            .param("space", space)
+            .param("agent", agent)
             .query(Long.class)
             .single());
     assertEquals(

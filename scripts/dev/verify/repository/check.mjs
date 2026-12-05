@@ -1048,11 +1048,17 @@ function checkTableOwnership() {
         ) {
           continue
         }
-        // Environment 凭据准入只读账号启用状态；归档在同一事务移除该环境的共享关系。
+        // ChatSpace 的平台目录只返回账号名、资产标识、所有权和在线状态。
         if (
-          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java' &&
-          ((table === 'studio_user' && readOnly) ||
-            (table === 'chat_space_environment' && operation === 'delete from'))
+          readOnly && ['studio_user', 'agent', 'environment', 'environment_connection'].includes(table) &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceDirectoryInputs.java'
+        ) {
+          continue
+        }
+        // Environment 凭据准入只读账号启用状态；共享边由 ChatSpace 自己维护。
+        if (
+          table === 'studio_user' && readOnly &&
+          relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentRepository.java'
         ) {
           continue
         }
