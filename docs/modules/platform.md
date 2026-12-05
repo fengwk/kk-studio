@@ -386,12 +386,12 @@ MODEL 配置保存 limit、abilities、variants、pricing 与 default variant。
 输入档的推理费率省略表示沿用基础定义，显式 `null` 表示跟随最终输出价。TTL 写价按正整数秒分别配置，每个已配置条目的费率必须是非空十进制字符串。
 `POST /api/platform/models/pricing-preview` 接受草稿 `pricing`、`inputTokens`，以及可选 `requestedAt`（UTC 时间的 epoch 毫秒）和 `serviceTier`。同一计价器返回生效日期、命中规则和精确十进制费率，不写入配置；缺少所需事实或未定价时 `rates` 为 null。
 
-models.dev 目录导入只填入可无损转换的 token 价格与规则；`web_search` 等非 token 附加费用不计入并显示提示。
-无法等价转换的 token 价格会使整份候选价格保持未定价，不以零价替代；非 token 附加费用只给出提示。
-由于不感知上游请求地区，含 `region` 条件的倍率规则（包括嵌套组合）整条忽略，保留基础价、
-TTL 缓存价和其他有效倍率，并提示统计费用可能低于实际账单。其他未知定价字段或条件、
-非法价格与倍率仍拒绝整份候选价格；`region` 规则不支持。价格不支持的候选仍可填入其他模型信息，
-并保留已有价格，不用零价覆盖。
+models.dev v2 目录导入文本 token 价格；`web_search` 等独立费用及其倍率不计入，并显示提示。
+文本价格覆盖或倍率规则遇到未知条件键（例如仅用于异步请求的 `batch`），即使该键藏在
+`all`、`any` 或 `not` 中，也跳过整条规则。含 `region` 条件的倍率规则同样整条忽略，
+因为本地不感知上游请求地区。导入会保留基础价、TTL 缓存价和其他有效规则，并提示估算费用可能与上游不同。
+非法的文本费率、单位、倍率或已知条件格式，以及其余无法等价转换的文本规则，仍会使整份候选价格不可导入。
+这类候选仍可填入其他模型信息，已有价格不会被零价覆盖。
 
 Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。本人可用 `POST /api/platform/agents/{agentId}/restore` 提交当前 `version` 恢复，返回更新后的 Agent；版本过期或名称冲突时拒绝，不恢复归档时删除的共享关系。本人目录的 `sharedSpaceCount` 只计入自己仍是成员的活跃空间，不返回空间身份。
 
