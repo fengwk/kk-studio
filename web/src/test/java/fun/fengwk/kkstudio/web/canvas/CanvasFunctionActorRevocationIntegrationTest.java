@@ -12,10 +12,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.canvas.CanvasFunction;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRun;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionRunStatus;
+import fun.fengwk.kkstudio.canvas.CanvasFunctionUnknownResolution;
 import fun.fengwk.kkstudio.canvas.CanvasFunctionVersion;
 import fun.fengwk.kkstudio.canvas.CanvasTransform;
 import fun.fengwk.kkstudio.canvas.NodeRecord;
@@ -34,21 +37,30 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasFunctionRunRe
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /** Real PostgreSQL coverage for stopping a Function Run after its ChatSpace actor is revoked. */
 @Import(FakeCanvasFunctionConfiguration.class)
-@TestPropertySource(properties = "kk-studio.canvas.function.fake-enabled=true")
+@TestPropertySource(
+    properties = {
+      "kk-studio.canvas.function.fake-enabled=true",
+      "spring.datasource.hikari.maximum-pool-size=8"
+    })
 class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSupport {
 
   private static final Duration LEASE_DURATION = Duration.ofMinutes(2);
@@ -57,6 +69,8 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
   @Autowired private StudioAccountService accounts;
   @Autowired private ChatSpaceService chatSpaces;
   @Autowired private ChatSpaceCanvases chatSpaceCanvases;
+  @Autowired private ChatSpaceShares chatSpaceShares;
+  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private PostgresqlCanvasStore canvasStore;
   @Autowired private PluginCanvasFunctionCatalogSource catalogSource;
   @Autowired private CanvasFunctionRunTransactions transactions;
@@ -194,6 +208,163 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
             nodeId));
   }
 
+  /** Removal stops READY work in the transaction before the actor is re-added. */
+  @Test
+  @Timeout(value = 20, unit = TimeUnit.SECONDS)
+  void removeAndReAddMemberCannotReviveReadyRun() {
+    transactions.start(canvasId, nodeId, requestId.toString(), version, actor);
+
+    var revoke = new TransactionTemplate(transactionManager);
+    revoke.executeWithoutResult(
+        status -> {
+          chatSpaces.removeMember(ownerId, spaceId, actor.userId());
+          assertEquals(
+              CanvasFunctionRunStatus.FAILED, runs.findByNodeId(nodeId).orElseThrow().status());
+          assertEquals(0, durableCanvasWorkCount());
+          status.setRollbackOnly();
+        });
+    assertEquals(1, memberCount());
+    assertEquals(CanvasFunctionRunStatus.READY, runs.findByNodeId(nodeId).orElseThrow().status());
+    assertEquals(1, durableCanvasWorkCount());
+
+    revoke.executeWithoutResult(
+        status -> {
+          chatSpaces.removeMember(ownerId, spaceId, actor.userId());
+          assertEquals(0, memberCount());
+          CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
+          assertEquals(CanvasFunctionRunStatus.FAILED, stopped.status());
+          assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
+          assertEquals(0, durableCanvasWorkCount());
+
+          chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
+          assertEquals(1, memberCount());
+        });
+
+    assertEquals(CanvasFunctionRunStatus.FAILED, runs.findByNodeId(nodeId).orElseThrow().status());
+    assertEquals(
+        CanvasFunctionRunStatus.FAILED,
+        transactions.start(canvasId, nodeId, requestId.toString(), version, actor).run().status());
+    assertEquals(0, durableCanvasWorkCount());
+  }
+
+  /** Removal stops UNKNOWN work before re-add, so the external submission cannot be resumed. */
+  @Test
+  @Timeout(value = 20, unit = TimeUnit.SECONDS)
+  void removeAndReAddMemberCannotResumeUnknownRun() {
+    transactions.start(canvasId, nodeId, requestId.toString(), version, actor);
+    ClaimedRun claim = workStore.claimNext(LEASE_DURATION, UUID.randomUUID()).orElseThrow();
+    CanvasFunctionFrozenRun submitting =
+        transactions.beginSubmit(stateCodec.decode(claim.run().stateJson()), claim.leaseToken());
+    assertTrue(transactions.markUnknown(nodeId, requestId, claim.leaseToken(), "uncertain result"));
+    assertEquals(CanvasFunctionSubmitState.SUBMITTING, submitting.submitState());
+
+    new TransactionTemplate(transactionManager)
+        .executeWithoutResult(
+            status -> {
+              chatSpaces.removeMember(ownerId, spaceId, actor.userId());
+              assertEquals(0, memberCount());
+              CanvasFunctionRun stopped = runs.findByNodeId(nodeId).orElseThrow();
+              assertEquals(CanvasFunctionRunStatus.UNKNOWN, stopped.status());
+              assertEquals(
+                  "Function Run actor no longer has access to this Canvas", stopped.error());
+              assertEquals(
+                  CanvasFunctionSubmitState.SUBMITTING,
+                  stateCodec.decode(stopped.stateJson()).submitState());
+              assertEquals(0, durableCanvasWorkCount());
+
+              chatSpaces.putMember(ownerId, spaceId, actor.userId(), Role.MEMBER);
+              assertEquals(1, memberCount());
+            });
+
+    DomainException rejected =
+        assertThrows(
+            DomainException.class,
+            () ->
+                transactions.resolve(
+                    canvasId,
+                    nodeId,
+                    requestId.toString(),
+                    CanvasFunctionUnknownResolution.RESUME,
+                    "verified after re-add",
+                    actor));
+    assertEquals("FUNCTION_RUN_CONFLICT", rejected.reason());
+    assertEquals(CanvasFunctionRunStatus.UNKNOWN, runs.findByNodeId(nodeId).orElseThrow().status());
+    assertEquals(0, durableCanvasWorkCount());
+  }
+
+  /** A trigger waits for the space's share mutation, then uses its independent membership grant. */
+  @Test
+  @Timeout(value = 20, unit = TimeUnit.SECONDS)
+  void unsharingAgentAndEnvironmentDoesNotStopCanvasRun() throws Exception {
+    UUID environmentId = UUID.randomUUID();
+    UUID agentId = UUID.randomUUID();
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) "
+            + "values (?, ?, ?, '{}'::jsonb)",
+        environmentId,
+        ownerId,
+        "canvas-revoke-environment");
+    jdbc.update(
+        "insert into agent(id, owner_user_id, name, driver, config) "
+            + "values (?, ?, ?, 'local', '{}'::jsonb)",
+        agentId,
+        ownerId,
+        "canvas-revoke-agent");
+    chatSpaceShares.share(ownerId, spaceId, AssetKind.ENVIRONMENT, environmentId);
+    chatSpaceShares.share(ownerId, spaceId, AssetKind.AGENT, agentId);
+    var blockerPid = new AtomicInteger();
+    var unshared = new CountDownLatch(1);
+    var commit = new CountDownLatch(1);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var removal =
+          pool.submit(
+              () ->
+                  new TransactionTemplate(transactionManager)
+                      .executeWithoutResult(
+                          status -> {
+                            chatSpaceShares.unshare(
+                                ownerId, spaceId, AssetKind.ENVIRONMENT, environmentId);
+                            chatSpaceShares.unshare(ownerId, spaceId, AssetKind.AGENT, agentId);
+                            blockerPid.set(
+                                jdbc.queryForObject("select pg_backend_pid()", Integer.class));
+                            unshared.countDown();
+                            try {
+                              assertTrue(commit.await(10, TimeUnit.SECONDS));
+                            } catch (InterruptedException interrupted) {
+                              Thread.currentThread().interrupt();
+                              throw new AssertionError(interrupted);
+                            }
+                          }));
+      try {
+        assertTrue(unshared.await(5, TimeUnit.SECONDS));
+        var trigger =
+            pool.submit(
+                () -> transactions.start(canvasId, nodeId, requestId.toString(), version, actor));
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        boolean blocked = false;
+        while (!blocked && System.nanoTime() < deadline) {
+          blocked =
+              Boolean.TRUE.equals(
+                  jdbc.queryForObject(
+                      """
+              select exists (select 1 from pg_stat_activity
+                where ? = any(pg_blocking_pids(pid)))
+              """,
+                      Boolean.class,
+                      blockerPid.get()));
+        }
+        assertTrue(blocked, "trigger must wait on its space qualification");
+        commit.countDown();
+        removal.get(5, TimeUnit.SECONDS);
+        assertEquals(
+            CanvasFunctionRunStatus.READY, trigger.get(5, TimeUnit.SECONDS).run().status());
+      } finally {
+        commit.countDown();
+      }
+    }
+    assertEquals(1, durableCanvasWorkCount());
+  }
+
   /** A disabled account loses queued work even though it is still a member. */
   @Test
   @Timeout(value = 20, unit = TimeUnit.SECONDS)
@@ -224,6 +395,21 @@ class CanvasFunctionActorRevocationIntegrationTest extends WebPostgresTestSuppor
         CanvasFunctionSubmitState.PENDING, stateCodec.decode(stopped.stateJson()).submitState());
     assertEquals("Function Run actor no longer has access to this Canvas", stopped.error());
     assertFalse(runs.ownsRunningRequest(canvasId, nodeId, requestId, claim.leaseToken()));
+  }
+
+  private int memberCount() {
+    return jdbc.queryForObject(
+        "select count(*) from chat_space_member where chat_space_id = ? and user_id = ?",
+        Integer.class,
+        spaceId,
+        actor.userId());
+  }
+
+  private int durableCanvasWorkCount() {
+    return jdbc.queryForObject(
+        "select count(*) from durable_work where target_type = 'CANVAS_RUN' and target_id = ?",
+        Integer.class,
+        nodeId);
   }
 
   private CanvasFunctionRun awaitRunStatus(UUID nodeId, CanvasFunctionRunStatus expected)
