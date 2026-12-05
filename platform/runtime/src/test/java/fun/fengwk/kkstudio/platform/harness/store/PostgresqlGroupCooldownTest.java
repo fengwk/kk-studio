@@ -183,11 +183,7 @@ class PostgresqlGroupCooldownTest {
                 tx -> {
                   builtin(store, tx)
                       .freezeModelGroupMember(
-                          groupIdentity(),
-                          0L,
-                          memberIdentity(MODEL_ID),
-                          "v1",
-                          now.plusSeconds(30));
+                          groupIdentity(), 0L, memberIdentity(MODEL_ID), "v1", now.plusSeconds(30));
                   assertTrue(
                       builtin(store, tx)
                           .isModelGroupMemberCooling(
@@ -296,9 +292,9 @@ class PostgresqlGroupCooldownTest {
   private boolean cooling(HarnessStore target, String member) {
     return target.transaction(
         tx ->
-          builtin(target, tx)
-              .isModelGroupMemberCooling(
-                  groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
+            builtin(target, tx)
+                .isModelGroupMemberCooling(
+                    groupIdentity(), 0L, memberIdentity(memberId(member)), "v1"));
   }
 
   private static String groupIdentity() {
