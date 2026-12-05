@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
@@ -91,6 +92,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final ResourceAccess access;
   private final WorkspaceService spaces;
   private final ChatSpaceAccess chatSpaces;
+  private final HarnessVisibility harnessVisibility;
   private final ScheduledFuture<?> heartbeatTask;
   private final RelayRouter relays;
 
@@ -106,6 +108,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
       RelayRouter relays) {
     this(
         hub,
@@ -119,6 +122,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         access,
         spaces,
         chatSpaces,
+        harnessVisibility,
         relays);
   }
 
@@ -134,6 +138,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
       RelayRouter relays) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
@@ -145,6 +150,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.access = Objects.requireNonNull(access, "access");
     this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
+    this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
     this.relays = relays;
     sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
@@ -167,6 +173,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ResourceAccess access,
       WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
+      HarnessVisibility harnessVisibility,
       RelayRouter relays) {
     this(
         hub,
@@ -180,6 +187,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         access,
         spaces,
         chatSpaces,
+        harnessVisibility,
         relays);
   }
 
@@ -346,6 +354,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             access,
             spaces,
             chatSpaces,
+            harnessVisibility,
             nanoClock.getAsLong());
     try {
       state.start();
@@ -459,6 +468,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final ResourceAccess access;
     private final WorkspaceService spaces;
     private final ChatSpaceAccess chatSpaces;
+    private final HarnessVisibility harnessVisibility;
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
     private long workspaceRemovalVersion;
@@ -490,6 +500,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         ResourceAccess access,
         WorkspaceService spaces,
         ChatSpaceAccess chatSpaces,
+        HarnessVisibility harnessVisibility,
         long nowNanos) {
       this.hub = hub;
       this.codec = codec;
@@ -504,6 +515,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.access = access;
       this.spaces = spaces;
       this.chatSpaces = chatSpaces;
+      this.harnessVisibility = harnessVisibility;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
       this.lastHeartbeatNanos = nowNanos;
     }
@@ -1028,7 +1040,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {
       return switch (resource.kind()) {
-        case THREAD, THREAD_TREE -> access.allowsThread(actor, resource.id());
+        case THREAD, THREAD_TREE -> harnessVisibility
+            .visibleThreads(actor, List.of(resource.id()))
+            .containsKey(resource.id());
         case CANVAS -> chatSpaces
             .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
             .isPresent();

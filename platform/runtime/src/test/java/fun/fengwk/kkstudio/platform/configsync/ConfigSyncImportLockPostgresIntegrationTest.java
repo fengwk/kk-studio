@@ -42,6 +42,7 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -81,6 +82,12 @@ class ConfigSyncImportLockPostgresIntegrationTest {
       PostgresSchemaSupport.resetDatabase(conn);
       PostgresSchemaSupport.applyBaseline(conn);
     }
+    jdbcClient
+        .sql(
+            "insert into studio_user (id, username, password_hash, role)"
+                + " values (:id, 'configsync-import-lock-owner', 'test', 'USER')")
+        .param("id", ConfigSyncFixtures.OWNER_USER_ID)
+        .update();
     insertProvider(ALPHA, "seed-alpha");
     insertProvider(BETA, "seed-beta");
   }
@@ -196,9 +203,11 @@ class ConfigSyncImportLockPostgresIntegrationTest {
     jdbcClient
         .sql(
             """
-            insert into provider (name, description, provider_type, base_url, config)
-            values (:name, :description, 'openai', 'https://api.example.com', '{}'::jsonb)
+            insert into provider (id, owner_user_id, name, description, provider_type, base_url, config)
+            values (:id, :ownerUserId, :name, :description, 'openai', 'https://api.example.com', '{}'::jsonb)
             """)
+        .param("id", UUID.randomUUID())
+        .param("ownerUserId", ConfigSyncFixtures.OWNER_USER_ID)
         .param("name", name)
         .param("description", description)
         .update();
@@ -279,8 +288,8 @@ class ConfigSyncImportLockPostgresIntegrationTest {
     }
 
     @Override
-    public boolean updateByName(Provider provider, long expectedVersion) {
-      boolean updated = super.updateByName(provider, expectedVersion);
+    public boolean updateById(Provider provider, long expectedVersion) {
+      boolean updated = super.updateById(provider, expectedVersion);
       if (!gated && gatedName.equals(provider.name())) {
         gated = true;
         entered.countDown();

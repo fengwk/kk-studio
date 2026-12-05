@@ -516,12 +516,12 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(
         "{\"settings\":{\"agentName\":\"coding\",\"execution\":{"
             + "\"driver\":\"fake\",\"settings\":{}}"
-            + ",\"environmentName\":null}}",
+            + "}}",
         CODEC.encode(new RootPayload(settings())));
     assertEquals(
         "{\"reason\":\"INPUT\",\"settings\":{\"agentName\":\"coding\",\"execution\":{"
             + "\"driver\":\"fake\",\"settings\":{}}"
-            + ",\"environmentName\":null},"
+            + "},"
             + "\"ownerThreadId\":\""
             + OWNER_THREAD_ID
             + "\",\"contextWindow\":4096,\"maxOutputTokens\":1024,\"compaction\":null"
@@ -750,11 +750,6 @@ class HistoryEntryPayloadJsonCodecTest {
     assertEquals(
         new RootPayload(settings()),
         CODEC.decode(EntryType.ROOT, CODEC.encode(new RootPayload(settings()))));
-    BranchSettings withEnvironment = settings().withEnvironmentName("local");
-    assertEquals("local", withEnvironment.environmentName());
-    assertEquals(
-        new RootPayload(withEnvironment),
-        CODEC.decode(EntryType.ROOT, CODEC.encode(new RootPayload(withEnvironment))));
   }
 
   @Test
@@ -769,7 +764,7 @@ class HistoryEntryPayloadJsonCodecTest {
                 EntryType.ROOT,
                 "{\"settings\":{\"agentName\":\"a\",\"model\":{"
                     + "\"modelName\":\"m\",\"variant\":\"v\"},"
-                    + "\"environmentName\":null},\"subagentContext\":null}"));
+                    + "\"unexpected\":null},\"subagentContext\":null}"));
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "{}"));
     assertThrows(IllegalArgumentException.class, () -> CODEC.decode(EntryType.ROOT, "[]"));
     assertThrows(
@@ -1339,7 +1334,7 @@ class HistoryEntryPayloadJsonCodecTest {
   private static final ExecutionSelection MODEL = new ExecutionSelection("fake", "{}");
 
   private static BranchSettings settings() {
-    return new BranchSettings("coding", MODEL, null);
+    return new BranchSettings("coding", MODEL);
   }
 
   /** CUSTOM_MESSAGE 的 details 自由 JSON number 以 BigDecimal 保留精度，1e309/1e-324 不得失真。 */

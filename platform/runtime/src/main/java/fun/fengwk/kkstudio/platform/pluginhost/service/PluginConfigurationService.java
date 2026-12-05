@@ -108,7 +108,8 @@ public final class PluginConfigurationService {
     }
     transactions.executeWithoutResult(
         status -> {
-          agentDependencies.requireDeclaredAgents(pluginId, expectedVersion + 1, resolved);
+          agentDependencies.requireDeclaredAgents(
+              ownerUserId, pluginId, expectedVersion + 1, resolved);
           configurations.insertIfMissing(
               ownerUserId, pluginId, plugin.configurationSchema().defaultsJson());
           PluginConfigurationRow current = lockConfiguration(ownerUserId, pluginId);

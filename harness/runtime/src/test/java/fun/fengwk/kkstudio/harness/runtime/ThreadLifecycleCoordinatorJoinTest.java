@@ -21,8 +21,9 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
@@ -567,7 +568,7 @@ class ThreadLifecycleCoordinatorJoinTest {
     store.transaction(
         tx -> {
           tx.threads().lock(childId);
-          var payload = new SetEnvironmentCommandPayload("assistant");
+          var payload = new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"));
           tx.commands()
               .insert(
                   List.of(

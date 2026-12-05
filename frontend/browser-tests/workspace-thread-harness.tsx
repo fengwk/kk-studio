@@ -15,7 +15,7 @@ setLocale('en-US')
 const params = new URLSearchParams(location.search)
 const space = {
   id: '10000000-0000-4000-8000-000000000001', title: 'Thread harness',
-  version: '1', defaultYoloEnabled: false, defaultAgentName: params.has('no-default') ? null : 'assistant',
+  version: '1', treeVersion: '1', defaultYoloEnabled: false, defaultAgentName: params.has('no-default') ? null : 'assistant',
 }
 const paneId = '10000000-0000-4000-8000-000000000002'
 const draftId = '10000000-0000-4000-8000-000000000003'

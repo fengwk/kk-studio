@@ -137,8 +137,7 @@ class ThreadJoinDelegationPostgresIntegrationTest extends WebPostgresTestSupport
   private static final BranchSettings SETTINGS =
       new BranchSettings(
           "default-assistant",
-          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")),
-          null);
+          BuiltinExecution.of(new ModelSelection("acceptance-stub", "default")));
 
   private static final String AGENT = "default-assistant";
 

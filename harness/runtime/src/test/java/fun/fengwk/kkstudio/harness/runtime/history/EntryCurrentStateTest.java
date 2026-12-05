@@ -285,6 +285,6 @@ class EntryCurrentStateTest {
   }
 
   private static BranchSettings settings(String agent) {
-    return new BranchSettings(agent, new ExecutionSelection("fake", "{}"), null);
+    return new BranchSettings(agent, new ExecutionSelection("fake", "{}"));
   }
 }

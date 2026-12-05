@@ -16,6 +16,7 @@ import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, apiErrorDetail, isConflictReason, request } from '@/shared/api/client'
 import type { HarnessModelSelectionDTO, SessionCreateDTO } from '@/shared/api/generated/contracts'
+import { agentService } from '@/shared/api/agent-service'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { createUuid } from '@/shared/lib/uuid'
@@ -76,32 +77,26 @@ function DraftPane({
   const sending = useRef(false)
   const retryRecord = !stored.unreadable && stored.record && !stored.record.value.rejected ? stored.record : null
   const { parts, changeParts, clearParts } = usePaneDraft(scope, onUnsentChange, retryRecord != null)
-  const [agentName, setAgentName] = useState<string | undefined>(stored.record?.value.body.agentName ?? undefined)
+  const [agentId, setAgentId] = useState<string | undefined>(stored.record?.value.body.agentName ?? undefined)
   const [model, setModel] = useState<HarnessModelSelectionDTO>()
-  const [environmentName, setEnvironmentName] = useState<string | null>(null)
   const [yolo, setYolo] = useState<boolean>()
   const [footerCollapsed, setFooterCollapsed] = useState(false)
   const agents = useQuery({
-    queryKey: ['agents', 'summaries'],
-    queryFn: ({ signal }) => request('GET /api/platform/agent-summaries', {}, { signal }),
+    queryKey: ['thread-agent-identities', user?.id],
+    queryFn: () => agentService.listAgents(),
   })
   const models = useComposerModels()
   const environments = useQuery({
     queryKey: queryKeys.environments.summaries,
     queryFn: () => request('GET /api/platform/environment-summaries', {}),
   })
-  const availableAgents = agents.data?.filter(({ driver }) => driver != null) ?? []
-  const agent = availableAgents.find(({ name }) => name === (agentName ?? space.defaultAgentName))
-  const defaultModel = agent?.modelName ? { modelName: agent.modelName, variant: agent.variant } : null
+  const availableAgents = agents.data?.filter(({ archived }) => !archived) ?? []
+  const agent = availableAgents.find(({ id, name }) => agentId ? id === agentId : name === space.defaultAgentName)
   const modelSelection = retryRecord ? retryRecord.value.body.modelSelection ?? null
-    : agent?.driver === 'builtin' ? model ?? defaultModel : null
-  const shownAgentName = retryRecord ? retryRecord.value.body.agentName : agent?.name
-  const agentOptions = availableAgents.map(({ name }) => ({ value: name, label: name }))
-  if (shownAgentName && !agentOptions.some(({ value }) => value === shownAgentName)) {
-    agentOptions.unshift({ value: shownAgentName, label: shownAgentName })
-  }
-  const environment = environments.data?.find(({ id, name }) => environmentName == null
-    ? id === space.defaultEnvironmentId : name === environmentName)
+    : agent?.driver === 'builtin' ? model ?? null : null
+  const shownAgentId = retryRecord ? retryRecord.value.body.agentName : agent?.id
+  const agentOptions = availableAgents.map(({ id, name }) => ({ value: id, label: name }))
+  const environment = environments.data?.find(({ id }) => id === space.defaultEnvironmentId)
   const environmentLabel = space.defaultEnvironmentId ? t('ai.runtime.draft.environmentDefault') : undefined
   const yoloEnabled = retryRecord?.value.body.yoloEnabled ?? yolo ?? space.defaultYoloEnabled
 
@@ -130,7 +125,8 @@ function DraftPane({
       // 非应用 400 也会得到客户端回退的 validation code，须有应用字段才允许纠正。
       const validationRejected = error instanceof ApiError && error.status === 400 && error.code === 'validation'
         && Boolean(error.reason?.trim() || error.detail?.trim())
-      if (!conflicted && !validationRejected) return
+      const conflictRejected = error instanceof ApiError && error.status === 409
+      if (!conflicted && !validationRejected && !conflictRejected) return
       try {
         const { key, body } = record.value
         const rejected = saveSessionSend(storageKey, record,
@@ -183,7 +179,7 @@ function DraftPane({
         record = retryRecord
       } else {
         if (!body) return
-        const key = stored.record?.value.conflicted ? createUuid() : stored.record?.value.key ?? target.draftId
+        const key = stored.record?.value.rejected ? createUuid() : stored.record?.value.key ?? target.draftId
         record = saveSessionSend(storageKey, stored.record, { key, body, rejected: false })
         setStored({ record, unreadable: false })
       }
@@ -228,7 +224,7 @@ function DraftPane({
     </div>
     : !retryRecord && agents.data && availableAgents.length === 0 && <div className="thread-draft-notice" role="status">
       {t('ai.chat.noAgents')}
-      {user?.role === 'ADMIN' && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
+      {user && <Link className="btn-secondary" to="/settings/agents">{t('ai.runtime.draft.agentSettings')}</Link>}
     </div>
   const conflicted = stored.record?.value.conflicted || isConflictReason(send.error, 'IDEMPOTENCY_KEY_REUSED')
   const actionError = storageError ?? (stored.unreadable ? t('ai.runtime.action.storageFailed') : null) ?? (
@@ -246,10 +242,10 @@ function DraftPane({
       {notice}
       {agentOptions.length > 0 && <div className="thread-draft-notice">
         <Select compact aria-label={t('ai.runtime.draft.agent')} placeholder={t('ai.runtime.draft.selectAgent')}
-          value={shownAgentName ?? ''} options={agentOptions} disabled={locked || agents.isError}
-          onChange={name => {
-            if (name === agent?.name) return
-            setAgentName(name)
+          value={shownAgentId ?? ''} options={agentOptions} disabled={locked || agents.isError}
+          onChange={id => {
+            if (id === agent?.id) return
+            setAgentId(id)
             setModel(undefined)
           }} />
       </div>}
@@ -267,10 +263,9 @@ function DraftPane({
           if (locked || !agent || agents.isError || slashQueryOf(trimMessageParts(payload)) != null) return
           submit({
             folderId: target.folderId,
-            agentName: agent.name,
+            agentName: agent.id,
             message: partsToMessageContents(payload),
             modelSelection,
-            environmentId: environmentName == null ? undefined : environment?.id,
             yoloEnabled,
           })
         },
@@ -283,12 +278,12 @@ function DraftPane({
         settings: {
           modelSelection,
           models: models.data ?? [],
-          environmentName,
-          defaultEnvironmentLabel: environmentName == null ? environment?.name ?? environmentLabel : environmentLabel,
-          environments: environments.data ?? [],
+          environmentName: environment?.name ?? null,
+          defaultEnvironmentLabel: environmentLabel,
+          environments: [],
           yoloEnabled,
           onModelChange: setModel,
-          onEnvironmentChange: setEnvironmentName,
+          onEnvironmentChange: () => {},
           onYoloChange: setYolo,
         },
       }} />}

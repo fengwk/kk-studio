@@ -1,0 +1,103 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Asset;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Qualification;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Locks the product facts of a user execution before Harness takes any of its locks. */
+@Service
+public class HarnessTurnAuthorization {
+
+  public record Grant(
+      UUID agentOwnerId, TurnIdentity.Placement placement, String authorizationSource) {}
+
+  private final HarnessPlacementQuery harness;
+  private final ChatSpaceRelations relations;
+  private final ChatSpaceAccess access;
+
+  public HarnessTurnAuthorization(
+      HarnessPlacementQuery harness, ChatSpaceRelations relations, ChatSpaceAccess access) {
+    this.harness = harness;
+    this.relations = relations;
+    this.access = access;
+  }
+
+  /** Resolves membership and locks both assets and their shares before locking the placement. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public Grant lockStart(UUID actorId, UUID threadId, UUID agentId) {
+    var root =
+        harness.threadRoots(List.of(threadId)).stream()
+            .filter(thread -> thread.threadId().equals(thread.rootId()))
+            .findFirst()
+            .orElseThrow(HarnessVisibility::notFound);
+    var discovered =
+        relations
+            .placement(ItemKind.SESSION, root.sessionId())
+            .orElseThrow(HarnessVisibility::notFound);
+    UUID space = discovered.spaceId();
+    UUID environmentId = discovered.environmentId();
+    Asset agent = new Asset(AssetKind.AGENT, agentId);
+    Asset environment =
+        environmentId == null ? null : new Asset(AssetKind.ENVIRONMENT, environmentId);
+    List<Qualification> grants =
+        access.lockUse(
+            actorId,
+            space,
+            environment == null ? List.of(agent) : List.of(environment, agent),
+            false);
+    var placement =
+        relations
+            .lockPlacement(space, ItemKind.SESSION, root.sessionId())
+            .orElseThrow(HarnessVisibility::notFound);
+    if (!discovered.equals(placement)) {
+      throw DomainException.conflict("TURN_PLACEMENT_CHANGED", "Session placement changed");
+    }
+    Qualification agentGrant = qualification(grants, agent);
+    Qualification environmentGrant =
+        environment == null ? null : qualification(grants, environment);
+    String source =
+        HarnessJson.STRICT.writeValueAsString(
+            new AuthorizationSource(space, agentGrant, environmentGrant));
+    return new Grant(
+        agentGrant.ownerId(),
+        environmentId == null
+            ? null
+            : new TurnIdentity.Placement(environmentId, Objects.requireNonNull(placement.cwd())),
+        source);
+  }
+
+  /** Rechecks the very same authorization dependencies; does not infer a replacement grant. */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockActive(UUID actorId, UUID rootThreadId, TurnIdentity target) {
+    if (!target.actorId().equals(actorId)) {
+      throw HarnessVisibility.notFound();
+    }
+    Grant current = lockStart(actorId, rootThreadId, target.agent().agentId());
+    if (!Objects.equals(current.placement(), target.placement())
+        || !current.agentOwnerId().equals(target.agent().ownerId())
+        || !current.authorizationSource().equals(target.authorizationSource())) {
+      throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");
+    }
+  }
+
+  private static Qualification qualification(List<Qualification> grants, Asset asset) {
+    return grants.stream().filter(grant -> grant.asset().equals(asset)).findFirst().orElseThrow();
+  }
+
+  private record AuthorizationSource(
+      UUID spaceId, Qualification agent, Qualification environment) {}
+}

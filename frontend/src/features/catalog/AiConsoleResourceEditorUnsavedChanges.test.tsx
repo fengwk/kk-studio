@@ -329,6 +329,7 @@ describe('catalog resource editor unsaved changes', () => {
 
 function provider(): ProviderDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000040',
     name: 'stub',
     description: 'Local deterministic provider',
     providerType: 'openai',
@@ -346,6 +347,7 @@ function provider(): ProviderDTO {
 
 function model(): SingleModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000020',
     providerName: 'stub',
     type: 'MODEL',
     name: 'acceptance-stub',
@@ -376,11 +378,11 @@ function model(): SingleModelDTO {
 
 function agent(): AgentDTO {
   return {
-    name: 'default-assistant',
-    description: 'Cloud agent',
-    systemPrompt: 'You are helpful',
-    execution: { driver: 'builtin', settings: { modelName: 'acceptance-stub', variant: 'default' } },
-    config: { tools: [], skills: [], subagents: [] },
+    id: '00000000-0000-4000-8000-000000000010',
+    name: 'default-assistant', description: 'Cloud agent', driver: 'builtin',
+    systemPrompt: 'You are helpful', defaultModelId: '00000000-0000-4000-8000-000000000020',
+    variant: 'default', tools: [], skills: [], subagentIds: [], runtime: null, model: null,
+    effort: null, nativeAgent: null, launchArgs: [], archived: false,
     version: '0',
     createdAt: 1781920800,
     updatedAt: 1781920800,

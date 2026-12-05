@@ -86,11 +86,11 @@ class PluginPromptTaskServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-06-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings(
-          "worker", BuiltinExecution.of(new ModelSelection("model", "default")), null);
+      new BranchSettings("worker", BuiltinExecution.of(new ModelSelection("model", "default")));
   private static final UUID SESSION_ID = UUID.randomUUID();
   private static final UUID UPLOAD_ID = UUID.randomUUID();
   private static final UUID BLOB_ID = UUID.randomUUID();
+  private static final UUID ACTOR_ID = UUID.randomUUID();
 
   private HarnessRuntime runtime;
   private AgentBranchSettingsMaterializer materializer;
@@ -116,7 +116,7 @@ class PluginPromptTaskServiceTest {
     when(accepted.session()).thenReturn(acceptedSession);
     when(accepted.thread()).thenReturn(acceptedThread);
     when(runtime.spawn(any(SpawnRequest.class), any())).thenReturn(accepted);
-    when(materializer.materialize(any())).thenReturn(SETTINGS);
+    when(materializer.materialize(any(UUID.class), any(String.class))).thenReturn(SETTINGS);
     changeSource = new TestThreadChangeSource();
     uploadService = mock(StorageUploadService.class);
     refManager = mock(SessionBlobRefManager.class);
@@ -130,10 +130,19 @@ class PluginPromptTaskServiceTest {
     return List.of(new PluginPromptContent.Text("prompt"));
   }
 
+  /** The public PluginPromptTasks port carries no Actor, so it must not resolve a global Agent. */
+  @Test
+  void publicSubmitFailsClosedWithoutActorIdentity() {
+    assertThrows(
+        IllegalStateException.class, () -> service.submit("worker", "system", textContents()));
+    verify(materializer, never()).materialize(any(), any());
+    verify(runtime, never()).spawn(any(), any());
+  }
+
   @Test
   void submitAcceptsSourcePromptAndRootTicketInOneTransaction() {
     // root completion ticket：parent 为空（不投递父消息），但源 prompt 仍必须与 join 原子接受。
-    UUID taskId = service.submit("worker", "system", textContents());
+    UUID taskId = service.submit(ACTOR_ID, "worker", "system", textContents());
 
     ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
     verify(runtime).spawn(command.capture(), any());
@@ -167,7 +176,7 @@ class PluginPromptTaskServiceTest {
   /** 空白 system 文本不得伪造提醒段：提交形态与接受事务内的 durable 形态都不注入。 */
   @Test
   void omitsReminderWhenTrustedSystemTextIsBlank() {
-    service.submit("worker", "  ", List.of(new PluginPromptContent.Text("only")));
+    service.submit(ACTOR_ID, "worker", "  ", List.of(new PluginPromptContent.Text("only")));
 
     ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
@@ -258,7 +267,7 @@ class PluginPromptTaskServiceTest {
   /** 接受事务只接受本服务产生的唯一 CUSTOM_MESSAGE 批：其它形态必须受控失败，绝不静默改写。 */
   @Test
   void preflightRejectsUnexpectedCommandBatches() {
-    service.submit("worker", "system", List.of(new PluginPromptContent.Text("only")));
+    service.submit(ACTOR_ID, "worker", "system", List.of(new PluginPromptContent.Text("only")));
 
     ArgumentCaptor<SpawnRequest> command = ArgumentCaptor.forClass(SpawnRequest.class);
     ArgumentCaptor<AcceptancePreflight> preflight =
@@ -283,8 +292,8 @@ class PluginPromptTaskServiceTest {
     List<PluginPromptContent> contents =
         List.of(new PluginPromptContent.Text("table"), new PluginPromptContent.Media(staged));
 
-    service.submit("worker", "system", contents);
-    service.submit("worker", "system", contents);
+    service.submit(ACTOR_ID, "worker", "system", contents);
+    service.submit(ACTOR_ID, "worker", "system", contents);
 
     ArgumentCaptor<SpawnRequest> commands = ArgumentCaptor.forClass(SpawnRequest.class);
     verify(runtime, times(2)).spawn(commands.capture(), any());
@@ -301,13 +310,19 @@ class PluginPromptTaskServiceTest {
 
   @Test
   void submitValidatesItsInputsBeforeAcceptance() {
-    assertThrows(NullPointerException.class, () -> service.submit(null, "system", textContents()));
-    assertThrows(NullPointerException.class, () -> service.submit("worker", "system", null));
+    assertThrows(IllegalStateException.class, () -> service.submit(null, "system", textContents()));
     assertThrows(
-        IllegalArgumentException.class, () -> service.submit("worker", "system", List.of()));
+        NullPointerException.class, () -> service.submit(null, "worker", "system", textContents()));
+    assertThrows(
+        NullPointerException.class, () -> service.submit(ACTOR_ID, "worker", "system", null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.submit(ACTOR_ID, "worker", "system", List.of()));
     assertThrows(
         NullPointerException.class,
-        () -> service.submit("worker", "system", Arrays.asList((PluginPromptContent) null)));
+        () ->
+            service.submit(
+                ACTOR_ID, "worker", "system", Arrays.asList((PluginPromptContent) null)));
     verify(runtime, never()).spawn(any(), any());
   }
 
@@ -585,8 +600,7 @@ class PluginPromptTaskServiceTest {
     UUID sessionId = UUID.randomUUID();
     UUID headEntryId = UUID.randomUUID();
     BranchSettings settings =
-        new BranchSettings(
-            "prompt-agent", BuiltinExecution.of(ModelSelection.group("gpt-4o")), "default");
+        new BranchSettings("prompt-agent", BuiltinExecution.of(ModelSelection.group("gpt-4o")));
     Entry root = new Entry(headEntryId, sessionId, null, new RootPayload(settings), NOW);
     ThreadState thread =
         new ThreadState(

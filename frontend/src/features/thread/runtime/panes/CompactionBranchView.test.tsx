@@ -27,6 +27,7 @@ const INSTRUCTION_ID = '00000000-0000-4000-8000-000000000015'
 const FIRST_CALL_ID = '00000000-0000-4000-8000-000000000016'
 const TOOL_RESULT_ID = '00000000-0000-4000-8000-000000000017'
 const END_ID = '00000000-0000-4000-8000-000000000018'
+const ACTIVE_TURN_ID = '00000000-0000-4000-8000-000000000019'
 
 const INSTRUCTION = '[Compaction mode]\nSummarize the conversation.'
 
@@ -48,9 +49,13 @@ function entry(
   }
 }
 
-function snapshot(status: 'RUNNING' | 'IDLE'): HarnessThreadSnapshotDTO {
+function snapshot(
+  status: 'RUNNING' | 'IDLE',
+  activeTurnId: string | null = status === 'RUNNING' ? ACTIVE_TURN_ID : null,
+): HarnessThreadSnapshotDTO {
   return {
     version: '7',
+    activeTurnId,
     baseEntryId: null,
     thread: {
       threadId: CHILD_ID,
@@ -67,7 +72,6 @@ function snapshot(status: 'RUNNING' | 'IDLE'): HarnessThreadSnapshotDTO {
       branchSettings: {
         agentName: 'coder',
         execution: { driver: 'builtin', settings: { modelName: 'gpt', variant: 'high' } },
-        environmentName: null,
       },
       createdAt: 1767225600000,
       updatedAt: 1767225600000,
@@ -122,7 +126,7 @@ function renderBranch(onBack: () => void, { userId = 'u-branch' }: { userId?: st
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <AccountContext.Provider value={{
-        user: { id: userId, username: 'tester', role: 'USER', profile: {} },
+        user: { id: userId, username: 'tester', role: 'USER' },
         refresh: async () => {},
         signOut: async () => {},
       }}>
@@ -180,7 +184,7 @@ describe('CompactionBranchView', () => {
     await waitFor(() => expect(harnessService.stopThread).toHaveBeenCalledTimes(1))
     expect(harnessService.stopThread).toHaveBeenCalledWith(
       CHILD_ID,
-      expect.objectContaining({ expectedVersion: '7' }),
+      expect.objectContaining({ expectedVersion: '7', turnId: ACTIVE_TURN_ID }),
     )
   })
 
@@ -192,6 +196,19 @@ describe('CompactionBranchView', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '返回主对话' }))
     expect(onBack).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the running branch readable but rejects Stop when its active turn identity is unavailable', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot('RUNNING', null))
+
+    renderBranch(vi.fn())
+
+    const stopButton = await screen.findByRole('button', { name: '停止' })
+    fireEvent.click(stopButton)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Thread 尚未加载')
+    expect(stopButton).toBeEnabled()
+    expect(harnessService.stopThread).not.toHaveBeenCalled()
   })
 
   it('keeps accepted Stop non-flashable until authoritative snapshot arrives and replays unknown failures with the same stopRequestId', async () => {
@@ -241,14 +258,13 @@ describe('CompactionBranchView', () => {
   })
 
   it('surfaces 409 STALE_VERSION in ConflictPresenter on compaction branch Stop', async () => {
-    const user = userEvent.setup()
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshot('RUNNING'))
     vi.mocked(harnessService.stopThread).mockRejectedValueOnce(
       new ApiError('stale branch version', 409, 'conflict', undefined, 'STALE_VERSION'),
     )
 
     renderBranch(vi.fn())
-    await user.click(await screen.findByRole('button', { name: '停止' }))
+    await userEvent.click(await screen.findByRole('button', { name: '停止' }))
 
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('STALE_VERSION')

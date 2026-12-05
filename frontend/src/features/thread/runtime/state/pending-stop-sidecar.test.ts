@@ -42,6 +42,7 @@ describe('pending Stop sidecar', () => {
       expectedVersion: '7',
       requestHeadEntryId: 'head-1',
       basisVersion: '7',
+      turnId: 'turn-1',
     }
 
     storePendingStop('u-1', 'thread-1', operation, storage)

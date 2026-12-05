@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -45,6 +46,7 @@ import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
@@ -57,6 +59,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -112,6 +115,7 @@ class ClientWebSocketHandlerTest {
   private ChatSpaceNotifications chatSpaceNotifications;
   private WorkspaceService workspaces;
   private ChatSpaceAccess chatSpaceAccess;
+  private HarnessVisibility harnessVisibility;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
   private ClientWebSocketHandler.ConnectionState connection;
@@ -199,9 +203,15 @@ class ClientWebSocketHandlerTest {
     var principal = new StudioPrincipal(EVENT_NODE, "event-admin", StudioRole.ADMIN);
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
     access = mock(ResourceAccess.class);
-    when(access.allowsThread(any(), any())).thenReturn(true);
     workspaces = mock(WorkspaceService.class);
     chatSpaceAccess = mock(ChatSpaceAccess.class);
+    harnessVisibility = mock(HarnessVisibility.class);
+    when(harnessVisibility.visibleThreads(any(), any()))
+        .thenAnswer(
+            invocation -> {
+              Collection<?> threadIds = invocation.getArgument(1);
+              return Collections.singletonMap((UUID) threadIds.iterator().next(), null);
+            });
     when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
     when(chatSpaceAccess.visiblePlacement(any(), any(), any()))
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
@@ -219,6 +229,7 @@ class ClientWebSocketHandlerTest {
             access,
             workspaces,
             chatSpaceAccess,
+            harnessVisibility,
             mock(RelayRouter.class));
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
@@ -316,8 +327,9 @@ class ClientWebSocketHandlerTest {
     recorder.complete(1);
     assertTrue(browserUseRegistry.usage(identity).isPresent());
 
-    when(access.allowsThread(any(), eq(THREAD)))
-        .thenThrow(new IllegalStateException("database unavailable"));
+    doThrow(new IllegalStateException("database unavailable"))
+        .when(harnessVisibility)
+        .visibleThreads(any(), any());
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
     handler.heartbeatTick();
 
@@ -538,6 +550,19 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
+  void threadSubscribeRequiresHarnessVisibility() throws Exception {
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
+    connection = openEvents();
+
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+
+    assertTrue(recorder.sent.getFirst().contains("RESOURCE_NOT_FOUND"));
+    verify(harnessVisibility).visibleThreads(any(), eq(List.of(THREAD)));
+    verify(access, never()).allowsThread(any(), eq(THREAD));
+    verify(threadSnapshotSource, never()).subscribe(any(), any());
+  }
+
+  @Test
   void duplicateSubscribeIsIdempotent() {
     connection = openEvents();
     handleMessage(null, textMessage(subscribeFrame(THREAD)));
@@ -560,6 +585,22 @@ class ClientWebSocketHandlerTest {
 
     verify(versionHandle).close();
     verify(realtimeHandle).close();
+  }
+
+  @Test
+  void periodicHarnessVisibilityRevocationReleasesThreadSubscription() throws Exception {
+    AutoCloseable release = mock(AutoCloseable.class);
+    when(threadSnapshotSource.subscribe(any(), any())).thenReturn(subscribed(0L, release));
+    connection = openEvents();
+    handleMessage(null, textMessage(subscribeFrame(THREAD)));
+    recorder.completeFirst();
+
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
+    nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(60));
+    handler.heartbeatTick();
+
+    verify(release).close();
+    assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
   }
 
   @Test
@@ -781,7 +822,7 @@ class ClientWebSocketHandlerTest {
     recorder.complete(2);
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
-    when(access.allowsThread(any(), eq(THREAD))).thenReturn(false);
+    doReturn(Collections.emptyMap()).when(harnessVisibility).visibleThreads(any(), any());
     when(chatSpaceAccess.visiblePlacement(EVENT_NODE, ItemKind.CANVAS, CANVAS_KEY.id()))
         .thenReturn(Optional.empty());
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));

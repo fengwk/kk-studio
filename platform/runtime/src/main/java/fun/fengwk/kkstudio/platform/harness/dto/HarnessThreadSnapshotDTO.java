@@ -26,6 +26,9 @@ public class HarnessThreadSnapshotDTO {
   /** 同一数据库快照下的完整 Thread 投影。 */
   private HarnessThreadDTO thread;
 
+  private @Nullable String activeTurnId;
+  private @Nullable String currentActorId;
+
   /** 命中祖先时的请求游标：canonical UUID string，entries 不含该游标。完整读取或游标不在当前链上时为 null，且必须显式出现在 wire 上。 */
   @JsonInclude(JsonInclude.Include.ALWAYS)
   private @Nullable String baseEntryId;

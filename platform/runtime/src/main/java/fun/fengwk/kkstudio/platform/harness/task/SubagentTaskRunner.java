@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
@@ -23,6 +24,7 @@ import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfigProvider;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentRunner;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcceptance;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskRequest;
@@ -97,7 +99,7 @@ public class SubagentTaskRunner implements SubagentRunner {
     if (request.resumeThreadId() != null) {
       requireResumeOwnership(runtime, request);
     }
-    BranchSettings settings = materializeTarget(request);
+    BranchSettings settings = materializeTarget(parent, request);
     // 默认 maxTurns 是软预算默认值：一次接受内只物化一次，避免重试/回放改写既有 join 的预算。
     int maxTurns =
         request.maxTurns() != null
@@ -341,13 +343,23 @@ public class SubagentTaskRunner implements SubagentRunner {
               + "\" is not allowed; available: "
               + availableNames(allowed));
     }
+    TurnIdentity identity = turnStart.identity();
+    if (identity == null) {
+      throw reject("parent turn has no frozen execution identity");
+    }
+    UUID targetAgentId = frozenSubagentId(identity.agent(), request.subagentType());
     return new ParentInvocation(
-        request.parentThreadId(), parent.thread().headEntryId(), configProvider.subagentConfig());
+        request.parentThreadId(),
+        parent.thread().headEntryId(),
+        identity.agent().ownerId(),
+        targetAgentId,
+        configProvider.subagentConfig());
   }
 
-  private BranchSettings materializeTarget(SubagentTaskRequest request) {
+  private BranchSettings materializeTarget(ParentInvocation parent, SubagentTaskRequest request) {
     try {
-      return settingsMaterializer.materialize(request.subagentType());
+      return settingsMaterializer.materialize(
+          parent.ownerUserId(), parent.subagentAgentId(), request.subagentType());
     } catch (DomainException failure) {
       throw failure;
     } catch (RuntimeException failure) {
@@ -392,6 +404,29 @@ public class SubagentTaskRunner implements SubagentRunner {
     return runtime;
   }
 
+  private static UUID frozenSubagentId(TurnIdentity.AgentSnapshot parentAgent, String name) {
+    try {
+      var root = HarnessJson.STRICT.readTree(parentAgent.effectiveParameters());
+      var subagents = root.get("subagents");
+      if (subagents == null || !subagents.isArray()) {
+        throw reject("parent turn has no frozen subagent identities");
+      }
+      for (var subagent : subagents) {
+        var nameNode = subagent.get("name");
+        if (nameNode != null && nameNode.isString() && name.equals(nameNode.stringValue())) {
+          var idNode = subagent.get("id");
+          if (idNode == null || !idNode.isString()) {
+            throw reject("parent turn has an invalid frozen subagent identity");
+          }
+          return UUID.fromString(idNode.stringValue());
+        }
+      }
+      throw reject("requested subagent is not present in the frozen Agent snapshot");
+    } catch (IllegalArgumentException failure) {
+      throw reject("parent turn has an invalid frozen subagent identity", failure);
+    }
+  }
+
   private static String availableNames(List<SubagentBinding> bindings) {
     return bindings.stream()
         .map(SubagentBinding::name)
@@ -418,5 +453,10 @@ public class SubagentTaskRunner implements SubagentRunner {
   }
 
   /** 校验并冻结的父调用上下文：允许的 subagent 已由调用方校验，这里冻结 settings 事实与当前额度参数。 */
-  private record ParentInvocation(UUID threadId, UUID headEntryId, SubagentConfig config) {}
+  private record ParentInvocation(
+      UUID threadId,
+      UUID headEntryId,
+      UUID ownerUserId,
+      UUID subagentAgentId,
+      SubagentConfig config) {}
 }

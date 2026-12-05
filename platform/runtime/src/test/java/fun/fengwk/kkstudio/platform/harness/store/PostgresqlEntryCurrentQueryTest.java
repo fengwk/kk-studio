@@ -384,6 +384,6 @@ class PostgresqlEntryCurrentQueryTest {
 
   private static BranchSettings settings(String agent) {
     return new BranchSettings(
-        agent, BuiltinExecution.of(ModelSelection.model("claude", "default")), null);
+        agent, BuiltinExecution.of(ModelSelection.model("claude", "default")));
   }
 }

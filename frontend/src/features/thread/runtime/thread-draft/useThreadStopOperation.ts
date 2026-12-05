@@ -6,7 +6,7 @@ import { isConflictError, isNotFoundError } from '@/shared/api/client'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { compareCatalogVersions } from '@/shared/lib/catalog-version'
 import { queryKeys } from '@/shared/lib/query-keys'
-import type { TranslationKey } from '@/shared/i18n'
+import { translate, type TranslationKey } from '@/shared/i18n'
 import {
   clearPendingStop,
   loadPendingStop,
@@ -48,6 +48,7 @@ interface ThreadStopOperationInput {
   userId: string
   threadId: string
   thread: { headEntryId: string; version: string } | null
+  activeTurnId?: string | null
   snapshotSyncError?: unknown
   bindingEpochRef: MutableRefObject<number>
   isStillBound: (originThreadId: string, originEpoch: number) => boolean
@@ -83,6 +84,7 @@ export function useThreadStopOperation({
   userId,
   threadId,
   thread,
+  activeTurnId,
   snapshotSyncError = null,
   bindingEpochRef,
   isStillBound,
@@ -126,7 +128,7 @@ export function useThreadStopOperation({
       body,
     }: {
       operationThreadId: string
-      body: { stopRequestId: string; expectedVersion: string }
+      body: { stopRequestId: string; expectedVersion: string; turnId: string }
     }) => harnessService.stopThread(operationThreadId, body),
   })
 
@@ -158,6 +160,11 @@ export function useThreadStopOperation({
     if (!thread || !requireBoundThread('ai.runtime.action.stopFailed')) {
       return Promise.resolve()
     }
+    const turnId = activeTurnId
+    if (!turnId) {
+      setActionError(translate('ai.runtime.action.threadNotLoaded'))
+      return Promise.resolve()
+    }
     setActionError(null)
     setConflict()
     const operationUserId = userId
@@ -183,6 +190,7 @@ export function useThreadStopOperation({
       expectedVersion: thread.version,
       requestHeadEntryId: thread.headEntryId,
       basisVersion: thread.version,
+      turnId,
     }
     if (pending == null) {
       pendingStopRef.current = operation
@@ -201,6 +209,7 @@ export function useThreadStopOperation({
         body: {
           stopRequestId: operation.stopRequestId,
           expectedVersion: operation.expectedVersion,
+          turnId: operation.turnId,
         },
       })
       .then(async (result) => {

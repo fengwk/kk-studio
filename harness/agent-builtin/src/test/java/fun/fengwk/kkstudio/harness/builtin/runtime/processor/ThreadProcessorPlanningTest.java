@@ -30,7 +30,6 @@ import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -218,15 +217,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
             fixture.store,
             baseline.threadId(),
             new UserMessageCommandPayload(userMessage("steer")));
-    UUID trailingEnvironment =
-        seedCommand(
-            fixture.store, baseline.threadId(), new SetEnvironmentCommandPayload("after-message"));
     requestThreadWork(fixture.store, baseline.threadId());
     fixture.resolver.autoConsistent = true;
 
     // claim1：安全边界先应用 SET_MODEL，append SETTINGS 快照并标记命令 applied（不调度模型）。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
-    // claim2：INPUT 消费 USER 与消息之后的 SET_ENVIRONMENT（命令顺序保持）。
+    // claim2：INPUT 消费 USER 后续输入。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
 
     EntryPath path = path(fixture.store, baseline.threadId());
@@ -240,9 +236,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());
-    assertEquals(
-        ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), trailingEnvironment).state());
 
     Fixture customFixture = fixture();
     var customBaseline = seedClosedTurn(customFixture.store, true);
@@ -273,10 +266,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(TurnStartReason.CONTINUATION, continuation.reason());
   }
 
-  /**
-   * 测试意图：settings 排在 USER 之后时仍在同一安全边界一次性应用（消息水位不前进，USER 保持 queued）；同一字段的多次设置按 snapshot 原序
-   * 归约，最后一条生效，随后 INPUT 才消费 USER 并继承该 settings。
-   */
+  /** 测试意图：SET_EXECUTION 排在 USER 之后时仍在安全边界应用，保持消息水位；重复设置按序归约，随后 INPUT 继承最终值。 */
   @Test
   void interleavedSettingsApplyBeforeInputAndPreserveInternalOrder() {
     Fixture fixture = fixture();
@@ -284,9 +274,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     UUID userCommand =
         seedCommand(
             fixture.store, baseline.threadId(), new UserMessageCommandPayload(userMessage("hi")));
-    UUID environmentCommand =
+    UUID laterExecutionCommand =
         seedCommand(
-            fixture.store, baseline.threadId(), new SetEnvironmentCommandPayload("after-message"));
+            fixture.store,
+            baseline.threadId(),
+            new SetExecutionCommandPayload(
+                BuiltinExecution.of(ModelSelection.model("model-a", "v1"))));
     seedCommand(
         fixture.store,
         baseline.threadId(),
@@ -307,13 +300,12 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
     assertEquals(EntryType.SETTINGS, settled.entries().get(1).payload().type());
     BranchSettings applied = ((SettingsPayload) settled.entries().get(1).payload()).settings();
     assertEquals("model-b", builtinExecution(applied).modelName());
-    assertEquals("after-message", applied.environmentName());
     assertEquals(
         ThreadCommandState.QUEUED,
         command(fixture.store, baseline.threadId(), userCommand).state());
     assertEquals(
         ThreadCommandState.APPLIED,
-        command(fixture.store, baseline.threadId(), environmentCommand).state());
+        command(fixture.store, baseline.threadId(), laterExecutionCommand).state());
 
     // claim2：INPUT 才消费 USER，并继承已应用的 settings。
     assertEquals(ThreadProcessResult.COMPLETED, fixture.nextClaim(baseline.threadId()));
@@ -321,7 +313,6 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
         (TurnStartPayload) path(fixture.store, baseline.threadId()).entries().get(3).payload();
     assertEquals(TurnStartReason.INPUT, input.reason());
     assertEquals("model-b", builtinExecution(input.settings()).modelName());
-    assertEquals("after-message", input.settings().environmentName());
     assertEquals(
         ThreadCommandState.APPLIED,
         command(fixture.store, baseline.threadId(), userCommand).state());
@@ -770,7 +761,7 @@ class ThreadProcessorPlanningTest extends ThreadProcessorTestBase {
                 () -> RESOLVE_FAILURE_DELAY, () -> ThreadProcessorTestSupport.COMPACTION_CONFIG));
 
     BranchSettings fakeSettings =
-        new BranchSettings("fake-agent", new ExecutionSelection(fakeDriver.id(), "{}"), null);
+        new BranchSettings("fake-agent", new ExecutionSelection(fakeDriver.id(), "{}"));
 
     var baseline =
         fixture.store.transaction(

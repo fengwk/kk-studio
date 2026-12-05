@@ -2,19 +2,20 @@ package fun.fengwk.kkstudio.platform.catalog.model;
 
 import lombok.Builder;
 
-import java.time.Instant;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 
-/**
- * 全局 Agent model 资源（{@code model} 行）：单 MODEL 或按序降级的 MODEL GROUP。
- *
- * <p>{@code name} 是单 Model 与模型组共享的全局主键，可重命名。MODEL 携带 {@code providerName}、{@code modelId}（发往上游
- * Provider 的真实模型标识，不唯一）与 jsonb 结构化配置 {@code configJson}；GROUP 只携带组配置 {@code groupConfigJson}。
- * {@code version} 从 0 开始，每次写入 +1，作为 CAS 依据；新建未持久化的实例为 null。
- */
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+/** User-owned catalog resource with a stable identity and a mutable logical name. */
 @Builder(toBuilder = true)
 public record Model(
+    UUID id,
+    UUID ownerUserId,
     String name,
     ModelKind kind,
+    UUID providerId,
     String providerName,
     String modelId,
     String description,
@@ -22,4 +23,10 @@ public record Model(
     String groupConfigJson,
     Long version,
     Instant createdAt,
-    Instant updatedAt) {}
+    Instant updatedAt,
+    List<ModelGroupMemberDTO> groupMembers) {
+
+  public Model {
+    groupMembers = groupMembers == null ? List.of() : List.copyOf(groupMembers);
+  }
+}

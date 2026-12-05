@@ -4,28 +4,32 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
 import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/**
- * {@code model} 的 JdbcClient 仓库：写入以 (name, version) 做原子 CAS；改名在同一事务内同步 Agent 版本、模型组成员引用与相关冷却，
- * 组配置的任何写入都清除该组旧冷却。
- */
+/** User-scoped JDBC persistence for stable Model identities and normalized group membership. */
 @Repository
 public class ModelRepository {
 
   private static final String COLUMNS =
-      "name, kind, provider_name, model_id, description, config, group_config, version, "
-          + "created_at, updated_at";
-
+      "m.id, m.owner_user_id, m.name, m.kind, m.provider_id, p.name provider_name, "
+          + "m.model_id, m.description, m.config, m.group_config, m.version, "
+          + "m.created_at, m.updated_at";
+  private static final String FROM =
+      " from model m left join provider p on p.owner_user_id = m.owner_user_id and p.id = m.provider_id";
   private static final RowMapper<Model> ROW_MAPPER =
       (rs, rowNum) ->
           new Model(
+              rs.getObject("id", UUID.class),
+              rs.getObject("owner_user_id", UUID.class),
               rs.getString("name"),
               ModelKind.valueOf(rs.getString("kind")),
+              rs.getObject("provider_id", UUID.class),
               rs.getString("provider_name"),
               rs.getString("model_id"),
               rs.getString("description"),
@@ -33,50 +37,8 @@ public class ModelRepository {
               rs.getString("group_config"),
               rs.getLong("version"),
               PostgresJdbcTypes.toInstant(rs.getObject("created_at", OffsetDateTime.class)),
-              PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)));
-
-  /** 引用 {@code :oldName} 的组：成员 JSON 中逐项改名，保持成员顺序。 */
-  private static final String RENAME_GROUP_MEMBERS_SQL =
-      """
-      update model g
-      set group_config = jsonb_set(
-              g.group_config,
-              '{members}',
-              (
-                  select jsonb_agg(
-                             case
-                                 when member.value ->> 'modelName' = :oldName
-                                     then jsonb_set(member.value, '{modelName}', to_jsonb(:name::text))
-                                 else member.value
-                             end
-                             order by member.ordinality
-                         )
-                  from jsonb_array_elements(g.group_config -> 'members')
-                       with ordinality as member(value, ordinality)
-              )
-          ),
-          updated_at = greatest(g.updated_at, current_timestamp),
-          version = g.version + 1
-      where g.kind = 'GROUP'
-        and exists (
-            select 1
-            from jsonb_array_elements(g.group_config -> 'members') as member(value)
-            where member.value ->> 'modelName' = :oldName
-        )
-      """;
-
-  private static final String DELETE_COOLDOWNS_OF_GROUPS_REFERENCING_SQL =
-      """
-      delete from model_group_cooldown cooldown
-      using model g
-      where cooldown.group_name = g.name
-        and g.kind = 'GROUP'
-        and exists (
-            select 1
-            from jsonb_array_elements(g.group_config -> 'members') as member(value)
-            where member.value ->> 'modelName' = :oldName
-        )
-      """;
+              PostgresJdbcTypes.toInstant(rs.getObject("updated_at", OffsetDateTime.class)),
+              List.of());
 
   private final JdbcClient jdbcClient;
   private final BuiltinModelReferences builtinReferences;
@@ -86,205 +48,200 @@ public class ModelRepository {
     this.builtinReferences = new BuiltinModelReferences(jdbcClient);
   }
 
-  /** 按 {@code name asc} 列出全部 model，用于一次性导出快照。 */
-  public List<Model> listAll() {
+  public List<Model> listAll(UUID ownerUserId) {
     return jdbcClient
-        .sql("select " + COLUMNS + " from model order by name asc")
+        .sql("select " + COLUMNS + FROM + " where m.owner_user_id = :owner order by m.name")
+        .param("owner", ownerUserId)
         .query(ROW_MAPPER)
         .list();
   }
 
-  /** 普通快照读取：Provider 兼容性校验不需要模型行锁。 */
-  public List<Model> listByProvider(String providerName) {
+  /** Provider compatibility reads do not acquire locks. */
+  public List<Model> listByProvider(UUID ownerUserId, UUID providerId) {
     return jdbcClient
         .sql(
             "select "
                 + COLUMNS
-                + " from model where provider_name = :name and kind = 'MODEL' order by name")
-        .param("name", providerName)
+                + FROM
+                + " where m.owner_user_id = :owner and m.provider_id = :provider and m.kind = 'MODEL' order by m.name")
+        .param("owner", ownerUserId)
+        .param("provider", providerId)
         .query(ROW_MAPPER)
         .list();
   }
 
-  public Model getByName(String name) {
-    return findOne("select " + COLUMNS + " from model where name = :name", name);
+  public Model getById(UUID ownerUserId, UUID id) {
+    return jdbcClient
+        .sql("select " + COLUMNS + FROM + " where m.owner_user_id = :owner and m.id = :id")
+        .param("owner", ownerUserId)
+        .param("id", id)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
-  /** 返回有效的 model 并持有其行锁，直到外层事务结束。 */
-  public Model getByNameForUpdate(String name) {
-    return findOne("select " + COLUMNS + " from model where name = :name for update", name);
+  public Model getByName(UUID ownerUserId, String name) {
+    return findOne(ownerUserId, name, false);
   }
 
-  public boolean create(Model model) {
+  public Model getByNameForUpdate(UUID ownerUserId, String name) {
+    return findOne(ownerUserId, name, true);
+  }
+
+  public boolean create(UUID ownerUserId, Model model) {
     return jdbcClient
             .sql(
                 """
-                insert into model (
-                    name, kind, provider_name, model_id, description, config, group_config,
-                    created_at, updated_at, version
-                ) values (
-                    :name, :kind, :providerName, :modelId, :description,
-                    cast(:configJson as jsonb), cast(:groupConfigJson as jsonb),
-                    current_timestamp, current_timestamp, 0
-                )
-                """)
+        insert into model (id, owner_user_id, name, kind, provider_id, model_id, description,
+            config, group_config, created_at, updated_at, version)
+        values (:id, :owner, :name, :kind, :provider, :modelId, :description,
+            cast(:config as jsonb), cast(:groupConfig as jsonb), current_timestamp, current_timestamp, 0)
+        """)
+            .param("id", model.id())
+            .param("owner", ownerUserId)
             .param("name", model.name())
             .param("kind", model.kind().name())
-            .param("providerName", model.providerName())
+            .param("provider", model.providerId())
             .param("modelId", model.modelId())
             .param("description", model.description())
-            .param("configJson", model.configJson())
-            .param("groupConfigJson", model.groupConfigJson())
+            .param("config", model.configJson())
+            .param("groupConfig", model.groupConfigJson())
             .update()
         == 1;
   }
 
-  /** 基于 (name, expectedVersion) 的原子 CAS 更新；GROUP 更新同时清除本组旧冷却。 */
-  public boolean updateByName(Model model, long expectedVersion) {
+  public boolean updateByName(UUID ownerUserId, Model model, long expectedVersion) {
     boolean updated =
         jdbcClient
                 .sql(
                     """
-                    update model
-                    set provider_name = :providerName, model_id = :modelId,
-                        description = :description,
-                        config = cast(:configJson as jsonb),
-                        group_config = cast(:groupConfigJson as jsonb),
-                        updated_at = greatest(updated_at, current_timestamp),
-                        version = version + 1
-                    where name = :name and version = :expectedVersion
-                    """)
-                .param("providerName", model.providerName())
+        update model set name = :name, provider_id = :provider, model_id = :modelId,
+            description = :description, config = cast(:config as jsonb),
+            group_config = cast(:groupConfig as jsonb), updated_at = greatest(updated_at, current_timestamp),
+            version = version + 1
+        where owner_user_id = :owner and id = :id and version = :expected
+        """)
+                .param("name", model.name())
+                .param("provider", model.providerId())
                 .param("modelId", model.modelId())
                 .param("description", model.description())
-                .param("configJson", model.configJson())
-                .param("groupConfigJson", model.groupConfigJson())
-                .param("name", model.name())
-                .param("expectedVersion", expectedVersion)
+                .param("config", model.configJson())
+                .param("groupConfig", model.groupConfigJson())
+                .param("owner", ownerUserId)
+                .param("id", model.id())
+                .param("expected", expectedVersion)
                 .update()
             == 1;
     if (updated && model.kind() == ModelKind.GROUP) {
-      deleteGroupCooldowns(model.name());
+      deleteGroupCooldowns(ownerUserId, model.id());
     }
     return updated;
   }
 
-  /**
-   * 将模型由 oldName 重命名为 model.name：同步 Agent 引用及版本、模型组成员引用，并清除受影响组的冷却。 目标行缺失或版本不匹配抛出运行时异常以触发外层事务回滚。
-   */
-  public void rename(String oldName, Model model, long expectedVersion) {
-    List<String> referencingAgents = builtinReferences.lockAgents(oldName);
-    int renamed =
-        jdbcClient
-            .sql(
-                """
-                update model
-                set name = :name, provider_name = :providerName, model_id = :modelId,
-                    description = :description,
-                    config = cast(:configJson as jsonb),
-                    group_config = cast(:groupConfigJson as jsonb),
-                    updated_at = greatest(updated_at, current_timestamp),
-                    version = version + 1
-                where name = :oldName and version = :expectedVersion
-                """)
-            .param("name", model.name())
-            .param("providerName", model.providerName())
-            .param("modelId", model.modelId())
-            .param("description", model.description())
-            .param("configJson", model.configJson())
-            .param("groupConfigJson", model.groupConfigJson())
-            .param("oldName", oldName)
-            .param("expectedVersion", expectedVersion)
-            .update();
-    if (renamed != 1) {
-      throw new IllegalStateException(
-          "rename model failed: "
-              + oldName
-              + " -> "
-              + model.name()
-              + ", expectedVersion="
-              + expectedVersion);
-    }
-    // 成员引用存放在 group_config JSON：被引用组的配置因此改变，旧冷却必须失效。
-    jdbcClient.sql(DELETE_COOLDOWNS_OF_GROUPS_REFERENCING_SQL).param("oldName", oldName).update();
-    jdbcClient
-        .sql(RENAME_GROUP_MEMBERS_SQL)
-        .param("oldName", oldName)
-        .param("name", model.name())
-        .update();
-    builtinReferences.renameLockedAgents(referencingAgents, model.name());
-    if (model.kind() == ModelKind.GROUP) {
-      // 组改名同样是一次配置写：外键 on update cascade 已把旧名冷却改挂到新名，这里按新名清除。
-      deleteGroupCooldowns(model.name());
-    }
-  }
-
-  /** 基于 (name, expectedVersion) 的硬删除 CAS；返回 false 表示 identity 缺失或 version 不匹配。 */
-  public boolean deleteByName(String name, long expectedVersion) {
+  public boolean deleteByName(UUID ownerUserId, String name, long expectedVersion) {
     return jdbcClient
-            .sql("delete from model where name = :name and version = :expectedVersion")
+            .sql(
+                "delete from model where owner_user_id = :owner and name = :name and version = :expected")
+            .param("owner", ownerUserId)
             .param("name", name)
-            .param("expectedVersion", expectedVersion)
+            .param("expected", expectedVersion)
             .update()
         == 1;
   }
 
-  public boolean hasAgents(String name) {
-    return builtinReferences.hasAgents(name);
+  public void replaceGroupMembers(
+      UUID ownerUserId, UUID groupId, List<UUID> memberIds, List<String> variants) {
+    jdbcClient
+        .sql(
+            "delete from model_group_member where owner_user_id = :owner and group_model_id = :group")
+        .param("owner", ownerUserId)
+        .param("group", groupId)
+        .update();
+    for (int i = 0; i < memberIds.size(); i++) {
+      jdbcClient
+          .sql(
+              "insert into model_group_member (group_model_id, position, owner_user_id, member_model_id, variant) values (:group, :position, :owner, :member, :variant)")
+          .param("group", groupId)
+          .param("position", i)
+          .param("owner", ownerUserId)
+          .param("member", memberIds.get(i))
+          .param("variant", variants.get(i))
+          .update();
+    }
   }
 
-  /** 是否有模型组把该名称作为成员引用。 */
-  public boolean hasGroupsReferencing(String name) {
+  public List<ModelGroupMemberDTO> listGroupMembers(UUID ownerUserId, UUID groupId) {
     return jdbcClient
         .sql(
             """
-            select exists (
-                select 1
-                from model g
-                where g.kind = 'GROUP'
-                  and exists (
-                      select 1
-                      from jsonb_array_elements(g.group_config -> 'members') as member(value)
-                      where member.value ->> 'modelName' = :name
-                  )
-            )
-            """)
-        .param("name", name)
+        select m.name model_name, gm.variant from model_group_member gm
+        join model m on m.owner_user_id = gm.owner_user_id and m.id = gm.member_model_id
+        where gm.owner_user_id = :owner and gm.group_model_id = :group order by gm.position
+        """)
+        .param("owner", ownerUserId)
+        .param("group", groupId)
+        .query(
+            (rs, row) -> {
+              ModelGroupMemberDTO dto = new ModelGroupMemberDTO();
+              dto.setModelName(rs.getString("model_name"));
+              dto.setVariant(rs.getString("variant"));
+              return dto;
+            })
+        .list();
+  }
+
+  public boolean hasAgents(UUID ownerUserId, UUID modelId) {
+    return builtinReferences.hasAgents(ownerUserId, modelId);
+  }
+
+  public boolean hasGroupsReferencing(UUID ownerUserId, UUID modelId) {
+    return jdbcClient
+        .sql(
+            "select exists(select 1 from model_group_member where owner_user_id = :owner and member_model_id = :id)")
+        .param("owner", ownerUserId)
+        .param("id", modelId)
         .query(Boolean.class)
         .single();
   }
 
-  /** Agent 或模型组是否引用了该单 Model 的指定 Variant。 */
-  public boolean hasVariantReferences(String name, String variant) {
-    if (builtinReferences.hasVariant(name, variant)) {
+  public boolean hasVariantReferences(UUID ownerUserId, UUID modelId, String variant) {
+    if (builtinReferences.hasVariant(ownerUserId, modelId, variant)) {
       return true;
     }
     return jdbcClient
         .sql(
-            """
-            select exists (
-                select 1
-                from model g,
-                     lateral jsonb_array_elements(g.group_config -> 'members') as member(value)
-                where g.kind = 'GROUP'
-                  and member.value ->> 'modelName' = :name
-                  and member.value ->> 'variant' = :variant
-            )
-            """)
-        .param("name", name)
+            "select exists(select 1 from model_group_member where owner_user_id = :owner and member_model_id = :id and variant = :variant)")
+        .param("owner", ownerUserId)
+        .param("id", modelId)
         .param("variant", variant)
         .query(Boolean.class)
         .single();
   }
 
-  private void deleteGroupCooldowns(String groupName) {
-    jdbcClient
-        .sql("delete from model_group_cooldown where group_name = :groupName")
-        .param("groupName", groupName)
-        .update();
+  private Model findOne(UUID ownerUserId, String name, boolean forUpdate) {
+    return jdbcClient
+        .sql(
+            "select "
+                + COLUMNS
+                + FROM
+                + " where m.owner_user_id = :owner and m.name = :name"
+                + (forUpdate ? " for update of m" : ""))
+        .param("owner", ownerUserId)
+        .param("name", name)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
-  private Model findOne(String sql, String name) {
-    return jdbcClient.sql(sql).param("name", name).query(ROW_MAPPER).optional().orElse(null);
+  private void deleteGroupCooldowns(UUID ownerUserId, UUID groupId) {
+    jdbcClient
+        .sql(
+            """
+        delete from model_group_cooldown c using model g
+        where c.group_model_id = g.id and g.owner_user_id = :owner and g.id = :group
+        """)
+        .param("owner", ownerUserId)
+        .param("group", groupId)
+        .update();
   }
 }

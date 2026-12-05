@@ -11,7 +11,7 @@ import {
   clearBoundPendingMessage,
   loadBoundPendingMessage,
   saveBoundPendingMessage,
-  sameBatchRequestIdentity,
+  samePendingRequestIdentity,
   type BoundPendingMessage,
 } from '@/features/thread/runtime/state/pending-request-store'
 import { isDefiniteAcceptanceFailure } from '@/features/thread/thread-commands-request'
@@ -208,7 +208,7 @@ export function useAgentThreadController(
     const originEpoch = bindingEpochRef.current
     const originBindingKey = `${originThreadId}:${originEpoch}`
     const currentPending = initialPending
-    const currentRequest = initialPending.request
+    const currentIdempotencyKey = initialPending.idempotencyKey
 
     inFlightBindingsRef.current.add(originBindingKey)
     setInFlightSubmissions((count) => count + 1)
@@ -216,11 +216,15 @@ export function useAgentThreadController(
     const isCurrentBound = () => isStillBound(originThreadId, originEpoch)
 
     try {
-      await harnessService.acceptThreadCommandBatch(originThreadId, currentRequest)
-      clearBoundPendingMessage(originUserId, originThreadId, currentRequest)
+      await harnessService.sendThreadTurn(
+        originThreadId,
+        currentPending.turnRequest,
+        currentPending.idempotencyKey,
+      )
+      clearBoundPendingMessage(originUserId, originThreadId, currentIdempotencyKey)
       if (isCurrentBound()) {
         const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
-        if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
+        if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
           setConflict(null)
           pendingMessageRef.current = null
           setPendingMessage(null)
@@ -238,10 +242,10 @@ export function useAgentThreadController(
         void requestThreadSnapshotRefresh(queryClient, applicationEvents, originThreadId)
       }
       if (isDefiniteAcceptanceFailure(error)) {
-        clearBoundPendingMessage(originUserId, originThreadId, currentRequest)
+        clearBoundPendingMessage(originUserId, originThreadId, currentIdempotencyKey)
         if (stillBound) {
           const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
-          if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
+          if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
             pendingMessageRef.current = null
             setPendingMessage(null)
           }
@@ -256,14 +260,14 @@ export function useAgentThreadController(
         // 关键防护：仅当 storage 中的 pending 仍匹配本次 request（或为空）时，才持久化 unknown sidecar
         // 绝不覆盖同 Thread 后续新发起的 sidecar
         const existingStored = loadBoundPendingMessage(originUserId, originThreadId)
-        if (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest)) {
+        if (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey)) {
           try {
             saveBoundPendingMessage(originUserId, originThreadId, unknownPending)
           } catch {
             // best-effort writeback for unknown mark
           }
         }
-        if (stillBound && (existingStored == null || sameBatchRequestIdentity(existingStored.request, currentRequest))) {
+        if (stillBound && (existingStored == null || samePendingRequestIdentity(existingStored.idempotencyKey, currentIdempotencyKey))) {
           pendingMessageRef.current = unknownPending
           setPendingMessage(unknownPending)
         }
@@ -306,7 +310,8 @@ export function useAgentThreadController(
 
     const boundPending: BoundPendingMessage = {
       threadId,
-      request: plan.request,
+      turnRequest: plan.turnRequest,
+      idempotencyKey: plan.idempotencyKey,
       targetDraft: plan.targetDraft,
       localDraft,
       unknownOutcome: false,
@@ -358,7 +363,7 @@ export function useAgentThreadController(
     if (current == null) {
       return
     }
-    const success = clearBoundPendingMessage(userId, threadId, current.request)
+    const success = clearBoundPendingMessage(userId, threadId, current.idempotencyKey)
     if (!success) {
       setActionError(t('ai.runtime.action.storageClearFailed'))
       return
@@ -387,6 +392,7 @@ export function useAgentThreadController(
     userId,
     threadId,
     thread: thread ?? null,
+    activeTurnId: (projection.snapshotQuery.data as (typeof projection.snapshotQuery.data & { activeTurnId?: string | null }) | undefined)?.activeTurnId,
     snapshotSyncError: snapshotQuery.error ?? projection.messagesError,
     bindingEpochRef,
     isStillBound,
@@ -398,7 +404,7 @@ export function useAgentThreadController(
     discardPendingMessage: () => {
       const cleared = pendingMessageRef.current
       if (cleared != null) {
-        clearBoundPendingMessage(userId, threadId, cleared.request)
+        clearBoundPendingMessage(userId, threadId, cleared.idempotencyKey)
         pendingMessageRef.current = null
         setPendingMessage(null)
       }

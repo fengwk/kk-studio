@@ -63,8 +63,6 @@ class HarnessRuntimeResponseMapperThreadTest {
     assertEquals(
         "default",
         dto.getBranchSettings().getExecution().getSettings().get("variant").stringValue());
-    // Environment 引用投影为 nullable name（该 fixture 未选择环境）。
-    assertNull(dto.getBranchSettings().getEnvironmentName());
     assertEquals(NOW, dto.getCreatedAt());
     assertEquals(NOW, dto.getUpdatedAt());
     assertEquals(ThreadExecutionControl.RUNNABLE, dto.getExecutionControl());
@@ -160,7 +158,7 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.idleParentSnapshot(id(2)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null),
+                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
             ThreadRuntimeStatus.IDLE,
             null,
             new EntryPathMetrics(0, 0));
@@ -168,7 +166,7 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.continuationPendingSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null),
+                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
             ThreadRuntimeStatus.RUNNING,
             null,
             new EntryPathMetrics(1, 0));
@@ -204,7 +202,7 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null),
+                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
             ThreadRuntimeStatus.EXIT_PENDING,
             null,
             new EntryPathMetrics(1, 0));
@@ -221,7 +219,7 @@ class HarnessRuntimeResponseMapperThreadTest {
         new ThreadTreeNode(
             HarnessRuntimeTestFixtures.completedTurnSnapshot(id(3)).thread(),
             new BranchSettings(
-                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default")), null),
+                "demo-agent", BuiltinExecution.of(new ModelSelection("gpt-5", "default"))),
             ThreadRuntimeStatus.WAITING,
             null,
             new EntryPathMetrics(1, 0));

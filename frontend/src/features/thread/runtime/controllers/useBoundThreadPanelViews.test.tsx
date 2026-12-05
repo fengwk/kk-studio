@@ -23,7 +23,7 @@ vi.mock('@/shared/api/harness-service', () => ({
 const DEBUG: HarnessModelRequestDebugDTO = {
   kind: 'NEXT_REQUEST_PREVIEW', generatedAt: 1790504400,
   model: { modelName: 'm', variant: 'default' },
-  environmentName: null, systemInstruction: 'prompt', tools: [], skills: [], subagents: [],
+  environmentName: null, systemInstruction: 'prompt', tools: [], subagents: [],
   cacheControl: null, planningError: null,
   frozenInvocation: {
     kind: 'FROZEN_INVOCATION',
@@ -46,7 +46,7 @@ function boundController(): BoundThreadPanelController {
       parentThreadId: null, rootThreadId: 'thread', yoloEnabled: false,
       nextCommandSequence: '1', version: '1', status: 'RUNNING',
       executionControl: 'RUNNABLE', branchSettings: {
-        agentName: 'agent', execution: createBuiltinExecution(DEBUG.model.modelName, DEBUG.model.variant), environmentName: null,
+        agentName: 'agent', execution: createBuiltinExecution(DEBUG.model.modelName, DEBUG.model.variant),
       }, createdAt: 1790504400, updatedAt: 1790504400,
     },
     activeAssistantOutput: {

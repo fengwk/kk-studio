@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * 统一 Model 资源：单 MODEL 或按序降级的 GROUP，二者共享唯一的全局逻辑名称空间。
@@ -16,6 +17,8 @@ import java.time.Instant;
   @JsonSubTypes.Type(value = ModelGroupDTO.class, name = "GROUP")
 })
 public sealed interface ModelDTO permits SingleModelDTO, ModelGroupDTO {
+
+  UUID getId();
 
   String getName();
 

@@ -158,6 +158,7 @@ class DatabaseTurnResolverTest {
 
   private static final UUID THREAD_ID = new UUID(0L, 1L);
   private static final UUID SESSION_ID = new UUID(0L, 100L);
+  private static final UUID OWNER_ID = new UUID(0L, 101L);
 
   private static UUID id(long value) {
     return new UUID(0L, value);
@@ -183,7 +184,7 @@ class DatabaseTurnResolverTest {
     fixture.editAgent(
         agent ->
             agent.execution(BuiltinExecution.of(new ModelSelection("old-model", "old-variant"))));
-    when(fixture.models.getByName("old-model")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "old-model")).thenReturn(null);
     TurnResolver.Resolved resolved = fixture.resolvedResult(fixture.path(settings("custom")), null);
     ModelRequestSpec requestSpec = resolved.spec();
 
@@ -471,74 +472,6 @@ class DatabaseTurnResolverTest {
     assertFalse(none.contains("<user>"), none);
     assertFalse(none.contains("<home>"), none);
     assertFalse(none.contains("date"), none);
-
-    // 已选择 Environment 但既无 live daemon 也无持久报告：宿主事实显示 unknown，绝不伪造。
-    String unreported = instructionText(fixture.resolved(fixture.path(settings("default"))));
-    assertTrue(unreported.contains("<name>" + ENV_A_NAME + "</name>"), unreported);
-    assertTrue(unreported.contains("<os>unknown</os>"), unreported);
-    assertTrue(unreported.contains("<user>unknown</user>"), unreported);
-    assertTrue(unreported.contains("<home>unknown</home>"), unreported);
-    assertFalse(unreported.contains("date"), unreported);
-  }
-
-  @Test
-  void readyCurrentEnvironmentUsesDaemonMetadataAndTimeZone() {
-    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
-    fixture.readyEnvironment(
-        ENV_A,
-        new DaemonHostInfo(
-            DaemonOperatingSystem.LINUX,
-            "America/Los_Angeles",
-            "dev-user",
-            "/home/dev",
-            "/tmp/kk-studio",
-            "amd64"));
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-    String prompt = instructionText(requestSpec);
-
-    assertTrue(prompt.contains("<name>" + ENV_A_NAME + "</name>"), prompt);
-    assertTrue(prompt.contains("<os>linux</os>"), prompt);
-    assertTrue(prompt.contains("<user>dev-user</user>"), prompt);
-    assertTrue(prompt.contains("<home>/home/dev</home>"), prompt);
-    assertTrue(prompt.contains("<description>none</description>"), prompt);
-    assertFalse(prompt.contains("date"), prompt);
-  }
-
-  @Test
-  void selectedEnvironmentUsesMetadataRegardlessOfHeartbeatReadiness() {
-    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
-    fixture.connectingEnvironment(ENV_A);
-
-    String withoutMetadata = instructionText(fixture.resolved(fixture.path(settings("default"))));
-    assertTrue(withoutMetadata.contains("<name>" + ENV_A_NAME + "</name>"), withoutMetadata);
-    assertTrue(withoutMetadata.contains("<os>unknown</os>"), withoutMetadata);
-    assertTrue(withoutMetadata.contains("<user>unknown</user>"), withoutMetadata);
-    assertTrue(withoutMetadata.contains("<home>unknown</home>"), withoutMetadata);
-    assertTrue(withoutMetadata.contains("<description>none</description>"), withoutMetadata);
-    assertFalse(withoutMetadata.contains("date"), withoutMetadata);
-
-    DaemonHostInfo environmentInfo =
-        new DaemonHostInfo(
-            DaemonOperatingSystem.WSL,
-            "Asia/Tokyo",
-            "dev-user",
-            "/home/dev",
-            "/tmp/kk-studio",
-            "amd64");
-    Fixture readyFixture = new Fixture(List.of("read"), List.of(), List.of());
-    readyFixture.readyEnvironment(ENV_A, environmentInfo);
-    String ready = instructionText(readyFixture.resolved(readyFixture.path(settings("default"))));
-    Fixture staleFixture = new Fixture(List.of("read"), List.of(), List.of());
-    staleFixture.staleEnvironment(ENV_A, environmentInfo);
-    String stale = instructionText(staleFixture.resolved(staleFixture.path(settings("default"))));
-    assertEquals(ready, stale);
-    assertTrue(stale.contains("<name>" + ENV_A_NAME + "</name>"), stale);
-    assertTrue(stale.contains("<os>wsl</os>"), stale);
-    assertTrue(stale.contains("<user>dev-user</user>"), stale);
-    assertTrue(stale.contains("<home>/home/dev</home>"), stale);
-    assertTrue(stale.contains("<description>none</description>"), stale);
-    assertFalse(stale.contains("date"), stale);
   }
 
   @Test
@@ -560,44 +493,36 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void resolvesEnvironmentIdFromImmutableBranchNameAndRejectsUnknownName() {
-    // branch 的 Environment name 解析为内部路由身份；缺失 name 时确定性拒绝规划，绝不回退 Agent 配置。
+  void branchSettingsDoNotSelectEnvironmentForToolRouting() {
     Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-    assertEquals(ENV_A, requestSpec.toolBindings().getFirst().environmentId());
+    fixture.readyEnvironment(ENV_A);
 
-    BranchSettings missingName =
-        new BranchSettings(
-            "assistant",
-            BuiltinExecution.of(new ModelSelection("model", "default")),
-            ENV_MISSING_NAME);
-    TurnResolver.Rejected rejected = fixture.rejected(fixture.path(missingName));
-    assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
-    assertEquals("environment not found: " + ENV_MISSING_NAME, rejected.error().message());
+    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
+
+    assertNull(requestSpec.toolBindings().getFirst().environmentId());
   }
 
   @Test
-  void notReadySelectedEnvironmentDoesNotRejectToolPlanning() {
-    // 未 READY 的已选 Environment：按 name 解析出的精确身份绑定，规划成功，不做 READY 检查。
+  void registeredEnvironmentIsNotSelectedByBranchSettings() {
     Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
     fixture.connectingEnvironment(ENV_A);
 
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
 
-    assertEquals(ENV_A, requestSpec.toolBindings().getFirst().environmentId());
+    assertNull(requestSpec.toolBindings().getFirst().environmentId());
   }
 
-  /** 只能在环境执行的工具：始终声明，选定环境时冻结路由，无环境时绑定 null。 */
+  /** Required tools remain declared when branch settings do not carry environment selection. */
   @Test
-  void environmentRequiredToolIsFrozenWithTheSelectedEnvironmentOrUnbound() {
+  void environmentRequiredToolRemainsDeclaredWithoutBranchSelection() {
     HarnessCatalog fixedCatalog = fixedEnvironmentCatalog("fixed_tool");
 
     Fixture bound = new Fixture(List.of("fixed_tool"), List.of(), List.of(), fixedCatalog);
-    assertEquals(
-        ENV_A,
-        bound.resolved(bound.path(settings("default"))).toolBindings().getFirst().environmentId());
+    ModelRequestSpec boundSpec = bound.resolved(bound.path(settings("default")));
+    assertEquals(List.of("fixed_tool"), toolNames(boundSpec.toolBindings()));
+    assertNull(boundSpec.toolBindings().getFirst().environmentId());
 
-    // branch 未选择环境：REQUIRED 工具仍在模型工具面，路由保持未绑定。
+    // REQUIRED 工具仍在模型工具面，路由保持未绑定。
     Fixture unbound = new Fixture(List.of("fixed_tool"), List.of(), List.of(), fixedCatalog);
     ModelRequestSpec unboundSpec = unbound.resolved(unbound.path(unboundSettings("default")));
     assertEquals(List.of("fixed_tool"), toolNames(unboundSpec.toolBindings()));
@@ -630,14 +555,14 @@ class DatabaseTurnResolverTest {
         unbound.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
     assertNull(unbound.toolBindings().getFirst().environmentId());
 
-    // 最新 turn 选择 ENV_A_NAME：按 name 解析出的精确身份绑定，绝不回看更旧 settings。
+    // 历史 branch settings 也不能提供隐式 Environment placement。
     Fixture rebound = new Fixture(List.of("read"), List.of(), List.of());
     rebound.readyEnvironment(ENV_A);
     ModelRequestSpec bound =
         rebound.resolved(multiTurnPath(unboundSettings("default"), settings("default")));
-    assertEquals(ENV_A, bound.toolBindings().getFirst().environmentId());
+    assertNull(bound.toolBindings().getFirst().environmentId());
 
-    // 历史 turn 选择过的 name 不能为最新未选择环境提供隐式绑定。
+    // 任何历史 branch settings 都不能提供隐式 Environment placement。
     Fixture cleared = new Fixture(List.of("read"), List.of(), List.of());
     cleared.readyEnvironment(ENV_A);
     ModelRequestSpec clearedSpec =
@@ -645,10 +570,7 @@ class DatabaseTurnResolverTest {
     assertNull(clearedSpec.toolBindings().getFirst().environmentId());
   }
 
-  /**
-   * 测试意图：显式 draft settings 与正式入口共用同一 planner——只替换 model / environment，Agent 与 path 本身不变；未选 / 已选 /
-   * 清除 环境只改变路由绑定，候选 Tool 始终声明，且规划绝不写回 path。
-   */
+  /** 测试意图：显式 draft settings 与正式入口共用同一 planner，只替换模型选择；候选 Tool 始终声明，且规划绝不写回 path。 */
   @Test
   void explicitDraftSettingsReuseTheSharedPlannerWithoutTouchingThePath() {
     Fixture fixture = new Fixture(List.of("bash", "read"), List.of("host-defined-name"), List.of());
@@ -665,80 +587,23 @@ class DatabaseTurnResolverTest {
             .allMatch(binding -> binding.environmentId() == null));
     assertFalse(unbound.spec().systemInstruction().contains("host-defined-name"));
 
-    // draft 选择环境：同一次 planner 立即把 bash 送入模型工具面并绑定解析出的路由身份。
+    // Draft settings 不包含 Environment placement，环境工具保持未绑定。
     LiveTurnPlan.Planned bound = fixture.plannedWithSettings(path, settings("default"));
     assertEquals(
         List.of("bash", "read"),
         bound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
-    assertEquals(ENV_A, bound.spec().toolBindings().getFirst().environmentId());
+    assertNull(bound.spec().toolBindings().getFirst().environmentId());
 
     // draft 换 model variant：同一 planner 按 draft 现算冻结 spec。
     LiveTurnPlan.Planned custom =
         fixture.plannedWithSettings(
             path,
             new BranchSettings(
-                "assistant",
-                BuiltinExecution.of(new ModelSelection("model", "custom")),
-                ENV_A_NAME));
+                "assistant", BuiltinExecution.of(new ModelSelection("model", "custom"))));
     assertEquals("custom", custom.spec().variant().id());
 
     // 规划只读：path 的 base settings 与最初完全一致，Draft 绝不写回 EntryPath。
     assertEquals(unboundSettings("default"), path.baseSettings());
-  }
-
-  /** 测试意图：环境块只取自选中的 Environment 与连接行保留的宿主 metadata；无连接行时不伪造 user/home/OS/note。 */
-  @Test
-  void environmentContextComesOnlyFromRetainedHostMetadata() {
-    Fixture live = new Fixture(List.of("read"), List.of(), List.of());
-    live.readyEnvironment(ENV_A);
-    ModelRequestSpec liveSpec = live.resolved(live.path(settings("default")));
-    assertTrue(instructionText(liveSpec).contains("<name>" + ENV_A_NAME + "</name>"));
-    assertTrue(instructionText(liveSpec).contains("<os>linux</os>"));
-    assertTrue(instructionText(liveSpec).contains("<user>dev-user</user>"));
-    assertTrue(instructionText(liveSpec).contains("<home>/home/dev</home>"));
-
-    Fixture offline = new Fixture(List.of("read"), List.of(), List.of());
-    offline.connectingEnvironment(ENV_A);
-    ModelRequestSpec offlineSpec = offline.resolved(offline.path(settings("default")));
-    assertTrue(instructionText(offlineSpec).contains("<name>" + ENV_A_NAME + "</name>"));
-    assertTrue(instructionText(offlineSpec).contains("<os>unknown</os>"));
-    assertTrue(instructionText(offlineSpec).contains("<user>unknown</user>"));
-    assertTrue(instructionText(offlineSpec).contains("<home>unknown</home>"));
-    assertTrue(instructionText(offlineSpec).contains("<description>none</description>"));
-  }
-
-  /** 测试意图：CONNECTING 连接行保留的最近一次 READY 宿主 metadata 仍进入环境块（断线不清空）。 */
-  @Test
-  void connectingEnvironmentStillProjectsRetainedHostMetadata() {
-    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
-    fixture.connectingEnvironmentWithRetainedMetadata(ENV_A);
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-
-    assertTrue(instructionText(requestSpec).contains("<name>" + ENV_A_NAME + "</name>"));
-    assertTrue(instructionText(requestSpec).contains("<os>wsl</os>"));
-    assertTrue(instructionText(requestSpec).contains("<user>dev-user</user>"));
-    assertTrue(instructionText(requestSpec).contains("<home>/home/dev</home>"));
-    assertTrue(instructionText(requestSpec).contains("<description>Retained note</description>"));
-  }
-
-  @Test
-  void routesByExactEnvironmentIdAndNeverFallsBack() {
-    // 两个独立不可变 name；branch 只认 settings 中那一个 name，绝不回看更旧 settings 或 fallback。
-    Fixture fixture = new Fixture(List.of("bash"), List.of(), List.of());
-    fixture.readyEnvironment(ENV_A);
-    fixture.readyEnvironment(ENV_B);
-    BranchSettings settings =
-        new BranchSettings(
-            "assistant", BuiltinExecution.of(new ModelSelection("model", "default")), ENV_B_NAME);
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings));
-
-    assertEquals(List.of("bash"), toolNames(requestSpec.toolBindings()));
-    List<EnvironmentId> boundRoutes =
-        requestSpec.toolBindings().stream().map(ToolBinding::environmentId).toList();
-    assertEquals(List.of(ENV_B), boundRoutes);
-    assertFalse(requestSpec.systemInstruction().contains("<path>"));
   }
 
   @Test
@@ -1121,7 +986,7 @@ class DatabaseTurnResolverTest {
             true);
     ModelSelection selected = new ModelSelection("model", "default");
     BranchSettings selectedSettings =
-        new BranchSettings("assistant", BuiltinExecution.of(selected), ENV_A_NAME);
+        new BranchSettings("assistant", BuiltinExecution.of(selected));
 
     // 两次独立规划代表连续 turn，均保留所选档位。
     assertEquals(
@@ -1188,8 +1053,8 @@ class DatabaseTurnResolverTest {
             PromptCacheRetention.SHORT,
             true);
     fixture.editProvider(provider -> provider.baseUrl("https://example.invalid/v1"));
-    Model model = fixture.models.getByName("model");
-    when(fixture.models.getByName("model"))
+    Model model = fixture.models.getByName(OWNER_ID, "model");
+    when(fixture.models.getByName(OWNER_ID, "model"))
         .thenReturn(model.toBuilder().modelId("gpt-5.6").build());
     ProviderFactory factory = fixture.resolverProviderFactory();
     JdkHttpSseTransport transport = mock(JdkHttpSseTransport.class);
@@ -1322,14 +1187,11 @@ class DatabaseTurnResolverTest {
 
     // 显式业务 Rejection 是确定性规划结果，不是可重试的 SQL / 基础设施失败。
     Fixture deterministic = new Fixture(List.of("read"), List.of(), List.of());
-    BranchSettings missingEnvironment =
-        new BranchSettings(
-            "assistant",
-            BuiltinExecution.of(ModelSelection.model("model", "default")),
-            ENV_MISSING_NAME);
-    TurnResolver.Rejected rejected = deterministic.rejected(deterministic.path(missingEnvironment));
+    deterministic.missingAgent();
+    TurnResolver.Rejected rejected =
+        deterministic.rejected(deterministic.path(settings("default")));
     assertEquals(DatabaseTurnResolver.REJECTION_CODE, rejected.error().code());
-    assertTrue(rejected.error().message().startsWith("environment not found:"));
+    assertEquals("agent not found: assistant", rejected.error().message());
   }
 
   @Test
@@ -1484,10 +1346,10 @@ class DatabaseTurnResolverTest {
   @Test
   void historicalCompactionParentTurnIsRejectedWithoutResolvingCatalog() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.providers.getByName("provider"))
+    when(fixture.providers.getByName(OWNER_ID, "provider"))
         .thenThrow(
             new AssertionError("a COMPACTION parent turn must not resolve the provider catalog"));
-    when(fixture.models.getByName("model"))
+    when(fixture.models.getByName(OWNER_ID, "model"))
         .thenThrow(
             new AssertionError("a COMPACTION parent turn must not resolve the model catalog"));
 
@@ -1567,8 +1429,7 @@ class DatabaseTurnResolverTest {
     Fixture fixture = groupFixture(Set.of(ModelInputModality.TEXT));
     EntryPath path =
         fixture.path(
-            new BranchSettings(
-                "assistant", BuiltinExecution.of(ModelSelection.group("group")), null));
+            new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group"))));
     TurnResolver.Resolved resolved = fixture.resolvedResult(path, null);
     LiveTurnPlan.Planned planned = fixture.planned(path);
     assertEquals(2048, resolved.contextWindow());
@@ -1623,18 +1484,16 @@ class DatabaseTurnResolverTest {
                 fixture.path(
                     new BranchSettings(
                         "assistant",
-                        BuiltinExecution.of(ModelSelection.model("group", "default")),
-                        null)))
+                        BuiltinExecution.of(ModelSelection.model("group", "default")))))
             .error()
             .message());
     EntryPath path =
         fixture.path(
-            new BranchSettings(
-                "assistant", BuiltinExecution.of(ModelSelection.group("group")), null));
-    when(fixture.models.getByName("second")).thenReturn(null);
+            new BranchSettings("assistant", BuiltinExecution.of(ModelSelection.group("group"))));
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(null);
     assertEquals("group member model not found: second", fixture.rejected(path).error().message());
     Model nested = Model.builder().name("second").kind(ModelKind.GROUP).build();
-    when(fixture.models.getByName("second")).thenReturn(nested);
+    when(fixture.models.getByName(OWNER_ID, "second")).thenReturn(nested);
     assertEquals(
         "group member is not a single model: second", fixture.rejected(path).error().message());
     Fixture disjoint = groupFixture(Set.of(ModelInputModality.AUDIO));
@@ -1718,65 +1577,9 @@ class DatabaseTurnResolverTest {
     assertEquals(
         List.of(EnvironmentSupport.REQUIRED, EnvironmentSupport.NONE, EnvironmentSupport.ROUTED),
         spec.toolBindings().stream().map(ToolBinding::environmentSupport).toList());
-    assertEquals(ENV_A, spec.toolBindings().get(0).environmentId());
+    assertNull(spec.toolBindings().get(0).environmentId());
     assertNull(spec.toolBindings().get(1).environmentId());
-    assertEquals(ENV_A, spec.toolBindings().get(2).environmentId());
-  }
-
-  @Test
-  void toolBindingEnvironmentNameReflectsBranchEnvironmentSelection() {
-    // 1. branch 选择了环境：REQUIRED 工具冻结环境名，OPTIONAL 工具冻结环境名，NONE 工具冻结 null
-    Fixture fixture = new Fixture(List.of("bash", BUSINESS_TOOL, "read"), List.of(), List.of());
-    fixture.readyEnvironment(ENV_A);
-
-    ModelRequestSpec boundSpec = fixture.resolved(fixture.path(settings("default")));
-    List<ToolBinding> boundTools = boundSpec.toolBindings();
-    assertEquals(3, boundTools.size());
-    // bash (REQUIRED) -> ENV_A_NAME
-    assertEquals(EnvironmentSupport.REQUIRED, boundTools.get(0).environmentSupport());
-    assertEquals(ENV_A_NAME, boundTools.get(0).environmentName());
-    assertEquals(ENV_A, boundTools.get(0).environmentId());
-    // 业务工具 (NONE) -> null
-    assertEquals(EnvironmentSupport.NONE, boundTools.get(1).environmentSupport());
-    assertNull(boundTools.get(1).environmentName());
-    assertNull(boundTools.get(1).environmentId());
-    // read (OPTIONAL) -> ENV_A_NAME
-    assertEquals(EnvironmentSupport.ROUTED, boundTools.get(2).environmentSupport());
-    assertEquals(ENV_A_NAME, boundTools.get(2).environmentName());
-    assertEquals(ENV_A, boundTools.get(2).environmentId());
-
-    // 2. branch 未选择环境：REQUIRED 工具仍声明但不绑定，NONE 与 ROUTED 工具也保留。
-    ModelRequestSpec unboundSpec = fixture.resolved(fixture.path(unboundSettings("default")));
-    List<ToolBinding> unboundTools = unboundSpec.toolBindings();
-    assertEquals(3, unboundTools.size());
-    assertEquals("bash", unboundTools.get(0).descriptor().name());
-    assertEquals(EnvironmentSupport.REQUIRED, unboundTools.get(0).environmentSupport());
-    assertNull(unboundTools.get(0).environmentName());
-    assertNull(unboundTools.get(0).environmentId());
-    assertEquals(BUSINESS_TOOL, unboundTools.get(1).descriptor().name());
-    assertEquals(EnvironmentSupport.NONE, unboundTools.get(1).environmentSupport());
-    assertNull(unboundTools.get(1).environmentName());
-    assertNull(unboundTools.get(1).environmentId());
-    assertEquals("read", unboundTools.get(2).descriptor().name());
-    assertEquals(EnvironmentSupport.ROUTED, unboundTools.get(2).environmentSupport());
-    assertNull(unboundTools.get(2).environmentName());
-    assertNull(unboundTools.get(2).environmentId());
-
-    // 3. 环境已被清除（历史 turn 选择了环境，最新 turn 未选择环境）：REQUIRED 工具仍声明并冻结为 null。
-    ModelRequestSpec clearedSpec =
-        fixture.resolved(multiTurnPath(settings("default"), unboundSettings("default")));
-    List<ToolBinding> clearedTools = clearedSpec.toolBindings();
-    assertEquals(3, clearedTools.size());
-    assertEquals("bash", clearedTools.get(0).descriptor().name());
-    assertEquals(EnvironmentSupport.REQUIRED, clearedTools.get(0).environmentSupport());
-    assertNull(clearedTools.get(0).environmentName());
-    assertNull(clearedTools.get(0).environmentId());
-    assertEquals(BUSINESS_TOOL, clearedTools.get(1).descriptor().name());
-    assertEquals(EnvironmentSupport.NONE, clearedTools.get(1).environmentSupport());
-    assertEquals("read", clearedTools.get(2).descriptor().name());
-    assertEquals(EnvironmentSupport.ROUTED, clearedTools.get(2).environmentSupport());
-    assertNull(clearedTools.get(2).environmentName());
-    assertNull(clearedTools.get(2).environmentId());
+    assertNull(spec.toolBindings().get(2).environmentId());
   }
 
   private static Fixture groupFixture(Set<ModelInputModality> secondModalities) {
@@ -1820,7 +1623,7 @@ class DatabaseTurnResolverTest {
             .version(7L)
             .groupConfigJson("group-config")
             .build();
-    when(fixture.models.getByName("group")).thenReturn(group);
+    when(fixture.models.getByName(OWNER_ID, "group")).thenReturn(group);
     var config = new ModelGroupConfigDTO();
     var first = new ModelGroupMemberDTO();
     first.setModelName("model");
@@ -1831,7 +1634,7 @@ class DatabaseTurnResolverTest {
     config.setMembers(List.of(first, second));
     config.setFallbackStatusCodes(List.of(429, 503));
     config.setCooldownSeconds(31);
-    when(fixture.groupConfigCodec.decode("group-config")).thenReturn(config);
+    when(fixture.groupConfigCodec.decode("group-config", any())).thenReturn(config);
     return fixture;
   }
 
@@ -1844,16 +1647,13 @@ class DatabaseTurnResolverTest {
     return new ModelRequestMaterializer().materialize(path, spec).messages();
   }
 
-  /** BranchSettings 冻结 agent/model 与可空 environmentName；解析出的 EnvironmentId 只能来自该 name。 */
   private static BranchSettings settings(String variant) {
     return new BranchSettings(
-        "assistant", BuiltinExecution.of(new ModelSelection("model", variant)), ENV_A_NAME);
+        "assistant", BuiltinExecution.of(new ModelSelection("model", variant)));
   }
 
-  /** 未选择 Environment 的 branch：环境工具仍需声明并可规划，调用时才失败。 */
   private static BranchSettings unboundSettings(String variant) {
-    return new BranchSettings(
-        "assistant", BuiltinExecution.of(new ModelSelection("model", variant)), null);
+    return settings(variant);
   }
 
   private static EntryPath rootPath(BranchSettings settings) {
@@ -2145,7 +1945,6 @@ class DatabaseTurnResolverTest {
     // 分支继承 owner Agent 身份；压缩执行模型独立。
     assertEquals("assistant", resolved.childSettings().agentName());
     assertEquals(BuiltinExecution.of(conversationModel), resolved.childSettings().execution());
-    assertNull(resolved.childSettings().environmentName());
   }
 
   @Test
@@ -2199,7 +1998,7 @@ class DatabaseTurnResolverTest {
   @Test
   void compactionWithoutAnyUsableModelReturnsDeterministicRejected() {
     Fixture fixture = new Fixture(List.of(), List.of(), List.of());
-    when(fixture.models.getByName("model")).thenReturn(null);
+    when(fixture.models.getByName(OWNER_ID, "model")).thenReturn(null);
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.THRESHOLD, id(4));
 
@@ -2577,11 +2376,12 @@ class DatabaseTurnResolverTest {
         RuntimeToolCatalogSource providedToolCatalogSource) {
       agent =
           Agent.builder()
+              .ownerUserId(OWNER_ID)
               .name("assistant")
               .systemPrompt("agent system prompt")
               .configJson("agent-config")
               .build();
-      when(agents.getByName("assistant")).thenReturn(agent);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
 
       // 默认 branch 选择 ENV_A_NAME：解析为内部路由身份 ENV_A。
       bindEnvironment(ENV_A_NAME, ENV_A);
@@ -2589,6 +2389,7 @@ class DatabaseTurnResolverTest {
 
       editProvider(
           Provider.builder()
+              .ownerUserId(OWNER_ID)
               .name("provider")
               .providerType(persistedProviderType)
               .version(0L)
@@ -2596,13 +2397,14 @@ class DatabaseTurnResolverTest {
 
       Model model =
           Model.builder()
+              .ownerUserId(OWNER_ID)
               .kind(ModelKind.MODEL)
               .providerName("provider")
               .name("model")
               .modelId("wire-model")
               .configJson("model-config")
               .build();
-      when(models.getByName("model")).thenReturn(model);
+      when(models.getByName(OWNER_ID, "model")).thenReturn(model);
 
       agentConfig.setTools(List.copyOf(tools));
       agentConfig.setSkills(List.copyOf(skills));
@@ -2717,7 +2519,7 @@ class DatabaseTurnResolverTest {
     /** Provider 为不可变记录：整体替换并重新绑定仓库桩。 */
     private void editProvider(Provider replacement) {
       provider = replacement;
-      when(providers.getByName("provider")).thenReturn(provider);
+      when(providers.getByName(OWNER_ID, "provider")).thenReturn(provider);
     }
 
     /** Agent 为不可变记录：按编辑重建并重新绑定仓库桩。 */
@@ -2725,7 +2527,7 @@ class DatabaseTurnResolverTest {
       Agent.AgentBuilder builder = agent.toBuilder();
       edit.accept(builder);
       agent = builder.build();
-      when(agents.getByName("assistant")).thenReturn(agent);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(agent);
     }
 
     private void editProvider(Consumer<Provider.ProviderBuilder> edit) {
@@ -2738,52 +2540,55 @@ class DatabaseTurnResolverTest {
         String providerName, ModelSelection selection, ParsedAgentModelConfig parsedModel) {
       Provider fallbackProvider =
           Provider.builder()
+              .ownerUserId(OWNER_ID)
               .name(providerName)
               .providerType(ProviderType.OPENAI)
               .version(0L)
               .build();
-      when(providers.getByName(providerName)).thenReturn(fallbackProvider);
+      when(providers.getByName(OWNER_ID, providerName)).thenReturn(fallbackProvider);
 
       String configJson = providerName + "-config";
       Model fallbackModel =
           Model.builder()
+              .ownerUserId(OWNER_ID)
               .kind(ModelKind.MODEL)
               .providerName(providerName)
               .name(selection.modelName())
               .modelId(selection.modelName())
               .configJson(configJson)
               .build();
-      when(models.getByName(selection.modelName())).thenReturn(fallbackModel);
+      when(models.getByName(OWNER_ID, selection.modelName())).thenReturn(fallbackModel);
       when(modelConfigParser.parse(configJson)).thenReturn(parsedModel);
     }
 
     private void subagent(String name, String description) {
-      Agent subagent = Agent.builder().name(name).description(description).build();
-      when(agents.getByName(name)).thenReturn(subagent);
+      Agent subagent =
+          Agent.builder().ownerUserId(OWNER_ID).name(name).description(description).build();
+      when(agents.getByName(OWNER_ID, name)).thenReturn(subagent);
     }
 
     private void missingAgent() {
-      when(agents.getByName("assistant")).thenReturn(null);
+      when(agents.getByName(OWNER_ID, "assistant")).thenReturn(null);
     }
 
     private void missingProvider() {
-      when(providers.getByName("provider")).thenReturn(null);
+      when(providers.getByName(OWNER_ID, "provider")).thenReturn(null);
     }
 
     private void missingModel() {
-      when(models.getByName("model")).thenReturn(null);
+      when(models.getByName(OWNER_ID, "model")).thenReturn(null);
     }
 
     private void failAgentLookup(RuntimeException error) {
-      when(agents.getByName("assistant")).thenThrow(error);
+      when(agents.getByName(OWNER_ID, "assistant")).thenThrow(error);
     }
 
     private void failProviderLookup(RuntimeException error) {
-      when(providers.getByName("provider")).thenThrow(error);
+      when(providers.getByName(OWNER_ID, "provider")).thenThrow(error);
     }
 
     private void failModelLookup(RuntimeException error) {
-      when(models.getByName("model")).thenThrow(error);
+      when(models.getByName(OWNER_ID, "model")).thenThrow(error);
     }
 
     private void failAgentConfig(RuntimeException error) {

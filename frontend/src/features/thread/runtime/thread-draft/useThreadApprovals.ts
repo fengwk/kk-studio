@@ -5,6 +5,9 @@ import { createDecisionId } from '@/features/thread/thread-commands-plan'
 import { harnessService } from '@/shared/api/harness-service'
 import type { TranslationKey } from '@/shared/i18n'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
+import { queryKeys } from '@/shared/lib/query-keys'
+import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
+import { translate } from '@/shared/i18n'
 
 interface ThreadApprovalsInput {
   threadId: string
@@ -41,11 +44,13 @@ export function useThreadApprovals({
       invocationId,
       decision,
       decisionId,
+      turnId,
     }: {
       targetThreadId: string
       invocationId: string
       decision: 'ALLOW' | 'DENY'
       decisionId: string
+      turnId: string
       operationBindingThreadId: string
       operationEpoch: number
     }) =>
@@ -53,6 +58,7 @@ export function useThreadApprovals({
         decision,
         decisionId,
         reason: null,
+        turnId,
       }),
     onSuccess: async (_result, variables) => {
       if (isStillBound(variables.operationBindingThreadId, variables.operationEpoch)) {
@@ -70,7 +76,7 @@ export function useThreadApprovals({
    * targetThreadId 默认指向本 controller 绑定的 Thread（Bound transcript 的既有审批）；子 Thread 的审批（Task widget）必须显式传入
    * status.threadId。
    */
-  function decideApproval(
+  async function decideApproval(
     invocationId: string,
     decision: 'ALLOW' | 'DENY',
     targetThreadId: string = threadId,
@@ -83,12 +89,18 @@ export function useThreadApprovals({
     const key = `${targetThreadId}:${invocationId}:${decision}`
     const decisionId = decisionIdByInvocationRef.current.get(key) ?? createDecisionId()
     decisionIdByInvocationRef.current.set(key, decisionId)
+    const turnId = await getActiveTurnId(targetThreadId)
+    if (!turnId) {
+      setActionError(translate('ai.runtime.action.threadNotLoaded'))
+      return
+    }
     return approvalMutation
       .mutateAsync({
         targetThreadId,
         invocationId,
         decision,
         decisionId,
+        turnId,
         operationBindingThreadId,
         operationEpoch,
       })
@@ -98,6 +110,20 @@ export function useThreadApprovals({
           reportMutationError(error, 'ai.runtime.action.approvalFailed', targetThreadId)
         }
       })
+  }
+
+  async function getActiveTurnId(targetThreadId: string): Promise<string | null> {
+    const key = queryKeys.threads.snapshot(targetThreadId)
+    let snapshot = queryClient.getQueryData<HarnessThreadSnapshotDTO>(key)
+    if (!snapshot) {
+      try {
+        snapshot = await harnessService.getThreadSnapshot(targetThreadId)
+        queryClient.setQueryData(key, snapshot)
+      } catch {
+        return null
+      }
+    }
+    return (snapshot as HarnessThreadSnapshotDTO & { activeTurnId?: string | null }).activeTurnId ?? null
   }
 
   return { decideApproval, approvalPending: approvalMutation.isPending }

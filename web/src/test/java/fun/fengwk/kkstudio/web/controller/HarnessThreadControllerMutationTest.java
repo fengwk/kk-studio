@@ -2,10 +2,11 @@ package fun.fengwk.kkstudio.web.controller;
 
 import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -23,15 +24,13 @@ import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
-import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 /** Thread 人工写端点：abandon、compact、yolo、stop 与执行根守卫。 */
@@ -52,23 +51,28 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.thread.threadId").value(idText(7)))
         .andExpect(jsonPath("$.version").value("3"));
 
-    verify(resourceAccess).lockThread(PRINCIPAL, id(7));
-    verify(runtime).abandonExecution(id(7), id(9), 4L);
+    var order = inOrder(visibility, runtime);
+    order.verify(visibility).lockThread(PRINCIPAL, id(7));
+    order.verify(runtime).abandonExecution(id(7), id(9), 4L);
   }
 
   /** 撤权后人工控制不得查询执行根、写入或回读。 */
   @Test
   void revokedMemberCannotUpdateYolo() throws Exception {
-    doThrow(ResourceAccess.notFound()).when(resourceAccess).lockThread(PRINCIPAL, id(1));
+    doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
+        .when(turnAuthorization)
+        .lockActive(PRINCIPAL.userId(), id(1), activeTurn);
 
     mockMvc
         .perform(
             put("/api/harness/threads/" + idText(1) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"yoloEnabled\":true}"))
-        .andExpect(status().isNotFound());
+                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
+        .andExpect(status().isConflict());
 
-    verifyNoInteractions(runtime);
+    verify(runtime).findActiveTurn(id(1));
+    verify(runtime, never()).setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true);
+    verify(runtime, never()).getThreadSnapshot(id(1));
   }
 
   /** 意图：非字符串/非规范版本与非 canonical UUID 在调用 Runtime 前以 400 拒绝。 */
@@ -182,7 +186,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   /** 意图：验证 PUT /api/harness/threads/{threadId}/yolo 直接更新 YOLO policy 并返回权威当前 Thread。 */
   @Test
   void yoloUpdatesPolicyAndReturnsCurrentThread() throws Exception {
-    when(runtime.setThreadYolo(any(SetThreadYoloCommand.class)))
+    when(runtime.setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true))
         .thenReturn(HarnessRuntimeTestFixtures.thread(id(1)));
     when(runtime.getThreadSnapshot(id(1))).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
 
@@ -190,15 +194,13 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/" + idText(1) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"yoloEnabled\":true}"))
+                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.threadId").value(idText(1)))
         .andExpect(jsonPath("$.status").value("IDLE"));
 
-    ArgumentCaptor<SetThreadYoloCommand> captor =
-        ArgumentCaptor.forClass(SetThreadYoloCommand.class);
-    verify(runtime).setThreadYolo(captor.capture());
-    assertTrue(captor.getValue().enabled());
+    verify(turnAuthorization).lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    verify(runtime).setTurnYolo(id(1), id(500), PRINCIPAL.userId(), true);
   }
 
   /** 非布尔值、缺失策略与未知字段均在控制面变更之前拒绝。 */
@@ -207,10 +209,11 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
     for (String body :
         List.of(
             "{}",
-            "{\"yoloEnabled\":null}",
-            "{\"yoloEnabled\":\"true\"}",
-            "{\"yoloEnabled\":1}",
-            "{\"yoloEnabled\":true,\"expectedVersion\":\"0\"}")) {
+            "{\"turnId\":\"" + idText(500) + "\"}",
+            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":null}",
+            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":\"true\"}",
+            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":1}",
+            "{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true,\"unknown\":true}")) {
       mockMvc
           .perform(
               put("/api/harness/threads/" + idText(1) + "/yolo")
@@ -228,63 +231,47 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             put("/api/harness/threads/not-a-uuid/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"yoloEnabled\":true}"))
+                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isBadRequest());
 
     verifyNoInteractions(runtime);
   }
 
-  /**
-   * 测试意图：自由输入/设置/YOLO/Stop/压缩等人工控制只允许指向执行根；子 Thread 一律 409 且不产生 Runtime
-   * 变更，根目标照常放行。审批与问卷回答写回子调用是合法例外，不经本判定。
-   */
+  /** Thread control writes require the active turn's current Chat Space authorization. */
   @Test
-  void manualControlsRejectChildThreadAsConflictAndAllowExecutionRoot() throws Exception {
+  void yoloAndStopAreRejectedWhenTurnAuthorizationIsRevoked() throws Exception {
     UUID child = id(7);
-    UUID root = id(1);
-    when(runtime.findRootThreadId(child)).thenReturn(Optional.of(root));
+    doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
+        .when(turnAuthorization)
+        .lockActive(PRINCIPAL.userId(), child, activeTurn);
 
-    mockMvc
-        .perform(
-            post("/api/harness/threads/" + idText(7) + "/compact")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"expectedVersion\":\"3\"}"))
-        .andExpect(status().isConflict());
     mockMvc
         .perform(
             put("/api/harness/threads/" + idText(7) + "/yolo")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"yoloEnabled\":true}"))
+                .content("{\"turnId\":\"" + idText(500) + "\",\"yoloEnabled\":true}"))
         .andExpect(status().isConflict());
     mockMvc
         .perform(
             post("/api/harness/threads/" + idText(7) + "/stop")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"stopRequestId\":\"" + idText(9) + "\",\"expectedVersion\":\"3\"}"))
+                .content(
+                    "{\"turnId\":\""
+                        + idText(500)
+                        + "\",\"stopRequestId\":\""
+                        + idText(9)
+                        + "\",\"expectedVersion\":\"3\"}"))
         .andExpect(status().isConflict());
 
-    verify(runtime, never()).compactThread(any(CompactThreadCommand.class));
-    verify(runtime, never()).setThreadYolo(any(SetThreadYoloCommand.class));
-    verify(runtime, never()).stop(any());
-
-    // 根目标照常放行：执行根即自身。
-    when(runtime.findRootThreadId(root)).thenReturn(Optional.of(root));
-    when(runtime.setThreadYolo(any(SetThreadYoloCommand.class)))
-        .thenReturn(HarnessRuntimeTestFixtures.thread(root));
-    when(runtime.getThreadSnapshot(root)).thenReturn(HarnessRuntimeTestFixtures.idleSnapshot());
-
-    mockMvc
-        .perform(
-            put("/api/harness/threads/" + idText(1) + "/yolo")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"yoloEnabled\":true}"))
-        .andExpect(status().isOk());
+    verify(turnAuthorization, times(2)).lockActive(PRINCIPAL.userId(), child, activeTurn);
+    verify(runtime, never()).setTurnYolo(child, id(500), PRINCIPAL.userId(), true);
+    verify(runtime, never()).stopTurn(any(TurnStopCommand.class));
   }
 
   /** 意图：验证 POST stop 返回聚合回执与可恢复草稿，且回读权威快照。 */
   @Test
   void stopReturnsAggregatedReceiptAndCancelledInputs() throws Exception {
-    when(runtime.stop(any()))
+    when(runtime.stopTurn(any(TurnStopCommand.class)))
         .thenReturn(
             new StopResult(
                 false,
@@ -305,7 +292,12 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .perform(
             post("/api/harness/threads/" + idText(1) + "/stop")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"stopRequestId\":\"" + idText(9) + "\",\"expectedVersion\":\"3\"}"))
+                .content(
+                    "{\"turnId\":\""
+                        + idText(500)
+                        + "\",\"stopRequestId\":\""
+                        + idText(9)
+                        + "\",\"expectedVersion\":\"3\"}"))
         .andExpect(status().isAccepted())
         .andExpect(jsonPath("$.status").value("STOPPED"))
         .andExpect(jsonPath("$.stoppedThreads[0].threadId").value(idText(1)))
@@ -319,5 +311,7 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(
             jsonPath("$.stoppedThreads[0].cancelledInputs[0].payload.message.contents[0].text")
                 .value("hello"));
+    verify(turnAuthorization).lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    verify(runtime).stopTurn(any(TurnStopCommand.class));
   }
 }

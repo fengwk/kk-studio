@@ -23,6 +23,7 @@ function groupDraft(overrides: Partial<ModelGroupDraft> = {}): ModelGroupDraft {
 
 function groupModel(): ModelDTO {
   return {
+    id: '00000000-0000-4000-8000-000000000020',
     name: 'coding',
     type: 'GROUP',
     description: 'fallback chain',

@@ -1,11 +1,10 @@
-import type { HarnessThreadCommandBatchDTO } from '@/shared/api/contracts/ai-runtime'
+import type { HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import type { BranchDraft } from '@/features/thread/thread-settings'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import { hasExactKeys, isRecord, nonBlank } from '@/shared/lib/value'
 import {
   isBranchDraft,
   isComposerPart,
-  isThreadCommandBatchRequest,
 } from '@/features/thread/runtime/state/thread-message-validation'
 
 /**
@@ -15,7 +14,8 @@ import {
  */
 export interface BoundPendingMessage {
   threadId: string
-  request: HarnessThreadCommandBatchDTO
+  turnRequest: HarnessThreadTurnRequest
+  idempotencyKey: string
   targetDraft: BranchDraft
   localDraft: ComposerPart[]
   unknownOutcome: boolean
@@ -47,32 +47,33 @@ export function isBoundPendingMessageValue(value: unknown): value is BoundPendin
   return isRecord(value)
     && hasExactKeys(value, [
       'threadId',
-      'request',
+      'turnRequest',
+      'idempotencyKey',
       'targetDraft',
       'localDraft',
       'unknownOutcome',
     ])
     && nonBlank(value.threadId)
     && typeof value.unknownOutcome === 'boolean'
-    && isThreadCommandBatchRequest(value.request)
+    && isThreadTurnRequest(value.turnRequest)
+    && nonBlank(value.idempotencyKey)
     && isBranchDraft(value.targetDraft)
     && Array.isArray(value.localDraft)
     && value.localDraft.every(isComposerPart)
 }
 
-export function sameBatchRequestIdentity(
-  left: { commands: readonly { idempotencyKey: string }[] },
-  right: { commands: readonly { idempotencyKey: string }[] },
-): boolean {
-  if (left === right) {
-    return true
+function isThreadTurnRequest(value: unknown): value is HarnessThreadTurnRequest {
+  if (!isRecord(value) || !Array.isArray(value.contents) || value.contents.length === 0) return false
+  if (Object.hasOwn(value, 'turnId')) {
+    return hasExactKeys(value, ['turnId', 'contents']) && nonBlank(value.turnId)
   }
-  if (left.commands.length !== right.commands.length) {
-    return false
-  }
-  return left.commands.every(
-    (cmd, index) => cmd.idempotencyKey === right.commands[index]?.idempotencyKey,
-  )
+  return (hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'contents'])
+    || hasExactKeys(value, ['expectedHeadEntryId', 'agentId', 'modelOverride', 'contents']))
+    && nonBlank(value.expectedHeadEntryId) && nonBlank(value.agentId)
+}
+
+export function samePendingRequestIdentity(left: string, right: string): boolean {
+  return left === right
 }
 
 /**
@@ -155,7 +156,7 @@ export function saveBoundPendingMessage(
       // 坏数据忽略，允许覆盖
     }
     if (isBoundPendingMessageValue(existing)) {
-      if (!sameBatchRequestIdentity(existing.request, pending.request)) {
+      if (!samePendingRequestIdentity(existing.idempotencyKey, pending.idempotencyKey)) {
         throw new Error('Conflict: another pending message exists for this thread')
       }
     }
@@ -175,7 +176,7 @@ export function saveBoundPendingMessage(
 export function clearBoundPendingMessage(
   userId: string,
   threadId: string,
-  matchingRequest?: HarnessThreadCommandBatchDTO,
+  matchingIdempotencyKey?: string,
   storage?: Pick<Storage, 'getItem' | 'removeItem'>,
 ): boolean {
   const resolved = resolveStorage(storage)
@@ -184,15 +185,15 @@ export function clearBoundPendingMessage(
   }
   const key = boundPendingStorageKey(userId, threadId)
   try {
-    if (matchingRequest != null) {
+    if (matchingIdempotencyKey != null) {
       const raw = resolved.getItem(key)
       if (!raw) {
         return true
       }
       try {
-        const parsed = JSON.parse(raw) as { request?: unknown }
-        if (parsed && isThreadCommandBatchRequest(parsed.request)) {
-          if (!sameBatchRequestIdentity(parsed.request, matchingRequest)) {
+        const parsed = JSON.parse(raw) as { idempotencyKey?: unknown }
+        if (parsed && typeof parsed.idempotencyKey === 'string') {
+          if (!samePendingRequestIdentity(parsed.idempotencyKey, matchingIdempotencyKey)) {
             return false
           }
         }

@@ -24,7 +24,7 @@ function listInteractions(
  * 提交一次问卷回答（或明确拒答）。
  * 目标 Thread 与 Tool invocation 都在路径中；请求体严禁携带 actor 字段，服务端从认证主体解析。
  */
-function submitToolInput(
+async function submitToolInput(
   threadId: string,
   toolInvocationId: string,
   body: HarnessToolInputDTO,

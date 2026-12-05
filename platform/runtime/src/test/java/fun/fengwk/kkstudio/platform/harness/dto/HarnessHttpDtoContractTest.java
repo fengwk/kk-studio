@@ -35,26 +35,28 @@ class HarnessHttpDtoContractTest {
           .build();
 
   @Test
-  void sealedUnionsExposeOnlyFinalVariants() {
-    assertTrue(HarnessCommandCreateDTO.class.isSealed());
+  void sealedUnionsExposeOnlyFinalInputVariants() {
+    assertTrue(HarnessToolInputDTO.class.isSealed());
     assertTrue(HarnessUserMessageContentDTO.class.isSealed());
     assertEquals(
-        Set.of("USER_MESSAGE", "SET_EXECUTION", "SET_ENVIRONMENT"),
-        subtypes(HarnessCommandCreateDTO.class));
+        Set.of("Answer", "Decline"),
+        Arrays.stream(HarnessToolInputDTO.class.getPermittedSubclasses())
+            .map(Class::getSimpleName)
+            .collect(Collectors.toSet()));
     assertEquals(
         Set.of("TEXT", "ATTACHMENT", "RESOURCE"), subtypes(HarnessUserMessageContentDTO.class));
   }
 
   @Test
-  void commandUnionRejectsUnknownDiscriminatorAndUnknownField() {
+  void turnInputUnionRejectsUnknownDiscriminatorAndUnknownFields() {
     assertThrows(
         Exception.class,
         () ->
             MAPPER.readValue(
                 """
-                {"type": "SET_UNKNOWN", "idempotencyKey": "k"}
+                {"type": "UNKNOWN", "submissionId": "00000000-0000-0000-0000-000000000001"}
                 """,
-                HarnessCommandCreateDTO.class));
+                HarnessToolInputDTO.class));
     assertThrows(
         Exception.class,
         () ->

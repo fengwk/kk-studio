@@ -12,7 +12,8 @@ import java.util.function.Function;
  * 把内存 {@link ProviderRequest} 解析为可直接调用的 {@link ModelProvider}、传输用 {@link ModelCallTimeoutPolicy}
  * 与最终有效 {@link ProviderRequest}。
  *
- * <p>实现必须在每次 Model attempt 开始时按 {@code request.model().providerName()} 读取当前 {@code provider} 行，校验当前
+ * <p>实现必须在每次 Model attempt 开始时从 {@code request.model().providerName()} 解码冻结的 owner/provider
+ * UUID，并仅按 owner 和 Provider UUID 读取当前 {@code provider} 行；必须确认 Model owner 与 Provider owner 一致，校验当前
  * {@code ProviderType} 等于冻结值，确认有对应的 Harness {@code ProviderFactory} 注册，并冻结一个短生命周期 Provider adapter
  * 资源。 endpoint、credential、timeout 与 Resource URL 保持 attempt-time live。有效 request 按当前 factory
  * capability 重新派生 {@code ProviderCacheControl}；adapter 只在 Provider I/O executor 上、持久 deadline

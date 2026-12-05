@@ -1,12 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { StrictMode } from 'react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountContext } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
-import type { ThreadCommandType, ThreadExecutionControl } from '@/shared/api/generated/contracts'
+import type { ThreadCommandType } from '@/shared/api/generated/contracts'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 
 function useTestBoundBranchPanel({
@@ -26,16 +25,13 @@ import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { agentService } from '@/shared/api/agent-service'
 import { harnessService } from '@/shared/api/harness-service'
-import { ApiError } from '@/shared/api/client'
 import {
-  type HarnessCommandCreateDTO,
   createBuiltinExecution,
   getBuiltinModelSelection,
 } from '@/shared/api/contracts/ai-runtime'
 import type {
   AgentDTO,
   ModelDTO,
-  HarnessAcceptedCommandsDTO,
   HarnessBranchSettingsDTO,
   HarnessModelSelectionDTO,
   HarnessThreadCommandDTO,
@@ -73,7 +69,7 @@ vi.mock('@/shared/api/agent-service', () => ({
 vi.mock('@/shared/api/harness-service', () => ({
   harnessService: {
     getThreadSnapshot: vi.fn(),
-    acceptThreadCommandBatch: vi.fn(),
+    sendThreadTurn: vi.fn(),
     setThreadYolo: vi.fn(),
     stopThread: vi.fn(),
     decideApproval: vi.fn(),
@@ -96,7 +92,6 @@ function branchSettings(
   return {
     agentName: 'assistant',
     execution: createBuiltinExecution('MiniMax', 'default'),
-    environmentName: null,
     ...overrides,
   }
 }
@@ -133,6 +128,7 @@ function snapshotOf(
   return {
     version: currentThread.version,
     thread: currentThread,
+    activeTurnId: 'turn-1',
     baseEntryId: null,
     entries: [],
     queuedCommands: [],
@@ -162,127 +158,32 @@ function queuedSettingCommand(
   }
 }
 
-/** busy Thread：模型/工具/排队阶段都视为运行中，选择应立即提交而不是留作草稿。 */
-function busyThreadFixture(
-  threadId: string,
-  overrides: Partial<HarnessThreadDTO> = {},
-): HarnessThreadDTO {
-  return threadFixture(threadId, { status: 'RUNNING', ...overrides })
-}
-
-function acceptedCommandPayload(command: HarnessCommandCreateDTO): Record<string, unknown> {
-  switch (command.type) {
-    case 'SET_EXECUTION':
-      return { execution: command.execution }
-    case 'SET_ENVIRONMENT':
-      return { environmentName: command.environmentName }
-    default:
-      return {}
-  }
-}
-
-/** 接受响应中 durable 的 SET 命令投影：state 恒为 QUEUED，payload 与请求一致。 */
-function acceptedSettingCommand(
-  threadId: string,
-  sequence: string,
-  command: HarnessCommandCreateDTO,
-): HarnessThreadCommandDTO {
-  return {
-    threadId,
-    sequence,
-    type: command.type,
-    state: 'QUEUED',
-    idempotencyKey: command.idempotencyKey,
-    payload: acceptedCommandPayload(command),
-    cancelledAt: null,
-    createdAt: 0,
-  }
-}
-
-function acceptedResponse(
-  thread: HarnessThreadDTO,
-  commands: HarnessCommandCreateDTO[],
-): HarnessAcceptedCommandsDTO {
-  return {
-    session: { sessionId: thread.sessionId, name: 'session-name', createdAt: 0 },
-    rootEntry: {
-      entryId: 'e-root',
-      sessionId: thread.sessionId,
-      parentEntryId: null,
-      entryType: 'ROOT',
-      payload: {},
-      createdAt: 0,
-      usageCost: null,
-    },
-    thread,
-    acceptedCommands: commands.map((command, index) =>
-      acceptedSettingCommand(thread.threadId, String(index + 1), command)),
-    replayed: false,
-  }
-}
-
 const agents: AgentDTO[] = [
-  {
-    name: 'assistant',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
-    config: { tools: [], skills: [], subagents: [] },
-    version: '0',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-  {
-    name: 'coder',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
-    config: {
-      tools: ['web_search'],
-      skills: ['skill-a'],
-      subagents: [],
-    },
-    version: '0',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-  {
-    name: 'writer',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'Claude', variant: 'fast' } },
-    config: {
-      tools: [],
-      skills: [],
-      subagents: [],
-    },
-    version: '0',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-  {
-    name: 'broken-model-agent',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'nonexistent-model', variant: 'default' } },
-    config: { tools: [], skills: [], subagents: [] },
-    version: '0',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-  {
-    name: 'broken-variant-agent',
-    description: null,
-    systemPrompt: null,
-    execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'nonexistent-variant' } },
-    config: { tools: [], skills: [], subagents: [] },
-    version: '0',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-]
+  'assistant', 'coder', 'writer', 'broken-model-agent', 'broken-variant-agent', 'assistant2',
+].map((name) => ({
+  id: `agent-${name}`,
+  name,
+  description: null,
+  driver: 'builtin',
+  tools: [],
+  skills: [],
+  subagentIds: [],
+  launchArgs: [],
+  archived: false,
+  version: '0',
+  createdAt: 0,
+  updatedAt: 0,
+  defaultModelId: null,
+  variant: null,
+  systemPrompt: null,
+  runtime: null,
+  model: null,
+  effort: null,
+  nativeAgent: null,
+}))
 
 const claudeModelEntry: ModelDTO = {
+  id: 'model-claude',
   providerName: 'anthropic',
   type: 'MODEL',
   name: 'Claude',
@@ -305,6 +206,7 @@ const claudeModelEntry: ModelDTO = {
 }
 
 const modelEntry: ModelDTO = {
+  id: 'model-minimax',
   providerName: 'minimax',
   type: 'MODEL',
   name: 'MiniMax',
@@ -348,19 +250,6 @@ function createClient() {
   })
 }
 
-/** StrictMode 包装：强制 React 在开发构建下重复执行 render 与 effect，暴露重复副作用。 */
-function strictClientWrapper(client: QueryClient) {
-  return function Wrapper({ children }: { children: ReactNode }) {
-    return (
-      <StrictMode>
-        <QueryClientProvider client={client}>
-          <AccountContext.Provider value={TEST_ACCOUNT}>{children}</AccountContext.Provider>
-        </QueryClientProvider>
-      </StrictMode>
-    )
-  }
-}
-
 async function send(result: { current: ReturnType<typeof useBoundBranchPanel> }) {
   await act(async () => {
     await result.current.controller.submitMessage([createTextPart('hello world')])
@@ -375,16 +264,16 @@ describe('useBoundBranchPanel', () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture(THREAD_ID)),
     )
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockResolvedValue(
-      acceptedResponse(threadFixture(THREAD_ID), []),
-    )
+    vi.mocked(harnessService.sendThreadTurn).mockResolvedValue({
+      sessionId: 's1', threadId: THREAD_ID, commandSequence: '1', turnId: 'turn-1',
+    })
     // 直接控制面默认回显请求值（同值 no-op 由服务端保证，这里仅回显）。
     vi.mocked(harnessService.setThreadYolo).mockImplementation((threadId, data) =>
       Promise.resolve(threadFixture(threadId, { yoloEnabled: data.yoloEnabled })),
     )
   })
 
-  it('initializes the draft from the snapshot with queued SET_* projected, and submits without a reversal diff', async () => {
+  it('initializes the draft from the snapshot with queued SET_* projected, then appends only message content', async () => {
     vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
       snapshotOf(threadFixture(THREAD_ID), {
         queuedCommands: [queuedSettingCommand('1', 'SET_EXECUTION', { execution: createBuiltinExecution('Claude', 'fast') })],
@@ -403,23 +292,17 @@ describe('useBoundBranchPanel', () => {
 
     await send(result)
 
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
-    const [batchThreadId, request] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]!
-    // 纯消息批次以 path 上的 threadId 定位，body 只携带有序命令。
-    expect(batchThreadId).toBe(THREAD_ID)
-    expect(request).not.toHaveProperty('expectedHeadEntryId')
-    expect(request).not.toHaveProperty('expectedNextCommandSequence')
-    // 既有 Thread 的命令批次由路径定位，请求体不携带 owner 或 target。
-    expect(request).not.toHaveProperty('owner')
-    expect(request).not.toHaveProperty('target')
-    // 投影后 effectiveBase === draft：最小 diff 只含 USER_MESSAGE，无 SET_EXECUTION reversal.
-    expect(request.commands.map((command) => command.type)).toEqual(['USER_MESSAGE'])
-    expect(request.commands[0]).toMatchObject({
-      contents: [{ type: 'TEXT', text: 'hello world' }],
-    })
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledTimes(1)
+    const [sentThreadId, request, idempotencyKey] = vi.mocked(harnessService.sendThreadTurn).mock.calls[0]!
+    expect(sentThreadId).toBe(THREAD_ID)
+    // 当前 turn 仅接受 turnId + 新内容；branch settings 不再随客户端追加覆盖。
+    expect(request).toEqual({ turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] })
+    expect(idempotencyKey).toBeTruthy()
+    expect(request).not.toHaveProperty('agentId')
+    expect(request).not.toHaveProperty('modelOverride')
   })
 
-  it('applies draft-local selections with freeze rules and emits the fixed minimal diff order in one batch', async () => {
+  it('keeps Agent and model selections local until a turn is submitted', async () => {
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
@@ -428,41 +311,23 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.dirty).toBe(false)
 
     act(() => {
-      // 执行配置和环境通过命令提交，YOLO 通过控制面提交。
-      result.current.setYoloEnabled(true)
+      result.current.selectAgent('agent-coder')
       result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
-      result.current.selectEnvironment('dev-env')
     })
 
     expect(result.current.draft).toEqual({
-      agentName: 'assistant',
+      agentName: 'coder',
       execution: createBuiltinExecution('GPT-5', 'v2'),
-      environmentName: 'dev-env',
-      yoloEnabled: true,
+      environmentName: null,
+      yoloEnabled: false,
     })
-    // effectiveBase 仍是干净快照；draft 已变脏。
     expect(result.current.effectiveBase?.agentName).toBe('assistant')
     expect(result.current.dirty).toBe(true)
-
-    await send(result)
-
-    const [batchThreadId, batch] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]!
-    expect(batchThreadId).toBe(THREAD_ID)
-    // buildBranchDiffCommands 的固定顺序：EXECUTION/ENVIRONMENT + USER_MESSAGE；yolo 走直接控制面。
-    expect(batch.commands.map((command) => command.type)).toEqual([
-      'SET_EXECUTION',
-      'SET_ENVIRONMENT',
-      'USER_MESSAGE',
-    ])
-    const setEnv = batch.commands[1]!
-    expect(setEnv).toMatchObject({ environmentName: 'dev-env' })
-    // 直接控制面只提交目标策略，绝不生成 SET_YOLO command。
-    expect(harnessService.setThreadYolo).toHaveBeenCalledWith(THREAD_ID, {
-      yoloEnabled: true,
-    })
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
+    expect(harnessService.setThreadYolo).not.toHaveBeenCalled()
   })
 
-  it('optimistically updates yolo via the direct API, aligning base+draft on success without touching other unsent settings', async () => {
+  it('optimistically updates yolo through the active turn without touching local model edits', async () => {
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
@@ -485,15 +350,20 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.draft?.yoloEnabled).toBe(true)
     expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
     expect(result.current.yoloError).toBeNull()
+    expect(harnessService.setThreadYolo).toHaveBeenCalledWith(THREAD_ID, {
+      yoloEnabled: true,
+      turnId: 'turn-1',
+    })
 
     await send(result)
-    const [batchThreadId, batch] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]!
-    expect(batchThreadId).toBe(THREAD_ID)
-    // 未发送的模型编辑仍与消息一起提交；yolo 已对齐，绝不重复发送。
-    expect(batch.commands.map((command) => command.type)).toEqual([
-      'SET_EXECUTION',
-      'USER_MESSAGE',
-    ])
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledWith(
+      THREAD_ID,
+      { turnId: 'turn-1', contents: [{ type: 'TEXT', text: 'hello world' }] },
+      expect.any(String),
+    )
+    // 当前 turn 的 Agent/model configuration 由服务端拥有，不接受客户端 overrides。
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]![1]).not.toHaveProperty('agentId')
+    expect(vi.mocked(harnessService.sendThreadTurn).mock.calls[0]![1]).not.toHaveProperty('modelOverride')
   })
 
   it('reverts the optimistic yolo edit and surfaces yoloError when the direct API fails', async () => {
@@ -548,6 +418,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[0]![1]).toEqual({
       yoloEnabled: true,
+      turnId: 'turn-1',
     })
     expect(result.current.branchState?.base.yoloEnabled).toBe(true)
 
@@ -559,6 +430,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[1]![1]).toEqual({
       yoloEnabled: false,
+      turnId: 'turn-1',
     })
     expect(result.current.draft?.yoloEnabled).toBe(false)
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
@@ -678,6 +550,7 @@ describe('useBoundBranchPanel', () => {
     })
     expect(vi.mocked(harnessService.setThreadYolo).mock.calls[1]![1]).toEqual({
       yoloEnabled: false,
+      turnId: 'turn-1',
     })
     expect(result.current.branchState?.base.yoloEnabled).toBe(false)
   })
@@ -872,7 +745,6 @@ describe('useBoundBranchPanel', () => {
     await act(async () => {
       await result.current.controller.submitMessage([createTextPart('hello world')])
     })
-    expect(harnessService.acceptThreadCommandBatch).not.toHaveBeenCalled()
 
     // 新 snapshot 到达后，从新 Thread 重新初始化，旧编辑不泄漏。
     await act(async () => {
@@ -1064,342 +936,32 @@ describe('useBoundBranchPanel', () => {
     expect(result.current.dirty).toBe(false)
   })
 
-  it('immediately submits a standalone SET-only batch when the thread is busy and shows pending', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(busy))
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) =>
-      Promise.resolve(
-        acceptedResponse(busyThreadFixture(threadId, { version: '1' }), request.commands),
-      ),
+  it('starts a turn using the selected owned Agent ID and local model override', async () => {
+    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
+      snapshotOf(threadFixture(THREAD_ID), { activeTurnId: null }),
     )
     const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
       wrapper: clientWrapper(createClient()),
     })
-
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-    const [batchThreadId, request] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[0]!
-    expect(batchThreadId).toBe(THREAD_ID)
-    // busy 立即提交纯设置批次：固定顺序的 SET_*，绝不伪造 USER_MESSAGE 终止输入。
-    expect(request.commands.map((command) => command.type)).toEqual(['SET_EXECUTION'])
-    expect(request.expectedHeadEntryId).toBe('e-assistant')
-    expect(request.expectedNextCommandSequence).toBe('1')
-
-    // 选择即时反映为待生效，而不是本地草稿。
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
-    await waitFor(() => expect(result.current.settingsStatus).toBe('pending'))
-    expect(result.current.settingsError).toBeNull()
-  })
-
-  it('keeps idle and stopped threads as drafts without an immediate submit', async () => {
-    for (const executionControl of ['RUNNABLE', 'STOPPED']) {
-      vi.clearAllMocks()
-      vi.mocked(agentService.listAgents).mockResolvedValue(agents)
-      vi.mocked(agentService.listModels).mockResolvedValue([modelEntry, claudeModelEntry])
-      vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(
-        snapshotOf(threadFixture(THREAD_ID, { status: 'IDLE', executionControl: executionControl as ThreadExecutionControl })),
-      )
-      vi.mocked(harnessService.acceptThreadCommandBatch).mockResolvedValue(
-        acceptedResponse(threadFixture(THREAD_ID), []),
-      )
-      const { result, unmount } = renderHook(
-        () => useTestBoundBranchPanel({ threadId: THREAD_ID }),
-        { wrapper: clientWrapper(createClient()) },
-      )
-      await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-      act(() => {
-        result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-      })
-      await act(async () => {
-        await Promise.resolve()
-      })
-
-      // 静止 Thread 不立即提交：选择保持草稿，随下一条输入一起提交。
-      expect(harnessService.acceptThreadCommandBatch).not.toHaveBeenCalled()
-      expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
-      expect(result.current.settingsStatus).toBe('draft')
-      unmount()
-    }
-  })
-
-  it('serializes consecutive busy selections and reuses the advanced accepted cursor (latest intent wins)', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(busy))
-    const releases: Array<() => void> = []
-    const calls: Array<{
-      commands: string[]
-      headEntryId: string | null | undefined
-      nextCommandSequence: string | null | undefined
-    }> = []
-    let version = 0
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) => {
-      version += 1
-      const responseVersion = String(version)
-      calls.push({
-        commands: request.commands.map((command) => command.type),
-        headEntryId: request.expectedHeadEntryId,
-        nextCommandSequence: request.expectedNextCommandSequence,
-      })
-      return new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
-        releases.push(() =>
-          resolve(
-            acceptedResponse(
-              busyThreadFixture(threadId, {
-                version: responseVersion,
-                // 明显区别于初始快照的 cursor，证明后续提交复用接受响应推进后的权威 cursor。
-                nextCommandSequence: String(version + 1),
-              }),
-              request.commands,
-            ),
-          ))
-      })
-    })
-    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
-      wrapper: clientWrapper(createClient()),
-    })
     await waitFor(() => expect(result.current.branchState).not.toBeNull())
 
     act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
+      result.current.selectAgent('agent-coder')
       result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
     })
-    // 串行且合并：第二个请求必须等第一个返回后才发出（latest intent 只保留最后目标）。
-    expect(calls).toHaveLength(1)
-    expect(calls[0]!.commands).toEqual(['SET_EXECUTION'])
-    // DTO 允许纯消息省 cursor，但设置请求仍必须精确携带初始 cursor。
-    expect(calls[0]!.headEntryId).toBe('e-assistant')
-    expect(calls[0]!.nextCommandSequence).toBe('1')
-
-    await act(async () => {
-      releases[0]!()
-    })
-    await waitFor(() => expect(calls).toHaveLength(2))
-    // 第二个请求复用接受响应推进后的 cursor，且只携带相对已提交 overlay 的最小 diff。
-    expect(calls[1]!.headEntryId).toBe('e-assistant')
-    expect(calls[1]!.nextCommandSequence).toBe('2')
-    expect(calls[1]!.commands).toEqual(['SET_EXECUTION'])
-
-    await act(async () => {
-      releases[1]!()
-    })
-    await waitFor(() => expect(result.current.settingsStatus).toBe('pending'))
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('GPT-5')
-  })
-
-  it('does not re-carry a just-submitted setting when a message is sent before the snapshot re-read', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(busy))
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) =>
-      Promise.resolve(
-        acceptedResponse(
-          busyThreadFixture(threadId, { version: '1', nextCommandSequence: '2' }),
-          request.commands,
-        ),
-      ),
-    )
-    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
-      wrapper: clientWrapper(createClient()),
-    })
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-    // 等待 overlay 装入 effective base：状态同步后 buildBatch 才携带已提交的 SET 差异。
-    await waitFor(() => expect(getBuiltinModelSelection(result.current.effectiveBase?.execution)?.modelName).toBe('CustomModel'))
+    expect(harnessService.sendThreadTurn).not.toHaveBeenCalled()
 
     await send(result)
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(2)
-    const [, messageBatch] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[1]!
-    // snapshot 尚未回读时，已提交的 SET_EXECUTION 由 overlay 提供 effective base，绝不重复携带。
-    expect(messageBatch.commands.map((command) => command.type)).toEqual(['USER_MESSAGE'])
-  })
-
-  it('preserves the selection as a draft and surfaces the error when the immediate submit fails', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(busy))
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockRejectedValueOnce(
-      new Error('request rejected'),
-    )
-    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
-      wrapper: clientWrapper(createClient()),
-    })
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-    await waitFor(() => expect(result.current.settingsError).toContain('request rejected'))
-
-    // 失败保输入：选择留在 draft（随下一条输入提交），绝不被静默丢弃。
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
-    expect(result.current.settingsStatus).toBe('draft')
-    act(() => {
-      result.current.dismissSettingsError()
-    })
-    expect(result.current.settingsError).toBeNull()
-  })
-
-  it('retries once through an authoritative snapshot read on STALE_COMMAND_CURSOR', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    const fresh = busyThreadFixture(THREAD_ID, {
-      version: '5',
-      nextCommandSequence: '9',
-      headEntryId: 'e-fresh',
-    })
-    vi.mocked(harnessService.getThreadSnapshot)
-      .mockResolvedValueOnce(snapshotOf(busy))
-      .mockResolvedValue(snapshotOf(fresh))
-    vi.mocked(harnessService.acceptThreadCommandBatch)
-      .mockRejectedValueOnce(new ApiError('stale cursor', 409, 'conflict',
-        undefined, 'STALE_COMMAND_CURSOR'))
-      .mockImplementationOnce((threadId, request) =>
-        Promise.resolve(
-          acceptedResponse(busyThreadFixture(threadId, { version: '6' }), request.commands),
-        ))
-    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
-      wrapper: clientWrapper(createClient()),
-    })
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
-    })
-    await waitFor(() => expect(harnessService.getThreadSnapshot).toHaveBeenCalled())
-
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(2))
-    const [, retry] = vi.mocked(harnessService.acceptThreadCommandBatch).mock.calls[1]!
-    // cursor 由权威回读重建，绝不沿用已失效的旧 cursor。
-    expect(retry.expectedHeadEntryId).toBe('e-fresh')
-    expect(retry.expectedNextCommandSequence).toBe('9')
-  })
-
-  it('ignores a late immediate-submit response after navigating to another thread', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockImplementation((threadId) =>
-      Promise.resolve(
-        snapshotOf(threadId === THREAD_ID ? busy : threadFixture(THREAD_ID_2)),
-      ))
-    let release: (() => void) | null = null
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) =>
-      new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
-        release = () =>
-          resolve(
-            acceptedResponse(busyThreadFixture(threadId, { version: '1' }), request.commands),
-          )
-      }))
-    const { result, rerender } = renderHook(
-      ({ threadId }: { threadId: string }) => useTestBoundBranchPanel({ threadId }),
+    expect(harnessService.sendThreadTurn).toHaveBeenCalledWith(
+      THREAD_ID,
       {
-        initialProps: { threadId: THREAD_ID },
-        wrapper: clientWrapper(createClient()),
+        expectedHeadEntryId: 'e-assistant',
+        agentId: 'agent-coder',
+        modelOverride: { modelName: 'GPT-5', variant: 'v2' },
+        contents: [{ type: 'TEXT', text: 'hello world' }],
       },
+      expect.any(String),
     )
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-    await waitFor(() => expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1))
-
-    // 导航到另一个 Thread：旧 Thread 的迟到响应必须整体失效。
-    rerender({ threadId: THREAD_ID_2 })
-    await waitFor(() => expect(result.current.controller.thread?.threadId).toBe(THREAD_ID_2))
-    await act(async () => {
-      release!()
-      await Promise.resolve()
-    })
-
-    expect(result.current.draft?.agentName).toBe('assistant')
-    expect(result.current.settingsStatus).toBeNull()
-    expect(result.current.settingsError).toBeNull()
-  })
-
-  it('submits exactly one standalone SET batch under StrictMode double render/effect', async () => {
-    const busy = busyThreadFixture(THREAD_ID)
-    vi.mocked(harnessService.getThreadSnapshot).mockResolvedValue(snapshotOf(busy))
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) =>
-      Promise.resolve(
-        acceptedResponse(busyThreadFixture(threadId, { version: '1' }), request.commands),
-      ))
-    const { result } = renderHook(() => useTestBoundBranchPanel({ threadId: THREAD_ID }), {
-      wrapper: strictClientWrapper(createClient()),
-    })
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-
-    // 重复 render/effect 绝不触发第二次写：一次选择对应恰好一个 standalone SET 批次。
-    await waitFor(() => expect(result.current.settingsStatus).toBe('pending'))
-    expect(harnessService.acceptThreadCommandBatch).toHaveBeenCalledTimes(1)
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('CustomModel')
-    expect(result.current.settingsError).toBeNull()
-  })
-
-  it('does not lose a newer selection made after rebinding away from an in-flight submit', async () => {
-    const busyA = busyThreadFixture(THREAD_ID)
-    const busyB = busyThreadFixture(THREAD_ID_2, { headEntryId: 'e-b' })
-    vi.mocked(harnessService.getThreadSnapshot).mockImplementation((threadId) =>
-      Promise.resolve(snapshotOf(threadId === THREAD_ID ? busyA : busyB)))
-    let releaseA: (() => void) | null = null
-    const calls: Array<{ threadId: string; commands: string[] }> = []
-    vi.mocked(harnessService.acceptThreadCommandBatch).mockImplementation((threadId, request) => {
-      calls.push({ threadId, commands: request.commands.map((command) => command.type) })
-      if (threadId === THREAD_ID) {
-        // Thread A 的提交悬停在途，期间用户重绑到 Thread B 并产生更新选择。
-        return new Promise<HarnessAcceptedCommandsDTO>((resolve) => {
-          releaseA = () =>
-            resolve(
-              acceptedResponse(busyThreadFixture(threadId, { version: '1' }), request.commands),
-            )
-        })
-      }
-      return Promise.resolve(
-        acceptedResponse(busyThreadFixture(threadId, { version: '1' }), request.commands),
-      )
-    })
-    const { result, rerender } = renderHook(
-      ({ threadId }: { threadId: string }) => useTestBoundBranchPanel({ threadId }),
-      {
-        initialProps: { threadId: THREAD_ID },
-        wrapper: clientWrapper(createClient()),
-      },
-    )
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    act(() => {
-      result.current.selectModel({ modelName: 'CustomModel', variant: 'v1' })
-    })
-    await waitFor(() => expect(calls).toHaveLength(1))
-    expect(calls[0]!.threadId).toBe(THREAD_ID)
-
-    // 重绑到 Thread B：旧 Thread 的 drain 仍在途，A 的迟到响应必须整体失效。
-    rerender({ threadId: THREAD_ID_2 })
-    await waitFor(() => expect(result.current.controller.thread?.threadId).toBe(THREAD_ID_2))
-    await waitFor(() => expect(result.current.branchState).not.toBeNull())
-
-    // 新 Thread 上的更新选择绝不能因 drain 被占用而丢失。
-    act(() => {
-      result.current.selectModel({ modelName: 'GPT-5', variant: 'v2' })
-    })
-    await act(async () => {
-      releaseA!()
-      await Promise.resolve()
-    })
-
-    await waitFor(() => expect(calls).toHaveLength(2))
-    expect(calls[1]!.threadId).toBe(THREAD_ID_2)
-    expect(calls[1]!.commands).toEqual(['SET_EXECUTION'])
-    expect(getBuiltinModelSelection(result.current.draft?.execution)?.modelName).toBe('GPT-5')
-    expect(result.current.settingsStatus).toBe('pending')
   })
 })
 

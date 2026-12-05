@@ -25,6 +25,9 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     })
     interactionDraftStore.resetForTesting()
     vi.restoreAllMocks()
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
+      activeTurnId: `turn-${threadId}`,
+    } as never))
   })
 
   const multiQuestionArguments = JSON.stringify({
@@ -102,7 +105,10 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     const [submittedThreadId, submittedInvocationId, submittedBody] = submitSpy.mock.calls[0]!
     expect(submittedThreadId).toBe('th-1')
     expect(submittedInvocationId).toBe('int-multi')
-    expect(submittedBody).toMatchObject({ type: 'ANSWER', submissionId: expect.any(String) })
+    expect(submittedBody).toMatchObject({
+      type: 'ANSWER', submissionId: expect.any(String),
+      questionId: 'int-multi', turnId: 'turn-th-1',
+    })
     // 验证后端禁止的 actor 绝对不存在
     expect('actor' in submittedBody).toBe(false)
 
@@ -176,6 +182,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     // 核心断言：第二次调用的 submissionId 与 answers 必须与第一次完全一致（冻结复用）
     const secondCallBody = submitSpy.mock.calls[1]![2]
     expect(secondCallBody.submissionId).toBe(firstSubmissionId)
+    expect(secondCallBody).toMatchObject({ questionId: 'int-freeze', turnId: 'turn-th-freeze' })
     expect(secondCallBody.type === 'ANSWER' ? secondCallBody.answers : null).toEqual([['快速']])
   })
 
@@ -210,6 +217,13 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     await waitFor(() => {
       expect(screen.getByText(/此事项已变更，请刷新查看最新状态/)).toBeInTheDocument()
+    })
+    expect(interactionService.submitToolInput).toHaveBeenCalledWith('th-409', 'int-409', {
+      type: 'ANSWER',
+      submissionId: expect.any(String),
+      turnId: 'turn-th-409',
+      questionId: 'int-409',
+      answers: [['方案A']],
     })
 
     // 草稿保留作查看：选项依旧高亮选中
@@ -274,6 +288,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
       decision: 'ALLOW',
       decisionId: expect.any(String),
       reason: null,
+      turnId: 'turn-th-app',
     })
     // 审批请求绝不携带 actor：身份只能来自服务端认证主体。
     expect(decideSpy.mock.calls[0]?.[2]).not.toHaveProperty('actor')
@@ -366,7 +381,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
     expect(firstSubId).toBeTruthy()
 
     const firstCallBody = submitSpy.mock.calls[0]![2]
-    expect(firstCallBody).toMatchObject({ type: 'DECLINE' })
+    expect(firstCallBody).toMatchObject({ type: 'DECLINE', turnId: 'turn-th-dec' })
     expect('answers' in firstCallBody).toBe(false)
 
     // 点击重试
@@ -379,6 +394,7 @@ describe('Interactions Acceptance Suite (Spec §5)', () => {
 
     const secondCallBody = submitSpy.mock.calls[1]![2]
     expect(secondCallBody.submissionId).toBe(firstSubId)
+    expect(secondCallBody).toMatchObject({ turnId: 'turn-th-dec' })
     expect(secondCallBody.type).toBe('DECLINE')
     expect('answers' in secondCallBody).toBe(false)
   })

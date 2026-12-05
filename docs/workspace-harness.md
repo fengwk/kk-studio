@@ -22,7 +22,7 @@ title: 从外部请求到执行事实
   - 执行后端 {ext}: Model Provider, Environment Daemon
 ```
 
-**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换成 Java 命令。Workspace 创建 Session 时登记资源归属与附件，并调用 [`HarnessRuntime`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 在同一事务接受首条命令。Thread 续写通过 Harness Thread command-batch 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
+**Runtime 产出执行语义，产品接入层产出客户端响应。** HTTP 把请求转换为回合提交或内部 Java 命令。Workspace 创建 Session 时登记资源归属与附件，并调用 [`HarnessRuntime`](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/HarnessRuntime.java) 在同一事务接受首条命令；这是当前 P2c Workspace 创建边界。既有 Thread 的用户输入通过 Harness turn API 提交，不再暴露 command-batch HTTP 接口。读取 Thread 时，Runtime 从已提交事实派生 `ThreadSnapshot` 和运行状态；[平台读服务](../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/harness/http/HarnessThreadService.java) 组装 DTO，补充费用及环境等待。HTTP 查询与 WebSocket 的 Thread 快照共用该服务。
 
 | 模块 | 职责 |
 | --- | --- |
@@ -314,7 +314,7 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 
 回合原因有 `INPUT`、`CONTINUATION`、`COMPACTION`、`COMPACTION_BRANCH_INPUT`、`COMPACTION_BRANCH_CONTINUATION` 和 `STOP`。一条路径同一时刻最多一个开放回合，普通回合最多一个 Assistant 结果。工具结果归属同一回合，并按 Assistant 的声明顺序写入。`SYSTEM`、`SETTINGS`、`FORK` 和 `NATIVE_COMPACTION` 位于回合之间。回合文法和完整 JSON 契约分别由 [TurnPathValidator](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/history/TurnPathValidator.java) 和 [Entry payload codec](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/HistoryEntryPayloadJsonCodec.java) 维护。
 
-- **设置**：`BranchSettings` 是 `{agentName, execution, environmentName}`；`execution` 是 `{driver, settings}`，Builtin 的 `settings` 包含 `modelName` 与 `variant`，`variant=null` 表示未指定。Driver 在 Thread 创建时固定。子回合规划时读取执行根已生效的环境；已启动的请求使用其冻结规格。YOLO 保存在 Thread 的运行控制字段。
+- **设置与放置**：`BranchSettings` 是 `{agentName, execution}`；`execution` 是 `{driver, settings}`，Builtin 的 `settings` 包含 `modelName` 与 `variant`，`variant=null` 表示未指定。Driver 在 Thread 创建时固定。Environment 与 cwd 属于 Workspace 放置并作为每回合的 placement 传入，不是 `BranchSettings` 字段；回合接受时冻结该放置。YOLO 保存在 Thread 的运行控制字段。
 - **能力**：`capabilities` 冻结 `subagentBindings` 和 `mediaCapabilities`；`compaction` 在压缩回合保存 `trigger`、`execution`、`outputBudget`、`cutEntryId`、`childThreadId`、`joinInvocationId`。`executedSelection` 记录实际采用的执行配置覆盖项。
 - **消息**：`contents` 是有序的带 `type` 的内容块，包括 `text`、`thinking`、`redacted_thinking`、`json`、`tool_call`、`tool_result`、`resource`。接受阶段将上传 ID 解析成持久 Resource，历史保存该引用。Tool 结果 metadata 记录 `assistantEntryId`、`toolCallId`、`callIndex`、`status`、`synthetic`、`reason`、`inputReceipt`、`invocationId`、`toolName`，用于调用行删除后的回溯和重放核对。
 
@@ -327,7 +327,6 @@ SQL 校验引用、唯一性、枚举和 JSON 容器，Java 值类型与 codec �
 | `USER_MESSAGE`、`CUSTOM_MESSAGE` | `message` |
 | `NOTIFICATION` | `notificationId`、`kind`、`sourceThreadId`、`message` |
 | `SET_EXECUTION` | `execution` |
-| `SET_ENVIRONMENT` | `environmentName` |
 
 命令状态由应用和取消标记派生：标记均为空时为 `QUEUED`；记录 `applied_entry_id` 后为 `APPLIED`；填齐 `stop_request_id` 和 `cancelled_at` 后为 `CANCELLED`。`ThreadCommand` 校验应用和取消标记互斥；[命令 codec](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/codec/ThreadCommandPayloadJsonCodec.java) 负责 payload 编码。
 
@@ -513,7 +512,7 @@ Join 准入（需要时）→ 执行树（按根排序）→ Session → Thread
 
 ## 停止、退出证明与删除
 
-**Stop 写入执行控制与停止回执。** 首次执行校验 `expectedVersion`，重放按 `stopRequestId` 返回原回执。退出状态由退出账本独立记录。在一个执行树事务内，Runtime 收敛目标及全部后代：保留已提交结果，关闭开放回合，取消待执行命令和调用，清理 Work，写 `STOPPED` 与 Stop 回执。未处理的人工输入可从回执取回；排队系统通知直接写入历史。空闲且无续作义务的封闭路径用 `TURN_START(STOP)` → `ASSISTANT_ERROR(CANCELLED)` → `TURN_END(STOPPED)` 留下边界；待续作则用 `CONTINUATION` 的取消屏障消掉续作义务。提交完成后才向本地执行体发出取消请求。
+**Stop 写入执行控制与停止回执。** HTTP 请求必须携带当前 `turnId`、精确 `expectedVersion` 和稳定 `stopRequestId`；首次执行校验回合与版本，重放按原回合和 `stopRequestId` 返回原回执。退出状态由退出账本独立记录。在一个执行树事务内，Runtime 收敛目标及全部后代：保留已提交结果，关闭开放回合，取消待执行命令和调用，清理 Work，写 `STOPPED` 与 Stop 回执。未处理的人工输入可从回执取回；排队系统通知直接写入历史。空闲且无续作义务的封闭路径用 `TURN_START(STOP)` → `ASSISTANT_ERROR(CANCELLED)` → `TURN_END(STOPPED)` 留下边界；待续作则用 `CONTINUATION` 的取消屏障消掉续作义务。提交完成后才向本地执行体发出取消请求。
 
 **一个 Invocation 可以有多个实际执行代次。** `invocation_id` 指向逻辑工作，`attempt` 表示尝试，`execution_id` 标识具体执行证据；远端子执行有自己的 ID，并关联本地代次。独立的退出账本使 Invocation 行清理后仍可入账。退出状态及含义：
 
@@ -585,16 +584,16 @@ HTTP 的 [ThreadSnapshot DTO](../platform/runtime/src/main/java/fun/fengwk/kkstu
 
 | 方法与路径 | 输入 → 输出 |
 | --- | --- |
-| `POST /threads/{threadId}/command-batches` | 对既有 Thread 接受续写命令，返回 `202` 接受回执。每条命令有 `type`、`idempotencyKey` 和类型专属字段；消息使用有序 `contents`。新 Session 与首条命令经 `/api/workspaces/{workspaceId}/sessions` 由 Workspace 原子创建。 |
+| `POST /threads/{threadId}/turns` | 既有 Thread 的用户输入，必带 `Idempotency-Key`，成功返回 `200` 与 `{sessionId, threadId, commandSequence, turnId}`；Start 使用 `{expectedHeadEntryId, agentId, modelOverride?, contents}`，Append 使用 `{turnId, contents}`。重放返回原接受回执。新 Session 与首条输入仍由 `/api/workspaces/{workspaceId}/sessions` 原子创建。 |
 | `GET /threads/{threadId}` | 可选 `afterEntryId` → Thread 快照。 |
 | `GET /threads/{threadId}/tree` | 按目标定位执行根 → 轻量执行树节点数组。 |
-| `PUT /threads/{threadId}/yolo` | `{yoloEnabled}` → 当前 Thread；按锁内当前行应用，同值直接返回。 |
-| `POST /threads/{threadId}/stop` | `{stopRequestId, expectedVersion}` → `202`，Thread 和此次停止的集合/回执。 |
+| `PUT /threads/{threadId}/yolo` | `{turnId, yoloEnabled}` → 当前 Thread；仅接受该 Chat Space 授权的活动回合，控制只作用于指定回合。 |
+| `POST /threads/{threadId}/stop` | `{turnId, stopRequestId, expectedVersion}` → `202`，Thread 和此次停止的集合/回执；重放仍绑定原回合。 |
 | `GET /threads/{threadId}/compaction-availability` | 返回查询时的 `{available, disabledReason}`，提交时重新校验。 |
 | `POST /threads/{threadId}/compact` | `{expectedVersion}` → `202`，Thread、压缩回合及子 Thread 坐标。 |
 | `POST /threads/{threadId}/executions/{executionId}/abandon` | `{expectedVersion}` → 当前快照；首次需停止状态与版本匹配。 |
-| `PUT …/tool-invocations/{toolInvocationId}/approval` | 路径前缀 `/threads/{threadId}`；`{decisionId, decision, reason?}` → 工具调用投影。 |
-| `POST …/tool-invocations/{toolInvocationId}/input` | 同上路径前缀；`{type, submissionId, answers?}`，`ANSWER` 或 `DECLINE` → 接受回执。 |
+| `PUT …/tool-invocations/{toolInvocationId}/approval` | 路径前缀 `/threads/{threadId}`；`{turnId, decisionId, decision, reason?}` → 工具调用投影。 |
+| `POST …/tool-invocations/{toolInvocationId}/input` | 同上路径前缀；`{type, turnId, submissionId, answers?}`；`ANSWER` 还须携带与路径调用 ID 相同的 `questionId`；`DECLINE` 不携带答案 → 接受回执。 |
 | `GET /interactions` | 可选 `rootThreadId`、`cursor`、`limit` → 分页 `APPROVAL / INPUT / ENVIRONMENT_WAIT`；原始调用和执行根坐标同时返回。 |
 | `GET /sessions/{sessionId}/resources/{resourceId}` | `download` 默认为 false；Markdown 资源链接的同源预览与下载流，服务端校验当前成员、Session 的 Blob 持有边和 Blob 的正引用数后返回字节流。 |
 

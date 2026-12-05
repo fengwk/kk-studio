@@ -13,9 +13,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -120,9 +121,10 @@ class TurnPlanTest {
         new ThreadCommand(
             TestIds.id(1),
             1L,
-            new SetEnvironmentCommandPayload("coding"),
+            new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
             TestIds.id(5),
-            ThreadCommandPayloadJsonCodec.requestHash(new SetEnvironmentCommandPayload("coding")),
+            ThreadCommandPayloadJsonCodec.requestHash(
+                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))),
             null,
             null,
             null,
@@ -165,9 +167,7 @@ class TurnPlanTest {
                         ids(7_000L),
                         NOW,
                         null,
-                        false,
-                        false,
-                        null));
+                        false));
 
     assertEquals("STOP turns are never planned by the processor", error.getMessage());
   }
@@ -196,9 +196,7 @@ class TurnPlanTest {
                 ids(7_100L),
                 NOW,
                 null,
-                false,
-                false,
-                null);
+                false);
 
     assertEquals(List.of(custom), plan.consumedCommands());
     assertEquals(2, plan.candidateEntries().size());

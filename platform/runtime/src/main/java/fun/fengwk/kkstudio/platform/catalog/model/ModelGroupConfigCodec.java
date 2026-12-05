@@ -40,13 +40,13 @@ public final class ModelGroupConfigCodec {
             .readerFor(StoredGroup.class);
   }
 
-  public ModelGroupConfigDTO decode(String json) {
+  public ModelGroupConfigDTO decode(String json, List<ModelGroupMemberDTO> members) {
     if (json == null || json.isBlank()) {
       throw DomainException.validation("model", "group config must not be blank");
     }
     try {
       StoredGroup stored = reader.readValue(json);
-      ModelGroupConfigDTO group = toDto(stored);
+      ModelGroupConfigDTO group = toDto(stored, members);
       validateShape(group);
       return group;
     } catch (DatabindException error) {
@@ -60,12 +60,8 @@ public final class ModelGroupConfigCodec {
   public String encode(ModelGroupConfigDTO group) {
     validateShape(group);
     try {
-      List<StoredMember> members =
-          group.getMembers().stream()
-              .map(member -> new StoredMember(member.getModelName(), member.getVariant()))
-              .toList();
       return objectMapper.writeValueAsString(
-          new StoredGroup(members, group.getFallbackStatusCodes(), group.getCooldownSeconds()));
+          new StoredGroup(group.getFallbackStatusCodes(), group.getCooldownSeconds()));
     } catch (JacksonException error) {
       throw new IllegalStateException("cannot encode model group config", error);
     }
@@ -107,8 +103,12 @@ public final class ModelGroupConfigCodec {
       }
       String modelName =
           requireCanonical(member.getModelName(), "group.members[" + index + "].modelName");
+      String field = "group.members[" + index + "].variant";
       String variant =
-          requireCanonical(member.getVariant(), "group.members[" + index + "].variant");
+          requireCanonical(member.getVariant() == null ? null : member.getVariant().strip(), field);
+      if (variant.length() > 64) {
+        throw DomainException.validation("model", field + " must be <= 64 characters");
+      }
       if (!seen.add(modelName + '\u0000' + variant)) {
         throw DomainException.validation(
             "model", "group.members must not repeat a member reference");
@@ -140,34 +140,18 @@ public final class ModelGroupConfigCodec {
     return List.copyOf(rawCodes);
   }
 
-  private static ModelGroupConfigDTO toDto(StoredGroup stored) {
+  private static ModelGroupConfigDTO toDto(StoredGroup stored, List<ModelGroupMemberDTO> members) {
     if (stored == null) {
       return null;
     }
     ModelGroupConfigDTO group = new ModelGroupConfigDTO();
-    if (stored.members() != null) {
-      List<ModelGroupMemberDTO> members = new ArrayList<>(stored.members().size());
-      for (StoredMember storedMember : stored.members()) {
-        if (storedMember == null) {
-          members.add(null);
-        } else {
-          ModelGroupMemberDTO member = new ModelGroupMemberDTO();
-          member.setModelName(storedMember.modelName());
-          member.setVariant(storedMember.variant());
-          members.add(member);
-        }
-      }
-      group.setMembers(members);
-    }
+    group.setMembers(members);
     group.setFallbackStatusCodes(stored.fallbackStatusCodes());
     group.setCooldownSeconds(stored.cooldownSeconds());
     return group;
   }
 
-  private record StoredGroup(
-      List<StoredMember> members, List<Integer> fallbackStatusCodes, Integer cooldownSeconds) {}
-
-  private record StoredMember(String modelName, String variant) {}
+  private record StoredGroup(List<Integer> fallbackStatusCodes, Integer cooldownSeconds) {}
 
   private static String requireCanonical(String value, String field) {
     if (value == null || value.isBlank()) {

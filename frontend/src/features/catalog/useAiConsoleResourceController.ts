@@ -121,17 +121,20 @@ export function useAiConsoleResourceController(
       provider: {
         titleKey: 'ai.catalog.deleteProviderTitle',
         descriptionKey: 'ai.catalog.deleteProviderDescription',
+        confirmLabelKey: 'ai.catalog.action.confirmDelete',
         onConfirm: () => mutations.deleteProvider(name, expectedVersion),
       },
       model: {
         titleKey: 'ai.catalog.deleteModelTitle',
         descriptionKey: 'ai.catalog.deleteModelDescription',
+        confirmLabelKey: 'ai.catalog.action.confirmDelete',
         onConfirm: () => mutations.deleteModel(name, expectedVersion),
       },
       agent: {
-        titleKey: 'ai.catalog.deleteAgentTitle',
-        descriptionKey: 'ai.catalog.deleteAgentDescription',
-        onConfirm: () => mutations.deleteAgent(name, expectedVersion),
+        titleKey: 'ai.catalog.archiveAgentTitle',
+        descriptionKey: 'ai.catalog.archiveAgentDescription',
+        confirmLabelKey: 'ai.catalog.action.confirmArchive',
+        onConfirm: () => mutations.archiveAgent(name, expectedVersion),
       },
     } as const
     deleteConfirmState.requestDelete({ ...actions[kind], name })

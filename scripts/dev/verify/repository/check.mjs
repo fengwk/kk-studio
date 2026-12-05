@@ -20,6 +20,7 @@ const docsRoot = path.join(repositoryRoot, 'docs')
 const moduleDocuments = [
   'builtin-tools.md',
   'canvas.md',
+  'catalog.md',
   'common.md',
   'daemon.md',
   'frontend.md',

@@ -1,102 +1,16 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
 import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.jsonObject;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandBatchDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 final class HarnessRuntimeRequestMapperTestSupport {
 
-  static final String THREAD_ID = idText(1);
-
   private HarnessRuntimeRequestMapperTestSupport() {}
-
-  static AgentMessageContent mapContent(HarnessUserMessageContentDTO content) {
-    HarnessCommandCreateDTO command = userCommand("user-content", List.of(content));
-    UserMessageCommandPayload payload =
-        assertInstanceOf(
-            UserMessageCommandPayload.class,
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                    THREAD_ID, threadBatch(command))
-                .commands()
-                .getFirst()
-                .payload());
-    return payload.message().contents().getFirst();
-  }
-
-  static void assertRejectedUserContent(HarnessUserMessageContentDTO content, String why) {
-    HarnessCommandCreateDTO command = userCommand("rejected-user-content", List.of(content));
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(command)),
-        why);
-  }
-
-  static void assertCommandRejected(HarnessCommandCreateDTO command) {
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(command, userCommand("tail"))));
-  }
-
-  /** 发送批次：单条纯 USER_MESSAGE 不带 cursor，其余批次带精确 cursor。 */
-  static HarnessThreadCommandBatchDTO threadBatch(HarnessCommandCreateDTO... commands) {
-    if (commands.length == 1 && commands[0] instanceof HarnessCommandCreateDTO.UserMessageDTO) {
-      HarnessThreadCommandBatchDTO batch = new HarnessThreadCommandBatchDTO();
-      batch.setCommands(List.of(commands));
-      return batch;
-    }
-    return cursorBatch(commands);
-  }
-
-  static HarnessThreadCommandBatchDTO cursorBatch(HarnessCommandCreateDTO... commands) {
-    HarnessThreadCommandBatchDTO batch = new HarnessThreadCommandBatchDTO();
-    batch.setExpectedHeadEntryId(idText(3));
-    batch.setExpectedNextCommandSequence(4L);
-    batch.setCommands(List.of(commands));
-    return batch;
-  }
-
-  static String idempotencyKey(String suffix) {
-    return idText(Math.abs(suffix.hashCode()) + 100);
-  }
-
-  static HarnessCommandCreateDTO setExecution(
-      String suffix, HarnessExecutionSelectionDTO execution) {
-    return new HarnessCommandCreateDTO.SetExecutionDTO(idempotencyKey(suffix), execution);
-  }
-
-  static HarnessCommandCreateDTO setEnvironment(String suffix, String environmentName) {
-    return new HarnessCommandCreateDTO.SetEnvironmentDTO(idempotencyKey(suffix), environmentName);
-  }
-
-  static HarnessCommandCreateDTO userCommand(String suffix) {
-    return userCommand(suffix, List.of(userContent()));
-  }
-
-  static HarnessCommandCreateDTO userCommand(
-      String suffix, List<HarnessUserMessageContentDTO> contents) {
-    return new HarnessCommandCreateDTO.UserMessageDTO(idempotencyKey(suffix), contents);
-  }
-
-  static HarnessUserMessageContentDTO userContent() {
-    return new HarnessUserMessageContentDTO.TextDTO("hello");
-  }
 
   static HarnessExecutionSelectionDTO executionSelection() {
     HarnessExecutionSelectionDTO selection = new HarnessExecutionSelectionDTO();

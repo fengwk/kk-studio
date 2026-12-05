@@ -1,7 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.entry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
@@ -13,87 +12,34 @@ import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
 
-/** Branch settings 的 immutable snapshot、canonical 名称校验与「不保存目录状态」契约。 */
 class BranchSettingsTest {
 
-  private static final ExecutionSelection EXECUTION =
-      new ExecutionSelection("claude-driver", "{\"model\":\"claude-sonnet\"}");
+  private static final ExecutionSelection EXECUTION = new ExecutionSelection("local", "{}");
 
   @Test
-  void preservesAgentNameExecutionAndEnvironmentName() {
-    BranchSettings settings = new BranchSettings("coding", EXECUTION, null);
-
+  void containsOnlyAgentAndExecutionSettings() {
+    BranchSettings settings = new BranchSettings("coding", EXECUTION);
     assertEquals("coding", settings.agentName());
-    assertEquals("claude-driver", settings.execution().driver());
-    assertNull(settings.environmentName());
-    assertEquals("local", new BranchSettings("coding", EXECUTION, "local").environmentName());
-  }
-
-  /** record 组件固定为 agentName/execution/environmentName。 */
-  @Test
-  void exposesNoWorkspaceState() {
+    assertEquals(EXECUTION, settings.execution());
     assertEquals(
-        List.of("agentName", "execution", "environmentName"),
+        List.of("agentName", "execution"),
         Arrays.stream(BranchSettings.class.getRecordComponents())
             .map(RecordComponent::getName)
             .toList());
   }
 
   @Test
-  void replacesAgentNameAndExecutionViaWithMethods() {
-    BranchSettings base = new BranchSettings("coding", EXECUTION, "local");
-
-    BranchSettings rebound = base.withAgentName("reviewer");
-    BranchSettings remodelled =
-        rebound.withExecution(
-            new ExecutionSelection("claude-driver", "{\"model\":\"claude-opus\"}"));
-
-    assertEquals("reviewer", rebound.agentName());
-    assertEquals(base.execution(), rebound.execution());
-    // withExecution 只换执行选择：agentName 保持上游 withAgentName 的结果，不回退为 base。
-    assertEquals("reviewer", remodelled.agentName());
-    assertEquals("{\"model\":\"claude-opus\"}", remodelled.execution().settingsJson());
-    // withAgentName / withExecution 都不得隐式改变环境选择。
-    assertEquals("local", rebound.environmentName());
-    assertEquals("local", remodelled.environmentName());
-  }
-
-  /** 测试意图：withEnvironmentName 是环境选择的唯一变更入口，并且必须允许由非 null 解除为 null。 */
-  @Test
-  void replacesEnvironmentNameIncludingClearingToNull() {
-    BranchSettings base = new BranchSettings("coding", EXECUTION, "local");
-
-    assertEquals("shared", base.withEnvironmentName("shared").environmentName());
-    assertNull(base.withEnvironmentName(null).environmentName());
-    // 其他字段不受影响。
-    assertEquals("coding", base.withEnvironmentName("shared").agentName());
-    assertEquals(EXECUTION, base.withEnvironmentName("shared").execution());
+  void copiesOnlyTheRequestedSetting() {
+    BranchSettings base = new BranchSettings("coding", EXECUTION);
+    assertEquals(new BranchSettings("reviewer", EXECUTION), base.withAgentName("reviewer"));
+    ExecutionSelection replacement = new ExecutionSelection("remote", "{}");
+    assertEquals(new BranchSettings("coding", replacement), base.withExecution(replacement));
   }
 
   @Test
-  void rejectsNullExecutionBlankAndOversizedNames() {
-    assertThrows(IllegalArgumentException.class, () -> new BranchSettings(" ", EXECUTION, null));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BranchSettings("c".repeat(129), EXECUTION, null));
-    assertThrows(NullPointerException.class, () -> new BranchSettings("coding", null, null));
-  }
-
-  /** 测试意图：environmentName 的 canonical 约束必须与 Environment 资源名一致（非 blank、无首尾空白、不含 '/'、≤64）。 */
-  @Test
-  void rejectsNonCanonicalEnvironmentNamesButAllowsNull() {
-    assertNull(new BranchSettings("coding", EXECUTION, null).environmentName());
-    assertThrows(
-        IllegalArgumentException.class, () -> new BranchSettings("coding", EXECUTION, " "));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BranchSettings("coding", EXECUTION, " env"));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BranchSettings("coding", EXECUTION, "env "));
-    assertThrows(
-        IllegalArgumentException.class, () -> new BranchSettings("coding", EXECUTION, "a/b"));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new BranchSettings("coding", EXECUTION, "e".repeat(65)));
-    assertEquals(
-        "e".repeat(64), new BranchSettings("coding", EXECUTION, "e".repeat(64)).environmentName());
+  void validatesAgentAndExecution() {
+    assertThrows(IllegalArgumentException.class, () -> new BranchSettings(" ", EXECUTION));
+    assertThrows(NullPointerException.class, () -> new BranchSettings("coding", null));
+    assertEquals("coding", new BranchSettings("coding", EXECUTION).agentName());
   }
 }

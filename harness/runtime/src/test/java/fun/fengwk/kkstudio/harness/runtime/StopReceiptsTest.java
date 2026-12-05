@@ -17,10 +17,11 @@ import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
@@ -45,7 +46,8 @@ class StopReceiptsTest {
             3L,
             new NotificationCommandPayload(
                 id(11L), NotificationKind.SUBAGENT_RESULT, id(12L), userMessage("notice")));
-    ThreadCommand setting = command(4L, new SetEnvironmentCommandPayload("agent"));
+    ThreadCommand setting =
+        command(4L, new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")));
 
     List<CancelledThreadInput> inputs =
         StopReceipts.cancelledInputs(List.of(user, custom, notification, setting));

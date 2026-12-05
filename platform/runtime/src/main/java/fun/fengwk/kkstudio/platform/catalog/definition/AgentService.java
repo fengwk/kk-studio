@@ -1,258 +1,504 @@
 package fun.fengwk.kkstudio.platform.catalog.definition;
 
-import org.postgresql.util.PSQLException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.common.json.StrictJson;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
-import fun.fengwk.kkstudio.platform.pluginhost.service.PluginAgentDependencies;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ProductAccessRevocation;
+import fun.fengwk.kkstudio.platform.persistence.PostgresqlIntegrityViolationClassifier;
 
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/** 全局 Agent CRUD：字段与结构化执行配置规范化、Model / subagent 引用的有序加锁校验、(name, version) CAS 与删除前的引用检查。 */
+/** User-owned Agent catalog, reference validation and active configuration snapshots. */
 @Service
 public class AgentService {
-
   private static final String RESOURCE = "agent";
-  private static final int NAME_MAX_LENGTH = 64;
-  private static final StrictJson JSON = StrictJson.standard();
+  private static final List<String> RUNTIMES =
+      List.of("claude", "codex", "opencode", "pi", "antigravity");
 
   private final AgentRepository repository;
-  private final AgentReferenceResolver referenceResolver;
-  private final DriverRegistry driverRegistry;
-  private final BuiltinAgentExecutionValidator builtinExecutionValidator;
+  private final AgentReferenceResolver references;
+  private final ModelRepository modelRepository;
+  private final ModelRuntimeConfigParser modelConfigParser;
   private final AgentConfigValidator configValidator;
   private final AgentConfigCodec configCodec;
-  private final AgentEditableSupport editableSupport;
-  private final PluginAgentDependencies pluginAgentDependencies;
+  private final AgentAccessQuery access;
+  private ProductAccessRevocation revocation;
 
   public AgentService(
       AgentRepository repository,
-      AgentReferenceResolver referenceResolver,
-      DriverRegistry driverRegistry,
-      BuiltinAgentExecutionValidator builtinExecutionValidator,
+      AgentReferenceResolver references,
+      ModelRepository modelRepository,
+      ModelRuntimeConfigParser modelConfigParser,
       AgentConfigValidator configValidator,
       AgentConfigCodec configCodec,
-      AgentEditableSupport editableSupport,
-      PluginAgentDependencies pluginAgentDependencies) {
+      AgentAccessQuery access) {
     this.repository = Objects.requireNonNull(repository, "repository");
-    this.referenceResolver = Objects.requireNonNull(referenceResolver, "referenceResolver");
-    this.driverRegistry = Objects.requireNonNull(driverRegistry, "driverRegistry");
-    this.builtinExecutionValidator =
-        Objects.requireNonNull(builtinExecutionValidator, "builtinExecutionValidator");
+    this.references = Objects.requireNonNull(references, "references");
+    this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
+    this.modelConfigParser = Objects.requireNonNull(modelConfigParser, "modelConfigParser");
     this.configValidator = Objects.requireNonNull(configValidator, "configValidator");
     this.configCodec = Objects.requireNonNull(configCodec, "configCodec");
-    this.editableSupport = Objects.requireNonNull(editableSupport, "editableSupport");
-    this.pluginAgentDependencies =
-        Objects.requireNonNull(pluginAgentDependencies, "pluginAgentDependencies");
+    this.access = Objects.requireNonNull(access, "access");
   }
 
-  public List<AgentDTO> listAgents() {
-    return repository.listAll().stream().map(this::toDto).toList();
+  public List<AgentDTO> listAgents(UUID owner) {
+    return repository.listAll(owner).stream().map(this::toDto).toList();
   }
 
   @Transactional
-  public AgentDTO createAgent(AgentCreateDTO createDTO) {
-    String name = createDTO == null ? null : createDTO.getName();
-    Mutation mutation = mutation(name, createDTO);
-    Agent definition = mutation.applyTo(Agent.builder()).build();
-    builtinExecutionValidator.validateCatalog(definition.execution());
-    AgentConfigDTO config = configCodec.decode(definition.configJson());
-    validateConfig(config);
-    referenceResolver.requireSubagentsForCreate(definition.name(), config.getSubagents());
-    try {
-      if (!repository.create(definition)) {
-        throw new IllegalStateException("create agent failed");
-      }
-    } catch (DuplicateKeyException error) {
-      throw DomainException.duplicate(
-          RESOURCE, "agent name already exists: " + definition.name(), error);
+  public AgentDTO createAgent(UUID owner, AgentCreateDTO dto) {
+    if (dto == null) {
+      throw DomainException.validation(RESOURCE, "Agent body is required");
     }
-    return toDto(repository.getByName(definition.name()));
+    List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
+    UUID modelId = "builtin".equals(dto.getDriver()) ? dto.getDefaultModelId() : null;
+    if (!references.lockAndValidateReferences(owner, modelId, subagentIds)) {
+      throw DomainException.validation(
+          RESOURCE, "model or active subagent reference is unavailable");
+    }
+    Agent agent = normalize(owner, UUID.randomUUID(), dto.getName(), dto, null, null);
+    try {
+      repository.create(agent);
+    } catch (DuplicateKeyException ex) {
+      throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
+    }
+    return toDto(repository.getById(owner, agent.id()));
   }
 
   @Transactional
-  public AgentDTO updateAgent(String name, AgentUpdateDTO updateDTO) {
-    Long expected = updateDTO == null ? null : updateDTO.getExpectedVersion();
-    if (expected == null) {
+  public AgentDTO updateAgent(UUID owner, String name, AgentUpdateDTO dto) {
+    if (dto == null || dto.getExpectedVersion() == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
-    Agent current = referenceResolver.requireAgent(name);
-    ensureExpectedVersion(current, expected);
-    Agent definition = mutation(current.name(), updateDTO).applyTo(current.toBuilder()).build();
-    builtinExecutionValidator.validateCatalog(definition.execution());
-    AgentConfigDTO config = configCodec.decode(definition.configJson());
-    validateConfig(config);
-    Agent locked = referenceResolver.requireAgentAndSubagentsForUpdate(name, config.getSubagents());
-    ensureExpectedVersion(locked, expected);
-    if (!repository.updateByName(definition, expected)) {
-      Agent reread = repository.getByName(name);
-      if (reread == null) {
-        throw DomainException.notFound(RESOURCE);
-      }
-      throw DomainException.versionConflict(RESOURCE, expected, reread.version());
+    Agent current = references.requireAgent(owner, name);
+    ensureVersion(current, dto.getExpectedVersion());
+    List<UUID> subagentIds = subagentIds(dto.getSubagentIds());
+    UUID modelId = "builtin".equals(dto.getDriver()) ? dto.getDefaultModelId() : null;
+    if (!references.lockMutationReferences(owner, current.id(), modelId, subagentIds)) {
+      throw DomainException.validation(
+          RESOURCE, "model or active subagent reference is unavailable");
     }
-    return toDto(repository.getByName(name));
+    Agent locked = repository.getById(owner, current.id());
+    if (locked == null || locked.archived()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(locked, dto.getExpectedVersion());
+    Agent updated = normalize(owner, locked.id(), locked.name(), dto, locked.createdAt(), locked);
+    try {
+      if (!repository.update(updated, dto.getExpectedVersion())) {
+        throw DomainException.versionConflict(RESOURCE, dto.getExpectedVersion(), locked.version());
+      }
+    } catch (DuplicateKeyException ex) {
+      throw DomainException.duplicate(RESOURCE, "Agent name already exists", ex);
+    }
+    return toDto(repository.getById(owner, updated.id()));
   }
 
   @Transactional
-  public void deleteAgent(String name, long expected) {
-    Agent definition = referenceResolver.requireAgentForUpdate(name);
-    ensureExpectedVersion(definition, expected);
-    referenceResolver.ensureNotReferencedAsSubagent(name);
-    // 权威 desired manifest 中任一已安装插件的普通配置声明引用该 Agent 即不可删除：删除先持自身行锁，引用方保存先持同锁，
-    // 因此并发两侧最多一方成功；只读 desired 事实，不读取已应用状态、不解密秘密、不猜字段。
-    if (!pluginAgentDependencies.pluginsDeclaringAgent(name).isEmpty()) {
-      throw DomainException.inUse(
-          RESOURCE, RESOURCE + " is referenced by plugin configuration: " + name);
+  public void deleteAgent(UUID owner, String name, long expectedVersion) {
+    Agent agent = repository.getByNameForUpdate(owner, name);
+    if (agent == null) {
+      throw DomainException.notFound(RESOURCE);
     }
-    boolean deleted;
+    ensureVersion(agent, expectedVersion);
+    references.ensureNotReferencedAsSubagent(owner, agent.id());
     try {
-      deleted = repository.deleteByName(name, expected);
-    } catch (DataIntegrityViolationException ex) {
-      if (ex.getMostSpecificCause() instanceof PSQLException postgres
-          && postgres.getServerErrorMessage() != null) {
-        String constraint = postgres.getServerErrorMessage().getConstraint();
-        if ("workspace_resource_agent_name_fkey".equals(constraint)
-            || "workspace_default_agent_name_fkey".equals(constraint)
-            || "fk_workspace_schedule_agent".equals(constraint)) {
-          throw DomainException.conflict("RESOURCE_IN_USE", "Agent is referenced by a workspace");
+      if (!repository.deleteById(owner, agent.id(), expectedVersion)) {
+        Agent actual = repository.getById(owner, agent.id());
+        if (actual == null) {
+          throw DomainException.notFound(RESOURCE);
         }
+        throw DomainException.versionConflict(RESOURCE, expectedVersion, actual.version());
+      }
+    } catch (DataIntegrityViolationException ex) {
+      if (PostgresqlIntegrityViolationClassifier.isForeignKeyViolation(ex)) {
+        throw DomainException.conflict(
+            "RESOURCE_IN_USE", "Agent is still referenced by another resource", ex);
       }
       throw ex;
     }
-    if (!deleted) {
-      Agent reread = repository.getByName(name);
-      if (reread == null) {
-        throw DomainException.notFound(RESOURCE);
+  }
+
+  @Autowired(required = false)
+  void setProductAccessRevocation(ProductAccessRevocation revocation) {
+    this.revocation = Objects.requireNonNull(revocation, "revocation");
+  }
+
+  @Transactional
+  public void archiveAgent(UUID owner, String name, long expectedVersion) {
+    Agent agent = references.requireAgent(owner, name);
+    requireRevocation()
+        .archiveAsset(
+            owner,
+            AssetKind.AGENT,
+            agent.id(),
+            () -> archiveLockedAgent(owner, agent.id(), expectedVersion));
+  }
+
+  private void archiveLockedAgent(UUID owner, UUID agentId, long expectedVersion) {
+    Agent locked = references.requireAgentForUpdate(owner, agentId);
+    ensureVersion(locked, expectedVersion);
+    references.ensureNotReferencedAsSubagent(owner, locked.id());
+    if (!repository.archive(owner, locked.id(), expectedVersion)) {
+      Agent actual = repository.getById(owner, locked.id());
+      throw DomainException.versionConflict(
+          RESOURCE, expectedVersion, actual == null ? -1 : actual.version());
+    }
+  }
+
+  private ProductAccessRevocation requireRevocation() {
+    return Objects.requireNonNull(revocation, "ProductAccessRevocation is not configured");
+  }
+
+  /**
+   * Resolve active configuration at the accepted version. The caller must authorize use and lock
+   * the participating accounts first.
+   */
+  @Transactional
+  public AgentSnapshot resolveSnapshot(
+      UUID agentId, UUID expectedOwnerUserId, long expectedVersion) {
+    return resolveSnapshot(agentId, expectedOwnerUserId, expectedVersion, null);
+  }
+
+  /** Resolves the selected default or overridden model under the same trusted Agent owner. */
+  @Transactional
+  public AgentSnapshot resolveSnapshot(
+      UUID agentId,
+      UUID expectedOwnerUserId,
+      long expectedVersion,
+      ExecutionSelection modelOverride) {
+    Agent agent = repository.getById(expectedOwnerUserId, agentId);
+    if (agent == null || agent.archived()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(agent, expectedVersion);
+    if (!repository.shareSnapshotReferences(
+        expectedOwnerUserId, agentId, agent.defaultModelId(), agent.subagentIds())) {
+      throw DomainException.conflict(
+          "AGENT_REFERENCE_UNAVAILABLE", "Agent references are no longer active");
+    }
+    agent = repository.getById(expectedOwnerUserId, agentId);
+    if (agent == null
+        || agent.archived()
+        || access.find(agentId).filter(state -> state.ownerEnabled()).isEmpty()) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    ensureVersion(agent, expectedVersion);
+    Model model = null;
+    String effectiveVariant = null;
+    if ("builtin".equals(agent.driver())) {
+      model = modelRepository.getById(expectedOwnerUserId, agent.defaultModelId());
+      if (model.kind() == ModelKind.GROUP) {
+        model =
+            model.toBuilder()
+                .groupMembers(modelRepository.listGroupMembers(expectedOwnerUserId, model.id()))
+                .build();
       }
-      throw DomainException.versionConflict(RESOURCE, expected, reread.version());
+      effectiveVariant =
+          effectiveVariant(expectedOwnerUserId, agent.defaultModelId(), agent.variant());
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setTools(agent.tools());
+      config.setSkills(agent.skills());
+      config.setSubagents(agent.subagentNames());
+      configValidator.validate(config);
     }
+    if (modelOverride != null) {
+      if (!"builtin".equals(agent.driver())) {
+        throw DomainException.validation(RESOURCE, "local Agent cannot select a model override");
+      }
+      ModelSelection selection;
+      try {
+        selection = BuiltinExecution.model(modelOverride);
+      } catch (IllegalArgumentException ex) {
+        throw DomainException.validation(RESOURCE, "model override is invalid", ex);
+      }
+      Model selected = modelRepository.getByName(expectedOwnerUserId, selection.modelName());
+      if (selected == null
+          || !repository.shareSnapshotReferences(
+              expectedOwnerUserId, agentId, selected.id(), agent.subagentIds())) {
+        throw DomainException.validation(RESOURCE, "model override is unavailable");
+      }
+      selected = modelRepository.getById(expectedOwnerUserId, selected.id());
+      if (selected == null) {
+        throw DomainException.validation(RESOURCE, "model override is unavailable");
+      }
+      if (selected.kind() == ModelKind.GROUP) {
+        if (selection.variant() != null) {
+          throw DomainException.validation(RESOURCE, "model group does not accept a variant");
+        }
+        selected =
+            selected.toBuilder()
+                .groupMembers(modelRepository.listGroupMembers(expectedOwnerUserId, selected.id()))
+                .build();
+        effectiveVariant = null;
+      } else {
+        effectiveVariant =
+            effectiveVariant(expectedOwnerUserId, selected.id(), selection.variant());
+      }
+      model = selected;
+    }
+    return new AgentSnapshot(agent, expectedOwnerUserId, expectedVersion, model, effectiveVariant);
   }
 
-  /** 与写入共用字段和 execution 形状校验；导入预检不访问尚未导入的模型。 */
+  /** Five-field caller projection; authorization remains the caller's responsibility. */
+  public AgentSharedProjection sharedProjection(UUID owner, UUID id) {
+    return repository.sharedProjection(owner, id);
+  }
+
   public void validateImport(String name, AgentEditablePropertiesDTO properties) {
-    mutation(name, properties);
-  }
-
-  /** 将 Agent 投影为公开 DTO。 */
-  public AgentDTO toDto(Agent definition) {
-    AgentDTO dto = new AgentDTO();
-    dto.setName(definition.name());
-    dto.setDescription(definition.description());
-    dto.setSystemPrompt(definition.systemPrompt());
-    dto.setExecution(toExecutionDto(definition.execution()));
-    dto.setConfig(configCodec.decode(definition.configJson()));
-    dto.setVersion(definition.version());
-    dto.setCreatedAt(definition.createdAt());
-    dto.setUpdatedAt(definition.updatedAt());
-    return dto;
-  }
-
-  private static void ensureExpectedVersion(Agent definition, long expected) {
-    if (definition.version() != expected) {
-      throw DomainException.versionConflict(RESOURCE, expected, definition.version());
-    }
-  }
-
-  private void validateConfig(AgentConfigDTO config) {
-    configValidator.validate(config);
-  }
-
-  private Mutation mutation(String name, AgentEditablePropertiesDTO properties) {
+    validateName(name);
     if (properties == null) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
+      throw DomainException.validation(RESOURCE, "Agent properties are required");
     }
-    if (name == null) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " name must not be blank");
-    }
-    String normalizedName = name.strip();
-    if (normalizedName.isEmpty()) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " name must not be blank");
-    }
-    if (!name.equals(normalizedName)) {
-      throw DomainException.validation(
-          RESOURCE, RESOURCE + " name must not contain surrounding whitespace");
-    }
-    if (normalizedName.indexOf('/') >= 0) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " name must not contain '/'");
-    }
-    ExecutionSelection execution = parseExecution(properties.getExecution());
-    String description = editableSupport.trimToNull(properties.getDescription());
-    String systemPrompt = editableSupport.trimToNull(properties.getSystemPrompt());
-    editableSupport.validateMaxLength(RESOURCE, "name", normalizedName, NAME_MAX_LENGTH);
-    AgentConfigDTO config = properties.getConfig();
-    if (config == null) {
-      throw DomainException.validation(RESOURCE, RESOURCE + " config must not be null");
-    }
-    String configJson;
-    try {
-      configJson = configCodec.encode(config);
-    } catch (IllegalArgumentException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage(), error);
-    }
-    return new Mutation(normalizedName, description, systemPrompt, execution, configJson);
   }
 
-  private ExecutionSelection parseExecution(HarnessExecutionSelectionDTO dto) {
-    if (dto == null) {
-      throw DomainException.validation(RESOURCE, "execution is required");
-    }
-    if (dto.getDriver() == null || dto.getSettings() == null || !dto.getSettings().isObject()) {
-      throw DomainException.validation(RESOURCE, "execution driver and settings are required");
-    }
-    ExecutionSelection selection;
-    try {
-      selection =
-          new ExecutionSelection(
-              dto.getDriver(), JSON.write(dto.getSettings(), "execution.settings"));
-      driverRegistry.validate(selection);
-    } catch (IllegalArgumentException | IllegalStateException error) {
-      throw DomainException.validation(RESOURCE, error.getMessage(), error);
-    }
-    builtinExecutionValidator.validateShape(selection);
-    return selection;
-  }
-
-  private static HarnessExecutionSelectionDTO toExecutionDto(ExecutionSelection execution) {
-    if (execution == null) {
-      return null;
-    }
-    HarnessExecutionSelectionDTO dto = new HarnessExecutionSelectionDTO();
-    dto.setDriver(execution.driver());
-    dto.setSettings(JSON.read(execution.settingsJson(), JsonNode.class, "execution.settings"));
+  public AgentDTO toDto(Agent agent) {
+    AgentDTO dto = new AgentDTO();
+    dto.setId(agent.id());
+    dto.setName(agent.name());
+    dto.setDescription(agent.description());
+    dto.setDriver(agent.driver());
+    dto.setSystemPrompt(agent.systemPrompt());
+    dto.setDefaultModelId(agent.defaultModelId());
+    dto.setVariant(agent.variant());
+    dto.setTools(agent.tools());
+    dto.setSkills(agent.skills());
+    dto.setSubagentIds(agent.subagentIds());
+    dto.setRuntime(agent.runtime());
+    dto.setModel(agent.model());
+    dto.setEffort(agent.effort());
+    dto.setNativeAgent(agent.nativeAgent());
+    dto.setLaunchArgs(agent.launchArgs());
+    dto.setArchived(agent.archived());
+    dto.setVersion(agent.version());
+    dto.setCreatedAt(agent.createdAt());
+    dto.setUpdatedAt(agent.updatedAt());
     return dto;
   }
 
-  private record Mutation(
+  private Agent normalize(
+      UUID owner,
+      UUID id,
       String name,
-      String description,
-      String systemPrompt,
-      ExecutionSelection execution,
-      String configJson) {
-
-    Agent.AgentBuilder applyTo(Agent.AgentBuilder builder) {
-      return builder
+      AgentEditablePropertiesDTO dto,
+      Instant createdAt,
+      Agent old) {
+    if (dto == null) {
+      throw DomainException.validation(RESOURCE, "Agent body is required");
+    }
+    name = validateName(name);
+    String driver = dto.getDriver();
+    if (!"builtin".equals(driver) && !"local".equals(driver)) {
+      throw DomainException.validation(RESOURCE, "driver must be builtin or local");
+    }
+    String description = trim(dto.getDescription());
+    List<String> tools = nullableStrings("tools", dto.getTools());
+    List<String> skills = nullableStrings("skills", dto.getSkills());
+    List<UUID> subagents = subagentIds(dto.getSubagentIds());
+    if (subagents.contains(id)) {
+      throw DomainException.validation(RESOURCE, "Agent cannot reference itself as a subagent");
+    }
+    String systemPrompt = null, runtime = null, model = null, effort = null, nativeAgent = null;
+    UUID modelId = null;
+    String variant = null;
+    if ("builtin".equals(driver)) {
+      if (dto.getRuntime() != null
+          || dto.getModel() != null
+          || dto.getEffort() != null
+          || dto.getNativeAgent() != null
+          || (dto.getLaunchArgs() != null && !dto.getLaunchArgs().isEmpty())) {
+        throw DomainException.validation(
+            RESOURCE, "builtin Agent cannot define local runtime fields");
+      }
+      modelId = dto.getDefaultModelId();
+      if (modelId == null) {
+        throw DomainException.validation(RESOURCE, "defaultModelId is required for builtin Agents");
+      }
+      systemPrompt = trim(dto.getSystemPrompt());
+      variant = trim(dto.getVariant());
+      effectiveVariant(owner, modelId, variant);
+      AgentConfigDTO config = new AgentConfigDTO();
+      config.setTools(tools);
+      config.setSkills(skills);
+      config.setSubagents(List.of());
+      try {
+        configValidator.validate(config);
+        configCodec.encode(config);
+      } catch (IllegalArgumentException ex) {
+        throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
+      }
+    } else {
+      if (dto.getDefaultModelId() != null
+          || dto.getVariant() != null
+          || dto.getSystemPrompt() != null
+          || !tools.isEmpty()
+          || !skills.isEmpty()
+          || !subagents.isEmpty()) {
+        throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
+      }
+      runtime = dto.getRuntime();
+      if (runtime == null || !RUNTIMES.contains(runtime)) {
+        throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
+      }
+      model = trim(dto.getModel());
+      effort = trim(dto.getEffort());
+      nativeAgent = trim(dto.getNativeAgent());
+      if (nativeAgent != null && !"claude".equals(runtime)) {
+        throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
+      }
+      List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
+      if ("pi".equals(runtime) && !args.isEmpty()) {
+        throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
+      }
+      return Agent.builder()
+          .id(id)
+          .ownerUserId(owner)
           .name(name)
           .description(description)
-          .systemPrompt(systemPrompt)
-          .execution(execution)
-          .configJson(configJson);
+          .driver(driver)
+          .defaultModelId(null)
+          .systemPrompt(null)
+          .variant(null)
+          .tools(List.of())
+          .skills(List.of())
+          .subagentIds(List.of())
+          .runtime(runtime)
+          .model(model)
+          .effort(effort)
+          .nativeAgent(nativeAgent)
+          .launchArgs(args)
+          .configJson("{}")
+          .execution(null)
+          .version(old == null ? 0L : old.version())
+          .createdAt(createdAt)
+          .build();
+    }
+    return Agent.builder()
+        .id(id)
+        .ownerUserId(owner)
+        .name(name)
+        .description(description)
+        .driver(driver)
+        .defaultModelId(modelId)
+        .systemPrompt(systemPrompt)
+        .variant(variant)
+        .tools(tools)
+        .skills(skills)
+        .subagentIds(subagents)
+        .runtime(null)
+        .model(null)
+        .effort(null)
+        .nativeAgent(null)
+        .launchArgs(List.of())
+        .configJson("{}")
+        .execution(execution(modelId, variant, owner))
+        .version(old == null ? 0L : old.version())
+        .createdAt(createdAt)
+        .build();
+  }
+
+  private String effectiveVariant(UUID owner, UUID modelId, String requestedVariant) {
+    Model model = modelRepository.getById(owner, modelId);
+    if (model == null || !owner.equals(model.ownerUserId())) {
+      throw DomainException.validation(RESOURCE, "default model is unavailable");
+    }
+    if (model.kind() != ModelKind.MODEL) {
+      if (requestedVariant != null) {
+        throw DomainException.validation(RESOURCE, "model group does not accept a variant");
+      }
+      return null;
+    }
+    try {
+      return ModelDefaultVariantResolver.resolveConfiguredVariant(
+          model.name(), requestedVariant, modelConfigParser.decode(model.configJson()));
+    } catch (IllegalArgumentException | IllegalStateException ex) {
+      throw DomainException.validation(RESOURCE, ex.getMessage(), ex);
+    }
+  }
+
+  private ExecutionSelection execution(UUID modelId, String variant, UUID owner) {
+    Model model = modelRepository.getById(owner, modelId);
+    if (model == null || !owner.equals(model.ownerUserId())) {
+      throw DomainException.validation(RESOURCE, "default model is unavailable");
+    }
+    return BuiltinExecution.of(new ModelSelection(model.name(), variant));
+  }
+
+  private static List<UUID> subagentIds(List<UUID> values) {
+    if (values == null) {
+      return List.of();
+    }
+    List<UUID> result = new ArrayList<>();
+    for (UUID value : values) {
+      if (value == null) {
+        throw DomainException.validation(RESOURCE, "subagentIds must not contain null items");
+      }
+      result.add(value);
+    }
+    List<UUID> sorted = result.stream().distinct().sorted().toList();
+    if (sorted.size() != result.size()) {
+      throw DomainException.validation(RESOURCE, "subagentIds must not contain duplicates");
+    }
+    return sorted;
+  }
+
+  private static List<String> nullableStrings(String field, List<String> values) {
+    if (values == null) {
+      return List.of();
+    }
+    for (String value : values) {
+      if (value == null) {
+        throw DomainException.validation(RESOURCE, field + " must not contain null items");
+      }
+    }
+    return List.copyOf(values);
+  }
+
+  private static String validateName(String name) {
+    if (name == null
+        || name.isBlank()
+        || !name.equals(name.strip())
+        || name.length() > 64
+        || name.contains("/")) {
+      throw DomainException.validation(RESOURCE, "invalid Agent name");
+    }
+    return name;
+  }
+
+  private static String trim(String value) {
+    if (value == null || value.isBlank()) {
+      return null;
+    }
+    return value.trim();
+  }
+
+  private static void ensureVersion(Agent agent, long expected) {
+    if (agent.version() != expected) {
+      throw DomainException.versionConflict(RESOURCE, expected, agent.version());
     }
   }
 }

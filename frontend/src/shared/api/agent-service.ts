@@ -102,8 +102,8 @@ function createAgentService(catalogRequest: CatalogRequester = request) {
     updateAgent: (name: string, data: AgentUpdateDTO): Promise<AgentDTO> =>
       catalogRequest('PUT /api/platform/agents/{name}', { path: { name }, body: data }),
 
-    deleteAgent: (name: string, expectedVersion: string): Promise<void> =>
-      catalogRequest('DELETE /api/platform/agents/{name}', {
+    archiveAgent: (name: string, expectedVersion: string): Promise<void> =>
+      catalogRequest('POST /api/platform/agents/{name}/archive', {
         path: { name },
         query: { expectedVersion },
       }),

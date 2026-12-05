@@ -34,7 +34,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.time.Instant;
@@ -61,11 +61,11 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
   /** 权限失败和快照属于同一可锁行事务；拒绝后不读取 Runtime 或投影。 */
   @Test
   void deniesSnapshotInsideWritableReadCommittedBeforeLoadingData() throws Exception {
-    doThrow(ResourceAccess.notFound()).when(resourceAccess).lockThread(PRINCIPAL, id(1));
+    doThrow(HarnessVisibility.notFound()).when(visibility).lockThread(PRINCIPAL, id(1));
 
     mockMvc.perform(get("/api/harness/threads/" + idText(1))).andExpect(status().isNotFound());
 
-    InOrder order = inOrder(transactionManager, resourceAccess);
+    InOrder order = inOrder(transactionManager, visibility);
     order
         .verify(transactionManager)
         .getTransaction(
@@ -74,7 +74,7 @@ class HarnessThreadControllerSnapshotTest extends HarnessThreadControllerTestSup
                     !definition.isReadOnly()
                         && definition.getIsolationLevel()
                             == TransactionDefinition.ISOLATION_READ_COMMITTED));
-    order.verify(resourceAccess).lockThread(PRINCIPAL, id(1));
+    order.verify(visibility).lockThread(PRINCIPAL, id(1));
     order.verify(transactionManager).rollback(any());
     verifyNoInteractions(runtime, usageCostProjectionService);
   }

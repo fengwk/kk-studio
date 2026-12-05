@@ -1,14 +1,20 @@
 package fun.fengwk.kkstudio.platform.harness.thread.query;
 
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.history.CompactionPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AssistantMessageMetadata;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelPricing;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -22,14 +28,13 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Session Entry 的读取时费用投影：只用 durable 记录的真实用量与「当前」catalog 价格现算，绝不写回任何历史。
- *
- * <p>费用边界：Assistant / COMPACTION 的 metadata 冻结真实执行 ModelSelection、请求时间与 Provider 报告的
- * serviceTier；本服务只按这些事实与当前 catalog 价格现算，绝不沿 branch settings 或组配置兜底。同一次投影内每个模型至多查一次 catalog；模型已删除、
- * 或改名/删除后同名被模型组复用时缺席，数据损坏时抛出。
+ * Read-time cost projection: current pricing is calculated from durable usage metadata and the
+ * trusted owner/model identity frozen into the corresponding turn. It never writes historical data.
  */
 @Component
 public class UsageCostProjectionService {
+
+  private static final ObjectMapper JSON = JsonMapper.builder().build();
 
   private final ModelRepository modelRepository;
   private final ModelRuntimeConfigParser modelConfigParser;
@@ -41,15 +46,21 @@ public class UsageCostProjectionService {
   }
 
   /**
-   * 返回 {@code entryId -> 费用投影} 的不可变映射；无法定价的 Entry 不出现在结果里。
-   *
-   * @param entries 同一 Session 的 Entry 集合
+   * Returns immutable {@code entryId -> cost} projections; entries without a trusted model are
+   * omitted.
    */
   public Map<UUID, HarnessUsageCostDTO> project(List<Entry> entries) {
     Objects.requireNonNull(entries, "entries");
-    Map<String, ModelPricing> pricingByModel = new HashMap<>();
+    Map<ModelIdentity, ModelPricing> pricingByModel = new HashMap<>();
+    Map<ModelIdentity, Model> modelsByIdentity = new HashMap<>();
     Map<UUID, HarnessUsageCostDTO> costs = new HashMap<>();
+    TurnIdentity.AgentSnapshot turnSnapshot = null;
     for (Entry entry : entries) {
+      if (entry.payload() instanceof TurnStartPayload turnStart) {
+        TurnIdentity identity = turnStart.identity();
+        turnSnapshot = identity == null ? null : identity.agent();
+        continue;
+      }
       AssistantMessageMetadata metadata = recordedMetadata(entry);
       if (metadata == null) {
         continue;
@@ -58,7 +69,17 @@ public class UsageCostProjectionService {
         throw new IllegalStateException(
             "assistant metadata is missing the actual model selection: entry=" + entry.id());
       }
-      ModelPricing pricing = pricing(metadata.model(), pricingByModel);
+      if (turnSnapshot == null) {
+        // Old or partial history slices without the frozen turn identity cannot safely resolve a
+        // mutable logical model name to a user-owned Catalog resource.
+        continue;
+      }
+      ModelIdentity identity =
+          modelIdentity(turnSnapshot, metadata.model().modelName(), modelsByIdentity);
+      if (identity == null) {
+        continue;
+      }
+      ModelPricing pricing = pricing(identity, pricingByModel, modelsByIdentity);
       if (pricing == null) {
         continue;
       }
@@ -72,10 +93,6 @@ public class UsageCostProjectionService {
     return Map.copyOf(costs);
   }
 
-  /**
-   * ASSISTANT MESSAGE 与 COMPACTION 结果都可能携带 assistantMetadata；只有真正发生过的模型输出才有用量，USER / TOOL / 无
-   * metadata 的控制 Entry 一律没有可计价的用量。
-   */
   private static AssistantMessageMetadata recordedMetadata(Entry entry) {
     if (entry.payload() instanceof MessagePayload message && message.assistantMetadata() != null) {
       return message.assistantMetadata();
@@ -88,28 +105,133 @@ public class UsageCostProjectionService {
   }
 
   /**
-   * 当前价格：catalog 中已没有这个单模型时返回 null（未计价），同一次投影内每个模型只查一次库。metadata 记录的是当时执行的单模型；同名的模型组只说明名称已被复用，
-   * 不提供该模型的价格。
+   * Resolves the actual single-model ID from the serialized Catalog snapshot, never by an unscoped
+   * or mutable-name-only lookup. Group member IDs are owner-scoped before inspecting the current
+   * row name to associate the reported member selection.
    */
-  private ModelPricing pricing(ModelSelection selection, Map<String, ModelPricing> pricingByModel) {
-    String key = selection.modelName();
-    if (pricingByModel.containsKey(key)) {
-      return pricingByModel.get(key);
+  private ModelIdentity modelIdentity(
+      TurnIdentity.AgentSnapshot snapshot,
+      String executedModelName,
+      Map<ModelIdentity, Model> modelsByIdentity) {
+    JsonNode parameters;
+    try {
+      parameters = JSON.readTree(snapshot.effectiveParameters());
+    } catch (JacksonException error) {
+      throw new IllegalStateException("frozen Agent parameters are invalid JSON", error);
     }
-    Model model = modelRepository.getByName(selection.modelName());
+    JsonNode modelNode = parameters == null ? null : parameters.get("model");
+    if (modelNode == null || modelNode.isNull()) {
+      return null;
+    }
+    UUID ownerId = snapshot.ownerId();
+    if (!ownerId.equals(uuid(modelNode.get("ownerId")))) {
+      return null;
+    }
+    try {
+      FrozenModelIdentity encoded = FrozenModelIdentity.decode(executedModelName);
+      if (!ownerId.equals(encoded.ownerUserId())
+          || !containsFrozenModel(modelNode, ownerId, encoded.assetId())) {
+        return null;
+      }
+      return new ModelIdentity(encoded.ownerUserId(), encoded.assetId());
+    } catch (IllegalArgumentException legacyName) {
+      // Older durable selections store a logical name; bind them only to the model IDs in this
+      // trusted snapshot, never to an unscoped name lookup.
+    }
+    String frozenName = text(modelNode.get("name"));
+    if (executedModelName.equals(frozenName)) {
+      return new ModelIdentity(ownerId, uuid(modelNode.get("id")));
+    }
+    JsonNode members = modelNode.get("members");
+    if (members == null || !members.isArray()) {
+      return null;
+    }
+    for (JsonNode member : members) {
+      UUID memberOwner = uuid(member.get("ownerId"));
+      if (!ownerId.equals(memberOwner)) {
+        continue;
+      }
+      UUID memberId = uuid(member.get("modelId"));
+      ModelIdentity identity = new ModelIdentity(ownerId, memberId);
+      Model model = model(identity, modelsByIdentity);
+      if (model != null
+          && model.kind() == ModelKind.MODEL
+          && executedModelName.equals(text(member.get("name")))) {
+        return identity;
+      }
+    }
+    return null;
+  }
+
+  private static boolean containsFrozenModel(JsonNode modelNode, UUID ownerId, UUID modelId) {
+    if (modelId.equals(uuid(modelNode.get("id")))) {
+      return true;
+    }
+    JsonNode members = modelNode.get("members");
+    if (members == null || !members.isArray()) {
+      return false;
+    }
+    for (JsonNode member : members) {
+      if (ownerId.equals(uuid(member.get("ownerId")))
+          && modelId.equals(uuid(member.get("modelId")))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private ModelPricing pricing(
+      ModelIdentity identity,
+      Map<ModelIdentity, ModelPricing> pricingByModel,
+      Map<ModelIdentity, Model> modelsByIdentity) {
+    if (pricingByModel.containsKey(identity)) {
+      return pricingByModel.get(identity);
+    }
+    Model model = model(identity, modelsByIdentity);
     ModelPricing pricing =
         model == null || model.kind() != ModelKind.MODEL
             ? null
             : modelConfigParser.parse(model.configJson()).pricing();
-    pricingByModel.put(key, pricing);
+    pricingByModel.put(identity, pricing);
     return pricing;
+  }
+
+  private Model model(ModelIdentity identity, Map<ModelIdentity, Model> modelsByIdentity) {
+    if (modelsByIdentity.containsKey(identity)) {
+      return modelsByIdentity.get(identity);
+    }
+    Model model = modelRepository.getById(identity.ownerId(), identity.modelId());
+    if (model != null
+        && (!identity.ownerId().equals(model.ownerUserId())
+            || !identity.modelId().equals(model.id()))) {
+      model = null;
+    }
+    modelsByIdentity.put(identity, model);
+    return model;
+  }
+
+  private static String text(JsonNode node) {
+    return node != null && node.isTextual() ? node.asText() : null;
+  }
+
+  private static UUID uuid(JsonNode node) {
+    String value = text(node);
+    if (value == null) {
+      throw new IllegalStateException("frozen model identity is incomplete");
+    }
+    try {
+      return UUID.fromString(value);
+    } catch (IllegalArgumentException error) {
+      throw new IllegalStateException("frozen model identity is invalid", error);
+    }
   }
 
   private static HarnessUsageCostDTO usageCost(ModelCost cost) {
     HarnessUsageCostDTO dto = new HarnessUsageCostDTO();
     dto.setCurrency(cost.currency());
-    // 精确十进制文本：直接取 BigDecimal 的规范表示，每 Entry 微成本精确保留，展示层的最终定标由调用方负责。
     dto.setAmount(cost.total().toPlainString());
     return dto;
   }
+
+  private record ModelIdentity(UUID ownerId, UUID modelId) {}
 }

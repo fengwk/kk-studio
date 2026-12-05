@@ -73,7 +73,7 @@ final class ConfigSyncModelPlanning {
                 key,
                 ModelKind.GROUP,
                 null,
-                groupConfigCodec.decode(model.groupConfigJson()),
+                groupConfigCodec.decode(model.groupConfigJson(), model.groupMembers()),
                 null));
       }
     }

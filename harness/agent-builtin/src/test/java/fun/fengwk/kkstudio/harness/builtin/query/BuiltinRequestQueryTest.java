@@ -74,8 +74,7 @@ class BuiltinRequestQueryTest {
           UUID turnStartEntryId = tx.nextId();
           UUID threadId = tx.nextId();
           BranchSettings settings =
-              new BranchSettings(
-                  "agent", BuiltinExecution.of(new ModelSelection("model", "v1")), null);
+              new BranchSettings("agent", BuiltinExecution.of(new ModelSelection("model", "v1")));
           tx.sessions().insert(new Session(sessionId, "session", NOW));
           tx.entries()
               .insert(new Entry(rootEntryId, sessionId, null, new RootPayload(settings), NOW));

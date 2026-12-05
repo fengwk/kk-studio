@@ -676,16 +676,19 @@ function isEventNameFor(
 }
 
 export function isThreadSnapshot(value: unknown, threadId: string): value is HarnessThreadSnapshotDTO {
-  if (!hasExactFields(value, [
+  if (!isRecord(value) || !hasExactFields(value, [
     'version', 'thread', 'baseEntryId', 'entries', 'queuedCommands',
     'activeAssistantOutput', 'generationFailures', 'toolInvocations', 'stopReceipts',
     'unconfirmedExecutions',
-  ]) || !isRecord(value)) {
+    ...['activeTurnId', 'currentActorId'].filter((field) => Object.hasOwn(value, field)),
+  ])) {
     return false
   }
   const snapshot = value as unknown as HarnessThreadSnapshotDTO
   return typeof snapshot.version === 'string' && CANONICAL_DECIMAL.test(snapshot.version)
     && isThreadDTO(snapshot.thread, threadId, snapshot.version)
+    && (snapshot.activeTurnId == null || isCanonicalUuid(snapshot.activeTurnId))
+    && (snapshot.currentActorId == null || isCanonicalUuid(snapshot.currentActorId))
     && (snapshot.baseEntryId === null || isCanonicalUuid(snapshot.baseEntryId))
     && Array.isArray(snapshot.entries)
     && snapshot.entries.every(isThreadSnapshotEntry)
@@ -726,9 +729,8 @@ function isThreadDTO(value: unknown, threadId: string, version: string): boolean
     && THREAD_RUNTIME_STATUS_VALUES.includes(value.status as (typeof THREAD_RUNTIME_STATUS_VALUES)[number])
     && THREAD_EXECUTION_CONTROL_VALUES.includes(value.executionControl as (typeof THREAD_EXECUTION_CONTROL_VALUES)[number])
     && isRecord(settings)
-    && hasExactFields(settings, ['agentName', 'execution', 'environmentName'])
+    && hasExactFields(settings, ['agentName', 'execution'])
     && typeof settings.agentName === 'string'
-    && (settings.environmentName === null || typeof settings.environmentName === 'string')
     && isRecord(settings.execution)
     && hasExactFields(settings.execution, ['driver', 'settings'])
     && typeof settings.execution.driver === 'string'

@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.web;
 
 import static fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures.jsonObject;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -20,7 +19,8 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessBranchSettingsDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsBackendNetworkDTO;
 
 import java.math.BigDecimal;
@@ -75,7 +75,7 @@ class StrictJacksonConfigurationTest {
         });
   }
 
-  /** 测试意图：验证禁用字母排序保留外层与嵌套 DTO 声明顺序，且 @JsonInclude(ALWAYS) 对 environmentName 的 null 仍显式输出。 */
+  /** 测试意图：验证禁用字母排序保留外层与嵌套 DTO 声明顺序。 */
   @Test
   void shouldPreserveDeclarationOrderAndHonorExplicitAlwaysInclude() {
     runner.run(
@@ -93,33 +93,14 @@ class StrictJacksonConfigurationTest {
           settings.setAgentName("code-assistant");
           settings.setExecution(execution);
 
-          // 完整快照要求 environmentName 总是显式出现：全局 NON_NULL 必须被 @JsonInclude(ALWAYS) 覆盖。
-          String expectedWithNullEnvironment =
+          String expected =
               "{\"agentName\":\"code-assistant\",\"execution\":{"
                   + "\"driver\":\"builtin\","
-                  + "\"settings\":{\"modelName\":\"claude-3-5-sonnet\",\"variant\":\"default\"}},"
-                  + "\"environmentName\":null}";
-          assertEquals(expectedWithNullEnvironment, mapper.writeValueAsString(settings));
-
-          settings.setEnvironmentName("local");
-          String expectedWithEnvironment =
-              "{\"agentName\":\"code-assistant\",\"execution\":{"
-                  + "\"driver\":\"builtin\","
-                  + "\"settings\":{\"modelName\":\"claude-3-5-sonnet\",\"variant\":\"default\"}},"
-                  + "\"environmentName\":\"local\"}";
-          assertEquals(expectedWithEnvironment, mapper.writeValueAsString(settings));
-
-          // 往返必须保留 null 与非 null 两种形态。
+                  + "\"settings\":{\"modelName\":\"claude-3-5-sonnet\",\"variant\":\"default\"}}}";
+          assertEquals(expected, mapper.writeValueAsString(settings));
           assertEquals(
-              null,
-              mapper
-                  .readValue(expectedWithNullEnvironment, HarnessBranchSettingsDTO.class)
-                  .getEnvironmentName());
-          assertEquals(
-              "local",
-              mapper
-                  .readValue(expectedWithEnvironment, HarnessBranchSettingsDTO.class)
-                  .getEnvironmentName());
+              "code-assistant",
+              mapper.readValue(expected, HarnessBranchSettingsDTO.class).getAgentName());
         });
   }
 
@@ -143,34 +124,37 @@ class StrictJacksonConfigurationTest {
         });
   }
 
-  /** SET_ENVIRONMENT 的显式 null 必须反序列化为明确 variant，并在序列化时保留 null 字段。 */
+  /**
+   * Turn submission carries optional start fields and typed user content; idempotency comes from a
+   * header.
+   */
   @Test
-  void shouldPreserveExplicitNullEnvironmentNameOnCommandUnion() {
+  void shouldDeserializeTurnSubmissionWireShapeWithNullableModelOverride() {
     runner.run(
         context -> {
-          JsonMapper mapper = context.getBean(JsonMapper.class);
+          JsonMapper mapper =
+              HttpBoundaryConfiguration.strictHttpMapper(context.getBean(JsonMapper.class));
+          String requestJson =
+              "{\"expectedHeadEntryId\":\"00000000-0000-0000-0000-000000000001\","
+                  + "\"agentId\":\"00000000-0000-0000-0000-000000000002\","
+                  + "\"modelOverride\":null,\"turnId\":null,"
+                  + "\"contents\":[{\"type\":\"TEXT\",\"text\":\"hello\"}]}";
 
-          String cleared =
-              "{\"type\":\"SET_ENVIRONMENT\",\"idempotencyKey\":\"id-1\",\"environmentName\":null}";
-          HarnessCommandCreateDTO dto = mapper.readValue(cleared, HarnessCommandCreateDTO.class);
-          HarnessCommandCreateDTO.SetEnvironmentDTO environment =
-              assertInstanceOf(HarnessCommandCreateDTO.SetEnvironmentDTO.class, dto);
-          assertNull(environment.environmentName());
+          HarnessTurnSubmissionDTO dto =
+              mapper.readValue(requestJson, HarnessTurnSubmissionDTO.class);
 
-          String selected =
-              "{\"type\":\"SET_ENVIRONMENT\",\"idempotencyKey\":\"id-1\","
-                  + "\"environmentName\":\"local\"}";
-          HarnessCommandCreateDTO withName =
-              mapper.readValue(selected, HarnessCommandCreateDTO.class);
+          assertEquals("00000000-0000-0000-0000-000000000001", dto.expectedHeadEntryId());
+          assertEquals("00000000-0000-0000-0000-000000000002", dto.agentId());
+          assertNull(dto.modelOverride());
+          assertNull(dto.turnId());
           assertEquals(
-              "local",
-              assertInstanceOf(HarnessCommandCreateDTO.SetEnvironmentDTO.class, withName)
-                  .environmentName());
-
-          assertEquals(
-              "{\"type\":\"SET_ENVIRONMENT\",\"idempotencyKey\":\"id-1\","
-                  + "\"environmentName\":null}",
-              mapper.writeValueAsString(dto));
+              "hello", ((HarnessUserMessageContentDTO.TextDTO) dto.contents().getFirst()).text());
+          assertThrows(
+              JacksonException.class,
+              () ->
+                  mapper.readValue(
+                      requestJson.replace("\"contents\"", "\"unknown\":true,\"contents\""),
+                      HarnessTurnSubmissionDTO.class));
         });
   }
 

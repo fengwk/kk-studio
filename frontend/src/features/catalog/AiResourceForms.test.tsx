@@ -15,6 +15,7 @@ import { setLocale } from '@/shared/i18n'
 import type { ModelCapabilitiesDTO, ProviderDTO } from '@/shared/api/generated/contracts'
 
 const cacheProvider: ProviderDTO = {
+  id: '00000000-0000-4000-8000-000000000001',
   name: 'cache-provider', providerType: 'anthropic', promptCacheRetentions: ['NONE', 'SHORT', 'LONG'],
   credential: { configured: true }, version: '1', createdAt: 1, updatedAt: 1,
   modelCallTimeoutMillis: '1800000', modelCallIdleTimeoutMillis: '120000', modelHttpRetryStatusCodes: null,
@@ -92,6 +93,7 @@ describe('AiResourceForms', () => {
       ],
     }
     const providers: ProviderDTO[] = [{
+      id: '00000000-0000-4000-8000-000000000002',
       name: 'no-cache',
       description: null,
       providerType: 'openai',
@@ -151,6 +153,7 @@ describe('AiResourceForms', () => {
       ],
     }
     const providers: ProviderDTO[] = [{
+      id: '00000000-0000-4000-8000-000000000003',
       name: 'auto-cache',
       description: null,
       providerType: 'openai',
@@ -305,12 +308,18 @@ describe('AiResourceForms', () => {
           agentDraft: {
             name: '',
             description: '',
+            driver: 'builtin',
             systemPrompt: '',
-            model: '',
+            defaultModelId: '',
             variant: 'default',
             tools: [],
             skills: [],
-            subagents: [],
+            subagentIds: [],
+            runtime: '',
+            model: '',
+            effort: '',
+            nativeAgent: '',
+            launchArgs: [],
           },
         },
       )
@@ -519,6 +528,7 @@ describe('AiResourceForms', () => {
           mode="edit"
           providers={[
             {
+              id: '00000000-0000-4000-8000-000000000004',
               name: 'loaded-provider',
               description: null,
               providerType: 'openai',
@@ -645,6 +655,7 @@ describe('AiResourceForms', () => {
           mode="create"
           providers={[
             {
+              id: '00000000-0000-4000-8000-000000000005',
               name: 'minimax',
               description: null,
               providerType: 'openai',
@@ -755,6 +766,7 @@ describe('AiResourceForms', () => {
   it('keeps every other model draft field when the default preset changes', async () => {
     const user = userEvent.setup()
     const providers: ProviderDTO[] = [{
+      id: '00000000-0000-4000-8000-000000000005',
       name: 'minimax',
       description: null,
       providerType: 'openai',
@@ -818,6 +830,7 @@ describe('AiResourceForms', () => {
         mode="create"
         providers={[
           {
+            id: '00000000-0000-4000-8000-000000000005',
             name: 'minimax',
             description: null,
             providerType: 'openai',
@@ -877,13 +890,11 @@ describe('AiResourceForms', () => {
     const user = userEvent.setup()
     render(<AgentFormHarness />)
 
-    expect(screen.getByRole('button', { name: '使用第一个模型' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '使用第一个模型' }))
-    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', 'MiniMax-M2.7')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
-
+    await selectFormOption(user, '默认模型', 'MiniMax-M2.7')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000001')
     await selectFormOption(user, '默认模型', 'Claude-Sonnet-4.5')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
+    expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000002')
+    expect(screen.getByLabelText('模型预设覆盖')).toHaveValue('')
     // 能力区默认收起：先展开 Tools 面板再确认空目录文案。
     expect(screen.getByText('目录还没有工具')).toBeInTheDocument()
   })
@@ -893,13 +904,9 @@ describe('AiResourceForms', () => {
       <AgentForm
         draft={{
           name: '',
-          description: '',
-          systemPrompt: '',
-          model: '',
-          variant: 'default',
-          tools: [],
-          skills: [],
-          subagents: [],
+          description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
+          variant: 'default', tools: [], skills: [], subagentIds: [], runtime: '',
+          model: '', effort: '', nativeAgent: '', launchArgs: [],
         }}
         models={[]}
         onChange={() => undefined}
@@ -938,6 +945,7 @@ function ModelFormHarness() {
       mode="create"
       providers={[
         {
+          id: '00000000-0000-4000-8000-000000000005',
           name: 'minimax',
           description: null,
           providerType: 'openai',
@@ -970,6 +978,7 @@ function EditModelFormHarness() {
       mode="edit"
       providers={[
         {
+          id: '00000000-0000-4000-8000-000000000005',
           name: 'minimax',
           description: null,
           providerType: 'openai',
@@ -991,20 +1000,16 @@ function EditModelFormHarness() {
 
 function AgentFormHarness() {
   const [draft, setDraft] = useState<AgentDraft>({
-    name: '',
-    description: '',
-    systemPrompt: '',
-    model: '',
-    variant: 'default',
-    tools: [],
-    skills: [],
-    subagents: [],
+    name: '', description: '', driver: 'builtin', systemPrompt: '', defaultModelId: '',
+    variant: 'default', tools: [], skills: [], subagentIds: [], runtime: '', model: '',
+    effort: '', nativeAgent: '', launchArgs: [],
   })
   return (
     <AgentForm
       draft={draft}
       models={[
         {
+          id: '00000000-0000-4000-8000-000000000001',
           providerName: 'minimax',
           type: 'MODEL',
           name: 'MiniMax-M2.7',
@@ -1026,6 +1031,7 @@ function AgentFormHarness() {
           updatedAt: 1781920800,
         },
         {
+          id: '00000000-0000-4000-8000-000000000002',
           providerName: 'anthropic',
           type: 'MODEL',
           name: 'Claude-Sonnet-4.5',

@@ -1,86 +1,130 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.model.limits.ImageRequestLimits;
 import fun.fengwk.kkstudio.harness.model.limits.RequestLimitsPresets;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
-import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
-import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinConfigSyncAdapter;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/** Resolves the strictest known provider image-count limit for the selected model. */
+/** Resolves provider image-count limits from a trusted frozen Catalog Agent snapshot. */
 @Component
 public class ModelImageCountLimitResolver {
 
-  private final ModelRepository modelRepository;
   private final ProviderRepository providerRepository;
-  private final ModelGroupConfigCodec modelGroupConfigCodec;
+  private final ObjectMapper objectMapper;
 
   public ModelImageCountLimitResolver(
-      ModelRepository modelRepository,
-      ProviderRepository providerRepository,
-      ModelGroupConfigCodec modelGroupConfigCodec) {
-    this.modelRepository = Objects.requireNonNull(modelRepository, "modelRepository");
+      ProviderRepository providerRepository, ObjectMapper objectMapper) {
     this.providerRepository = Objects.requireNonNull(providerRepository, "providerRepository");
-    this.modelGroupConfigCodec =
-        Objects.requireNonNull(modelGroupConfigCodec, "modelGroupConfigCodec");
+    this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper");
   }
 
-  /** Returns null when the execution or provider endpoint has no known protocol limit. */
-  public Integer resolve(BranchSettings branchSettings) {
-    ModelSelection selection = BuiltinConfigSyncAdapter.model(branchSettings.execution());
-    if (selection == null) {
-      return null;
-    }
-    return resolveForModel(selection.modelName());
+  /**
+   * Resolves the limit from the model identity frozen into the accepted turn. Legacy branch
+   * settings contain only a mutable logical name, so they intentionally receive no
+   * protocol-specific limit.
+   */
+  public Integer resolve(TurnIdentity identity) {
+    Objects.requireNonNull(identity, "identity");
+    return resolve(identity.agent());
   }
 
-  /** Returns the known protocol limit for a named model or model group, if any. */
-  public Integer resolveForModel(String modelName) {
-    Model model = modelRepository.getByName(modelName);
-    if (model == null) {
+  /** Resolves the limit from a trusted frozen Agent snapshot, or null when it carries no model. */
+  public Integer resolve(TurnIdentity.AgentSnapshot snapshot) {
+    Objects.requireNonNull(snapshot, "snapshot");
+    JsonNode root;
+    try {
+      root = objectMapper.readTree(snapshot.effectiveParameters());
+    } catch (JacksonException error) {
+      throw new IllegalStateException("frozen Agent parameters are invalid JSON", error);
+    }
+    JsonNode modelNode = root == null ? null : root.get("model");
+    if (modelNode == null || modelNode.isNull()) {
       return null;
     }
-    if (model.kind() == ModelKind.MODEL) {
-      return resolveModelLimit(model);
+    UUID ownerId = snapshot.ownerId();
+    if (!ownerId.equals(uuid(modelNode.get("ownerId")))) {
+      return null;
     }
-    ModelGroupConfigDTO group = modelGroupConfigCodec.decode(model.groupConfigJson());
+    String kind = text(modelNode.get("kind"));
+    if ("MODEL".equals(kind)) {
+      return resolveModelLimit(ownerId, uuid(modelNode.get("providerId")));
+    }
+    if (!"GROUP".equals(kind)) {
+      return null;
+    }
+
+    JsonNode members = modelNode.get("members");
+    if (members == null || !members.isArray()) {
+      return null;
+    }
     List<Integer> limits = new ArrayList<>();
-    for (ModelGroupMemberDTO member : group.getMembers()) {
-      Model memberModel = modelRepository.getByName(member.getModelName());
-      if (memberModel != null && memberModel.kind() == ModelKind.MODEL) {
-        Integer limit = resolveModelLimit(memberModel);
-        if (limit != null) {
-          limits.add(limit);
-        }
+    for (JsonNode member : members) {
+      UUID memberOwner = uuid(member.get("ownerId"));
+      if (!ownerId.equals(memberOwner)) {
+        continue;
+      }
+      Integer limit = resolveModelLimit(ownerId, uuid(member.get("providerId")));
+      if (limit != null) {
+        limits.add(limit);
       }
     }
     return limits.stream().min(Integer::compareTo).orElse(null);
   }
 
-  private Integer resolveModelLimit(Model model) {
-    Provider provider = providerRepository.getByName(model.providerName());
-    if (provider == null) {
-      return null;
-    }
-    // 未配置 baseUrl 的 Provider 没有可判定的官方端点，按未知限制处理而不是让空 endpoint 进入协议解析。
-    if (provider.baseUrl() == null || provider.baseUrl().isBlank()) {
+  /**
+   * Mutable-name-only boundaries cannot establish model ownership or stable identity; they do not
+   * perform Catalog lookups and return no protocol-specific limit.
+   */
+  public Integer resolveForModel(String modelName) {
+    return null;
+  }
+
+  /** Legacy branch settings carry names only and intentionally have no protocol-specific limit. */
+  public Integer resolve(BranchSettings branchSettings) {
+    return null;
+  }
+
+  private Integer resolveModelLimit(UUID ownerId, UUID providerId) {
+    Provider provider = providerRepository.getById(ownerId, providerId);
+    if (provider == null
+        || !ownerId.equals(provider.ownerUserId())
+        || !providerId.equals(provider.id())
+        || provider.baseUrl() == null
+        || provider.baseUrl().isBlank()) {
       return null;
     }
     ImageRequestLimits limits =
         RequestLimitsPresets.resolve(provider.providerType(), provider.baseUrl()).image();
     return limits.maxCount();
+  }
+
+  private static String text(JsonNode node) {
+    if (node == null || !node.isTextual()) {
+      throw new IllegalStateException("frozen Agent model type is incomplete");
+    }
+    return node.asText();
+  }
+
+  private static UUID uuid(JsonNode node) {
+    if (node == null || !node.isTextual()) {
+      throw new IllegalStateException("frozen Agent model identity is incomplete");
+    }
+    try {
+      return UUID.fromString(node.asText());
+    } catch (IllegalArgumentException error) {
+      throw new IllegalStateException("frozen Agent model identity is invalid", error);
+    }
   }
 }

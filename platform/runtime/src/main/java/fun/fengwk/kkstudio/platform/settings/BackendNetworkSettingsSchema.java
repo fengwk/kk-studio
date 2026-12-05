@@ -15,7 +15,23 @@ final class BackendNetworkSettingsSchema {
         "backendNetwork",
         "settings.tabs.backendNetwork",
         "settings.section.backendNetwork.description",
-        proxyGroup());
+        proxyGroup(),
+        destinationGroup());
+  }
+
+  private static SystemSettingsSchemaDTO.GroupDTO destinationGroup() {
+    return SystemSettingsSchemaDsl.group(
+        "backendNetwork.destinations",
+        "settings.section.backendNetwork.destinations.title",
+        "settings.section.backendNetwork.destinations.description",
+        SystemSettingsSchemaDsl.field(
+            "backendNetwork.allowedPrivateDestinations",
+            "settings.field.backendNetwork.allowedPrivateDestinations",
+            "settings.field.backendNetwork.allowedPrivateDestinations.hint",
+            FieldType.TEXT,
+            false,
+            null,
+            4096));
   }
 
   private static SystemSettingsSchemaDTO.GroupDTO proxyGroup() {

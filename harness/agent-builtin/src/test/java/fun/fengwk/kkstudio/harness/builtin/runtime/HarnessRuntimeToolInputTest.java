@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.common.json.JsonValues;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -172,6 +173,35 @@ class HarnessRuntimeToolInputTest {
                 tx.work()
                     .find(new WorkTarget(WorkTargetType.TOOL, baseline.toolId()))
                     .orElse(null)));
+  }
+
+  /**
+   * Scoped answer rejects a mismatched actor/turn before touching the invocation or replay path.
+   */
+  @Test
+  void scopedSubmissionRejectsInactiveActorTurn() {
+    ToolBaseline baseline = seedAskUserBaseline(store);
+    parkForInput(store, baseline, T3);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class,
+            () ->
+                runtime.submitTurnToolInput(
+                    new TurnToolInputSubmissionCommand(
+                        baseline.threadId(),
+                        TestIds.id(71),
+                        TestIds.id(72),
+                        baseline.toolId(),
+                        TestIds.id(73),
+                        "alice",
+                        false,
+                        List.of(List.of("fast"), List.of("a")))));
+
+    assertConflict(HarnessConflictReason.TURN_TARGET_INACTIVE, error);
+    assertEquals(
+        ToolInvocationStatus.WAITING_INPUT,
+        store.transaction(tx -> tx.tools().find(baseline.toolId()).orElseThrow().status()));
   }
 
   /** 崩溃恢复：接受已落盘但响应丢失时，同一提交身份 + 等价答案必须精确 replay 且不产生任何新事实。 */

@@ -1,264 +1,93 @@
 package fun.fengwk.kkstudio.platform.harness.http;
 
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.THREAD_ID;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.assertCommandRejected;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.cursorBatch;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.executionSelection;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.id;
 import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.idText;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.mapContent;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.setEnvironment;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.setExecution;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.threadBatch;
-import static fun.fengwk.kkstudio.platform.harness.http.HarnessRuntimeRequestMapperTestSupport.userCommand;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
-import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
-import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.session.AttachmentMessageContent;
-import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
-import fun.fengwk.kkstudio.harness.api.tool.ToolApprovalDecision;
-import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
-import fun.fengwk.kkstudio.harness.model.ImageInputTier;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessCommandCreateDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessImageInputTier;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCommandBatchDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadCompactDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadStopDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadYoloUpdateDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessToolApprovalDTO;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnSubmissionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO;
 
-import java.util.Arrays;
 import java.util.List;
 
 class HarnessRuntimeRequestMapperCommandTest {
 
   @Test
-  void mapsFixedSetPrefixAndRawRequestHash() {
-    // 只允许稳定 SET_EXECUTION -> SET_ENVIRONMENT 前缀，USER_MESSAGE raw hash 必须保持精确。
-    HarnessThreadCommandBatchDTO request = cursorBatch(userCommand("user"));
-    HarnessCommandCreateDTO execution = setExecution("execution", executionSelection());
-    HarnessCommandCreateDTO environment = setEnvironment("environment", "local");
-    request.setCommands(List.of(execution, environment, userCommand("user")));
+  void mapsNewTurnStartWithRequiredHeadAndAgent() {
+    HarnessTurnSubmissionDTO request =
+        new HarnessTurnSubmissionDTO(
+            idText(3),
+            idText(4),
+            executionSelection(),
+            null,
+            List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
 
-    AcceptCommandsCommand mapped =
-        HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(THREAD_ID, request);
+    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
 
+    assertEquals(id(1), mapped.threadId());
+    assertEquals(id(2), mapped.key());
+    assertEquals(id(3), mapped.expectedHeadEntryId());
+    assertEquals(id(4), mapped.agentId());
+    assertNull(mapped.turnId());
     assertEquals(
-        List.of(
-            ThreadCommandType.SET_EXECUTION,
-            ThreadCommandType.SET_ENVIRONMENT,
-            ThreadCommandType.USER_MESSAGE),
-        mapped.commands().stream().map(command -> command.payload().type()).toList());
-    assertEquals(new SetEnvironmentCommandPayload("local"), mapped.commands().get(1).payload());
-    assertEquals(
-        ThreadCommandPayloadJsonCodec.requestHash(mapped.commands().getLast().payload()),
-        mapped.commands().getLast().requestHash());
-  }
-
-  /** SET_ENVIRONMENT 的 null 表示解除选择；SET_* 顺序固定。 */
-  @Test
-  void environmentCommandMapsNullableSelectionAndRequiresFixedOrder() {
-    HarnessCommandCreateDTO cleared = setEnvironment("clear", null);
-    HarnessThreadCommandBatchDTO request = threadBatch(cleared, userCommand("tail"));
-    AcceptCommandsCommand mapped =
-        HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(THREAD_ID, request);
-    assertEquals(new SetEnvironmentCommandPayload(null), mapped.commands().getFirst().payload());
-
-    HarnessCommandCreateDTO execution = setExecution("execution-order", executionSelection());
-    HarnessCommandCreateDTO environment = setEnvironment("environment-order", "local");
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(environment, execution, userCommand("tail"))));
+        "start",
+        assertInstanceOf(TextMessageContent.class, mapped.message().contents().getFirst()).text());
   }
 
   @Test
-  void mapsControlCommandsAndBothApprovalDecisions() {
-    // compact/stop/yolo/approval 的 CAS 与幂等 id 必须经过同一严格解析入口。
-    HarnessThreadCompactDTO compact = new HarnessThreadCompactDTO();
-    compact.setExpectedVersion(7L);
-    assertEquals(
-        7L,
-        HarnessRuntimeRequestMapper.toCompactThreadCommand(THREAD_ID, compact).expectedVersion());
+  void mapsAppendToSpecifiedTurnWithoutStartOnlyFields() {
+    HarnessTurnSubmissionDTO request =
+        new HarnessTurnSubmissionDTO(
+            null,
+            null,
+            null,
+            idText(5),
+            List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
 
-    HarnessThreadStopDTO stop = new HarnessThreadStopDTO();
-    stop.setExpectedVersion(8L);
-    stop.setStopRequestId(idText(20));
-    assertEquals(8L, HarnessRuntimeRequestMapper.toStopCommand(THREAD_ID, stop).expectedVersion());
+    var mapped = HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), request);
 
-    HarnessThreadYoloUpdateDTO yolo = new HarnessThreadYoloUpdateDTO();
-    yolo.setYoloEnabled(true);
-    assertTrue(HarnessRuntimeRequestMapper.toSetThreadYoloCommand(THREAD_ID, yolo).enabled());
-
-    HarnessToolApprovalDTO approval = new HarnessToolApprovalDTO();
-    approval.setDecisionId(idText(30));
-    approval.setDecision(HarnessToolApprovalDTO.Decision.ALLOW);
-    // 操作者不在 DTO 中：只能由调用方传入的服务端解析结果决定。
-    ToolApprovalCommand allowed =
-        HarnessRuntimeRequestMapper.toToolApprovalCommand(THREAD_ID, idText(31), approval, "user");
-    assertEquals(ToolApprovalDecision.ALLOWED, allowed.decision());
-    assertEquals("user", allowed.actor());
-    approval.setDecision(HarnessToolApprovalDTO.Decision.DENY);
-    ToolApprovalCommand denied =
-        HarnessRuntimeRequestMapper.toToolApprovalCommand(THREAD_ID, idText(31), approval, "user");
-    assertEquals(ToolApprovalDecision.DENIED, denied.decision());
-    assertEquals("user", denied.actor());
-    approval.setDecision(null);
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toToolApprovalCommand(
-                THREAD_ID, idText(31), approval, "user"));
+    assertEquals(id(5), mapped.turnId());
+    assertNull(mapped.expectedHeadEntryId());
+    assertNull(mapped.agentId());
+    assertNull(mapped.modelOverride());
+    assertEquals(id(2), mapped.key());
   }
 
   @Test
-  void mapsAllUserContentKindsInOrder() {
-    // TEXT/ATTACHMENT/RESOURCE 必须按原顺序映射为精确 domain content 类型。
-    HarnessUserMessageContentDTO text = new HarnessUserMessageContentDTO.TextDTO("hello");
-    HarnessUserMessageContentDTO attachment =
-        new HarnessUserMessageContentDTO.AttachmentDTO(idText(70), null);
-    HarnessUserMessageContentDTO resource =
-        new HarnessUserMessageContentDTO.ResourceDTO(
-            idText(71), "report.txt", null, HarnessImageInputTier.P720);
-    HarnessCommandCreateDTO command = userCommand("contents", List.of(text, attachment, resource));
-
-    UserMessageCommandPayload payload =
-        assertInstanceOf(
-            UserMessageCommandPayload.class,
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                    THREAD_ID, threadBatch(command))
-                .commands()
-                .getFirst()
-                .payload());
-    assertInstanceOf(TextMessageContent.class, payload.message().contents().get(0));
-    assertInstanceOf(AttachmentMessageContent.class, payload.message().contents().get(1));
-    ResourceMessageContent mapped =
-        assertInstanceOf(ResourceMessageContent.class, payload.message().contents().get(2));
-    assertEquals(id(71), mapped.blobId());
-    assertEquals("report.txt", mapped.name());
-    assertNull(mapped.preview());
-  }
-
-  /**
-   * 图片输入档位的 wire 契约：ATTACHMENT / RESOURCE 缺省保持未指定（由命令接受边界按系统设置补齐），显式取值必须无损映射。
-   *
-   * <p>测试意图：档位决定真正送达的像素尺寸，因此缺省绝不能在 wire 层被解释成任何具体档位，尤其不能是「原图」。
-   */
-  @Test
-  void mapsUserContentImageTierLeavingDefaultToSettings() {
-    HarnessUserMessageContentDTO attachment =
-        new HarnessUserMessageContentDTO.AttachmentDTO(idText(70), null);
-    assertNull(
-        assertInstanceOf(AttachmentMessageContent.class, mapContent(attachment)).imageTier());
-
-    attachment =
-        new HarnessUserMessageContentDTO.AttachmentDTO(idText(70), HarnessImageInputTier.P1080);
-    assertEquals(
-        ImageInputTier.P1080,
-        assertInstanceOf(AttachmentMessageContent.class, mapContent(attachment)).imageTier());
-
-    HarnessUserMessageContentDTO resource =
-        new HarnessUserMessageContentDTO.ResourceDTO(idText(71), "photo.png", null, null);
-    ResourceMessageContent defaultTier =
-        assertInstanceOf(ResourceMessageContent.class, mapContent(resource));
-    assertNull(defaultTier.imageTier());
-    assertEquals("photo.png", defaultTier.name());
-
-    resource =
-        new HarnessUserMessageContentDTO.ResourceDTO(
-            idText(71), "photo.png", null, HarnessImageInputTier.ORIGINAL);
-    assertEquals(
-        ImageInputTier.ORIGINAL,
-        assertInstanceOf(ResourceMessageContent.class, mapContent(resource)).imageTier());
-  }
-
-  @Test
-  void rejectsInvalidUserContentShapes() {
-    // 必填字段、非空列表与 null 元素都必须 fail closed。
-    HarnessCommandCreateDTO command = userCommand("empty", List.of());
+  void rejectsMissingRequiredStartFieldsAndMixedAppendShape() {
+    HarnessTurnSubmissionDTO missingStart =
+        new HarnessTurnSubmissionDTO(
+            null,
+            idText(4),
+            null,
+            null,
+            List.of(new HarnessUserMessageContentDTO.TextDTO("start")));
     assertThrows(
         DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(command)));
+        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), missingStart));
 
-    HarnessUserMessageContentDTO missingName =
-        new HarnessUserMessageContentDTO.ResourceDTO(idText(71), null, null, null);
+    HarnessTurnSubmissionDTO mixedAppend =
+        new HarnessTurnSubmissionDTO(
+            idText(3),
+            null,
+            null,
+            idText(5),
+            List.of(new HarnessUserMessageContentDTO.TextDTO("append")));
     assertThrows(
         DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(userCommand("missing-name", List.of(missingName)))));
+        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), mixedAppend));
 
-    HarnessCommandCreateDTO nullContent =
-        userCommand("null-content", Arrays.asList((HarnessUserMessageContentDTO) null));
+    HarnessTurnSubmissionDTO emptyContents =
+        new HarnessTurnSubmissionDTO(idText(3), idText(4), null, null, List.of());
     assertThrows(
         DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(
-                THREAD_ID, threadBatch(nullContent)));
-  }
-
-  @Test
-  void rejectsCrossCommandFieldsAndMissingPayloads() {
-    // 每个 command variant 只能携带自己的字段；必填 payload 缺失必须拒绝。
-    HarnessCommandCreateDTO blankEnvironment =
-        new HarnessCommandCreateDTO.SetEnvironmentDTO(idText(50), " ");
-    assertCommandRejected(blankEnvironment);
-    HarnessCommandCreateDTO slashEnvironment =
-        new HarnessCommandCreateDTO.SetEnvironmentDTO(idText(51), "a/b");
-    assertCommandRejected(slashEnvironment);
-
-    HarnessCommandCreateDTO missingExecution =
-        new HarnessCommandCreateDTO.SetExecutionDTO(idText(53), null);
-    assertCommandRejected(missingExecution);
-  }
-
-  @Test
-  void rejectsNullBatchMembersAndControlBodies() {
-    // mapper 自身必须拒绝缺失 command list、null command 与缺失控制请求体。
-    assertThrows(
-        DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(THREAD_ID, null));
-
-    HarnessThreadCommandBatchDTO missingCommands = threadBatch(userCommand("user"));
-    missingCommands.setCommands(null);
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(THREAD_ID, missingCommands));
-
-    HarnessThreadCommandBatchDTO nullCommand = threadBatch(userCommand("user"));
-    nullCommand.setCommands(Arrays.asList((HarnessCommandCreateDTO) null));
-    assertThrows(
-        DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toAcceptThreadCommandsCommand(THREAD_ID, nullCommand));
-
-    assertThrows(
-        DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toCompactThreadCommand(THREAD_ID, null));
-    assertThrows(
-        DomainException.class, () -> HarnessRuntimeRequestMapper.toStopCommand(THREAD_ID, null));
-    assertThrows(
-        DomainException.class,
-        () -> HarnessRuntimeRequestMapper.toSetThreadYoloCommand(THREAD_ID, null));
-    assertThrows(
-        DomainException.class,
-        () ->
-            HarnessRuntimeRequestMapper.toToolApprovalCommand(THREAD_ID, idText(31), null, "user"));
+        () -> HarnessRuntimeRequestMapper.toTurnSubmission(idText(1), idText(2), emptyContents));
   }
 }

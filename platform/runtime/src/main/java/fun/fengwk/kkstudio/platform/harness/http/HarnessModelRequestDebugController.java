@@ -12,7 +12,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -26,13 +26,13 @@ import java.util.UUID;
 public class HarnessModelRequestDebugController {
 
   private final ModelRequestDebugService modelRequestDebugService;
-  private final ResourceAccess resourceAccess;
+  private final HarnessVisibility visibility;
 
   public HarnessModelRequestDebugController(
-      ModelRequestDebugService modelRequestDebugService, ResourceAccess resourceAccess) {
+      ModelRequestDebugService modelRequestDebugService, HarnessVisibility visibility) {
     this.modelRequestDebugService =
         Objects.requireNonNull(modelRequestDebugService, "modelRequestDebugService");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.visibility = Objects.requireNonNull(visibility, "visibility");
   }
 
   @PostMapping("/{threadId}/model-request-debug")
@@ -41,7 +41,7 @@ public class HarnessModelRequestDebugController {
       @PathVariable UUID threadId,
       @RequestBody HarnessModelRequestDebugRequestDTO request,
       StudioPrincipal principal) {
-    resourceAccess.requireThread(principal, threadId);
+    visibility.requireThread(principal, threadId);
     HarnessRuntimeRequestMapper.ModelRequestDebugSelection selection =
         HarnessRuntimeRequestMapper.toModelRequestDebugSelection(request);
     return modelRequestDebugService.getModelRequestDebug(

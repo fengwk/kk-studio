@@ -32,7 +32,7 @@ class SpawnRequestTest {
   private static final UUID HEAD = id(4);
   private static final UUID TICKET = id(5);
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("agent", new ExecutionSelection("fake", "{}"));
 
   @Test
   void acceptsNewRootChildSettleAndContinuationTickets() {

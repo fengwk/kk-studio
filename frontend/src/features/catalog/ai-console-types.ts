@@ -3,7 +3,6 @@ import type {
   ModelDTO,
   ModelInputModality,
   ModelPricingDTO,
-  HarnessExecutionSelectionDTO,
   PromptCacheRetention,
   ProviderType,
 } from '@/shared/api/generated/contracts'
@@ -97,16 +96,21 @@ export interface ModelGroupDraft {
 export interface AgentDraft {
   name: string
   description: string
+  driver: string
   systemPrompt: string
-  execution?: HarnessExecutionSelectionDTO | null
-  /** 全局唯一逻辑模型名（单 Model 或组）。 */
-  model: string
-  /** 单 Model 的可选覆盖；组为空。 */
+  /** Stable Model UUID; empty means no default Model. */
+  defaultModelId: string
   variant: string
   tools: string[]
   /** Skill names resolved by the execution host; Studio does not validate their existence. */
   skills: string[]
-  subagents: string[]
+  /** Stable Agent UUIDs. */
+  subagentIds: string[]
+  runtime: string
+  model: string
+  effort: string
+  nativeAgent: string
+  launchArgs: string[]
 }
 
 export type ResourceModal =

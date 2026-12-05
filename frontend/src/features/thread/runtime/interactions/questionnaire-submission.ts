@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { ApplicationEventManager } from '@/shared/app-events/manager'
 import { isConflictError } from '@/shared/api/client'
 import { interactionService } from '@/shared/api/interaction-service'
+import { harnessService } from '@/shared/api/harness-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
 import { interactionDraftStore } from './interaction-draft-store'
@@ -44,12 +45,17 @@ export async function submitQuestionnaireAnswer({
 }): Promise<void> {
   interactionDraftStore.setSubmitting(interactionId, true)
   try {
+    const snapshot = await harnessService.getThreadSnapshot(threadId)
+    const turnId = snapshot.activeTurnId
+    if (!turnId) {
+      throw new Error('The active turn is unavailable')
+    }
     const res = await interactionService.submitToolInput(
       threadId,
       interactionId,
       declined
-        ? { type: 'DECLINE', submissionId }
-        : { type: 'ANSWER', submissionId, answers: answers ?? [] },
+        ? { type: 'DECLINE', submissionId, turnId }
+        : { type: 'ANSWER', submissionId, turnId, questionId: interactionId, answers: answers ?? [] },
     )
     // 提交成功，清理草稿并刷新 queries
     interactionDraftStore.clearDraft(interactionId)

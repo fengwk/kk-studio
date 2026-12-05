@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
-import { emptyAgentDraft } from '@/features/catalog/ai-agent-draft-codec'
 import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-codec'
 import { emptyModelDraft } from '@/features/catalog/ai-model-draft-codec'
 import { newVariantDraft } from '@/features/catalog/ai-resource-draft-primitives'
@@ -17,15 +16,11 @@ import {
 } from '@/features/catalog/ai-resource-form-validation'
 import { setLocale } from '@/shared/i18n'
 
-const EMPTY_AGENT_DRAFT = {
-  name: '',
-  description: '',
-  systemPrompt: '',
-  model: '',
-  variant: '',
-  tools: [],
-  skills: [],
-  subagents: [],
+const EMPTY_AGENT_DRAFT: AgentDraft = {
+  name: '', description: '', driver: 'builtin', systemPrompt: '',
+  defaultModelId: '00000000-0000-4000-8000-000000000001', variant: '',
+  tools: [], skills: [], subagentIds: [], runtime: '', model: '', effort: '',
+  nativeAgent: '', launchArgs: [],
 }
 
 function draft(overrides: Partial<ModelDraft> = {}): ModelDraft {
@@ -88,9 +83,8 @@ function model(overrides: Partial<ModelDraft> = {}): ModelDraft {
 
 function agent(overrides: Partial<AgentDraft> = {}): AgentDraft {
   return {
-    ...emptyAgentDraft(),
+    ...EMPTY_AGENT_DRAFT,
     name: 'agent',
-    model: 'minimax/model',
     variant: 'medium',
     ...overrides,
   }
@@ -659,7 +653,7 @@ describe('ai-resource-form-validation', () => {
       // 空 variant 是合法的「使用 model 默认」覆盖
       [agent({ tools: ['read', 'read'] }), 'tools'],
       [agent({ skills: ['dev', 'dev'] }), 'skills'],
-      [agent({ subagents: ['dev', 'dev'] }), 'subagents'],
+      [agent({ subagentIds: ['dev', 'dev'] }), 'subagentIds'],
     ] as Array<[AgentDraft, string]>)('maps invalid agent body %# to %s', (agentDraft, field) => {
       const result = validate({ kind: 'agent', mode: 'create' }, { agentDraft })
       expect(result.ok).toBe(false)
@@ -674,17 +668,17 @@ describe('ai-resource-form-validation', () => {
         'name',
       )
       expect(
-        validate({ kind: 'agent', mode: 'create' }, { agentDraft: agent({ model: '' }) }).fields,
-      ).toHaveProperty('model')
+        validate({ kind: 'agent', mode: 'create' }, { agentDraft: agent({ defaultModelId: '' }) }).fields,
+      ).toHaveProperty('defaultModelId')
     })
 
     it('requires a configured model on agent edit', () => {
       expect(
         validate(
           { kind: 'agent', mode: 'edit', name: 'assistant', expectedVersion: '1' },
-          { agentDraft: agent({ model: '' }) },
+          { agentDraft: agent({ defaultModelId: '' }) },
         ).fields,
-      ).toHaveProperty('model')
+      ).toHaveProperty('defaultModelId')
     })
   })
 })

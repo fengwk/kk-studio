@@ -21,15 +21,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
-import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandState;
@@ -72,11 +69,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -90,7 +83,6 @@ class PostgresqlSubagentContinuationTest {
   private HarnessRuntime runtime;
   private ThreadProcessor processor;
   private ScheduledExecutorService scheduler;
-  private final Map<UUID, List<String>> resolverEnvironments = new HashMap<>();
 
   @BeforeEach
   void setUp() {
@@ -100,9 +92,6 @@ class PostgresqlSubagentContinuationTest {
         (threadId, rootSessionId, path, preparation) -> {
           TurnStartPayload start = (TurnStartPayload) path.openTurnStart().orElseThrow().payload();
           assertEquals(start.settings(), path.baseSettings());
-          resolverEnvironments
-              .computeIfAbsent(threadId, ignored -> new ArrayList<>())
-              .add(path.baseSettings().environmentName());
           return new TurnResolver.Resolved(succeededRequest(), 100_000, 16_384);
         };
     DriverRegistry registry = new DriverRegistry(List.of(builtinDriver(store, resolver)));
@@ -126,8 +115,7 @@ class PostgresqlSubagentContinuationTest {
   private record Delegation(AcceptedCommands parent, AcceptedCommands child, UUID firstJoin) {}
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        "agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null);
+    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   }
 
   private Delegation runningChild() {
@@ -359,181 +347,6 @@ class PostgresqlSubagentContinuationTest {
     assertEquals(receipts, notifications(parentId));
   }
 
-  @Test
-  void childTurnsFreezeTheRootEnvironmentAtEachSafeBoundary() {
-    // 根的 SET 只有经过安全边界才生效；正在执行的子 turn 不随之后的根设置变化。
-    BranchSettings rootSettings =
-        new BranchSettings(branchSettings().agentName(), branchSettings().execution(), "env-a");
-    AcceptedCommands parent =
-        runtime.acceptCommands(
-            new AcceptCommandsCommand(
-                new AcceptCommandsTarget.NewRootSession(
-                    UUID.randomUUID(), UUID.randomUUID(), rootSettings, false),
-                List.of(prompt("parent"))),
-            AcceptancePreflight.IDENTITY);
-    UUID parentId = parent.thread().id();
-    processNext(parentId);
-    finishModel(parentId, "parent final");
-    processNext(parentId);
-    AcceptedCommands child =
-        SpawnTestSupport.acceptAndJoin(
-            runtime,
-            new Child(
-                UUID.randomUUID(), UUID.randomUUID(), parentId, List.of(prompt("first task"))),
-            branchSettings(),
-            joinRequest(UUID.randomUUID(), parentId),
-            AcceptancePreflight.IDENTITY);
-    UUID childId = child.thread().id();
-    processNext(childId);
-    startModel(childId);
-    var firstStart = snapshot(childId).requireFullPath().openTurnStart().orElseThrow();
-    assertEquals("env-a", ((TurnStartPayload) firstStart.payload()).settings().environmentName());
-    assertEquals(List.of("env-a"), resolverEnvironments.get(childId));
-
-    SpawnTestSupport.acceptAndJoin(
-        runtime,
-        resume(childId, prompt("second task")),
-        joinRequest(UUID.randomUUID(), parentId),
-        AcceptancePreflight.IDENTITY);
-    processNext(childId); // 消费忙时 wake，不改变已冻结的调用。
-    ThreadState root = snapshot(parentId).thread();
-    runtime.acceptCommands(
-        new AcceptCommandsCommand(
-            new AcceptCommandsTarget.Thread(
-                parentId, root.headEntryId(), root.nextCommandSequence()),
-            List.of(environment("env-b"))),
-        AcceptancePreflight.IDENTITY);
-    assertEquals("env-a", snapshot(parentId).entryState().baseSettings().environmentName());
-    processNext(parentId);
-    assertEquals("env-b", snapshot(parentId).entryState().baseSettings().environmentName());
-    processNext(parentId); // 应用设置后的根唤醒不产生回合。
-    assertEquals(firstStart, snapshot(childId).requireFullPath().openTurnStart().orElseThrow());
-    assertEquals(List.of("env-a"), resolverEnvironments.get(childId));
-
-    finishModel(childId, "first final");
-    processNext(childId);
-    processNext(childId); // 子 settings 前缀独立生效。
-    processNext(childId);
-    var secondPath = snapshot(childId).requireFullPath();
-    assertEquals(
-        "env-b",
-        ((TurnStartPayload) secondPath.openTurnStart().orElseThrow().payload())
-            .settings()
-            .environmentName());
-    assertTrue(secondPath.entries().contains(firstStart));
-    assertEquals(List.of("env-a", "env-b"), resolverEnvironments.get(childId));
-  }
-
-  @Test
-  void childEnvironmentCommandsAndSpawnSettingsAreRejectedWithoutWrites() {
-    Delegation delegation = runningChild();
-    UUID parentId = delegation.parent().thread().id();
-    UUID childId = delegation.child().thread().id();
-    ThreadSnapshot before = snapshot(childId);
-    List<ThreadCommand> beforeCommands = commands(childId);
-    // null 也是显式清除环境，不能绕过子线程限制。
-    for (String value : Arrays.asList("env-b", null)) {
-      NewThreadCommand set = environment(value);
-      ThreadState child = snapshot(childId).thread();
-      AcceptCommandsCommand direct =
-          new AcceptCommandsCommand(
-              new AcceptCommandsTarget.Thread(
-                  childId, child.headEntryId(), child.nextCommandSequence()),
-              List.of(set, prompt("direct")));
-      assertThrows(
-          DomainException.class,
-          () -> runtime.acceptCommands(direct, AcceptancePreflight.IDENTITY));
-      UUID continuationTicket = UUID.randomUUID();
-      // 子线程 spawn 的请求构造器先拒绝子线程环境命令，因此仍以 IllegalArgumentException 拒绝且不写 join。
-      assertThrows(
-          IllegalArgumentException.class,
-          () ->
-              SpawnTestSupport.acceptAndJoin(
-                  runtime,
-                  direct,
-                  joinRequest(continuationTicket, parentId),
-                  AcceptancePreflight.IDENTITY));
-      assertTrue(runtime.findJoin(continuationTicket).isEmpty());
-      UUID newTicket = UUID.randomUUID();
-      assertThrows(
-          IllegalArgumentException.class,
-          () ->
-              SpawnTestSupport.acceptAndJoin(
-                  runtime,
-                  new Child(
-                      UUID.randomUUID(),
-                      UUID.randomUUID(),
-                      parentId,
-                      List.of(set, prompt("new child"))),
-                  branchSettings(),
-                  joinRequest(newTicket, parentId),
-                  AcceptancePreflight.IDENTITY));
-      assertTrue(runtime.findJoin(newTicket).isEmpty());
-      assertEquals(beforeCommands, commands(childId));
-      assertEquals(before, snapshot(childId));
-    }
-    // 即使 preflight 保留了原请求身份，也不能将合法输入替换成子线程环境命令。
-    AcceptancePreflight rewrite =
-        (session, commands, copied, branchSettings) ->
-            List.of(commands.getFirst().withPayload(new SetEnvironmentCommandPayload(null)));
-    ThreadState child = before.thread();
-    assertThrows(
-        DomainException.class,
-        () ->
-            runtime.acceptCommands(
-                new AcceptCommandsCommand(
-                    new AcceptCommandsTarget.Thread(
-                        childId, child.headEntryId(), child.nextCommandSequence()),
-                    List.of(prompt("rewritten"))),
-                rewrite));
-    UUID rewrittenTicket = UUID.randomUUID();
-    assertThrows(
-        DomainException.class,
-        () ->
-            SpawnTestSupport.acceptAndJoin(
-                runtime,
-                new Child(
-                    UUID.randomUUID(),
-                    UUID.randomUUID(),
-                    parentId,
-                    List.of(prompt("rewritten new child"))),
-                branchSettings(),
-                joinRequest(rewrittenTicket, parentId),
-                rewrite));
-    assertTrue(runtime.findJoin(rewrittenTicket).isEmpty());
-    assertEquals(beforeCommands, commands(childId));
-    assertEquals(before, snapshot(childId));
-    BranchSettings selected =
-        new BranchSettings(branchSettings().agentName(), branchSettings().execution(), "env-b");
-    Ticket ticket = joinRequest(UUID.randomUUID(), parentId);
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            SpawnTestSupport.request(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                selected,
-                List.of(prompt("new child")),
-                null,
-                false,
-                ticket));
-    assertThrows(
-        IllegalArgumentException.class,
-        () ->
-            SpawnTestSupport.request(
-                childId,
-                null,
-                selected,
-                List.of(prompt("continuation")),
-                new SpawnRequest.Continuation(
-                    before.thread().headEntryId(), before.thread().nextCommandSequence()),
-                false,
-                ticket));
-    assertEquals(beforeCommands, commands(childId));
-    assertEquals(before, snapshot(childId));
-    assertTrue(runtime.findJoin(ticket.invocationId()).isEmpty());
-  }
-
   private void assertUnmatchedWithoutReceipts(Delegation delegation, UUID secondJoin) {
     for (UUID invocation : List.of(delegation.firstJoin(), secondJoin)) {
       assertFalse(join(invocation).matched());
@@ -546,10 +359,6 @@ class PostgresqlSubagentContinuationTest {
   private static NewThreadCommand prompt(String text) {
     return new NewThreadCommand(
         new CustomMessageCommandPayload(AgentMessage.user(text)), UUID.randomUUID());
-  }
-
-  private static NewThreadCommand environment(String name) {
-    return new NewThreadCommand(new SetEnvironmentCommandPayload(name), UUID.randomUUID());
   }
 
   private AcceptCommandsCommand resume(UUID childId, NewThreadCommand prompt) {

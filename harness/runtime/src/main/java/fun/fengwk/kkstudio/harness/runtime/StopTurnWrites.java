@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
@@ -63,7 +64,8 @@ final class StopTurnWrites {
       EntryPath path,
       List<ThreadCommand> queuedNotifications,
       UUID stopRequestId,
-      Instant now) {
+      Instant now,
+      TurnIdentity identity) {
     Optional<Entry> openTurn = path.openTurnStart();
     if (isForeignOpenTurn(path, thread.id())) {
       if (queuedNotifications.isEmpty()) {
@@ -85,7 +87,8 @@ final class StopTurnWrites {
           tx.entries().loadPath(notifications.headEntryId()),
           stopRequestId,
           now,
-          notifications.inputThroughSequence());
+          notifications.inputThroughSequence(),
+          identity);
     }
     EntryPath base = path;
     if (openTurn.isPresent()) {
@@ -101,7 +104,8 @@ final class StopTurnWrites {
       // boundary Turn 承载 durable 停止事实。
       base = normalizeOpenTurn(tx, path, now);
     }
-    return appendStopBoundaryTurn(tx, thread, base, stopRequestId, now);
+    return appendStopBoundaryTurn(
+        tx, thread, base, stopRequestId, now, thread.inputThroughSequence(), identity);
   }
 
   /** 本 Thread 拥有、且无 live Invocation 的 open Turn：在其内部收尾，绝不新增 TURN_START。 */
@@ -147,18 +151,9 @@ final class StopTurnWrites {
       ThreadState thread,
       EntryPath path,
       UUID stopRequestId,
-      Instant now) {
-    return appendStopBoundaryTurn(
-        tx, thread, path, stopRequestId, now, thread.inputThroughSequence());
-  }
-
-  private static NodeStop appendStopBoundaryTurn(
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryPath path,
-      UUID stopRequestId,
       Instant now,
-      long inputThroughSequence) {
+      long inputThroughSequence,
+      TurnIdentity identity) {
     UUID sessionId = path.root().sessionId();
     UUID turnStartId = tx.nextId();
     tx.entries()
@@ -167,7 +162,16 @@ final class StopTurnWrites {
                 turnStartId,
                 sessionId,
                 path.head().id(),
-                new TurnStartPayload(TurnStartReason.STOP, path.baseSettings(), thread.id()),
+                new TurnStartPayload(
+                    TurnStartReason.STOP,
+                    path.baseSettings(),
+                    thread.id(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    identity),
                 now));
     UUID barrierId = insertCancelBarrier(tx, sessionId, turnStartId, now);
     UUID turnEndId = tx.nextId();
@@ -221,7 +225,8 @@ final class StopTurnWrites {
       ThreadState thread,
       EntryPath path,
       UUID stopRequestId,
-      Instant now) {
+      Instant now,
+      TurnIdentity identity) {
     UUID sessionId = path.root().sessionId();
     UUID turnStartId = tx.nextId();
     tx.entries()
@@ -230,7 +235,16 @@ final class StopTurnWrites {
                 turnStartId,
                 sessionId,
                 path.head().id(),
-                continuationBarrierStart(thread, path),
+                new TurnStartPayload(
+                    TurnStartReason.CONTINUATION,
+                    path.baseSettings(),
+                    thread.id(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    identity),
                 now));
     UUID barrierId = tx.nextId();
     tx.entries()
@@ -249,11 +263,6 @@ final class StopTurnWrites {
     ThreadState stopped = advanceStopped(thread, turnEndId, now);
     tx.threads().update(stopped);
     return new NodeStop(stopped, turnEndId);
-  }
-
-  /** Creates the durable cancellation barrier for a pending model continuation. */
-  private static TurnStartPayload continuationBarrierStart(ThreadState thread, EntryPath path) {
-    return new TurnStartPayload(TurnStartReason.CONTINUATION, path.baseSettings(), thread.id());
   }
 
   /** 活动 generation 的停止边界：由 Driver 提供 barrier，缺失时只允许复用已有 assistant 结果。 */

@@ -33,7 +33,6 @@ function sampleDebug(): HarnessModelRequestDebugDTO {
         provenance: 'builtin:read',
       },
     ],
-    skills: [],
     subagents: [
       {
         name: 'helper',

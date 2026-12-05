@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.harness.runtime.thread.command;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandPayload;
@@ -17,7 +16,7 @@ import java.util.UUID;
 /**
  * queued Thread command harvest 的纯 reducer。
  *
- * <p>本 reducer 仅应用 typed 字段变更。Environment quiescence 以及所有 persistence/CAS 决策都不在本类内。
+ * <p>本 reducer 仅应用 typed 字段变更；所有 persistence/CAS 决策都不在本类内。
  *
  * <p>SET_* 只改变快照，不产生提醒。CONTINUATION 只消费 SET_*。
  */
@@ -59,8 +58,6 @@ public final class CommandHarvestReducer {
         case NotificationCommandPayload ignored -> {}
         case SetExecutionCommandPayload value -> settings =
             settings.withExecution(value.execution());
-        case SetEnvironmentCommandPayload value -> settings =
-            settings.withEnvironmentName(value.environmentName());
       }
     }
     return settings;

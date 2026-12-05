@@ -11,9 +11,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
 import fun.fengwk.kkstudio.harness.api.thread.SetThreadYoloCommand;
-import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessExecutionAbandonDTO;
@@ -138,7 +138,8 @@ public class HarnessThreadController {
       StudioPrincipal principal) {
     SetThreadYoloCommand command =
         HarnessRuntimeRequestMapper.toSetThreadYoloCommand(threadId.toString(), request);
-    return threadService.updateYolo(principal, command);
+    UUID turnId = HarnessRuntimeRequestMapper.toTurnYoloTurnId(request);
+    return threadService.updateYolo(principal, command, turnId);
   }
 
   /** 停止当前 Thread 与完整后代，返回聚合回执（stopRequestId + version CAS 幂等）。 */
@@ -148,7 +149,9 @@ public class HarnessThreadController {
       @PathVariable UUID threadId,
       @RequestBody HarnessThreadStopDTO request,
       StudioPrincipal principal) {
-    StopCommand command = HarnessRuntimeRequestMapper.toStopCommand(threadId.toString(), request);
+    TurnStopCommand command =
+        HarnessRuntimeRequestMapper.toTurnStopCommand(
+            threadId.toString(), request, principal.userId());
     return threadService.stop(principal, command);
   }
 
@@ -167,7 +170,7 @@ public class HarnessThreadController {
     return HarnessRuntimeResponseMapper.toToolInvocationDto(
         interactionService.decideApproval(
             principal,
-            HarnessRuntimeRequestMapper.toToolApprovalCommand(
+            HarnessRuntimeRequestMapper.toTurnToolApprovalCommand(
                 threadId.toString(), toolInvocationId.toString(), request, operator)));
   }
 }

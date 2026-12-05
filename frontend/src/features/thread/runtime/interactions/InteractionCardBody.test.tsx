@@ -41,6 +41,9 @@ it('renders and submits a long questionnaire without truncating questions, optio
     threadId: 'th-1', toolInvocationId: 'int-long', submissionId: 'sub-long',
     actor: 'local-user', acceptedAt: 1790467200000, materialized: false,
   })
+  vi.spyOn(harnessService, 'getThreadSnapshot').mockResolvedValue({
+    activeTurnId: 'turn-th-1',
+  } as never)
   const item: InteractionDTO = {
     type: 'INPUT', rootThreadId: 'root',
     toolInvocationId: 'int-long', threadId: 'th-1', sessionId: 's-1',
@@ -90,7 +93,9 @@ it('renders and submits a long questionnaire without truncating questions, optio
   const [threadId, toolInvocationId, body] = submit.mock.calls[0]!
   expect(threadId).toBe('th-1')
   expect(toolInvocationId).toBe('int-long')
-  expect(body).toMatchObject({ type: 'ANSWER' })
+  expect(body).toMatchObject({
+    type: 'ANSWER', questionId: 'int-long', turnId: 'turn-th-1',
+  })
   const answers = body.type === 'ANSWER' ? body.answers : []
   expect(answers).toHaveLength(LONG_QUESTION_COUNT)
   expect(answers).toEqual(Array.from({ length: LONG_QUESTION_COUNT }, () => [LONG_ANSWER]))

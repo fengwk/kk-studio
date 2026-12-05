@@ -3,13 +3,13 @@ package fun.fengwk.kkstudio.platform.harness.http;
 import tools.jackson.databind.JsonNode;
 
 import fun.fengwk.kkstudio.common.json.StrictJson;
-import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.CancelledThreadInput;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.ManualCompactionAvailability;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.dto.HarnessAcceptedCommandsDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAgentMessageContentDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessAssistantErrorDTO;
@@ -138,8 +137,6 @@ public final class HarnessRuntimeResponseMapper {
     HarnessBranchSettingsDTO dto = new HarnessBranchSettingsDTO();
     dto.setAgentName(settings.agentName());
     dto.setExecution(toExecutionSelectionDto(settings.execution()));
-    // Environment 引用平铺为 nullable canonical name；null 显式保留（@JsonInclude(ALWAYS)）。
-    dto.setEnvironmentName(settings.environmentName());
     return dto;
   }
 
@@ -303,6 +300,12 @@ public final class HarnessRuntimeResponseMapper {
             entry -> toEntryDto(entry, usageCosts.get(entry.id()))));
     dto.setQueuedCommands(
         mapAll(snapshot.queuedCommands(), HarnessRuntimeResponseMapper::toCommandDto));
+    var turn =
+        TurnIdentity.active(snapshot.thread(), snapshot.entryState(), snapshot.queuedCommands());
+    if (turn != null) {
+      dto.setActiveTurnId(turn.turnId().toString());
+      dto.setCurrentActorId(turn.actorId().toString());
+    }
     GenerationProjection generation = snapshot.generation();
     dto.setActiveAssistantOutput(
         generation == null ? null : toActiveAssistantOutputDto(generation));
@@ -334,26 +337,6 @@ public final class HarnessRuntimeResponseMapper {
     dto.setSessionId(session.id().toString());
     dto.setName(session.name());
     dto.setCreatedAt(session.createdAt());
-    return dto;
-  }
-
-  /** 映射命令接受结果，并使用接受后重新读取的当前 Thread snapshot 投影 Thread。 */
-  public static HarnessAcceptedCommandsDTO toAcceptedCommandsDto(
-      AcceptedCommands accepted, ThreadSnapshot currentSnapshot) {
-    Objects.requireNonNull(accepted, "accepted");
-    Objects.requireNonNull(currentSnapshot, "currentSnapshot");
-    requireSameThread(
-        accepted.thread().id(),
-        currentSnapshot,
-        "accepted result and current snapshot thread do not match");
-    HarnessAcceptedCommandsDTO dto = new HarnessAcceptedCommandsDTO();
-    dto.setSession(toSessionDto(accepted.session()));
-    // 创建回执只回显 root entry 本身，它不是读取投影，因此显式不带费用。
-    dto.setRootEntry(toEntryDto(accepted.rootEntry(), null));
-    dto.setThread(toThreadDto(currentSnapshot));
-    dto.setAcceptedCommands(
-        mapAll(accepted.acceptedCommands(), HarnessRuntimeResponseMapper::toCommandDto));
-    dto.setReplayed(accepted.replayed());
     return dto;
   }
 

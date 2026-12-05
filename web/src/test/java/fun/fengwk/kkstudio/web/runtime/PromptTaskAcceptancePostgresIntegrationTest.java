@@ -37,7 +37,6 @@ import fun.fengwk.kkstudio.platform.harness.prompt.PluginPromptTaskService;
 import fun.fengwk.kkstudio.platform.harness.task.AgentBranchSettingsMaterializer;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptContent;
 import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptResources;
-import fun.fengwk.kkstudio.platform.plugin.prompt.PluginPromptTasks;
 import fun.fengwk.kkstudio.platform.storage.InMemoryS3StorageService;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -75,7 +74,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
   private static final String MEDIA_NAME = "tiny.png";
   private static final String MEDIA_TYPE = "image/png";
 
-  @Autowired private PluginPromptTasks promptTasks;
+  @Autowired private PluginPromptTaskService promptTasks;
   @Autowired private PluginPromptResources promptResources;
   @Autowired private HarnessRuntime runtime;
   @Autowired private AgentBranchSettingsMaterializer settingsMaterializer;
@@ -96,6 +95,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
     UUID taskId =
         promptTasks.submit(
+            agentOwnerUserId(),
             AGENT,
             SYSTEM_TEXT,
             List.of(
@@ -125,7 +125,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
 
     // durable 命令的 model-visible 形态与插件给定的顺序一致：前导 system reminder、插件文本、权威文件名 RESOURCE。
     assertEquals(
-        settingsMaterializer.materialize(AGENT),
+        settingsMaterializer.materialize(agentOwnerUserId(), AGENT),
         rootSettings(sessionId),
         "the task must accept the source prompt with the agent catalog settings");
     List<AgentMessageContent> contents = durablePromptContents(taskId);
@@ -155,7 +155,11 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertThrows(
         IllegalArgumentException.class,
         () ->
-            promptTasks.submit(AGENT, SYSTEM_TEXT, List.of(new PluginPromptContent.Media(forged))));
+            promptTasks.submit(
+                agentOwnerUserId(),
+                AGENT,
+                SYSTEM_TEXT,
+                List.of(new PluginPromptContent.Media(forged))));
 
     // 整体回滚：Session/Thread/Command/Join/Entry/引用都不留痕。
     assertEquals(sessions, countAll("harness_session"));
@@ -175,6 +179,7 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     PluginPromptResources.StagedResource staged = stageMedia();
     UUID taskId =
         promptTasks.submit(
+            agentOwnerUserId(),
             AGENT,
             SYSTEM_TEXT,
             List.of(
@@ -185,7 +190,11 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     NewThreadCommand durable = durablePromptCommand(staged, taskId);
     AcceptedCommands replayed =
         runtime.spawn(
-            taskSpawnRequest(sessionId, taskId, settingsMaterializer.materialize(AGENT), durable),
+            taskSpawnRequest(
+                sessionId,
+                taskId,
+                settingsMaterializer.materialize(agentOwnerUserId(), AGENT),
+                durable),
             failIfPromptPreflightRuns());
 
     assertTrue(
@@ -195,6 +204,10 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
     assertEquals(1, count("harness_thread_command", "thread_id", taskId));
     assertEquals(1, count("session_blob_ref", "session_id", sessionId));
     assertEquals(0, unreleasedUploads(staged.uploadId()));
+  }
+
+  private UUID agentOwnerUserId() {
+    return jdbc.queryForObject("select owner_user_id from agent where name = ?", UUID.class, AGENT);
   }
 
   private PluginPromptResources.StagedResource stageMedia() throws IOException {

@@ -28,6 +28,7 @@
 | 理解一次请求如何执行和恢复 | [系统设计](system-design.md) |
 | 使用 Canvas 资源与 Function | [Canvas](modules/canvas.md) |
 | 核对数据库关系、约束与基线 | [Schema](modules/schema.md)及 [`V1__schema.sql`](../schema/src/main/resources/db/migration/V1__schema.sql) |
+| 理解 Provider、Model、Agent 的用户归属、存储与 HTTP 投影 | [Platform Catalog](modules/catalog.md) |
 | 判断用户被分配了什么、谁可以使用环境和模型 | [账号关联与资源归属](modules/schema.md#账号关联与资源归属)与 [成员使用路径](workspace-membership.md#从登录到使用执行资源) |
 | 评审 Agent 工作站整体重构（目标设计） | [整体架构重构方案](architecture-refactor.md)、[完整重构执行计划：并行分工、验收与发布](architecture-refactor-execution.md) |
 | 报告安全漏洞 | [Security Policy](../SECURITY.md) |
@@ -59,6 +60,7 @@
 | 文档 | 回答的问题 |
 | --- | --- |
 | [Platform](modules/platform.md) | Catalog、Plugin、工作区归属、Storage、Environment 与外部系统如何编排？ |
+| [Platform Catalog](modules/catalog.md) | Provider、Model、Agent 如何按用户存储、关联并投影为 HTTP 与工作区选择数据？ |
 | [Platform Plugin API](modules/platform-plugin-api.md) | 构建期 Plugin 与宿主共享哪些纯 SPI、实例如何按类型交出产品域贡献、凭据与资源端口契约是什么？ |
 | [Plugins](modules/plugins.md) | 内置的 ComfyUI、Media、MiniMax Mavis 和 OpenCLI 插件如何配置、认证与提供能力？ |
 | [Schema](modules/schema.md) | 唯一 Flyway baseline、表关系、seed 与数据库约束是什么？ |

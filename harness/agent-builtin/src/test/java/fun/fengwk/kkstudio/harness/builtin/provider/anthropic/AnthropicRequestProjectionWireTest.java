@@ -491,7 +491,7 @@ class AnthropicRequestProjectionWireTest {
 
   private static BranchSettings settings() {
     return new BranchSettings(
-        "agent", BuiltinExecution.of(ModelSelection.model("claude-3-5-sonnet", "default")), null);
+        "agent", BuiltinExecution.of(ModelSelection.model("claude-3-5-sonnet", "default")));
   }
 
   private static MessagePayload user(String text) {

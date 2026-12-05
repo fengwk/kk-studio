@@ -31,9 +31,10 @@ function threadSnapshot(version = '43') {
       parentThreadId: null, headEntryId: HEAD_ID, version, yoloEnabled: false,
       nextCommandSequence: '1', status: 'IDLE', executionControl: 'RUNNABLE',
       branchSettings: {
-        agentName: 'agent', execution: { driver: 'builtin', settings: {} }, environmentName: null,
+        agentName: 'agent', execution: { driver: 'builtin', settings: {} },
       }, createdAt: 0, updatedAt: 0,
     },
+    activeTurnId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     baseEntryId: null, entries: [], queuedCommands: [], activeAssistantOutput: null,
     generationFailures: [], toolInvocations: [], stopReceipts: [], unconfirmedExecutions: [],
   }

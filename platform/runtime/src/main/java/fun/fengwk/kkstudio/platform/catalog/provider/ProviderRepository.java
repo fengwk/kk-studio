@@ -10,17 +10,21 @@ import fun.fengwk.kkstudio.platform.persistence.PostgresJdbcTypes;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
+import java.util.UUID;
 
-/** {@code provider} 的 JdbcClient 仓库；写入以 (name, version) 做原子 CAS。 */
+/** Owner-scoped JdbcClient repository for {@code provider}. */
 @Repository
 public class ProviderRepository {
 
   private static final String COLUMNS =
-      "name, description, provider_type, base_url, credential, config, version, created_at, updated_at";
+      "id, owner_user_id, name, description, provider_type, base_url, credential, config, "
+          + "version, created_at, updated_at";
 
   private static final RowMapper<Provider> ROW_MAPPER =
       (rs, rowNum) ->
           new Provider(
+              rs.getObject("id", UUID.class),
+              rs.getObject("owner_user_id", UUID.class),
               rs.getString("name"),
               rs.getString("description"),
               ProviderType.fromWireValue(rs.getString("provider_type")),
@@ -37,21 +41,43 @@ public class ProviderRepository {
     this.jdbcClient = Objects.requireNonNull(jdbcClient, "jdbcClient");
   }
 
-  /** 按 {@code name asc} 列出全部 provider（含凭据），用于一次性导出快照。 */
-  public List<Provider> listAll() {
+  /** Owner-scoped ordered export snapshot. */
+  public List<Provider> listAll(UUID ownerUserId) {
     return jdbcClient
-        .sql("select " + COLUMNS + " from provider order by name asc")
+        .sql(
+            "select "
+                + COLUMNS
+                + " from provider where owner_user_id = :ownerUserId order by name asc")
+        .param("ownerUserId", ownerUserId)
         .query(ROW_MAPPER)
         .list();
   }
 
-  public Provider getByName(String name) {
-    return findOne("select " + COLUMNS + " from provider where name = :name", name);
+  public Provider getByName(UUID ownerUserId, String name) {
+    return findOne(
+        "select " + COLUMNS + " from provider where owner_user_id = :ownerUserId and name = :name",
+        ownerUserId,
+        name);
   }
 
-  /** 返回有效的 provider 并持有其行锁，直到外层事务结束。 */
-  public Provider getByNameForUpdate(String name) {
-    return findOne("select " + COLUMNS + " from provider where name = :name for update", name);
+  /** Returns the owner-scoped row and holds its lock through the enclosing transaction. */
+  public Provider getByNameForUpdate(UUID ownerUserId, String name) {
+    return findOne(
+        "select "
+            + COLUMNS
+            + " from provider where owner_user_id = :ownerUserId and name = :name for update",
+        ownerUserId,
+        name);
+  }
+
+  public Provider getById(UUID ownerUserId, UUID id) {
+    return jdbcClient
+        .sql("select " + COLUMNS + " from provider where owner_user_id = :ownerUserId and id = :id")
+        .param("ownerUserId", ownerUserId)
+        .param("id", id)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 
   public boolean create(Provider provider) {
@@ -59,13 +85,15 @@ public class ProviderRepository {
             .sql(
                 """
                 insert into provider (
-                    name, description, provider_type, base_url, credential, config,
+                    id, owner_user_id, name, description, provider_type, base_url, credential, config,
                     created_at, updated_at, version
                 ) values (
-                    :name, :description, :providerType, :baseUrl, :credential,
+                    :id, :ownerUserId, :name, :description, :providerType, :baseUrl, :credential,
                     cast(:configJson as jsonb), current_timestamp, current_timestamp, 0
                 )
                 """)
+            .param("id", provider.id())
+            .param("ownerUserId", provider.ownerUserId())
             .param("name", provider.name())
             .param("description", provider.description())
             .param("providerType", provider.providerType().wireValue())
@@ -76,48 +104,50 @@ public class ProviderRepository {
         == 1;
   }
 
-  /** 基于 (name, expectedVersion) 的原子 CAS 更新。行被更新且版本恰好 +1 时返回 true；name 不存在或版本不再匹配时返回 false。 */
-  public boolean updateByName(Provider provider, long expectedVersion) {
+  /** Atomic CAS update scoped by owner and stable provider ID. */
+  public boolean updateById(Provider provider, long expectedVersion) {
     return jdbcClient
             .sql(
                 """
                 update provider
                 set description = :description, provider_type = :providerType,
-                    base_url = :baseUrl,
-                    credential = :credential, config = cast(:configJson as jsonb),
+                    base_url = :baseUrl, credential = :credential, config = cast(:configJson as jsonb),
                     updated_at = greatest(updated_at, current_timestamp), version = version + 1
-                where name = :name and version = :expectedVersion
+                where owner_user_id = :ownerUserId and id = :id and version = :expectedVersion
                 """)
             .param("description", provider.description())
             .param("providerType", provider.providerType().wireValue())
             .param("baseUrl", provider.baseUrl())
             .param("credential", provider.credential())
             .param("configJson", provider.configJson())
-            .param("name", provider.name())
+            .param("ownerUserId", provider.ownerUserId())
+            .param("id", provider.id())
             .param("expectedVersion", expectedVersion)
             .update()
         == 1;
   }
 
-  /** 基于 (name, expectedVersion) 的硬删除 CAS：行物理删除后同名立即可重建；返回 false 表示 name 缺失或 version 不匹配。 */
-  public boolean deleteByName(String name, long expectedVersion) {
+  public boolean deleteById(UUID ownerUserId, UUID id, long expectedVersion) {
     return jdbcClient
-            .sql("delete from provider where name = :name and version = :expectedVersion")
-            .param("name", name)
+            .sql(
+                """
+                delete from provider
+                where owner_user_id = :ownerUserId and id = :id and version = :expectedVersion
+                """)
+            .param("ownerUserId", ownerUserId)
+            .param("id", id)
             .param("expectedVersion", expectedVersion)
             .update()
         == 1;
   }
 
-  public boolean hasModels(String providerName) {
+  private Provider findOne(String sql, UUID ownerUserId, String name) {
     return jdbcClient
-        .sql("select exists (select 1 from model where provider_name = :providerName)")
-        .param("providerName", providerName)
-        .query(Boolean.class)
-        .single();
-  }
-
-  private Provider findOne(String sql, String name) {
-    return jdbcClient.sql(sql).param("name", name).query(ROW_MAPPER).optional().orElse(null);
+        .sql(sql)
+        .param("ownerUserId", ownerUserId)
+        .param("name", name)
+        .query(ROW_MAPPER)
+        .optional()
+        .orElse(null);
   }
 }

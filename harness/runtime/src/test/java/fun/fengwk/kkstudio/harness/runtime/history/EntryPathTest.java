@@ -1645,6 +1645,6 @@ class EntryPathTest {
   }
 
   private static BranchSettings settings(String agentName) {
-    return new BranchSettings(agentName, new ExecutionSelection("fake", "{}"), null);
+    return new BranchSettings(agentName, new ExecutionSelection("fake", "{}"));
   }
 }

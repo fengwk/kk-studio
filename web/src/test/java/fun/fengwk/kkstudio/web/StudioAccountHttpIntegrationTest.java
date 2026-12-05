@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,12 +26,25 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.model.ModelInputModality;
+import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelConfigDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelLimitDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
 import fun.fengwk.kkstudio.web.events.ClientWebSocketHandler;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -231,12 +245,39 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     MvcResult user = createUser(adminCookie, "http-user", "USER");
     String userCookieValue = sessionCookie(login("http-user", "password-123"));
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
-    for (String route : new String[] {"settings", "config-sync", "providers", "agents", "models"}) {
+    for (String route : new String[] {"settings", "config-sync"}) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())
           .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
     }
-    // Environments and plugin credentials are personal assets owned by the authenticated user.
+    // Catalog and environment routes are personal; ADMIN does not gain another owner's data.
+    String suffix = UUID.randomUUID().toString().substring(0, 8);
+    String userProvider = "user-provider-" + suffix;
+    String adminProvider = "admin-provider-" + suffix;
+    createProvider(userCookie, userProvider);
+    createProvider(adminCookie, adminProvider);
+    String userModel = "user-model-" + suffix;
+    String adminModel = "admin-model-" + suffix;
+    String userModelId = createModel(userCookie, userProvider, userModel);
+    String adminModelId = createModel(adminCookie, adminProvider, adminModel);
+    String userAgent = "user-agent-" + suffix;
+    String adminAgent = "admin-agent-" + suffix;
+    createAgent(userCookie, userAgent, userModelId);
+    createAgent(adminCookie, adminAgent, adminModelId);
+
+    assertTrue(hasNamedAsset(assetList(userCookie, "providers"), userProvider));
+    assertFalse(hasNamedAsset(assetList(userCookie, "providers"), adminProvider));
+    assertTrue(hasNamedAsset(assetList(adminCookie, "providers"), adminProvider));
+    assertFalse(hasNamedAsset(assetList(adminCookie, "providers"), userProvider));
+    assertTrue(hasNamedAsset(assetList(userCookie, "models"), userModel));
+    assertFalse(hasNamedAsset(assetList(userCookie, "models"), adminModel));
+    assertTrue(hasNamedAsset(assetList(adminCookie, "models"), adminModel));
+    assertFalse(hasNamedAsset(assetList(adminCookie, "models"), userModel));
+    assertTrue(hasNamedAsset(assetList(userCookie, "agents"), userAgent));
+    assertFalse(hasNamedAsset(assetList(userCookie, "agents"), adminAgent));
+    assertTrue(hasNamedAsset(assetList(adminCookie, "agents"), adminAgent));
+    assertFalse(hasNamedAsset(assetList(adminCookie, "agents"), userAgent));
+
     mvc.perform(get("/api/platform/environments").cookie(userCookie)).andExpect(status().isOk());
     mvc.perform(get("/api/me/plugins").cookie(userCookie))
         .andExpect(status().isOk())
@@ -245,6 +286,9 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     mvc.perform(get("/api/users").cookie(userCookie))
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.reason").value("ADMIN_REQUIRED"));
+    for (String route : new String[] {"providers", "agents", "models"}) {
+      mvc.perform(get("/api/platform/" + route).cookie(userCookie)).andExpect(status().isOk());
+    }
     for (String route : new String[] {"agent", "model", "environment"}) {
       mvc.perform(get("/api/platform/" + route + "-summaries").cookie(userCookie))
           .andExpect(status().isOk());
@@ -333,6 +377,98 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
         .andReturn()
         .getResponse()
         .getStatus();
+  }
+
+  private void createProvider(Cookie cookie, String name) throws Exception {
+    ObjectNode body = mapper.createObjectNode();
+    body.put("name", name);
+    body.put("providerType", "openai");
+    body.set(
+        "credential", mapper.createObjectNode().put("operation", "SET").put("value", "secret"));
+    mvc.perform(
+            post("/api/platform/providers")
+                .with(origin())
+                .cookie(cookie)
+                .contentType("application/json")
+                .content(mapper.writeValueAsString(body)))
+        .andExpect(status().isCreated());
+  }
+
+  private String createModel(Cookie cookie, String providerName, String name) throws Exception {
+    SingleModelCreateDTO model = new SingleModelCreateDTO();
+    model.setName(name);
+    model.setProviderName(providerName);
+    model.setModelId("test-model");
+    ModelConfigDTO config = new ModelConfigDTO();
+    ModelLimitDTO limit = new ModelLimitDTO();
+    limit.setContext(32768);
+    limit.setOutput(4096);
+    config.setLimit(limit);
+    ModelAbilitiesDTO abilities = new ModelAbilitiesDTO();
+    abilities.setTools(true);
+    abilities.setReasoning(false);
+    abilities.setInputModalities(List.of(ModelInputModality.TEXT));
+    config.setAbilities(abilities);
+    ModelPricingDTO pricing = new ModelPricingDTO();
+    ModelRateSetDTO base = new ModelRateSetDTO();
+    base.setInput(BigDecimal.ZERO);
+    base.setOutput(BigDecimal.ZERO);
+    base.setCacheRead(BigDecimal.ZERO);
+    base.setCacheWrite(BigDecimal.ZERO);
+    base.setCacheWriteByTtl(Map.of());
+    pricing.setBase(base);
+    pricing.setRules(List.of());
+    pricing.setChanges(List.of());
+    config.setPricing(pricing);
+    ModelVariantDTO variant = new ModelVariantDTO();
+    variant.setId("default");
+    variant.setPromptCacheRetention(PromptCacheRetention.NONE);
+    config.setVariants(List.of(variant));
+    config.setDefaultVariant("default");
+    model.setConfig(config);
+
+    MvcResult result =
+        mvc.perform(
+                post("/api/platform/models")
+                    .with(origin())
+                    .cookie(cookie)
+                    .contentType("application/json")
+                    .content(mapper.writeValueAsString(model)))
+            .andExpect(status().isCreated())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString()).path("id").asText();
+  }
+
+  private void createAgent(Cookie cookie, String name, String defaultModelId) throws Exception {
+    AgentCreateDTO agent = new AgentCreateDTO();
+    agent.setName(name);
+    agent.setDriver("builtin");
+    agent.setDefaultModelId(UUID.fromString(defaultModelId));
+    agent.setVariant("default");
+    mvc.perform(
+            post("/api/platform/agents")
+                .with(origin())
+                .cookie(cookie)
+                .contentType("application/json")
+                .content(mapper.writeValueAsString(agent)))
+        .andExpect(status().isCreated());
+  }
+
+  private JsonNode assetList(Cookie cookie, String route) throws Exception {
+    MvcResult result =
+        mvc.perform(get("/api/platform/" + route).cookie(cookie))
+            .andExpect(status().isOk())
+            .andReturn();
+    return mapper.readTree(result.getResponse().getContentAsString());
+  }
+
+  private static boolean hasNamedAsset(JsonNode assets, String name) {
+    for (JsonNode asset : assets) {
+      if (name.equals(asset.path("name").asText())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private MvcResult login(String username, String password) throws Exception {

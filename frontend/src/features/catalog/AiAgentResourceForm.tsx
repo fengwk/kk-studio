@@ -1,9 +1,10 @@
 import { useId } from 'react'
-import { Button } from '@/shared/ui/controls/Button'
-import { FieldError } from '@/shared/ui/controls/FieldError'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
+import { FieldError } from '@/shared/ui/controls/FieldError'
+import { joinDescribedBy, useFieldErrorId } from '@/shared/ui/controls/field-error'
+import { Select } from '@/shared/ui/controls/Select'
 import {
   agentCapabilityCandidates,
   isAgentModelUnavailable,
@@ -14,17 +15,12 @@ import {
   type CapabilityDirectory,
 } from '@/features/catalog/CapabilitySelectionPanels'
 import type { AgentDraft } from '@/features/catalog/ai-console-types'
-import { applyAgentModelSelection } from '@/features/catalog/ai-draft-normalizers'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
-import { ModelSelectionPicker } from '@/shared/ui/controls/ModelSelectionPicker'
-import { joinDescribedBy, useFieldErrorId } from '@/shared/ui/controls/field-error'
 import { useI18n } from '@/shared/i18n'
-import type {
-  AgentDTO,
-  ModelDTO,
-  ToolCatalogEntryDTO,
-} from '@/shared/api/generated/contracts'
+import type { AgentDTO, ModelDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 import './capability-picker.css'
+
+const LOCAL_RUNTIMES = ['claude', 'codex', 'opencode', 'pi', 'antigravity'] as const
 
 function toggleValue(items: string[], value: string): string[] {
   return items.includes(value) ? items.filter((item) => item !== value) : [...items, value]
@@ -50,19 +46,52 @@ export function AgentForm({
   onChange: (draft: AgentDraft) => void
 }) {
   const { t } = useI18n()
-  const driver = draft.execution?.driver ?? 'builtin'
-  const selectedModel = models.find((model) => model.name === draft.model)
-  const modelUnavailable = isAgentModelUnavailable(draft, models, mode)
   const nameId = useId()
+  const descriptionId = useId()
+  const driverId = useId()
+  const modelId = useId()
+  const variantId = useId()
+  const runtimeId = useId()
+  const runtimeModelId = useId()
+  const effortId = useId()
+  const nativeAgentId = useId()
+  const launchArgsId = useId()
+  const isBuiltin = draft.driver === 'builtin'
   const nameErrorId = useFieldErrorId(fieldErrors.name)
-  const modelErrorId = useFieldErrorId(fieldErrors.model)
+  const modelErrorId = useFieldErrorId(fieldErrors.defaultModelId)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
-  const skillsErrorId = useFieldErrorId(fieldErrors.skills)
+  const modelOptions = models.map((model) => ({ value: model.id, label: model.name }))
+  const modelUnavailable = isAgentModelUnavailable(draft, models, mode)
   const {
     tools: toolCandidates,
     selectedTools: visibleSelectedTools,
     subagents: subagentCandidates,
   } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents })
+
+  function changeDriver(driver: 'builtin' | 'local') {
+    if (driver === 'builtin') {
+      onChange({
+        ...draft,
+        driver,
+        runtime: '',
+        model: '',
+        effort: '',
+        nativeAgent: '',
+        launchArgs: [],
+      })
+    } else {
+      onChange({
+        ...draft,
+        driver,
+        defaultModelId: '',
+        variant: '',
+        systemPrompt: '',
+        tools: [],
+        skills: [],
+        subagentIds: [],
+      })
+    }
+  }
 
   return (
     <>
@@ -81,137 +110,145 @@ export function AgentForm({
           />
           {fieldErrors.name ? <FieldError id={nameErrorId}>{fieldErrors.name}</FieldError> : null}
         </div>
-        <label className="form-group">
-          <FieldLabel>{t('ai.catalog.form.description')}</FieldLabel>
-          {/* 多行描述：内部换行必须原样保留在 draft 与提交 payload 中。 */}
+        <div className="form-group">
+          <FieldLabel htmlFor={descriptionId}>{t('ai.catalog.form.description')}</FieldLabel>
           <TextArea
+            id={descriptionId}
             value={draft.description}
             onChange={(event) => onChange({ ...draft, description: event.target.value })}
             placeholder={t('ai.catalog.form.descriptionPlaceholder')}
             rows={2}
           />
-        </label>
-      </CatalogEditorSection>
-
-      <CatalogEditorSection name="execution">
-        {driver === 'builtin' ? (
-          <>
-            <div className={`form-group${fieldErrors.model ? ' is-error' : ''}`}>
-              <FieldLabel required>{t('ai.catalog.form.defaultModel')}</FieldLabel>
-              <ModelSelectionPicker
-                models={models}
-                modelName={draft.model}
-                variant={draft.variant.trim()}
-                modelLabel={t('ai.catalog.form.defaultModel')}
-                variantLabel={t('ai.catalog.form.defaultVariantOverride')}
-                variantFieldLabel={t('ai.catalog.form.defaultVariantOverride')}
-                allowModelGroup
-                showVariant
-                variantUnsetLabel={t('ai.catalog.form.useModelDefault')}
-                modelRequired
-                modelUnavailable={modelUnavailable}
-                variantUnavailable={modelUnavailable}
-                variantDisabled={selectedModel === undefined}
-                modelInvalid={Boolean(fieldErrors.model)}
-                variantInvalid={Boolean(fieldErrors.variant)}
-                modelDescribedBy={joinDescribedBy(
-                  modelUnavailable ? 'agent-model-identity-status' : undefined,
-                  modelErrorId,
-                )}
-                variantDescribedBy={joinDescribedBy(
-                  modelUnavailable ? 'agent-model-variant-status' : undefined,
-                  variantErrorId,
-                )}
-                onModelChange={(model) => {
-                  if (model !== draft.model) onChange(applyAgentModelSelection(draft, model, models))
-                }}
-                onVariantChange={(variant) => onChange({ ...draft, variant })}
-              />
-              {modelUnavailable ? (
-                <span id="agent-model-identity-status" className="inline-hint" role="status">
-                  {t('ai.catalog.form.unavailableIdentityHint')}
-                </span>
-              ) : null}
-              {fieldErrors.model ? <FieldError id={modelErrorId}>{fieldErrors.model}</FieldError> : null}
-            </div>
-            {modelUnavailable ? (
-              <span id="agent-model-variant-status" className="inline-hint" role="status">
-                {t('ai.catalog.form.unavailableModelVariants')}
-              </span>
-            ) : null}
-            {fieldErrors.variant ? (
-              <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError>
-            ) : null}
-            {models.length === 0 && (
-              <div className="inline-hint" role="status">
-                {t('ai.catalog.form.needModel')}
-              </div>
-            )}
-            {models.length > 0 && !draft.model && (
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  onChange(applyAgentModelSelection(draft, models[0].name, models))
-                }
-              >
-                {t('ai.catalog.form.fillFirstModel')}
-              </Button>
-            )}
-          </>
-        ) : null}
-      </CatalogEditorSection>
-
-      <CatalogEditorSection name="prompt">
-        {/* 区块标题已经说明了字段含义；控件用 aria-label 保留可访问名称，不再重复可见标签。 */}
+        </div>
         <div className="form-group">
-          <TextArea
-            aria-label={t('ai.catalog.form.systemPrompt')}
-            value={draft.systemPrompt}
-            onChange={(event) => onChange({ ...draft, systemPrompt: event.target.value })}
-            placeholder={t('ai.catalog.form.systemPromptPlaceholder')}
-            rows={4}
+          <FieldLabel required htmlFor={driverId}>{t('ai.catalog.form.agentDriver')}</FieldLabel>
+          <Select
+            id={driverId}
+            value={draft.driver}
+            options={[
+              { value: 'builtin', label: t('ai.catalog.form.agentDriverBuiltin') },
+              { value: 'local', label: t('ai.catalog.form.agentDriverLocal') },
+            ]}
+            onChange={(driver) => changeDriver(driver as 'builtin' | 'local')}
+            required
           />
         </div>
       </CatalogEditorSection>
 
-      <CatalogEditorSection name="capabilities">
-        <CapabilitySelectionPanel
-          label={t('ai.catalog.form.agentTools')}
-          searchLabel={t('ai.catalog.form.searchTools')}
-          options={toolCandidates}
-          selected={visibleSelectedTools}
-          emptyText={t('ai.catalog.form.noCandidateTools')}
-          directory={capabilityDirectories?.tools}
-          error={fieldErrors.tools}
-          onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
-        />
-        <label className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
-          <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
-          <TextArea
-            aria-label={t('ai.catalog.form.agentSkills')}
-            aria-describedby={skillsErrorId}
-            value={draft.skills.join('\n')}
-            onChange={(event) => onChange({
-              ...draft,
-              skills: event.target.value === '' ? [] : event.target.value.split('\n'),
-            })}
-            rows={3}
-          />
-          {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
-        </label>
-        <CapabilitySelectionPanel
-          label={t('ai.catalog.form.agentSubagents')}
-          searchLabel={t('ai.catalog.form.searchSubagents')}
-          options={subagentCandidates}
-          selected={draft.subagents}
-          emptyText={t('ai.catalog.form.noCandidateSubagents')}
-          directory={capabilityDirectories?.subagents}
-          error={fieldErrors.subagents}
-          onToggle={(value) =>
-            onChange({ ...draft, subagents: toggleValue(draft.subagents, value) })
-          }
-        />
-      </CatalogEditorSection>
+      {isBuiltin ? (
+        <>
+          <CatalogEditorSection name="execution">
+            <div className={`form-group${fieldErrors.defaultModelId ? ' is-error' : ''}`}>
+              <FieldLabel htmlFor={modelId}>{t('ai.catalog.form.defaultModel')}</FieldLabel>
+              <Select
+                id={modelId}
+                value={draft.defaultModelId}
+                options={[{ value: '', label: t('ai.catalog.form.noDefaultModel') }, ...modelOptions]}
+                placeholder={t('ai.catalog.form.defaultModel')}
+                onChange={(defaultModelId) => onChange({ ...draft, defaultModelId, variant: '' })}
+                aria-invalid={Boolean(fieldErrors.defaultModelId) || modelUnavailable}
+                aria-describedby={joinDescribedBy(modelUnavailable ? 'agent-model-identity-status' : undefined, modelErrorId)}
+              />
+              {modelUnavailable ? <span id="agent-model-identity-status" className="inline-hint" role="status">{t('ai.catalog.form.unavailableIdentityHint')}</span> : null}
+              {fieldErrors.defaultModelId ? <FieldError id={modelErrorId}>{fieldErrors.defaultModelId}</FieldError> : null}
+              {models.length === 0 ? <span className="inline-hint" role="status">{t('ai.catalog.form.needModel')}</span> : null}
+            </div>
+            <div className={`form-group${fieldErrors.variant ? ' is-error' : ''}`}>
+              <FieldLabel htmlFor={variantId}>{t('ai.catalog.form.defaultVariantOverride')}</FieldLabel>
+              <TextInput
+                id={variantId}
+                invalid={Boolean(fieldErrors.variant)}
+                aria-describedby={variantErrorId}
+                value={draft.variant}
+                onChange={(event) => onChange({ ...draft, variant: event.target.value })}
+                placeholder={t('ai.catalog.form.useModelDefault')}
+              />
+              {fieldErrors.variant ? <FieldError id={variantErrorId}>{fieldErrors.variant}</FieldError> : null}
+            </div>
+          </CatalogEditorSection>
+          <CatalogEditorSection name="prompt">
+            <div className="form-group">
+              <TextArea
+                aria-label={t('ai.catalog.form.systemPrompt')}
+                value={draft.systemPrompt}
+                onChange={(event) => onChange({ ...draft, systemPrompt: event.target.value })}
+                placeholder={t('ai.catalog.form.systemPromptPlaceholder')}
+                rows={4}
+              />
+            </div>
+          </CatalogEditorSection>
+          <CatalogEditorSection name="capabilities">
+            <CapabilitySelectionPanel
+              label={t('ai.catalog.form.agentTools')}
+              searchLabel={t('ai.catalog.form.searchTools')}
+              options={toolCandidates}
+              selected={visibleSelectedTools}
+              emptyText={t('ai.catalog.form.noCandidateTools')}
+              directory={capabilityDirectories?.tools}
+              error={fieldErrors.tools}
+              onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
+            />
+            <label className="form-group">
+              <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
+              <TextArea
+                aria-label={t('ai.catalog.form.agentSkills')}
+                value={draft.skills.join('\n')}
+                onChange={(event) => onChange({ ...draft, skills: event.target.value === '' ? [] : event.target.value.split('\n') })}
+                rows={3}
+              />
+            </label>
+            <CapabilitySelectionPanel
+              label={t('ai.catalog.form.agentSubagents')}
+              searchLabel={t('ai.catalog.form.searchSubagents')}
+              options={subagentCandidates}
+              selected={draft.subagentIds}
+              emptyText={t('ai.catalog.form.noCandidateSubagents')}
+              directory={capabilityDirectories?.subagents}
+              error={fieldErrors.subagentIds}
+              onToggle={(value) => onChange({ ...draft, subagentIds: toggleValue(draft.subagentIds, value) })}
+            />
+          </CatalogEditorSection>
+        </>
+      ) : (
+        <CatalogEditorSection name="execution">
+          <div className="form-group">
+            <FieldLabel required htmlFor={runtimeId}>{t('ai.catalog.form.agentRuntime')}</FieldLabel>
+            <Select
+              id={runtimeId}
+              value={draft.runtime}
+              placeholder={t('ai.catalog.form.agentRuntime')}
+              options={LOCAL_RUNTIMES.map((runtime) => ({ value: runtime, label: runtime }))}
+              onChange={(runtime) => onChange({ ...draft, runtime })}
+              required
+            />
+          </div>
+          <div className="form-group">
+            <FieldLabel htmlFor={runtimeModelId}>{t('ai.catalog.form.agentModel')}</FieldLabel>
+            <TextInput id={runtimeModelId} value={draft.model} onChange={(event) => onChange({ ...draft, model: event.target.value })} />
+          </div>
+          <div className="form-group">
+            <FieldLabel htmlFor={effortId}>{t('ai.catalog.form.agentEffort')}</FieldLabel>
+            <TextInput id={effortId} value={draft.effort} onChange={(event) => onChange({ ...draft, effort: event.target.value })} />
+          </div>
+          {draft.runtime === 'claude' ? (
+            <div className="form-group">
+              <FieldLabel htmlFor={nativeAgentId}>{t('ai.catalog.form.agentNativeAgent')}</FieldLabel>
+              <TextInput id={nativeAgentId} value={draft.nativeAgent} onChange={(event) => onChange({ ...draft, nativeAgent: event.target.value })} />
+            </div>
+          ) : null}
+          {draft.runtime !== 'pi' ? (
+            <div className="form-group">
+              <FieldLabel htmlFor={launchArgsId}>{t('ai.catalog.form.agentLaunchArgs')}</FieldLabel>
+              <TextArea
+                id={launchArgsId}
+                value={draft.launchArgs.join('\n')}
+                onChange={(event) => onChange({ ...draft, launchArgs: event.target.value === '' ? [] : event.target.value.split('\n') })}
+                rows={3}
+              />
+            </div>
+          ) : null}
+        </CatalogEditorSection>
+      )}
     </>
   )
 }

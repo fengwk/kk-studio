@@ -21,6 +21,7 @@ import { FIXTURE_MODELS } from './model-browser-fixtures'
 setLocale(new URLSearchParams(window.location.search).get('locale') === 'en-US' ? 'en-US' : 'zh-CN')
 
 const SAMPLE_PROVIDER: ProviderDTO = {
+  id: '00000000-0000-4000-8000-000000000040',
   name: 'openai',
   description: 'OpenAI 兼容端点',
   providerType: 'openai',
@@ -38,17 +39,28 @@ const SAMPLE_PROVIDER: ProviderDTO = {
 /** 离线工具目录：两个 provider kind，验证分组标题与搜索都基于真实候选。 */
 const SAMPLE_TOOLS: ToolCatalogEntryDTO[] = [
   { name: 'read', description: 'Read workspace files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } },
-  { name: 'web_search', description: 'Search the public web', provider: { kind: 'PLUGIN', id: 'search', name: 'Search plugin' } },
+  { name: 'web_search', description: 'Search the public web', provider: { kind: 'APP', id: 'search', name: 'Search plugin' } },
 ]
 
 /** 离线子代理目录：来源是全局 Agent 定义。 */
 const SAMPLE_AGENTS: AgentDTO[] = [
   {
+    id: '00000000-0000-4000-8000-000000000041',
     name: 'reviewer',
     description: 'Reviews pull requests',
+    driver: 'builtin',
     systemPrompt: null,
-    execution: null,
-    config: { tools: [], skills: [], subagents: [] },
+    defaultModelId: null,
+    variant: null,
+    tools: [],
+    skills: [],
+    subagentIds: [],
+    runtime: null,
+    model: null,
+    effort: null,
+    nativeAgent: null,
+    launchArgs: [],
+    archived: false,
     version: '1',
     createdAt: 0,
     updatedAt: 0,

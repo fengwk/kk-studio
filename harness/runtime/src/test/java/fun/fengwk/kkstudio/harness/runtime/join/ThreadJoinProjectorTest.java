@@ -11,7 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -72,7 +72,7 @@ class ThreadJoinProjectorTest {
   private static final String VALID_HASH =
       "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
   private static final BranchSettings SETTINGS =
-      new BranchSettings("assistant", new ExecutionSelection("fake", "{}"), null);
+      new BranchSettings("assistant", new ExecutionSelection("fake", "{}"));
   private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
   private static final Instant T1 = Instant.parse("2026-01-01T00:00:01Z");
   private static final Instant T2 = Instant.parse("2026-01-01T00:00:02Z");
@@ -1446,7 +1446,7 @@ class ThreadJoinProjectorTest {
 
   @Test
   void handlesOtherCommandPayloadTypesWithoutTextPrompt() {
-    // 测试意图：验证对于非消息命令（如 SetEnvironmentCommandPayload）投影时 prompt 为空字符串。
+    // 测试意图：验证对于非消息命令（如 SetExecutionCommandPayload）投影时 prompt 为空字符串。
     UUID turnStart = id(960);
     UUID user = id(961);
     UUID assistant = id(962);
@@ -1481,7 +1481,7 @@ class ThreadJoinProjectorTest {
               new ThreadCommand(
                   childThreadId,
                   1L,
-                  new SetEnvironmentCommandPayload("special-agent"),
+                  new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}")),
                   id(965),
                   VALID_HASH,
                   null,

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { HarnessThreadCommandBatchDTO } from '@/shared/api/contracts/ai-runtime'
 import { createBuiltinExecution } from '@/shared/api/contracts/ai-runtime'
 import {
   boundPendingStorageKey,
   clearBoundPendingMessage,
   loadBoundPendingMessage,
   saveBoundPendingMessage,
-  sameBatchRequestIdentity,
+  samePendingRequestIdentity,
   type BoundPendingMessage,
 } from './pending-request-store'
 
@@ -29,19 +28,14 @@ describe('pending-request-store', () => {
   const otherUserId = 'u-bob'
   const threadId = '11111111-2222-4333-8444-555555555555'
 
-  const boundBatchRequest: HarnessThreadCommandBatchDTO = {
-    commands: [
-      {
-        type: 'USER_MESSAGE',
-        idempotencyKey: 'cmd-bound-1',
-        contents: [{ type: 'TEXT', text: 'bound message content' }],
-      },
-    ],
-  }
-
   const boundPendingMessage: BoundPendingMessage = {
     threadId,
-    request: boundBatchRequest,
+    turnRequest: {
+      expectedHeadEntryId: 'head-1',
+      agentId: 'agent-1',
+      contents: [{ type: 'TEXT', text: 'bound message content' }],
+    },
+    idempotencyKey: 'turn-idempotency-1',
     targetDraft: {
       agentName: 'assistant',
       execution: createBuiltinExecution('MiniMax', 'default'),
@@ -66,15 +60,11 @@ describe('pending-request-store', () => {
     // 禁止同一用户不同 request 身份覆盖既有未决记录
     const conflictingBound: BoundPendingMessage = {
       ...boundPendingMessage,
-      request: {
-        ...boundBatchRequest,
-        commands: [
-          {
-            type: 'USER_MESSAGE',
-            idempotencyKey: 'cmd-bound-conflict',
-            contents: [{ type: 'TEXT', text: 'other' }],
-          },
-        ],
+      idempotencyKey: 'turn-idempotency-conflict',
+      turnRequest: {
+        expectedHeadEntryId: 'head-1',
+        agentId: 'agent-1',
+        contents: [{ type: 'TEXT', text: 'other' }],
       },
     }
     expect(() => saveBoundPendingMessage(userId, threadId, conflictingBound, storage)).toThrow(
@@ -93,10 +83,10 @@ describe('pending-request-store', () => {
     expect(recovered?.unknownOutcome).toBe(true)
 
     // 清除时比对 matchingRequest 且不影响其他用户
-    expect(clearBoundPendingMessage(userId, threadId, conflictingBound.request, storage)).toBe(false)
+    expect(clearBoundPendingMessage(userId, threadId, conflictingBound.idempotencyKey, storage)).toBe(false)
     expect(loadBoundPendingMessage(userId, threadId, storage)).not.toBeNull()
 
-    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.request, storage)).toBe(true)
+    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.idempotencyKey, storage)).toBe(true)
     expect(loadBoundPendingMessage(userId, threadId, storage)).toBeNull()
     expect(loadBoundPendingMessage(otherUserId, threadId, storage)).toEqual(conflictingBound)
   })
@@ -111,30 +101,15 @@ describe('pending-request-store', () => {
     // 2. 但异请求身份必须抛出 Conflict 错误
     const anotherRequest: BoundPendingMessage = {
       ...boundPendingMessage,
-      request: {
-        ...boundBatchRequest,
-        commands: [
-          {
-            type: 'USER_MESSAGE',
-            idempotencyKey: 'cmd-bound-unique-2',
-            contents: [{ type: 'TEXT', text: 'second' }],
-          },
-        ],
-      },
+      idempotencyKey: 'turn-idempotency-2',
     }
     expect(() => saveBoundPendingMessage(userId, threadId, anotherRequest, storage)).toThrow(/Conflict/)
 
   })
 
-  it('sameBatchRequestIdentity 准确比对 commands 幂等键', () => {
-    const reqA = { commands: [{ idempotencyKey: 'k1' }, { idempotencyKey: 'k2' }] }
-    const reqB = { commands: [{ idempotencyKey: 'k1' }, { idempotencyKey: 'k2' }] }
-    const reqC = { commands: [{ idempotencyKey: 'k1' }] }
-    const reqD = { commands: [{ idempotencyKey: 'k1' }, { idempotencyKey: 'k3' }] }
-
-    expect(sameBatchRequestIdentity(reqA, reqB)).toBe(true)
-    expect(sameBatchRequestIdentity(reqA, reqC)).toBe(false)
-    expect(sameBatchRequestIdentity(reqA, reqD)).toBe(false)
+  it('matches pending turns by their idempotency key', () => {
+    expect(samePendingRequestIdentity('turn-1', 'turn-1')).toBe(true)
+    expect(samePendingRequestIdentity('turn-1', 'turn-2')).toBe(false)
   })
 
   it('bound message 边界校验、损坏清理与回读验证', () => {
@@ -165,9 +140,9 @@ describe('pending-request-store', () => {
 
     // 4. clear 遇到坏数据或存储异常
     storage.setItem(key, 'bad-json')
-    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.request, storage)).toBe(true)
+    expect(clearBoundPendingMessage(userId, threadId, boundPendingMessage.idempotencyKey, storage)).toBe(true)
     // key 不存在时 clear 匹配请求直接返回 true
-    expect(clearBoundPendingMessage(userId, 'non-existent-thread', boundPendingMessage.request, storage)).toBe(true)
+    expect(clearBoundPendingMessage(userId, 'non-existent-thread', boundPendingMessage.idempotencyKey, storage)).toBe(true)
 
     const throwingStorage: Storage = {
       getItem: () => { throw new Error('SecurityError') },

@@ -30,7 +30,6 @@ function createSnapshot(queuedCommands: HarnessThreadSnapshotDTO['queuedCommands
       branchSettings: {
         agentName: 'worker',
         execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
-        environmentName: null,
       },
       createdAt: 1774958400,
       updatedAt: 1774958400,

@@ -146,7 +146,6 @@ final class AcceptCommandsControl {
     if (thread.kind() == ThreadKind.COMPACTION) {
       throw DomainException.validation("threadId", "COMPACTION threads do not accept input");
     }
-    AcceptCommandsValidation.requireRootForEnvironment(thread, commands);
     boolean genuineUserInput = AcceptCommandsValidation.isGenuineUserInput(commands);
     boolean cursorFreeBatch =
         ticket == null && AcceptCommandsCommand.isPureUserMessageBatch(commands);
@@ -182,7 +181,6 @@ final class AcceptCommandsControl {
     List<NewThreadCommand> prepared =
         preflight.prepare(session, commands, List.of(), currentSettings);
     AcceptCommandsValidation.requirePreflightShape(commands, prepared);
-    AcceptCommandsValidation.requireRootForEnvironment(thread, prepared);
     long nextSeq = thread.nextCommandSequence();
     List<ThreadCommand> allInserted = new ArrayList<>(prepared.size());
 
@@ -237,7 +235,6 @@ final class AcceptCommandsControl {
     List<NewThreadCommand> prepared =
         preflight.prepare(session, requests, List.of(), branchSettings);
     AcceptCommandsValidation.requirePreflightShape(requests, prepared);
-    AcceptCommandsValidation.requireRootForEnvironment(thread, prepared);
     List<ThreadCommand> inserted = new ArrayList<>(prepared.size());
     long nextSequence = thread.nextCommandSequence();
     for (int i = 0; i < prepared.size(); i++) {

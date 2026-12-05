@@ -21,6 +21,9 @@ import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -157,10 +160,10 @@ public final class HarnessRuntime {
    * cursor（否则 STALE_COMMAND_CURSOR），同事务调用 {@code preflight}（仅新 batch），预留连续 sequence 并请求 THREAD
    * Work。
    *
-   * <p>命令 batch 的 shape admission 对所有 target 一致：允许固定顺序（SET_MODEL -&gt; SET_ENVIRONMENT，每种至多一次） 的
-   * SET_* 前缀且必须全部位于消息之前，整体必须以<b>恰一条</b> user-like 输入结尾（USER_MESSAGE、USER 角色的 CUSTOM_MESSAGE）。运行时注入的
-   * reminder 也是 USER CUSTOM_MESSAGE，同样计入 user-like，因此 {@code [reminder, USER]} 是两条 user-like 而被拒。非法
-   * batch 是请求校验错误，抛 {@link DomainException}。
+   * <p>命令 batch 的 shape admission 对所有 target 一致：允许一条 SET_EXECUTION 配置前缀且必须位于消息之前，整体必须以<b>恰一条</b>
+   * user-like 输入结尾（USER_MESSAGE、USER 角色的 CUSTOM_MESSAGE）。运行时注入的 reminder 也是 USER
+   * CUSTOM_MESSAGE，同样计入 user-like，因此 {@code [reminder, USER]} 是两条 user-like 而被拒。非法 batch 是请求校验错误，抛
+   * {@link DomainException}。
    */
   public AcceptedCommands acceptCommands(
       AcceptCommandsCommand command, AcceptancePreflight preflight) {
@@ -183,6 +186,11 @@ public final class HarnessRuntime {
                 .find(rootThreadId)
                 .filter(thread -> thread.id().equals(thread.rootThreadId()))
                 .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
+  }
+
+  /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
+  public Optional<TurnIdentity> findAcceptedAppendAuthorization(TurnCommand.Append append) {
+    return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
   }
 
   /**
@@ -554,6 +562,20 @@ public final class HarnessRuntime {
     return commit.result();
   }
 
+  /** Stops only the specified actor-owned turn; its stopRequestId replay is turn-checked. */
+  public StopResult stopTurn(TurnStopCommand command) {
+    Objects.requireNonNull(command, "command");
+    StopControl.Commit commit =
+        stopControl.stop(
+            command,
+            stopped -> {
+              cancelLocalExecutions(
+                  driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
+              cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
+            });
+    return commit.result();
+  }
+
   /**
    * 用户显式放弃等待一个具体执行代次的退出确认。放弃是独立事实，不冒充物理退出，也不取消任何执行。
    *
@@ -581,6 +603,11 @@ public final class HarnessRuntime {
    * INPUT_SUBMISSION_MISMATCH；provenance 由触发 WAITING_INPUT 时的冻结 binding 决定，本入口绝不接受 approval。
    */
   public ToolInputAcceptance submitToolInput(ToolInputSubmissionCommand command) {
+    return toolInputControl.submit(command);
+  }
+
+  /** Answers the invocation identified by questionId only while its actor-owned turn is active. */
+  public ToolInputAcceptance submitTurnToolInput(TurnToolInputSubmissionCommand command) {
     return toolInputControl.submit(command);
   }
 
@@ -677,6 +704,11 @@ public final class HarnessRuntime {
    * decidedAt}，不要求当前 branch/status，不递增 version，不请求 Work）；任何不匹配均为 APPROVAL_DECISION_MISMATCH。
    */
   public ToolInvocation decideToolApproval(ToolApprovalCommand command) {
+    return toolInputControl.decideApproval(command);
+  }
+
+  /** Decides the specified invocation's approval only while its actor-owned turn is active. */
+  public ToolInvocation decideTurnToolApproval(TurnToolApprovalCommand command) {
     return toolInputControl.decideApproval(command);
   }
 

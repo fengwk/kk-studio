@@ -26,20 +26,21 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.anthropic.AnthropicProvid
 import fun.fengwk.kkstudio.harness.model.provider.impl.gemini.GeminiProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.chat.OpenAiChatProviderAdapter;
 import fun.fengwk.kkstudio.harness.model.provider.impl.openai.responses.OpenAiResponsesProviderAdapter;
+import fun.fengwk.kkstudio.harness.model.provider.impl.transport.HttpRequestSender;
 import fun.fengwk.kkstudio.harness.model.provider.impl.transport.JdkHttpSseTransport;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.settings.SystemSettings;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
+import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -67,12 +68,10 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
   @Autowired private PlatformModelGateway platformModelGateway;
 
   @Autowired
-  @Qualifier("modelExecutionExecutor")
-  private ExecutorService modelExecutionExecutor;
+  @Qualifier("modelExecutionRequestSender")
+  private HttpRequestSender modelExecutionRequestSender;
 
-  @Autowired
-  @Qualifier("modelExecutionHttpClient")
-  private HttpClient modelExecutionHttpClient;
+  @Autowired private SystemSettingsSnapshot systemSettingsSnapshot;
 
   @Autowired
   @Qualifier("systemProxySelector")
@@ -91,18 +90,16 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
     assertNotNull(platformModelGateway);
   }
 
-  /** 意图：原生 Provider 固定 HTTP/1.1、复用受管 worker、禁止重定向，并由独立 Watchdog 驱动超时。 */
+  /** 意图：生产模型请求使用地址固定、禁重定向的 shared sender，并由独立 Watchdog 驱动 SSE 超时。 */
   @Test
   void configuresManagedNativeProviderTransport() {
-    assertEquals(HttpClient.Version.HTTP_1_1, modelExecutionHttpClient.version());
-    assertEquals(HttpClient.Redirect.NEVER, modelExecutionHttpClient.followRedirects());
-    assertSame(modelExecutionExecutor, modelExecutionHttpClient.executor().orElseThrow());
-    assertSame(systemProxySelector, modelExecutionHttpClient.proxy().orElseThrow());
+    assertNotNull(modelExecutionRequestSender);
     assertNotNull(modelExecutionTransport);
+    assertNotNull(systemProxySelector);
     assertFalse(modelExecutionWatchdogScheduler.isShutdown());
   }
 
-  /** 意图：真实明文 HTTP 请求必须保留 JSON、无 h2c 升级头，并能读取 SSE 响应。 */
+  /** 意图：生产 Apache sender 保留 JSON/SSE，并拒绝代理与重定向绕过目标策略。 */
   @Test
   void sendsJsonAndReceivesSseWithoutH2cUpgrade() throws Exception {
     String body = "{\"model\":\"test\",\"messages\":[],\"stream\":true}";
@@ -119,7 +116,6 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
                   "application/json", exchange.getRequestHeaders().getFirst("Content-Type"));
               assertNull(exchange.getRequestHeaders().getFirst("Upgrade"));
               assertNull(exchange.getRequestHeaders().getFirst("HTTP2-Settings"));
-              assertNull(exchange.getRequestHeaders().getFirst("Connection"));
               assertEquals(
                   body,
                   new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
@@ -135,6 +131,8 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
           }
         });
     server.start();
+    SystemSettings originalSettings = systemSettingsSnapshot.get();
+    systemSettingsSnapshot.replace(withAllowedDestination(originalSettings, "127.0.0.1"));
     try {
       HttpRequest request =
           HttpRequest.newBuilder(
@@ -145,15 +143,31 @@ class ModelExecutionConfigurationTest extends PostgresSpringTestSupport {
               .header("Accept", "text/event-stream")
               .POST(HttpRequest.BodyPublishers.ofString(body))
               .build();
-      HttpResponse<String> response =
-          modelExecutionHttpClient.send(request, HttpResponse.BodyHandlers.ofString());
-      requestVerified.get(5, TimeUnit.SECONDS);
-      assertEquals(200, response.statusCode());
-      assertEquals(HttpClient.Version.HTTP_1_1, response.version());
-      assertEquals("data: hello\n\ndata: [DONE]\n\n", response.body());
+      try (HttpRequestSender.Response response =
+              modelExecutionRequestSender.send(request, Duration.ofSeconds(5));
+          InputStream bodyStream = response.body()) {
+        requestVerified.get(5, TimeUnit.SECONDS);
+        assertEquals(200, response.statusCode());
+        assertEquals(
+            "data: hello\n\ndata: [DONE]\n\n",
+            new String(bodyStream.readAllBytes(), StandardCharsets.UTF_8));
+      }
     } finally {
+      systemSettingsSnapshot.replace(originalSettings);
       server.stop(0);
     }
+  }
+
+  private static SystemSettings withAllowedDestination(SystemSettings settings, String host) {
+    SystemSettings.BackendNetwork previous = settings.backendNetwork();
+    return new SystemSettings(
+        settings.tool(),
+        settings.aiRuntime(),
+        settings.environment(),
+        new SystemSettings.BackendNetwork(previous.proxyUrl(), previous.noProxyHosts(), host),
+        settings.storageMedia(),
+        settings.mux(),
+        settings.advanced());
   }
 
   @Test

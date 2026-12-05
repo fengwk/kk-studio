@@ -23,9 +23,13 @@ public sealed interface HarnessToolInputDTO
   /** 客户端生成的稳定幂等键。 */
   UUID submissionId();
 
-  /** 按问题位置作答；内层 null 表示该题未填写。 */
-  record Answer(UUID submissionId, List<List<String>> answers) implements HarnessToolInputDTO {}
+  /** 必填活动回合 ID。 */
+  UUID turnId();
+
+  /** 按问题位置作答；questionId 必须等于路径中的 Builtin questionnaire invocation。 */
+  record Answer(UUID submissionId, UUID turnId, UUID questionId, List<List<String>> answers)
+      implements HarnessToolInputDTO {}
 
   /** 明确拒答；不携带任何答案。 */
-  record Decline(UUID submissionId) implements HarnessToolInputDTO {}
+  record Decline(UUID submissionId, UUID turnId) implements HarnessToolInputDTO {}
 }

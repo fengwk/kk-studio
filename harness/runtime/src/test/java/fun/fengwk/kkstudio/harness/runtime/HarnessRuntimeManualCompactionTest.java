@@ -1299,10 +1299,7 @@ class HarnessRuntimeManualCompactionTest {
               4096L,
               CONTEXT_WINDOW,
               MAX_OUTPUT_TOKENS,
-              new BranchSettings(
-                  "compaction",
-                  HarnessRuntimeTestSupport.executionSelection(),
-                  HarnessRuntimeTestSupport.settings().environmentName())));
+              new BranchSettings("compaction", HarnessRuntimeTestSupport.executionSelection())));
     }
   }
 }

@@ -6,8 +6,6 @@ import type {
 
 export type {
   EntryType,
-  HarnessCommandCreateDTO,
-  HarnessThreadCommandBatchDTO,
   HarnessUserMessageContentDTO,
 } from '@/shared/api/generated/contracts'
 

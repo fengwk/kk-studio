@@ -5,6 +5,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { harnessService } from '@/shared/api/harness-service'
 import { interactionService } from '@/shared/api/interaction-service'
 import { queryKeys } from '@/shared/lib/query-keys'
 import { ApplicationEventTestProvider } from '@/test-support/application-event-test-provider'
@@ -77,6 +78,9 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     interactionDraftStore.resetForTesting()
     vi.restoreAllMocks()
+    vi.spyOn(harnessService, 'getThreadSnapshot').mockImplementation(async (threadId) => ({
+      activeTurnId: `turn-${threadId}`,
+    } as never))
   })
 
   it('单选选项是单选组里唯一 Tab 停靠点，方向键移动焦点，空格与回车完成选择', async () => {
@@ -278,6 +282,7 @@ describe('QuestionnaireCard 选项语义与只读状态', () => {
     expect(submitSpy).toHaveBeenCalledWith('thread-1', 'int-invalid', {
       type: 'DECLINE',
       submissionId: expect.any(String),
+      turnId: 'turn-thread-1',
     })
     await waitFor(() =>
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.interactions.all }),

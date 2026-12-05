@@ -26,7 +26,6 @@ function makeThread(overrides: Partial<HarnessThreadDTO> = {}): HarnessThreadDTO
     branchSettings: {
       agentName: 'assistant',
       execution: { driver: 'builtin', settings: { modelName: 'test-model', variant: 'default' } },
-      environmentName: null,
     },
     createdAt: 1000,
     updatedAt: 1000,

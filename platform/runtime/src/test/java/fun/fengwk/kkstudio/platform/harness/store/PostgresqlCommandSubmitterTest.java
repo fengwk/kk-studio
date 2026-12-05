@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -236,6 +237,9 @@ class PostgresqlCommandSubmitterTest {
             .orElseThrow();
     assertEquals(initial.identity(), persisted.identity());
     assertEquals(ACTOR, runtime.findActiveTurn(root.threadId()).orElseThrow().actorId());
+    assertEquals(
+        start.authorizationSource(),
+        runtime.findAcceptedAppendAuthorization(append).orElseThrow().authorizationSource());
     assertEquals(appended, runtime.submitTurn(append, AcceptancePreflight.IDENTITY));
     assertEquals(
         "TURN_HEAD_CHANGED",
@@ -276,6 +280,44 @@ class PostgresqlCommandSubmitterTest {
             AcceptancePreflight.IDENTITY);
     assertEquals(root.sessionId(), otherRoot.sessionId());
     assertEquals(1, queued(branch.id()).size());
+  }
+
+  /**
+   * A queued-only Stop replays only for the original Actor/turn and cannot stop the next
+   * reservation.
+   */
+  @Test
+  void queuedTurnStopIsScopedEvenAfterTheNextStart() {
+    var root = seedThreadBaseline(store);
+    var opening =
+        runtime.submitTurn(
+            start(root.threadId(), root.rootEntryId(), ACTOR, KEY, "first"),
+            AcceptancePreflight.IDENTITY);
+    long version = runtime.findThreadVersion(root.threadId()).orElseThrow();
+    var stop =
+        new TurnStopCommand(root.threadId(), ACTOR, opening.turnId(), new UUID(8, 1), version);
+    assertFalse(runtime.stopTurn(stop).replayed());
+    var head =
+        store.transaction(tx -> tx.threads().find(root.threadId()).orElseThrow().headEntryId());
+    var next =
+        runtime.submitTurn(
+            start(root.threadId(), head, OTHER_ACTOR, new UUID(2, 2), "next"),
+            AcceptancePreflight.IDENTITY);
+    assertTrue(runtime.stopTurn(stop).replayed());
+    assertEquals(
+        "TURN_TARGET_INACTIVE",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    runtime.stopTurn(
+                        new TurnStopCommand(
+                            root.threadId(),
+                            OTHER_ACTOR,
+                            next.turnId(),
+                            stop.stopRequestId(),
+                            version)))
+            .reason());
+    assertEquals(next.turnId(), runtime.findActiveTurn(root.threadId()).orElseThrow().turnId());
   }
 
   private void processOneTurn() {

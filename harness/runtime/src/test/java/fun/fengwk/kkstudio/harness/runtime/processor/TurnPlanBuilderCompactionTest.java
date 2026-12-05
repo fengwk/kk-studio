@@ -13,12 +13,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionBranchContract;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -94,7 +95,10 @@ class TurnPlanBuilderCompactionTest {
         command(
             store,
             baseline.threadId(),
-            seedCommand(store, baseline.threadId(), new SetEnvironmentCommandPayload("coding")));
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
     CompactionPreparation preparation =
         new CompactionPreparation(CompactionTrigger.MANUAL, baseline.rootEntryId());
 
@@ -132,7 +136,10 @@ class TurnPlanBuilderCompactionTest {
         command(
             store,
             baseline.threadId(),
-            seedCommand(store, baseline.threadId(), new SetEnvironmentCommandPayload("coding")));
+            seedCommand(
+                store,
+                baseline.threadId(),
+                new SetExecutionCommandPayload(new ExecutionSelection("fake", "{}"))));
 
     TurnPlan plan =
         build(
@@ -166,9 +173,7 @@ class TurnPlanBuilderCompactionTest {
             ids(8_000L),
             NOW,
             preparation,
-            false,
-            false,
-            null);
+            false);
   }
 
   /** 确定性 id 分配器：planner 为 TURN_START 与每个冻结 Entry 各取一个新 id。 */

@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
@@ -38,16 +37,18 @@ import java.util.function.Predicate;
  */
 public class JdkHttpSseTransport {
 
-  private final HttpClient httpClient;
+  private final HttpRequestSender requestSender;
   private final ScheduledExecutorService watchdogScheduler;
 
   public JdkHttpSseTransport(HttpClient httpClient, ScheduledExecutorService watchdogScheduler) {
-    this.httpClient = Objects.requireNonNull(httpClient, "httpClient must not be null");
+    this(new JdkHttpRequestSender(httpClient), watchdogScheduler);
+  }
+
+  public JdkHttpSseTransport(
+      HttpRequestSender requestSender, ScheduledExecutorService watchdogScheduler) {
+    this.requestSender = Objects.requireNonNull(requestSender, "requestSender must not be null");
     this.watchdogScheduler =
         Objects.requireNonNull(watchdogScheduler, "watchdogScheduler must not be null");
-    if (httpClient.followRedirects() != HttpClient.Redirect.NEVER) {
-      throw new IllegalArgumentException("HttpClient must be configured with Redirect.NEVER");
-    }
   }
 
   /**
@@ -71,28 +72,30 @@ public class JdkHttpSseTransport {
 
     Watchdog watchdog = new Watchdog(timeoutPolicy, watchdogScheduler);
     try {
-      HttpResponse<InputStream> response = send(request, timeoutPolicy);
-      InputStream body = response.body();
+      HttpRequestSender.Response response = send(request, timeoutPolicy);
       try {
-        watchdog.watch(body);
-        consume(response, body, limits, watchdog, onEvent);
+        InputStream body = response.body();
+        try {
+          watchdog.watch(body);
+          consume(response, body, limits, watchdog, onEvent);
+        } finally {
+          closeQuietly(body);
+        }
       } finally {
-        closeQuietly(body);
+        closeQuietly(response);
       }
     } finally {
       watchdog.finish();
     }
   }
 
-  private HttpResponse<InputStream> send(HttpRequest request, ModelCallTimeoutPolicy policy) {
+  private HttpRequestSender.Response send(HttpRequest request, ModelCallTimeoutPolicy policy) {
     Duration headerTimeout =
         policy.modelCallTimeout().compareTo(policy.modelCallIdleTimeout()) <= 0
             ? policy.modelCallTimeout()
             : policy.modelCallIdleTimeout();
-    HttpRequest timed =
-        HttpRequest.newBuilder(request, (name, value) -> true).timeout(headerTimeout).build();
     try {
-      return httpClient.send(timed, HttpResponse.BodyHandlers.ofInputStream());
+      return requestSender.send(request, headerTimeout);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new TransportException(TransportErrorKind.CANCELLED, "Request interrupted", e);
@@ -121,13 +124,13 @@ public class JdkHttpSseTransport {
   }
 
   private static void consume(
-      HttpResponse<InputStream> response,
+      HttpRequestSender.Response response,
       InputStream body,
       HttpSseLimits limits,
       Watchdog watchdog,
       Predicate<ServerSentEvent> onEvent) {
     int statusCode = response.statusCode();
-    Map<String, List<String>> headers = response.headers().map();
+    Map<String, List<String>> headers = response.headers();
     if (statusCode < 200 || statusCode >= 300) {
       BoundedErrorResult error = readBoundedErrorBody(body, limits.maxErrorBodyBytes(), watchdog);
       // 诊断体超时后不使用不完整的内容，让协议层按已知状态走后备分类与文案。
@@ -142,7 +145,7 @@ public class JdkHttpSseTransport {
           null,
           ModelFailureMetadata.TransportStage.BEFORE_HEADERS);
     }
-    String contentType = response.headers().firstValue("Content-Type").orElse("");
+    String contentType = response.firstHeader("Content-Type");
     if (!isValidEventStreamContentType(contentType)) {
       readBoundedErrorBody(body, limits.maxErrorBodyBytes(), watchdog);
       throw new TransportException(
@@ -244,9 +247,17 @@ public class JdkHttpSseTransport {
     return true;
   }
 
-  private static void closeQuietly(InputStream in) {
+  private static void closeQuietly(InputStream stream) {
     try {
-      in.close();
+      stream.close();
+    } catch (IOException ignored) {
+      // 关闭失败无可恢复动作。
+    }
+  }
+
+  private static void closeQuietly(HttpRequestSender.Response response) {
+    try {
+      response.close();
     } catch (IOException ignored) {
       // 关闭失败无可恢复动作。
     }

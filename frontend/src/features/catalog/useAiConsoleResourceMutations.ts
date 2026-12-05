@@ -74,10 +74,10 @@ export function useAiConsoleResourceMutations({
     invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all],
     onSuccess: onResourceSaved,
   })
-  const deleteAgentMutation = useInvalidateMutation({
+  const archiveAgentMutation = useInvalidateMutation({
     mutationFn: ({ name, expectedVersion }: { name: string; expectedVersion: string }) =>
-      agentService.deleteAgent(name, expectedVersion),
-    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all],
+      agentService.archiveAgent(name, expectedVersion),
+    invalidateQueryKeys: [queryKeys.agents.list, queryKeys.threads.all, ['workspace-agent-summaries']],
     onSuccess: onDeleteCompleted,
   })
 
@@ -88,12 +88,12 @@ export function useAiConsoleResourceMutations({
       createAgentMutation.error || updateAgentMutation.error,
     providerDeletePending: deleteProviderMutation.isPending,
     modelDeletePending: deleteModelMutation.isPending,
-    agentDeletePending: deleteAgentMutation.isPending,
+    agentDeletePending: archiveAgentMutation.isPending,
     resourceEditorPending:
       createProviderMutation.isPending || updateProviderMutation.isPending ||
       createModelMutation.isPending || updateModelMutation.isPending ||
       createAgentMutation.isPending || updateAgentMutation.isPending,
-    deleteConfirmPending: deleteProviderMutation.isPending || deleteModelMutation.isPending || deleteAgentMutation.isPending,
+    deleteConfirmPending: deleteProviderMutation.isPending || deleteModelMutation.isPending || archiveAgentMutation.isPending,
     createProvider: (data: ProviderCreateDTO) => createProviderMutation.mutate(data),
     updateProvider: (name: string, data: ProviderUpdateDTO) =>
       updateProviderMutation.mutate({ name, data }),
@@ -107,7 +107,7 @@ export function useAiConsoleResourceMutations({
     createAgent: (data: AgentCreateDTO) => createAgentMutation.mutate(data),
     updateAgent: (name: string, data: AgentUpdateDTO) =>
       updateAgentMutation.mutate({ name, data }),
-    deleteAgent: (name: string, expectedVersion: string) =>
-      deleteAgentMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
+    archiveAgent: (name: string, expectedVersion: string) =>
+      archiveAgentMutation.mutate({ name, expectedVersion }, { onError: onDeleteError }),
   }
 }

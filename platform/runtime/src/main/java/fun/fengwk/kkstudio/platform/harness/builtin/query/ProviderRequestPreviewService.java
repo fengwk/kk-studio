@@ -65,43 +65,15 @@ public final class ProviderRequestPreviewService {
   }
 
   /**
-   * 现算一次历史模型输出的 Provider 协议请求体预览：请求前缀严格是 ROOT 到该输出的 parent，规划时间显式取该输出的记录时间。
-   *
-   * <p>catalog 与 Provider 配置都已不是当时的那一份，因此这里按当前定义重建；响应以 {@link
-   * HarnessProviderRequestPreviewDTO#HISTORICAL_NOTICE} 明确声明它不等于原始发送字节。
-   *
-   * <p>父 COMPACTION 结果自身不创建 ModelInvocation：它的摘要请求由独立的压缩子 Thread 发出。此时沿父 COMPACTION TURN_START 冻结的
-   * child Thread / join 票据定位子执行，并以 join 冻结的 finalAnswerEntryId（而不是 child 当前
-   * head）找到真正产出该摘要的最后一次调用前缀；工具 loop 与输出预算按子执行重建，缓存使用所选 variant。关联缺失或不属于同一冻结执行时 typed 拒绝，绝不猜测。
-   *
-   * @param sessionId path 中的目标 Session；不存在时由 {@link HarnessRuntime} 以 typed 异常拒绝
-   * @param entryId 被查看的模型输出 Entry，必须属于该 Session 且携带 assistantMetadata（压缩结果为 {@link
-   *     CompactionPayload}）
+   * The legacy signature lacks an authenticated actor. A rendered Provider request contains private
+   * prompt and conversation content, so this operation fails closed until an owner-scoped entry
+   * point is available.
    */
   public HarnessProviderRequestPreviewDTO previewHistorical(UUID sessionId, UUID entryId) {
     Objects.requireNonNull(sessionId, "sessionId");
     Objects.requireNonNull(entryId, "entryId");
-
-    Map<UUID, Entry> entries = sessionEntries(sessionId);
-    Entry output = requireSessionEntry(entries, entryId, "entry");
-    if (output.payload() instanceof CompactionPayload) {
-      return previewCompactionChild(sessionId, entries, output);
-    }
-    UUID requestHeadEntryId = requireRequestHead(output);
-    EntryPath requestPath = entryPath(entries, requestHeadEntryId);
-    if (!BuiltinExecution.DRIVER.equals(requestPath.baseSettings().execution().driver())) {
-      throw DomainException.conflict(
-          "PREVIEW_UNSUPPORTED",
-          "provider request preview is only supported for builtin execution driver");
-    }
-    Instant recordedAt = output.createdAt();
-    // 历史路径可能不属于任何一个现存 Thread；规划本身不回查 Thread 归属，因此这里同样只给 candidate id。
-    UUID candidateThreadId = UUID.randomUUID();
-    return planAndEncode(
-        turnResolver.planHistorical(candidateThreadId, sessionId, requestPath),
-        requestPath,
-        recordedAt,
-        requestHeadEntryId);
+    throw DomainException.forbidden(
+        "ACTOR_REQUIRED", "Provider request preview requires an authenticated actor");
   }
 
   /**

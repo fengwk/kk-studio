@@ -56,9 +56,7 @@ class FrozenModelCachePostgresIntegrationTest extends PostgresSpringTestSupport 
 
     BranchSettings settings =
         new BranchSettings(
-            "cache-agent",
-            BuiltinExecution.of(ModelSelection.model("cache-model", "default")),
-            null);
+            "cache-agent", BuiltinExecution.of(ModelSelection.model("cache-model", "default")));
     Instant now = Instant.parse("2026-01-01T00:00:00Z");
     Entry root = new Entry(rootId, session, null, new RootPayload(settings), now);
     Entry turn =

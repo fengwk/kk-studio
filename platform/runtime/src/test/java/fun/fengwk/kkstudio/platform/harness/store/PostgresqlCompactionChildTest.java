@@ -33,7 +33,6 @@ import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
-import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
@@ -479,7 +478,7 @@ class PostgresqlCompactionChildTest {
                 4096L,
                 CONTEXT_WINDOW,
                 MAX_OUTPUT_TOKENS,
-                new BranchSettings("compaction", BuiltinExecution.of(compactorModel), null));
+                new BranchSettings("compaction", BuiltinExecution.of(compactorModel)));
           }
           if (compactionRequired.compareAndSet(true, false)) {
             return new TurnResolver.CompactionRequired(CONTEXT_WINDOW);
@@ -919,7 +918,8 @@ class PostgresqlCompactionChildTest {
                   parentId, parent.headEntryId(), parent.nextCommandSequence()),
               List.of(
                   new NewThreadCommand(
-                      new SetEnvironmentCommandPayload("local"), UUID.randomUUID()))),
+                      new SetExecutionCommandPayload(branchSettings().execution()),
+                      UUID.randomUUID()))),
           AcceptancePreflight.IDENTITY);
       processNext(parentId);
       assertEquals(1, queuedCommandCount(parentId));

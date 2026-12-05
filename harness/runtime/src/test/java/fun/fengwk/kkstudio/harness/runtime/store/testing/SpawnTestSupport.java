@@ -164,8 +164,7 @@ public final class SpawnTestSupport {
     boolean subagent =
         ticket.delivery() == JoinDelivery.NOTIFY_PARENT
             || ticket.delivery() == JoinDelivery.SETTLE_TOOL_RESULT;
-    BranchSettings agentSettings =
-        new BranchSettings(ticket.agent(), settings.execution(), settings.environmentName());
+    BranchSettings agentSettings = new BranchSettings(ticket.agent(), settings.execution());
     return new SpawnRequest(
         threadId,
         sessionId,

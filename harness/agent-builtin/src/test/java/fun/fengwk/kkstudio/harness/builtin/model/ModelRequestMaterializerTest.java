@@ -113,7 +113,7 @@ class ModelRequestMaterializerTest {
   private static final UUID OWNER = id(1L);
   private static final Instant T0 = Instant.parse("2026-08-01T00:00:00Z");
   private static final BranchSettings SETTINGS =
-      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null);
+      new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   private static final ModelRequestMaterializer MATERIALIZER = new ModelRequestMaterializer();
   private static final ModelRequestSpecJsonCodec CODEC = new ModelRequestSpecJsonCodec();
 
@@ -863,7 +863,7 @@ class ModelRequestMaterializerTest {
             id(6L),
             new SettingsPayload(
                 new BranchSettings(
-                    "agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null),
+                    "agent", BuiltinExecution.of(ModelSelection.model("model", "v1"))),
                 OWNER),
             instructionAt));
     entries.add(

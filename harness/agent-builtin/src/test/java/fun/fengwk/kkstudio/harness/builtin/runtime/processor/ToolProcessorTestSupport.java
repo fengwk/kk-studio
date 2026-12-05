@@ -1058,8 +1058,7 @@ public final class ToolProcessorTestSupport {
   }
 
   private static BranchSettings branchSettings() {
-    return new BranchSettings(
-        "agent", BuiltinExecution.of(ModelSelection.model("model", "v1")), null);
+    return new BranchSettings("agent", BuiltinExecution.of(ModelSelection.model("model", "v1")));
   }
 
   private static EntryPayload userMessagePayload() {

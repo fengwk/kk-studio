@@ -10,6 +10,7 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderException;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamHandler;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.platform.catalog.model.FrozenModelIdentity;
 import fun.fengwk.kkstudio.platform.catalog.model.GroupCooldownRepository;
 import fun.fengwk.kkstudio.platform.harness.admission.ConcurrencyAdmission;
 
@@ -64,7 +65,11 @@ public final class PlatformModelGateway implements ModelGateway {
       long groupVersion,
       String memberModelName,
       String memberVariant) {
-    return cooldowns.isCooling(tx, groupName, groupVersion, memberModelName, memberVariant);
+    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
+    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
+    requireSameOwner(group, member);
+    return cooldowns.isCooling(
+        group.ownerUserId(), tx, group.assetId(), groupVersion, member.assetId(), memberVariant);
   }
 
   @Override
@@ -75,7 +80,23 @@ public final class PlatformModelGateway implements ModelGateway {
       String memberModelName,
       String memberVariant,
       Instant cooldownUntil) {
-    cooldowns.freeze(tx, groupName, groupVersion, memberModelName, memberVariant, cooldownUntil);
+    FrozenModelIdentity group = FrozenModelIdentity.decode(groupName);
+    FrozenModelIdentity member = FrozenModelIdentity.decode(memberModelName);
+    requireSameOwner(group, member);
+    cooldowns.freeze(
+        group.ownerUserId(),
+        tx,
+        group.assetId(),
+        groupVersion,
+        member.assetId(),
+        memberVariant,
+        cooldownUntil);
+  }
+
+  private static void requireSameOwner(FrozenModelIdentity group, FrozenModelIdentity member) {
+    if (!group.ownerUserId().equals(member.ownerUserId())) {
+      throw new IllegalArgumentException("model group and member owners do not match");
+    }
   }
 
   @Override
@@ -91,7 +112,8 @@ public final class PlatformModelGateway implements ModelGateway {
               ProviderErrorKind.INVALID_REQUEST,
               message(setupFailure, "cannot resolve provider for model invocation")));
     }
-    String modelName = execution.request().model().modelName();
+    // Failure metadata is externally visible; do not place the frozen owner/asset key there.
+    String modelName = execution.request().model().modelId();
     Optional<ConcurrencyAdmission.Lease> acquired = admission.tryAcquire();
     if (acquired.isEmpty()) {
       return new Busy(busyRetryDelay.get());

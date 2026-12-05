@@ -12,8 +12,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.id.Uuids;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.Map;
 import java.util.UUID;
@@ -23,10 +22,10 @@ import java.util.UUID;
  */
 @Configuration(proxyBeanMethods = false)
 class ResourceAccessConfiguration implements WebMvcConfigurer {
-  private final ResourceAccess access;
+  private final HarnessVisibility visibility;
 
-  ResourceAccessConfiguration(ResourceAccess access) {
-    this.access = access;
+  ResourceAccessConfiguration(HarnessVisibility visibility) {
+    this.visibility = visibility;
   }
 
   @Override
@@ -58,13 +57,13 @@ class ResourceAccessConfiguration implements WebMvcConfigurer {
       // Canvas authorizes in its own services. Preserve the canonical path-ID check here.
       id(canvas);
     } else if (path.get("threadId") instanceof String thread) {
-      access.requireThread(principal, id(thread));
+      visibility.requireThread(principal, id(thread));
     } else if (path.get("sessionId") instanceof String session) {
-      access.require(principal, Kind.SESSION, id(session));
+      visibility.requireSession(principal, id(session));
     } else if ("/api/harness/interactions"
             .equals(request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE))
         && request.getParameter("rootThreadId") != null) {
-      access.requireThread(principal, id(request.getParameter("rootThreadId")));
+      visibility.requireThread(principal, id(request.getParameter("rootThreadId")));
     }
   }
 

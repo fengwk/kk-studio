@@ -135,8 +135,7 @@ class ConfigSyncServiceTest {
     String exported = service.export(ConfigSyncFixtures.OWNER_USER_ID, export).getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(exported);
     assertEquals(
-        List.of("not-installed-skill"),
-        document.agents().getFirst().properties().getConfig().getSkills());
+        List.of("not-installed-skill"), document.agents().getFirst().properties().getSkills());
 
     ConfigSyncImportCheckRequestDTO check = new ConfigSyncImportCheckRequestDTO();
     check.setYaml(exported);

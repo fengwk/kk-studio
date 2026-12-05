@@ -1,15 +1,7 @@
-import type {
-  HarnessCommandCreateDTO,
-  HarnessThreadCommandBatchDTO,
-} from '@/shared/api/contracts/ai-runtime'
 import {
-  buildBranchDiffCommands,
   type BranchDraft,
 } from '@/features/thread/thread-settings'
-import {
-  buildThreadCommandBatchRequest,
-  copyBranchDraft,
-} from '@/features/thread/thread-commands-request'
+import { copyBranchDraft } from '@/features/thread/thread-commands-request'
 import {
   hasMessageContent,
   partsKey,
@@ -18,14 +10,14 @@ import {
   type ComposerPart,
 } from '@/features/thread/composer/composer-parts'
 import type { HarnessThreadDTO } from '@/shared/api/generated/contracts'
+import type { HarnessThreadTurnRequest } from '@/shared/api/harness-service'
 import { createUuid } from '@/shared/lib/uuid'
+import { getBuiltinModelSelection, isSameExecution } from '@/shared/api/contracts/ai-runtime'
 
-/**
- * 既有 Thread 的一次命令批次计划：请求只携带精确 CAS 游标与有序命令，
- * 不携带 owner/target；targetDraft 是失败后本地恢复用的 branch 草稿身份。
- */
+/** Existing Thread message submission plus the local retry identity and recovery state. */
 export interface CommandBatchPlan {
-  request: HarnessThreadCommandBatchDTO
+  turnRequest: HarnessThreadTurnRequest
+  idempotencyKey: string
   identity: string
   targetDraft: BranchDraft
 }
@@ -48,31 +40,39 @@ export function buildMessageBatchPlan(options: {
   draft: BranchDraft
   parts: ComposerPart[]
   createCommandId?: () => string
+  agentId?: string
+  activeTurnId?: string | null
 }): CommandBatchPlan {
   const createId = options.createCommandId ?? createCommandId
   const payloadParts = trimMessageParts(options.parts)
   if (!hasMessageContent(payloadParts)) {
-    throw new Error('A command batch requires message content')
+    throw new Error('A turn submission requires message content')
   }
   const contents = partsToMessageContents(payloadParts)
-  const firstContent = contents[0]
-  if (firstContent == null) {
-    throw new Error('A command batch requires non-empty contents')
+  if (contents.length === 0) {
+    throw new Error('A turn submission requires non-empty contents')
   }
-  const message: HarnessCommandCreateDTO = {
-    type: 'USER_MESSAGE',
-    idempotencyKey: createId(),
-    contents: [firstContent, ...contents.slice(1)],
+  const idempotencyKey = createId()
+  const activeTurnId = options.activeTurnId
+  const modelOverride = isSameExecution(options.draft.execution, options.effectiveBase.execution)
+    ? null : getBuiltinModelSelection(options.draft.execution)
+  if (!activeTurnId && !options.agentId) {
+    throw new Error('A turn start requires an Agent ID')
   }
-  const commands = [
-    ...buildBranchDiffCommands(options.effectiveBase, options.draft, createId),
-    message,
-  ]
+  const turnRequest: HarnessThreadTurnRequest = activeTurnId
+    ? { turnId: activeTurnId, contents }
+    : {
+        expectedHeadEntryId: options.thread.headEntryId,
+        agentId: options.agentId!,
+        ...(modelOverride ? { modelOverride } : {}),
+        contents,
+      }
   return {
-    request: buildThreadCommandBatchRequest(options.thread, commands),
+    turnRequest,
+    idempotencyKey,
     identity: JSON.stringify({
       threadId: options.thread.threadId,
-      commands: commands.map((command) => ({ ...command, idempotencyKey: undefined })),
+      turnRequest,
       branchDraft: options.draft,
       parts: partsKey(payloadParts),
     }),

@@ -20,9 +20,8 @@ export interface AgentCapabilityCandidates {
 
 /**
  * 计算 Agent 表单的 tool 与 subagent 候选：
- * - tools 按运行时工具目录；
- * - subagents 按全局 Agent 目录，create 模式下隐藏与自身同名的候选（该行尚不存在），
- *   edit 模式下自身已存在所以正常展示。
+ * - tools 取运行时目录中的 Builtin 工具；
+ * - subagents 取个人目录，排除当前 Agent 和归档项。
  */
 export function agentCapabilityCandidates(input: {
   draft: AgentDraft
@@ -30,19 +29,18 @@ export function agentCapabilityCandidates(input: {
   toolCatalog: ToolCatalogEntryDTO[]
   agents: AgentDTO[]
 }): AgentCapabilityCandidates {
-  const { draft, mode, toolCatalog, agents } = input
+  const { draft, toolCatalog, agents } = input
 
-  const tools = withSelectedOrphans(buildToolCandidates(toolCatalog), draft.tools)
+  const builtinTools = toolCatalog.filter((tool) => tool.provider.kind === 'BUILTIN')
+  const tools = withSelectedOrphans(buildToolCandidates(builtinTools), draft.tools)
   const visibleToolValues = new Set(tools.map((option) => option.value))
   const selectedTools = draft.tools.filter((id) => visibleToolValues.has(id.trim()))
 
   const subagentCatalog = buildSubagentCandidates(agents)
-  const selfName = draft.name.trim()
+  const selfId = agents.find((agent) => agent.name === draft.name)?.id
   const subagents = withSelectedOrphans(
-    mode === 'create' && selfName
-      ? subagentCatalog.filter((candidate) => candidate.name !== selfName)
-      : subagentCatalog,
-    draft.subagents,
+    subagentCatalog.filter((candidate) => candidate.value !== selfId),
+    draft.subagentIds,
   )
 
   return { tools, selectedTools, subagents }
@@ -54,5 +52,5 @@ export function isAgentModelUnavailable(
   models: ModelDTO[],
   mode: 'create' | 'edit',
 ): boolean {
-  return mode === 'edit' && Boolean(draft.model) && !models.some((m) => m.name === draft.model)
+  return mode === 'edit' && Boolean(draft.defaultModelId) && !models.some((model) => model.id === draft.defaultModelId)
 }

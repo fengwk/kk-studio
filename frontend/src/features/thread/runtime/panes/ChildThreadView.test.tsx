@@ -35,7 +35,6 @@ function mockChildSnapshot(overrides: Partial<HarnessThreadSnapshotDTO> = {}): H
       branchSettings: {
         agentName: 'worker',
         execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
-        environmentName: null,
       },
       createdAt: 1774958400,
       updatedAt: 1774958400,
@@ -348,37 +347,31 @@ describe('子线程只读环境展示', () => {
     </QueryClientProvider>
   )
 
-  function childProjection(environmentName: string | null): ThreadProjection {
-    const snapshot = mockChildSnapshot()
-    snapshot.thread.branchSettings = { ...snapshot.thread.branchSettings, environmentName }
-    const projection = createMockProjection(snapshot)
-    return {
-      ...projection,
-      runtimeLabels: { ...projection.runtimeLabels, environmentName },
-    }
+  function childProjection(): ThreadProjection {
+    return createMockProjection(mockChildSnapshot())
   }
 
-  it('只读显示“环境：NAS · 跟随主对话”，中英文同步且无括号补充说明', () => {
-    const projection = childProjection('NAS')
+  it('当前 branch contract 未提供 environment binding，显示未选择状态' , () => {
+    const projection = childProjection()
     render(
       <ThreadView threadId={CHILD_THREAD_ID} projection={projection} environments={[]}
         onParent={vi.fn()} />,
       { wrapper },
     )
 
-    const label = screen.getByText('环境：NAS · 跟随主对话')
+    const label = screen.getByText('环境：未选择 · 跟随主对话')
     expect(label).toHaveClass('thread-readonly-environment')
     expect(label.textContent).not.toMatch(/[()（）]/u)
 
     act(() => setLocale('en-US'))
-    expect(screen.getByText('Environment: NAS · Follows the main conversation')).toBeInTheDocument()
+    expect(screen.getByText('Environment: not selected · Follows the main conversation')).toBeInTheDocument()
   })
 
   it('执行根没有环境时显示“环境：未选择 · 跟随主对话”', () => {
     render(
       <ThreadView
         threadId={CHILD_THREAD_ID}
-        projection={childProjection(null)}
+        projection={childProjection()}
         environments={[]}
         onParent={vi.fn()}
       />,

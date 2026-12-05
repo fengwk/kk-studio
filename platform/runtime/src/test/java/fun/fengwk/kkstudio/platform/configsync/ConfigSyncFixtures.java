@@ -1,9 +1,6 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -18,14 +15,12 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
-import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
-import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentConfigValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentReferenceResolver;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.catalog.definition.BuiltinAgentExecutionValidator;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO;
@@ -37,7 +32,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
-import fun.fengwk.kkstudio.platform.catalog.model.ModelDefaultVariantResolver;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -117,26 +111,11 @@ final class ConfigSyncFixtures {
       new AgentService(
           mock(AgentRepository.class),
           mock(AgentReferenceResolver.class),
-          builtinDrivers(),
-          new BuiltinAgentExecutionValidator(
-              mock(ModelRepository.class), mock(ModelDefaultVariantResolver.class)),
+          mock(ModelRepository.class),
+          MODEL_CONFIG_PARSER,
           mock(AgentConfigValidator.class),
           AGENT_CONFIG_CODEC,
-          EDITABLE_SUPPORT,
-          mock(PluginAgentDependencies.class));
-
-  private static DriverRegistry builtinDrivers() {
-    AgentDriver driver = mock(AgentDriver.class);
-    when(driver.id()).thenReturn(BuiltinExecution.DRIVER);
-    doAnswer(
-            invocation -> {
-              BuiltinExecution.parseSettings(invocation.getArgument(0));
-              return null;
-            })
-        .when(driver)
-        .validateSettings(any());
-    return new DriverRegistry(driver);
-  }
+          mock(AgentAccessQuery.class));
 
   private ConfigSyncFixtures() {}
 

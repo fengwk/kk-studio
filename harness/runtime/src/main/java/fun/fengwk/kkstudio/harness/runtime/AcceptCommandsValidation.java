@@ -29,7 +29,7 @@ import java.util.List;
 final class AcceptCommandsValidation {
 
   private static final List<ThreadCommandType> SET_PREFIX_ORDER =
-      List.of(ThreadCommandType.SET_EXECUTION, ThreadCommandType.SET_ENVIRONMENT);
+      List.of(ThreadCommandType.SET_EXECUTION);
 
   private AcceptCommandsValidation() {}
 
@@ -102,8 +102,8 @@ final class AcceptCommandsValidation {
 
   /**
    * THREAD 全新 batch 的 admission：cursor-bound 批次必须精确匹配 head / next sequence，stale cursor 确定性拒绝；单条纯
-   * USER_MESSAGE 批次按锁内当前邮箱尾部入队，不读取客户端的 head / sequence。SET_*（含 SET_ENVIRONMENT）只入队、由 Reducer 于下一个
-   * INPUT 边界收割，不参与 admission——即使 Thread 处于 live Model / Tool 或有 queued 消息 / THREAD Work 也照常接受。
+   * USER_MESSAGE 批次按锁内当前邮箱尾部入队，不读取客户端的 head / sequence。SET_EXECUTION 只入队、由 Reducer 于下一个 INPUT
+   * 边界收割，不参与 admission——即使 Thread 处于 live Model / Tool 或有 queued 消息 / THREAD Work 也照常接受。
    */
   static void validateThreadBatchAdmission(
       AcceptCommandsTarget.Thread target, ThreadState thread, boolean cursorFreeBatch) {
@@ -141,15 +141,6 @@ final class AcceptCommandsValidation {
       }
     }
     return false;
-  }
-
-  static void requireRootForEnvironment(ThreadState thread, List<NewThreadCommand> commands) {
-    if (!thread.id().equals(thread.rootThreadId())
-        && commands.stream()
-            .anyMatch(command -> command.payload().type() == ThreadCommandType.SET_ENVIRONMENT)) {
-      throw DomainException.validation(
-          "commands", "only the execution root can set an environment");
-    }
   }
 
   static void requirePreflightShape(

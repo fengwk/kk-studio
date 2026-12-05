@@ -10,8 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -27,19 +26,19 @@ import java.util.UUID;
 public class HarnessProviderRequestController {
 
   private final ProviderRequestPreviewService previewService;
-  private final ResourceAccess resourceAccess;
+  private final HarnessVisibility visibility;
 
   public HarnessProviderRequestController(
-      ProviderRequestPreviewService previewService, ResourceAccess resourceAccess) {
+      ProviderRequestPreviewService previewService, HarnessVisibility visibility) {
     this.previewService = Objects.requireNonNull(previewService, "previewService");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.visibility = Objects.requireNonNull(visibility, "visibility");
   }
 
   @GetMapping("/{sessionId}/entries/{entryId}/provider-request")
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public HarnessProviderRequestPreviewDTO getProviderRequest(
       @PathVariable UUID sessionId, @PathVariable UUID entryId, StudioPrincipal principal) {
-    resourceAccess.require(principal, Kind.SESSION, sessionId);
+    visibility.requireSession(principal, sessionId);
     return previewService.previewHistorical(sessionId, entryId);
   }
 }

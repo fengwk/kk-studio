@@ -1,45 +1,39 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
-import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
-import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 
 import java.util.UUID;
 
-/** Resolves the current Agent and environment defaults before first command acceptance. */
+/** Materializes the selected Agent under the platform's already acquired asset locks. */
 @Service
 public class SessionInitialSettings {
-  private final AgentRepository agents;
-  private final EnvironmentService environments;
+  private final HarnessTurnInputs.AgentSnapshotResolver agents;
 
-  public SessionInitialSettings(AgentRepository agents, EnvironmentService environments) {
+  public SessionInitialSettings(HarnessTurnInputs.AgentSnapshotResolver agents) {
     this.agents = agents;
-    this.environments = environments;
   }
 
-  public BranchSettings resolve(String agentName, UUID environmentId, ModelSelection model) {
-    var agent = agentName == null ? null : agents.getByName(agentName);
-    if (agent == null) {
-      throw DomainException.validationReason("INVALID_ARGUMENT", "A default agent is required");
+  public TurnIdentity.AgentSnapshot resolveBuiltin(
+      UUID agentId, UUID authorizedOwnerId, @Nullable ModelSelection modelOverride) {
+    return resolve(
+        agentId,
+        authorizedOwnerId,
+        modelOverride == null ? null : BuiltinExecution.of(modelOverride));
+  }
+
+  public TurnIdentity.AgentSnapshot resolve(
+      UUID agentId, UUID authorizedOwnerId, @Nullable ExecutionSelection modelOverride) {
+    var snapshot = agents.resolve(agentId, modelOverride);
+    if (!snapshot.ownerId().equals(authorizedOwnerId)) {
+      throw DomainException.conflict("ASSET_OWNER_CHANGED", "Agent authorization changed");
     }
-    var execution = agent.execution();
-    if (model != null) {
-      if (!BuiltinExecution.DRIVER.equals(execution.driver())) {
-        throw DomainException.validationReason(
-            "INVALID_ARGUMENT", "The agent does not support model selection");
-      }
-      execution = BuiltinExecution.of(model);
-    }
-    String environment =
-        environmentId == null
-            ? null
-            : environments.requireName(EnvironmentId.parse(environmentId.toString()));
-    return new BranchSettings(agentName, execution, environment);
+    return snapshot;
   }
 }

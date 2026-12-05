@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -52,10 +54,21 @@ public class ConfigSyncSnapshotReader {
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())
             .sorted(Comparator.comparing(PluginConfigurationRow::pluginId))
             .toList();
+    List<Model> models =
+        modelRepository.listAll(ownerUserId).stream()
+            .map(
+                model ->
+                    model.toBuilder()
+                        .groupMembers(
+                            model.kind() != ModelKind.GROUP
+                                ? List.of()
+                                : modelRepository.listGroupMembers(ownerUserId, model.id()))
+                        .build())
+            .toList();
     return new ConfigSyncSnapshot(
-        providerRepository.listAll(),
-        modelRepository.listAll(),
-        agentRepository.listAll(),
+        providerRepository.listAll(ownerUserId),
+        models,
+        agentRepository.listAll(ownerUserId).stream().filter(agent -> !agent.archived()).toList(),
         environmentRepository.listAll(),
         settings,
         plugins);

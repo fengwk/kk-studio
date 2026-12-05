@@ -31,8 +31,8 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -48,9 +48,9 @@ class HarnessProviderRequestControllerTest {
           UUID.fromString("33333333-3333-3333-3333-333333333333"), "alice", StudioRole.USER);
 
   private final ProviderRequestPreviewService service = mock(ProviderRequestPreviewService.class);
-  private final ResourceAccess resourceAccess = mock(ResourceAccess.class);
+  private final HarnessVisibility visibility = mock(HarnessVisibility.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(new HarnessProviderRequestController(service, resourceAccess))
+      MockMvcBuilders.standaloneSetup(new HarnessProviderRequestController(service, visibility))
           .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
           .defaultRequest(get("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
           .build();
@@ -105,15 +105,13 @@ class HarnessProviderRequestControllerTest {
         .andExpect(jsonPath("$.sourceHeadEntryId").value(ENTRY_ID.toString()))
         .andExpect(jsonPath("$.notice").value(HarnessProviderRequestPreviewDTO.HISTORICAL_NOTICE));
 
-    verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
     verify(service).previewHistorical(SESSION_ID, ENTRY_ID);
   }
 
   @Test
   void rejectsSessionBeforePreviewWhenAccessFails() throws Exception {
-    doThrow(ResourceAccess.notFound())
-        .when(resourceAccess)
-        .require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    doThrow(ResourceAccess.notFound()).when(visibility).requireSession(PRINCIPAL, SESSION_ID);
 
     ServletException failure =
         assertThrows(
@@ -126,7 +124,7 @@ class HarnessProviderRequestControllerTest {
                         ENTRY_ID)));
 
     assertInstanceOf(DomainException.class, failure.getCause());
-    verify(resourceAccess).require(PRINCIPAL, Kind.SESSION, SESSION_ID);
+    verify(visibility).requireSession(PRINCIPAL, SESSION_ID);
     verify(service, never()).previewHistorical(SESSION_ID, ENTRY_ID);
   }
 

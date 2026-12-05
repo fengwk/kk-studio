@@ -624,7 +624,7 @@ public final class StoreTestSupport {
   }
 
   public static BranchSettings branchSettings() {
-    return new BranchSettings("agent", executionSelection(), null);
+    return new BranchSettings("agent", executionSelection());
   }
 
   public static ToolCall toolCall(String toolCallId) {

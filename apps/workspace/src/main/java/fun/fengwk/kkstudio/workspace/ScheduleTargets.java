@@ -6,7 +6,6 @@ import org.springframework.stereotype.Service;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TextDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
@@ -24,19 +23,16 @@ class ScheduleTargets {
   private final WorkspacePlacements placements;
   private final HarnessPlacementQuery harness;
   private final ObjectProvider<HarnessRuntime> runtimes;
-  private final AgentRepository agents;
   private final WorkspaceSessions sessions;
 
   ScheduleTargets(
       WorkspacePlacements placements,
       HarnessPlacementQuery harness,
       ObjectProvider<HarnessRuntime> runtimes,
-      AgentRepository agents,
       WorkspaceSessions sessions) {
     this.placements = placements;
     this.harness = harness;
     this.runtimes = runtimes;
-    this.agents = agents;
     this.sessions = sessions;
   }
 
@@ -70,7 +66,11 @@ class ScheduleTargets {
         throw WorkspaceSchedules.invalid();
       }
       placements.requireFolder(space, t.folderId());
-      agents.getByName(t.agentName());
+      try {
+        UUID.fromString(t.agentName());
+      } catch (IllegalArgumentException invalid) {
+        throw WorkspaceSchedules.invalid();
+      }
       return null;
     }
     boolean branch = t.type() == ScheduleTargetDTO.Type.BRANCH;

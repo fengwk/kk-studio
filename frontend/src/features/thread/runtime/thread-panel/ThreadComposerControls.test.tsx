@@ -446,14 +446,14 @@ describe('ThreadComposerControls menu switching', () => {
 })
 
 describe('ThreadComposerControls environment menu', () => {
-  /** 测试意图：验证未选环境时 trigger 显示 None，已选时展示具体环境名称。 */
-  it('renders None when environmentName is null, and renders name when present', () => {
+  /** Composer does not expose an environment-setting trigger; environment is read-only here. */
+  it('does not render an environment setting trigger for either environment value', () => {
     const noneView = renderOpen(null, createSettings({ environmentName: null }))
-    expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('无')
+    expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
     noneView.unmount()
 
     renderOpen(null, createSettings({ environmentName: 'dev-cluster' }))
-    expect(screen.getByRole('button', { name: '环境' })).toHaveTextContent('dev-cluster')
+    expect(screen.queryByRole('button', { name: '环境' })).not.toBeInTheDocument()
   })
 
   /** 测试意图：验证环境下拉选项第一项为 None，之后为去重环境名；孤立环境名（orphan）仍然展示。 */
