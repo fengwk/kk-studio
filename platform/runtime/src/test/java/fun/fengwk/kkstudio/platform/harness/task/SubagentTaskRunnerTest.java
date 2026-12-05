@@ -16,11 +16,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
@@ -53,6 +57,8 @@ import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcce
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
 import java.time.Instant;
 import java.util.List;
@@ -181,6 +187,36 @@ class SubagentTaskRunnerTest {
     when(accepted.thread()).thenReturn(thread);
     when(accepted.replayed()).thenReturn(replayed);
     return accepted;
+  }
+
+  @Test
+  void rejectsLocalDelegationBeforeHostPreparationOrSpawn() {
+    stubParent(List.of(AGENT));
+    var authorization = mock(HarnessTurnAuthorization.class);
+    var agents = mock(SessionInitialSettings.class);
+    var host = mock(BuiltinHostPreparation.class);
+    var transactions = mock(PlatformTransactionManager.class);
+    when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+    when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
+        .thenReturn(AUTHORIZATION_SOURCE);
+    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null))
+        .thenReturn(
+            new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", target, "{}"));
+    var runner =
+        new SubagentTaskRunner(
+            () -> runtime,
+            new AgentTaskService(provider(runtime)),
+            new SubagentTurnAdmission(
+                authorization, agents, host, mock(JdbcClient.class), transactions),
+            SubagentTaskRunnerTest::config);
+
+    var rejected =
+        assertThrows(
+            SubagentTaskRejectedException.class, () -> acceptAsync(runner, request(null, null)));
+    assertEquals("Delegation to a Local Agent is not supported yet", rejected.getMessage());
+    verify(authorization).lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID));
+    verifyNoInteractions(host);
+    verify(runtime, never()).spawn(any(SpawnRequest.class), any(AcceptancePreflight.class));
   }
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {

@@ -312,6 +312,11 @@ class PostgresqlParentStopChildJoinConcurrencyTest {
                               wrap(
                                   ((BuiltinStore) delegate).in(tx),
                                   (call, next) -> {
+                                    // Runtime owns driver-storage lookup, not the Builtin view.
+                                    if ("driverStorage".equals(call.operation())) {
+                                      return tx.driverStorage(
+                                          (String) call.argument(0), (Class<?>) call.argument(1));
+                                    }
                                     Object res = next.invoke();
                                     if ("threads.lockTree".equals(call.operation())
                                         && targetRoot.equals(call.argument(0))) {
