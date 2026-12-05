@@ -67,6 +67,7 @@ class DurableWorkStoreIntegrationTest {
     jdbc.sql("delete from durable_work").update();
     jdbc.sql("delete from environment_connection").update();
     jdbc.sql("delete from environment").update();
+    jdbc.sql("delete from studio_user where username = 'route-fence-owner'").update();
     issues = store("ISSUE", jdbc);
     tools = store("TOOL", jdbc);
     canvasRuns = store("CANVAS_RUN", jdbc);
@@ -463,25 +464,41 @@ class DurableWorkStoreIntegrationTest {
   }
 
   private static void seedEnvironment(UUID environmentId) {
+    UUID ownerUserId = UUID.randomUUID();
     jdbc.sql(
-            "insert into environment (id, name, registration_token_hash, daemon_config)"
-                + " values (?, ?, ?, '{\"studioUrl\":\"https://studio.example.com\","
-                + "\"bashExecutable\":null,\"lsp\":null,\"proxyUrl\":null}'::jsonb)")
-        .params(environmentId, "env-" + environmentId, "a".repeat(64))
+            "insert into studio_user (id, username, password_hash, role)"
+                + " values (?, 'route-fence-owner', 'unused', 'USER')")
+        .param(ownerUserId)
+        .update();
+    jdbc.sql(
+            "insert into environment (id, owner_user_id, name, daemon_config)"
+                + " values (?, ?, ?, '{\"studioUrl\":\"https://studio.example.com\"}'::jsonb)")
+        .params(environmentId, ownerUserId, "env-" + environmentId)
         .update();
   }
 
   private static void seedConnection(UUID environmentId, UUID owner, String status) {
     jdbc.sql(
             "insert into environment_connection (environment_id, owner_node_id, lease_token,"
-                + " status, ready_metadata, recent_events, last_seen_at, lease_until)"
-                + " values (?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
+                + " daemon_instance_id, route_generation, daemon_public_key, status,"
+                + " ready_metadata, recent_events, last_seen_at, lease_until)"
+                + " values (?, ?, ?, ?, ?, ?, ?, '{}'::jsonb, '[]'::jsonb,"
                 + " statement_timestamp(), statement_timestamp() + interval '30 minutes')"
                 + " on conflict (environment_id) do update set owner_node_id = excluded.owner_node_id,"
                 + " lease_token = excluded.lease_token, status = excluded.status,"
+                + " daemon_instance_id = excluded.daemon_instance_id,"
+                + " route_generation = excluded.route_generation,"
+                + " daemon_public_key = excluded.daemon_public_key,"
                 + " ready_metadata = excluded.ready_metadata, last_seen_at = excluded.last_seen_at,"
                 + " lease_until = excluded.lease_until")
-        .params(environmentId, owner, UUID.randomUUID(), status)
+        .params(
+            environmentId,
+            owner,
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            UUID.randomUUID(),
+            new byte[32],
+            status)
         .update();
   }
 
