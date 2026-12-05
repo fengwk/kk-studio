@@ -528,6 +528,12 @@ final class EnvironmentDaemonServerTestSupport {
       this(Runnable::run);
     }
 
+    Fixture(EnvironmentId additionalEnvironmentId) {
+      this();
+      configs.put(additionalEnvironmentId, configSnapshot(additionalEnvironmentId, 0L));
+      leaseStore.additionalEnvironmentId = additionalEnvironmentId;
+    }
+
     Fixture(Executor configExecutor) {
       this(configExecutor, Clock.systemUTC());
     }
@@ -642,6 +648,22 @@ final class EnvironmentDaemonServerTestSupport {
       return channel;
     }
 
+    DaemonSession connectReady(
+        EnvironmentId environmentId,
+        String daemonInstanceId,
+        DaemonControlChannel control,
+        EnvironmentIdeStream ide) {
+      DaemonAdmission admission =
+          server.admit(registration(environmentId, TOKEN, daemonInstanceId), () -> {});
+      if (!(admission instanceof DaemonAdmission.Admitted admitted)) {
+        throw new IllegalStateException("admission failed: " + admission);
+      }
+      DaemonSession session = server.open(admitted, control, ide);
+      session.receive(
+          readyEnvelope(environmentId, 1L, new DaemonRuntimeStatus(DAEMON_VERSION, null)));
+      return session;
+    }
+
     FakeControlChannel connectReady(String connectionId) {
       return connectReady(connectionId, INSTANCE_ID);
     }
@@ -720,6 +742,7 @@ final class EnvironmentDaemonServerTestSupport {
 
     int heartbeatCount;
     boolean holdsReadyLease = true;
+    EnvironmentId additionalEnvironmentId;
     boolean heartbeatResult = true;
     final Set<EnvironmentId> activeRoutes = ConcurrentHashMap.newKeySet();
     boolean acquired;
@@ -761,7 +784,9 @@ final class EnvironmentDaemonServerTestSupport {
       if (!TOKEN.equals(registrationToken) && !OTHER_TOKEN.equals(registrationToken)) {
         return new LeaseBindResult.Rejected("invalid registration token");
       }
-      if ((TOKEN.equals(registrationToken) && !ENVIRONMENT_ID.equals(environmentId))
+      if ((TOKEN.equals(registrationToken)
+              && !ENVIRONMENT_ID.equals(environmentId)
+              && !environmentId.equals(additionalEnvironmentId))
           || (OTHER_TOKEN.equals(registrationToken)
               && !OTHER_ENVIRONMENT_ID.equals(environmentId))) {
         return new LeaseBindResult.Rejected("registration scope mismatch");
