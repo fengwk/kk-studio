@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** One admission boundary for execution-scoped CLI operations. Handlers receive trusted scope. */
 @Component
@@ -26,6 +28,18 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
     default ExecutionResult execute(Execution execution, List<String> args, String operationId) {
       return execute(execution, args);
+    }
+
+    default ExecutionResult execute(
+        Execution execution,
+        List<String> args,
+        String operationId,
+        UUID executionId,
+        PluginTransfer transfer,
+        BooleanSupplier authorized) {
+      return transfer == null
+          ? execute(execution, args, operationId)
+          : failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
   }
 
@@ -51,9 +65,10 @@ public class ExecutionOperations implements ExecutionCallHandler {
   @Override
   public ExecutionResult handle(EnvironmentId source, String operationId, ExecutionCall call) {
     var identity = call.getExecution();
+    UUID executionId = UUID.fromString(identity.getExecutionId());
     var execution =
         executions
-            .find(UUID.fromString(identity.getExecutionId()))
+            .find(executionId)
             .filter(active -> active.turnId().equals(UUID.fromString(identity.getTurnId())))
             .filter(active -> source.value().equals(active.environment()))
             .orElse(null);
@@ -63,7 +78,13 @@ public class ExecutionOperations implements ExecutionCallHandler {
     var operation = operations.get(call.getOperation());
     return operation == null
         ? failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
-        : operation.execute(execution, call.getArgsList(), operationId);
+        : operation.execute(
+            execution,
+            call.getArgsList(),
+            operationId,
+            executionId,
+            call.hasPluginTransfer() ? call.getPluginTransfer() : null,
+            () -> executions.find(executionId).filter(execution::equals).isPresent());
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {

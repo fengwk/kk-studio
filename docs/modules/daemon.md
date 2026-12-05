@@ -34,8 +34,9 @@ Environment 所有者通过 `daemon_config.mcpServers` 配置 stdio（`command`�
 Daemon 用官方 MCP Go SDK 按配置代次复用连接，不经过 Studio 调用 MCP；配置换代后，仅已接纳请求继续使用旧连接。每次本地 MCP 请求至多两分钟，句柄撤销或 Daemon 停止可提前取消等待，旧代在请求结算后关闭。`plugin` 在 Studio 按执行 Actor 租用插件，详见[插件工具](plugins.md#执行期插件工具)。
 
 - `kk-cli mcp list [<server>]` 和 `kk-cli plugin list [<plugin>]` 输出 TypeScript 风格签名与说明；超过两个可选参数时折叠，`--all-parameters` 展开。
-- `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。`--key @path` 读取本地 UTF-8 文本作为参数值，不上传文件原件。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。
-- 成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
+- `kk-cli mcp call <server>.<tool>` 和 `kk-cli plugin call <plugin>.<tool>` 接受 `key=value`、`--key value`，或单独使用 `--args '<json-object>'` / `--args -`。按 Schema 处理命令行标量，字符串参数保留原文；显式 JSON 保留其类型。字符串与枚举参数的 `@path` 读取本地 UTF-8 文本作为参数值；其他声明为文件的参数通过 Studio 授权的签名 PUT 流式上传文件原件，不把文件内容放入命令行参数。
+- 文件参数上传完成并校验 S1 完整状态、大小与 SHA-256 后，调用参数使用操作范围内的 `resource://files/<id>` 引用；数组文件参数使用单项列表。上传失败会过期或释放已知操作资源；操作过期时间为 5 分钟，并由 sweeper 清理，节点丢失后 Durable Storage 仍独立清理对象。调用状态查询只查询原操作，不重放调用；回执仅保存在当前 Daemon 节点。
+- 授权的 staged/session 资源在对应操作范围内保留；Daemon 通过签名 GET 获取资源并校验，再原子发布到受管 Temp。对象存储字节通过直接 HTTP 访问传输，并按已验证元数据校验；输出不包含签名 URL。成功时直接输出文本；内联图片、音频、二进制和超过 64 KiB 的文本写入卡片数据目录内的受管 Temp，输出绝对路径。失败信息是 `{target, tool, issue}` JSON。未能确认调用结果时，不自动重放。
 
 ## 控制会话与运行时
 

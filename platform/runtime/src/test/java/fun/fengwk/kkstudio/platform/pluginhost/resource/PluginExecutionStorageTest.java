@@ -99,7 +99,8 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class));
+            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     PluginTool.Result result =
         new PluginTool.Result(
@@ -124,7 +125,10 @@ class PluginExecutionStorageTest {
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     PluginExecutionStorage storage =
         new PluginExecutionStorage(
-            uploads, blobs, mock(GlobalStorageToolResultHistoryMaterializer.class));
+            uploads,
+            blobs,
+            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(SessionBlobRefManager.class));
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
     String checksum = "a".repeat(64);
@@ -166,7 +170,8 @@ class PluginExecutionStorageTest {
     StorageBlobManager blobs = mock(StorageBlobManager.class);
     GlobalStorageToolResultHistoryMaterializer materializer =
         mock(GlobalStorageToolResultHistoryMaterializer.class);
-    PluginExecutionStorage storage = new PluginExecutionStorage(uploads, blobs, materializer);
+    PluginExecutionStorage storage =
+        new PluginExecutionStorage(uploads, blobs, materializer, mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     UUID uploadId = UUID.randomUUID();
     UUID blobId = UUID.randomUUID();
@@ -212,7 +217,7 @@ class PluginExecutionStorageTest {
               "headers",
               Map.of("x-signed", "header"),
               "size",
-              3L,
+              "3",
               "sha256",
               checksum,
               "mimeType",
@@ -230,7 +235,8 @@ class PluginExecutionStorageTest {
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class));
+            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(SessionBlobRefManager.class));
     UUID sessionId = UUID.randomUUID();
     UUID uploadId = UUID.randomUUID();
     var resource =
@@ -250,12 +256,45 @@ class PluginExecutionStorageTest {
   }
 
   @Test
+  void projectDoesNotSignBlobHeldByAnotherSession() {
+    var blobs = mock(StorageBlobManager.class);
+    var refs = mock(SessionBlobRefManager.class);
+    var storage =
+        new PluginExecutionStorage(
+            mock(StorageUploadService.class),
+            blobs,
+            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            refs);
+    UUID session = UUID.randomUUID();
+    UUID blob = UUID.randomUUID();
+    when(refs.contains(UUID.randomUUID(), blob)).thenReturn(true);
+    var result =
+        new PluginTool.Result(
+            List.of(
+                new ResourceResultContent(
+                    new ResourceRef(
+                        ResourceRef.sessionResourceUri(blob),
+                        "application/octet-stream",
+                        "other.bin",
+                        1L,
+                        "a".repeat(64)))),
+            false,
+            "{}");
+    try (var scope = PluginResourceScope.enter(session, Set.of())) {
+      assertThrows(IllegalArgumentException.class, () -> storage.project(session, result));
+    }
+    verify(refs).contains(session, blob);
+    verifyNoInteractions(blobs);
+  }
+
+  @Test
   void projectRequiresItsExecutionScope() {
     PluginExecutionStorage storage =
         new PluginExecutionStorage(
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
-            mock(GlobalStorageToolResultHistoryMaterializer.class));
+            mock(GlobalStorageToolResultHistoryMaterializer.class),
+            mock(SessionBlobRefManager.class));
 
     assertThrows(
         IllegalStateException.class,

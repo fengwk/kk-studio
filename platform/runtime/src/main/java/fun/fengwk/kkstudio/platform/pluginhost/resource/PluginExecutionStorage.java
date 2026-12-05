@@ -17,6 +17,7 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
+import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
 import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
@@ -37,14 +38,17 @@ public class PluginExecutionStorage {
   private final StorageUploadService uploadService;
   private final StorageBlobManager blobManager;
   private final GlobalStorageToolResultHistoryMaterializer materializer;
+  private final SessionBlobRefManager sessionRefs;
 
   public PluginExecutionStorage(
       StorageUploadService uploadService,
       StorageBlobManager blobManager,
-      GlobalStorageToolResultHistoryMaterializer materializer) {
+      GlobalStorageToolResultHistoryMaterializer materializer,
+      SessionBlobRefManager sessionRefs) {
     this.uploadService = Objects.requireNonNull(uploadService, "uploadService");
     this.blobManager = Objects.requireNonNull(blobManager, "blobManager");
     this.materializer = Objects.requireNonNull(materializer, "materializer");
+    this.sessionRefs = Objects.requireNonNull(sessionRefs, "sessionRefs");
   }
 
   /** Reserve a trusted ownerless upload for an orchestration-side client PUT. */
@@ -134,13 +138,19 @@ public class PluginExecutionStorage {
       throw new IllegalArgumentException("plugin result resource must be staged or session-owned");
     }
 
-    ToolResult stableResult =
-        materializer.materialize(
-            sessionId,
-            "plugin-execution",
-            new ToolResult("plugin-execution", List.of(resource), false, "{}"));
-    ResourceResultContent stable = (ResourceResultContent) stableResult.contents().getFirst();
-    UUID blobId = stable.resource().sessionBlobId();
+    UUID blobId = sessionBlobId;
+    if (uploadId != null) {
+      ToolResult stableResult =
+          materializer.materialize(
+              sessionId,
+              "plugin-execution",
+              new ToolResult("plugin-execution", List.of(resource), false, "{}"));
+      ResourceResultContent stable = (ResourceResultContent) stableResult.contents().getFirst();
+      blobId = stable.resource().sessionBlobId();
+    } else if (!sessionRefs.contains(sessionId, blobId)) {
+      throw new IllegalArgumentException("plugin result is not held by the invocation session");
+    }
+    // This output is for Temp, not model input: use authoritative facts for all Blob media types.
     StorageBlob blob = blobManager.getBlob(blobId);
     if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
       throw new IllegalStateException("materialized plugin resource is not ACTIVE");
@@ -153,7 +163,7 @@ public class PluginExecutionStorage {
     item.put("type", "download");
     item.put("url", signed.getUrl());
     item.put("headers", immutableHeaders(signed.getHeaders()));
-    item.put("size", blob.getSizeBytes());
+    item.put("size", Long.toString(blob.getSizeBytes()));
     item.put("sha256", blob.getSha256());
     item.put("mimeType", blob.getMediaType());
     return Map.copyOf(item);
