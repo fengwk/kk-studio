@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.platform.daemon.transport;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnControl;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnStart;
+import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.server.ReadyLocalTurnClientFixture;
 
 import java.io.EOFException;
@@ -43,8 +45,11 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -99,6 +104,10 @@ class MuxAgentTurnCrossLanguageTest {
           var controlChannel = new DaemonMuxControlChannel(mux, control, timers);
           EnvironmentAgentTurnStreams agentTurnStreams = open -> MuxAgentTurnStream.open(mux, open);
           AtomicBoolean stopping = new AtomicBoolean();
+          AtomicBoolean startReplyDropped = new AtomicBoolean();
+          AtomicReference<String> startRequestId = new AtomicReference<>();
+          AtomicReference<LocalTurnResult> droppedStartReply = new AtomicReference<>();
+          CountDownLatch startReplyDiscarded = new CountDownLatch(1);
           AtomicReference<Throwable> controlReadFailure = new AtomicReference<>();
           try (ReadyLocalTurnClientFixture ready =
               new ReadyLocalTurnClientFixture(
@@ -109,7 +118,17 @@ class MuxAgentTurnCrossLanguageTest {
                       try {
                         while (!stopping.get()) {
                           Envelope envelope = ControlProtocolCodec.readFrame(control.input());
-                          ready.receive(envelope);
+                          if (envelope.getMessageType() == MessageType.LOCAL_TURN_RESULT
+                              && envelope
+                                  .getLocalTurnResult()
+                                  .getRequestId()
+                                  .equals(startRequestId.get())
+                              && startReplyDropped.compareAndSet(false, true)) {
+                            droppedStartReply.set(envelope.getLocalTurnResult());
+                            startReplyDiscarded.countDown();
+                          } else {
+                            ready.receive(envelope);
+                          }
                         }
                       } catch (EOFException expectedAfterPeerClose) {
                         // EOF is expected when the peer closes after all control replies are sent.
@@ -122,6 +141,7 @@ class MuxAgentTurnCrossLanguageTest {
             try {
               var client = ready.client();
               String requestId = UUID.randomUUID().toString();
+              startRequestId.set(requestId);
               LocalTurnControl start =
                   LocalTurnControl.newBuilder()
                       .setTurnId(TURN_ID)
@@ -142,11 +162,21 @@ class MuxAgentTurnCrossLanguageTest {
                                       .setRouteGeneration(ROUTE_GENERATION)
                                       .setIssuedAtMillis(Instant.now().toEpochMilli())))
                       .build();
-              LocalTurnResult accepted =
-                  client.exchange(start, Duration.ofSeconds(15)).get(16, TimeUnit.SECONDS);
-              assertEquals(TURN_ID, accepted.getTurnId());
-              assertEquals(requestId, accepted.getRequestId());
-              assertTrue(accepted.getErrorCode().isEmpty(), accepted.getErrorCode());
+              var startCall = client.exchange(start, Duration.ofSeconds(10));
+              assertTrue(
+                  startReplyDiscarded.await(15, TimeUnit.SECONDS),
+                  "Go peer did not send the accepted START response");
+              LocalTurnResult droppedReply = droppedStartReply.get();
+              assertTrue(droppedReply != null, "START response was not captured before discard");
+              assertEquals(TURN_ID, droppedReply.getTurnId());
+              assertEquals(requestId, droppedReply.getRequestId());
+              assertTrue(droppedReply.getErrorCode().isEmpty(), droppedReply.getErrorCode());
+              ExecutionException lostStartFailure =
+                  assertThrows(ExecutionException.class, () -> startCall.get(11, TimeUnit.SECONDS));
+              assertTrue(
+                  lostStartFailure.getCause() instanceof TimeoutException,
+                  "discarded START response should leave the request timed out");
+              assertTrue(startReplyDropped.get(), "START response was not discarded");
 
               LocalTurnResult attach = null;
               for (int attempt = 0; attempt < 30; attempt++) {
@@ -173,6 +203,8 @@ class MuxAgentTurnCrossLanguageTest {
               assertTrue(
                   attach != null && !attach.getStreamEpoch().isEmpty(), "stream epoch not ready");
 
+              String questionId = null;
+              long questionCursor = 0;
               try (AgentTurnSubscription subscription =
                   client.subscribe(
                       AgentTurnOpen.newBuilder()
@@ -181,42 +213,80 @@ class MuxAgentTurnCrossLanguageTest {
                           .setStreamEpoch(attach.getStreamEpoch())
                           .setCommittedCursor(0)
                           .build())) {
-                boolean answered = false;
-                boolean terminal = false;
-                boolean exited = false;
-                while (!terminal || !exited) {
+                while (questionId == null) {
                   AgentTurnEvent event = subscription.readEvent();
-                  if (event.hasRuntimeEventJson()) {
-                    JsonNode json = new JsonMapper().readTree(event.getRuntimeEventJson());
-                    if (!answered && "question".equals(json.path("type").asString())) {
-                      String questionId = json.path("requestId").asString();
-                      LocalTurnControl answer =
+                  assertTrue(event.hasRuntimeEventJson(), "question must be a runtime event");
+                  JsonNode json = new JsonMapper().readTree(event.getRuntimeEventJson());
+                  if ("question".equals(json.path("type").asString())) {
+                    questionId = json.path("requestId").asString();
+                    // Simulate a committed question whose ACK was lost during disconnect.
+                    questionCursor = event.getCursor();
+                  } else {
+                    subscription.acknowledge(event.getCursor());
+                  }
+                }
+              }
+              assertTrue(!questionId.isBlank(), "Go fixture emitted a question without an id");
+              assertTrue(questionCursor > 0, "question cursor must be nonzero");
+
+              LocalTurnResult resumedAttach =
+                  client
+                      .exchange(
                           LocalTurnControl.newBuilder()
                               .setTurnId(TURN_ID)
                               .setRequestId(UUID.randomUUID().toString())
-                              .setAnswer(
-                                  LocalTurnAnswer.newBuilder()
-                                      .setExecutionId(EXECUTION_ID)
-                                      .setQuestionId(questionId)
-                                      .setAnswerJson(
-                                          "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
-                              .build();
-                      LocalTurnResult answerReply =
-                          client.exchange(answer, Duration.ofSeconds(15)).get(16, TimeUnit.SECONDS);
-                      assertTrue(answerReply.getErrorCode().isEmpty(), answerReply.getErrorCode());
-                      answered = true;
-                    }
-                  } else if (event.hasTerminal()) {
+                              .setAttach(
+                                  LocalTurnAttach.newBuilder()
+                                      .setAuthorization(start.getStart().getAuthorization())
+                                      .setStreamEpoch(attach.getStreamEpoch())
+                                      .setCommittedCursor(questionCursor))
+                              .build(),
+                          Duration.ofSeconds(10))
+                      .get(11, TimeUnit.SECONDS);
+              assertTrue(resumedAttach.getErrorCode().isEmpty(), resumedAttach.getErrorCode());
+              assertEquals(attach.getStreamEpoch(), resumedAttach.getStreamEpoch());
+              assertEquals(questionId, resumedAttach.getQuestionId());
+              assertTrue(resumedAttach.getAckedCursor() < questionCursor, "ATTACH must not ACK");
+
+              LocalTurnControl answer =
+                  LocalTurnControl.newBuilder()
+                      .setTurnId(TURN_ID)
+                      .setRequestId(UUID.randomUUID().toString())
+                      .setAnswer(
+                          LocalTurnAnswer.newBuilder()
+                              .setExecutionId(EXECUTION_ID)
+                              .setQuestionId(questionId)
+                              .setAnswerJson(
+                                  "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
+                      .build();
+              LocalTurnResult answerReply =
+                  client.exchange(answer, Duration.ofSeconds(15)).get(16, TimeUnit.SECONDS);
+              assertTrue(answerReply.getErrorCode().isEmpty(), answerReply.getErrorCode());
+
+              try (AgentTurnSubscription subscription =
+                  client.subscribe(
+                      AgentTurnOpen.newBuilder()
+                          .setTurnId(TURN_ID)
+                          .setExecutionId(EXECUTION_ID)
+                          .setStreamEpoch(resumedAttach.getStreamEpoch())
+                          .setCommittedCursor(questionCursor)
+                          .build())) {
+                boolean terminal = false;
+                boolean exited = false;
+                while (!exited) {
+                  AgentTurnEvent event = subscription.readEvent();
+                  if (event.hasTerminal()) {
                     JsonNode json = new JsonMapper().readTree(event.getTerminal().getEventJson());
                     assertEquals("turn_ended", json.path("type").asString());
                     terminal = true;
                   } else if (event.hasExit()) {
+                    assertTrue(terminal, "turn_ended must precede independent exit");
                     assertTrue(event.getExit().getConfirmed());
                     exited = true;
                   }
                   subscription.acknowledge(event.getCursor());
                 }
-                assertTrue(answered, "Go fixture did not emit a question");
+                assertTrue(terminal, "Go fixture did not emit turn_ended");
                 assertTrue(
                     peer.waitFor(10, TimeUnit.SECONDS), "Go fixture did not exit after ACKs");
               }
