@@ -166,13 +166,14 @@ final class TurnAdmission {
         root, tx.entries().loadCurrent(root.headEntryId()), tx.commands().listQueued(root.id()));
   }
 
-  static void requireActor(
+  static TurnIdentity requireActor(
       HarnessStore.Transaction tx, ThreadState root, UUID turnId, UUID actorId) {
     TurnIdentity active = current(tx, root);
     if (active == null || !active.turnId().equals(turnId) || !active.actorId().equals(actorId)) {
       throw conflict(
           HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
     }
+    return active;
   }
 
   private static TurnIdentity current(

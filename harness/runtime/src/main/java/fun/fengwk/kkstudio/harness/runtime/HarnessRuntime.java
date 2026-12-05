@@ -21,6 +21,9 @@ import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -554,6 +557,20 @@ public final class HarnessRuntime {
     return commit.result();
   }
 
+  /** Stops only the specified actor-owned turn; its stopRequestId replay is turn-checked. */
+  public StopResult stopTurn(TurnStopCommand command) {
+    Objects.requireNonNull(command, "command");
+    StopControl.Commit commit =
+        stopControl.stop(
+            command,
+            stopped -> {
+              cancelLocalExecutions(
+                  driverExecutionCanceller, "Driver", stopped.driverExecutionIds());
+              cancelLocalExecutions(toolExecutionCanceller, "Tool", stopped.toolExecutionIds());
+            });
+    return commit.result();
+  }
+
   /**
    * 用户显式放弃等待一个具体执行代次的退出确认。放弃是独立事实，不冒充物理退出，也不取消任何执行。
    *
@@ -581,6 +598,11 @@ public final class HarnessRuntime {
    * INPUT_SUBMISSION_MISMATCH；provenance 由触发 WAITING_INPUT 时的冻结 binding 决定，本入口绝不接受 approval。
    */
   public ToolInputAcceptance submitToolInput(ToolInputSubmissionCommand command) {
+    return toolInputControl.submit(command);
+  }
+
+  /** Answers the invocation identified by questionId only while its actor-owned turn is active. */
+  public ToolInputAcceptance submitTurnToolInput(TurnToolInputSubmissionCommand command) {
     return toolInputControl.submit(command);
   }
 
@@ -677,6 +699,11 @@ public final class HarnessRuntime {
    * decidedAt}，不要求当前 branch/status，不递增 version，不请求 Work）；任何不匹配均为 APPROVAL_DECISION_MISMATCH。
    */
   public ToolInvocation decideToolApproval(ToolApprovalCommand command) {
+    return toolInputControl.decideApproval(command);
+  }
+
+  /** Decides the specified invocation's approval only while its actor-owned turn is active. */
+  public ToolInvocation decideTurnToolApproval(TurnToolApprovalCommand command) {
     return toolInputControl.decideApproval(command);
   }
 

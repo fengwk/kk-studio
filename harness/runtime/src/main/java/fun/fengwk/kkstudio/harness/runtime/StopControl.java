@@ -4,9 +4,13 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
 import fun.fengwk.kkstudio.harness.api.StopResult;
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -68,18 +72,32 @@ final class StopControl {
   }
 
   Commit stop(StopCommand command, Consumer<Commit> afterCommit) {
+    return stop(command, null, null, afterCommit);
+  }
+
+  Commit stop(TurnStopCommand command, Consumer<Commit> afterCommit) {
+    Objects.requireNonNull(command, "command");
+    return stop(
+        new StopCommand(command.threadId(), command.stopRequestId(), command.expectedVersion()),
+        command.actorId(),
+        command.turnId(),
+        afterCommit);
+  }
+
+  private Commit stop(
+      StopCommand command, UUID actorId, UUID turnId, Consumer<Commit> afterCommit) {
     Objects.requireNonNull(command, "command");
     Objects.requireNonNull(afterCommit, "afterCommit");
     return store.transaction(
         tx -> {
-          Commit commit = stop(tx, command);
+          Commit commit = stop(tx, command, actorId, turnId);
           // 进程内取消绑定物理 commit：无外层事务时 Stop 事务提交后触发，加入外层事务时只在外层真正提交后触发，回滚不触发。
           store.afterCommit(() -> afterCommit.accept(commit));
           return commit;
         });
   }
 
-  private Commit stop(HarnessStore.Transaction tx, StopCommand command) {
+  private Commit stop(HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
     // 树锁必须在任何业务行锁之前获取
     ThreadTreeLocks.lockForThread(tx, command.threadId());
     StopTreeCollector.Tree tree = StopTreeCollector.collect(tx, command);
@@ -87,11 +105,48 @@ final class StopControl {
     ThreadState lockedTarget = lockedThreads.get(command.threadId());
     Optional<Commit> replayed = replayStoredStop(tx, command, lockedTarget);
     if (replayed.isPresent()) {
+      if (actorId != null) {
+        requireStopReplayTurn(tx, command, actorId, turnId);
+      }
       return replayed.get();
     }
+    TurnIdentity targetIdentity =
+        actorId == null ? null : TurnAdmission.requireActor(tx, lockedTarget, turnId, actorId);
     List<StopTreeCollector.Candidate> toStop = requireUnusedStopIdentities(tx, tree, lockedThreads);
     List<ThreadStopContext> contexts = lockStopRows(tx, toStop);
-    return converge(tx, command, lockedTarget, contexts);
+    return converge(tx, command, lockedTarget, contexts, targetIdentity);
+  }
+
+  private static void requireStopReplayTurn(
+      HarnessStore.Transaction tx, StopCommand command, UUID actorId, UUID turnId) {
+    for (StoppedThreadReceipt receipt :
+        tx.stops().loadByRootRequest(command.threadId(), command.stopRequestId())) {
+      if (!receipt.threadId().equals(command.threadId())) {
+        continue;
+      }
+      if (receipt.stoppedTurnEndEntryId() != null) {
+        var end = tx.entries().find(receipt.stoppedTurnEndEntryId()).orElseThrow();
+        if (end.payload() instanceof TurnEndPayload closed) {
+          var anchor = tx.entries().find(closed.turnStartEntryId()).orElseThrow();
+          if (anchor.payload() instanceof TurnStartPayload start) {
+            if (matchesIdentity(start.identity(), actorId, turnId)) {
+              return;
+            }
+          }
+        }
+        break;
+      }
+      break;
+    }
+    throw conflict(
+        HarnessConflictReason.TURN_TARGET_INACTIVE,
+        "stop request does not belong to this actor and turn");
+  }
+
+  private static boolean matchesIdentity(TurnIdentity identity, UUID actorId, UUID turnId) {
+    return identity != null
+        && identity.actorId().equals(actorId)
+        && identity.turnId().equals(turnId);
   }
 
   /** 规范锁序：Sessions (KEY SHARE) → Threads (FOR UPDATE, UuidOrder)。 */
@@ -249,7 +304,8 @@ final class StopControl {
       HarnessStore.Transaction tx,
       StopCommand command,
       ThreadState lockedTarget,
-      List<ThreadStopContext> contexts) {
+      List<ThreadStopContext> contexts,
+      TurnIdentity targetIdentity) {
     Set<UUID> driverExecutionIds = new LinkedHashSet<>();
     Set<UUID> toolExecutionIds = new LinkedHashSet<>();
     List<StoppedThreadReceipt> receipts = new ArrayList<>();
@@ -259,7 +315,12 @@ final class StopControl {
 
     for (ThreadStopContext original : contexts.reversed()) {
       StopNodeConverger.Converged node =
-          nodeConverger.converge(tx, original, committedTerminals, now);
+          nodeConverger.converge(
+              tx,
+              original,
+              committedTerminals,
+              now,
+              original.thread().id().equals(command.threadId()) ? targetIdentity : null);
       driverExecutionIds.addAll(node.driverExecutionIds());
       toolExecutionIds.addAll(node.toolExecutionIds());
       stoppedStates.add(node.thread());

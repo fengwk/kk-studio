@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.harness.runtime;
 
 import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -80,7 +81,8 @@ final class StopNodeConverger {
       HarnessStore.Transaction tx,
       ThreadStopContext original,
       List<Materialized> committedTerminals,
-      Instant now) {
+      Instant now,
+      TurnIdentity targetIdentity) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
     List<ThreadCommand> cancelledCommands =
@@ -115,7 +117,8 @@ final class StopNodeConverger {
             driverStop,
             toolOutcomeHead,
             original.stopRequestId(),
-            now);
+            now,
+            targetIdentity);
     ThreadState stoppedThread =
         StopTurnWrites.isForeignOpenTurn(facts.path(), facts.thread().id())
             ? node.thread()
@@ -232,14 +235,15 @@ final class StopNodeConverger {
       DriverStopResult driverStop,
       UUID toolOutcomeHead,
       UUID stopRequestId,
-      Instant now) {
+      Instant now,
+      TurnIdentity targetIdentity) {
     ThreadState thread = facts.thread();
     EntryPath path = facts.path();
     return switch (facts.context()) {
       case ThreadContext.IdleOrHistorical ignored -> StopTurnWrites.stopIdle(
-          tx, thread, path, queuedNotifications, stopRequestId, now);
+          tx, thread, path, queuedNotifications, stopRequestId, now, targetIdentity);
       case ThreadContext.ContinuationDue ignored -> StopTurnWrites.stopContinuation(
-          tx, thread, path, stopRequestId, now);
+          tx, thread, path, stopRequestId, now, targetIdentity);
       case ThreadContext.GenerationActive ignored -> StopTurnWrites.stopGeneration(
           tx, thread, path, driverStop, stopRequestId, now);
       case ThreadContext.ToolActive ignored -> StopTurnWrites.stopTools(

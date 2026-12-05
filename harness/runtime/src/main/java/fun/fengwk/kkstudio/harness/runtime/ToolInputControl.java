@@ -7,9 +7,12 @@ import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.ToolOutcomeView;
+import fun.fengwk.kkstudio.harness.api.TurnToolApprovalCommand;
+import fun.fengwk.kkstudio.harness.api.TurnToolInputSubmissionCommand;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
@@ -68,16 +71,26 @@ final class ToolInputControl {
 
   /** 在单个短事务内接受或精确 replay 一次人工输入提交，返回 durable 接受事实。 */
   ToolInputAcceptance submit(ToolInputSubmissionCommand command) {
+    return submit(command, null, null);
+  }
+
+  ToolInputAcceptance submit(TurnToolInputSubmissionCommand command) {
+    Objects.requireNonNull(command, "command");
+    return submit(command.submission(), command.actorId(), command.turnId());
+  }
+
+  private ToolInputAcceptance submit(
+      ToolInputSubmissionCommand command, UUID actorId, UUID turnId) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
-          ThreadState thread = tx.threads().lock(command.threadId()).orElse(null);
+          ThreadState thread = lockForControl(tx, command.threadId(), actorId);
           if (thread == null) {
             throw notApplicable("thread " + command.threadId() + " does not exist");
           }
           ToolInvocation probe = tx.tools().find(command.toolInvocationId()).orElse(null);
           if (probe == null) {
-            return replayMaterialized(tx, thread, command);
+            return replayMaterialized(tx, thread, command, actorId, turnId);
           }
           if (!probe.threadId().equals(command.threadId())) {
             throw notApplicable(
@@ -86,8 +99,12 @@ final class ToolInputControl {
                     + " does not belong to thread "
                     + command.threadId());
           }
+          requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, turnId);
           if (probe.status() == ToolInvocationStatus.SUCCEEDED) {
             return replayAccepted(probe, command);
+          }
+          if (actorId != null) {
+            TurnAdmission.requireActor(tx, thread, turnId, actorId);
           }
           LockedThreadContext locked = ThreadContextLock.loadTools(tx, thread);
           if (!(locked.context() instanceof ThreadContext.ToolActive active)) {
@@ -123,10 +140,19 @@ final class ToolInputControl {
    * decidedAt}，不要求当前 branch/status，不递增 version，不请求 Work）；任何不匹配均为 APPROVAL_DECISION_MISMATCH。
    */
   ToolInvocation decideApproval(ToolApprovalCommand command) {
+    return decideApproval(command, null, null);
+  }
+
+  ToolInvocation decideApproval(TurnToolApprovalCommand command) {
+    Objects.requireNonNull(command, "command");
+    return decideApproval(command.approval(), command.actorId(), command.turnId());
+  }
+
+  private ToolInvocation decideApproval(ToolApprovalCommand command, UUID actorId, UUID turnId) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
-          ThreadState thread = tx.threads().lock(command.threadId()).orElse(null);
+          ThreadState thread = lockForControl(tx, command.threadId(), actorId);
           if (thread == null) {
             throw approvalNotApplicable("thread " + command.threadId() + " does not exist");
           }
@@ -142,6 +168,7 @@ final class ToolInputControl {
                     + " does not belong to thread "
                     + command.threadId());
           }
+          requireTurnAnchor(tx, probe.turnStartEntryId(), actorId, turnId);
           ToolApproval probeApproval = probe.approval();
           if (probeApproval == null || !probeApproval.required()) {
             throw approvalNotApplicable(
@@ -150,8 +177,35 @@ final class ToolInputControl {
           if (probeApproval.decision() != null) {
             return replayDecidedApproval(tx, probe, command);
           }
+          if (actorId != null) {
+            TurnAdmission.requireActor(tx, thread, turnId, actorId);
+          }
           return decideUndecidedApproval(tx, thread, probe, command);
         });
+  }
+
+  private static ThreadState lockForControl(
+      HarnessStore.Transaction tx, UUID threadId, UUID actorId) {
+    if (actorId != null) {
+      ThreadTreeLocks.lockForThread(tx, threadId);
+    }
+    return tx.threads().lock(threadId).orElse(null);
+  }
+
+  private static void requireTurnAnchor(
+      HarnessStore.Transaction tx, UUID anchorId, UUID actorId, UUID turnId) {
+    if (actorId == null) {
+      return;
+    }
+    var entry = tx.entries().find(anchorId).orElseThrow();
+    if (!(entry.payload() instanceof TurnStartPayload start)
+        || start.identity() == null
+        || !start.identity().actorId().equals(actorId)
+        || !start.identity().turnId().equals(turnId)) {
+      throw DomainException.conflict(
+          HarnessConflictReason.TURN_TARGET_INACTIVE.name(),
+          "interaction does not belong to this actor and turn");
+    }
   }
 
   /**
@@ -159,13 +213,22 @@ final class ToolInputControl {
    * 读取稳定结果，并核验它属于原 Thread；再按回执与规范化答案做与「未物化」路径一致的精确 replay。
    */
   private ToolInputAcceptance replayMaterialized(
-      HarnessStore.Transaction tx, ThreadState thread, ToolInputSubmissionCommand command) {
+      HarnessStore.Transaction tx,
+      ThreadState thread,
+      ToolInputSubmissionCommand command,
+      UUID actorId,
+      UUID turnId) {
     ToolOutcomeView outcome =
         ToolOutcomeQuery.find(tx, thread, command.toolInvocationId())
             .orElseThrow(
                 () ->
                     notApplicable(
                         "tool invocation " + command.toolInvocationId() + " does not exist"));
+    if (actorId != null) {
+      var anchor =
+          tx.entries().loadCurrent(outcome.assistantEntryId()).openTurnStart().orElseThrow();
+      requireTurnAnchor(tx, anchor.id(), actorId, turnId);
+    }
     ToolInputReceipt receipt = outcome.inputReceipt();
     if (receipt == null) {
       throw notApplicable(
