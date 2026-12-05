@@ -1172,11 +1172,13 @@ export type ExecutionExitKind =
   | 'DRIVER'
   | 'TOOL'
   | 'REMOTE'
+  | 'LOCAL_TURN'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
+  'LOCAL_TURN',
 ]
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.FolderCreateDTO */

@@ -45,19 +45,21 @@ public record ExecutionExitFact(
       if (parentExecutionId != null) {
         throw new IllegalArgumentException("only a remote execution has a parent execution");
       }
-      if (environmentId != null) {
-        throw new IllegalArgumentException("only a remote execution has an environment id");
+      if (kind == ExecutionExitKind.LOCAL_TURN) {
+        environmentId = Objects.requireNonNull(environmentId, "environmentId");
+      } else if (environmentId != null) {
+        throw new IllegalArgumentException("a Studio execution cannot have an environment id");
       }
     }
     state = Objects.requireNonNull(state, "state");
-    if (state == ExecutionExitState.REMOTE_ACKNOWLEDGED && kind != ExecutionExitKind.REMOTE) {
+    boolean external = kind == ExecutionExitKind.REMOTE || kind == ExecutionExitKind.LOCAL_TURN;
+    if (state == ExecutionExitState.REMOTE_ACKNOWLEDGED && !external) {
       throw new IllegalArgumentException("only a remote execution can be remote-acknowledged");
     }
-    if (state == ExecutionExitState.STUDIO_EXITED && kind == ExecutionExitKind.REMOTE) {
-      throw new IllegalArgumentException("a remote execution cannot claim studio exit");
-    }
-    if (state == ExecutionExitState.OWNER_EXITED && kind == ExecutionExitKind.REMOTE) {
-      throw new IllegalArgumentException("a remote execution cannot claim local owner exit");
+    if (external
+        && (state == ExecutionExitState.STUDIO_EXITED
+            || state == ExecutionExitState.OWNER_EXITED)) {
+      throw new IllegalArgumentException("a Studio owner exit cannot settle an external execution");
     }
     registeredAt = MillisecondTime.requireMillisecondPrecision(registeredAt);
     confirmedAt = MillisecondTime.requireMillisecondPrecision(confirmedAt);

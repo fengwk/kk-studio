@@ -25,6 +25,7 @@ const moduleDocuments = [
   'daemon.md',
   'frontend.md',
   'harness-agent-builtin.md',
+  'local-agent.md',
   'harness-environment.md',
   'harness-model.md',
   'harness-runtime.md',
@@ -405,6 +406,7 @@ const moduleDependencies = {
   'harness/model': ['common'],
   'harness/runtime': ['common', 'harness-environment', 'harness-model'],
   'harness/agent-builtin': ['common', 'harness-model', 'harness-runtime'],
+  'harness/agent-local': ['harness-runtime', 'platform-daemon-server'],
   'platform/plugin-api': ['common'],
   'platform/daemon-server': ['common', 'harness-environment', 'mux'],
   'platform/runtime': [
@@ -414,6 +416,7 @@ const moduleDependencies = {
     'harness-model',
     'harness-runtime',
     'harness-agent-builtin',
+    'harness-agent-local',
     'platform-plugin-api',
     'platform-daemon-server',
   ],
@@ -858,6 +861,7 @@ function checkHarnessPackageAccess() {
     const isPlatform = relativePath.startsWith('platform/')
     const isPlatformHarness = isWithin(relativePath, platformHarnessRoot)
     const isBuiltinAdapter = isWithin(relativePath, platformHarnessBuiltinRoot)
+    const isLocalAdapter = isWithin(relativePath, `${platformHarnessRoot}local/`)
     for (const { imported, line } of javaImportsForFile(relativePath)) {
       if (!imported.startsWith('fun.fengwk.kkstudio.harness.')) {
         continue
@@ -901,6 +905,9 @@ function checkHarnessPackageAccess() {
         addError(
           `${relativePath}:${line}: Builtin Driver internals are limited to platform.harness.builtin (${imported})`,
         )
+        continue
+      }
+      if (isLocalAdapter && imported.startsWith('fun.fengwk.kkstudio.harness.local.')) {
         continue
       }
       if (imported.startsWith('fun.fengwk.kkstudio.harness.runtime.')) {
@@ -1435,6 +1442,7 @@ const packageDocumentedModules = [
   'harness/model',
   'harness/runtime',
   'harness/agent-builtin',
+  'harness/agent-local',
 ]
 
 function walkJavaSourceDirectories(directory) {
