@@ -70,6 +70,12 @@ public class HarnessVisibility {
     return visible;
   }
 
+  /** Only visible execution roots can be named in interaction invalidations. */
+  public boolean allowsInteractionRoot(StudioPrincipal principal, UUID rootThreadId) {
+    VisibleThread visible = visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
+    return visible != null && visible.root().rootId().equals(rootThreadId);
+  }
+
   public static DomainException notFound() {
     return DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
   }

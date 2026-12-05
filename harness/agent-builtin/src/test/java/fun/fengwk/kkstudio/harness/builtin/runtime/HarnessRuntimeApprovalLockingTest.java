@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.builtin.runtime;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T5;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.T6;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.TestClock;
+import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.markApprovalNotRequired;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.seedToolBaseline;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.setWaitingApproval;
 import static fun.fengwk.kkstudio.harness.builtin.runtime.HarnessRuntimeTestSupport.toolError;
@@ -31,6 +32,8 @@ import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessS
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.TestIds;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -358,6 +361,80 @@ class HarnessRuntimeApprovalLockingTest {
             .decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
     assertEquals(ToolInvocationStatus.READY, replay.status());
     assertFalse(locks.contains("lockModelInvocation:" + baseline.modelId()));
+  }
+
+  /** A decided approval accepts only an exact replay of its identity and decision facts. */
+  @Test
+  void decidedApprovalRejectsDifferentReplayIdentity() {
+    HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
+    setWaitingApproval(store, baseline);
+    runtime.decideToolApproval(allow(baseline.threadId(), baseline.toolId()));
+    ToolApprovalCommand differentDecisionId =
+        new ToolApprovalCommand(
+            baseline.threadId(),
+            baseline.toolId(),
+            ToolApprovalDecision.ALLOWED,
+            TestIds.id(999),
+            "alice",
+            null);
+
+    DomainException error =
+        assertThrows(DomainException.class, () -> runtime.decideToolApproval(differentDecisionId));
+
+    assertEquals(HarnessConflictReason.APPROVAL_DECISION_MISMATCH.name(), error.reason());
+  }
+
+  /** Rejection wakes the owning thread instead of scheduling execution for a denied tool. */
+  @Test
+  void deniedApprovalWakesThreadWithoutSchedulingToolWork() {
+    HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
+    setWaitingApproval(store, baseline);
+    ToolApprovalCommand deny =
+        new ToolApprovalCommand(
+            baseline.threadId(),
+            baseline.toolId(),
+            ToolApprovalDecision.DENIED,
+            TestIds.id(2),
+            "alice",
+            "not permitted");
+
+    ToolInvocation denied = runtime.decideToolApproval(deny);
+
+    assertEquals(ToolInvocationStatus.FAILED, denied.status());
+    assertEquals(ToolApprovalDecision.DENIED, denied.approval().decision());
+    boolean threadWorkScheduled =
+        store.transaction(
+            tx ->
+                tx.work()
+                    .find(new WorkTarget(WorkTargetType.THREAD, baseline.threadId()))
+                    .isPresent());
+    assertTrue(threadWorkScheduled);
+  }
+
+  /** Required-approval admission rejects nonexistent, foreign-thread, and non-required targets. */
+  @Test
+  void approvalRejectsMissingForeignAndNonRequiredTargets() {
+    HarnessRuntimeTestSupport.ToolBaseline baseline = seedToolBaseline(store);
+    setWaitingApproval(store, baseline);
+    ToolApprovalCommand missingThread = allow(TestIds.id(90), baseline.toolId());
+    DomainException missing =
+        assertThrows(DomainException.class, () -> runtime.decideToolApproval(missingThread));
+    assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), missing.reason());
+
+    HarnessRuntimeTestSupport.ToolBaseline other = seedToolBaseline(store);
+    DomainException foreign =
+        assertThrows(
+            DomainException.class,
+            () -> runtime.decideToolApproval(allow(other.threadId(), baseline.toolId())));
+    assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), foreign.reason());
+
+    HarnessRuntimeTestSupport.ToolBaseline notRequired = seedToolBaseline(store);
+    markApprovalNotRequired(store, notRequired);
+    DomainException noApproval =
+        assertThrows(
+            DomainException.class,
+            () -> runtime.decideToolApproval(allow(notRequired.threadId(), notRequired.toolId())));
+    assertEquals(HarnessConflictReason.APPROVAL_NOT_APPLICABLE.name(), noApproval.reason());
   }
 
   /**

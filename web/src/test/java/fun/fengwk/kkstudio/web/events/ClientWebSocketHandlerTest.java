@@ -439,7 +439,7 @@ class ClientWebSocketHandlerTest {
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(oldRoot));
     workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":removed");
     workspaceNotifications.onWorkspacesNotification(EVENT_NODE + ":" + workspaceId + ":added");
-    when(access.allowInteractionRoot(any(), any())).thenReturn(true);
+    when(harnessVisibility.allowsInteractionRoot(any(), any())).thenReturn(true);
     events.get().accept(new HarnessInvalidationChanges.Event.Changed(newRoot));
 
     recorder.drain();
@@ -447,7 +447,7 @@ class ClientWebSocketHandlerTest {
     assertTrue(
         recorder.sent.stream().anyMatch(frame -> frame.contains(newRoot.toString())),
         recorder.sent.toString());
-    verify(access, never()).allowInteractionRoot(any(), eq(oldRoot));
+    verify(harnessVisibility, never()).allowsInteractionRoot(any(), eq(oldRoot));
     verify(access, never()).rootSession(any());
     verify(release, never()).run();
   }
