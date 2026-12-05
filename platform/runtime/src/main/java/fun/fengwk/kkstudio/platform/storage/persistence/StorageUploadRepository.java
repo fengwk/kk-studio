@@ -17,7 +17,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * {@code storage_upload} 的 JdbcClient 仓库：预约、complete 绑定与过期回收。
+ * {@code storage_upload} 的 BLOB 仓库：预约、complete 绑定与过期回收。
  *
  * <p>状态由 {@code blob_id} 表达：null = PENDING，非 null = READY；清理候选先被列出，再以 cleanup lease 精确 claim
  * 单行，最后把对象 I/O 移到事务外。过期没有持久化权威列，由调用方换算 {@code expiryCutoff}。
@@ -31,16 +31,17 @@ public class StorageUploadRepository {
           + "stored_height, presigned_put_expires_at, cleanup_requested_at, cleanup_token, "
           + "cleanup_until, created_at";
 
-  private static final String SELECT_SQL = "select " + COLUMNS + " from storage_upload";
+  private static final String SELECT_BY_ID_SQL =
+      "select " + COLUMNS + " from storage_upload where upload_kind = 'BLOB' and id = :id";
 
   private static final String INSERT_SQL =
       """
       insert into storage_upload (
-          id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
+          upload_kind, id, owner_user_id, candidate_blob_id, blob_id, filename, declared_media_type,
           declared_size, declared_sha256, original_width, original_height,
           stored_width, stored_height, presigned_put_expires_at, created_at
       ) values (
-          :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
+          'BLOB', :id, :ownerUserId, :candidateBlobId, :blobId, :filename, :declaredMediaType,
           :declaredSize, :declaredSha256, :originalWidth, :originalHeight,
           :storedWidth, :storedHeight, :presignedPutExpiresAt, :createdAt
       )
@@ -50,7 +51,7 @@ public class StorageUploadRepository {
       """
       update storage_upload
       set cleanup_token = :cleanupToken, cleanup_until = :leaseUntil
-      where id = :id
+      where upload_kind = 'BLOB' and id = :id
         and (cleanup_token is null or cleanup_until <= :now)
       returning
       """
@@ -101,7 +102,7 @@ public class StorageUploadRepository {
                     coalesce(presigned_put_expires_at, '-infinity'::timestamptz),
                     :expiresAt
                 )
-                where id = :id
+                where upload_kind = 'BLOB' and id = :id
                   and blob_id is null
                   and cleanup_requested_at is null
                   and cleanup_token is null
@@ -113,18 +114,18 @@ public class StorageUploadRepository {
   }
 
   public StorageUpload getById(UUID id) {
-    return findOne(SELECT_SQL + " where id = :id", id);
+    return findOne(SELECT_BY_ID_SQL, id);
   }
 
   /** 行级锁定读取（{@code for update}），用于 complete 绑定与 READY 消费。 */
   public StorageUpload getByIdForUpdate(UUID id) {
-    return findOne(SELECT_SQL + " where id = :id for update", id);
+    return findOne(SELECT_BY_ID_SQL + " for update", id);
   }
 
   /** 仅锁定请求者自己的上传行，供免传复用与清理/消费串行化。 */
   public StorageUpload getOwnedByIdForUpdate(UUID id, UUID ownerUserId) {
     return jdbcClient
-        .sql(SELECT_SQL + " where id = :id and owner_user_id = :ownerUserId for update")
+        .sql(SELECT_BY_ID_SQL + " and owner_user_id = :ownerUserId for update")
         .param("id", id)
         .param("ownerUserId", ownerUserId)
         .query(ROW_MAPPER)
@@ -139,7 +140,7 @@ public class StorageUploadRepository {
                 """
                 update storage_upload
                 set cleanup_requested_at = :requestedAt
-                where id = :id
+                where upload_kind = 'BLOB' and id = :id
                   and cleanup_requested_at is null
                   and cleanup_token is null
                 """)
@@ -156,7 +157,7 @@ public class StorageUploadRepository {
                 """
                 update storage_upload
                 set blob_id = :blobId
-                where id = :id
+                where upload_kind = 'BLOB' and id = :id
                   and blob_id is null
                   and cleanup_requested_at is null
                   and cleanup_token is null
@@ -182,7 +183,8 @@ public class StorageUploadRepository {
             """
             select id
             from storage_upload
-            where (cleanup_requested_at is not null
+            where upload_kind = 'BLOB'
+              and (cleanup_requested_at is not null
                    or cleanup_token is not null
                    or created_at <= :expiryCutoff)
               and (cleanup_token is null or cleanup_until <= :now)
@@ -215,7 +217,7 @@ public class StorageUploadRepository {
             .sql(
                 """
                 delete from storage_upload
-                where id = :id and blob_id is null and cleanup_token = :cleanupToken
+                where upload_kind = 'BLOB' and id = :id and blob_id is null and cleanup_token = :cleanupToken
                 """)
             .param("id", id)
             .param("cleanupToken", cleanupToken)
@@ -229,7 +231,7 @@ public class StorageUploadRepository {
             .sql(
                 """
                 delete from storage_upload
-                where id = :id and blob_id = :blobId and cleanup_token = :cleanupToken
+                where upload_kind = 'BLOB' and id = :id and blob_id = :blobId and cleanup_token = :cleanupToken
                 """)
             .param("id", id)
             .param("blobId", blobId)

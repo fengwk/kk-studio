@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.storage.media.StorageMediaProperties;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageObjectCleanupRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
+import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
 import fun.fengwk.kkstudio.platform.storage.s3.S3StorageService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -52,13 +53,16 @@ import java.util.concurrent.atomic.AtomicInteger;
 /** Storage Maintenance 的 startup/poll/wake/close 生命周期与强依赖语义。 */
 class StorageMaintenanceTest {
 
+  private final TempUploadReceiptRepository tempReceipts = mock(TempUploadReceiptRepository.class);
+
   @Test
   void startupWakeAndFixedDelayPollDriveMaintenance() throws Exception {
     CountingUploadService uploads = new CountingUploadService(2);
     CountingBlobManager blobs = new CountingBlobManager(2);
     CountingObjectCleanupService cleanups = new CountingObjectCleanupService(2);
     StorageMaintenance maintenance =
-        new StorageMaintenance(uploads, blobs, cleanups, properties(Duration.ofMillis(20)));
+        new StorageMaintenance(
+            uploads, blobs, cleanups, tempReceipts, properties(Duration.ofMillis(20)));
     try {
       maintenance.start();
 
@@ -72,11 +76,13 @@ class StorageMaintenanceTest {
     }
   }
 
-  /** 等待最后一个服务的第三次调用与整个 drain 结束，再验证不足一批时停止，不能在 sweep 后抢先观察 cleanup。 */
+  /** 第二轮仅 Temp 回执清理满批，必须继续排空；等整个 drain 结束后断言不足一批时停止。 */
   @Test
-  void startupWakeDrainsFullBatchesUntilBothServicesAreIdle() throws Exception {
+  void startupWakeDrainsFullBlobAndTempUploadBatchesUntilIdle() throws Exception {
     StorageUploadService uploads = mock(StorageUploadService.class);
-    Queue<Integer> uploadResults = new ArrayDeque<>(List.of(16, 16, 5));
+    Queue<Integer> uploadResults = new ArrayDeque<>(List.of(16, 5, 0));
+    when(tempReceipts.deleteExpiredBatch())
+        .thenReturn(0, TempUploadReceiptRepository.MAX_EXPIRY_BATCH, 0);
     CountDownLatch uploadCalls = new CountDownLatch(3);
     when(uploads.expireOnce())
         .thenAnswer(
@@ -103,7 +109,8 @@ class StorageMaintenanceTest {
               return 0;
             });
     StorageMaintenance maintenance =
-        new StorageMaintenance(uploads, blobs, cleanups, properties(Duration.ofHours(1)));
+        new StorageMaintenance(
+            uploads, blobs, cleanups, tempReceipts, properties(Duration.ofHours(1)));
     try {
       maintenance.start();
 
@@ -118,6 +125,7 @@ class StorageMaintenanceTest {
     verify(uploads, times(3)).expireOnce();
     verify(blobs, times(3)).sweepDeleting();
     verify(cleanups, times(3)).sweepOnce();
+    verify(tempReceipts, times(3)).deleteExpiredBatch();
   }
 
   /** 对象清理记录的全批次同样驱动 drain 继续，直到某一轮不足一个批次为止。 */
@@ -135,7 +143,8 @@ class StorageMaintenanceTest {
               return cleanupResults.remove();
             });
     StorageMaintenance maintenance =
-        new StorageMaintenance(uploads, blobs, cleanups, properties(Duration.ofHours(1)));
+        new StorageMaintenance(
+            uploads, blobs, cleanups, tempReceipts, properties(Duration.ofHours(1)));
     try {
       maintenance.start();
 
@@ -159,6 +168,7 @@ class StorageMaintenanceTest {
             uploads,
             blobs,
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     maintenance.start();
     assertTrue(uploads.entered.await(5, TimeUnit.SECONDS));
@@ -185,13 +195,17 @@ class StorageMaintenanceTest {
     StorageObjectCleanupService cleanups = mock(StorageObjectCleanupService.class);
     StorageMaintenanceProperties props = properties(Duration.ofHours(1));
     assertThrows(
-        NullPointerException.class, () -> new StorageMaintenance(null, blobs, cleanups, props));
+        NullPointerException.class,
+        () -> new StorageMaintenance(null, blobs, cleanups, tempReceipts, props));
     assertThrows(
-        NullPointerException.class, () -> new StorageMaintenance(uploads, null, cleanups, props));
+        NullPointerException.class,
+        () -> new StorageMaintenance(uploads, null, cleanups, tempReceipts, props));
     assertThrows(
-        NullPointerException.class, () -> new StorageMaintenance(uploads, blobs, null, props));
+        NullPointerException.class,
+        () -> new StorageMaintenance(uploads, blobs, null, tempReceipts, props));
     assertThrows(
-        NullPointerException.class, () -> new StorageMaintenance(uploads, blobs, cleanups, null));
+        NullPointerException.class,
+        () -> new StorageMaintenance(uploads, blobs, cleanups, tempReceipts, null));
   }
 
   /**
@@ -207,6 +221,7 @@ class StorageMaintenanceTest {
             uploads,
             blobs,
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     try {
       maintenance.start();
@@ -242,6 +257,7 @@ class StorageMaintenanceTest {
             mock(StorageUploadService.class),
             mock(StorageBlobManager.class),
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     AtomicBoolean callbackRan = new AtomicBoolean();
     stopped.stop(() -> callbackRan.set(true));
@@ -268,6 +284,7 @@ class StorageMaintenanceTest {
             uploads,
             blobs,
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     try {
       maintenance.start();
@@ -294,6 +311,7 @@ class StorageMaintenanceTest {
             failingUploads,
             mock(StorageBlobManager.class),
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     failing.start();
     try {
@@ -309,6 +327,7 @@ class StorageMaintenanceTest {
             uploads,
             new CountingBlobManager(1),
             mock(StorageObjectCleanupService.class),
+            tempReceipts,
             properties(Duration.ofHours(1)));
     maintenance.start();
     assertTrue(uploads.await());
@@ -334,15 +353,23 @@ class StorageMaintenanceTest {
     StorageObjectCleanupService cleanups = mock(StorageObjectCleanupService.class);
     assertThrows(
         IllegalArgumentException.class,
-        () -> new StorageMaintenance(uploads, blobs, cleanups, properties(Duration.ZERO)));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new StorageMaintenance(uploads, blobs, cleanups, properties(Duration.ofNanos(1))));
+        () ->
+            new StorageMaintenance(
+                uploads, blobs, cleanups, tempReceipts, properties(Duration.ZERO)));
     assertThrows(
         IllegalArgumentException.class,
         () ->
             new StorageMaintenance(
-                uploads, blobs, cleanups, properties(Duration.ofSeconds(Long.MAX_VALUE))));
+                uploads, blobs, cleanups, tempReceipts, properties(Duration.ofNanos(1))));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new StorageMaintenance(
+                uploads,
+                blobs,
+                cleanups,
+                tempReceipts,
+                properties(Duration.ofSeconds(Long.MAX_VALUE))));
   }
 
   private static StorageMaintenanceProperties properties(Duration pollDelay) {
