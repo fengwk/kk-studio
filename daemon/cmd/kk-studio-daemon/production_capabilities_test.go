@@ -27,6 +27,9 @@ const productionCapabilityTimeout = 10 * time.Second
 // production assembly through the real runtime. A capability that never confirms its
 // execution scope fails on the missing EXECUTION_EXITED frame.
 func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	underTest := newProductionRuntimeUnderTest(t)
 	fixture := prepareProductionCapabilityFixture(t)
 	arguments := productionCapabilityArguments(t, fixture)
@@ -35,6 +38,7 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 		registered[declaration.ID] = true
 	}
 	for _, id := range []string{
+		"agent.context",
 		"fs.read", "fs.write", "fs.write.preview", "fs.edit", "fs.edit.preview", "fs.find-files", "fs.grep",
 		"process.exec", "lsp.goto-definition", "lsp.workspace-symbols", "lsp.java-decompile", "skill.install",
 	} {
@@ -58,6 +62,17 @@ func TestProductionCapabilitiesConfirmExecutionExit(t *testing.T) {
 			terminals := countInvocationFrames(frames, invocation, protocol.MessageType_COMPLETED, protocol.MessageType_FAILED, protocol.MessageType_CANCELLED)
 			if terminals != 1 {
 				t.Fatalf("%s terminal frames = %d, want exactly one: %v", declaration.ID, terminals, frames)
+			}
+			if declaration.ID == "agent.context" {
+				var result *protocol.CapabilityResult
+				for _, frame := range frames {
+					if completed := frame.GetCompleted(); completed != nil {
+						result = completed.GetResult()
+					}
+				}
+				if result.GetError() || result.GetDetailsJson() != `{"skills":[],"rules":[],"missingSkillNames":[]}` {
+					t.Fatalf("unexpected agent.context result: %v", frames)
+				}
 			}
 			if exits := countInvocationFrames(frames, invocation, protocol.MessageType_EXECUTION_EXITED); exits != 1 {
 				t.Fatalf("%s EXECUTION_EXITED frames = %d, want exactly one: %v", declaration.ID, exits, frames)
@@ -194,6 +209,7 @@ func prepareProductionCapabilityFixture(t *testing.T) productionCapabilityFixtur
 func productionCapabilityArguments(t *testing.T, fixture productionCapabilityFixture) map[string]string {
 	t.Helper()
 	return map[string]string{
+		"agent.context":    productionArguments(t, map[string]any{"cwd": fixture.root, "skillNames": []string{}}),
 		"fs.read":          productionArguments(t, map[string]any{"path": fixture.readFile}),
 		"fs.write":         productionArguments(t, map[string]any{"path": fixture.writeFile, "content": "written\n"}),
 		"fs.write.preview": productionArguments(t, map[string]any{"path": fixture.writePreview, "content": "preview\n"}),

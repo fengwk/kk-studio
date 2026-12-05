@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "skills": {
+      "type": "array",
+      "description": "Selected skills in the requested order; empty when no skills are selected.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "pattern": "\\S", "description": "Non-blank skill name."},
+          "description": {"type": "string", "pattern": "\\S", "description": "Non-blank skill description."},
+          "path": {"type": "string", "pattern": "\\S", "description": "Absolute normalized path to the skill file."}
+        },
+        "required": ["name", "description", "path"],
+        "additionalProperties": false
+      }
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string", "pattern": "\\S", "description": "Absolute normalized path to the rule file."},
+          "content": {"type": "string", "description": "Rule file content; may be empty."}
+        },
+        "required": ["path", "content"],
+        "additionalProperties": false
+      }
+    },
+    "missingSkillNames": {
+      "type": "array",
+      "items": {"type": "string", "description": "Name of a requested skill that was not found."}
+    }
+  },
+  "required": ["skills", "rules", "missingSkillNames"],
+  "additionalProperties": false
+}

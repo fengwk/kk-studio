@@ -1,0 +1,99 @@
+package fun.fengwk.kkstudio.harness.environment.capability;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.common.schema.ArraySchema;
+import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.common.schema.StringSchema;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashSet;
+import java.util.Set;
+
+/** Java contracts for the Daemon agent.context capability. */
+class AgentContextSchemaTest {
+
+  private static final ObjectMapper MAPPER = new ObjectMapper();
+  private static final String OUTPUT_SCHEMA_RESOURCE =
+      "/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json";
+
+  /** cwd and skillNames are required; the daemon-local global rules override is optional. */
+  @Test
+  void declaresAgentContextInputContract() {
+    EnvironmentCapabilityDescriptor descriptor =
+        EnvironmentCapabilityCatalog.require(EnvironmentCapabilityIds.AGENT_CONTEXT);
+    InputSchema schema = descriptor.inputSchema();
+
+    assertEquals("agent.context", descriptor.id().value());
+    assertEquals(Set.of("cwd", "skillNames"), schema.required());
+    assertFalse(schema.additionalProperties());
+    assertEquals(
+        "Non-blank absolute working directory path. The Daemon validates that the path is absolute.",
+        schema.properties().get("cwd").description());
+
+    ArraySchema skillNames = (ArraySchema) schema.properties().get("skillNames");
+    assertEquals("Non-blank skill name.", skillNames.items().description());
+    assertTrue(skillNames.description().contains("at most 128"));
+    assertTrue(skillNames.description().contains("empty selection returns no skills"));
+    assertTrue(schema.properties().get("builtinAgentsMdPath") instanceof StringSchema);
+    assertFalse(schema.required().contains("builtinAgentsMdPath"));
+  }
+
+  /** Output arrays may be empty and every object rejects fields outside its declared contract. */
+  @Test
+  void declaresStrictAgentContextOutputContract() throws IOException {
+    JsonNode output = readOutputSchema();
+
+    assertEquals(Set.of("skills", "rules", "missingSkillNames"), textSet(output.path("required")));
+    assertFalse(output.path("additionalProperties").booleanValue());
+
+    JsonNode skills = output.path("properties").path("skills");
+    assertEquals("array", skills.path("type").stringValue());
+    assertFalse(skills.has("minItems"));
+    JsonNode skill = skills.path("items");
+    assertFalse(skill.path("additionalProperties").booleanValue());
+    assertEquals(Set.of("name", "description", "path"), textSet(skill.path("required")));
+    assertTrue(skill.path("properties").path("name").path("pattern").stringValue().contains("\\S"));
+    assertTrue(
+        skill.path("properties").path("description").path("pattern").stringValue().contains("\\S"));
+    assertTrue(skill.path("properties").path("path").path("pattern").stringValue().contains("\\S"));
+
+    JsonNode rules = output.path("properties").path("rules").path("items");
+    assertFalse(rules.path("additionalProperties").booleanValue());
+    assertEquals(Set.of("path", "content"), textSet(rules.path("required")));
+    assertEquals("string", rules.path("properties").path("content").path("type").stringValue());
+    assertFalse(rules.path("properties").path("content").has("minLength"));
+    assertEquals(
+        "array", output.path("properties").path("missingSkillNames").path("type").stringValue());
+    assertEquals(
+        "string",
+        output
+            .path("properties")
+            .path("missingSkillNames")
+            .path("items")
+            .path("type")
+            .stringValue());
+  }
+
+  private static JsonNode readOutputSchema() throws IOException {
+    try (InputStream input =
+        AgentContextSchemaTest.class.getResourceAsStream(OUTPUT_SCHEMA_RESOURCE)) {
+      assertNotNull(input, "missing output schema resource: " + OUTPUT_SCHEMA_RESOURCE);
+      return MAPPER.readTree(input);
+    }
+  }
+
+  private static Set<String> textSet(JsonNode array) {
+    Set<String> values = new HashSet<>();
+    array.forEach(value -> values.add(value.stringValue()));
+    return Set.copyOf(values);
+  }
+}

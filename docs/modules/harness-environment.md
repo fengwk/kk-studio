@@ -19,7 +19,7 @@ Environment 资源、daemon envelope scope、分支执行路由与 Harness Work 
 id / inputSchema / defaultTimeout
 ```
 
-目录按固定 canonical 顺序排列，共 12 项：
+目录按固定 canonical 顺序排列：
 
 | capabilityId | 默认超时 | `workdir` | 模型映射 |
 | --- | --- | --- | --- |
@@ -35,8 +35,9 @@ id / inputSchema / defaultTimeout
 | `lsp.workspace-symbols` | 3 分钟 | 无 | `lsp_workspace_symbols` |
 | `lsp.java-decompile` | 3 分钟 | 无 | `lsp_java_decompile` |
 | `skill.install` | 5 分钟 | 无 | 内部技能安装 |
+| `agent.context` | 15 秒 | 无 | 内部上下文读取 |
 
-`fs.edit.preview`、`fs.write.preview` 与 `skill.install` 只由内部调用，不映射为模型工具；其余 9 项由 Contributor 映射为模型工具。
+`fs.edit.preview`、`fs.write.preview`、`skill.install` 与 `agent.context` 只由内部调用，不映射为模型工具；其余 9 项由 Contributor 映射为模型工具。
 [`EnvironmentCapabilityIds`](../../harness/environment/src/main/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityIds.java)
 固化标识；Contributor 的 visibility 决定模型选择面。
 
@@ -51,6 +52,13 @@ capability 身份是 [`EnvironmentCapabilityId`](../../harness/environment/src/m
 绝不回退到 cwd、HOME、Environment 根或任何会话默认值。
 
 能力描述符只描述底层执行契约，独立于 Prompt 提示词、界面渲染、可见性与副作用标记；模型可见的工具层映射由 Contributor 侧完成，Daemon 依据能力标识查找本地实现。未知能力在执行前失败；连接握手校验控制协议版本。`find` 只有在 Studio 和 Environment Daemon 都支持 `fs.find-files` 时才能执行；升级时应同时更新两端。
+
+`agent.context` 通过通用能力通道调用。调用方从当前 Environment 配置快照取 `builtinAgentsMdPath`（可选的宿主绝对路径），
+连同必填的绝对 `cwd` 和 `skillNames`（最多 128 个非空白名称）发送。空选择只读规则。成功时 `detailsJson` 包含三个数组：
+`skills`（按请求顺序返回 `{name, description, path}`）、`rules`（按全局、项目顺序返回 `{path, content}`）、
+`missingSkillNames`（按请求顺序列出找不到的名称，不视为失败）。路径均为规范化的宿主绝对路径。
+[输出 Schema](../../harness/environment/src/main/resources/fun/fengwk/kkstudio/harness/environment/capability/schemas/agent.context.output.json)
+描述 `detailsJson`；Daemon 的查找规则和限制见 [Agent 上下文](daemon.md#agent-上下文)。
 
 ## 执行与传输契约
 
@@ -413,7 +421,7 @@ Skill Package 对账与远端退出对账，三者失败彼此隔离，也不回
 测试守卫：
 
 - [`EnvironmentIdTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/EnvironmentIdTest.java) 与 [`EnvironmentCapabilityIdTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityIdTest.java)：身份与 capability id 的 canonical 解析与拒绝规则。
-- [`EnvironmentCapabilityCatalogTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalogTest.java)：12 项能力的固定顺序、workdir schema 边界与模型/内部能力映射。
+- [`EnvironmentCapabilityCatalogTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityCatalogTest.java)：能力的固定顺序、workdir schema 边界与模型/内部能力映射。
 - [`EnvironmentCapabilityContractTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityContractTest.java) 与 [`EnvironmentCapabilityTransportTest.java`](../../harness/environment/src/test/java/fun/fengwk/kkstudio/harness/environment/capability/EnvironmentCapabilityTransportTest.java)：请求归一化与 timeout 原样传递、结果体积边界、发送异常分类、事件顺序与终态唯一。
 - [`ControlProtocolCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/protocol/ControlProtocolCodecTest.java)：成帧大端长度、超限防爆（16 MiB 上限）、强类型 Protobuf 消息往返与各消息类型字段校验。
 - [`DaemonReadyMetadataCodecTest.java`](../../platform/daemon-server/src/test/java/fun/fengwk/kkstudio/platform/daemon/DaemonReadyMetadataCodecTest.java)：宿主 metadata 只接受 `{daemonVersion, hostInfo}` wire 形状，未知字段、缺失字段与非法值都被拒绝。
