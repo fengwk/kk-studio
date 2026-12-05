@@ -11,7 +11,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.ModelCheckpointRequester;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.util.Objects;
 import java.util.UUID;
@@ -38,7 +38,7 @@ public final class HarnessStreamCatchupService {
   private final NotificationBus notificationBus;
   private final UUID originNodeId;
   private final HarnessStreamCatchupNotificationCodec notificationCodec;
-  private final ResourceAccess resourceAccess;
+  private final HarnessVisibility visibility;
   private final TransactionOperations admissionTransactions;
 
   public HarnessStreamCatchupService(
@@ -48,7 +48,7 @@ public final class HarnessStreamCatchupService {
       NotificationBus notificationBus,
       UUID originNodeId,
       HarnessStreamCatchupNotificationCodec notificationCodec,
-      ResourceAccess resourceAccess,
+      HarnessVisibility visibility,
       TransactionOperations admissionTransactions) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
     this.checkpointRequester = Objects.requireNonNull(checkpointRequester, "checkpointRequester");
@@ -56,7 +56,7 @@ public final class HarnessStreamCatchupService {
     this.notificationBus = Objects.requireNonNull(notificationBus, "notificationBus");
     this.originNodeId = Objects.requireNonNull(originNodeId, "originNodeId");
     this.notificationCodec = Objects.requireNonNull(notificationCodec, "notificationCodec");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.visibility = Objects.requireNonNull(visibility, "visibility");
     this.admissionTransactions =
         Objects.requireNonNull(admissionTransactions, "admissionTransactions");
   }
@@ -65,8 +65,8 @@ public final class HarnessStreamCatchupService {
    * 请求追帧；事前只信任目标 Thread 的 durable 快照，不信任客户端 UUID 或 head 事实。
    *
    * <p>只有 durable 状态仍为 {@code RUNNING} 且 attempt 精确匹配时才请求 checkpoint；终态、过期 attempt 或不匹配关联都是
-   * no-op，不创建 Entry / Command / Work，也不推进 Thread version。不存在或未授权的 Thread 由 {@link ResourceAccess}
-   * 返回 404；数据库查询或跨节点发布失败直接向上传播，不伪造成功。
+   * no-op，不创建 Entry / Command / Work，也不推进 Thread version。不存在或未授权的 Thread 由 {@link
+   * HarnessVisibility} 返回 404；数据库查询或跨节点发布失败直接向上传播，不伪造成功。
    */
   public void catchUp(StudioPrincipal principal, UUID threadId, UUID invocationId, int attempt) {
     Objects.requireNonNull(principal, "principal");
@@ -78,7 +78,7 @@ public final class HarnessStreamCatchupService {
     boolean admitted =
         admissionTransactions.execute(
             status -> {
-              resourceAccess.lockThread(principal, threadId);
+              visibility.lockThread(principal, threadId);
               GenerationProjection generation = runtime.getThreadSnapshot(threadId).generation();
               return generation != null
                   && invocationId.equals(generation.generationId())

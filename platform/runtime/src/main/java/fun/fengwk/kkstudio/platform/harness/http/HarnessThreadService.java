@@ -24,6 +24,7 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessUsageCostDTO;
 import fun.fengwk.kkstudio.platform.harness.thread.query.EnvironmentWaitProjectionService;
 import fun.fengwk.kkstudio.platform.harness.thread.query.UsageCostProjectionService;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.ArrayList;
@@ -44,6 +45,7 @@ public class HarnessThreadService {
   private final HarnessRuntime runtime;
   private final UsageCostProjectionService usageCostProjectionService;
   private final EnvironmentWaitProjectionService environmentWaitProjectionService;
+  private final HarnessVisibility visibility;
   private final ResourceAccess access;
   private final TransactionTemplate reads;
   private final TransactionTemplate lockingTransactions;
@@ -52,11 +54,13 @@ public class HarnessThreadService {
       HarnessRuntime runtime,
       UsageCostProjectionService usageCostProjectionService,
       EnvironmentWaitProjectionService environmentWaitProjectionService,
+      HarnessVisibility visibility,
       ResourceAccess access,
       PlatformTransactionManager transactionManager) {
     this.runtime = runtime;
     this.usageCostProjectionService = usageCostProjectionService;
     this.environmentWaitProjectionService = environmentWaitProjectionService;
+    this.visibility = visibility;
     this.access = access;
     this.reads = new TransactionTemplate(transactionManager);
     reads.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -79,7 +83,7 @@ public class HarnessThreadService {
   }
 
   private ThreadSnapshot readSnapshot(StudioPrincipal actor, UUID threadId, UUID afterEntryId) {
-    return withThreadLock(
+    return withVisibleThread(
         actor,
         threadId,
         () ->
@@ -91,7 +95,7 @@ public class HarnessThreadService {
   public List<HarnessThreadTreeNodeDTO> getTree(StudioPrincipal actor, UUID threadId) {
     return reads.execute(
         status -> {
-          access.requireThread(actor, threadId);
+          visibility.requireThread(actor, threadId);
           return HarnessRuntimeResponseMapper.toThreadTreeDtos(
               PublicExecutionTreeQuery.get(runtime, threadId));
         });
@@ -100,7 +104,7 @@ public class HarnessThreadService {
   public HarnessManualCompactionDTO getCompactionAvailability(
       StudioPrincipal actor, UUID threadId) {
     return HarnessRuntimeResponseMapper.toManualCompactionDto(
-        withThreadLock(actor, threadId, () -> runtime.manualCompactionAvailability(threadId)));
+        withVisibleThread(actor, threadId, () -> runtime.manualCompactionAvailability(threadId)));
   }
 
   /**
@@ -176,6 +180,14 @@ public class HarnessThreadService {
   }
 
   // Runtime's live snapshot and compaction advisory still take row locks under READ COMMITTED.
+  private <T> T withVisibleThread(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
+    return lockingTransactions.execute(
+        status -> {
+          visibility.lockThread(actor, threadId);
+          return action.get();
+        });
+  }
+
   private <T> T withThreadLock(StudioPrincipal actor, UUID threadId, Supplier<T> action) {
     return lockingTransactions.execute(
         status -> {

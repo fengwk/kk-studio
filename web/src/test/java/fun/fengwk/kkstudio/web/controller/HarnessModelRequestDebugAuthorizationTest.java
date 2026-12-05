@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.UUID;
@@ -34,10 +35,9 @@ class HarnessModelRequestDebugAuthorizationTest {
           UUID.fromString("22222222-2222-2222-2222-222222222222"), "alice", StudioRole.USER);
 
   private final ModelRequestDebugService service = mock(ModelRequestDebugService.class);
-  private final ResourceAccess resourceAccess = mock(ResourceAccess.class);
+  private final HarnessVisibility visibility = mock(HarnessVisibility.class);
   private final MockMvc mvc =
-      MockMvcBuilders.standaloneSetup(
-              new HarnessModelRequestDebugController(service, resourceAccess))
+      MockMvcBuilders.standaloneSetup(new HarnessModelRequestDebugController(service, visibility))
           .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
           .defaultRequest(
               post("/").requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
@@ -45,7 +45,7 @@ class HarnessModelRequestDebugAuthorizationTest {
 
   @Test
   void deniedThreadDoesNotReachDebugService() {
-    doThrow(ResourceAccess.notFound()).when(resourceAccess).requireThread(PRINCIPAL, THREAD_ID);
+    doThrow(ResourceAccess.notFound()).when(visibility).requireThread(PRINCIPAL, THREAD_ID);
 
     ServletException failure =
         assertThrows(
@@ -57,7 +57,7 @@ class HarnessModelRequestDebugAuthorizationTest {
                         .content("{}")));
 
     assertInstanceOf(DomainException.class, failure.getCause());
-    verify(resourceAccess).requireThread(PRINCIPAL, THREAD_ID);
+    verify(visibility).requireThread(PRINCIPAL, THREAD_ID);
     verifyNoInteractions(service);
   }
 }

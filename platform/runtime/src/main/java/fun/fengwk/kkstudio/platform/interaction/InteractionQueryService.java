@@ -21,8 +21,8 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess.VisibleThread;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -46,17 +46,17 @@ public class InteractionQueryService {
       Comparator.comparing(InteractionCursor::createdAt)
           .thenComparing(InteractionCursor::id, UuidOrder.COMPARATOR);
 
-  private final ResourceAccess access;
+  private final HarnessVisibility visibility;
   private final EnvironmentService environments;
   private final InteractionRootResolver rootResolver;
   private final HarnessPlacementQuery harness;
 
   public InteractionQueryService(
-      ResourceAccess access,
+      HarnessVisibility visibility,
       EnvironmentService environments,
       ObjectProvider<HarnessRuntime> runtimes,
       HarnessPlacementQuery harness) {
-    this.access = access;
+    this.visibility = visibility;
     this.environments = environments;
     this.rootResolver = new InteractionRootResolver(runtimes);
     this.harness = harness;
@@ -70,9 +70,9 @@ public class InteractionQueryService {
     }
     HarnessRuntime runtime = rootResolver.requireRuntime();
     if (rootThreadId != null) {
-      var visible = access.visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
+      var visible = visibility.visibleThreads(principal, List.of(rootThreadId)).get(rootThreadId);
       if (visible == null) {
-        throw ResourceAccess.notFound();
+        throw DomainException.notFoundReason("RESOURCE_NOT_FOUND", "Resource not found");
       }
       if (!visible.root().rootId().equals(rootThreadId)) {
         throw DomainException.validation(
@@ -209,7 +209,7 @@ public class InteractionQueryService {
     }
 
     private Map<UUID, VisibleThread> visibleThreads(Collection<UUID> ids) {
-      return access.visibleThreads(principal, ids);
+      return visibility.visibleThreads(principal, ids);
     }
 
     private boolean inScope(@Nullable VisibleThread thread) {
@@ -255,18 +255,10 @@ public class InteractionQueryService {
           rootId -> {
             var source = new InteractionSourceDTO();
             var placement = thread.placement();
-            if (placement != null) {
-              source.setKind("WORKSPACE");
-              source.setId(placement.workspaceId().toString());
-              source.setTitle(placement.workspaceTitle());
-              source.setLink("/workspaces/" + placement.workspaceId());
-            } else {
-              var root = runtime.getThreadHistory(rootId);
-              var agent = root.path().baseSettings().agentName();
-              source.setKind("AGENT_TASK");
-              source.setId(rootId.toString());
-              source.setTitle(agent != null ? agent : root.thread().name());
-            }
+            source.setKind("WORKSPACE");
+            source.setId(placement.spaceId().toString());
+            source.setTitle("Chat space");
+            source.setLink("/workspaces/" + placement.spaceId());
             return source;
           });
     }

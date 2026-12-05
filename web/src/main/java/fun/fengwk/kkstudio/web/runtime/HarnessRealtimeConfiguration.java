@@ -24,7 +24,7 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeNotificationCodec;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimePayloadBuffer;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.net.http.HttpClient;
 import java.util.UUID;
@@ -97,7 +97,7 @@ public class HarnessRealtimeConfiguration {
       NotificationBus notificationBus,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       HarnessStreamCatchupNotificationCodec notificationCodec,
-      ResourceAccess resourceAccess,
+      HarnessVisibility visibility,
       PlatformTransactionManager transactionManager) {
     TransactionTemplate admissionTransactions = new TransactionTemplate(transactionManager);
     admissionTransactions.setName("harness-stream-catchup-admission");
@@ -109,7 +109,7 @@ public class HarnessRealtimeConfiguration {
         notificationBus,
         nodeInstanceId,
         notificationCodec,
-        resourceAccess,
+        visibility,
         admissionTransactions);
   }
 }

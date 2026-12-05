@@ -383,7 +383,7 @@ Agent 没有系统持有的所有权类型：目录中的每个 Agent 都由用�
 [`HarnessCommandAcceptanceOrchestrator`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/HarnessCommandAcceptanceOrchestrator.java)
 在同一物理事务内接受命令：`createSession` 供 Workspace 创建 Session 并接受首条命令，`acceptOnThread` 供既有 Thread 续写；附件物化与引用转移纳入接受事务。分支与复制由 Workspace 调用 Harness 的空闲分支入口。深删除由工作区先处理归属，再由 Harness 按锁序删除 Session 执行闭包并释放 Blob 引用。
 
-Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表；Workspace 承担空间放置及当前用户成员查询。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread 快照、执行控制和 Session 附件访问，不提供 Session CRUD。
+Workspace 通过 [`ResourceOwnership`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceOwnership.java) 提供按 Session/Canvas 批量查询放置与成员关系的窄端口，平台 [`ResourceAccess`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ResourceAccess.java) 统一校验资源访问。Harness 提供批量执行根与 Session 定位，不查询成员表。Thread 快照、执行树、压缩可用性、追帧、待办查询和请求预览通过 `HarnessVisibility` 检查根 Session 的 ChatSpace 放置及当前用户成员资格；需要获取 Harness 行锁的读取先锁定可见放置。不具备成员资格与目标不存在返回相同的 404。工作区 HTTP 负责空间内资源创建、重命名与删除；Harness HTTP 承接 Thread 快照、执行控制和 Session 附件访问，不提供 Session CRUD。
 
 
 

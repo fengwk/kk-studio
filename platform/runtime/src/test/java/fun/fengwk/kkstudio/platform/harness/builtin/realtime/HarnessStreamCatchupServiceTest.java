@@ -50,7 +50,7 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodePresence;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
 
 import java.time.Instant;
 import java.util.List;
@@ -78,7 +78,7 @@ class HarnessStreamCatchupServiceTest {
   private ModelCheckpointRequester modelProcessor;
   private ClusterNodePresence clusterNodePresence;
   private NotificationBus notificationBus;
-  private ResourceAccess resourceAccess;
+  private HarnessVisibility visibility;
   private boolean inAdmissionTransaction;
   private ThreadSnapshot snapshot;
   private GenerationProjection generation;
@@ -91,14 +91,14 @@ class HarnessStreamCatchupServiceTest {
     modelProcessor = mock(ModelCheckpointRequester.class);
     clusterNodePresence = mock(ClusterNodePresence.class);
     notificationBus = mock(NotificationBus.class);
-    resourceAccess = mock(ResourceAccess.class);
+    visibility = mock(HarnessVisibility.class);
     inAdmissionTransaction = false;
     doAnswer(
             ignored -> {
               assertTrue(inAdmissionTransaction);
               return null;
             })
-        .when(resourceAccess)
+        .when(visibility)
         .lockThread(PRINCIPAL, THREAD);
     snapshot = mock(ThreadSnapshot.class);
     generation = mock(GenerationProjection.class);
@@ -121,7 +121,7 @@ class HarnessStreamCatchupServiceTest {
             notificationBus,
             LOCAL,
             codec,
-            resourceAccess,
+            visibility,
             new TransactionOperations() {
               @Override
               public <T> T execute(TransactionCallback<T> action) {
@@ -147,7 +147,7 @@ class HarnessStreamCatchupServiceTest {
 
   @Test
   void deniedThreadDoesNotReadAttemptOrEnqueueCheckpoint() {
-    doThrow(ResourceAccess.notFound()).when(resourceAccess).lockThread(PRINCIPAL, THREAD);
+    doThrow(HarnessVisibility.notFound()).when(visibility).lockThread(PRINCIPAL, THREAD);
 
     assertThrows(
         DomainException.class, () -> service.catchUp(PRINCIPAL, THREAD, INVOCATION, ATTEMPT));

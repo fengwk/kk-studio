@@ -22,13 +22,10 @@ import org.springframework.beans.factory.ObjectProvider;
 import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.common.json.JsonValues;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWait;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -42,9 +39,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionSourceDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.EnvironmentWorkFreshness;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess.VisibleThread;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
 
 import java.time.Instant;
 import java.util.HashMap;
@@ -105,7 +102,7 @@ class InteractionQueryServiceTest {
     return assertInstanceOf(InteractionDTO.EnvironmentWait.class, item);
   }
 
-  private ResourceAccess access;
+  private HarnessVisibility access;
   private EnvironmentService environmentService;
   private HarnessPlacementQuery placements;
   private ObjectProvider<HarnessRuntime> runtimes;
@@ -116,7 +113,7 @@ class InteractionQueryServiceTest {
   @BeforeEach
   @SuppressWarnings("unchecked")
   void setUp() {
-    access = mock(ResourceAccess.class);
+    access = mock(HarnessVisibility.class);
     environmentService = mock(EnvironmentService.class);
     placements = mock(HarnessPlacementQuery.class);
     runtimes = mock(ObjectProvider.class);
@@ -146,11 +143,7 @@ class InteractionQueryServiceTest {
   }
 
   private void visibleWorkspace(UUID source, UUID root, UUID session) {
-    visible(source, root, session, ThreadKind.USER, new Placement(WORKSPACE, "workspace", true));
-  }
-
-  private void visiblePlugin(UUID source, UUID root, UUID session) {
-    visible(source, root, session, ThreadKind.PLUGIN_TASK, null);
+    visible(source, root, session, ThreadKind.USER, new Placement(WORKSPACE, null, null));
   }
 
   private void visible(UUID source, UUID root, UUID session, ThreadKind kind, Placement placement) {
@@ -412,34 +405,18 @@ class InteractionQueryServiceTest {
     verify(environmentService, never()).findReadyLeaseUntil(EnvironmentId.of(id(65)));
   }
 
-  /**
-   * A plugin task is visible only through its explicit cue and title; ordinary roots need no Thread
-   * history lookup.
-   */
+  /** Plugin-task roots without a Chat Space placement are not exposed through Harness reads. */
   @Test
-  void visiblePluginTaskUsesPluginTitleWithoutWorkspacePlacement() {
+  void excludesPluginTaskWithoutChatSpacePlacement() {
     UUID root = id(70);
     UUID session = id(71);
     PendingInteraction row = waiting(id(72), root, session, Instant.EPOCH.plusSeconds(1));
-    visiblePlugin(root, root, session);
-    ThreadHistory history = mock(ThreadHistory.class);
-    EntryPath path = mock(EntryPath.class);
-    BranchSettings settings = mock(BranchSettings.class);
-    when(history.path()).thenReturn(path);
-    when(path.baseSettings()).thenReturn(settings);
-    when(settings.agentName()).thenReturn("worker");
-    when(runtime.getThreadHistory(root)).thenReturn(history);
     manualPage(List.of(row), false);
 
     InteractionPageDTO page = service.listInteractions(ACTOR, null, null, 5);
 
-    assertEquals(1, page.getItems().size());
-    InteractionSourceDTO source = input(page.getItems().getFirst()).source();
-    assertEquals("worker", source.getTitle());
-    assertEquals("AGENT_TASK", source.getKind());
-    assertEquals(root.toString(), source.getId());
-    assertNull(source.getLink());
-    verify(runtime).getThreadHistory(root);
+    assertEquals(0, page.getItems().size());
+    assertEquals(0, page.getTotal());
     verifyNoInteractions(environmentService);
   }
 

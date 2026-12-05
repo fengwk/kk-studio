@@ -122,7 +122,7 @@ class HarnessThreadControllerRuntimeQueryTest extends HarnessThreadControllerTes
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.available").value(false))
         .andExpect(jsonPath("$.disabledReason").value("NOTHING_TO_COMPACT"));
-    verify(resourceAccess).lockThread(PRINCIPAL, id(1));
+    verify(visibility).lockThread(PRINCIPAL, id(1));
     verify(runtime).manualCompactionAvailability(id(1));
     verify(runtime, never()).getThreadSnapshot(any());
 

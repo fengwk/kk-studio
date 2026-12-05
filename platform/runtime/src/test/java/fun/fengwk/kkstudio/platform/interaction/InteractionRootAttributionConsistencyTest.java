@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.interaction;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -16,14 +15,10 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
-import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
-import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingEnvironmentWaitPage;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteraction;
 import fun.fengwk.kkstudio.harness.api.interaction.PendingInteractionPage;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadHistory;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
-import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
@@ -33,9 +28,10 @@ import fun.fengwk.kkstudio.platform.harness.dto.InteractionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.InteractionPageDTO;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.ThreadRoot;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility.VisibleThread;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess.VisibleThread;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
 
 import java.time.Instant;
 import java.util.List;
@@ -55,6 +51,7 @@ class InteractionRootAttributionConsistencyTest {
   private static final StudioPrincipal ACTOR =
       new StudioPrincipal(new UUID(0, 1), "tester", StudioRole.ADMIN);
   private ResourceAccess access;
+  private HarnessVisibility visibility;
   private EnvironmentService environmentService;
   private ObjectProvider<HarnessRuntime> runtimes;
   private HarnessRuntime runtime;
@@ -73,9 +70,10 @@ class InteractionRootAttributionConsistencyTest {
     when(runtime.listEnvironmentWaitCandidates(any(), any(), anyInt()))
         .thenReturn(new PendingEnvironmentWaitPage(List.of(), false));
     access = mock(ResourceAccess.class);
+    visibility = mock(HarnessVisibility.class);
     placementQuery = mock(HarnessPlacementQuery.class);
     queryService =
-        new InteractionQueryService(access, environmentService, runtimes, placementQuery);
+        new InteractionQueryService(visibility, environmentService, runtimes, placementQuery);
     interactionService = new InteractionService(runtimes, access);
   }
 
@@ -88,13 +86,13 @@ class InteractionRootAttributionConsistencyTest {
     UUID workspaceId = id(200);
 
     when(runtime.findRootThreadId(childThreadId)).thenReturn(Optional.of(rootThreadId));
-    when(access.visibleThreads(ACTOR, List.of(childThreadId)))
+    when(visibility.visibleThreads(ACTOR, List.of(childThreadId)))
         .thenReturn(
             Map.of(
                 childThreadId,
                 new VisibleThread(
                     new ThreadRoot(childThreadId, rootThreadId, rootSessionId, ThreadKind.USER),
-                    new Placement(workspaceId, "workspace", true))));
+                    new Placement(workspaceId, null, null))));
 
     // 查询：来源与真实根及根 Session 由同一次可见性查询返回。
     PendingInteraction row =
@@ -120,7 +118,7 @@ class InteractionRootAttributionConsistencyTest {
     assertEquals(rootThreadId.toString(), dto.rootThreadId());
     assertEquals(workspaceId.toString(), dto.source().getId());
     assertEquals("WORKSPACE", dto.source().getKind());
-    assertEquals("workspace", dto.source().getTitle());
+    assertEquals("Chat space", dto.source().getTitle());
 
     // 提交：同一后代来源也按相同 Runtime 事实解析真实根。
     ToolInputSubmissionCommand command =
@@ -132,40 +130,33 @@ class InteractionRootAttributionConsistencyTest {
     interactionService.submitInput(ACTOR, command);
 
     // 查询仅批量解析一次可见性；写入在同一后代的真实根上实施权限围栏。
-    verify(access, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
+    verify(visibility, times(1)).visibleThreads(ACTOR, List.of(childThreadId));
     verify(access).lockThread(ACTOR, childThreadId);
     verify(runtime, times(1)).findRootThreadId(childThreadId);
   }
 
-  /** 无产品归属时独立任务使用 agent 名；缺失 agent 名时使用根名称。 */
+  /** Interaction queries expose only roots placed in a visible Chat Space. */
   @Test
-  void standaloneTaskFallsBackToRootName() {
+  void visiblePluginTaskIsAttributedToItsChatSpacePlacement() {
     UUID root = id(1);
     UUID session = id(2);
     stubSingleRoot(root, session, ThreadKind.PLUGIN_TASK);
-    ThreadState thread = mock(ThreadState.class);
-    when(thread.kind()).thenReturn(ThreadKind.PLUGIN_TASK);
-    when(thread.name()).thenReturn("root name");
-    BranchSettings settings = mock(BranchSettings.class);
-    EntryPath path = mock(EntryPath.class);
-    when(path.baseSettings()).thenReturn(settings);
-    ThreadHistory history = mock(ThreadHistory.class);
-    when(history.thread()).thenReturn(thread);
-    when(history.path()).thenReturn(path);
-    when(runtime.getThreadHistory(root)).thenReturn(history);
-
     InteractionDTO dto = queryService.listInteractions(ACTOR, null, null, 10).getItems().get(0);
-    assertEquals("AGENT_TASK", dto.source().getKind());
-    assertEquals(root.toString(), dto.source().getId());
-    assertEquals("root name", dto.source().getTitle());
-    assertNull(dto.source().getLink());
-    verify(access, times(1)).visibleThreads(ACTOR, List.of(root));
+    assertEquals("WORKSPACE", dto.source().getKind());
+    assertEquals(id(500).toString(), dto.source().getId());
+    assertEquals("Chat space", dto.source().getTitle());
+    assertEquals("/workspaces/" + id(500), dto.source().getLink());
+    verify(visibility, times(1)).visibleThreads(ACTOR, List.of(root));
   }
 
   private void stubSingleRoot(UUID root, UUID session, ThreadKind kind) {
-    when(access.visibleThreads(ACTOR, List.of(root)))
+    when(visibility.visibleThreads(ACTOR, List.of(root)))
         .thenReturn(
-            Map.of(root, new VisibleThread(new ThreadRoot(root, root, session, kind), null)));
+            Map.of(
+                root,
+                new VisibleThread(
+                    new ThreadRoot(root, root, session, kind),
+                    new Placement(id(500), null, null))));
     PendingInteraction row =
         new PendingInteraction(
             id(9),
