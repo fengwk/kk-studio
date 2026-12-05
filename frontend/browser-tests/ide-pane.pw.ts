@@ -402,6 +402,48 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
+test('keeps the iframe Document and unsaved input through tab hiding and membership recheck', async ({ page }) => {
+  const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE workspace', version: '1', defaultYoloEnabled: false }
+  const mock = await mockIde(page)
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
+  await page.route(`**/api/workspaces/${space.id}/tree`, route => route.fulfill({ json: { treeVersion: '1', folders: [] } }))
+  await page.route('**/api/harness/interactions**', route => route.fulfill({ json: { items: [], nextCursor: null } }))
+  let holdMembership = false
+  let verifyMembership!: () => void
+  const verification = new Promise<void>(resolve => { verifyMembership = resolve })
+  await page.route('**/api/workspaces', async route => {
+    if (holdMembership) await verification
+    await route.fulfill({ json: [space] })
+  })
+  await page.goto(`${URL}?workspace=${space.id}`)
+  await page.getByRole('button', { name: '在 local-node 打开 VS Code' }).click()
+  const frame = page.getByTestId('ide-iframe')
+  const editor = frame.contentFrame().getByRole('textbox', { name: 'Editor' })
+  await editor.fill('unsaved across tabs')
+  const check = await stableHost(page)
+  // Drive visibility deterministically; headless Chromium tabs need not background one another.
+  const setVisibility = (visibility: DocumentVisibilityState) => page.evaluate(value => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, visibility)
+  await setVisibility('hidden')
+  await expect(frame).toBeHidden()
+  await check()
+
+  holdMembership = true
+  const membershipRead = page.waitForRequest(request => new globalThis.URL(request.url()).pathname === '/api/workspaces')
+  await setVisibility('visible')
+  await membershipRead
+  await expect(frame).toBeHidden()
+  await check()
+  verifyMembership()
+
+  await expect(editor).toHaveValue('unsaved across tabs')
+  await expect(frame).toBeVisible()
+  await check()
+  expect(mock.opens.map(open => open.action)).toEqual(['create'])
+})
+
 test('sidebar and native new-window use the same picker path, derive independent UUIDs, preserve A and guards, and clear stale titles', async ({ page }) => {
   const mock = await mockIde(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -514,6 +556,27 @@ test('reconnect and refresh claim the same view ID against the new connection wi
   for (const open of mock.opens) {
     expect(open.pendingIntentRevision).toBe(open.intentRevision)
   }
+})
+
+test('masks and retains the iframe during claim revalidation, then removes it on confirmed loss', async ({ page }) => {
+  await mockIde(page)
+  const frame = await openIde(page)
+  const check = await stableHost(page)
+  let denyClaim!: () => void
+  const denied = new Promise<void>(resolve => { denyClaim = resolve })
+  await page.route(`**/api/ide/environments/${ENV}/views/*`, async route => {
+    expect(route.request().postDataJSON().action).toBe('resume')
+    await denied
+    await route.fulfill({ status: 409, contentType: 'application/problem+json', json: { status: 409, reason: 'VIEW_OWNED_BY_OTHER_SESSION' } })
+  })
+  await page.getByTestId('reconnect').click()
+  await expect(page.getByTestId('ide-rebinding')).toBeVisible()
+  await expect(frame).toBeHidden()
+  await expect(frame).toHaveAttribute('inert', '')
+  await check()
+  denyClaim()
+  await expect(page.getByTestId('ide-view-detached')).toBeVisible()
+  await expect(frame).toHaveCount(0)
 })
 
 test('reloading after an unknown create outcome recovers original claim into explicit resume without creating a replacement', async ({ page }) => {

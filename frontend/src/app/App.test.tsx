@@ -235,22 +235,78 @@ describe('workspace routes', () => {
     expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
   })
 
-  it('rechecks the membership list on tab return before revealing the open workbench', async () => {
-    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+  // Keep the actual IDE frame through Activity hiding and a pending read, but not a confirmed revocation.
+  it.each(['revoked', 'retained'] as const)('rechecks membership before revealing the same IDE iframe (%s)', async outcome => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: {
+      request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) => callback({ name, mode: 'exclusive' }),
+    } }))
+    const sockets = fakeSockets()
+    const env = id(6), view = id(7), pane = id(8)
+    localStorage.setItem(`workspace-panes:${JSON.stringify(['member', first])}`, serializePaneState({
+      layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'vscode', environmentId: env, viewId: view } },
+    }))
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    let finish: ((value: Response) => void) | undefined
+    let holdMembership = false
+    vi.mocked(fetch).mockImplementation(async (path, init) => {
+      if (path === '/api/workspaces' && holdMembership) return new Promise(resolve => { finish = resolve })
+      if (path === '/api/platform/environment-summaries') return json([{ id: env, name: 'Dev', status: 'READY', ready: true, capabilities: [] }])
+      if (path === `/api/ide/environments/${env}/views/${view}`) {
+        return json({ ...JSON.parse(String(init?.body)), environmentId: env, viewId: view, daemonInstanceId: id(9),
+          bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
+          entryUrl: `/ide/${env}/${view}/__ide/bootstrap?token=test` })
+      }
+      return baseFetch(path, init)
+    })
     renderApp(`/workspaces/${first}`)
     await screen.findByRole('button', { name: 'First' })
-    let finish!: (value: Response) => void
-    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    act(() => {
-      visibility.mockReturnValue('hidden')
-      document.dispatchEvent(new Event('visibilitychange'))
-      visibility.mockReturnValue('visible')
+    const socket = sockets[0]
+    const send = socket.send.bind(socket)
+    socket.send = (raw: string) => {
+      send(raw)
+      const message = JSON.parse(raw)
+      if (message.type === 'ide-use') socket.emitServer({ type: 'ide-use-accepted', revision: message.revision,
+        intents: message.views.filter((view: { action?: string }) => view.action).map((view: { viewId: string; claimId: string }) => ({
+          viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision,
+        })) })
+    }
+    connect(socket)
+    const iframe = await screen.findByTestId('ide-iframe') as HTMLIFrameElement
+    const workbenchReady = () => act(() => window.dispatchEvent(new MessageEvent('message', {
+      origin: window.location.origin, source: iframe.contentWindow,
+      data: { type: 'kk-studio.ide.workbench-ready', viewId: view, bindingEpoch: '1' },
+    })))
+    if (outcome === 'revoked') {
+      workbenchReady()
+      expect(iframe).toHaveAttribute('data-ready', 'true')
+    }
+
+    const setVisibility = (value: DocumentVisibilityState) => act(() => {
+      visibility.mockReturnValue(value)
       document.dispatchEvent(new Event('visibilitychange'))
     })
+    holdMembership = true
+    setVisibility('hidden')
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+    expect(iframe).not.toBeVisible()
+    // The retained view may finish bootstrapping while Activity has paused its effects.
+    if (outcome === 'retained') workbenchReady()
+    setVisibility('visible')
     await waitFor(() => expect(finish).toBeDefined())
-    await act(async () => finish(json(spaces)))
-    expect(await screen.findByRole('button', { name: 'First' })).toBeInTheDocument()
+    expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+    expect(iframe).not.toBeVisible()
+
+    await act(async () => finish!(json(outcome === 'retained' ? spaces : [])))
+    if (outcome === 'retained') {
+      expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
+      expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+      expect(iframe).toHaveAttribute('data-ready', 'true')
+    } else {
+      expect(await screen.findByText('No workspaces assigned')).toBeVisible()
+      expect(iframe).not.toBeInTheDocument()
+    }
   })
 
   // A failed background check hides the old title and editor without discarding in-memory edits.
