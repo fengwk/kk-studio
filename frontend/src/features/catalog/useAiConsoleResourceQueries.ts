@@ -10,7 +10,6 @@ export interface AiConsoleResourceQueries {
     models: ReturnType<typeof useQuery>
     agents: ReturnType<typeof useQuery>
     tools: ReturnType<typeof useQuery>
-    skills: ReturnType<typeof useQuery>
     environments: ReturnType<typeof useQuery>
   }
   resources: {
@@ -18,7 +17,6 @@ export interface AiConsoleResourceQueries {
     models: ModelDTO[]
     agents: Awaited<ReturnType<typeof agentService.listAgents>>
     toolCatalog: Awaited<ReturnType<typeof agentService.listTools>>
-    skills: Awaited<ReturnType<typeof agentService.listSkillPackages>>
     environments: Awaited<ReturnType<typeof environmentService.listEnvironments>>
   }
 }
@@ -28,7 +26,6 @@ export interface AiConsoleResourceQueryEnabled {
   models: boolean
   agents: boolean
   tools: boolean
-  skills?: boolean
   environments?: boolean
 }
 
@@ -59,12 +56,6 @@ export function useAiConsoleResourceQueries(
     enabled: enabled.tools,
   })
 
-  const skillsQuery = useQuery({
-    queryKey: queryKeys.skills.packages,
-    queryFn: () => agentService.listSkillPackages(),
-    enabled: Boolean(enabled.skills),
-  })
-
   const environmentsQuery = useQuery({
     queryKey: queryKeys.environments.list,
     queryFn: () => environmentService.listEnvironments(),
@@ -77,7 +68,6 @@ export function useAiConsoleResourceQueries(
       models: modelsQuery,
       agents: agentsQuery,
       tools: toolsQuery,
-      skills: skillsQuery,
       environments: environmentsQuery,
     },
     resources: {
@@ -85,7 +75,6 @@ export function useAiConsoleResourceQueries(
       models: modelsQuery.data ?? [],
       agents: agentsQuery.data ?? [],
       toolCatalog: toolsQuery.data ?? [],
-      skills: skillsQuery.data ?? [],
       environments: environmentsQuery.data ?? [],
     },
   }

@@ -34,6 +34,7 @@ export default defineConfig({
         '**/account-settings.pw.ts',
         '**/workspace-thread.pw.ts',
       ],
+      grepInvert: /@workspace-pane/,
       outputDir: '../reports/layout',
       use: {
         screenshot: 'only-on-failure',
@@ -41,7 +42,9 @@ export default defineConfig({
     },
     {
       name: 'pane',
-      testMatch: '**/workspace-thread.pw.ts',
+      testMatch: ['**/workspace-thread.pw.ts', '**/ide-pane.pw.ts'],
+      // The IDE membership test drives the actual workspace route; other IDE tests cover layout.
+      grep: /workspace-thread\.pw\.ts|@workspace-pane/,
       outputDir: '../reports/pane',
       timeout: 60000,
       use: {

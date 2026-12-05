@@ -1,25 +1,15 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.settings.dto.SystemSettingsSectionsDTO;
 
 import java.util.List;
-import java.util.Map;
 
-/**
- * 导入计划：事务外依赖判定与 MCP 发现完成后的导入事实；Git 归档在计划之后、写事务之前另行准备。
- *
- * <p>{@code imported} 是最终会实际写入的引用，{@code skipped} 是被明确跳过的条目；两者都已在计划阶段定性。
- *
- * <p>{@code plugins} 每项携带该插件计划期的配置版本，只作为导入事务内的 CAS 坐标，绝不进入 portable 导出。
- */
+/** 导入计划中的配置事实，依赖判定与解析均已在写事务外完成。 */
 public record ConfigSyncPlan(
     List<ConfigSyncParser.ProviderSpec> providers,
     List<ConfigSyncParser.ModelSpec> models,
-    List<SkillImport> skillPackages,
-    List<McpImport> mcpServers,
     List<ConfigSyncParser.EnvironmentSpec> environments,
     List<ConfigSyncParser.AgentSpec> agents,
     List<PluginImport> plugins,
@@ -30,8 +20,6 @@ public record ConfigSyncPlan(
   public ConfigSyncPlan {
     providers = List.copyOf(providers);
     models = List.copyOf(models);
-    skillPackages = List.copyOf(skillPackages);
-    mcpServers = List.copyOf(mcpServers);
     environments = List.copyOf(environments);
     agents = List.copyOf(agents);
     plugins = List.copyOf(plugins);
@@ -39,26 +27,9 @@ public record ConfigSyncPlan(
     skipped = List.copyOf(skipped);
   }
 
-  /** 已通过校验待导入的 Git Skill Package；{@code token} 为 null 表示未配置访问令牌。 */
-  public record SkillImport(
-      String packageName, String description, String repositoryUrl, String branch, String token) {}
-
-  /** 已按事务外发现准备好的 MCP Server 导入；{@code discoveredTools} 为 null 表示发现失败。 */
-  public record McpImport(
-      String name,
-      String url,
-      Map<String, String> headers,
-      Boolean enabled,
-      Long timeoutMillis,
-      List<McpTool> discoveredTools) {}
-
-  /**
-   * 一个已安装插件的普通配置导入：安装身份、计划期配置版本与归一化后的普通值文本。
-   *
-   * <p>{@code expectedVersion} 是该插件在计划快照中的版本，导入事务内以它做 CAS；秘密不在此承载，导入不携带任何秘密补丁。
-   */
+  /** 插件配置只含安装身份、计划期 CAS 版本及归一化的普通值。 */
   public record PluginImport(String pluginId, long expectedVersion, String valuesJson) {}
 
-  /** 已在解析期按完整六节契约校验的 settings 更新；{@code expectedVersion} 是计划期读到的快照版本，写事务内以其做 CAS。 */
+  /** 已按完整配置契约校验的 settings 更新及其计划期 CAS 版本。 */
   public record SettingsUpdate(SystemSettingsSectionsDTO sections, long expectedVersion) {}
 }

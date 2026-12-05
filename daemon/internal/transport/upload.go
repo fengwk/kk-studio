@@ -63,12 +63,12 @@ func (u *ResourceUploader) Upload(ctx context.Context, invocationID string, cont
 		case protocol.TicketState_TICKET_FAILED:
 			return runtimeapi.ResultContent{}, &runtimeapi.ResourceUploadError{Stage: "request", Category: "ticket-failed", CleanupConfirmed: true}
 		case protocol.TicketState_TICKET_READY:
-			if !transferIDPattern.MatchString(ticket.GetUploadId()) || uploadID != "" && uploadID != ticket.GetUploadId() {
+			if !uuid.Canonical(ticket.GetUploadId()) || uploadID != "" && uploadID != ticket.GetUploadId() {
 				return runtimeapi.ResultContent{}, fmt.Errorf("resource upload ticket is invalid")
 			}
 			return uploadedContent(content, ticket.GetUploadId()), nil
 		}
-		if ticket.GetState() != protocol.TicketState_TICKET_PENDING || ticket.GetPresignedPut() == nil || !transferIDPattern.MatchString(ticket.GetUploadId()) || ticket.GetPresignedPut().GetMethod() != http.MethodPut || ticket.GetPresignedPut().GetExpiresAtEpochMs() <= 0 {
+		if ticket.GetState() != protocol.TicketState_TICKET_PENDING || ticket.GetPresignedPut() == nil || !uuid.Canonical(ticket.GetUploadId()) || ticket.GetPresignedPut().GetMethod() != http.MethodPut || ticket.GetPresignedPut().GetExpiresAtEpochMs() <= 0 {
 			return runtimeapi.ResultContent{}, fmt.Errorf("resource upload ticket is invalid")
 		}
 		if uploadID != "" && uploadID != ticket.GetUploadId() {
@@ -99,7 +99,7 @@ func (u *ResourceUploader) validate(ctx context.Context, invocationID string, co
 	if err := ctx.Err(); err != nil {
 		return uploadFailure("request", "cancelled", true, err)
 	}
-	if !transferIDPattern.MatchString(invocationID) {
+	if !uuid.Canonical(invocationID) {
 		return uploadFailure("request", "invalid-input", true, nil)
 	}
 	if len(content.Bytes) == 0 || u.MaxResourceBytes > 0 && int64(len(content.Bytes)) > u.MaxResourceBytes {

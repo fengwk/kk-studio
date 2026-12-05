@@ -5,7 +5,6 @@ import fun.fengwk.kkstudio.harness.contributor.api.ContributorId;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 
@@ -17,21 +16,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * 生产 {@link RuntimeToolCatalogSource}：直接使用 {@link PluginCatalogRuntime} 的引用计数租用，不引入第二份 registry
- * 或缓存。
- *
- * <p>每次租用把同一 snapshot 的完整 Harness 工具（含内部工具）与一次性读取的全部 MCP 工具冻成只读索引：模型可见 name 就是身份， 因此同名即同一身份，重复一律
- * fail-closed。MCP 是独立的数据库动态事实，本次租用只读一次库即冻结 planning 面与选择面，调用期 server 可用性仍由执行边界 fail closed。
- */
+/** Runtime tool catalog source that leases the current Plugin catalog snapshot. */
 public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogSource {
 
   private final PluginCatalogRuntime runtime;
-  private final McpToolCatalog mcpCatalog;
 
-  public PluginRuntimeToolCatalogSource(PluginCatalogRuntime runtime, McpToolCatalog mcpCatalog) {
+  public PluginRuntimeToolCatalogSource(PluginCatalogRuntime runtime) {
     this.runtime = Objects.requireNonNull(runtime, "runtime");
-    this.mcpCatalog = Objects.requireNonNull(mcpCatalog, "mcpCatalog");
   }
 
   @Override
@@ -39,14 +30,10 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
     return open(runtime.acquire());
   }
 
-  /**
-   * 用已取得的 runtime 租用构建冻结视图；冻结失败（含目录冲突或快照事实不一致）时先释放该租用再向上抛出。
-   *
-   * <p>主异常原样传播；不同实例的清理异常附加为 suppressed，同实例不重复附加。
-   */
+  /** Releases the acquired runtime lease if freezing its catalog fails. */
   private Lease open(PluginCatalogRuntime.Lease snapshotLease) {
     try {
-      return new Lease(snapshotLease, mcpCatalog);
+      return new Lease(snapshotLease);
     } catch (RuntimeException | Error failure) {
       try {
         snapshotLease.close();
@@ -59,7 +46,6 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
     }
   }
 
-  /** 单次目录租用：当前快照的 Harness 目录与一次性读取的 MCP 事实。 */
   static final class Lease implements RuntimeToolCatalogSource.Lease {
 
     private final PluginCatalogRuntime.Lease snapshotLease;
@@ -67,12 +53,11 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
     private final FrozenRuntimeToolCatalog catalog;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    Lease(PluginCatalogRuntime.Lease snapshotLease, McpToolCatalog mcpCatalog) {
+    Lease(PluginCatalogRuntime.Lease snapshotLease) {
       this.snapshotLease = Objects.requireNonNull(snapshotLease, "snapshotLease");
       this.snapshot = snapshotLease.snapshot();
       this.catalog =
-          FrozenRuntimeToolCatalog.freeze(
-              snapshot.harnessCatalog(), snapshot.providers(), mcpCatalog);
+          FrozenRuntimeToolCatalog.freeze(snapshot.harnessCatalog(), snapshot.providers());
     }
 
     @Override
@@ -107,13 +92,7 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
     }
   }
 
-  /**
-   * 一次租用的只读运行时工具目录视图：固定同一 snapshot 的 Harness 工具与同一次现读的全部 MCP 工具。
-   *
-   * <p>{@link #selectableTools()} 与 {@link #findTool(String)} 出自同一冻结索引，绝不二次读库；MCP 的全部 plannable
-   * 行都进入 findTool 索引，因此被禁用/发现失败的 server 下已持久化定义仍然可在 planning 期解析，调用期可用性仍由执行边界 fail closed。
-   * 选择面按快照冻结的 contributor provider（BUILTIN/APP）与 MCP provider 标注来源。
-   */
+  /** Read-only tool view frozen from one Harness catalog snapshot. */
   static final class FrozenRuntimeToolCatalog implements RuntimeToolCatalog {
 
     private final Map<String, ToolContribution> frozenByName;
@@ -126,32 +105,20 @@ public final class PluginRuntimeToolCatalogSource implements RuntimeToolCatalogS
     }
 
     static FrozenRuntimeToolCatalog freeze(
-        HarnessCatalog harnessCatalog,
-        Map<ContributorId, ToolProviderDTO> providers,
-        McpToolCatalog mcpCatalog) {
+        HarnessCatalog harnessCatalog, Map<ContributorId, ToolProviderDTO> providers) {
       Objects.requireNonNull(harnessCatalog, "harnessCatalog");
       Objects.requireNonNull(providers, "providers");
-      Objects.requireNonNull(mcpCatalog, "mcpCatalog");
-      McpToolCatalog.Snapshot mcp = mcpCatalog.readSnapshot();
       Map<String, ToolContribution> frozen = new LinkedHashMap<>();
       for (ToolContribution tool : harnessCatalog.tools()) {
         frozen.put(tool.definition().descriptor().name(), tool);
-      }
-      for (ToolContribution tool : mcp.plannableTools()) {
-        String name = tool.definition().descriptor().name();
-        if (frozen.putIfAbsent(name, tool) != null) {
-          throw new IllegalStateException("duplicate tool name across catalogs: " + name);
-        }
       }
       List<SelectableTool> selectable = new ArrayList<>();
       for (ToolContribution tool : harnessCatalog.selectableTools()) {
         selectable.add(new SelectableTool(tool, provider(providers, tool.id().contributorId())));
       }
-      selectable.addAll(mcp.selectableTools());
       return new FrozenRuntimeToolCatalog(Map.copyOf(frozen), List.copyOf(selectable));
     }
 
-    /** 选择面工具的 provider：贡献的 contributor 必须已由快照登记，缺失即装配错误。 */
     private static ToolProviderDTO provider(
         Map<ContributorId, ToolProviderDTO> providers, ContributorId contributorId) {
       ToolProviderDTO provider = providers.get(contributorId);

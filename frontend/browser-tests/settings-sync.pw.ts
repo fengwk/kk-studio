@@ -21,8 +21,8 @@ test('export modal groups agents/models/providers together and defaults to the f
 
   await expect(dialog.getByText('Agent、模型与提供商')).toBeVisible()
   await expect(dialog.getByText('文件含密钥，请妥善保管。')).toBeVisible()
-  // 7 个种类开关 + 10 个条目：不存在额外凭据开关。
-  await expect(dialog.getByRole('checkbox')).toHaveCount(17)
+  // 5 个有库存的种类开关 + 8 个条目：不存在额外凭据开关。
+  await expect(dialog.getByRole('checkbox')).toHaveCount(13)
   await expect(dialog.getByRole('checkbox', { name: /凭据|credential/i })).toHaveCount(0)
   for (const label of [
     'Agent: reviewer',
@@ -31,14 +31,12 @@ test('export modal groups agents/models/providers together and defaults to the f
     '模型: anthropic/claude',
     '提供商: openai',
     '提供商: anthropic',
-    '技能包: core-tools',
     '环境: dev-env',
-    'MCP 服务: fetch',
     '设置: settings',
   ]) {
     await expect(dialog.getByRole('checkbox', { name: label, exact: true })).toBeChecked()
   }
-  await expect(dialog.getByText('7 类 · 10 项')).toBeVisible()
+  await expect(dialog.getByText('5 类 · 8 项')).toBeVisible()
 })
 
 /** 共享 Checkbox 的 input 视觉隐藏；真实用户点击目标是与它同属一个 label 的方框与文案。 */
@@ -83,12 +81,12 @@ test('export sends only directly selected roots while the UI shows the full scop
   await page.getByRole('button', { name: '导出' }).click()
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
-  for (const kind of ['Agent', '模型', '提供商', '技能包', '环境', 'MCP 服务', '设置']) {
+  for (const kind of ['Agent', '模型', '提供商', '环境', '设置']) {
     await checkableTarget(dialog.getByRole('checkbox', { name: kind, exact: true })).click()
   }
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Agent: reviewer', exact: true })).click()
-  // UI 展示完整闭包（reviewer + 4 个依赖，覆盖 5 个种类）。
-  await expect(dialog.getByText('5 类 · 5 项')).toBeVisible()
+  // UI 展示完整闭包（Agent + model + provider）。
+  await expect(dialog.getByText('3 类 · 3 项')).toBeVisible()
 
   const [download] = await Promise.all([
     page.waitForEvent('download'),

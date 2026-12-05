@@ -13,12 +13,10 @@ import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.Tool;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolRequirements;
 import fun.fengwk.kkstudio.harness.contributor.builtin.BuiltinHarnessContributor;
-import fun.fengwk.kkstudio.harness.contributor.builtin.SkillLoadTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentConfig;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.harness.spi.ResourceReadGateway;
-import fun.fengwk.kkstudio.harness.spi.SkillLoadGateway;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
@@ -80,24 +78,19 @@ class BuiltinHarnessContributorConfigurationTest {
   }
 
   @Test
-  void builtinHarnessContributorRegistersInternalAndSelectableTools() {
+  void builtinHarnessContributorRegistersTaskAndFileTools() {
     TaskTool task = mock(TaskTool.class);
     when(task.descriptor()).thenReturn(descriptor("task"));
     when(task.requirements()).thenReturn(ToolRequirements.none());
 
-    SkillLoadTool skillLoadTool = new SkillLoadTool(mock(SkillLoadGateway.class));
     BuiltinHarnessContributor contributor =
         new BuiltinHarnessContributorConfiguration()
-            .builtinHarnessContributor(
-                BuiltinFileToolsTestSupport.fileTools(), task, skillLoadTool);
+            .builtinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), task);
 
     HarnessCatalog catalog = HarnessCatalog.from(List.of(contributor));
     assertEquals(
         ToolVisibility.INTERNAL,
         catalog.findTool(TaskTool.NAME).orElseThrow().definition().visibility());
-    assertEquals(
-        ToolVisibility.INTERNAL,
-        catalog.findTool(SkillLoadTool.NAME).orElseThrow().definition().visibility());
     assertEquals(
         ToolVisibility.SELECTABLE,
         catalog.findTool(FileTool.READ_NAME).orElseThrow().definition().visibility());

@@ -14,7 +14,6 @@ import type {
   AgentDTO,
   ModelConfigDTO,
   ModelDTO,
-  SkillPackageSummaryDTO,
 } from '@/shared/api/generated/contracts'
 
 /** 能力区默认收起：先展开对应面板再操作候选。 */
@@ -53,24 +52,6 @@ function modelWithVariants(): ModelDTO {
     version: '1',
     createdAt: 0,
     updatedAt: 0,
-  }
-}
-
-function skillPackage(
-  packageName: string,
-  skills: { name: string; description: string }[],
-): SkillPackageSummaryDTO {
-  return {
-    packageName,
-    description: null,
-    packageVersion: '1111111111111111111111111111111111111111',
-    publishedAt: 1784505600000,
-    skills,
-    source: 'GIT',
-    updateAvailable: false,
-    version: '1',
-    createdAt: 1784505600000,
-    updatedAt: 1784509200000,
   }
 }
 
@@ -149,7 +130,7 @@ describe('AgentForm current contracts', () => {
     })
   })
 
-  it('selects model/variant and selects skills as SkillRefDTO[]', async () => {
+  it('selects and removes tool capabilities', async () => {
     const user = userEvent.setup()
     const longDescription =
       'Execute shell commands in the configured environment and return the captured output without losing long diagnostic context.'
@@ -158,12 +139,10 @@ describe('AgentForm current contracts', () => {
         ...emptyAgentDraft(modelWithVariants()),
         tools: ['missing-tool'],
       })
-      const skills = [skillPackage('core', [{ name: 'dev', description: 'dev skill' }])]
       return (
         <AgentForm
           draft={draft}
           models={[modelWithVariants()]}
-          skills={skills}
           toolCatalog={[
             {
               name: 'bash',
@@ -190,76 +169,28 @@ describe('AgentForm current contracts', () => {
     expect(missingTool).not.toBeChecked()
     await user.click(bashInput)
     expect(bashInput).toBeChecked()
-
-    // Skill candidate shows "core / dev"
-    await openCapabilityPanel(user, '管理技能')
-    const devSkill = screen.getByLabelText(/core \/ dev/)
-    expect(devSkill).not.toBeChecked()
-    await user.click(devSkill)
-    expect(devSkill).toBeChecked()
   })
 
-  it('renders and toggles skills as exact {packageName, name} objects', async () => {
+  it('supports typing multiple skill names on separate lines', async () => {
     const user = userEvent.setup()
     const drafts: AgentDraft[] = []
+    const model = modelWithVariants()
     function Harness() {
-      const [draft, setDraft] = useState<AgentDraft>(emptyAgentDraft(modelWithVariants()))
-      const skills = [skillPackage('core', [{ name: 'online-skill', description: 'global skill' }])]
+      const [draft, setDraft] = useState<AgentDraft>({ ...emptyAgentDraft(model), name: 'assistant' })
       return (
-        <AgentForm
-          draft={draft}
-          models={[modelWithVariants()]}
-          skills={skills}
-          onChange={(next) => {
-            drafts.push(next)
-            setDraft(next)
-          }}
-        />
+        <AgentForm draft={draft} models={[model]} onChange={(next) => {
+          drafts.push(next)
+          setDraft(next)
+        }} />
       )
     }
     render(<Harness />)
 
-    await openCapabilityPanel(user, '管理技能')
-    const skillCheckbox = screen.getByLabelText(/core \/ online-skill/)
-    expect(skillCheckbox).not.toBeChecked()
-    await user.click(skillCheckbox)
-    expect(drafts.at(-1)?.skills).toEqual([{ packageName: 'core', name: 'online-skill' }])
-
-    await user.click(skillCheckbox)
-    expect(drafts.at(-1)?.skills).toEqual([])
-  })
-
-  it('preserves orphan skills as removable choices and serializes SkillRefDTO[]', async () => {
-    const user = userEvent.setup()
-    const drafts: AgentDraft[] = []
-    function Harness() {
-      const [draft, setDraft] = useState<AgentDraft>({
-        ...emptyAgentDraft(modelWithVariants()),
-        skills: [{ packageName: 'orphan-pkg', name: 'orphan-skill' }],
-      })
-      const skills = [skillPackage('core', [{ name: 'live-skill', description: 'live' }])]
-      return (
-        <AgentForm
-          draft={draft}
-          mode="edit"
-          models={[modelWithVariants()]}
-          skills={skills}
-          onChange={(next) => {
-            drafts.push(next)
-            setDraft(next)
-          }}
-        />
-      )
-    }
-    render(<Harness />)
-
-    await openCapabilityPanel(user, '管理技能')
-    const orphanCheckbox = screen.getByLabelText(/orphan-pkg \/ orphan-skill/)
-    expect(orphanCheckbox).toBeChecked()
-
-    // Uncheck orphan skill
-    await user.click(orphanCheckbox)
-    expect(drafts.at(-1)?.skills).toEqual([])
+    // Enter must survive the controlled redraw before the next name is typed.
+    const skills = screen.getByRole('textbox', { name: '技能' })
+    await user.type(skills, 'host-skill{Enter}new-skill')
+    expect(skills).toHaveValue('host-skill\nnew-skill')
+    expect(toEditableAgent(drafts.at(-1)!).config.skills).toEqual(['host-skill', 'new-skill'])
   })
 
   it('allows selecting variant override or model default', async () => {
@@ -321,7 +252,7 @@ describe('AgentForm current contracts', () => {
     expect(drafts.at(-1)?.subagents).toEqual(['helper', 'reviewer'])
   })
 
-  it('submits clean payload with skills SkillRefDTO[] and no environmentId', () => {
+  it('submits skill names as strings without environmentId', () => {
     const draft: AgentDraft = {
       name: 'assistant',
       description: 'my description',
@@ -329,10 +260,7 @@ describe('AgentForm current contracts', () => {
       model: 'MiniMax',
       variant: 'fast',
       tools: ['bash'],
-      skills: [
-        { packageName: 'core', name: 'dev' },
-        { packageName: 'core', name: 'search' },
-      ],
+      skills: ['dev', 'search'],
       subagents: ['helper'],
     }
 
@@ -344,10 +272,7 @@ describe('AgentForm current contracts', () => {
       execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'fast' } },
       config: {
         tools: ['bash'],
-        skills: [
-          { packageName: 'core', name: 'dev' },
-          { packageName: 'core', name: 'search' },
-        ],
+        skills: ['dev', 'search'],
         subagents: ['helper'],
       },
     })
@@ -393,16 +318,14 @@ describe('AgentForm current contracts', () => {
     expect(currentDraft.model).toBe('MiniMax')
   })
 
-  // 三个能力目录各自独立：失败可重试，未读到时不能把已配置值当成不可用。
-  it('reflects each capability directory status and forwards its retry', async () => {
+  // Tool directories can be retried independently of the free-form skill names.
+  it('reflects the tool directory status and forwards its retry', async () => {
     const user = userEvent.setup()
     const retryTools = vi.fn()
-    const retrySkills = vi.fn()
     function Harness() {
       const [draft, setDraft] = useState<AgentDraft>({
         ...emptyAgentDraft(modelWithVariants()),
         tools: ['removed-tool'],
-        skills: [{ packageName: 'gone', name: 'old-skill' }],
       })
       return (
         <AgentForm
@@ -411,7 +334,6 @@ describe('AgentForm current contracts', () => {
           models={[modelWithVariants()]}
           capabilityDirectories={{
             tools: { status: 'error', retry: retryTools },
-            skills: { status: 'loading', retry: retrySkills },
             subagents: { status: 'ready', retry: () => undefined },
           }}
           onChange={setDraft}
@@ -427,13 +349,6 @@ describe('AgentForm current contracts', () => {
     expect(within(toolsPanel).queryByText('不可用')).not.toBeInTheDocument()
     await user.click(within(toolsPanel).getByRole('button', { name: '重试' }))
     expect(retryTools).toHaveBeenCalledTimes(1)
-
-    await openCapabilityPanel(user, '管理技能')
-    const skillsPanel = capabilityPanel('技能')
-    expect(within(skillsPanel).getByRole('status')).toHaveTextContent('正在加载资源')
-    expect(within(skillsPanel).getByRole('checkbox', { name: /gone \/ old-skill/ })).toBeChecked()
-    expect(within(skillsPanel).queryByText('不可用')).not.toBeInTheDocument()
-    expect(retrySkills).not.toHaveBeenCalled()
 
     // 只有读成功的空目录才给出「还没有候选」的结论。
     expect(within(capabilityPanel('子 Agent')).getByText('目录还没有子 Agent')).toBeInTheDocument()

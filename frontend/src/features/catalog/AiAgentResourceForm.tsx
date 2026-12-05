@@ -4,7 +4,6 @@ import { FieldError } from '@/shared/ui/controls/FieldError'
 import { TextInput } from '@/shared/ui/controls/TextInput'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
-import { keyToSkillRef, skillRefToKey } from '@/features/catalog/agent-capability-candidates'
 import {
   agentCapabilityCandidates,
   isAgentModelUnavailable,
@@ -23,7 +22,6 @@ import { useI18n } from '@/shared/i18n'
 import type {
   AgentDTO,
   ModelDTO,
-  SkillPackageSummaryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import './capability-picker.css'
@@ -38,7 +36,6 @@ export function AgentForm({
   models,
   toolCatalog = [],
   agents = [],
-  skills = [],
   capabilityDirectories,
   fieldErrors = {},
   onChange,
@@ -48,8 +45,7 @@ export function AgentForm({
   models: ModelDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
   agents?: AgentDTO[]
-  skills?: SkillPackageSummaryDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'skills' | 'subagents', CapabilityDirectory>>
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents', CapabilityDirectory>>
   fieldErrors?: Partial<Record<ResourceFieldKey, string>>
   onChange: (draft: AgentDraft) => void
 }) {
@@ -61,13 +57,12 @@ export function AgentForm({
   const nameErrorId = useFieldErrorId(fieldErrors.name)
   const modelErrorId = useFieldErrorId(fieldErrors.model)
   const variantErrorId = useFieldErrorId(fieldErrors.variant)
+  const skillsErrorId = useFieldErrorId(fieldErrors.skills)
   const {
     tools: toolCandidates,
     selectedTools: visibleSelectedTools,
-    skills: skillCandidates,
-    selectedSkills: visibleSelectedSkills,
     subagents: subagentCandidates,
-  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents, skills })
+  } = agentCapabilityCandidates({ draft, mode, toolCatalog, agents })
 
   return (
     <>
@@ -190,22 +185,20 @@ export function AgentForm({
           error={fieldErrors.tools}
           onToggle={(value) => onChange({ ...draft, tools: toggleValue(draft.tools, value) })}
         />
-        <CapabilitySelectionPanel
-          label={t('ai.catalog.form.agentSkills')}
-          searchLabel={t('ai.catalog.form.searchSkills')}
-          options={skillCandidates}
-          selected={visibleSelectedSkills}
-          emptyText={t('ai.catalog.form.noCandidateSkills')}
-          directory={capabilityDirectories?.skills}
-          error={fieldErrors.skills}
-          onToggle={(value) => {
-            const exists = draft.skills.some((ref) => skillRefToKey(ref) === value)
-            const nextSkills = exists
-              ? draft.skills.filter((ref) => skillRefToKey(ref) !== value)
-              : [...draft.skills, keyToSkillRef(value)]
-            onChange({ ...draft, skills: nextSkills })
-          }}
-        />
+        <label className={`form-group${fieldErrors.skills ? ' is-error' : ''}`}>
+          <FieldLabel>{t('ai.catalog.form.agentSkills')}</FieldLabel>
+          <TextArea
+            aria-label={t('ai.catalog.form.agentSkills')}
+            aria-describedby={skillsErrorId}
+            value={draft.skills.join('\n')}
+            onChange={(event) => onChange({
+              ...draft,
+              skills: event.target.value === '' ? [] : event.target.value.split('\n'),
+            })}
+            rows={3}
+          />
+          {fieldErrors.skills ? <FieldError id={skillsErrorId}>{fieldErrors.skills}</FieldError> : null}
+        </label>
         <CapabilitySelectionPanel
           label={t('ai.catalog.form.agentSubagents')}
           searchLabel={t('ai.catalog.form.searchSubagents')}

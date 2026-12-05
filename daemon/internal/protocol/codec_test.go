@@ -96,18 +96,6 @@ func TestCodec_InvocationEvents(t *testing.T) {
 	}
 }
 
-func TestCodec_Download(t *testing.T) {
-	e := testEnvelope(MessageType_RESOURCE_DOWNLOAD_TICKET, testInvocationID, &Envelope_ResourceDownloadTicket{ResourceDownloadTicket: &ResourceDownloadTicket{TransferId: proto.String(testEnvironmentID), State: TicketState_TICKET_READY, PresignedGet: &PresignedGet{Method: proto.String("GET"), Url: proto.String("https://store.example/object?token=x"), ExpiresAtEpochMs: proto.Int64(1)}, Size: proto.Int64(3), Sha256: proto.String(testSHA256)}})
-	if _, err := MarshalEnvelope(e); err != nil {
-		t.Fatal(err)
-	}
-	bad := proto.Clone(e).(*Envelope)
-	bad.GetResourceDownloadTicket().PresignedGet.Method = proto.String("PUT")
-	if _, err := MarshalEnvelope(bad); err == nil {
-		t.Fatal("invalid GET method accepted")
-	}
-}
-
 func TestCodec_UpdatePolicy(t *testing.T) {
 	for _, e := range []*Envelope{
 		testEnvelope(MessageType_UPDATE, "", &Envelope_Update{Update: &Update{OperationId: proto.String(testEnvironmentID), TargetVersion: proto.String("1.0.0")}}),

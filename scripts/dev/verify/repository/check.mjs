@@ -36,6 +36,7 @@ const moduleDocuments = [
   'web.md',
   'work.md',
   'workspace.md',
+  'chat-space.md',
 ]
 
 const documentPaths = [
@@ -391,7 +392,7 @@ function extractPomModules(pomRelativePath) {
 
 /**
  * Maven 模块与分层：apps -> platform -> harness -> common。表中是每个模块允许声明的内部生产依赖（artifactId 去掉
- * `kk-studio-` 前缀；除 workspace 具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
+ * `kk-studio-` 前缀；除空间产品具名依赖 canvas-runtime 编排画布资源外，产品之间在任何 scope 下均互不依赖，其余 test scope 依赖不受此表限制）；
  * platform 与 harness 不在生产中依赖 apps，platform-runtime 装配 agent-builtin，web 是唯一应用组合根（`null`）。
  */
 const moduleDependencies = {
@@ -424,6 +425,7 @@ const moduleDependencies = {
     'platform-runtime',
   ],
   'apps/workspace': ['common', 'harness-runtime', 'platform-runtime', 'canvas-runtime', 'work'],
+  'apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
   'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
   'plugins/media': ['common', 'canvas-spi', 'platform-plugin-api'],
@@ -437,6 +439,7 @@ const appArtifactProducts = {
   'canvas-runtime': 'canvas',
   ide: 'ide',
   workspace: 'workspace',
+  'chat-space': 'chat-space',
 }
 
 /** 插件只经平台插件 SPI 接触宿主：Harness contributor/tool 契约、Canvas Function SPI 与共享值类型。 */
@@ -673,13 +676,6 @@ const webForbiddenImportPrefixes = [
   'fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry',
 ]
 
-/** 精确按文件放行 base4 已有的技能目录读模型；不为其它 controller 开通配。 */
-const webForbiddenImportAllowlist = new Map([
-  [
-    'fun/fengwk/kkstudio/web/controller/StudioSkillCatalogController.java',
-    ['fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry'],
-  ],
-])
 const webPluginImportPrefix = 'fun.fengwk.kkstudio.plugin.'
 const webControllerSourcePrefix = 'web/src/main/java/fun/fengwk/kkstudio/web/controller/'
 const webHarnessProcessorPrefix = 'fun.fengwk.kkstudio.harness.runtime.processor.'
@@ -723,8 +719,7 @@ function checkWebArchitecture() {
     }
     for (const prefix of webForbiddenImportPrefixes) {
       if (
-        imported.startsWith(prefix) &&
-        !(webForbiddenImportAllowlist.get(relativeFile) ?? []).includes(imported)
+        imported.startsWith(prefix)
       ) {
         addError(`${file}: web must not reference internal implementation (${imported})`)
       }
@@ -1041,6 +1036,18 @@ function checkTableOwnership() {
         if (table === 'durable_work' && readOnly && dependsOnWork) {
           continue
         }
+        // ChatSpace 准入只读账号启用状态，不访问认证凭据。
+        if (
+          table === 'studio_user' &&
+          ((operation === 'from' &&
+            relativePath === 'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/orchestration/ChatSpaceAccess.java') ||
+           (operation === 'join' && [
+             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/AgentAccessQuery.java',
+             'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/environment/EnvironmentAccessQuery.java',
+           ].includes(relativePath)))
+        ) {
+          continue
+        }
         // 远端订阅只有在所属节点的租约也有效时才参与投递。
         if (
           table === 'cluster_node' &&
@@ -1059,8 +1066,8 @@ function checkTableOwnership() {
 }
 
 
-/** 内核只保留纯引擎：不引用 JGit，手动压缩控制不穿透到 processor 实现。 */
-function checkKernelBoundary() {
+/** 手动压缩控制不穿透到 processor 实现。 */
+function checkManualCompactionBoundary() {
   const manualCompaction =
     'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ManualCompactionControl.java'
   if (!existsSync(path.join(repositoryRoot, manualCompaction))) {
@@ -1071,13 +1078,6 @@ function checkKernelBoundary() {
       addError(
         `${manualCompaction}:${line}: ManualCompactionControl must not depend on processor internals`,
       )
-    }
-  }
-  for (const { file, imported, line } of javaImports(
-    path.join(repositoryRoot, 'harness/runtime/src/main/java'),
-  )) {
-    if (imported.startsWith('org.eclipse.jgit.')) {
-      addError(`${file}:${line}: Harness runtime must not import JGit (${imported})`)
     }
   }
 }
@@ -1134,33 +1134,6 @@ function checkProviderTypeSingleSource() {
     )
   ) {
     addError('missing harness/model ProviderType')
-  }
-}
-
-/** MCP client 只依赖 JDK、官方 SDK、Jackson 3、common 与日志注解。 */
-function checkMcpClientBoundary() {
-  const allowedPrefixes = [
-    'java.',
-    'javax.',
-    'io.modelcontextprotocol.',
-    'com.fasterxml.jackson.annotation.',
-    'tools.jackson.',
-    'fun.fengwk.kkstudio.common.',
-    'fun.fengwk.kkstudio.platform.catalog.mcp.client.',
-  ]
-  const clientRoot =
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client'
-  if (!existsSync(path.join(repositoryRoot, clientRoot))) {
-    addError(`missing MCP client package: ${clientRoot}`)
-    return
-  }
-  for (const { file, imported, line } of javaImports(path.join(repositoryRoot, clientRoot))) {
-    if (imported !== 'lombok.extern.slf4j.Slf4j' &&
-        !allowedPrefixes.some((prefix) => imported.startsWith(prefix))) {
-      addError(
-        `${file}:${line}: MCP client imports must stay on JDK, official SDK, Jackson 3, common and the logging annotation (${imported})`,
-      )
-    }
   }
 }
 
@@ -1641,10 +1614,9 @@ checkModuleBoundaries()
 checkWebArchitecture()
 checkHarnessPackageAccess()
 checkTableOwnership()
-checkKernelBoundary()
+checkManualCompactionBoundary()
 checkPackageRoots()
 checkProviderTypeSingleSource()
-checkMcpClientBoundary()
 checkHarnessCatalogBoundary()
 checkExecutionAdmissionBoundary()
 checkPlatformCompositionBoundary()

@@ -4,9 +4,7 @@ import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillRef;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.uploadSkillPackage;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -21,10 +19,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
-import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO;
@@ -35,14 +30,12 @@ import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncItem;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
-import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSkipped;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsCodec;
 import fun.fengwk.kkstudio.platform.testing.TestCatalogSources;
 
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * 测试意图：锁定应用服务编排——inventory/export 在单一只读快照上构图与展开依赖；import 把解析、计划与事务写入串起来，并保证
@@ -68,39 +61,28 @@ class ConfigSyncServiceTest {
 
   private final ConfigSyncSnapshotReader snapshotReader = mock(ConfigSyncSnapshotReader.class);
   private final ConfigSyncApplier applier = mock(ConfigSyncApplier.class);
-  private final ConfigSyncMcpDiscovery mcpDiscovery = mock(ConfigSyncMcpDiscovery.class);
-  private final McpServerRepository mcpServerRepository = mock(McpServerRepository.class);
   private final RuntimeToolCatalog toolCatalog = mock(RuntimeToolCatalog.class);
-  private final SkillCatalogService skillCatalogService = mock(SkillCatalogService.class);
   private final ConfigSyncPlanner planner =
       new ConfigSyncPlanner(
           snapshotReader,
-          mcpDiscovery,
-          mcpServerRepository,
           TestCatalogSources.singleLease(toolCatalog),
           ConfigSyncFixtures.MODEL_CONFIG_PARSER,
           ConfigSyncFixtures.GROUP_CONFIG_CODEC,
           ConfigSyncFixtures.agentDependencies());
 
   private final ConfigSyncService service =
-      new ConfigSyncService(
-          snapshotReader, graph, exporter, parser, planner, applier, skillCatalogService);
+      new ConfigSyncService(snapshotReader, graph, exporter, parser, planner, applier);
 
   private ConfigSyncSnapshot richSnapshot() {
     return snapshot(
         List.of(provider("p")),
         List.of(model("p", "m")),
-        List.of(
-            agent(
-                "a", "m", agentConfig(List.of(), List.of(skillRef("upload-pkg", "s")), List.of()))),
-        List.of(uploadSkillPackage("upload-pkg", "s")),
-        List.of(),
-        List.of(),
+        List.of(agent("a", "m", agentConfig(List.of(), List.of("not-installed-skill"), List.of()))),
         List.of());
   }
 
   private ConfigSyncSnapshot emptySnapshot() {
-    return snapshot(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    return snapshot(List.of(), List.of(), List.of(), List.of());
   }
 
   private static ConfigSyncItem item(
@@ -118,18 +100,10 @@ class ConfigSyncServiceTest {
     ConfigSyncInventoryDTO inventory = service.inventory();
 
     assertEquals(4, inventory.getItems().size());
-    // 上传包既不是可选条目，也不进入所引用 Agent 的可选依赖。
-    assertFalse(
-        inventory.getItems().stream()
-            .anyMatch(item -> item.getKind() == ConfigSyncKind.SKILL_PACKAGES));
     ConfigSyncItem agentItem = item(inventory, ConfigSyncKind.AGENTS, "a");
     assertTrue(agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(
         agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
-    assertFalse(
-        agentItem
-            .getDependencies()
-            .contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg")));
     // 闭包不含自身。
     assertFalse(
         agentItem.getDependencies().contains(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a")));
@@ -152,11 +126,8 @@ class ConfigSyncServiceTest {
   }
 
   @Test
-  void exportKeepsAgentSkillReferenceAndImportRequiresPublishedUploadPackage() {
-    // 备份保留引用而非上传包；目标缺包时预检报告跳过，已发布时可照常覆盖 Agent。
-    ConfigSyncSnapshot published = richSnapshot();
-    when(snapshotReader.read()).thenReturn(published);
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
+  void exportAndImportKeepsSkillNamesWithoutCatalogEntries() {
+    when(snapshotReader.read()).thenReturn(richSnapshot());
     ConfigSyncRef agentRef = new ConfigSyncRef(ConfigSyncKind.AGENTS, "a");
     ConfigSyncExportRequestDTO export = new ConfigSyncExportRequestDTO();
     export.setItems(List.of(agentRef));
@@ -164,24 +135,14 @@ class ConfigSyncServiceTest {
     String exported = service.export(export).getYaml();
     ConfigSyncParser.ParsedDocument document = parser.parse(exported);
     assertEquals(
-        List.of("a"), document.agents().stream().map(ConfigSyncParser.AgentSpec::name).toList());
-    assertEquals(
-        List.of(skillRef("upload-pkg", "s")),
+        List.of("not-installed-skill"),
         document.agents().getFirst().properties().getConfig().getSkills());
-    assertTrue(document.skillPackages().isEmpty());
 
     ConfigSyncImportCheckRequestDTO check = new ConfigSyncImportCheckRequestDTO();
     check.setYaml(exported);
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    ConfigSyncImportCheckDTO missing = service.checkImport(check);
-    assertEquals(
-        List.of(
-            new ConfigSyncSkipped(ConfigSyncKind.AGENTS, "a", "missing skill package: upload-pkg")),
-        missing.getSkipped());
-    when(snapshotReader.read()).thenReturn(published);
-    ConfigSyncImportCheckDTO available = service.checkImport(check);
-    assertTrue(available.getUpdated().contains(agentRef));
-    assertTrue(available.getSkipped().isEmpty());
+    ConfigSyncImportCheckDTO result = service.checkImport(check);
+    assertTrue(result.getUpdated().contains(agentRef));
+    assertTrue(result.getSkipped().isEmpty());
   }
 
   @Test
@@ -195,13 +156,12 @@ class ConfigSyncServiceTest {
   @Test
   void importParsesPlansAndApplies() {
     when(snapshotReader.read()).thenReturn(richSnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
     ConfigSyncImportResultDTO result = service.importYaml(request);
 
-    verify(applier).apply(any(), any(), eq(Set.of()));
+    verify(applier).apply(any(), eq(Set.of()));
     assertTrue(result.getImported().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(result.getImported().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(result.getSkipped().isEmpty());
@@ -219,7 +179,6 @@ class ConfigSyncServiceTest {
   @Test
   void checkImportClassifiesCreatedWithoutWriting() {
     when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
@@ -229,13 +188,12 @@ class ConfigSyncServiceTest {
     assertTrue(check.getCreated().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
     assertTrue(check.getUpdated().isEmpty());
     assertTrue(check.getSkipped().isEmpty());
-    verify(applier, never()).apply(any(), any(), any());
+    verify(applier, never()).apply(any(), any());
   }
 
   @Test
   void checkImportClassifiesExistingAsUpdatedWithoutWriting() {
     when(snapshotReader.read()).thenReturn(richSnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     ConfigSyncImportCheckRequestDTO request = new ConfigSyncImportCheckRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
@@ -244,34 +202,32 @@ class ConfigSyncServiceTest {
     assertTrue(check.getCreated().isEmpty());
     assertTrue(check.getUpdated().contains(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
     assertTrue(check.getUpdated().contains(new ConfigSyncRef(ConfigSyncKind.MODELS, "m")));
-    verify(applier, never()).apply(any(), any(), any());
+    verify(applier, never()).apply(any(), any());
   }
 
   @Test
   void importWithSkippedEntriesRequiresExplicitPartialConfirmation() {
     when(snapshotReader.read()).thenReturn(richSnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml("unknownThing: []\n");
 
     assertThrows(DomainException.class, () -> service.importYaml(request));
-    verify(applier, never()).apply(any(), any(), any());
+    verify(applier, never()).apply(any(), any());
 
     request.setAllowPartial(true);
     ConfigSyncImportResultDTO result = service.importYaml(request);
 
     assertTrue(result.getImported().isEmpty());
     assertEquals(1, result.getSkipped().size());
-    verify(applier, never()).apply(any(), any(), any());
+    verify(applier, never()).apply(any(), any());
   }
 
   @Test
   void downstreamValidationErrorIsReplacedWithSafeMessage() {
     when(snapshotReader.read()).thenReturn(richSnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
     doThrow(DomainException.validation("config_sync", "leaked-secret-value"))
         .when(applier)
-        .apply(any(), any(), eq(Set.of()));
+        .apply(any(), eq(Set.of()));
     ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
     request.setYaml(ConfigSyncFixtures.providerAndModelYaml());
 
@@ -279,68 +235,5 @@ class ConfigSyncServiceTest {
 
     assertEquals("config import is invalid", error.getMessage());
     assertFalse(error.getMessage().contains("leaked-secret-value"));
-  }
-
-  @Test
-  void importPreparesGitSkillPackagesBeforeApplying() {
-    // 测试意图：Git 技能包必须在写事务外先准备，准备结果随计划交给 applier，成功时不取消暂存。
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-    SkillCatalogService.PreparedGitImport prepared = preparedGitImport();
-    when(skillCatalogService.prepareGitImport(
-            "pkg", null, "https://example.com/pkg.git", "main", null))
-        .thenReturn(prepared);
-    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
-    request.setYaml(skillPackageYaml());
-
-    ConfigSyncImportResultDTO result = service.importYaml(request);
-
-    verify(skillCatalogService)
-        .prepareGitImport("pkg", null, "https://example.com/pkg.git", "main", null);
-    verify(applier).apply(any(), eq(List.of(prepared)), eq(Set.of()));
-    verify(skillCatalogService, never()).cancelPreparedGitImport(any());
-    assertTrue(
-        result.getImported().contains(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
-  }
-
-  @Test
-  void importCancelsPreparedGitSkillsWhenApplyFails() {
-    // 测试意图：已准备的 Git 暂存上传必须在下游非校验失败时取消，并原样抛出该失败。
-    when(snapshotReader.read()).thenReturn(emptySnapshot());
-    when(mcpServerRepository.selectReferencedToolNames()).thenReturn(List.of());
-    SkillCatalogService.PreparedGitImport prepared = preparedGitImport();
-    when(skillCatalogService.prepareGitImport(
-            "pkg", null, "https://example.com/pkg.git", "main", null))
-        .thenReturn(prepared);
-    doThrow(DomainException.conflict("PLUGIN_CREDENTIAL_RESET_CONFIRMATION", "write failed"))
-        .when(applier)
-        .apply(any(), any(), eq(Set.of()));
-    ConfigSyncImportRequestDTO request = new ConfigSyncImportRequestDTO();
-    request.setYaml(skillPackageYaml());
-
-    DomainException error = assertThrows(DomainException.class, () -> service.importYaml(request));
-
-    assertEquals(DomainErrorCode.CONFLICT, error.code());
-    assertEquals("PLUGIN_CREDENTIAL_RESET_CONFIRMATION", error.reason());
-    verify(skillCatalogService).cancelPreparedGitImport(prepared);
-  }
-
-  private static String skillPackageYaml() {
-    return "skillPackages:\n"
-        + "  - packageName: pkg\n"
-        + "    repositoryUrl: https://example.com/pkg.git\n"
-        + "    branch: main\n";
-  }
-
-  private static SkillCatalogService.PreparedGitImport preparedGitImport() {
-    return new SkillCatalogService.PreparedGitImport(
-        "pkg",
-        null,
-        "https://example.com/pkg.git",
-        "main",
-        null,
-        "commit-1",
-        List.of(),
-        UUID.randomUUID());
   }
 }

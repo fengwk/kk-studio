@@ -17,7 +17,7 @@ describe('ai-resource-card-format', () => {
   })
 
   it('renders whole seconds as seconds and everything else as milliseconds', () => {
-    // 意图：Provider 与 MCP 卡共用这一条规则，整秒值按秒显示、非整秒保留毫秒，
+    // 意图：Provider 卡使用这一条规则，整秒值按秒显示、非整秒保留毫秒，
     // 且不做四舍五入，避免把 61.5 秒说成 62 秒。
     expect(formatDurationMillis('180000')).toBe('180 秒')
     expect(formatDurationMillis(30_000)).toBe('30 秒')

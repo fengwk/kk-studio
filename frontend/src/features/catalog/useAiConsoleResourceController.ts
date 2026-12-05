@@ -37,11 +37,10 @@ export function useAiConsoleResourceController(
   enabled: AiConsoleResourceQueryEnabled,
 ) {
   const { queries, resources } = useAiConsoleResourceQueries(enabled)
-  const { providers, models, agents, toolCatalog, skills } = resources
-  // 三份目录各自独立，任一失败不影响其他能力列表的可用性判断。
+  const { providers, models, agents, toolCatalog } = resources
+  // 每份目录各自独立，任一失败不影响其他能力列表的可用性判断。
   const capabilityDirectories = {
     tools: capabilityDirectory(queries.tools),
-    skills: capabilityDirectory(queries.skills),
     subagents: capabilityDirectory(queries.agents),
   }
 
@@ -153,7 +152,6 @@ export function useAiConsoleResourceController(
       models,
       agents,
       toolCatalog,
-      skills,
       capabilityDirectories,
       providerDraft: drafts.providerDraft,
       modelDraft: drafts.modelDraft,

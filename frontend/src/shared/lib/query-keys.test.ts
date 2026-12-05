@@ -18,13 +18,7 @@ describe('queryKeys', () => {
     expect(queryKeys.threads.tree('thread-1')).toEqual(['threads', 'tree', 'thread-1'])
   })
 
-  /**
-   * 测试意图：验证 Skill 全局目录、Skill Packages、Environment 以及 MCP Server 具有确定性的查询键。
-   */
-  it('builds deterministic query keys for Skills, Environments, MCP servers, and Plugins', () => {
-    expect(queryKeys.skills.all).toEqual(['skills'])
-    expect(queryKeys.skills.packages).toEqual(['skills', 'packages'])
-
+  it('builds deterministic query keys for Environments and Plugins', () => {
     expect(queryKeys.plugins.all).toEqual(['plugins'])
     expect(queryKeys.plugins.list).toEqual(['plugins', 'list'])
 
@@ -33,10 +27,6 @@ describe('queryKeys', () => {
     expect(queryKeys.environments.detail('env-1')).toEqual(['environments', 'detail', 'env-1'])
     expect(queryKeys.environments.events('env-1')).toEqual(['environments', 'events', 'env-1'])
     expect(queryKeys.environments.runtime('env-1')).toEqual(['environments', 'runtime', 'env-1'])
-
-    expect(queryKeys.mcpServers.all).toEqual(['mcp-servers'])
-    expect(queryKeys.mcpServers.list()).toEqual(['mcp-servers', 'list'])
-    expect(queryKeys.mcpServers.detail('fs')).toEqual(['mcp-servers', 'detail', 'fs'])
   })
 
 })

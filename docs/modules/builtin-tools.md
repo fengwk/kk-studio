@@ -1,16 +1,12 @@
 # 内置工具与异步委派
 
-本文说明内置工具的使用与执行契约：环境工具由 Daemon 执行，内部 `load_skill` 从技能归档取出正文，task 在 Harness 中持久接受委派。工具说明、参数 schema 和实现共同给出一次调用所需的输入。模块分工见[系统设计](../system-design.md)。
+本文说明内置工具的使用与执行契约：环境工具由 Daemon 执行，task 在 Harness 中持久接受委派。工具说明、参数 schema 和实现共同给出一次调用所需的输入。模块分工见[系统设计](../system-design.md)。
 
 ## 环境与路径
 
-Environment 提供 OS、用户、HOME 等宿主事实。任务路径由用户或委派提示词给出；`read` 的 `path` 可以是 `resource://files/<uuid>`、`resource://skills/<package>/<version>/<skill>/<relativePath>`，也可以是 Environment 上的绝对本地路径；两个 URI 命名空间都由平台读取，本地路径需要 Environment。`write`、`edit`、`grep`、`find` 只接受 Environment 绝对路径。LSP 的 `path` 必须是绝对本地路径，相对路径直接拒绝；bash 要求显式绝对 `workdir`。子 Agent 使用执行根当前 Environment，并从自己的对话历史执行；并行 Thread 共享所选宿主文件系统，文件隔离由任务安排与部署决定。
+Environment 提供 OS、用户、HOME 等宿主事实。任务路径由用户或委派提示词给出；`read` 的 `path` 可以是 `resource://files/<uuid>`，也可以是 Environment 上的绝对本地路径；受管 Blob 由平台读取，本地路径需要 Environment。`write`、`edit`、`grep`、`find` 只接受 Environment 绝对路径。LSP 的 `path` 必须是绝对本地路径，相对路径直接拒绝；bash 要求显式绝对 `workdir`。子 Agent 使用执行根当前 Environment，并从自己的对话历史执行；并行 Thread 共享所选宿主文件系统，文件隔离由任务安排与部署决定。
 
 宿主文件能力由 Environment Daemon 实现；`write` 与 `edit` 分别承担完整写入和精确替换。参数使用 snake_case，Schema、提示词、实现和错误说明保持一致。
-
-## 技能加载
-
-Agent 配置了技能时，工具面自动加入 `read` 与内部 `load_skill`：`load_skill` 只接受当时冻结在 binding 里的技能名，先校验包仍是该版本且包含该技能，再从归档中只读取 `<skill>/SKILL.md`。所在回合绑定了 Environment 时，它随 `skill.install` 请求附上归档 Blob 与 transferId，Daemon 换取预签名下载地址、校验大小与摘要后解压发布，返回的 `skill_dir` 是解析相对路径的根；未绑定 Environment 时直接返回正文，并给 `resource://skills/<package>/<version>/<skill>/<relativePath>` 基准 URI，由 `read` 取其余文件。技能不在 binding 内、包版本已变或技能已不再发布都以明确错误结束。
 
 ## 文件读取
 
@@ -36,7 +32,7 @@ lsp: supported (typescript)
 
 未截断时省略 truncated、truncation_reason、next 和尾部警告；range 保留。LSP 是 header 最后一行，仅在文件有对应可用服务器时输出。正文只能包含实际文件内容，不夹带截断标记，不生成下一次工具调用教程。ends_with_newline 仅在读取到文件 EOF 时输出，描述整个文件；窗口已填满且确认还有内容时省略该字段，并停止读取。窗口之后的非法编码不影响当前窗口读取。元数据所需扫描保持有界内存并支持取消。
 
-本地文本与受管文本通过 `TextReadWindow` 共用分页契约；Daemon 侧的本地实现是 [`coding/text.go`](../../daemon/internal/coding/text.go)，按同一 offset/column_offset、行数与码点预算和截断判据读取。窗口填满并确认还有后续内容后，本地读取立即停止，不扫描到 EOF。受管文本在输入流回调内扫描，不先把整份 Blob 读入内存；超时或取消直接中止连接。`resource://files/<uuid>` 指向全局 Blob；当前 Session 必须已持有正引用 Blob，读取前校验持有边，不会仅凭 URI 自动建立新持有。由消息附件、已授权复制或可信工具结果登记持有时，分别在其授权事务内完成。`resource://skills/...` 只接受包的当前版本与已发布技能：平台按归档索引只下载目标条目的压缩范围并解压，校验大小与 CRC32 后按同一窗口返回文本，图片后缀以二进制内容返回。权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前用该 Turn 在 `TURN_START` 冻结的消费者媒体能力、MIME 及内联预算校验，不支持则明确失败，通过后返回真实媒体字节（不是上传成功文本）。
+本地文本与受管文本通过 `TextReadWindow` 共用分页契约；Daemon 侧的本地实现是 [`coding/text.go`](../../daemon/internal/coding/text.go)，按同一 offset/column_offset、行数与码点预算和截断判据读取。窗口填满并确认还有后续内容后，本地读取立即停止，不扫描到 EOF。受管文本在输入流回调内扫描，不先把整份 Blob 读入内存；超时或取消直接中止连接。`resource://files/<uuid>` 指向全局 Blob；当前 Session 必须已持有正引用 Blob，读取前校验持有边，不会仅凭 URI 自动建立新持有。由消息附件、已授权复制或可信工具结果登记持有时，分别在其授权事务内完成。权威 MIME 为 `image/*`/`audio/*`/`video/*`/`application/pdf` 时走媒体路径：在读取任何内容前用该 Turn 在 `TURN_START` 冻结的消费者媒体能力、MIME 及内联预算校验，不支持则明确失败，通过后返回真实媒体字节（不是上传成功文本）。
 
 Platform 终态化器另有内联预算：普通工具为 50 KiB / 2000 行，可信内置 `read` 放宽为 320 KiB / 2020 行，以容纳完整读取窗口及 header/footer，仍受终态 JSON 与资源硬上限约束。目录清单的展示上界为 48 KiB，分页默认和最大 2000；图片与目录维持独立返回语义。
 

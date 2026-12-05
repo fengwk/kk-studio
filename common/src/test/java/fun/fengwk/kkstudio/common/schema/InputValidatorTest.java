@@ -38,6 +38,59 @@ class InputValidatorTest {
         () -> InputValidator.validate("{\"str\":\"ok\",\"num\":3.14,\"bool\":true}", schema));
   }
 
+  /** Bounded strings count Unicode code points and bounded arrays reject excess elements. */
+  @Test
+  void validatesStringAndArrayBounds() {
+    InputSchema schema =
+        new InputSchema(
+            "bounded",
+            Map.of(
+                "name", new StringSchema("name", 2),
+                "tags", new ArraySchema("tags", new StringSchema("tag", 1), 2),
+                "state", new EnumSchema("state", List.of("ready", "ok"), 5)),
+            Set.of("name", "tags", "state"),
+            false);
+
+    assertDoesNotThrow(
+        () ->
+            InputValidator.validate(
+                "{\"name\":\"😀x\",\"tags\":[\"x\"],\"state\":\"ready\"}", schema));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            InputValidator.validate(
+                "{\"name\":\"😀\",\"tags\":[\"x\"],\"state\":\"ready\"}", schema));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            InputValidator.validate(
+                "{\"name\":\"ok\",\"tags\":[\"\"],\"state\":\"ready\"}", schema));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            InputValidator.validate(
+                "{\"name\":\"ok\",\"tags\":[\"a\",\"b\",\"c\"],\"state\":\"ready\"}", schema));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> InputValidator.validate("{\"name\":\"ok\",\"tags\":[],\"state\":\"ok\"}", schema));
+  }
+
+  /** Existing one- and two-argument schema constructors keep strings and arrays unbounded. */
+  @Test
+  void preservesUnboundedLegacySchemas() {
+    InputSchema schema =
+        new InputSchema(
+            "unbounded",
+            Map.of(
+                "text", new StringSchema("text"),
+                "items", new ArraySchema("items", new StringSchema(null))),
+            Set.of("text", "items"),
+            false);
+
+    assertDoesNotThrow(
+        () -> InputValidator.validate("{\"text\":\"\",\"items\":[\"\",\"x\",\"more\"]}", schema));
+  }
+
   /** 验证 integer 字段只接受整型，拒绝浮点数与非数字。 */
   @Test
   void validatesIntegerField() {

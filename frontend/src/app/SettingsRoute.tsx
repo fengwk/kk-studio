@@ -5,8 +5,6 @@ import { AgentsPage } from '@/features/catalog/AgentsPage'
 import { ModelsPage } from '@/features/catalog/ModelsPage'
 import { ProvidersPage } from '@/features/catalog/ProvidersPage'
 import { EnvironmentsPage } from '@/features/environment/EnvironmentsPage'
-import { SkillPackagesPage } from '@/features/catalog/skills/SkillPackagesPage'
-import { McpServersPage } from '@/features/catalog/mcp/McpServersPage'
 import { PluginsTab } from '@/features/extensions/PluginsTab'
 import { UsersPage } from '@/features/account/UsersPage'
 import { GeneralTab } from '@/features/settings/tabs/GeneralTab'
@@ -33,9 +31,7 @@ const harness = [
   ['agents', 'settings.sections.agents', AgentsPage],
   ['models', 'settings.sections.models', ModelsPage],
   ['providers', 'settings.sections.providers', ProvidersPage],
-  ['skill-packages', 'settings.sections.skillPackages', SkillPackagesPage],
   ['environments', 'settings.sections.environments', EnvironmentsPage],
-  ['mcp-servers', 'settings.sections.mcpServers', McpServersPage],
 ] as const
 
 export function SettingsRoute({ reloadPage = () => window.location.reload() }: { reloadPage?: () => void } = {}) {

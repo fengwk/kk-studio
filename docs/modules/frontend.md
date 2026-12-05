@@ -47,8 +47,7 @@ HTTP 路由与传输类型由领域控制器签名与生产 HTTP Jackson mapper 
 其中的时间是毫秒精度 ISO-8601 文本，只在投影与解码处由
 [`parseCodecInstantMillis`](../../frontend/src/shared/lib/date-format.ts) 转为毫秒，其他形态按无效数据处理；
 时间线与视图模型中的时间统一是 epoch 毫秒数字。
-Provider、MCP 与 Git 技能包的创建请求把密钥放在可空 `SecretUpdate` 中，
-非空时只接受 `SET`；编辑请求的密钥字段必填，`KEEP` / `CLEAR` 必须显式提交。
+Provider 创建请求把 credential 放在可空 `SecretUpdate` 中，非空时只接受 `SET`；编辑请求的 credential 字段必填，`KEEP` / `CLEAR` 必须显式提交。
 编辑已配置凭据的 Provider 时，表单提供清除已保存凭据的选项，选中后提交 `CLEAR`。
 生成物不手改；漂移由 [`check.sh`](../../scripts/dev/verify/generated-contracts/check.sh)
 拦截，`mvn verify` 只跑其中的 Java 产物测试，不执行这个 shell。更新走同目录
@@ -158,11 +157,10 @@ RUNNABLE 时提供“停止并处理”的既有 Stop 入口，不开放放弃�
 从根 Thread 的 Composer 执行 `/debug`，在同一窗格切换到只读诊断。输入控制区暂停，不改工作区布局；
 用“关闭 Debug”退出时恢复对话阅读位置和 Composer 焦点。主区域包含下一次请求预览、事件与详情：
 宽 Pane 三列，窄 Pane 用页签切换。内部检查器和弹层先处理 Escape，未处理时退出 Debug。
-Tool、Skill、Subagent 和 Cache 检查器展示结构化事实。
+Tool、Subagent 和 Cache 检查器展示结构化事实。
 诊断 POST 从已加载的 Thread 设置取得 model 与可空 environmentName，复用服务端只读规划；
 模型、环境与调用身份共同隔离查询，迟到响应不能覆盖当前选择，也不写回历史或触发执行。
-响应区分 NEXT_REQUEST_PREVIEW 与活动 FROZEN_INVOCATION，包含发送/过滤工具、稳定 Skill 路径
-与冻结请求，排除 credential、认证 header 和 Base64 正文。Subagent 详情展示自己的能力声明与
+响应区分 NEXT_REQUEST_PREVIEW 与活动 FROZEN_INVOCATION，包含发送/过滤工具与冻结请求，排除 credential、认证 header 和 Base64 正文。Subagent 详情展示自己的能力声明与
 配置 JSON，不递归展开下级；缓存 NONE 表示无显式缓存控制，不排除 Provider 自动缓存。
 
 运行中的 Thread 另给 FROZEN_INVOCATION：只读取当时已存在的活动 Invocation 的冻结请求，不新建、
@@ -282,7 +280,7 @@ Thread 工具卡片与 ApprovalCard 共享文件变更审查组件。等待审�
 header 放名称、关键参数及独立操作，preview 放首要内容，body 放补充内容。
 工具卡展开后，详情区的高度上限为 `24em` 和 `42vh` 中的较小值；超出时在详情区内滚动，
 到达边界后滚动交给外层对话。使用卡片标题栏右侧的 chevron 展开或收起。
-默认收起配额集中在 `disclosure-policy.ts`：bash 最后 10 行，MCP 前 5 行，
+默认收起配额集中在 `disclosure-policy.ts`：bash 最后 10 行，
 其他内容 0 行（包括 read 图片与 ask_user 问答）。write/edit 审查预览使用全部显示配额，
 结束后前 10 行。行数按换行符计算，收起窗口再限制 1500 个 Unicode code point；
 展开与审查全文不受该字符上限影响，自动折行不计入逻辑行数。截断提示使用英文。
@@ -389,7 +387,7 @@ assistantMetadata 缺失或为 null 的人工 ASSISTANT 消息不计用量；显
 
 ## 功能入口
 
-AI feature 维护 Catalog、Environment、MCP、Skill 等平台管理页面；工作区草稿（[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)）在没有可用 Agent 时提示配置或跳转 `/settings/agents`（管理员）与空间默认设置。
+AI feature 维护 Catalog 与 Environment 管理页面；工作区草稿（[`DraftPaneRenderer`](../../frontend/src/features/thread/workspace/DraftPaneRenderer.tsx)）在没有可用 Agent 时提示配置或跳转 `/settings/agents`（管理员）与空间默认设置。
 新建 Model 时可从已保存的 Provider 拉取上游模型 ID 作为 Model ID 候选，Name 默认跟随 Model ID，
 上游失败时就地展示状态与原因。
 Agent 目录不区分所有权类型：每个 Agent 都可编辑与删除。表单选择 execution Driver，当前提供
@@ -400,7 +398,7 @@ Fill First 成员，并编辑 `fallbackStatusCodes`（HTTP 400–599，可为空
 （非负，0 表示仅本次降级）。单模型表单编辑 `modelId`、limit、abilities、variants 与结构化
 pricing；金额输入按十进制字符串提交，不引入 currency 或独立 unpriced 开关，`pricing: null` 表示未定价。
 模型和 Agent 的编辑器在宽屏提供区块导航，在窄屏提供单栏和区块跳转；保存按整张表单提交，错误就地定位。
-Provider、模型、模型组、Agent 和 MCP 服务的新建或编辑弹窗在关闭时会确认是否放弃未保存的修改。
+Provider、模型、模型组和 Agent 的新建或编辑弹窗在关闭时会确认是否放弃未保存的修改。
 选择继续编辑会保留草稿；草稿与打开时一致或保存成功时，无需确认即可关闭。
 Agent 的工具、技能和子代理在对应区块展开多选；搜索和「已选」只筛选，不改变已选集合。对话和工作流的 Agent 单选可搜索，
 选中后只更新表单，保存时才提交。会话内切换 Agent 先校验模型和预设，失败保留已编辑内容。
@@ -411,8 +409,6 @@ Agent 的工具、技能和子代理在对应区块展开多选；搜索和「�
 Catalog 三个目录页共享 `CatalogRuntime` 上下文：页面控制器负责搜索、过滤与查询聚合；
 资源控制器持有编辑器草稿、打开计划、校验、保存与删除确认；查询和写入分别由数据 Hook 承担。
 全局弹窗贡献只从上下文读取控制器，不复制状态。
-MCP Card 只消费摘要投影，编辑时读取详情（URL 与 headers 的 `configured` 事实）并用 generation fence
-保护迟到响应；headers 从不回读，界面只能保持、替换或清除已保存的映射。
 Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本以及一条运行或待处理状态。
 卡片提供安装或覆盖、管理、编辑与删除。“管理”直接展示宿主、能力、配置与最近事件，并提供更新、卸载和轮换 Token。
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
@@ -430,39 +426,13 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 运行修订和 Daemon 版本对应的命令回执：“Daemon 已是最新版本”或“更新请求已发送，待确认”。已发送不代表
 Daemon 已接受或更新已开始，后续进度与版本仍以运行快照为准。
 
-### 技能包页面
-
-`/settings/skill-packages` 由
-[`SkillPackagesPage`](../../frontend/src/features/catalog/skills/SkillPackagesPage.tsx)
-提供，页面只消费生成契约，不写手写 decoder。
-
-列表卡片展示包版本、来源与技能数量；Git 渠道另显示最近一次检查的结论。卡片只保留一个主按钮：
-观察到的分支 HEAD 与当前版本一致时是“检查更新”，
-有更新时是“更新到 `<commit>`”，上传渠道则是“详情”。检查更新只刷新观察值，不改变当前版本；
-发布以卡片展示的观察值为 `targetCommit`，并携带当前 `version` 做乐观锁。
-
-新建弹窗在同一处选择 Git 仓库或上传压缩包。Git 渠道创建即发布当时解析出的分支 HEAD。
-上传分两个阶段：先选择文件、填写包名与版本并“解析预览”，再在预览里确认后发布。校验阶段只呈现
-不可量化的状态；直传阶段用 `XMLHttpRequest` 的上传事件展示真实进度；服务端规范化打包阶段同样只显示
-阶段状态。预览展示服务端清单中的技能、按清单推导的文件树、被忽略的目录与变化摘要，摘要中的“仍被
-Agent 引用的技能”只是提示，最终阻塞仍以服务端校验为准。发布使用暂存句柄与包的当前版本，新包不带
-`expectedVersion`；取消预览会释放暂存归档。
-
-详情弹窗展示概览、技能、服务端归档索引还原出的文件树与归档下载，
-并承载编辑与删除。Git 渠道可以修改描述、分支与令牌，仓库地址只读；上传渠道只能修改描述，
-带分支或令牌的请求由服务端拒绝。删除使用确认弹窗，包仍被 Agent 引用时展示后端 `detail`
-并保留包本身。
-
-失败时优先展示后端 `detail`，缺失时展示错误消息。
-文案键集中在 `ai.skillPackages.*`，按钮与标题不使用括号补充说明。
-
 ### IDE 工作区
 
 工作区侧栏通过 `GET /api/platform/environment-summaries` 列出当前用户可访问的环境；就绪环境可以打开 VS Code。
 侧栏和管理设置页都根据服务端提供的最早租约截止点安排一次回读，显示状态仍以服务端响应为准。
 侧栏打开与原生 New Window 共用同一窗格打开流程：每次新建放置始终分配独立 `viewId`（不复用既有视图或继承其目录），当前窗格为干净「新会话」时直接打开，否则通过窗格选择器选择目标窗格（不自动拆分，也不移动既有窗格）。
 窗格未放置时不创建服务端视图。iframe 在收到同源、匹配当前 view 与 epoch 的工作台就绪消息前保持隐藏；iframe `load` 只用于计时和会话探测，不撤掉遮罩。拆分、交换、关闭兄弟窗格、全屏与窄屏切换仅改变布局和可见性，不重载 iframe。
-标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并禁止交互，保留原 iframe 和文档。确认工作区失权、视图不存在或已归另一浏览器会话时卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
+标签页隐藏、工作区成员资格复核或 IDE 绑定对账期间，遮住已有工作台并移出 iframe 的焦点，保留原 iframe 和文档。确认工作区失权，或 IDE 返回 `VIEW_GONE` / `VIEW_OWNED_BY_OTHER_SESSION` 时卸载 iframe。没有明确 IDE 原因的 404 按结果未知对账，不卸载 iframe；服务端确认新绑定并返回新入口时才切换文档。
 关闭或替换工作台前使用原生保存 / 不保存 / 取消流程；仅在关闭结果未知或控制通道不可用时提示用户确认强制关闭。
 
 `sessionStorage` 按 `userId` 隔离保存当前浏览器标签页的 `browserSessionId` 和各 `viewId` 的恢复描述；发出 claim 前先保存其冻结参数。

@@ -13,6 +13,6 @@
  * 契约复用同一命令与持久化循环；Work 环境亲和性仅在 TOOL Work 携带路由要求，由基础设施层完成所有权围栏。Model/Provider 契约位于 {@code
  * harness.model} 包，Tool Invocation 值契约位于 {@code harness.api.tool}，权限策略属于平台；通过 typed HarnessStore
  * transaction 与 feature-local port 反转外部能力。模块依赖 common、harness-environment、
- * harness-model、Jackson、JMustache 与 SLF4J，不依赖 Provider SDK、Spring、MyBatis、JGit 或 HTTP adapter。
+ * harness-model、Jackson、JMustache 与 SLF4J，不依赖 Provider SDK、Spring、MyBatis 或 HTTP adapter。
  */
 package fun.fengwk.kkstudio.harness.runtime;

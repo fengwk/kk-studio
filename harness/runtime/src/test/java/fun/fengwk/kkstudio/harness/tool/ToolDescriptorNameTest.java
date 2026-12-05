@@ -24,7 +24,7 @@ class ToolDescriptorNameTest {
   @Test
   void enforcesNameSyntax() {
     assertTrue(ToolDescriptor.isValidName("read"));
-    assertTrue(ToolDescriptor.isValidName("mcp_server_echo"));
+    assertTrue(ToolDescriptor.isValidName("remote_server_echo"));
     assertTrue(ToolDescriptor.isValidName("issue-add-dependency"));
     assertTrue(ToolDescriptor.isValidName("a1"));
 

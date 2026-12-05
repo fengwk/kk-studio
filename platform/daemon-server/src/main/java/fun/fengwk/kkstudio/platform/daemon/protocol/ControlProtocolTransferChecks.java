@@ -19,7 +19,6 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.JsonResultContent;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
-import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedGet;
 import fun.fengwk.kkstudio.platform.daemon.DaemonPresignedPut;
 import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 
@@ -29,7 +28,7 @@ import java.util.Map;
  * 能力结果内容与资源传输票据的语义校验。
  *
  * <p>结果内容按 body 联合类型校验文本/嵌入 JSON/资源三种形态，只有 COMPLETED 允许资源；上传票据 PENDING 携带 uploadId 与预签名 PUT、READY
- * 只带 uploadId、FAILED 只带去敏说明；下载票据没有 PENDING，READY 携带预签名 GET、大小与摘要。
+ * 只带 uploadId、FAILED 只带去敏说明。
  */
 final class ControlProtocolTransferChecks {
 
@@ -52,16 +51,6 @@ final class ControlProtocolTransferChecks {
         requirePayload(
             envelope, Envelope.PayloadCase.RESOURCE_UPLOAD_COMMIT, "RESOURCE_UPLOAD_COMMIT");
         validateUploadCommit(envelope.getResourceUploadCommit());
-      }
-      case RESOURCE_DOWNLOAD_REQUEST -> {
-        requirePayload(
-            envelope, Envelope.PayloadCase.RESOURCE_DOWNLOAD_REQUEST, "RESOURCE_DOWNLOAD_REQUEST");
-        validateDownloadRequest(envelope.getResourceDownloadRequest());
-      }
-      case RESOURCE_DOWNLOAD_TICKET -> {
-        requirePayload(
-            envelope, Envelope.PayloadCase.RESOURCE_DOWNLOAD_TICKET, "RESOURCE_DOWNLOAD_TICKET");
-        validateDownloadTicket(envelope.getResourceDownloadTicket());
       }
       case TEMPORARY_RESOURCE_POLICY -> {
         requirePayload(
@@ -242,55 +231,6 @@ final class ControlProtocolTransferChecks {
   static void validateUploadCommit(ResourceUploadCommit commit) {
     requireUuid(commit.hasTransferId(), commit.getTransferId(), "uploadCommit.transferId");
     requireUuid(commit.hasUploadId(), commit.getUploadId(), "uploadCommit.uploadId");
-  }
-
-  static void validateDownloadRequest(ResourceDownloadRequest request) {
-    requireUuid(request.hasTransferId(), request.getTransferId(), "downloadRequest.transferId");
-  }
-
-  static void validateDownloadTicket(ResourceDownloadTicket ticket) {
-    requireUuid(ticket.hasTransferId(), ticket.getTransferId(), "downloadTicket.transferId");
-    switch (ticket.getState()) {
-      case TICKET_PENDING -> throw new ControlProtocolException(
-          "downloadTicket must not use TICKET_PENDING");
-      case TICKET_READY -> {
-        if (ticket.hasMessage()) {
-          throw new ControlProtocolException("READY download ticket must not declare a message");
-        }
-        validatePresignedGet(ticket.getPresignedGet());
-        requireInt64(
-            ticket.hasSize(),
-            ticket.getSize(),
-            "downloadTicket.size",
-            0,
-            DaemonUpdateProgress.MAX_SAFE_BYTE_COUNT);
-        requirePattern(
-            ticket.hasSha256(), ticket.getSha256(), "downloadTicket.sha256", SHA256_LOWER_PATTERN);
-      }
-      case TICKET_FAILED -> {
-        if (ticket.hasPresignedGet() || ticket.hasSize() || ticket.hasSha256()) {
-          throw new ControlProtocolException("FAILED download ticket requires a message only");
-        }
-        requireText(
-            ticket.hasMessage(),
-            ticket.getMessage(),
-            "downloadTicket.message",
-            MAX_FAILURE_MESSAGE_CHARS,
-            true);
-      }
-      default -> throw new ControlProtocolException("downloadTicket.state is required");
-    }
-  }
-
-  static void validatePresignedGet(PresignedGet get) {
-    String method = requireText(get.hasMethod(), get.getMethod(), "presignedGet.method", 16, true);
-    if (!"GET".equals(method)) {
-      throw new ControlProtocolException("presignedGet.method must be GET");
-    }
-    requireText(
-        get.hasUrl(), get.getUrl(), "presignedGet.url", DaemonPresignedGet.MAX_URL_CHARS, true);
-    requirePositive(
-        get.hasExpiresAtEpochMs(), get.getExpiresAtEpochMs(), "presignedGet.expiresAtEpochMs");
   }
 
   static void validatePolicy(TemporaryResourcePolicy policy) {

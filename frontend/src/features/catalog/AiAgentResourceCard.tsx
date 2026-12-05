@@ -54,7 +54,7 @@ export function AgentResourceCard({
     ? agent.execution.driver
     : formatEffectiveModel(model, modelRefValue, selection?.variant ?? null)
   const tools = agent.config.tools
-  const skillTags = (agent.config.skills ?? []).map((s) => `${s.packageName} / ${s.name}`)
+  const skillTags = agent.config.skills ?? []
   const subagents = agent.config.subagents
 
   return (

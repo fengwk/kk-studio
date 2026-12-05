@@ -53,9 +53,6 @@ public final class AgentPromptComposer {
     if (capabilities.hasEnvironmentTools()) {
       sections.put("environment", render("environment.md", environmentValues(input, capabilities)));
     }
-    if (!input.skills().isEmpty()) {
-      sections.put("skills", render("skills.md", Map.of("skills", skillEntries(input.skills()))));
-    }
     if (!input.subagents().isEmpty()) {
       sections.put(
           "subagents",
@@ -69,12 +66,6 @@ public final class AgentPromptComposer {
                   subagentEntries(input.subagents()))));
     }
     return Collections.unmodifiableMap(sections);
-  }
-
-  /** 渲染单个 Skill 在 {@code <available_skills>} 段中的精确 XML 片段（含段内缩进，不含尾部换行）。 */
-  public static String skillFragment(SkillPromptEntry skill) {
-    Objects.requireNonNull(skill, "skill");
-    return render("skill.md", Map.of("name", skill.name(), "description", skill.description()));
   }
 
   private static Map<String, Object> harnessValues() {
@@ -133,12 +124,6 @@ public final class AgentPromptComposer {
 
   private static String valueOrUnknown(String value) {
     return value == null ? "unknown" : value;
-  }
-
-  private static String skillEntries(List<SkillPromptEntry> skills) {
-    return skills.stream()
-        .map(AgentPromptComposer::skillFragment)
-        .collect(Collectors.joining("\n"));
   }
 
   private static String subagentEntries(List<SubagentBinding> subagents) {

@@ -74,8 +74,6 @@ public final class ControlProtocolValidator {
           MessageType.RESOURCE_UPLOAD_REQUEST,
           MessageType.RESOURCE_UPLOAD_TICKET,
           MessageType.RESOURCE_UPLOAD_COMMIT,
-          MessageType.RESOURCE_DOWNLOAD_REQUEST,
-          MessageType.RESOURCE_DOWNLOAD_TICKET,
           MessageType.TEMPORARY_RESOURCE_POLICY,
           MessageType.UPDATE,
           MessageType.UPDATE_RESULT,
@@ -101,8 +99,6 @@ public final class ControlProtocolValidator {
           MessageType.RESOURCE_UPLOAD_REQUEST,
           MessageType.RESOURCE_UPLOAD_TICKET,
           MessageType.RESOURCE_UPLOAD_COMMIT,
-          MessageType.RESOURCE_DOWNLOAD_REQUEST,
-          MessageType.RESOURCE_DOWNLOAD_TICKET,
           MessageType.IDE_COMMAND,
           MessageType.IDE_RESULT);
 
@@ -153,8 +149,6 @@ public final class ControlProtocolValidator {
       case RESOURCE_UPLOAD_REQUEST,
           RESOURCE_UPLOAD_TICKET,
           RESOURCE_UPLOAD_COMMIT,
-          RESOURCE_DOWNLOAD_REQUEST,
-          RESOURCE_DOWNLOAD_TICKET,
           TEMPORARY_RESOURCE_POLICY -> ControlProtocolTransferChecks.validatePayload(
           envelope, messageType);
       case UPDATE, UPDATE_RESULT -> validateUpdatePayload(envelope, messageType);

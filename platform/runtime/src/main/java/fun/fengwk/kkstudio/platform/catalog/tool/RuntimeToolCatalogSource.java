@@ -5,7 +5,7 @@ import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 
 /**
- * Platform 侧运行时工具目录的租用端口：每个 {@link Lease} 固定当前插件快照与一次性读取的 MCP 工具。
+ * Platform 侧运行时工具目录的租用端口：每个 {@link Lease} 固定当前 Harness / 插件快照。
  *
  * <p>租用保护其中 Plugin 实例的生命周期：被替换的快照在最后一个租用释放后才关闭。
  */
@@ -19,7 +19,7 @@ public interface RuntimeToolCatalogSource {
     /** 本次租用的完整 Harness 目录（含内部工具）。 */
     HarnessCatalog harnessCatalog();
 
-    /** 本次租用的运行时工具目录视图：Harness 工具与本次读取的 MCP 工具。 */
+    /** 本次租用的运行时工具目录视图。 */
     RuntimeToolCatalog catalog();
 
     /**

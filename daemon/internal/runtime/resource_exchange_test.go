@@ -75,10 +75,10 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 	connection := &resourceTestConnection{testConnection: newTestConnection(), sends: make(chan struct{}), results: make(chan error)}
 	r := newResourceTestRuntime(t, connection)
 	const invocation, transfer = "invocation", "123e4567-e89b-42d3-a456-426614174001"
-	response := testDownloadReply(invocation, transfer)
+	response := testUploadTicketReply(invocation, transfer)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	first := requestTestDownload(r, ctx, invocation, transfer)
+	first := requestTestUploadTicket(r, ctx, invocation, transfer)
 	awaitResourceTest(t, connection.sends)
 	cancel()
 	connection.results <- nil
@@ -89,7 +89,7 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 		t.Fatalf("late reply: %v", err)
 	}
 
-	retry := requestTestDownload(r, context.Background(), invocation, transfer)
+	retry := requestTestUploadTicket(r, context.Background(), invocation, transfer)
 	awaitResourceTest(t, connection.sends)
 	// The peer may respond before Send returns, and there is no attempt ID on the wire.
 	for range 2 {
@@ -110,9 +110,9 @@ func TestRuntimeResourceTicketLateAndRepeated(t *testing.T) {
 	go func() { served <- r.serveConnection(serveCtx, active) }()
 	connection.in <- response
 	const nextTransfer = "123e4567-e89b-42d3-a456-426614174002"
-	followUp := requestTestDownload(r, context.Background(), invocation, nextTransfer)
+	followUp := requestTestUploadTicket(r, context.Background(), invocation, nextTransfer)
 	awaitResourceTest(t, connection.sends)
-	connection.in <- testDownloadReply(invocation, nextTransfer)
+	connection.in <- testUploadTicketReply(invocation, nextTransfer)
 	connection.results <- nil
 	if err := awaitResourceTest(t, followUp); err != nil {
 		t.Fatal(err)
@@ -129,13 +129,13 @@ func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 	r := newResourceTestRuntime(t, connection)
 	old := r.connection
 	const invocation, transfer = "invocation", "123e4567-e89b-42d3-a456-426614174001"
-	response := testDownloadReply(invocation, transfer)
+	response := testUploadTicketReply(invocation, transfer)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := r.RequestResourceDownloadTicket(ctx, invocation, transfer); !errors.Is(err, context.Canceled) {
+	if _, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("pre-canceled request: %v", err)
 	}
-	if connection.sent(protocol.MessageType_RESOURCE_DOWNLOAD_REQUEST) || r.routeResourceTicket(old, response) == nil {
+	if connection.sent(protocol.MessageType_RESOURCE_UPLOAD_REQUEST) || r.routeResourceTicket(old, response) == nil {
 		t.Fatal("pre-canceled request was sent or left reply history")
 	}
 
@@ -144,7 +144,7 @@ func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	active := attachReadyResourceTestConnection(t, r, next)
-	failed := requestTestDownload(r, context.Background(), invocation, transfer)
+	failed := requestTestUploadTicket(r, context.Background(), invocation, transfer)
 	awaitResourceTest(t, next.sends)
 	writeErr := errors.New("fake control write failed")
 	next.results <- writeErr
@@ -154,7 +154,7 @@ func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 
 	next = &resourceTestConnection{testConnection: newTestConnection(), sends: make(chan struct{}), results: make(chan error)}
 	active = attachReadyResourceTestConnection(t, r, next)
-	finished := requestTestDownload(r, context.Background(), invocation, transfer)
+	finished := requestTestUploadTicket(r, context.Background(), invocation, transfer)
 	awaitResourceTest(t, next.sends)
 	if err := r.routeResourceTicket(active, response); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func TestRuntimeResourceTicketGenerationAndSendErrors(t *testing.T) {
 	if err := awaitResourceTest(t, finished); err != nil {
 		t.Fatal(err)
 	}
-	pending := requestTestDownload(r, context.Background(), invocation, transfer)
+	pending := requestTestUploadTicket(r, context.Background(), invocation, transfer)
 	awaitResourceTest(t, next.sends)
 	next.results <- nil
 	if err := r.dropConnection(active); err != nil {
@@ -185,29 +185,30 @@ func TestRuntimeResourceTicketHistoryBound(t *testing.T) {
 	const invocation = "invocation"
 	transfer := func(i int) string { return fmt.Sprintf("123e4567-e89b-42d3-a456-%012d", i) }
 	for i := 0; i <= maxRecentResourceExchanges; i++ {
-		active.resources.remember(resourceExchangeKey{protocol.MessageType_RESOURCE_DOWNLOAD_TICKET, invocation, transfer(i)})
+		active.resources.remember(resourceExchangeKey{protocol.MessageType_RESOURCE_UPLOAD_TICKET, invocation, transfer(i)})
 	}
-	if len(active.resources.recent) != maxRecentResourceExchanges || r.routeResourceTicket(active, testDownloadReply(invocation, transfer(0))) == nil {
+	if len(active.resources.recent) != maxRecentResourceExchanges || r.routeResourceTicket(active, testUploadTicketReply(invocation, transfer(0))) == nil {
 		t.Fatal("oldest key was not evicted")
 	}
-	latest := testDownloadReply(invocation, transfer(maxRecentResourceExchanges))
+	latest := testUploadTicketReply(invocation, transfer(maxRecentResourceExchanges))
 	if err := r.routeResourceTicket(active, latest); err != nil {
 		t.Fatal(err)
 	}
-	latest.MessageType = protocol.MessageType_RESOURCE_UPLOAD_TICKET
-	if r.routeResourceTicket(active, latest) == nil {
-		t.Fatal("mismatched payload accepted")
-	}
-	latest.Payload = &protocol.Envelope_ResourceUploadTicket{ResourceUploadTicket: &protocol.ResourceUploadTicket{TransferId: stringPtr(transfer(maxRecentResourceExchanges))}}
+	latest.MessageType = protocol.MessageType_RESOURCE_UPLOAD_COMMIT
 	if r.routeResourceTicket(active, latest) == nil {
 		t.Fatal("unrelated response type accepted")
 	}
+	latest.MessageType = protocol.MessageType_RESOURCE_UPLOAD_TICKET
+	latest.Payload = &protocol.Envelope_ResourceUploadRequest{ResourceUploadRequest: &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer(maxRecentResourceExchanges))}}
+	if r.routeResourceTicket(active, latest) == nil {
+		t.Fatal("mismatched payload accepted")
+	}
 }
 
-func testDownloadReply(invocation, transfer string) *protocol.Envelope {
+func testUploadTicketReply(invocation, transfer string) *protocol.Envelope {
 	return &protocol.Envelope{
-		MessageType: protocol.MessageType_RESOURCE_DOWNLOAD_TICKET, InvocationId: stringPtr(invocation),
-		Payload: &protocol.Envelope_ResourceDownloadTicket{ResourceDownloadTicket: &protocol.ResourceDownloadTicket{
+		MessageType: protocol.MessageType_RESOURCE_UPLOAD_TICKET, InvocationId: stringPtr(invocation),
+		Payload: &protocol.Envelope_ResourceUploadTicket{ResourceUploadTicket: &protocol.ResourceUploadTicket{
 			TransferId: stringPtr(transfer), State: protocol.TicketState_TICKET_FAILED, Message: stringPtr("test ticket failure"),
 		}},
 	}
@@ -266,10 +267,10 @@ func (c *resourceTestConnection) Send(ctx context.Context, _ *protocol.Envelope)
 	}
 }
 
-func requestTestDownload(r *Runtime, ctx context.Context, invocation, transfer string) <-chan error {
+func requestTestUploadTicket(r *Runtime, ctx context.Context, invocation, transfer string) <-chan error {
 	done := make(chan error, 1)
 	go func() {
-		_, err := r.RequestResourceDownloadTicket(ctx, invocation, transfer)
+		_, err := r.RequestTicket(ctx, invocation, &protocol.ResourceUploadRequest{TransferId: stringPtr(transfer)})
 		done <- err
 	}()
 	return done

@@ -6,10 +6,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.eclipse.jgit.api.Git;
-import org.eclipse.jgit.lib.RefUpdate;
-import org.eclipse.jgit.lib.Repository;
-import org.eclipse.jgit.revwalk.RevCommit;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
@@ -36,26 +32,20 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelLimitDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelPricingDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelRateSetDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelVariantDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 
 /**
  * 配置同步 Web 集成测试的共享基座。
  *
  * <p>复用 {@link WebPostgresTestSupport} 的进程级 disposable PostgreSQL 与当前 Flyway schema。提供 MockMvc
- * 便捷读写、YAML 结构解析与真实 JGit 临时仓库构造器。
+ * 便捷读写与 YAML 结构解析。
  */
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -189,7 +179,7 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
   }
 
   protected static AgentConfigDTO agentConfig(
-      List<String> tools, List<SkillRefDTO> skills, List<String> subagents) {
+      List<String> tools, List<String> skills, List<String> subagents) {
     AgentConfigDTO config = new AgentConfigDTO();
     config.setTools(tools);
     config.setSkills(skills);
@@ -203,80 +193,5 @@ public abstract class ConfigSyncTestSupport extends WebPostgresTestSupport {
     selection.setDriver(BuiltinExecution.DRIVER);
     selection.setSettings(jsonObject(Map.of("modelName", model, "variant", variant)));
     return selection;
-  }
-
-  protected static SkillRefDTO skillRef(String packageName, String name) {
-    SkillRefDTO ref = new SkillRefDTO();
-    ref.setPackageName(packageName);
-    ref.setName(name);
-    return ref;
-  }
-
-  /**
-   * 临时 JGit 仓库：每次提交完整声明 tree，并让 {@code main} 指向新 commit。
-   *
-   * <p>测试用它制造「HEAD 已前进」的场景，验证导入按 YAML 中的 exact commit 恢复，而不是回退到最新 HEAD。
-   */
-  protected static final class GitFixture {
-
-    private final Path directory;
-    private final Git git;
-    private final String firstCommit;
-
-    private GitFixture(Path directory, Git git, String firstCommit) {
-      this.directory = directory;
-      this.git = git;
-      this.firstCommit = firstCommit;
-    }
-
-    static GitFixture init(String prefix, Map<String, String> files) throws Exception {
-      Path directory = Files.createTempDirectory("kk-studio-configsync-repo-" + prefix);
-      Git git = Git.init().setDirectory(directory.toFile()).setInitialBranch("main").call();
-      String firstCommit = commit(git, directory, files);
-      return new GitFixture(directory, git, firstCommit);
-    }
-
-    String firstCommit() {
-      return firstCommit;
-    }
-
-    /** 写入完整文件集合提交一次，推进 {@code main}，返回 commit id。 */
-    String commit(Map<String, String> files) throws Exception {
-      return commit(git, directory, files);
-    }
-
-    String url() {
-      return directory.toUri().toString();
-    }
-
-    private static String commit(Git git, Path directory, Map<String, String> files)
-        throws Exception {
-      clearTree(directory);
-      for (Map.Entry<String, String> entry : files.entrySet()) {
-        Path file = directory.resolve(entry.getKey());
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, entry.getValue(), StandardCharsets.UTF_8);
-      }
-      git.add().addFilepattern(".").call();
-      RevCommit commit = git.commit().setMessage("commit").setSign(false).call();
-      try (Repository repository = git.getRepository()) {
-        RefUpdate update = repository.updateRef("refs/heads/main");
-        update.setNewObjectId(commit.getId());
-        update.setForceUpdate(true);
-        update.update();
-      }
-      return commit.getId().getName();
-    }
-
-    private static void clearTree(Path directory) throws IOException {
-      Path gitDirectory = directory.resolve(".git");
-      try (Stream<Path> walk = Files.walk(directory)) {
-        for (Path path : walk.filter(Files::isRegularFile).toList()) {
-          if (!path.startsWith(gitDirectory)) {
-            Files.delete(path);
-          }
-        }
-      }
-    }
   }
 }

@@ -11,7 +11,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -42,8 +41,6 @@ import fun.fengwk.kkstudio.platform.catalog.dto.ModelCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelUpdateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.SingleModelCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerService;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
@@ -51,8 +48,6 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillManifestEntry;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
@@ -83,8 +78,6 @@ class ConfigSyncApplierTest {
   private final ProviderRepository providerRepository = mock(ProviderRepository.class);
   private final ModelRepository modelRepository = mock(ModelRepository.class);
   private final ModelService modelService = mock(ModelService.class);
-  private final SkillCatalogService skillCatalogService = mock(SkillCatalogService.class);
-  private final McpServerService mcpServerService = mock(McpServerService.class);
   private final AgentRepository definitionRepository = mock(AgentRepository.class);
   private final AgentService definitionService = mock(AgentService.class);
   private final EnvironmentRepository environmentRepository = mock(EnvironmentRepository.class);
@@ -114,8 +107,6 @@ class ConfigSyncApplierTest {
           providerRepository,
           modelRepository,
           modelService,
-          skillCatalogService,
-          mcpServerService,
           definitionRepository,
           definitionService,
           environmentRepository,
@@ -127,35 +118,33 @@ class ConfigSyncApplierTest {
   private static ConfigSyncPlan plan(
       List<ConfigSyncParser.ProviderSpec> providers,
       List<ConfigSyncParser.ModelSpec> models,
-      List<ConfigSyncPlan.SkillImport> skills,
-      List<ConfigSyncPlan.McpImport> mcps,
+      List<?> ignoredEntriesOne,
+      List<?> ignoredEntriesTwo,
       List<ConfigSyncParser.EnvironmentSpec> environments,
       List<ConfigSyncParser.AgentSpec> agents,
       ConfigSyncPlan.SettingsUpdate settings) {
     return planWithPlugins(
-        providers, models, skills, mcps, environments, agents, List.of(), settings);
+        providers,
+        models,
+        ignoredEntriesOne,
+        ignoredEntriesTwo,
+        environments,
+        agents,
+        List.of(),
+        settings);
   }
 
   private static ConfigSyncPlan planWithPlugins(
       List<ConfigSyncParser.ProviderSpec> providers,
       List<ConfigSyncParser.ModelSpec> models,
-      List<ConfigSyncPlan.SkillImport> skills,
-      List<ConfigSyncPlan.McpImport> mcps,
+      List<?> ignoredEntriesOne,
+      List<?> ignoredEntriesTwo,
       List<ConfigSyncParser.EnvironmentSpec> environments,
       List<ConfigSyncParser.AgentSpec> agents,
       List<ConfigSyncPlan.PluginImport> plugins,
       ConfigSyncPlan.SettingsUpdate settings) {
     return new ConfigSyncPlan(
-        providers,
-        models,
-        skills,
-        mcps,
-        environments,
-        agents,
-        plugins,
-        settings,
-        List.of(),
-        List.of());
+        providers, models, environments, agents, plugins, settings, List.of(), List.of());
   }
 
   @BeforeEach
@@ -210,7 +199,6 @@ class ConfigSyncApplierTest {
 
     applier.apply(
         plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(specA, specB), null),
-        List.of(),
         Set.of());
 
     ArgumentCaptor<AgentCreateDTO> createCaptor = ArgumentCaptor.forClass(AgentCreateDTO.class);
@@ -256,7 +244,6 @@ class ConfigSyncApplierTest {
             List.of(),
             List.of(),
             null),
-        List.of(),
         Set.of());
 
     // 已声明和仅被引用的 Provider 按名称合并排序，全部处理后才允许读取 Model。
@@ -301,7 +288,6 @@ class ConfigSyncApplierTest {
                 new ConfigSyncParser.EnvironmentSpec("old", null, "token-old", config)),
             List.of(),
             null),
-        List.of(),
         Set.of());
 
     verify(environmentService).importEnvironment("new", "new note", "token-new", config);
@@ -319,9 +305,7 @@ class ConfigSyncApplierTest {
     ConfigSyncPlan.SettingsUpdate update = new ConfigSyncPlan.SettingsUpdate(sections, 9L);
 
     applier.apply(
-        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), update),
-        List.of(),
-        Set.of());
+        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), update), Set.of());
 
     ArgumentCaptor<SystemSettingsUpdateDTO> captor =
         ArgumentCaptor.forClass(SystemSettingsUpdateDTO.class);
@@ -346,9 +330,7 @@ class ConfigSyncApplierTest {
         new ConfigSyncParser.ModelSpec("m", ModelKind.MODEL, properties);
 
     applier.apply(
-        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null),
-        List.of(),
-        Set.of());
+        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null), Set.of());
 
     ArgumentCaptor<ModelCreateDTO> captor = ArgumentCaptor.forClass(ModelCreateDTO.class);
     verify(modelService).createModel(captor.capture());
@@ -374,7 +356,6 @@ class ConfigSyncApplierTest {
                 new ConfigSyncPlan.PluginImport("a.plugin", 1L, values),
                 new ConfigSyncPlan.PluginImport("b.plugin", 2L, values)),
             null),
-        List.of(),
         Set.of("b.plugin"));
 
     InOrder order = Mockito.inOrder(pluginConfigurationService);
@@ -402,7 +383,6 @@ class ConfigSyncApplierTest {
                     List.of(),
                     List.of(new ConfigSyncPlan.PluginImport("a.plugin", 1L, "{}")),
                     null),
-                List.of(),
                 Set.of()));
 
     verify(pluginConfigurationService).configure("a.plugin", 1L, "{}", Map.of(), false);
@@ -431,7 +411,6 @@ class ConfigSyncApplierTest {
                         List.of(),
                         List.of(new ConfigSyncPlan.PluginImport(DEPENDENT_PLUGIN_ID, 1L, values)),
                         null),
-                    List.of(),
                     Set.of()));
 
     assertTrue(error.getMessage().contains("missing agent"));
@@ -460,7 +439,6 @@ class ConfigSyncApplierTest {
                 new ConfigSyncPlan.PluginImport("a.plugin", 1L, String.format(values, "alpha")),
                 new ConfigSyncPlan.PluginImport("b.plugin", 2L, String.format(values, "alpha"))),
             null),
-        List.of(),
         Set.of());
 
     InOrder order = Mockito.inOrder(definitionRepository);
@@ -492,7 +470,6 @@ class ConfigSyncApplierTest {
                 new ConfigSyncPlan.PluginImport(
                     DEPENDENT_PLUGIN_ID, 1L, "{\"promptAgentName\":\"dep-agent\"}")),
             null),
-        List.of(),
         Set.of());
 
     InOrder order =
@@ -523,7 +500,6 @@ class ConfigSyncApplierTest {
                         List.of(),
                         List.of(new ConfigSyncPlan.PluginImport(DEPENDENT_PLUGIN_ID, 1L, values)),
                         null),
-                    List.of(),
                     Set.of()));
 
     assertEquals("plugin configuration is invalid: " + DEPENDENT_PLUGIN_ID, error.getMessage());
@@ -548,7 +524,6 @@ class ConfigSyncApplierTest {
                     List.of(),
                     List.of(new ConfigSyncPlan.PluginImport("broken.plugin", 1L, "{}")),
                     null),
-                List.of(),
                 Set.of()));
     verify(pluginConfigurationService, never())
         .configure(anyString(), anyLong(), any(), any(), anyBoolean());
@@ -562,74 +537,6 @@ class ConfigSyncApplierTest {
     properties.setExecution(execution);
     properties.setConfig(config);
     return properties;
-  }
-
-  /** 意图：Skill 与 MCP 导入按计划直接委托，Skill 委托给 publishPreparedGitImport。 */
-  @Test
-  void skillAndMcpImportsAreDelegatedWithPreparedPayloads() {
-    ConfigSyncPlan.SkillImport skill =
-        new ConfigSyncPlan.SkillImport("pkg", "d", "https://example.com/pkg.git", "main", null);
-    SkillCatalogService.PreparedGitImport prepared =
-        new SkillCatalogService.PreparedGitImport(
-            "pkg",
-            "d",
-            "https://example.com/pkg.git",
-            "main",
-            null,
-            "commit-sha",
-            List.of(new SkillManifestEntry("dev", "dev skill")),
-            UUID.randomUUID());
-    McpTool tool = ConfigSyncFixtures.mcpTool("tool_x", "mcp");
-    ConfigSyncPlan.McpImport mcp =
-        new ConfigSyncPlan.McpImport(
-            "mcp",
-            "https://mcp.example.com/mcp",
-            Map.of("Authorization", "secret"),
-            Boolean.TRUE,
-            30_000L,
-            List.of(tool));
-
-    applier.apply(
-        plan(List.of(), List.of(), List.of(skill), List.of(mcp), List.of(), List.of(), null),
-        List.of(prepared),
-        Set.of());
-
-    verify(skillCatalogService).publishPreparedGitImport(prepared);
-    verify(mcpServerService)
-        .importServer(
-            "mcp",
-            "https://mcp.example.com/mcp",
-            Map.of("Authorization", "secret"),
-            Boolean.TRUE,
-            30_000L,
-            List.of(tool));
-  }
-
-  @Test
-  void skillImportFailureBubblesUpAsValidationError() {
-    ConfigSyncPlan.SkillImport skill =
-        new ConfigSyncPlan.SkillImport("pkg", "d", "https://example.com/pkg.git", "main", null);
-    SkillCatalogService.PreparedGitImport prepared =
-        new SkillCatalogService.PreparedGitImport(
-            "pkg",
-            "d",
-            "https://example.com/pkg.git",
-            "main",
-            null,
-            "commit-sha",
-            List.of(new SkillManifestEntry("dev", "dev skill")),
-            UUID.randomUUID());
-    doThrow(DomainException.validation("skill_package", "git failure"))
-        .when(skillCatalogService)
-        .publishPreparedGitImport(prepared);
-
-    assertThrows(
-        DomainException.class,
-        () ->
-            applier.apply(
-                plan(List.of(), List.of(), List.of(skill), List.of(), List.of(), List.of(), null),
-                List.of(prepared),
-                Set.of()));
   }
 
   /** 意图：既有 Model 走 CAS 更新并携带既有版本，绝不重复创建。 */
@@ -648,9 +555,7 @@ class ConfigSyncApplierTest {
         new ConfigSyncParser.ModelSpec("m", ModelKind.MODEL, properties);
 
     applier.apply(
-        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null),
-        List.of(),
-        Set.of());
+        plan(List.of(), List.of(spec), List.of(), List.of(), List.of(), List.of(), null), Set.of());
 
     ArgumentCaptor<ModelUpdateDTO> captor = ArgumentCaptor.forClass(ModelUpdateDTO.class);
     verify(modelService).updateModel(eq("m"), captor.capture());
@@ -670,9 +575,7 @@ class ConfigSyncApplierTest {
             agentProperties(agentConfig(List.of(), List.of(), List.of())));
 
     applier.apply(
-        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(spec), null),
-        List.of(),
-        Set.of());
+        plan(List.of(), List.of(), List.of(), List.of(), List.of(), List.of(spec), null), Set.of());
 
     verify(definitionService, never()).createAgent(any());
     ArgumentCaptor<AgentUpdateDTO> captor = ArgumentCaptor.forClass(AgentUpdateDTO.class);

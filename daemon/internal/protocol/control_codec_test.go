@@ -205,7 +205,7 @@ func TestCodec_InvokeStarted(t *testing.T) {
 }
 
 func TestCodec_Upload(t *testing.T) {
-	e := testEnvelope(MessageType_RESOURCE_UPLOAD_REQUEST, testInvocationID, &Envelope_ResourceUploadRequest{ResourceUploadRequest: &ResourceUploadRequest{TransferId: proto.String(testEnvironmentID), MediaType: proto.String("application/zip"), Name: proto.String("skill.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}})
+	e := testEnvelope(MessageType_RESOURCE_UPLOAD_REQUEST, testInvocationID, &Envelope_ResourceUploadRequest{ResourceUploadRequest: &ResourceUploadRequest{TransferId: proto.String(testEnvironmentID), MediaType: proto.String("application/zip"), Name: proto.String("result.zip"), Size: proto.Int64(1), Sha256: proto.String(testSHA256)}})
 	if _, err := MarshalEnvelope(e); err != nil {
 		t.Fatalf("valid upload request rejected: %v", err)
 	}

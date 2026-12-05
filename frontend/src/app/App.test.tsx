@@ -60,10 +60,10 @@ function fakeChannels() {
   return new FakeApplicationEventChannelHarness()
 }
 
-function connect(socket: FakeApplicationEventChannel) {
+function connect(socket: FakeApplicationEventChannel, connectionId = recent) {
   act(() => {
     socket.open()
-    socket.emitServer({ type: 'connected', eventNodeId: first, connectionId: recent, heartbeatIntervalMillis: '60000' })
+    socket.emitServer({ type: 'connected', eventNodeId: first, connectionId, heartbeatIntervalMillis: '60000' })
     expect(socket.sentMessages()).toContainEqual({ type: 'subscribe', resource: listResource })
     socket.emitServer({ type: 'subscribed', resource: listResource, cursor: '0' })
   })
@@ -234,8 +234,7 @@ describe('workspace routes', () => {
     expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
   })
 
-  // Keep the actual IDE frame through Activity hiding and a pending read, but not a confirmed revocation.
-  it.each(['revoked', 'retained'] as const)('rechecks membership before revealing the same IDE iframe (%s)', async outcome => {
+  async function openWorkspaceIde(revalidateClaim?: () => Response) {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
     vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { locks: {
       request: async (name: string, _options: LockOptions, callback: LockGrantedCallback) => callback({ name, mode: 'exclusive' }),
@@ -246,13 +245,12 @@ describe('workspace routes', () => {
       layout: { paneId: pane }, focusedPaneId: pane, bindings: { [pane]: { kind: 'vscode', environmentId: env, viewId: view } },
     }))
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
-    let finish: ((value: Response) => void) | undefined
-    let holdMembership = false
     vi.mocked(fetch).mockImplementation(async (path, init) => {
-      if (path === '/api/workspaces' && holdMembership) return new Promise(resolve => { finish = resolve })
       if (path === '/api/platform/environment-summaries') return json([{ id: env, name: 'Dev', status: 'READY', ready: true, capabilities: [] }])
       if (path === `/api/ide/environments/${env}/views/${view}`) {
-        return json({ ...JSON.parse(String(init?.body)), environmentId: env, viewId: view, daemonInstanceId: id(9),
+        const claim = JSON.parse(String(init?.body))
+        if (revalidateClaim && claim.action === 'resume') return revalidateClaim()
+        return json({ ...claim, environmentId: env, viewId: view, daemonInstanceId: id(9),
           bindingEpoch: '1', directory: null, workspacePath: '/workspace.code-workspace', state: 'OPEN', requiresResume: false,
           entryUrl: `/ide/${env}/${view}/__ide/bootstrap?token=test` })
       }
@@ -260,33 +258,57 @@ describe('workspace routes', () => {
     })
     renderApp(`/workspaces/${first}`, sockets)
     await screen.findByRole('button', { name: 'First' })
-    const socket = sockets.openLatest()
-    socket.onSend = (message) => {
-      if (message.type === 'ide-use') socket.emitServer({ type: 'ide-use-accepted', revision: message.revision,
-        intents: message.views.filter((view) => 'action' in view).map((view) => ({
-          viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision,
-        })) })
+    const connectIde = (socket: FakeApplicationEventChannel, connectionId = recent) => {
+      socket.onSend = (message) => {
+        if (message.type === 'ide-use') socket.emitServer({ type: 'ide-use-accepted', revision: message.revision,
+          intents: message.views.filter((view) => 'action' in view).map((view) => ({
+            viewId: view.viewId, claimId: view.claimId, intentRevision: message.revision,
+          })) })
+      }
+      connect(socket, connectionId)
     }
-    connect(socket)
+    const initialChannel = sockets.openLatest()
+    connectIde(initialChannel)
     const iframe = await screen.findByTestId('ide-iframe') as HTMLIFrameElement
     const workbenchReady = () => act(() => window.dispatchEvent(new MessageEvent('message', {
       origin: window.location.origin, source: iframe.contentWindow,
       data: { type: 'kk-studio.ide.workbench-ready', viewId: view, bindingEpoch: '1' },
     })))
-    if (outcome === 'revoked') {
-      workbenchReady()
-      expect(iframe).toHaveAttribute('data-ready', 'true')
-    }
-
     const setVisibility = (value: DocumentVisibilityState) => act(() => {
       visibility.mockReturnValue(value)
       document.dispatchEvent(new Event('visibilitychange'))
     })
-    holdMembership = true
+    return { iframe, workbenchReady, setVisibility, reconnect: async () => {
+      act(() => {
+        initialChannel.closeWith()
+        window.dispatchEvent(new Event('online'))
+      })
+      await waitFor(() => expect(sockets.channels).toHaveLength(2))
+      connectIde(sockets.openLatest(), id(10))
+    } }
+  }
+
+  // Keep the actual IDE frame through Activity hiding and a pending read, but not a confirmed revocation.
+  it.each(['revoked', 'retained'] as const)('rechecks membership before revealing the same IDE iframe (%s)', async outcome => {
+    const { iframe, workbenchReady, setVisibility } = await openWorkspaceIde()
+    if (outcome === 'revoked') {
+      workbenchReady()
+      expect(iframe).toHaveAttribute('data-ready', 'true')
+      expect(iframe).not.toHaveAttribute('inert')
+      iframe.focus()
+      expect(iframe).toHaveFocus()
+    }
+    let finish: ((value: Response) => void) | undefined
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation((path, init) => path === '/api/workspaces'
+      ? new Promise(resolve => { finish = resolve })
+      : baseFetch(path, init))
     setVisibility('hidden')
     expect(screen.queryByRole('button', { name: 'First' })).not.toBeInTheDocument()
     expect(screen.getByTestId('ide-iframe')).toBe(iframe)
     expect(iframe).not.toBeVisible()
+    expect(iframe).toHaveAttribute('inert')
+    expect(iframe).not.toHaveFocus()
     // The retained view may finish bootstrapping while Activity has paused its effects.
     if (outcome === 'retained') workbenchReady()
     setVisibility('visible')
@@ -294,13 +316,36 @@ describe('workspace routes', () => {
     expect(screen.getByTestId('ide-iframe')).toBe(iframe)
     expect(iframe).not.toBeVisible()
 
+    expect(iframe).toHaveAttribute('inert')
     await act(async () => finish!(json(outcome === 'retained' ? spaces : [])))
     if (outcome === 'retained') {
       expect(await screen.findByRole('button', { name: 'First' })).toBeVisible()
       expect(screen.getByTestId('ide-iframe')).toBe(iframe)
       expect(iframe).toHaveAttribute('data-ready', 'true')
+      expect(iframe).not.toHaveAttribute('inert')
     } else {
       expect(await screen.findByText('No workspaces assigned')).toBeVisible()
+      expect(iframe).not.toBeInTheDocument()
+    }
+  })
+
+  // Only an authoritative IDE reply may discard the frame on claim revalidation.
+  it.each([undefined, 'VIEW_GONE'])('distinguishes an ordinary 404 from confirmed view loss (%s)', async reason => {
+    const revalidate = vi.fn(() => new Response(JSON.stringify({ status: 404, reason }), {
+      status: 404, headers: { 'Content-Type': 'application/problem+json' },
+    }))
+    const { iframe, workbenchReady, reconnect } = await openWorkspaceIde(revalidate)
+    workbenchReady()
+    expect(iframe).not.toHaveAttribute('inert')
+    await reconnect()
+    if (reason == null) {
+      await screen.findByTestId('ide-error-banner')
+      expect(revalidate).toHaveBeenCalledTimes(2)
+      expect(screen.getByTestId('ide-iframe')).toBe(iframe)
+      expect(iframe).toHaveAttribute('inert')
+    } else {
+      await screen.findByTestId('ide-view-gone')
+      expect(revalidate).toHaveBeenCalledTimes(1)
       expect(iframe).not.toBeInTheDocument()
     }
   })

@@ -64,7 +64,7 @@ Harness Model 依赖 Common 的通用 JSON 编解码能力。Gemini 请求仍在
 - `data` / `blob-upload` / `resource` 必须携带非空 `size` 与 `sha256`，`http` / `https` 不要求。`data` 的 header 必须精确等于 `<mediaType>,` 或 `<mediaType>;base64,`，解码载荷不超过 64 KiB，且 `size` 必须等于解码长度、`sha256` 必须等于解码摘要；base64 载荷拒绝非规范 pad bits，非 base64 载荷必须使用 frozen 表示（原始 ASCII 仅限 unreserved 与 `/`，其余字节用大写 `%XX`）。
 - `http` / `https` 要求小写 host、不携带 userinfo/query/fragment、不显式声明默认端口、不含 dot segment。
 - `blob-upload:<uploadId>` 是 Environment Daemon 已把字节直传对象存储后的瞬时引用，不是可解引用地址：`blobUploadUri(UUID)` 构造、`blobUploadId()` 解析，消费方只能通过全局 Blob 上传契约把它转移为会话引用。
-- `resource://files/<uuid>` 是全局 Blob 的 durable 引用：`sessionResourceUri(UUID)` 构造、`sessionBlobId()` 解析；权限由 Session 持有关系决定，读取或传递资源会登记当前 Session 的持有。`ResourceUri` 还定义百分号编码的 `resource://skills/<package>/<version>/<skill>/<path>` 资源坐标。
+- `resource://files/<uuid>` 是全局 Blob 的 durable 引用：`sessionResourceUri(UUID)` 构造、`sessionBlobId()` 解析；权限由 Session 持有关系决定，读取或传递资源会登记当前 Session 的持有。
 
 [`ResourceUriValidator`](../../common/src/main/java/fun/fengwk/kkstudio/common/resource/ResourceUriValidator.java) 是承载逐 scheme 规则的包私有实现，也是新增 scheme 时唯一需要改动的地方。
 

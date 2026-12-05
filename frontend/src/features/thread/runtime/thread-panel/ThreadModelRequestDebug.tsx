@@ -145,31 +145,6 @@ export function ThreadModelRequestDebug({
         </div>
       </div>
 
-      {/* SKILLS */}
-      <div className="thread-debug-section">
-        <div className="thread-debug-section-header">
-          <span>{t('ai.runtime.debug.skillsTitle')} {debug.skills?.length || 0}</span>
-          {(!debug.skills || debug.skills.length === 0) ? (
-            <span className="thread-debug-inline-empty">{t('ai.runtime.debug.noSkills')}</span>
-          ) : null}
-        </div>
-        {(debug.skills && debug.skills.length > 0) ? (
-          <div className="thread-debug-rail" data-testid="debug-skills-rail">
-            {debug.skills.map((skill) => (
-              <Button
-                variant="secondary"
-                key={`${skill.packageName}/${skill.name}`}
-                className="thread-debug-chip"
-                aria-label={`${t('ai.runtime.debug.skillAriaPrefix')} ${skill.name}`}
-                onClick={() => onSelectInspector({ type: 'skill', skill })}
-              >
-                <Mono>{skill.name}</Mono>
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
-
       {/* SUBAGENTS / CACHE CONTROL */}
       <div className="thread-debug-meta-row" data-testid="debug-meta-row">
         <div className="thread-debug-meta-item">

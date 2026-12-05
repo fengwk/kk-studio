@@ -52,18 +52,14 @@ class AgentRepositoryIntegrationTest {
     assertThat(store.listAll()).extracting(Agent::name).containsExactly("alpha", "beta");
   }
 
-  /** existsReferencingSubagent 与 existsReferencingSkill 按 config jsonb 形状判定。 */
+  /** existsReferencingSubagent 按 config jsonb 形状判定。 */
   @Test
   void referenceChecksMatchJsonbShape() {
-    insert(
-        "parent",
-        "{\"subagents\":[\"target\"],\"skills\":[{\"packageName\":\"pkg\",\"name\":\"skill\"}]}");
+    insert("parent", "{\"subagents\":[\"target\"],\"skills\":[\"skill\"]}");
     insert("target", "{}");
 
     assertThat(store.existsReferencingSubagent("target")).isTrue();
     assertThat(store.existsReferencingSubagent("parent")).isFalse();
-    assertThat(store.existsReferencingSkill("pkg", "skill")).isTrue();
-    assertThat(store.existsReferencingSkill("pkg", "other")).isFalse();
   }
 
   private void insert(String name, String configJson) {

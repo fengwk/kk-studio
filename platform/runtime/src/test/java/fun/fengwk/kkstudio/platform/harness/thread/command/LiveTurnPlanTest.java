@@ -12,7 +12,6 @@ import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelVariant;
 import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
-import fun.fengwk.kkstudio.platform.harness.task.SkillPromptEntry;
 
 import java.util.List;
 import java.util.Map;
@@ -24,8 +23,7 @@ class LiveTurnPlanTest {
   @Test
   void plannedRetainsAgentToolOrder() {
     LiveTurnPlan.Planned plan =
-        new LiveTurnPlan.Planned(
-            spec(), 4096, List.of(candidate("bash"), candidate("read")), List.of());
+        new LiveTurnPlan.Planned(spec(), 4096, List.of(candidate("bash"), candidate("read")));
 
     assertEquals(
         List.of("bash", "read"),
@@ -35,24 +33,9 @@ class LiveTurnPlanTest {
   /** 测试意图：contextWindow 与 spec 是投影基础事实，缺失或非正立即失败而不是产生无法解释的预览。 */
   @Test
   void plannedRequiresSpecAndPositiveContextWindow() {
+    assertThrows(NullPointerException.class, () -> new LiveTurnPlan.Planned(null, 4096, List.of()));
     assertThrows(
-        NullPointerException.class,
-        () -> new LiveTurnPlan.Planned(null, 4096, List.of(), List.of()));
-    assertThrows(
-        IllegalArgumentException.class,
-        () -> new LiveTurnPlan.Planned(spec(), 0, List.of(), List.of()));
-  }
-
-  /** 测试意图：Skill 目录事实只包含 Agent 配置的名称、描述与 Package 版本。 */
-  @Test
-  void plannedSkillContainsOnlyCatalogPromptFacts() {
-    LiveTurnPlan.PlannedSkill skill = skill();
-    assertEquals("pkg", skill.packageName());
-    assertEquals("dev", skill.name());
-    assertEquals("description", skill.description());
-    assertEquals("v1", skill.packageVersion());
-    assertEquals("observed-head", skill.headCommit());
-    assertEquals(new SkillPromptEntry("dev", "description"), skill.promptEntry());
+        IllegalArgumentException.class, () -> new LiveTurnPlan.Planned(spec(), 0, List.of()));
   }
 
   /** 测试意图：拒绝必须自带稳定 error code，缺失时立即失败，绝不产生无 code 的降级投影。 */
@@ -82,9 +65,5 @@ class LiveTurnPlanTest {
   private static LiveTurnPlan.CandidateTool candidate(String name) {
     return new LiveTurnPlan.CandidateTool(
         name, "Read a file.", "{\"type\":\"object\"}", EnvironmentSupport.ROUTED, "builtin:read");
-  }
-
-  private static LiveTurnPlan.PlannedSkill skill() {
-    return new LiveTurnPlan.PlannedSkill("pkg", "dev", "description", "v1", "observed-head");
   }
 }

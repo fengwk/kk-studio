@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.environment.server;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -13,7 +12,6 @@ import org.mockito.ArgumentCaptor;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.DownloadTicket;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.Ticket;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonResourceTicketService.TransferRequest;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
@@ -22,11 +20,7 @@ import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadPendingDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReadyDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUploadReserveRequestDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUrlMethod;
-import fun.fengwk.kkstudio.platform.storage.s3.S3PresignService;
-import fun.fengwk.kkstudio.platform.storage.s3.S3PresignedUrl;
-import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageUploadService;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.time.Instant;
 import java.util.Map;
@@ -169,47 +163,8 @@ class StorageDaemonResourceTicketServiceTest {
     assertEquals("resource upload is unavailable", failed.message());
   }
 
-  /** 下载票据必须引用已归档 blob，并复制持久化大小与摘要，而非重新推导。 */
-  @Test
-  void downloadUsesArchiveBlobMetadata() {
-    StorageUploadService uploadService = mock(StorageUploadService.class);
-    StorageBlobManager blobManager = mock(StorageBlobManager.class);
-    S3PresignService presignService = mock(S3PresignService.class);
-    UUID blobId = UUID.randomUUID();
-    StorageBlob blob = new StorageBlob();
-    blob.setId(blobId);
-    blob.setRefCount(1);
-    blob.setArchiveIndex("{}");
-    blob.setSizeBytes(321L);
-    blob.setSha256(SHA256);
-    when(blobManager.getBlob(blobId)).thenReturn(blob);
-    Instant expiresAt = Instant.parse("2026-07-28T10:01:00Z");
-    when(presignService.presignDownload(any(), isNull()))
-        .thenReturn(
-            S3PresignedUrl.builder()
-                .method("GET")
-                .url("https://storage.example.test/archive")
-                .expiresAt(expiresAt)
-                .build());
-    StorageDaemonResourceTicketService service =
-        new StorageDaemonResourceTicketService(uploadService, blobManager, presignService);
-
-    DownloadTicket.Ready ticket =
-        assertInstanceOf(
-            DownloadTicket.Ready.class,
-            service.download(ENVIRONMENT_ID, INVOCATION_ID, UUID.randomUUID(), blobId));
-
-    assertEquals("GET", ticket.presignedGet().method());
-    assertEquals("https://storage.example.test/archive", ticket.presignedGet().url());
-    assertEquals(expiresAt.toEpochMilli(), ticket.presignedGet().expiresAtEpochMs());
-    assertEquals(321L, ticket.size());
-    assertEquals(SHA256, ticket.sha256());
-    verify(presignService).presignDownload("blobs/" + blobId + "/original", null);
-  }
-
   private static StorageDaemonResourceTicketService newService(StorageUploadService uploadService) {
-    return new StorageDaemonResourceTicketService(
-        uploadService, mock(StorageBlobManager.class), mock(S3PresignService.class));
+    return new StorageDaemonResourceTicketService(uploadService);
   }
 
   private static StorageUploadDTO pendingUpload(UUID uploadId) {

@@ -1,6 +1,5 @@
 import type { EditReview } from '@/features/thread/runtime/state/mutation-review'
 import type { ImageInputTier } from '@/shared/api/contracts/ai-runtime'
-import type { SkillRefDTO } from '@/shared/api/generated/contracts'
 
 type DialogueRole =
   | 'user'
@@ -346,7 +345,6 @@ export interface ThreadModelRequestDebugData {
   environmentName: string | null
   systemInstruction: string
   tools: ThreadModelRequestDebugTool[]
-  skills: ThreadModelRequestDebugSkill[]
   subagents: ThreadModelRequestDebugSubagent[]
   cacheControl: ThreadModelRequestDebugCacheControl | null
   planningError: string | null
@@ -361,18 +359,11 @@ export interface ThreadModelRequestDebugTool {
   provenance: string
 }
 
-export interface ThreadModelRequestDebugSkill {
-  packageName: string
-  name: string
-  description: string
-  promptXml: string | null
-}
-
 export interface ThreadModelRequestDebugSubagent {
   name: string
   description: string
   tools: string[]
-  skills: SkillRefDTO[]
+  skills: string[]
   subagents: string[]
   configuration: unknown
 }

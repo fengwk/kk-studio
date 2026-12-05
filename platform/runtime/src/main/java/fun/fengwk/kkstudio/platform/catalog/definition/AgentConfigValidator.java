@@ -6,8 +6,6 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillNames;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 
 import java.util.HashSet;
@@ -16,11 +14,10 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验 Agent 选择：工具必须存在且可被 Agent 选择，Skill 名必须
- * canonical，subagent 名复用 {@link SubagentNames} 的共享规则。
+ * 依据 {@link RuntimeToolCatalogSource} 的 current 租用校验可选择工具；Skill 名只校验格式，不检查其是否存在，subagent 名复用 {@link
+ * SubagentNames} 的共享规则。
  *
- * <p>Agent 与 Environment 解耦：环境工具的可用性由每个 branch 的 Environment 选择在执行期决定，配置阶段不对环境工具做环境绑定的过滤；Skill 名指向
- * Platform 的全局目录，因此配置阶段只校验形状，存在性与锁定由引用解析器负责。
+ * <p>Agent 与 Environment 解耦：环境工具的可用性由每个 branch 的 Environment 选择在执行期决定，配置阶段不对环境工具做环境绑定的过滤。
  */
 @Component
 public final class AgentConfigValidator {
@@ -54,46 +51,24 @@ public final class AgentConfigValidator {
     }
   }
 
-  private static void validateSkills(List<SkillRefDTO> skills) {
+  private static void validateSkills(List<String> skills) {
     if (skills == null) {
       throw DomainException.validation("agent", "agent config skills is required");
     }
-    Set<SkillRefKey> seen = new HashSet<>();
-    Set<String> seenNames = new HashSet<>();
-    for (SkillRefDTO skill : skills) {
-      if (skill == null) {
-        throw DomainException.validation(
-            "agent", "agent config skills must not contain null elements");
-      }
+    Set<String> seen = new HashSet<>();
+    for (String skill : skills) {
       try {
-        SkillNames.canonicalPackageName(skill.getPackageName());
-        SkillNames.canonicalSkillName(skill.getName());
+        AgentSkillNames.require(skill);
       } catch (IllegalArgumentException error) {
-        // SkillNames 是与导入路径共享的纯校验器；这里为 Agent 配置补上字段上下文，错误分类仍在产生处完成。
         throw DomainException.validation(
-            "agent",
-            "agent config skills must contain canonical short names: "
-                + skill.getPackageName()
-                + "/"
-                + skill.getName(),
-            error);
+            "agent", "agent config skills must contain canonical names: " + skill, error);
       }
-      if (!seen.add(new SkillRefKey(skill.getPackageName(), skill.getName()))) {
+      if (!seen.add(skill)) {
         throw DomainException.validation(
-            "agent",
-            "agent config skills must not contain duplicates: "
-                + skill.getPackageName()
-                + "/"
-                + skill.getName());
-      }
-      if (!seenNames.add(skill.getName())) {
-        throw DomainException.validation(
-            "agent", "agent skill names must be unique: " + skill.getName());
+            "agent", "agent config skills must not contain duplicates: " + skill);
       }
     }
   }
-
-  private record SkillRefKey(String packageName, String name) {}
 
   private static void validateSubagents(List<String> names) {
     for (String name : names) {

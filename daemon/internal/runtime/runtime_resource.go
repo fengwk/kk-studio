@@ -72,16 +72,6 @@ func (r *Runtime) Commit(ctx context.Context, invocationID, transferID, uploadID
 	return response.GetResourceUploadTicket(), nil
 }
 
-// RequestResourceDownloadTicket requests a skill or other invocation-bound resource ticket.
-func (r *Runtime) RequestResourceDownloadTicket(ctx context.Context, invocationID, transferID string) (*protocol.ResourceDownloadTicket, error) {
-	envelope := &protocol.Envelope{MessageType: protocol.MessageType_RESOURCE_DOWNLOAD_REQUEST, InvocationId: stringPtr(invocationID), Payload: &protocol.Envelope_ResourceDownloadRequest{ResourceDownloadRequest: &protocol.ResourceDownloadRequest{TransferId: stringPtr(transferID)}}}
-	response, err := r.resourceExchange(ctx, protocol.MessageType_RESOURCE_DOWNLOAD_TICKET, invocationID, transferID, envelope)
-	if err != nil {
-		return nil, err
-	}
-	return response.GetResourceDownloadTicket(), nil
-}
-
 func (r *Runtime) resourceExchange(ctx context.Context, responseType protocol.MessageType, invocationID, transferID string, request *protocol.Envelope) (*protocol.Envelope, error) {
 	key := resourceExchangeKey{messageType: responseType, invocationID: invocationID, transferID: transferID}
 	r.mu.RLock()
@@ -155,13 +145,14 @@ func (r *Runtime) registerResourceRequest(ctx context.Context, active *activeCon
 }
 
 func (r *Runtime) routeResourceTicket(active *activeConnection, envelope *protocol.Envelope) error {
-	var transferID string
-	switch envelope.MessageType {
-	case protocol.MessageType_RESOURCE_UPLOAD_TICKET:
-		transferID = envelope.GetResourceUploadTicket().GetTransferId()
-	case protocol.MessageType_RESOURCE_DOWNLOAD_TICKET:
-		transferID = envelope.GetResourceDownloadTicket().GetTransferId()
+	if envelope.MessageType != protocol.MessageType_RESOURCE_UPLOAD_TICKET {
+		return errors.New("resource ticket payload is invalid")
 	}
+	payload, ok := envelope.Payload.(*protocol.Envelope_ResourceUploadTicket)
+	if !ok || payload.ResourceUploadTicket == nil {
+		return errors.New("resource ticket payload is invalid")
+	}
+	transferID := payload.ResourceUploadTicket.GetTransferId()
 	if transferID == "" || envelope.GetInvocationId() == "" {
 		return errors.New("resource ticket payload is invalid")
 	}

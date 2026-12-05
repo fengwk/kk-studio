@@ -599,7 +599,7 @@ test.describe('narrow pane header', () => {
     })
     expect(copied).toBe(text)
 
-    // 有结果正文的 MCP 卡片：preview 可见，箭头固定在首行右上角，不覆盖参数文本。
+    // 未知工具的结果正文保持折叠在详情中；长参数 Header 与箭头互不遮挡。
     await bodyCard.scrollIntoViewIfNeeded()
     const bodyDetail = bodyCard.locator('.thread-tool-summary-detail')
     const bodyToggle = bodyCard.locator('.thread-disclosure-toggle')
@@ -607,7 +607,8 @@ test.describe('narrow pane header', () => {
     await expect(bodyDetail).toContainText('line one')
     const bodyText = await bodyDetail.textContent()
     expect(bodyText).toContain('\n')
-    await expect(bodyCard.locator('.thread-disclosure-preview')).toContainText('no matches')
+    await expect(bodyToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(bodyCard.locator('.thread-disclosure-preview')).toHaveCount(0)
     await expect(bodyCard.locator('.thread-disclosure-body')).toHaveCount(0)
 
     const bodyHeaderBox = await bodyHeader.boundingBox()
@@ -624,6 +625,10 @@ test.describe('narrow pane header', () => {
       clientWidth: element.parentElement!.clientWidth,
     }))
     expect(detailScroll.scrollWidth).toBeLessThanOrEqual(detailScroll.clientWidth + 1)
+
+    await bodyToggle.click()
+    await expect(bodyToggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(bodyCard.locator('.thread-disclosure-body')).toContainText('no matches')
   })
 
   test('long paths start after the tool name on the same line and wrap without losing tail icons', async ({ page }) => {

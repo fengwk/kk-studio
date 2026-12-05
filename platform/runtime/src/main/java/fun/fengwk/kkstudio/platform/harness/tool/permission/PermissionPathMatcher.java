@@ -6,9 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 单条 permission path pattern 的匹配封装：compile + validate 由公共 {@link PermissionPathPattern} 唯一承担，本类只按
- * pattern 文本缓存编译结果并委托匹配（JGit gitignore 语义）。
- *
- * <p>JGit 直接依赖只存在于 {@link PermissionPathPattern}，本类不直接 import JGit。
+ * pattern 文本缓存编译结果并委托匹配。
  */
 final class PermissionPathMatcher {
 

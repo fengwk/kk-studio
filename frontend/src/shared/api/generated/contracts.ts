@@ -9,7 +9,7 @@
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO */
 export interface AgentConfigDTO {
   tools: string[]
-  skills: SkillRefDTO[]
+  skills: string[]
   subagents: string[]
 }
 
@@ -576,9 +576,7 @@ export type ConfigSyncKind =
   | 'providers'
   | 'models'
   | 'agents'
-  | 'skillPackages'
   | 'environments'
-  | 'mcpServers'
   | 'settings'
   | 'plugins'
 
@@ -586,9 +584,7 @@ export const CONFIG_SYNC_KIND_VALUES: readonly ConfigSyncKind[] = [
   'providers',
   'models',
   'agents',
-  'skillPackages',
   'environments',
-  'mcpServers',
   'settings',
   'plugins',
 ]
@@ -1170,7 +1166,6 @@ export interface HarnessModelRequestDebugDTO {
   environmentName: string | null
   systemInstruction: string
   tools: HarnessModelRequestDebugToolDTO[]
-  skills: HarnessModelRequestDebugSkillDTO[]
   subagents: HarnessModelRequestDebugSubagentDTO[]
   cacheControl: HarnessModelRequestDebugCacheControlDTO | null
   planningError: string | null
@@ -1205,20 +1200,12 @@ export interface HarnessModelRequestDebugRequestDTO {
   environmentName?: string | null
 }
 
-/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.SkillDTO */
-export interface HarnessModelRequestDebugSkillDTO {
-  packageName: string
-  name: string
-  description: string
-  promptXml: string
-}
-
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO.SubagentDTO */
 export interface HarnessModelRequestDebugSubagentDTO {
   name: string
   description: string
   tools: string[]
-  skills: SkillRefDTO[]
+  skills: string[]
   subagents: string[]
   configuration: unknown
 }
@@ -1597,65 +1584,6 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
 export interface LiveEnvironmentCapabilityDTO {
   id: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.mcp.McpDiscoveryStatus */
-export type McpDiscoveryStatus =
-  | 'UNVERIFIED'
-  | 'AVAILABLE'
-
-export const MCP_DISCOVERY_STATUS_VALUES: readonly McpDiscoveryStatus[] = [
-  'UNVERIFIED',
-  'AVAILABLE',
-]
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.McpServerCreateDTO */
-export interface McpServerCreateDTO {
-  name: string
-  url: string
-  headers?: SecretUpdate | null
-  enabled?: boolean | null
-  timeoutMillis?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.McpServerDTO */
-export interface McpServerDTO {
-  name: string
-  url: string
-  enabled: boolean
-  timeoutMillis: string
-  discoveryStatus: McpDiscoveryStatus
-  headers: SecretConfiguredDTO
-  toolCount: number
-  version: string
-  createdAt: number
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.McpServerDiscoverDTO */
-export interface McpServerDiscoverDTO {
-  expectedVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.McpServerSummaryDTO */
-export interface McpServerSummaryDTO {
-  name: string
-  enabled: boolean
-  timeoutMillis: string
-  discoveryStatus: McpDiscoveryStatus
-  toolCount: number
-  version: string
-  createdAt: number
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.McpServerUpdateDTO */
-export interface McpServerUpdateDTO {
-  expectedVersion: string
-  url: string
-  headers: SecretUpdate
-  enabled: boolean
-  timeoutMillis: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.catalog.dto.ModelAbilitiesDTO */
@@ -2345,141 +2273,6 @@ export interface SessionCreatedDTO {
   treeVersion: string
 }
 
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillArchiveDownloadDTO */
-export interface SkillArchiveDownloadDTO {
-  filename: string
-  sha256: string
-  sizeBytes: string
-  download: StoragePresignedUrlDTO
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillGitSourceDTO */
-export interface SkillGitSourceDTO {
-  repositoryUrl: string
-  branch: string
-  token: SecretConfiguredDTO
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillManifestEntryDTO */
-export interface SkillManifestEntryDTO {
-  name: string
-  description: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageCheckDTO */
-export interface SkillPackageCheckDTO {
-  expectedVersion: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageCreateDTO */
-export interface SkillPackageCreateDTO {
-  packageName: string
-  description?: string | null
-  repositoryUrl: string
-  branch: string
-  token?: SecretUpdate | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageDetailDTO */
-export interface SkillPackageDetailDTO {
-  packageName: string
-  description?: string | null
-  packageVersion: string
-  publishedAt: number
-  skills: SkillManifestEntryDTO[]
-  source: SkillPackageSource
-  git: SkillGitSourceDTO | null
-  headCommit: string | null
-  headCheckedAt: number | null
-  headCheckError: string | null
-  updateAvailable: boolean
-  artifactSha256: string
-  artifactSizeBytes: string
-  version: string
-  createdAt: number
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageEditDTO */
-export interface SkillPackageEditDTO {
-  expectedVersion: string
-  description?: string | null
-  branch?: string | null
-  token: SecretUpdate
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageFileDTO */
-export interface SkillPackageFileDTO {
-  path: string
-  size: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackagePublishDTO */
-export interface SkillPackagePublishDTO {
-  expectedVersion: string
-  targetCommit: string
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageSource */
-export type SkillPackageSource =
-  | 'GIT'
-  | 'UPLOAD'
-
-export const SKILL_PACKAGE_SOURCE_VALUES: readonly SkillPackageSource[] = [
-  'GIT',
-  'UPLOAD',
-]
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageStagingCreateDTO */
-export interface SkillPackageStagingCreateDTO {
-  uploadId: string
-  packageName: string
-  packageVersion: string
-  description?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageStagingDTO */
-export interface SkillPackageStagingDTO {
-  id: string
-  packageName: string
-  packageVersion: string
-  description?: string | null
-  skills: SkillManifestEntryDTO[]
-  ignoredDirectories: string[]
-  archiveSha256: string
-  archiveSizeBytes: string
-  contentSizeBytes: string
-  fileCount: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageStagingPublishDTO */
-export interface SkillPackageStagingPublishDTO {
-  packageName: string
-  packageVersion: string
-  description?: string | null
-  expectedVersion?: string | null
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillPackageSummaryDTO */
-export interface SkillPackageSummaryDTO {
-  packageName: string
-  description?: string | null
-  packageVersion: string
-  publishedAt: number
-  skills: SkillManifestEntryDTO[]
-  source: SkillPackageSource
-  updateAvailable: boolean
-  version: string
-  createdAt: number
-  updatedAt: number
-}
-
-/** Java：fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO */
-export interface SkillRefDTO {
-  packageName: string
-  name: string
-}
-
 /** Java：fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO */
 export interface StoragePresignedUrlDTO {
   method: StorageUrlMethod
@@ -2878,12 +2671,10 @@ export interface ToolProviderDTO {
 export type ToolProviderKind =
   | 'BUILTIN'
   | 'APP'
-  | 'MCP'
 
 export const TOOL_PROVIDER_KIND_VALUES: readonly ToolProviderKind[] = [
   'BUILTIN',
   'APP',
-  'MCP',
 ]
 
 /** Java：fun.fengwk.kkstudio.workspace.dto.TurnCutDTO */
@@ -3048,11 +2839,6 @@ export interface ApiRoutes {
     query: { expectedVersion: string }
     response: void
   }
-  'DELETE /api/platform/mcp-servers/{name}': {
-    path: { name: string }
-    query: { expectedVersion: string }
-    response: void
-  }
   'DELETE /api/platform/models/{*name}': {
     path: { name: string }
     query: { expectedVersion: string }
@@ -3063,15 +2849,6 @@ export interface ApiRoutes {
     response: void
   }
   'DELETE /api/platform/providers/{name}': {
-    path: { name: string }
-    query: { expectedVersion: string }
-    response: void
-  }
-  'DELETE /api/platform/skill-package-stagings/{stagingId}': {
-    path: { stagingId: string }
-    response: void
-  }
-  'DELETE /api/platform/skill-packages/{name}': {
     path: { name: string }
     query: { expectedVersion: string }
     response: void
@@ -3196,13 +2973,6 @@ export interface ApiRoutes {
     response: string
     responseType: 'text'
   }
-  'GET /api/platform/mcp-servers': {
-    response: McpServerSummaryDTO[]
-  }
-  'GET /api/platform/mcp-servers/{name}': {
-    path: { name: string }
-    response: McpServerDTO
-  }
   'GET /api/platform/model-catalog': {
     query: { cursor?: string; limit?: number; query?: string }
     response: ModelCatalogPageDTO
@@ -3240,17 +3010,6 @@ export interface ApiRoutes {
   }
   'GET /api/platform/settings/schema': {
     response: SystemSettingsSchemaDTO
-  }
-  'GET /api/platform/skill-packages': {
-    response: SkillPackageSummaryDTO[]
-  }
-  'GET /api/platform/skill-packages/{name}': {
-    path: { name: string }
-    response: SkillPackageDetailDTO
-  }
-  'GET /api/platform/skill-packages/{name}/files': {
-    path: { name: string }
-    response: SkillPackageFileDTO[]
   }
   'GET /api/platform/tools': {
     response: ToolCatalogEntryDTO[]
@@ -3445,15 +3204,6 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentUpdateStartDTO
   }
-  'POST /api/platform/mcp-servers': {
-    body: McpServerCreateDTO
-    response: McpServerDTO
-  }
-  'POST /api/platform/mcp-servers/{name}/discover': {
-    path: { name: string }
-    body: McpServerDiscoverDTO
-    response: McpServerDTO
-  }
   'POST /api/platform/model-catalog/refresh': {
     response: ModelCatalogPageDTO
   }
@@ -3483,33 +3233,6 @@ export interface ApiRoutes {
   'POST /api/platform/providers': {
     body: ProviderCreateDTO
     response: ProviderDTO
-  }
-  'POST /api/platform/skill-package-stagings': {
-    body: SkillPackageStagingCreateDTO
-    response: SkillPackageStagingDTO
-  }
-  'POST /api/platform/skill-package-stagings/{stagingId}/publish': {
-    path: { stagingId: string }
-    body: SkillPackageStagingPublishDTO
-    response: SkillPackageDetailDTO
-  }
-  'POST /api/platform/skill-packages': {
-    body: SkillPackageCreateDTO
-    response: SkillPackageDetailDTO
-  }
-  'POST /api/platform/skill-packages/{name}/archive-url': {
-    path: { name: string }
-    response: SkillArchiveDownloadDTO
-  }
-  'POST /api/platform/skill-packages/{name}/check': {
-    path: { name: string }
-    body: SkillPackageCheckDTO
-    response: SkillPackageDetailDTO
-  }
-  'POST /api/platform/skill-packages/{name}/publish': {
-    path: { name: string }
-    body: SkillPackagePublishDTO
-    response: SkillPackageDetailDTO
   }
   'POST /api/platform/storage/uploads': {
     body: StorageUploadReserveRequestDTO
@@ -3600,11 +3323,6 @@ export interface ApiRoutes {
     body: EnvironmentUpdateDTO
     response: EnvironmentDTO
   }
-  'PUT /api/platform/mcp-servers/{name}': {
-    path: { name: string }
-    body: McpServerUpdateDTO
-    response: McpServerDTO
-  }
   'PUT /api/platform/models/{*name}': {
     path: { name: string }
     body: ModelUpdateDTO
@@ -3623,11 +3341,6 @@ export interface ApiRoutes {
   'PUT /api/platform/settings': {
     body: SystemSettingsUpdateDTO
     response: SystemSettingsDTO
-  }
-  'PUT /api/platform/skill-packages/{name}': {
-    path: { name: string }
-    body: SkillPackageEditDTO
-    response: SkillPackageDetailDTO
   }
 }
 

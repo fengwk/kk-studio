@@ -151,7 +151,7 @@ export function windowMutationPreview(
  * - ask_user 的问答整体由只读记录承载，body 为空；
  * - write/edit 成功时只保留附件（文本已在审查预览中），失败时完整展示；
  * - task 有回执时正文由回执报告承载；
- * - bash/MCP 的文本由宿主分配到预览与详情，不在通用结果区重复渲染。
+ * - bash 的文本由宿主分配到预览与详情，不在通用结果区重复渲染。
  */
 export function toolBodyContents(
   contents: ToolContent[],

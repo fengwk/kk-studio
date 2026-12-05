@@ -16,7 +16,6 @@ import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.HarnessThreadChangeSource;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentSessionListener;
@@ -59,16 +58,10 @@ public class PlatformHarnessTestConfiguration {
     return HarnessCatalog.from(contributors.orderedStream().toList());
   }
 
-  /**
-   * Platform 测试宿主的运行时工具目录 source：Harness 目录固定，MCP 每次租用现读并冻结。
-   *
-   * <p>生产 source 需要 web 组合根发布的 {@code PluginCatalogRuntime}；platform 测试上下文不装配插件运行时，因此测试宿主只冻结自己的
-   * Harness 目录和实际 MCP 事实。冻结索引与严格校验仍复用生产实现，租用内不受后续 MCP 变化影响。
-   */
+  /** Platform 测试宿主只冻结测试上下文中注册的 Harness 工具。 */
   @Bean
-  public RuntimeToolCatalogSource runtimeToolCatalogSource(
-      HarnessCatalog harnessCatalog, McpToolCatalog mcpCatalog) {
-    return () -> TestRuntimeToolCatalogSource.of(harnessCatalog, mcpCatalog).acquire();
+  public RuntimeToolCatalogSource runtimeToolCatalogSource(HarnessCatalog harnessCatalog) {
+    return () -> TestRuntimeToolCatalogSource.of(harnessCatalog).acquire();
   }
 
   /**

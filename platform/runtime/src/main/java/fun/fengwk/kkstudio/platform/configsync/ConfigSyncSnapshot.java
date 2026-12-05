@@ -1,11 +1,8 @@
 package fun.fengwk.kkstudio.platform.configsync;
 
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
 import fun.fengwk.kkstudio.platform.environment.Environment;
 import fun.fengwk.kkstudio.platform.pluginhost.persistence.PluginConfigurationRow;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository.SystemSettingsRecord;
@@ -24,10 +21,7 @@ public record ConfigSyncSnapshot(
     List<Provider> providers,
     List<Model> models,
     List<Agent> agents,
-    List<SkillPackage> skillPackages,
     List<Environment> environments,
-    List<McpServer> mcpServers,
-    List<McpTool> mcpTools,
     SystemSettingsRecord settings,
     List<PluginConfigurationRow> plugins) {
 
@@ -35,10 +29,7 @@ public record ConfigSyncSnapshot(
     providers = List.copyOf(Objects.requireNonNull(providers, "providers"));
     models = List.copyOf(Objects.requireNonNull(models, "models"));
     agents = List.copyOf(Objects.requireNonNull(agents, "agents"));
-    skillPackages = List.copyOf(Objects.requireNonNull(skillPackages, "skillPackages"));
     environments = List.copyOf(Objects.requireNonNull(environments, "environments"));
-    mcpServers = List.copyOf(Objects.requireNonNull(mcpServers, "mcpServers"));
-    mcpTools = List.copyOf(Objects.requireNonNull(mcpTools, "mcpTools"));
     Objects.requireNonNull(settings, "settings");
     plugins = List.copyOf(Objects.requireNonNull(plugins, "plugins"));
   }

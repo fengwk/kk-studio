@@ -16,23 +16,14 @@ public record EnvironmentCapabilityExecutionRequest(
     EnvironmentCapabilityDescriptor descriptor,
     EnvironmentCapabilityCall call,
     Duration timeout,
-    ExpectedFile expectedFile,
-    ResourceDownload resourceDownload) {
+    ExpectedFile expectedFile) {
 
   /** 普通能力调用不携带文件前置条件。 */
   public EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityDescriptor descriptor,
       EnvironmentCapabilityCall call,
       Duration timeout) {
-    this(descriptor, call, timeout, null, null);
-  }
-
-  public EnvironmentCapabilityExecutionRequest(
-      EnvironmentCapabilityDescriptor descriptor,
-      EnvironmentCapabilityCall call,
-      Duration timeout,
-      ExpectedFile expectedFile) {
-    this(descriptor, call, timeout, expectedFile, null);
+    this(descriptor, call, timeout, null);
   }
 
   public EnvironmentCapabilityExecutionRequest {
@@ -51,10 +42,6 @@ public record EnvironmentCapabilityExecutionRequest(
       if (edit && expectedFile.sha256() == null) {
         throw new IllegalArgumentException("expectedFile.sha256 is required for fs.edit");
       }
-    }
-    if ((resourceDownload != null)
-        != EnvironmentCapabilityIds.SKILL_INSTALL.equals(descriptor.id())) {
-      throw new IllegalArgumentException("resourceDownload is required only for skill.install");
     }
   }
 }

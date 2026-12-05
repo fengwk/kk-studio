@@ -24,13 +24,10 @@ const INVENTORY: ConfigSyncItem[] = [
   item('agents', 'reviewer', [
     { kind: 'models', name: 'openai/gpt' },
     { kind: 'providers', name: 'openai' },
-    { kind: 'skillPackages', name: 'core-tools' },
   ]),
   item('models', 'openai/gpt', [{ kind: 'providers', name: 'openai' }]),
   item('providers', 'openai'),
-  item('skillPackages', 'core-tools'),
   item('environments', 'dev-env'),
-  item('mcpServers', 'fetch'),
   item('settings', 'settings'),
 ]
 
@@ -39,17 +36,15 @@ describe('sync selection grouping', () => {
   it('keeps agents/models/providers in one group and other kinds separate', () => {
     expect(CONFIG_SYNC_GROUPS[0]!.kindKeys).toEqual(['agents', 'models', 'providers'])
     expect(CONFIG_SYNC_GROUPS.slice(1).map((group) => group.kindKeys)).toEqual([
-      ['skillPackages'],
       ['environments'],
-      ['mcpServers'],
       ['settings'],
       ['plugins'],
     ])
   })
 
-  // 插件配置是固定第八类：展示顺序由前端名次表决定，未知类别不会进入展示。
-  it('keeps plugin configurations as the eighth kind at a fixed position', () => {
-    expect(CONFIG_SYNC_KIND_ORDER).toHaveLength(8)
+  // 插件配置固定排在末尾，展示顺序由前端名次表决定。
+  it('keeps plugin configurations last in the display order', () => {
+    expect(CONFIG_SYNC_KIND_ORDER).toHaveLength(6)
     expect(CONFIG_SYNC_KIND_ORDER.at(-1)).toBe('plugins')
     expect(CONFIG_SYNC_GROUPS.at(-1)).toEqual({
       key: 'plugins',
@@ -104,7 +99,7 @@ describe('computeExportScope', () => {
   it('adds transitive dependencies exactly once', () => {
     const scope = computeExportScope(INVENTORY, new Set([configSyncRefKey(INVENTORY[0]!)]))
     expect([...scope].sort()).toEqual(
-      ['agents:reviewer', 'models:openai/gpt', 'providers:openai', 'skillPackages:core-tools'].sort(),
+      ['agents:reviewer', 'models:openai/gpt', 'providers:openai'].sort(),
     )
   })
 

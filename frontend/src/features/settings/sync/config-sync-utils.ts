@@ -17,11 +17,9 @@ const CONFIG_SYNC_KIND_DISPLAY_ORDER: Record<ConfigSyncKind, number> = {
   agents: 0,
   models: 1,
   providers: 2,
-  skillPackages: 3,
-  environments: 4,
-  mcpServers: 5,
-  settings: 6,
-  plugins: 7,
+  environments: 3,
+  settings: 4,
+  plugins: 5,
 }
 
 /** 契约全部种类按展示顺序排列。 */
@@ -47,9 +45,7 @@ export const CONFIG_SYNC_GROUPS: ConfigSyncKindGroup[] = [
     kindKeys: ['agents', 'models', 'providers'],
     labelKey: 'settings.sync.group.agentsModels',
   },
-  { key: 'skillPackages', kindKeys: ['skillPackages'], labelKey: 'settings.sync.kind.skillPackages' },
   { key: 'environments', kindKeys: ['environments'], labelKey: 'settings.sync.kind.environments' },
-  { key: 'mcpServers', kindKeys: ['mcpServers'], labelKey: 'settings.sync.kind.mcpServers' },
   { key: 'settings', kindKeys: ['settings'], labelKey: 'settings.sync.kind.settings' },
   { key: 'plugins', kindKeys: ['plugins'], labelKey: 'settings.sync.kind.plugins' },
 ]

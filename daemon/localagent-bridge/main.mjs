@@ -81,8 +81,7 @@ async function probe(id) {
 }
 
 async function open(plan) {
-  // macOS lacks subreaper adoption for an OAR subprocess that starts a detached session.
-  if (!['linux', 'win32'].includes(process.platform)) throw new Error('LocalAgent execution is unsupported on this host');
+  if (!['linux', 'darwin', 'win32'].includes(process.platform)) throw new Error('LocalAgent execution is unsupported on this host');
   const { runtime, questionsSince, nativeAgent } = adapter(plan.runtime);
   if (plan.nativeAgent && !nativeAgent) throw new Error('nativeAgent is not supported by this runtime');
   const installation = await runtime.installation();

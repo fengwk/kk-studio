@@ -35,16 +35,22 @@ class AgentContextSchemaTest {
     assertEquals("agent.context", descriptor.id().value());
     assertEquals(Set.of("cwd", "skillNames"), schema.required());
     assertFalse(schema.additionalProperties());
+    StringSchema cwd = (StringSchema) schema.properties().get("cwd");
     assertEquals(
-        "Non-blank absolute working directory path. The Daemon validates that the path is absolute.",
-        schema.properties().get("cwd").description());
+        "Absolute working directory path. The Daemon validates that the path is absolute.",
+        cwd.description());
+    assertEquals(1, cwd.minLength());
 
     ArraySchema skillNames = (ArraySchema) schema.properties().get("skillNames");
+    assertEquals(128, skillNames.maxItems());
     assertEquals("Non-blank skill name.", skillNames.items().description());
+    assertEquals(1, ((StringSchema) skillNames.items()).minLength());
     assertTrue(skillNames.description().contains("at most 128"));
     assertTrue(skillNames.description().contains("empty selection returns no skills"));
-    assertTrue(schema.properties().get("builtinAgentsMdPath") instanceof StringSchema);
-    assertFalse(schema.required().contains("builtinAgentsMdPath"));
+    StringSchema builtinAgentsMdPath =
+        (StringSchema) schema.properties().get("builtinAgentsMdPath");
+    assertEquals(1, builtinAgentsMdPath.minLength());
+    assertTrue(builtinAgentsMdPath.description().contains("absolute"));
   }
 
   /** Output arrays may be empty and every object rejects fields outside its declared contract. */

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { awaitTurnEnd, userQuestionOf } from '@botiverse/oar/observe';
+import { frameWriter } from './output.mjs';
 
 export function serve(open) {
   const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
   const controls = new Set();
+  const commandIDs = new Set();
   let session;
   let started = false;
   let ending = false;
@@ -12,7 +14,17 @@ export function serve(open) {
   const stopped = Promise.withResolvers();
   let seq = 0;
   const handle = process.env.KK_EXECUTION_HANDLE;
-  const write = frame => process.stdout.write(`${JSON.stringify(frame, (_, value) =>
+  const stdoutFailed = Promise.withResolvers();
+  let outputBroken = false;
+  const output = frameWriter(process.stdout, error => {
+    outputBroken = true;
+    stdoutFailed.resolve();
+    console.error(error.message);
+    process.exitCode = 1;
+    finish();
+    if (!started) process.exit(1);
+  });
+  const write = frame => output.write(`${JSON.stringify(frame, (_, value) =>
     handle && typeof value === 'string' ? value.replaceAll(handle, '[redacted]') : value)}\n`);
   const emit = (type, fields) => write({ type, streamEpoch, seq: ++seq, ...fields });
   const result = (id, outcome) => write({ type: 'result', id, outcome });
@@ -31,7 +43,6 @@ export function serve(open) {
     // EOF is also the owner's stop signal if it leaves before a terminal frame.
     finish();
   });
-  process.stdout.on('error', () => finish());
 
   async function run(command) {
     const { id, plan } = command;
@@ -64,6 +75,7 @@ export function serve(open) {
         if (question) emit('question', { requestId: record.id, question });
       });
       try {
+        if (ending) return;
         if (command.type === 'compact') {
           if (!session.compact) throw new Error('runtime does not support manual compaction');
           const compacted = await Promise.race([session.compact(), stopped.promise]);
@@ -95,13 +107,17 @@ export function serve(open) {
       fail(error);
     } finally {
       // An abort can cause turn_ended before its acknowledgement resolves.
-      await Promise.allSettled(controls);
+      await Promise.race([Promise.allSettled(controls), stdoutFailed.promise]);
       try {
         await session?.dispose();
       } catch {
         console.error('OAR session disposal failed');
         process.exitCode = 1;
       }
+      await output.flush();
+      // Node's built-in stdout can keep its fd open after destroy(). On the
+      // failed path do not let an unread pipe keep the disposed bridge alive.
+      if (outputBroken) process.exit(1);
     }
   }
 
@@ -136,6 +152,11 @@ export function serve(open) {
       fail(error);
       return;
     }
+    if (commandIDs.has(command.id)) {
+      finish('error', { code: 'duplicate_command_id', message: `command ID ${command.id} was already used` });
+      return;
+    }
+    commandIDs.add(command.id);
     if (!started) {
       started = true;
       void run(command);

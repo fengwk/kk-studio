@@ -239,7 +239,7 @@ const agents: AgentDTO[] = [
     execution: { driver: 'builtin', settings: { modelName: 'MiniMax', variant: 'default' } },
     config: {
       tools: ['web_search'],
-      skills: [{ packageName: 'pkg', name: 'skill-a' }],
+      skills: ['skill-a'],
       subagents: [],
     },
     version: '0',

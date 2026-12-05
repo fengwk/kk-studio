@@ -277,8 +277,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
                 resolved.group(),
                 context.systemSections()),
             contextWindow,
-            context.candidateTools(),
-            context.skills()),
+            context.candidateTools()),
         estimatedInputTokens,
         conversationMaxOutputTokens,
         contextWindow);

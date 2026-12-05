@@ -10,7 +10,7 @@ import type { CapabilityOption } from '@/features/catalog/agent-capability-candi
 /** 跨分组候选 + 一个已配置但目录中已缺失的旧值。 */
 const options: CapabilityOption[] = [
   { value: 'read', name: 'read', description: 'Read local files', group: 'BUILTIN' },
-  { value: 'mcp_search', name: 'mcp_search', description: 'Search the web', group: 'MCP' },
+  { value: 'plugin_search', name: 'plugin_search', description: 'Search the web', group: 'PLUGIN' },
   { value: 'lost:old', name: 'lost / old', description: null, offline: true, missing: true },
 ]
 
@@ -47,7 +47,7 @@ describe('CapabilitySelectionPanel', () => {
     expect(screen.getByRole('group', { name: /^Tools.*1/ })).toBeInTheDocument()
     expect(screen.getByRole('searchbox', { name: '搜索工具' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BUILTIN' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'MCP' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'PLUGIN' })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /read/ })).toBeChecked()
   })
 
@@ -57,9 +57,9 @@ describe('CapabilitySelectionPanel', () => {
     const { onToggle } = renderPanel({ selected: ['read'] })
 
     await user.type(screen.getByRole('searchbox', { name: '搜索工具' }), 'web')
-    expect(screen.getByRole('checkbox', { name: /mcp_search/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /plugin_search/ })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /read/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'MCP' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'PLUGIN' })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'BUILTIN' })).not.toBeInTheDocument()
     expect(onToggle).not.toHaveBeenCalled()
 
@@ -84,11 +84,11 @@ describe('CapabilitySelectionPanel', () => {
 
     // 清空搜索后筛选仍然生效：未选中的候选不回来。
     fireEvent.change(search, { target: { value: '' } })
-    expect(screen.queryByRole('checkbox', { name: /mcp_search/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /plugin_search/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /lost \/ old/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '全部' }))
-    expect(screen.getByRole('checkbox', { name: /mcp_search/ })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: /plugin_search/ })).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /read/ })).toBeChecked()
     expect(onToggle).not.toHaveBeenCalled()
   })

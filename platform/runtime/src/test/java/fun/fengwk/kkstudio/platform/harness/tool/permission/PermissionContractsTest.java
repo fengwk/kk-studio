@@ -111,7 +111,7 @@ class PermissionContractsTest {
     }
   }
 
-  /** 转义后的 literal {@code \!}/{@code \#} pattern 交由 JGit 处理并可正常匹配。 */
+  /** Escaped literal {@code \!}/{@code \#} patterns are accepted and matched literally. */
   @Test
   void supportsEscapedLiteralPathPatterns() {
     assertEquals(

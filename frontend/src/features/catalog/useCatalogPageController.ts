@@ -21,7 +21,6 @@ const resourceQueryEnabledByScope: Record<
     models: true,
     agents: true,
     tools: true,
-    skills: true,
     environments: false,
   },
   models: {
@@ -29,7 +28,6 @@ const resourceQueryEnabledByScope: Record<
     models: true,
     agents: false,
     tools: false,
-    skills: false,
     environments: false,
   },
   providers: {
@@ -37,7 +35,6 @@ const resourceQueryEnabledByScope: Record<
     models: false,
     agents: false,
     tools: false,
-    skills: false,
     environments: false,
   },
 }

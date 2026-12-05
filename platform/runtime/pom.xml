@@ -29,15 +29,6 @@
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-databind</artifactId>
         </dependency>
-        <!-- 官方 MCP Java SDK 客户端与 Jackson 3 模块，只由 catalog.mcp.client 使用。 -->
-        <dependency>
-            <groupId>io.modelcontextprotocol.sdk</groupId>
-            <artifactId>mcp-core</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.modelcontextprotocol.sdk</groupId>
-            <artifactId>mcp-json-jackson3</artifactId>
-        </dependency>
         <dependency>
             <groupId>fun.fengwk.kk-studio</groupId>
             <artifactId>kk-studio-harness-runtime</artifactId>
@@ -86,19 +77,9 @@
             <groupId>fun.fengwk.kk-studio</groupId>
             <artifactId>kk-studio-common</artifactId>
         </dependency>
-        <!-- JGit：Git Skill Package 的仓库访问，以及 tool/permission 的 gitignore pattern 语义。 -->
-        <dependency>
-            <groupId>org.eclipse.jgit</groupId>
-            <artifactId>org.eclipse.jgit</artifactId>
-        </dependency>
         <dependency>
             <groupId>org.yaml</groupId>
             <artifactId>snakeyaml</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-compress</artifactId>
-            <version>1.28.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -202,32 +183,6 @@
                         <configuration>
                             <rules>
                                 <rule>
-                                    <element>PACKAGE</element>
-                                    <includes>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.client</include>
-                                    </includes>
-                                    <limits>
-                                        <limit>
-                                            <counter>LINE</counter>
-                                            <value>COVEREDRATIO</value>
-                                            <minimum>0.90</minimum>
-                                        </limit>
-                                    </limits>
-                                </rule>
-                                <rule>
-                                    <element>CLASS</element>
-                                    <includes>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.McpToolNameNormalizer</include>
-                                    </includes>
-                                    <limits>
-                                        <limit>
-                                            <counter>LINE</counter>
-                                            <value>COVEREDRATIO</value>
-                                            <minimum>1.00</minimum>
-                                        </limit>
-                                    </limits>
-                                </rule>
-                                <rule>
                                     <element>CLASS</element>
                                     <includes>
                                         <include>fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService</include>
@@ -256,12 +211,6 @@
                                         <include>fun.fengwk.kkstudio.platform.harness.tool.gateway.RemoteToolExecution</include>
                                         <include>fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource*</include>
                                         <include>fun.fengwk.kkstudio.platform.catalog.tool.FrozenToolBindingVerifier</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.discovery.McpInputSchemaConverter</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.discovery.McpToolDiscovery</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.McpConfigParser</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.McpServerService</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog</include>
-                                        <include>fun.fengwk.kkstudio.platform.catalog.mcp.runtime.RemoteMcpExecutableTool</include>
                                         <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PublicAddressPolicy</include>
                                         <include>fun.fengwk.kkstudio.platform.pluginhost.resource.PublicAddressDnsResolver</include>
                                         <include>fun.fengwk.kkstudio.platform.pluginhost.resource.HttpRemoteMediaTransport</include>

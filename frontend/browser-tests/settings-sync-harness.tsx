@@ -55,7 +55,7 @@ function buildPreview(): ConfigSyncImportCheckDTO {
   }
 }
 
-// 固定库存：覆盖七类、依赖链与互相引用的 Agent，布局回归不触达真实后端。
+// 固定库存：覆盖当前配置种类、依赖链与互相引用的 Agent，不触达真实后端。
 const INVENTORY: ConfigSyncItem[] = [
   {
     kind: 'agents',
@@ -63,8 +63,6 @@ const INVENTORY: ConfigSyncItem[] = [
     dependencies: [
       { kind: 'models', name: 'openai/gpt-4o' },
       { kind: 'providers', name: 'openai' },
-      { kind: 'skillPackages', name: 'core-tools' },
-      { kind: 'mcpServers', name: 'fetch' },
     ],
   },
   {
@@ -79,9 +77,7 @@ const INVENTORY: ConfigSyncItem[] = [
   { kind: 'models', name: 'anthropic/claude', dependencies: [{ kind: 'providers', name: 'anthropic' }] },
   { kind: 'providers', name: 'openai', dependencies: [] },
   { kind: 'providers', name: 'anthropic', dependencies: [] },
-  { kind: 'skillPackages', name: 'core-tools', dependencies: [] },
   { kind: 'environments', name: 'dev-env', dependencies: [] },
-  { kind: 'mcpServers', name: 'fetch', dependencies: [] },
   { kind: 'settings', name: 'settings', dependencies: [] },
 ]
 

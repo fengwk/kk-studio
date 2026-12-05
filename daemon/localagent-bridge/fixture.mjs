@@ -4,6 +4,11 @@ import { serve } from './protocol.mjs';
 
 const runtime = scriptedRuntime({
   turn: async ({ input, options, say, signal, exit }) => {
+    if (input === 'burst') {
+      const text = 'x'.repeat(64 * 1024);
+      for (let i = 0; i < 160; i++) say(text);
+      return;
+    }
     say(`fixture:${input}:${options.resume ?? 'new'}`);
     if (input === 'wait-for-abort') await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }));
     if (input === 'exit-without-end') exit(42);

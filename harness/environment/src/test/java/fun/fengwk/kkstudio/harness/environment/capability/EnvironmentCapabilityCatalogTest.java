@@ -41,7 +41,6 @@ class EnvironmentCapabilityCatalogTest {
             EnvironmentCapabilityIds.LSP_GOTO_DEFINITION,
             EnvironmentCapabilityIds.LSP_WORKSPACE_SYMBOLS,
             EnvironmentCapabilityIds.LSP_JAVA_DECOMPILE,
-            EnvironmentCapabilityIds.SKILL_INSTALL,
             EnvironmentCapabilityIds.AGENT_CONTEXT);
 
     assertEquals(
@@ -57,7 +56,6 @@ class EnvironmentCapabilityCatalogTest {
             "lsp.goto-definition",
             "lsp.workspace-symbols",
             "lsp.java-decompile",
-            "skill.install",
             "agent.context"),
         expected.stream().map(EnvironmentCapabilityId::value).toList());
     assertEquals(
