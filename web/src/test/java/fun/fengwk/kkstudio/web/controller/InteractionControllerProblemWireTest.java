@@ -31,6 +31,8 @@ class InteractionControllerProblemWireTest {
 
   private static final UUID THREAD = new UUID(0L, 101);
   private static final UUID INVOCATION = new UUID(0L, 100);
+  private static final UUID TURN = new UUID(0L, 102);
+  private static final UUID SUBMISSION = new UUID(0L, 103);
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(new UUID(0L, 1), "tester", StudioRole.USER);
 
@@ -47,17 +49,19 @@ class InteractionControllerProblemWireTest {
   /** ANSWER 子类型的必填字段由边界拒绝，不触达服务，也不再依赖控制器的宽泛 catch。 */
   @Test
   void answerSubtypeRequiresSubmissionIdAndAnswers() throws Exception {
-    assertInvalidProblem("{\"type\":\"ANSWER\",\"answers\":[]}", "submissionId is required");
+    String answer =
+        "{\"type\":\"ANSWER\",\"turnId\":\"%s\",\"questionId\":\"%s\"".formatted(TURN, INVOCATION);
+    assertInvalidProblem(answer + ",\"answers\":[]}", "submissionId is required");
     assertInvalidProblem(
-        "{\"type\":\"ANSWER\",\"submissionId\":\"00000000-0000-0000-0000-000000000001\"}",
-        "answers is required");
+        answer + ",\"submissionId\":\"%s\"}".formatted(SUBMISSION), "answers is required");
     verifyNoInteractions(interactionService);
   }
 
   /** DECLINE 子类型同样按具体子类型校验，而不是只看外层接口。 */
   @Test
   void declineSubtypeRequiresSubmissionId() throws Exception {
-    assertInvalidProblem("{\"type\":\"DECLINE\"}", "submissionId is required");
+    assertInvalidProblem(
+        "{\"type\":\"DECLINE\",\"turnId\":\"%s\"}".formatted(TURN), "submissionId is required");
     verifyNoInteractions(interactionService);
   }
 
@@ -65,8 +69,9 @@ class InteractionControllerProblemWireTest {
   @Test
   void nullAnswerElementIsRejectedWithItsIndex() throws Exception {
     assertInvalidProblem(
-        "{\"type\":\"ANSWER\",\"submissionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"answers\":[[\"optionA\",null]]}",
+        ("{\"type\":\"ANSWER\",\"turnId\":\"%s\",\"questionId\":\"%s\",\"submissionId\":\"%s\","
+                + "\"answers\":[[\"optionA\",null]]}")
+            .formatted(TURN, INVOCATION, SUBMISSION),
         "answers[0][1] is required");
     verifyNoInteractions(interactionService);
   }
@@ -75,8 +80,8 @@ class InteractionControllerProblemWireTest {
   @Test
   void unknownFieldIsRejectedByTheStrictMapper() throws Exception {
     assertInvalidProblem(
-        "{\"type\":\"DECLINE\",\"submissionId\":\"00000000-0000-0000-0000-000000000001\","
-            + "\"actor\":\"forged\"}",
+        "{\"type\":\"DECLINE\",\"turnId\":\"%s\",\"submissionId\":\"%s\",\"actor\":\"forged\"}"
+            .formatted(TURN, SUBMISSION),
         "actor is not allowed");
     verifyNoInteractions(interactionService);
   }
