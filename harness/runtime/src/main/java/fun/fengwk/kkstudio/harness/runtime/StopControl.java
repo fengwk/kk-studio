@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.StoppedThreadReceipt;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
@@ -131,6 +132,9 @@ final class StopControl {
           for (RevokedRoot root : roots) {
             ThreadState target = locked.get(root.command().threadId());
             TurnIdentity identity = TurnAdmission.current(tx, target);
+            if (identity == null) {
+              identity = closedLocalAwaitingExit(tx, target);
+            }
             if (identity != null && revoked.test(identity)) {
               identities.put(target.id(), identity);
               candidates.addAll(requireUnusedStopIdentities(tx, root.tree(), locked));
@@ -184,10 +188,37 @@ final class StopControl {
       return replayed.get();
     }
     TurnIdentity targetIdentity =
-        actorId == null ? null : TurnAdmission.requireActor(tx, lockedTarget, turnId, actorId);
+        actorId == null ? null : stopIdentity(tx, lockedTarget, turnId, actorId);
     List<StopTreeCollector.Candidate> toStop = requireUnusedStopIdentities(tx, tree, lockedThreads);
     List<ThreadStopContext> contexts = lockStopRows(tx, toStop);
     return converge(tx, command, lockedTarget, contexts, targetIdentity);
+  }
+
+  private static TurnIdentity stopIdentity(
+      HarnessStore.Transaction tx, ThreadState thread, UUID turnId, UUID actorId) {
+    TurnIdentity closed = closedLocalAwaitingExit(tx, thread);
+    return matchesIdentity(closed, actorId, turnId)
+        ? closed
+        : TurnAdmission.requireActor(tx, thread, turnId, actorId);
+  }
+
+  private static TurnIdentity closedLocalAwaitingExit(
+      HarnessStore.Transaction tx, ThreadState thread) {
+    var current = tx.entries().loadCurrent(thread.headEntryId());
+    var anchor = current.referencedTurnStartEntry();
+    if (anchor == null
+        || !(anchor.payload() instanceof TurnStartPayload start)
+        || !start.ownerThreadId().equals(thread.id())
+        || start.identity() == null) {
+      return null;
+    }
+    return tx.exits().loadUnconfirmed(thread.id()).stream()
+            .anyMatch(
+                fact ->
+                    fact.kind() == ExecutionExitKind.LOCAL_TURN
+                        && fact.invocationId().equals(start.identity().turnId()))
+        ? start.identity()
+        : null;
   }
 
   private static void requireStopReplayTurn(

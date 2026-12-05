@@ -143,6 +143,14 @@ final class MuxAgentTurnStream implements AgentTurnSubscription {
   }
 
   @Override
+  public void finish() throws IOException {
+    if (closed.compareAndSet(false, true)) {
+      // FIN is ordered after DATA. A reset would discard queued committed ACKs.
+      stream.output().close();
+    }
+  }
+
+  @Override
   public void close() {
     if (closed.compareAndSet(false, true)) {
       try {

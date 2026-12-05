@@ -20,10 +20,22 @@ import java.util.UUID;
 public record LocalExecutionIdentity(
     UUID executionId,
     UUID threadId,
+    UUID turnStartEntryId,
     UUID invocationId,
     int attempt,
     UUID ownerLeaseToken,
     ExecutionExitKind kind) {
+
+  /** Convenience constructor for test-only identities without a turn association. */
+  public LocalExecutionIdentity(
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind) {
+    this(executionId, threadId, null, invocationId, attempt, ownerLeaseToken, kind);
+  }
 
   public LocalExecutionIdentity {
     executionId = Objects.requireNonNull(executionId, "executionId");

@@ -32,6 +32,8 @@ class ExecutionExitFactTest {
   private static final UUID OTHER_PARENT_ID = new UUID(0L, 104L);
   private static final UUID THREAD_ID = new UUID(0L, 201L);
   private static final UUID OTHER_THREAD_ID = new UUID(0L, 202L);
+  private static final UUID TURN_START_ID = new UUID(0L, 203L);
+  private static final UUID OTHER_TURN_START_ID = new UUID(0L, 204L);
   private static final UUID INVOCATION_ID = new UUID(0L, 301L);
   private static final UUID OTHER_INVOCATION_ID = new UUID(0L, 302L);
   private static final UUID LEASE = UUID.randomUUID();
@@ -50,6 +52,46 @@ class ExecutionExitFactTest {
     assertEquals(ENV, remote().environmentId());
     assertNull(model().environmentId());
     assertNull(tool().environmentId());
+  }
+
+  @Test
+  void turnStartAssociationIsIdentityAndSurvivesStateTransitions() {
+    ExecutionExitFact associated =
+        new ExecutionExitFact(
+            TOOL_EXECUTION_ID,
+            THREAD_ID,
+            TURN_START_ID,
+            INVOCATION_ID,
+            1,
+            LEASE,
+            ExecutionExitKind.TOOL,
+            null,
+            null,
+            ExecutionExitState.UNCONFIRMED,
+            REGISTERED_AT,
+            null,
+            null);
+    ExecutionExitFact reassociated =
+        new ExecutionExitFact(
+            TOOL_EXECUTION_ID,
+            THREAD_ID,
+            OTHER_TURN_START_ID,
+            INVOCATION_ID,
+            1,
+            LEASE,
+            ExecutionExitKind.TOOL,
+            null,
+            null,
+            ExecutionExitState.UNCONFIRMED,
+            REGISTERED_AT,
+            null,
+            null);
+
+    assertFalse(associated.sameIdentity(reassociated));
+    assertEquals(
+        TURN_START_ID,
+        associated.confirm(ExecutionExitState.STUDIO_EXITED, CONFIRMED_AT).turnStartEntryId());
+    assertEquals(TURN_START_ID, associated.abandon(CONFIRMED_AT).turnStartEntryId());
   }
 
   @Test

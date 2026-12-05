@@ -129,6 +129,46 @@ func TestReadMediaAtLimitAcrossTypes(t *testing.T) {
 	}
 }
 
+// The authenticated invocation tier sets the output box; ORIGINAL preserves the host bytes.
+func TestReadImageUsesInvocationTierForLargeHostImage(t *testing.T) {
+	var imageBytes bytes.Buffer
+	if err := png.Encode(&imageBytes, image.NewNRGBA(image.Rect(0, 0, 2560, 1440))); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "screen.png")
+	if err := os.WriteFile(path, imageBytes.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		tier          runtime.ImageInputTier
+		width, height int
+	}{
+		{runtime.ImageInputTierP720, 1280, 720},
+		{runtime.ImageInputTierP1080, 1920, 1080},
+		{runtime.ImageInputTierOriginal, 2560, 1440},
+	} {
+		t.Run(string(tc.tier), func(t *testing.T) {
+			call := runtime.CapabilityCall{InvocationID: "screen", Arguments: mustJSON(map[string]any{"path": path}), MaxOutputBytes: 1 << 20, ImageInputTier: tc.tier}
+			result, err := Provider{}.Capabilities()["fs.read"](context.Background(), call, runtime.CapabilityContext{})
+			if err != nil || result.Error || len(result.Contents) != 1 {
+				t.Fatalf("read failed: %v (result error: %t)", err, result.Error)
+			}
+			output := result.Contents[0].Bytes
+			decoded, _, err := image.DecodeConfig(bytes.NewReader(output))
+			if err != nil || decoded.Width != tc.width || decoded.Height != tc.height {
+				t.Fatalf("output dimensions = %dx%d, want %dx%d (error: %v)", decoded.Width, decoded.Height, tc.width, tc.height, err)
+			}
+			if tc.tier == runtime.ImageInputTierOriginal && !bytes.Equal(output, imageBytes.Bytes()) {
+				t.Fatal("ORIGINAL changed the bytes")
+			}
+		})
+	}
+	unchanged, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(unchanged, imageBytes.Bytes()) {
+		t.Fatalf("read changed the host original: %v", err)
+	}
+}
+
 func TestReadImageUsesRequestedTierAndReportsDimensions(t *testing.T) {
 	var encoded bytes.Buffer
 	original := image.NewNRGBA(image.Rect(0, 0, 2, 3))

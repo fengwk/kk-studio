@@ -95,6 +95,10 @@ public class HarnessTurnAuthorization {
     }
   }
 
+  static UUID authorizedSpace(String authorizationSource) {
+    return HarnessJson.STRICT.readValue(authorizationSource, AuthorizationSource.class).spaceId();
+  }
+
   /** Matches the exact direct share frozen at admission, not an asset the Actor owns. */
   public static boolean dependsOnShare(
       TurnIdentity identity,

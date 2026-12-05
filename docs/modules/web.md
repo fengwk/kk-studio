@@ -101,7 +101,9 @@ Session 的 `GET /api/harness/sessions/{sessionId}/entries?cursor&limit` 按存�
 同一 Session 内父节点必先于子节点出现；`cursor` 是上一页最后一条 Entry 的 canonical UUID，
 `limit` 默认 100、最大 200，响应为 `{items, nextCursor}`，`nextCursor` 为 null 表示末页。导出可沿游标读取同一可见历史。Thread HTTP 和 WS 与此入口共用条目投影：私有 SYSTEM 或原生压缩审计只保留游标坐标，正文不返回；原生工具只呈现操作数量，不带输入、输出或文件路径。
 
-Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。附件在接受事务转为 Resource，图片档位随消息冻结。
+Thread 的公开输入入口为 `POST /api/harness/threads/{threadId}/turns`，必带 `Idempotency-Key`，返回 200 和 `{sessionId, threadId, commandSequence, turnId}` 接受回执；重放返回同一接受事实，执行由 dispatcher 异步推进。Start 请求以 `expectedHeadEntryId`、`agentId` 和可选 `modelOverride` 为目标，Append 请求以活动 `turnId` 为目标；两种请求互斥，均携带有序 `contents`。未知 variant/字段由严格 HTTP mapper 拒绝。绑定 Environment 的 Composer 发送 `{"type":"TEMP_ATTACHMENT","receiptId":"<UUID>"}`；接受事务复核已锁定的发送放置并一次性消费回执，保存 `temp_file`（回执 ID、文件名、宿主管理的相对路径）。精确重放不再次消费；模型默认只收到附件路径，不收到原字节。直接上传到 Storage 的 `ATTACHMENT` 则仍在接受事务内物化为 Session Resource。
+
+历史 Temp 附件默认按回执读取。用户显式保存到会话时，`POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive` 只接收已被该 Session 消费的有效回执。Studio 通过受管读取租约获取原件，按实际字节复核大小与 SHA-256，再用 Storage 的去重流程保存原件；锁内同时提交 `session_blob_ref` 和归档索引。归档不会延长宿主 Temp 的寿命。相同路径的 `GET` 在已保存时返回 `{blobId}`，未保存时不提供 `blobId`；已归档文件由同一 ChatSpace 的 Session 授权通过 `GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download` 下载，不再依赖回执或 Daemon 在线。
 
 新 Session 与首条输入由 ChatSpace 产品流程原子创建。Runtime 的 `acceptCommands`、命令批次和内部命令仍供 ChatSpace 创建、定时或受信运行时流程使用；`CUSTOM_MESSAGE` 与 `NOTIFICATION` 不在产品 HTTP 输入面。人工审批/问卷通过交互入口，actor 来自服务端认证主体；本地无认证模式使用固定 local-user。Thread 名称经 ChatSpace 空间资源接口修改；响应状态取 Runtime Snapshot 的分类结果。
 完整执行语义见 [Harness Runtime](harness-runtime.md)。
@@ -121,7 +123,7 @@ Snapshot 不携带手动压缩可用性：`GET /api/harness/threads/{threadId}/c
 逐 Thread 持久回执（`threadId`、`stopRequestId`、`stoppedTurnEndEntryId`、`cancelledCommandCount`、
 仅含 `USER_MESSAGE` 的 `cancelledInputs`）。YOLO、approval 与 input 请求也绑定其目标 `turnId`；迟到或重放的旧回合控制不会作用到后续回合。
 `POST /api/harness/threads/{threadId}/executions/{executionId}/abandon` 接受 `{"expectedVersion":"<bigint>"}`，显式放弃一个具体执行代次并返回最新 Snapshot；
-它与 Snapshot 使用相同的认证与资源读取边界，子 Thread 也可放弃，首次放弃要求 `STOPPED` 与精确 version，重复放弃或已确认真实退出是安全 replay。
+只有该执行代次所属回合的原 Actor 且当前仍具冻结授权的使用资格才可操作；空间成员资格不足以代为放弃。子 Thread 同样按该执行的回合校验。首次放弃要求 `STOPPED` 与精确 version；授权复核也适用于重放，已放弃或已确认真实退出时允许重放旧 version。
 
 ### 请求诊断与预览
 

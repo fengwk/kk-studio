@@ -14,6 +14,7 @@ import fun.fengwk.kkstudio.harness.spi.store.UuidOrder;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockKey;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction.LockRank;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -41,7 +42,11 @@ final class PostgresqlThreadStore implements ThreadStore {
         thread.parentThreadId() != null
             && tx.hasLockedTrees()
             && tx.isLocked(LockKey.thread(thread.parentThreadId()));
-    if (!joinedChild) {
+    boolean lockedNewRoot =
+        thread.id().equals(thread.rootThreadId()) && tx.hasLockedTree(thread.id());
+    if (lockedNewRoot) {
+      tx.requireCanLockRank(LockRank.THREAD);
+    } else if (!joinedChild) {
       tx.requireCanLockThread(thread.id());
     }
     try {
@@ -80,6 +85,9 @@ final class PostgresqlThreadStore implements ThreadStore {
       // A newly created child has no pre-existing row to lock in UUID order. Its parent is
       // already locked inside the same tree transaction; no other tree writer can race it.
       tx.recordJoinedChildThreadLock(thread.id());
+    } else if (lockedNewRoot) {
+      // No pre-existing row to acquire in UUID order; the target tree is already fenced.
+      tx.recordNewRootThreadLock(thread.id());
     } else {
       tx.recordThreadLock(thread.id());
     }

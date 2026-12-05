@@ -136,6 +136,7 @@ final class ModelExecutionLauncher {
         realtimeEventSink,
         claim,
         dispatched.threadId(),
+        dispatched.turnStartEntryId(),
         attempt,
         dispatched.ownerSettledSummary(),
         request.toolBindings(),
@@ -147,6 +148,7 @@ final class ModelExecutionLauncher {
         heartbeatWorker,
         executionExecutor,
         executions::release,
+        System::nanoTime,
         lifecycle);
   }
 

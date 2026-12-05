@@ -78,6 +78,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.task.BuiltinHostPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
@@ -86,8 +87,11 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionOperations.Operation;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
@@ -167,6 +171,13 @@ class ChatSpacePostgresIntegrationTest {
     context.registerBean(SessionBlobRefManager.class, () -> mock(SessionBlobRefManager.class));
     context.registerBean(
         EnvironmentCapabilityTransport.class, () -> mock(EnvironmentCapabilityTransport.class));
+    context.registerBean(SessionInitialSettings.class, () -> mock(SessionInitialSettings.class));
+    context.registerBean(BuiltinHostPreparation.class, () -> mock(BuiltinHostPreparation.class));
+    context.registerBean(
+        HarnessCommandAcceptanceOrchestrator.class,
+        () -> mock(HarnessCommandAcceptanceOrchestrator.class));
+    context.registerBean(
+        ModelImageCountLimitResolver.class, () -> mock(ModelImageCountLimitResolver.class));
     HarnessStore harnessStore =
         new PostgresqlBuiltinHarnessStore(
             dataSource, transactionManager, UUID::randomUUID, mock(NotificationBus.class));

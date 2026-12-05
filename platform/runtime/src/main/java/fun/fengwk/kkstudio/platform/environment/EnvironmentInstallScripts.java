@@ -69,7 +69,7 @@ public final class EnvironmentInstallScripts {
     String action =
         windows
             ? "-Command uninstall -EnvironmentId " + ps(environmentId.toString())
-            : "uninstall --environment-id " + sh(environmentId.toString());
+            : "uninstall --env " + sh(environmentId.toString());
     if (windows) {
       return WINDOWS_UNINSTALL.formatted(
           "", ps(INSTALLER_BASE.formatted(version) + "/install.ps1"), action, "");

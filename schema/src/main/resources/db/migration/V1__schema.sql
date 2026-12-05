@@ -834,6 +834,7 @@ comment on index idx_harness_thread_stop_receipt_root_request is '按 Stop 目�
 create table harness_execution_exit (
     execution_id uuid primary key,
     thread_id uuid not null,
+    turn_start_entry_id uuid,
     invocation_id uuid not null,
     attempt integer not null check (attempt >= 1),
     owner_lease_token uuid not null,
@@ -845,6 +846,8 @@ create table harness_execution_exit (
     confirmed_at timestamptz(3),
     abandoned_at timestamptz(3),
     constraint fk_harness_execution_exit_thread foreign key (thread_id) references harness_thread (id),
+    constraint fk_harness_execution_exit_turn_start foreign key (turn_start_entry_id)
+        references harness_entry (id),
     constraint fk_harness_execution_exit_parent foreign key (parent_execution_id)
         references harness_execution_exit (execution_id),
     constraint ck_harness_execution_exit_kind check (
@@ -878,6 +881,7 @@ create table harness_execution_exit (
 comment on table harness_execution_exit is '具体执行代次的退出证据。独立于逻辑 Invocation 生命周期，不以 Invocation 外键跟随逻辑删除';
 comment on column harness_execution_exit.execution_id is '这一具体执行代次的不可变身份';
 comment on column harness_execution_exit.thread_id is '所属 Thread；按 Thread 查询，不依赖 open turn';
+comment on column harness_execution_exit.turn_start_entry_id is '所属 TURN_START Entry；测试或可信未归属事实可空';
 comment on column harness_execution_exit.invocation_id is '关联的逻辑 Driver 或 Tool invocation';
 comment on column harness_execution_exit.attempt is '该 invocation 的具体执行代次，从 1 开始';
 comment on column harness_execution_exit.owner_lease_token is '登记时持有的 Work lease token UUID';
@@ -933,6 +937,16 @@ comment on column session_blob_ref.blob_id is '被引用的全局 blob（RESTRIC
 comment on column session_blob_ref.created_at is '引用创建时间（timestamptz，毫秒精度）';
 
 comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的 Session（深删除与对账）';
+
+-- A saved Temp attachment survives expiration of its upload receipt, but not its Blob hold.
+create table session_temp_archive (
+    session_id  uuid not null,
+    receipt_id  uuid not null,
+    blob_id     uuid not null,
+    primary key (session_id, receipt_id),
+    foreign key (session_id, blob_id) references session_blob_ref (session_id, blob_id) on delete cascade
+);
+create index idx_session_temp_archive_ref on session_temp_archive (session_id, blob_id);
 
 -- 3. Personal catalog and plugin storage
 

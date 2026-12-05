@@ -14,9 +14,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
@@ -54,11 +54,13 @@ class RelayGrantsTest {
     JdbcClient jdbc = jdbcFor(source, target);
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
+    Execution execution = execution();
     ExecutionLookup lookup =
-        executionId -> executionId.equals(EXECUTION) ? Optional.of(execution()) : Optional.empty();
+        executionId -> executionId.equals(EXECUTION) ? Optional.of(execution) : Optional.empty();
     RelayGrants grants = grants(jdbc, access, lookup);
 
-    Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, Operation.EXEC);
+    ExecScope scope = scope(execution);
+    Issued issued = grants.issueDaemon(EXECUTION, source, TARGET_ENV, scope);
 
     assertNotNull(issued);
     Grant grant =
@@ -66,6 +68,8 @@ class RelayGrantsTest {
     assertNotNull(grant);
     assertEquals(ACTOR, grant.userId());
     assertEquals(SPACE, grant.spaceId());
+    assertEquals(scope, grant.execScope());
+    assertEquals(target, issued.target());
     verify(access).canUseEnv(ACTOR, TARGET_ENV, SPACE);
   }
 
@@ -76,7 +80,8 @@ class RelayGrantsTest {
     RelayGrants grants = grants(jdbc, access, id -> Optional.empty());
 
     assertNull(
-        grants.issueDaemon(EXECUTION, daemon(SOURCE_ENV, GENERATION), TARGET_ENV, Operation.FILE));
+        grants.issueDaemon(
+            EXECUTION, daemon(SOURCE_ENV, GENERATION), TARGET_ENV, scope(execution())));
   }
 
   @Test
@@ -87,10 +92,11 @@ class RelayGrantsTest {
         jdbcFor(current, daemon(TARGET_ENV, id("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")));
     ChatSpaceAccess access = mock(ChatSpaceAccess.class);
     when(access.canUseEnv(ACTOR, TARGET_ENV, SPACE)).thenReturn(true);
-    ExecutionLookup lookup = executionId -> Optional.of(execution());
+    Execution execution = execution();
+    ExecutionLookup lookup = executionId -> Optional.of(execution);
     RelayGrants grants = grants(jdbc, access, lookup);
 
-    assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, Operation.FILE));
+    assertNull(grants.issueDaemon(EXECUTION, stale, TARGET_ENV, scope(execution)));
   }
 
   private static RelayGrants grants(
@@ -122,6 +128,10 @@ class RelayGrantsTest {
   private static Execution execution() {
     return new Execution(
         UUID.randomUUID(), ACTOR, UUID.randomUUID(), UUID.randomUUID(), SPACE, SOURCE_ENV, "/work");
+  }
+
+  private static ExecScope scope(Execution execution) {
+    return new ExecScope(EXECUTION, execution.turnId(), UUID.randomUUID(), "/work", false, 1L);
   }
 
   private static Daemon daemon(UUID environment, UUID generation) {

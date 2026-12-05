@@ -8,6 +8,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
@@ -51,10 +52,7 @@ public final class RelayGrants {
       throw DomainException.forbidden(
           "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
     }
-    Daemon peer = readyDaemon(target);
-    if (peer == null) {
-      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
-    }
+    Daemon peer = requireReadyDaemon(target);
     if (file.receiptId() == null) {
       temp.authorizeUpload(
           source.userId(),
@@ -72,9 +70,26 @@ public final class RelayGrants {
    * On the source owner, resolve a verified original execution (never accept Actor or space from
    * Go).
    */
-  public Issued issueDaemon(UUID executionId, Daemon source, UUID targetId, Operation operation) {
+  public Issued issueDaemon(UUID executionId, UUID targetId, ExecScope scope) {
     var execution = executions.find(executionId).orElse(null);
     if (execution == null
+        || !scope.executionId().equals(executionId)
+        || !scope.turnId().equals(execution.turnId())) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    if (source == null) {
+      return null;
+    }
+    return issueDaemon(executionId, source, targetId, scope);
+  }
+
+  /** Issues a scoped EXEC ticket only for a live execution and its current authenticated Daemon. */
+  public Issued issueDaemon(UUID executionId, Daemon source, UUID targetId, ExecScope scope) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null
+        || !scope.executionId().equals(executionId)
+        || !scope.turnId().equals(execution.turnId())
         || !source.environmentId().equals(execution.environment())
         || !source.equals(readyDaemon(source.environmentId()))
         || source.environmentId().equals(targetId)
@@ -84,14 +99,13 @@ public final class RelayGrants {
     Daemon target = readyDaemon(targetId);
     return target == null
         ? null
-        : tickets.issue(
+        : tickets.issueExec(
             new DaemonSource(source, executionId),
             execution.actor(),
             execution.space(),
             source.publicKey(),
             target,
-            operation,
-            null);
+            scope);
   }
 
   public Grant reserve(String reference, UUID target, Source source) {
@@ -104,12 +118,15 @@ public final class RelayGrants {
       return false;
     }
     if (grant.source() instanceof DaemonSource daemon) {
-      return executions
+      ExecScope scope = grant.execScope();
+      return scope != null
+          && executions
               .find(daemon.executionId())
               .filter(
                   active ->
                       active.actor().equals(grant.userId())
                           && active.space().equals(grant.spaceId())
+                          && active.turnId().equals(scope.turnId())
                           && active.environment().equals(daemon.daemon().environmentId()))
               .isPresent()
           && isCurrent(daemon.daemon());
@@ -136,6 +153,15 @@ public final class RelayGrants {
     } catch (DomainException denied) {
       return false;
     }
+  }
+
+  /** Only a routing lookup; callers must authorize the requested operation first. */
+  public Daemon requireReadyDaemon(UUID environmentId) {
+    Daemon peer = readyDaemon(environmentId);
+    if (peer == null) {
+      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
+    }
+    return peer;
   }
 
   public boolean isCurrent(Daemon daemon) {

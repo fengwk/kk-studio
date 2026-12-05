@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.compaction.CompactionTrigger;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.generation.GenerationProjection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
@@ -212,6 +213,14 @@ public final class ThreadProcessor {
             tx, claim, thread, path, startPayload, ticketId, openTurn.get(), now);
         return;
       }
+    }
+    // A queued append can retain its wake after the logical end. Only the Daemon exit
+    // transaction may release the physical-execution barrier and wake this Thread again.
+    if (openTurn.isEmpty()
+        && tx.exits().loadUnconfirmed(thread.id()).stream()
+            .anyMatch(fact -> fact.kind() == ExecutionExitKind.LOCAL_TURN)) {
+      WorkClaims.complete(tx, claim);
+      return;
     }
     // 安全边界先应用全部分支设置并追加 SETTINGS 快照。
     // STOPPED 线程只结算设置，不恢复执行；存在 open turn 时保留冻结请求。
@@ -586,7 +595,8 @@ public final class ThreadProcessor {
               ExecutionRootSession.resolve(tx, thread),
               thread,
               plan.candidatePath(),
-              plan.preparation());
+              plan.preparation(),
+              DriverCommits.storageOf(tx, driver.id()));
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;
     } catch (RuntimeException deterministicFailure) {

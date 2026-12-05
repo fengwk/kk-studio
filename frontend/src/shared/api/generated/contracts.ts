@@ -1253,11 +1253,13 @@ export type ExecutionExitKind =
   | 'DRIVER'
   | 'TOOL'
   | 'REMOTE'
+  | 'LOCAL_TURN'
 
 export const EXECUTION_EXIT_KIND_VALUES: readonly ExecutionExitKind[] = [
   'DRIVER',
   'TOOL',
   'REMOTE',
+  'LOCAL_TURN',
 ]
 
 /** Java：fun.fengwk.kkstudio.harness.api.generation.GenerationStatus */
@@ -1698,6 +1700,12 @@ export interface HarnessUserMessageContentAttachmentDTO {
   imageTier?: HarnessImageInputTier | null
 }
 
+/** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.TempAttachmentDTO */
+export interface HarnessUserMessageContentTempAttachmentDTO {
+  type: 'TEMP_ATTACHMENT'
+  receiptId: string
+}
+
 /** Java：fun.fengwk.kkstudio.platform.harness.dto.HarnessUserMessageContentDTO.ResourceDTO */
 export interface HarnessUserMessageContentResourceDTO {
   type: 'RESOURCE'
@@ -1711,6 +1719,7 @@ export interface HarnessUserMessageContentResourceDTO {
 export type HarnessUserMessageContentDTO =
   | HarnessUserMessageContentTextDTO
   | HarnessUserMessageContentAttachmentDTO
+  | HarnessUserMessageContentTempAttachmentDTO
   | HarnessUserMessageContentResourceDTO
 
 /** Java：fun.fengwk.kkstudio.ide.browser.IdeBrowserUseIntentReply */
@@ -1834,6 +1843,13 @@ export const INVOCATION_RETRY_BACKOFF_STRATEGY_VALUES: readonly InvocationRetryB
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.LiveEnvironmentCapabilityDTO */
 export interface LiveEnvironmentCapabilityDTO {
   id: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.harness.local.LocalQuestionController.AnswerRequest */
+export interface LocalQuestionControllerAnswerRequest {
+  requestId: string
+  questionId: string
+  answer: unknown
 }
 
 /** Java：fun.fengwk.kkstudio.platform.environment.dto.McpSecretUpdateDTO */
@@ -2657,6 +2673,11 @@ export interface SystemSettingsUpdateDTO {
   expectedVersion: string
 }
 
+/** Java：fun.fengwk.kkstudio.web.daemon.TempAttachmentArchiveController.ArchiveStatus */
+export interface TempAttachmentArchiveControllerArchiveStatus {
+  blobId?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.harness.api.command.ThreadCommandState */
 export type ThreadCommandState =
   | 'QUEUED'
@@ -2922,6 +2943,15 @@ export interface ApiRoutes {
     query: { before?: string }
     response: ChatSpaceScheduleRunPageDTO
   }
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': {
+    path: { blobId: string; sessionId: string; spaceId: string }
+    response: Blob
+    responseType: 'blob'
+  }
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
+    path: { receiptId: string; sessionId: string; spaceId: string }
+    response: TempAttachmentArchiveControllerArchiveStatus
+  }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
     response: ChatSpaceTreeDTO
@@ -2957,6 +2987,10 @@ export interface ApiRoutes {
   'GET /api/harness/threads/{threadId}/compaction-availability': {
     path: { threadId: string }
     response: HarnessManualCompactionDTO
+  }
+  'GET /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
+    path: { threadId: string; turnId: string }
+    response: unknown
   }
   'GET /api/harness/threads/{threadId}/tree': {
     path: { threadId: string }
@@ -3147,6 +3181,10 @@ export interface ApiRoutes {
     path: { id: string; spaceId: string }
     response: ChatSpaceScheduleRunDTO
   }
+  'POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
+    path: { receiptId: string; sessionId: string; spaceId: string }
+    response: TempAttachmentArchiveControllerArchiveStatus
+  }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
   }
@@ -3177,6 +3215,11 @@ export interface ApiRoutes {
     path: { executionId: string; threadId: string }
     body: HarnessExecutionAbandonDTO
     response: HarnessThreadSnapshotDTO
+  }
+  'POST /api/harness/threads/{threadId}/local-turns/{turnId}/question': {
+    path: { threadId: string; turnId: string }
+    body: LocalQuestionControllerAnswerRequest
+    response: void
   }
   'POST /api/harness/threads/{threadId}/stop': {
     path: { threadId: string }
@@ -3390,6 +3433,7 @@ export interface ApiRoutes {
 }
 
 export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob'>> = {
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': 'blob',
   'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': 'blob',
   'GET /api/platform/environments/{environmentId}/install-script': 'text',
   'GET /api/platform/environments/{environmentId}/uninstall-script': 'text',

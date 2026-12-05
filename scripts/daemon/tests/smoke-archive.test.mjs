@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -15,6 +16,7 @@ const HOST = os.platform() === 'darwin' ? 'macos' : 'linux'
 const ARCH = ['arm64', 'aarch64'].includes(os.arch()) ? 'arm64' : 'amd64'
 const ARCHIVE_NAME = `kk-cli-v1.0.0-${HOST}-${ARCH}.tar.gz`
 const UNIX_HOST = ['linux', 'darwin'].includes(os.platform())
+const NATIVE_NODE_24 = Number(process.versions.node.split('.')[0]) >= 24
 const EXTENSION_FILES = ['extension.cjs', 'bridge.cjs', 'documents.cjs', 'framing.cjs', 'host-actions.cjs', 'package.json']
 const RIPGREP_PACKAGE = 'runtime/code-server/lib/vscode/node_modules/@vscode/ripgrep-universal'
 const RIPGREP_BINARY = `${RIPGREP_PACKAGE}/bin/${process.platform}-${process.arch}/rg`
@@ -39,7 +41,7 @@ const MANAGED_FILES = {
 
 function withArchive(body, {
   ripgrep = 'bundled', ripgrepPackage = true, testSuite = false, missingExtensionFile = null, binary = true,
-  overlay = {},
+  overlay = {}, manifestVersion = '1.0.0', nodeVersion = process.versions.node, licenseDigest,
 } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'kk-daemon-smoke-test-'))
   try {
@@ -50,8 +52,13 @@ function withArchive(body, {
       ...Object.entries({ ...MANAGED_FILES, ...overlay })
         .filter(([, content]) => content !== null)
         .map(([name, content]) => ({ name: `runtime/code-server/lib/vscode/${name}`, content })),
-      ...EXTENSION_FILES.map((name) => ({ name: `ide-extension/${name}`, content: `// ${name}\n` })),
-      { name: 'runtime-manifest.json', content: '{"daemonVersion":"1.0.0"}\n' },
+      ...EXTENSION_FILES.map((name) => ({ name: `ide-extension/${name}`, content: name === 'package.json' ? '{"version":"1.0.0"}' : `// ${name}\n` })),
+      { name: 'runtime/localagent/bridge.mjs', content: '// node_modules/@botiverse/oar/LICENSE\n' },
+      { name: 'runtime/localagent/LICENSE.node', content: 'Node license\n' },
+      { name: 'runtime-manifest.json', content: JSON.stringify({ daemonVersion: manifestVersion, localAgentNode: {
+        source: 'code-server', version: nodeVersion,
+        licenseSha256: licenseDigest ?? createHash('sha256').update('Node license\n').digest('hex'),
+      } }) },
       { name: 'LICENSE', content: 'license\n' },
       { name: 'THIRD_PARTY_NOTICES', content: 'notices\n' },
     ]
@@ -117,14 +124,29 @@ test('Windows smoke runs the shared runtime probe from lib/vscode using bundled 
   assert.match(source, /& \$node \$probe\s+if \(\$LASTEXITCODE -ne 0\) \{ throw 'bundled code-server runtime smoke failed' \}/)
 })
 
-test('Unix smoke imports staged ripgrep and executes its native binary without host overrides', { skip: !UNIX_HOST }, () => {
+test('Unix smoke imports staged ripgrep and executes its native binary without host overrides', { skip: !UNIX_HOST || !NATIVE_NODE_24 }, () => {
   withArchive(({ archive }) => {
     const result = run(archive, { NODE_OPTIONS: '--invalid-smoke-test-option', npm_config_arch: 'not-the-host-arch' })
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`)
     assert.match(result.stdout, /^ripgrep 99\.0\.0$/m)
     assert.match(result.stdout, /^managed code-server overlay content ok$/m)
+    assert.match(result.stdout, /LocalAgent bundle and Node .* ok/)
     assert.match(result.stdout, /archive smoke ok/)
   })
+})
+
+test('Unix smoke rejects mismatched packaged version, Node and license', { skip: !UNIX_HOST }, () => {
+  for (const [options, error] of [
+    [{ manifestVersion: '0.0.0' }, /must match the kk-cli version/],
+    [{ nodeVersion: '0.0.0' }, /does not match the LocalAgent manifest/],
+    ...(NATIVE_NODE_24 ? [[{ licenseDigest: '0'.repeat(64) }, /Node license SHA256 mismatch/]] : []),
+  ]) {
+    withArchive(({ archive }) => {
+      const result = run(archive)
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, error)
+    }, options)
+  }
 })
 
 test('Unix smoke rejects missing, unstaged or unusable ripgrep', { skip: !UNIX_HOST }, () => {

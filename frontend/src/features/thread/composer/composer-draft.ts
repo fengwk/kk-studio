@@ -2,9 +2,11 @@ import {
   createResourcePart,
   createTextPart,
   hasMessageContent,
+  partsToMessageContents,
   type ComposerPart,
   type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
+import type { HarnessUserMessageContentDTO } from '@/shared/api/generated/contracts'
 import { hasExactKeys, isRecord } from '@/shared/lib/value'
 
 const STORAGE_PREFIX = 'kk-studio.composer-draft:'
@@ -54,6 +56,31 @@ export function storeComposerDraft(
     } catch {
       // localStorage 可能被浏览器策略整体禁用；草稿仍保留在 React 状态中。
     }
+  }
+}
+
+/** 发送确认后只清理匹配的可持久化正文，保留其他标签页的后续编辑。 */
+export function clearSentComposerDraft(
+  scope: string,
+  message: HarnessUserMessageContentDTO[],
+  storage: Storage = localStorage,
+): void {
+  if (!scope) {
+    return
+  }
+  const sent = message.filter((part) => part.type === 'TEXT' || part.type === 'RESOURCE').map((part) => (
+    part.type === 'TEXT'
+      ? { type: 'TEXT', text: part.text }
+      : { type: 'RESOURCE', blobId: part.blobId, name: part.name, ...(part.imageTier ? { imageTier: part.imageTier } : {}) }
+  ))
+  const stored = partsToMessageContents(loadStoredComposerDraft(scope, storage))
+  if (JSON.stringify(stored) !== JSON.stringify(sent)) {
+    return
+  }
+  try {
+    storage.removeItem(composerDraftStorageKey(scope))
+  } catch {
+    // localStorage 清理是 best-effort。
   }
 }
 

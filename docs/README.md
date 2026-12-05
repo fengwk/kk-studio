@@ -40,6 +40,7 @@
 | --- | --- |
 | [Harness Runtime](modules/harness-runtime.md) | Session、Entry Tree、Thread、Invocation、Work 和 Processor 如何推进 Agent？Tool、Contributor 与内置工具约定什么契约？ |
 | [Harness Agent Builtin](modules/harness-agent-builtin.md) | Builtin Driver 如何冻结并物化模型请求、推进 MODEL Work、处理流式、重试、模型组与自动压缩？ |
+| [Local Agent](modules/local-agent.md) | 如何通过宿主 journal 对账，以及如何区分逻辑终态与进程退出？ |
 | [Platform：Harness 持久化与调度](modules/platform.md#harness-持久化与调度) | Runtime 状态如何映射到 PostgreSQL，并通过 claim、lease 和 realtime 恢复？ |
 | [Harness Model](modules/harness-model.md) | 模型契约、Provider 请求、SSE、reasoning replay、用量与计价和上游错误如何处理？ |
 | [内置工具与异步委派](modules/builtin-tools.md) | 文件与技能资源读取、LSP 生命周期和持久 task 委派使用什么统一契约？ |

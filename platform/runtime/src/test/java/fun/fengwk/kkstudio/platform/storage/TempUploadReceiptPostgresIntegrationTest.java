@@ -21,6 +21,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
+import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogRuntime;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageUploadRepository;
 import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
@@ -50,6 +51,7 @@ class TempUploadReceiptPostgresIntegrationTest extends PostgresSpringTestSupport
   @MockitoBean private ChatSpaceAccess access;
   // The platform-only context does not have the product ports used by unrelated execution calls.
   @MockitoBean private ChatSpaceRelations relations;
+  @MockitoBean private PluginCatalogRuntime pluginCatalog;
   @MockitoBean private StorageMaintenance maintenance;
 
   private final UUID owner = UUID.randomUUID();

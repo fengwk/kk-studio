@@ -73,6 +73,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
+import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionDeletionOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
@@ -167,6 +168,8 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
     context.registerBean(SessionInitialSettings.class, this::mockSettings);
     context.registerBean(BuiltinHostPreparation.class, this::mockHostPreparation);
     context.registerBean(HarnessCommandAcceptanceOrchestrator.class, this::mockAcceptance);
+    context.registerBean(
+        ModelImageCountLimitResolver.class, () -> mock(ModelImageCountLimitResolver.class));
     context.refresh();
 
     jdbc = context.getBean(JdbcClient.class);
@@ -317,7 +320,7 @@ class ChatSpaceSchedulesPostgresIntegrationTest {
   private HarnessCommandAcceptanceOrchestrator mockAcceptance() {
     HarnessCommandAcceptanceOrchestrator acceptance =
         mock(HarnessCommandAcceptanceOrchestrator.class);
-    when(acceptance.submitTurn(any(), any()))
+    when(acceptance.submitTurn(any(), any(), any()))
         .thenAnswer(
             invocation ->
                 harness.submitTurn(invocation.getArgument(0), AcceptancePreflight.IDENTITY));

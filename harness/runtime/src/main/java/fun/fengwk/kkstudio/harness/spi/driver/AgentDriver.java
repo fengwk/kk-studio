@@ -87,6 +87,16 @@ public interface AgentDriver {
       EntryPath candidatePath,
       CompactionPreparation preparation);
 
+  /** Resolves a candidate using this Driver's private read view in the planning transaction. */
+  default TurnResolution resolveTurn(
+      UUID rootSessionId,
+      ThreadState thread,
+      EntryPath candidatePath,
+      CompactionPreparation preparation,
+      DriverStorage storage) {
+    return resolveTurn(rootSessionId, thread, candidatePath, preparation);
+  }
+
   /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */
   LockedDriverState readState(DriverStorage storage, ThreadState thread, EntryCurrentState state);
 

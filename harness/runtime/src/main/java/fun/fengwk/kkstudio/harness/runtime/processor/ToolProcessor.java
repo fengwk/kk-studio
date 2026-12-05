@@ -267,7 +267,8 @@ public final class ToolProcessor implements AutoCloseable {
             claim,
             preflight.scope().threadId(),
             Math.addExact(preflight.attempt(), 1),
-            preflight.request());
+            preflight.request(),
+            preflight.scope().turnStartEntryId());
     if (!ticket.attach(execution)) {
       execution.abandon();
       return executions.isClosed()
@@ -374,7 +375,8 @@ public final class ToolProcessor implements AutoCloseable {
             claim,
             dispatched.scope().threadId(),
             Math.addExact(dispatched.attempt(), 1),
-            dispatched.request());
+            dispatched.request(),
+            dispatched.scope().turnStartEntryId());
     if (!ticket.attach(execution)) {
       execution.abandon();
       return executions.isClosed()
@@ -463,7 +465,12 @@ public final class ToolProcessor implements AutoCloseable {
       ToolPrepare.Step.Reattach reattach,
       ClaimAdmissionGuard.Ticket<ToolExecution> ticket) {
     ToolExecution execution =
-        newExecution(claim, reattach.threadId(), reattach.attempt(), reattach.request());
+        newExecution(
+            claim,
+            reattach.threadId(),
+            reattach.attempt(),
+            reattach.request(),
+            reattach.remoteFact().turnStartEntryId());
     if (!ticket.attach(execution)) {
       execution.abandon();
       return executions.isClosed()
@@ -551,13 +558,18 @@ public final class ToolProcessor implements AutoCloseable {
   }
 
   private ToolExecution newExecution(
-      ClaimedWork claim, UUID threadId, int attempt, ToolInvocationRequest request) {
+      ClaimedWork claim,
+      UUID threadId,
+      int attempt,
+      ToolInvocationRequest request,
+      UUID turnStartEntryId) {
     return new ToolExecution(
         store,
         realtimeEventSink,
         claim,
         threadId,
         attempt,
+        turnStartEntryId,
         request,
         executionConfig(),
         clock,

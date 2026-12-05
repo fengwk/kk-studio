@@ -19,4 +19,6 @@ public sealed interface AgentMessageContent
         ToolCallMessageContent,
         ToolResultMessageContent,
         ResourceMessageContent,
+        TempFileMessageContent,
+        TempReceiptMessageContent,
         AttachmentMessageContent {}

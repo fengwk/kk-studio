@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization.Grant;
+import fun.fengwk.kkstudio.platform.orchestration.ModelImageCountLimitResolver;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 import fun.fengwk.kkstudio.work.DurableWorkStore;
 import fun.fengwk.kkstudio.work.WorkClaim;
@@ -72,6 +73,7 @@ public class ChatSpaceSchedules {
   private final ObjectProvider<BuiltinHostPreparation> host;
   private final ObjectProvider<HarnessRuntime> harness;
   private final ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance;
+  private final ObjectProvider<ModelImageCountLimitResolver> imageLimits;
   private final DurableWorkStore work;
   private final TransactionTemplate writes;
   private final TransactionTemplate runTransactions;
@@ -87,6 +89,7 @@ public class ChatSpaceSchedules {
       ObjectProvider<BuiltinHostPreparation> host,
       ObjectProvider<HarnessRuntime> harness,
       ObjectProvider<HarnessCommandAcceptanceOrchestrator> acceptance,
+      ObjectProvider<ModelImageCountLimitResolver> imageLimits,
       JdbcClient jdbc,
       PlatformTransactionManager transactions,
       NotificationBus notifications) {
@@ -99,6 +102,7 @@ public class ChatSpaceSchedules {
     this.host = host;
     this.harness = harness;
     this.acceptance = acceptance;
+    this.imageLimits = imageLimits;
     this.notifications = notifications;
     this.work = new DurableWorkStore(WORK_TYPE, jdbc, transactions, notifications);
     this.writes = new TransactionTemplate(transactions);
@@ -463,7 +467,10 @@ public class ChatSpaceSchedules {
                         prepared,
                         currentGrant.placement(),
                         currentGrant.authorizationSource());
-                var receipt = acceptance.getObject().submitTurn(start, null);
+                var receipt =
+                    acceptance
+                        .getObject()
+                        .submitTurn(start, imageLimits.getObject().resolve(prepared), null);
                 Instant after = repository.now();
                 Instant next = claim == null ? null : following(current, after);
                 var record =

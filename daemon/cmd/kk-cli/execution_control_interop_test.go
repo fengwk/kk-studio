@@ -17,6 +17,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 	"github.com/fengwk/kk-studio/daemon/internal/temp"
+	"github.com/fengwk/kk-studio/daemon/internal/transport"
 )
 
 // Java owns one authenticated-session fixture; this peer uses the real runtime, IPC and shell.
@@ -79,7 +80,13 @@ func TestExecutionControlPeer(t *testing.T) {
 	}
 	mcpServers := hostmcp.New(ctx)
 	defer mcpServers.Close()
-	forwarder.attach(executionTools(core.ForwardExecution, mcpServers, storage, data))
+	policy, err := transport.NewProxyPolicy("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	networks := newNetworkRuntimeStore(transport.NewNetworkRuntime(policy))
+	defer networks.close()
+	forwarder.attach(executionTools(core.ForwardExecution, core.ForwardPluginTransfer, networks, mcpServers, storage, data))
 	if err := core.Run(ctx); err != nil {
 		t.Fatal(err)
 	}
