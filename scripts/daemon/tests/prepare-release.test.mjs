@@ -67,7 +67,7 @@ test('prepare-release gates reproducible archives on the managed overlay and pre
   }
   const runtime = path.join(fixture, 'runtime.tar.gz')
   const ripgrep = 'lib/vscode/node_modules/@vscode/ripgrep-universal'
-  const runtimeFiles = ['entry.js', `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`]
+  const runtimeFiles = ['entry.js', 'lib/node.exe', `${ripgrep}/package.json`, `${ripgrep}/lib/index.js`, `${ripgrep}/bin/win32-x64/rg.exe`]
   writeTarGz(runtime, runtimeFiles.map((file) => ({ name: `code-server/${file}`, content: `fixture ${file}\n` })))
   write('LICENSE', 'fixture license\n')
   write('daemon/THIRD_PARTY_NOTICES', 'fixture notices\n')
@@ -78,10 +78,18 @@ test('prepare-release gates reproducible archives on the managed overlay and pre
     url: 'https://github.com/fengwk/code-server/releases/download/fixture/runtime.tar.gz',
     sha256: digest(readFileSync(runtime)),
   }
-  write('daemon/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset } }))
+  const nodeLicense = 'fixture Node license\n'
+  const localAgentNode = {
+    source: 'code-server', version: '24.22.1', licenseSha256: digest(nodeLicense),
+    licenseUrl: 'https://raw.githubusercontent.com/nodejs/node/v24.22.1/LICENSE',
+  }
+  write('node-LICENSE', nodeLicense)
+  write('daemon/runtime-manifest.json', JSON.stringify({ codeServerVersion: 'fixture', codeServer: { 'windows-amd64': asset }, localAgentNode }))
+  for (const file of ['package.json', 'package-lock.json', 'main.mjs']) write(`daemon/localagent-bridge/${file}`, 'fixture\n')
+  write('bin/npm', '#!/usr/bin/env bash\nset -eu\ncase "$1" in ci) test "$2" = --ignore-scripts;; run) test "$2" = build; mkdir dist; printf fixture > dist/bridge.mjs;; *) exit 1;; esac\n', { mode: 0o755 })
   // Fake the overlay CLI to check ordering and failure propagation with a synthetic tarball.
   write('bin/go', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != -o ]; do shift; done\nprintf fixture > "$2"\nchmod +x "$2"\n', { mode: 0o755 })
-  write('bin/curl', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != --output ]; do shift; done\ncp "$FIXTURE_RUNTIME" "$2"\n', { mode: 0o755 })
+  write('bin/curl', '#!/usr/bin/env bash\nset -eu\nwhile [ "$1" != --output ]; do shift; done\ncase "$3" in https://raw.githubusercontent.com/*) cp "$FIXTURE_NODE_LICENSE" "$2";; *) cp "$FIXTURE_RUNTIME" "$2";; esac\n', { mode: 0o755 })
   write('bin/python3', `#!/usr/bin/env bash
 set -eu
 [[ "$#" -eq 4 && "$1" = -B && "$2" = "$KK_STUDIO_REPO_ROOT/scripts/dev/preview/vscode-theme/build_managed.py" ]]
@@ -99,12 +107,16 @@ printf '{"mappedColors":1}\\n'
     NODE_BIN: process.execPath,
     PATH: `${path.join(fixture, 'bin')}${path.delimiter}${process.env.PATH}`,
     FIXTURE_RUNTIME: runtime,
+    FIXTURE_NODE_LICENSE: path.join(fixture, 'node-LICENSE'),
     FIXTURE_OVERLAY_FAIL: 'no',
     ...env,
   })
   const badInput = build({ FIXTURE_RUNTIME: path.join(fixture, 'invalid-runtime.tar.gz') })
   assert.equal(badInput.status, 1)
   assert.match(badInput.stderr, /code-server SHA256 mismatch/)
+  const badLicense = build({ FIXTURE_NODE_LICENSE: runtime })
+  assert.equal(badLicense.status, 1)
+  assert.match(badLicense.stderr, /Node license SHA256 mismatch/)
   const failedOverlay = build({ FIXTURE_OVERLAY_FAIL: 'yes' })
   assert.equal(failedOverlay.status, 42)
   assert.match(failedOverlay.stderr, /fixture overlay failed/)
@@ -122,6 +134,8 @@ printf '{"mappedColors":1}\\n'
     for (const file of [...runtimeFiles, 'overlay.marker']) {
       assert.ok(members.includes(`runtime/code-server/${file}`), `archive is missing ${file}`)
     }
+    assert.ok(members.includes('runtime/localagent/bridge.mjs'))
+    assert.ok(members.includes('runtime/localagent/LICENSE.node'))
     const bytes = readFileSync(output)
     assert.equal(bytes.readUInt32LE(4), 0, 'gzip must omit the timestamp')
     const sha = digest(bytes)
@@ -129,6 +143,7 @@ printf '{"mappedColors":1}\\n'
     const metadata = JSON.parse(readFileSync(output.replace(/\.tar\.gz$/, '.json'), 'utf8'))
     assert.deepEqual(metadata.runtimeOverlay, { mappedColors: 1 })
     assert.equal(metadata.codeServerUpstreamSha256, asset.sha256)
+    assert.deepEqual(metadata.localAgentNode, localAgentNode)
     assert.equal(metadata.artifactSha256, sha)
     return sha
   }

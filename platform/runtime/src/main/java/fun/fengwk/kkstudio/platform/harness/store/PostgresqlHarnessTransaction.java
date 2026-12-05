@@ -165,6 +165,14 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
     return locks.isLocked(key);
   }
 
+  boolean hasLockedTree(UUID rootThreadId) {
+    return locks.hasLockedTree(rootThreadId);
+  }
+
+  void recordNewRootThreadLock(UUID threadId) {
+    locks.recordNewRootThreadLock(threadId);
+  }
+
   boolean hasLockedTrees() {
     return locks.hasLockedTrees();
   }

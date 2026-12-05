@@ -23,6 +23,8 @@ import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempReceiptMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -237,8 +239,16 @@ final class AgentMessageContentJsonCodec {
         putNullableInt(node, "displayWidth", value.displayWidth());
         putNullableInt(node, "displayHeight", value.displayHeight());
       }
-      case AttachmentMessageContent value -> throw new IllegalArgumentException(
+      case TempFileMessageContent value -> {
+        node.put("type", "temp_file");
+        node.put("receiptId", value.receiptId().toString());
+        node.put("name", value.name());
+        node.put("relativePath", value.relativePath());
+      }
+      case AttachmentMessageContent ignored -> throw new IllegalArgumentException(
           "attachment content is transient and must never be persisted");
+      case TempReceiptMessageContent ignored -> throw new IllegalArgumentException(
+          "Temp receipt proof must be consumed before persistence");
     }
     return node;
   }
@@ -251,6 +261,13 @@ final class AgentMessageContentJsonCodec {
     }
     String type = typeNode.stringValue();
     return switch (type) {
+      case "temp_file" -> {
+        requireFields(node, orderedSet("type", "receiptId", "name", "relativePath"), "content");
+        yield new TempFileMessageContent(
+            Uuids.parseCanonical(requiredText(node, "receiptId", "content"), "content.receiptId"),
+            requiredText(node, "name", "content"),
+            requiredText(node, "relativePath", "content"));
+      }
       case "text" -> {
         requireContentFields(node, TEXT_FIELDS, TEXT_NATIVE_FIELDS);
         // TextMessageContent.text 域约束仅 non-null，decode 必须允许空字符串。

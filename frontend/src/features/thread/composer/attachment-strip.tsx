@@ -71,9 +71,11 @@ export function AttachmentStrip({
             : upload.status === 'complete_unknown'
               ? t('ai.runtime.composer.completeUnknown')
               : upload.status === 'failed'
-                ? t('ai.runtime.composer.uploadFailed')
+                ? upload.temp?.error === 'OFFLINE' ? t('workspace.offline')
+                  : ['EXPIRED', 'REMOVED', 'UNAVAILABLE'].includes(upload.temp?.error ?? '')
+                    ? t('ai.runtime.message.resourceUnavailable') : t('ai.runtime.composer.uploadFailed')
                 : formatByteCount(upload.sizeBytes)
-        const isImage = mediaKindOf(upload.mediaType) === 'image'
+        const isImage = !upload.temp && mediaKindOf(upload.mediaType) === 'image'
         return (
           <div
             key={upload.localId}

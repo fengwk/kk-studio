@@ -37,6 +37,8 @@ import fun.fengwk.kkstudio.platform.harness.configuration.HarnessExecutionAdmiss
 import fun.fengwk.kkstudio.platform.harness.configuration.HarnessRuntimeProperties;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnJournal;
+import fun.fengwk.kkstudio.platform.harness.local.PostgresqlLocalTurnStorage;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
@@ -112,6 +114,23 @@ public class HarnessRuntimeConfiguration {
   @Bean
   public AgentDriver agentDriver(TurnResolver turnResolver, ModelProcessor modelProcessor) {
     return new BuiltinAgentDriver(turnResolver, modelProcessor);
+  }
+
+  @Bean
+  public PostgresqlDriverStorageFactory localTurnStorageFactory() {
+    return PostgresqlLocalTurnStorage.factory();
+  }
+
+  @Bean
+  public AgentDriver localAgentDriver(
+      HarnessStore store,
+      @Qualifier("nodeInstanceId") UUID nodeInstanceId,
+      ObjectProvider<EnvironmentDaemonServer> daemon) {
+    return PostgresqlLocalTurnJournal.driver(
+        store,
+        nodeInstanceId,
+        environment ->
+            daemon.stream().findFirst().flatMap(server -> server.localTurn(environment)));
   }
 
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */

@@ -20,7 +20,8 @@ param(
     [AllowEmptyString()]
     [Alias("Env")][string] $EnvironmentId,
     [AllowEmptyString()]
-    [string] $Version
+    [string] $Version,
+    [switch] $DeleteCardData
 )
 
 Set-StrictMode -Version Latest
@@ -73,7 +74,7 @@ function Write-Usage {
 Usage: .\install.ps1 install -Env <UUID> -Version <version>
        .\install.ps1 update -Env <UUID> -Version <version>
        .\install.ps1 status -Env <UUID>
-       .\install.ps1 uninstall -Env <UUID>
+       .\install.ps1 uninstall -Env <UUID> [-DeleteCardData]
        .\install.ps1 help
 
 One Studio card is one installation. The canonical -EnvironmentId UUID scopes the task, the
@@ -88,7 +89,7 @@ Fixed layout under %USERPROFILE%\.kk-studio\environments\<environment-id>:
   last-operation.json
 Task: kk-cli-<current-user-SID>-<environment-id>
 
-The already-bound card files remain in place; no credentials enter task arguments or environment variables.
+By default the already-bound card files remain in place; no credentials enter task arguments or environment variables.
 The release archive bundles kk-cli and the code-server runtime.
 
 Installation operations are serialized by a kernel lock (install.lock) held by a separate
@@ -104,7 +105,9 @@ Task Scheduler does not capture daemon stdout/stderr; task state is not connecti
 RestartCount/RestartInterval are best effort settings, not Windows Service/systemd supervision.
 
 Uninstall stops and removes only this card's task and program; configuration, credentials,
-skills and other user data remain. It does not delete the Studio card.
+skills and other user data remain by default. Pass -DeleteCardData to explicitly remove this
+card's data while retaining operation-lock files and the bounded diagnostic record. It does not
+delete the Studio card.
 Status exits 0 when Running, 1 when absent, 3 otherwise.
 DAEMON_VERIFY_TIMEOUT_SECONDS=30 and DAEMON_VERIFY_STABLE_SECONDS=3 are nonnegative integers.
 '@ | Write-Host
@@ -414,6 +417,17 @@ function Assert-ScheduledTasksAvailable {
     )) {
         if ($null -eq (Get-Command $name -ErrorAction SilentlyContinue)) {
             Throw-Failure "required ScheduledTasks command is unavailable: $name"
+        }
+    }
+}
+
+function Assert-SupportedInstallBaseline {
+    foreach ($path in @(
+        (Join-Path $script:InstallRoot "daemon.json"),
+        (Join-Path $script:InstallRoot "daemon.token")
+    )) {
+        if (Test-Path -LiteralPath $path) {
+            Throw-Failure "检测到不受支持的旧版全局 Daemon 安装（$path）；未清理或修改旧数据。请先人工确认并迁移后重试。"
         }
     }
 }
@@ -742,7 +756,7 @@ function Assert-OptionSet {
         [Parameter(Mandatory = $true)][string] $ForCommand,
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]] $Allowed
     )
-    foreach ($name in $script:InstallParameterNames) {
+    foreach ($name in ($script:InstallParameterNames + "DeleteCardData")) {
         if ($script:InvocationParameters.ContainsKey($name) -and $Allowed -notcontains $name) {
             Throw-Failure "$ForCommand does not accept -$name"
         }
@@ -1145,9 +1159,33 @@ function Remove-InstalledProgramFromUserPath {
     Remove-Item -LiteralPath $script:PathEntryMarker -Force
 }
 
+function Remove-CardDataItem {
+    param([Parameter(Mandatory = $true)][IO.FileSystemInfo] $Item)
+    if ($Item.PSIsContainer) {
+        # A directory junction is removed without ever enumerating its target, including in PS 5.1.
+        if (($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            [IO.Directory]::Delete($Item.FullName, $false)
+            return
+        }
+        foreach ($child in @(Get-ChildItem -LiteralPath $Item.FullName -Force -ErrorAction Stop)) {
+            Remove-CardDataItem -Item $child
+        }
+    }
+    Remove-Item -LiteralPath $Item.FullName -Force -ErrorAction Stop
+}
+
+function Remove-CardData {
+    # Keep the lock paths and result record until the operation has finished.
+    foreach ($item in @(Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop)) {
+        if (@("daemon.lock", "install.lock", "last-operation.json") -contains $item.Name) { continue }
+        Remove-CardDataItem -Item $item
+    }
+}
+
 function Invoke-InstallCommon {
     param([Parameter(Mandatory = $true)][ValidateSet("install", "update")][string] $Operation)
     Initialize-HostContext
+    Assert-SupportedInstallBaseline
     Assert-Version -Value $Version
     if ($Operation -eq "install") {
         Assert-OptionSet -ForCommand "install" -Allowed $script:InstallParameterNames
@@ -1282,8 +1320,9 @@ function Invoke-Status {
 }
 
 function Invoke-Uninstall {
-    Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId")
+    Assert-OptionSet -ForCommand "uninstall" -Allowed @("EnvironmentId", "DeleteCardData")
     Initialize-HostContext
+    Assert-SupportedInstallBaseline
     if (-not (Test-Path -LiteralPath $script:EnvironmentRoot -PathType Container)) {
         Write-Host "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
         return 0
@@ -1292,6 +1331,9 @@ function Invoke-Uninstall {
     $hasLib = Test-Path -LiteralPath $script:InstalledLib -PathType Container
     # 只有配置/数据而没有任务或程序时无事可做；任务已被移除但 lib 仍残留时仍要完成清理。
     if ($null -eq $task -and -not $hasLib) {
+        if ($DeleteCardData) {
+            Throw-Failure "无法取得卡片操作锁；受管程序不存在，未删除任何卡片数据。" -Action "卸载"
+        }
         Write-Host "KK Studio 环境未安装受管服务。配置、凭据与用户数据均已保留。"
         return 0
     }
@@ -1322,9 +1364,18 @@ function Invoke-Uninstall {
     Remove-Item -LiteralPath $script:InstalledLib -Recurse -Force
     Remove-InstalledProgramFromUserPath
     $script:PhaseCode = "done"
-    Write-Host "KK Studio 环境已卸载，受管服务和程序已移除。"
-    Write-Host ""
-    Write-Host "配置、凭据、技能与用户数据已保留。"
+    if ($DeleteCardData) {
+        $script:SuccessOutput = @(
+            "KK Studio 环境已卸载，受管服务、程序与卡片数据已移除（操作锁文件和诊断记录保留）。"
+        )
+    }
+    else {
+        $script:SuccessOutput = @(
+            "KK Studio 环境已卸载，受管服务和程序已移除。"
+            ""
+            "配置、凭据、技能与用户数据已保留。"
+        )
+    }
     return 0
 }
 
@@ -1359,6 +1410,10 @@ function Invoke-Main {
         if ($script:HelperHeld) {
             # 先清理受管暂存，再写成功结果；任何真实清理或记录错误都不能宣称成功。
             Remove-WorkDirectory
+            if (-not $script:CleanupFailed -and $code -eq 0 -and $Command -eq "uninstall" -and $DeleteCardData) {
+                $script:PhaseCode = "cleanup"
+                Remove-CardData
+            }
             if ($script:CleanupFailed) {
                 [void] (Write-LastOperation -Result "failed" -ErrorCode "cleanup")
                 [Console]::Error.WriteLine("受管暂存未能完全清理；未自动回滚。")

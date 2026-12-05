@@ -517,7 +517,9 @@ class PostgresqlToolLeaseRecoveryContinuationTest {
                       1,
                       OLD_LEASE,
                       ExecutionExitKind.TOOL,
-                      null)
+                      null,
+                      null,
+                      tx.tools().find(toolId).orElseThrow().turnStartEntryId())
                   .executionId();
             });
     UUID oldRemoteExecutionId =

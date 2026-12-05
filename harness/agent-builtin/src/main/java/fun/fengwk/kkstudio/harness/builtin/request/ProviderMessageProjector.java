@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.session.JsonMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.NativeAssistantBlockContent;
 import fun.fengwk.kkstudio.harness.api.session.RedactedThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ResourceMessageContent;
+import fun.fengwk.kkstudio.harness.api.session.TempFileMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.TextMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ThinkingMessageContent;
 import fun.fengwk.kkstudio.harness.api.session.ToolCallMessageContent;
@@ -121,6 +122,9 @@ public final class ProviderMessageProjector {
   }
 
   private ProviderContentBlock projectContent(AgentMessageContent content) {
+    if (content instanceof TempFileMessageContent file) {
+      return new ProviderTextBlock("Attachment path: " + file.relativePath());
+    }
     if (content instanceof TextMessageContent value) {
       return new ProviderTextBlock(value.text(), value.providerBlockData());
     }

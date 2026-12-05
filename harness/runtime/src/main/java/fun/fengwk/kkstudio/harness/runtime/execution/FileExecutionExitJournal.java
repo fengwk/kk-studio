@@ -66,6 +66,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
       Set.of(
           "executionId",
           "threadId",
+          "turnStartEntryId",
           "invocationId",
           "attempt",
           "ownerLeaseToken",
@@ -374,6 +375,11 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
     ObjectNode node = MAPPER.createObjectNode();
     node.put("executionId", record.executionId().toString());
     node.put("threadId", record.threadId().toString());
+    if (record.turnStartEntryId() == null) {
+      node.putNull("turnStartEntryId");
+    } else {
+      node.put("turnStartEntryId", record.turnStartEntryId().toString());
+    }
     node.put("invocationId", record.invocationId().toString());
     node.put("attempt", record.attempt());
     node.put("ownerLeaseToken", record.ownerLeaseToken().toString());
@@ -412,6 +418,11 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
     if (attemptNode == null || !attemptNode.isIntegralNumber() || !attemptNode.canConvertToInt()) {
       throw new IllegalArgumentException("attempt must be an integer");
     }
+    JsonNode turnStartNode = node.get("turnStartEntryId");
+    UUID turnStartEntryId =
+        turnStartNode == null || turnStartNode.isNull()
+            ? null
+            : uuid(turnStartNode, "turnStartEntryId");
     JsonNode parentNode = node.get("parentExecutionId");
     UUID parent =
         parentNode == null || parentNode.isNull() ? null : uuid(parentNode, "parentExecutionId");
@@ -433,6 +444,7 @@ public final class FileExecutionExitJournal implements ExecutionExitJournal {
     return new ExecutionExitJournalRecord(
         uuid(node.get("executionId"), "executionId"),
         uuid(node.get("threadId"), "threadId"),
+        turnStartEntryId,
         uuid(node.get("invocationId"), "invocationId"),
         attemptNode.intValue(),
         uuid(node.get("ownerLeaseToken"), "ownerLeaseToken"),

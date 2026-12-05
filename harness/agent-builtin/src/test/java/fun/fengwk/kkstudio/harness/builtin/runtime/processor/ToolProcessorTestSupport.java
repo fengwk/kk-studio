@@ -991,7 +991,9 @@ public final class ToolProcessorTestSupport {
               attempt,
               ownerLeaseToken,
               ExecutionExitKind.TOOL,
-              null);
+              null,
+              null,
+              tx.tools().find(invocationId).orElseThrow().turnStartEntryId());
         });
   }
 

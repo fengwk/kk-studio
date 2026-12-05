@@ -75,6 +75,7 @@ export function ThreadComposer({
   queuedUserMessages = EMPTY_USER_MESSAGES,
   storageService,
   hashFile,
+  tempUpload,
   focusOnEscape = false,
   onCommandPaletteVisibilityChange,
   active = true,
@@ -120,7 +121,7 @@ export function ThreadComposer({
     markDetached,
     updateImageTier,
     loadImageInputSettings,
-  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, modelName })
+  } = useAttachmentUploads({ storageService, hashFile, onError: handleUploadError, scope, parts, modelName, tempUpload })
   const imageCount = countKnownImages(parts, uploads)
   const [imageBudget, setImageBudget] = useState<{ modelName?: string; limit: number }>()
   const imageLimit = imageBudget?.modelName === modelName ? imageBudget?.limit : undefined
@@ -367,7 +368,7 @@ export function ThreadComposer({
         onNavigateHistory={navigateMessageHistory}
         onFiles={addFilesToDraft}
         onRemoveUpload={handleRemoveUpload}
-        onRetryUpload={retryComplete}
+        onRetryUpload={upload => void retryComplete(upload.localId)}
         onTierChange={handleTierChange}
         onTogglePalette={togglePalette}
         onSend={handleSend}

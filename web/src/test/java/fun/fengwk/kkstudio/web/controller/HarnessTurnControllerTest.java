@@ -121,7 +121,7 @@ class HarnessTurnControllerTest {
           .thenReturn(Optional.of(activeTurn));
     }
     TurnReceipt receipt = new TurnReceipt(id(21), THREAD, 4, TURN);
-    when(acceptance.submitTurn(expectedCommand, null)).thenReturn(receipt);
+    when(acceptance.submitTurn(expectedCommand, null, activeTurn)).thenReturn(receipt);
 
     mockMvc
         .perform(
@@ -139,7 +139,7 @@ class HarnessTurnControllerTest {
         .andExpect(jsonPath("$.turnId").value(TURN.toString()));
 
     verify(authorization).lockActive(ACTOR_ID, THREAD, activeTurn);
-    verify(acceptance).submitTurn(eq(expectedCommand), isNull());
+    verify(acceptance).submitTurn(eq(expectedCommand), isNull(), eq(activeTurn));
   }
 
   @Test
@@ -162,7 +162,7 @@ class HarnessTurnControllerTest {
             grant.authorizationSource());
     when(authorization.lockStart(ACTOR_ID, THREAD, agentId)).thenReturn(grant);
     when(settings.resolve(agentId, ACTOR_ID, null)).thenReturn(activeTurn.agent());
-    when(acceptance.submitTurn(expected, null))
+    when(acceptance.submitTurn(expected, null, null))
         .thenReturn(new TurnReceipt(id(21), THREAD, 1, TURN));
 
     mockMvc
@@ -181,7 +181,7 @@ class HarnessTurnControllerTest {
     var order = inOrder(authorization, settings, acceptance);
     order.verify(authorization).lockStart(ACTOR_ID, THREAD, agentId);
     order.verify(settings).resolve(agentId, ACTOR_ID, null);
-    order.verify(acceptance).submitTurn(expected, null);
+    order.verify(acceptance).submitTurn(expected, null, null);
   }
 
   @Test

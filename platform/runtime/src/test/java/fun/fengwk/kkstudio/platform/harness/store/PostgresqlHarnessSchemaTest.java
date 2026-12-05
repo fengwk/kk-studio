@@ -112,6 +112,7 @@ class PostgresqlHarnessSchemaTest {
         List.of(
             "execution_id",
             "thread_id",
+            "turn_start_entry_id",
             "invocation_id",
             "attempt",
             "owner_lease_token",

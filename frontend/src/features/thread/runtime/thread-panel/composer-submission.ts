@@ -23,7 +23,7 @@ export function countKnownImages(parts: ComposerPart[], uploads: AttachmentUploa
       return false
     }
     const { record, imageTier } = attachmentSource(part, uploads)
-    return record ? mediaKindOf(record.mediaType) === 'image' : imageTier != null
+    return record ? !record.temp && mediaKindOf(record.mediaType) === 'image' : imageTier != null
   }).length
 }
 
@@ -42,6 +42,9 @@ export function resolveSubmissionPayload(
       return part
     }
     const { record, imageTier } = attachmentSource(part, uploads)
+    if (record?.temp?.receiptId) {
+      return { ...part, tempReceiptId: record.temp.receiptId }
+    }
     if (record?.uploadId) {
       return {
         ...part,

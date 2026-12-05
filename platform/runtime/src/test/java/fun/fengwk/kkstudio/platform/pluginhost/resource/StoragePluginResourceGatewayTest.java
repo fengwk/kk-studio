@@ -55,6 +55,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -459,6 +460,25 @@ class StoragePluginResourceGatewayTest {
     assertEquals((long) pngData.length, captor.getValue().getSizeBytes());
     assertEquals("image/png", captor.getValue().getMediaType());
     assertTempDirClean();
+  }
+
+  @Test
+  void successfulGatewayStagingIsRecordedInTheActiveResourceScope() throws IOException {
+    URI uri = URI.create("https://media.example.com/pic.png");
+    UUID uploadId = UUID.randomUUID();
+    UUID blobId = UUID.randomUUID();
+    UUID sessionId = UUID.randomUUID();
+    mockReserveReady(uploadId, blobId);
+    byte[] pngData = createPngData(128);
+    transport.setGetResponse(
+        200, Map.of("content-length", List.of(String.valueOf(pngData.length))), pngData);
+
+    try (PluginResourceScope scope = PluginResourceScope.enter(sessionId, Set.of())) {
+      ResourceRef staged = stageRemoteMedia(uri, PluginMediaFamily.IMAGE, "pic.png");
+
+      assertEquals(ResourceRef.blobUploadUri(uploadId), staged.uri());
+      assertEquals(Set.of(uploadId), scope.stagedOutputIds());
+    }
   }
 
   /** 下载过程中超过 requestTimeout 预算时，必须抛出超时异常且清理临时文件。 */

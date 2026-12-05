@@ -73,6 +73,7 @@ public final class ModelExecution
   private final UUID invocationId;
   private final UUID executionId = UUID.randomUUID();
   private final UUID threadId;
+  private final UUID turnStartEntryId;
   private final int attempt;
 
   /** PREPARED 之后、登记事务提交后由生命周期端口返回的物理句柄。 */
@@ -140,6 +141,89 @@ public final class ModelExecution
       RealtimeEventSink realtimeEventSink,
       ClaimedWork claim,
       UUID threadId,
+      UUID turnStartEntryId,
+      int attempt,
+      boolean ownerSettledSummary,
+      List<ToolBinding> bindings,
+      ModelProcessorConfig config,
+      String providerName,
+      boolean groupInvocation,
+      Clock clock,
+      ScheduledExecutorService scheduler,
+      Executor heartbeatWorker,
+      Executor flushExecutor,
+      Consumer<ModelExecution> ownerRelease,
+      LocalExecutionLifecycle lifecycle) {
+    this(
+        store,
+        gateway,
+        realtimeEventSink,
+        claim,
+        threadId,
+        turnStartEntryId,
+        attempt,
+        ownerSettledSummary,
+        bindings,
+        config,
+        providerName,
+        groupInvocation,
+        clock,
+        scheduler,
+        heartbeatWorker,
+        flushExecutor,
+        ownerRelease,
+        System::nanoTime,
+        lifecycle);
+  }
+
+  public ModelExecution(
+      HarnessStore store,
+      ModelGateway gateway,
+      RealtimeEventSink realtimeEventSink,
+      ClaimedWork claim,
+      UUID threadId,
+      int attempt,
+      boolean ownerSettledSummary,
+      List<ToolBinding> bindings,
+      ModelProcessorConfig config,
+      String providerName,
+      boolean groupInvocation,
+      Clock clock,
+      ScheduledExecutorService scheduler,
+      Executor heartbeatWorker,
+      Executor flushExecutor,
+      Consumer<ModelExecution> ownerRelease,
+      LongSupplier nanoTime,
+      LocalExecutionLifecycle lifecycle) {
+    this(
+        store,
+        gateway,
+        realtimeEventSink,
+        claim,
+        threadId,
+        null,
+        attempt,
+        ownerSettledSummary,
+        bindings,
+        config,
+        providerName,
+        groupInvocation,
+        clock,
+        scheduler,
+        heartbeatWorker,
+        flushExecutor,
+        ownerRelease,
+        nanoTime,
+        lifecycle);
+  }
+
+  public ModelExecution(
+      HarnessStore store,
+      ModelGateway gateway,
+      RealtimeEventSink realtimeEventSink,
+      ClaimedWork claim,
+      UUID threadId,
+      UUID turnStartEntryId,
       int attempt,
       boolean ownerSettledSummary,
       List<ToolBinding> bindings,
@@ -159,6 +243,7 @@ public final class ModelExecution
     this.claim = Objects.requireNonNull(claim, "claim");
     this.invocationId = claim.target().id();
     this.threadId = Objects.requireNonNull(threadId, "threadId");
+    this.turnStartEntryId = turnStartEntryId;
     this.attempt = attempt;
     this.ownerRelease = Objects.requireNonNull(ownerRelease, "ownerRelease");
     this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
@@ -314,6 +399,7 @@ public final class ModelExecution
               new LocalExecutionIdentity(
                   executionId,
                   threadId,
+                  turnStartEntryId,
                   invocationId,
                   attempt,
                   claim.leaseToken(),
@@ -353,7 +439,9 @@ public final class ModelExecution
               attempt,
               claim.leaseToken(),
               ExecutionExitKind.DRIVER,
-              null);
+              null,
+              null,
+              model.turnStartEntryId());
         });
   }
 

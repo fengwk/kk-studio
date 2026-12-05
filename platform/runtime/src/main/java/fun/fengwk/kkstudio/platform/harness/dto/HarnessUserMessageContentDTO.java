@@ -10,6 +10,9 @@ import org.jspecify.annotations.Nullable;
 @JsonSubTypes({
   @JsonSubTypes.Type(value = HarnessUserMessageContentDTO.TextDTO.class, name = "TEXT"),
   @JsonSubTypes.Type(value = HarnessUserMessageContentDTO.AttachmentDTO.class, name = "ATTACHMENT"),
+  @JsonSubTypes.Type(
+      value = HarnessUserMessageContentDTO.TempAttachmentDTO.class,
+      name = "TEMP_ATTACHMENT"),
   @JsonSubTypes.Type(value = HarnessUserMessageContentDTO.ResourceDTO.class, name = "RESOURCE")
 })
 public sealed interface HarnessUserMessageContentDTO {
@@ -22,6 +25,10 @@ public sealed interface HarnessUserMessageContentDTO {
   @JsonTypeName("ATTACHMENT")
   record AttachmentDTO(String uploadId, @Nullable HarnessImageInputTier imageTier)
       implements HarnessUserMessageContentDTO {}
+
+  /** A Temp attachment is named only by its Studio receipt, never by a host path. */
+  @JsonTypeName("TEMP_ATTACHMENT")
+  record TempAttachmentDTO(String receiptId) implements HarnessUserMessageContentDTO {}
 
   /** 既有 blob 资源；{@code preview} 为前端展示用的可空预览文本，{@code imageTier} 只对图片有意义。 */
   @JsonTypeName("RESOURCE")

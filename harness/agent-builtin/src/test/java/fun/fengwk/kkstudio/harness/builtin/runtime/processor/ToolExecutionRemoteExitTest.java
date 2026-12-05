@@ -205,6 +205,7 @@ class ToolExecutionRemoteExitTest {
         claim,
         support.baseline.threadId(),
         1,
+        support.baseline.turnStartEntryId(),
         support.request,
         new ToolProcessorConfig(
             ToolProcessorTestSupport.LEASE_CONFIG_PROVIDER,

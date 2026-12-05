@@ -45,12 +45,14 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
     tx.updateJdbc(
         """
         insert into harness_execution_exit (
-            execution_id, thread_id, invocation_id, attempt, owner_lease_token, kind,
-            parent_execution_id, environment_id, state, registered_at, confirmed_at, abandoned_at
-        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            execution_id, thread_id, turn_start_entry_id, invocation_id, attempt,
+            owner_lease_token, kind, parent_execution_id, environment_id, state,
+            registered_at, confirmed_at, abandoned_at
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         fact.executionId(),
         fact.threadId(),
+        fact.turnStartEntryId(),
         fact.invocationId(),
         fact.attempt(),
         fact.ownerLeaseToken(),

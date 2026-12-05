@@ -88,6 +88,36 @@ public class TempUploadReceiptService {
     return receipt.reference();
   }
 
+  /** Requires the receipt to have been accepted into this existing Session. */
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Reference authorizeArchive(UUID actorId, UUID spaceId, UUID sessionId, UUID receiptId) {
+    Reference reference = authorizeRead(actorId, spaceId, receiptId);
+    requireArchivedSource(
+        receipts.findActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable),
+        sessionId);
+    return reference;
+  }
+
+  /**
+   * Rechecks expiry after the slow host/object transfer, under locks in the archive transaction.
+   */
+  @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
+  public void lockArchiveSource(UUID sessionId, UUID receiptId) {
+    // SELECT's deadline predicate may have been sampled before waiting for the row lock.
+    receipts.lockActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
+    requireArchivedSource(
+        receipts.findActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable),
+        sessionId);
+  }
+
+  private static void requireArchivedSource(TempUploadReceipt receipt, UUID sessionId) {
+    if (!receipt.consumed()
+        || !sessionId.equals(receipt.registration().binding().harnessSessionId())) {
+      throw DomainException.forbidden(
+          "TEMP_ARCHIVE_SCOPE", "Temp attachment does not belong to this Session");
+    }
+  }
+
   private static DomainException unavailable() {
     return DomainException.notFoundReason(
         "TEMP_RECEIPT_UNAVAILABLE", "Temp receipt is expired or missing");

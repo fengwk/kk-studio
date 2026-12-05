@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
 import type { StorageService } from '@/features/thread/composer'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
@@ -43,6 +44,7 @@ export interface ThreadComposerProps {
   queuedUserMessages?: readonly (string | ComposerHistoryMessage)[]
   storageService?: StorageService
   hashFile?: HashFile
+  tempUpload?: TempAttachmentUpload | null
   /** 当前交互作用域是否允许全局 Escape 把焦点恢复到此 Composer。 */
   focusOnEscape?: boolean
   /** 命令面板可见性变化轻量通知（只在 open 变化时回调，不发起网络请求）。 */

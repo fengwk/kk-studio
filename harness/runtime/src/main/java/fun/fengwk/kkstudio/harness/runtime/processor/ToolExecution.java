@@ -75,6 +75,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
   private final UUID invocationId;
   private final UUID executionId = UUID.randomUUID();
   private final UUID threadId;
+  private final UUID turnStartEntryId;
   private final int attempt;
 
   /** PREPARED 之后、登记事务提交后由生命周期端口返回的物理句柄。 */
@@ -120,6 +121,40 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
       LocalExecutionLifecycle lifecycle,
       ExecutionExitConfirmer exitConfirmer,
       ToolResultHistoryMaterializer toolResultHistoryMaterializer) {
+    this(
+        store,
+        realtimeEventSink,
+        claim,
+        threadId,
+        attempt,
+        null,
+        request,
+        config,
+        clock,
+        scheduler,
+        heartbeatWorker,
+        ownerRelease,
+        lifecycle,
+        exitConfirmer,
+        toolResultHistoryMaterializer);
+  }
+
+  public ToolExecution(
+      HarnessStore store,
+      RealtimeEventSink realtimeEventSink,
+      ClaimedWork claim,
+      UUID threadId,
+      int attempt,
+      UUID turnStartEntryId,
+      ToolInvocationRequest request,
+      ToolProcessorConfig config,
+      Clock clock,
+      ScheduledExecutorService scheduler,
+      Executor heartbeatWorker,
+      Consumer<ToolExecution> ownerRelease,
+      LocalExecutionLifecycle lifecycle,
+      ExecutionExitConfirmer exitConfirmer,
+      ToolResultHistoryMaterializer toolResultHistoryMaterializer) {
     this.store = Objects.requireNonNull(store, "store");
     this.lifecycle = Objects.requireNonNull(lifecycle, "lifecycle");
     this.exitConfirmer = Objects.requireNonNull(exitConfirmer, "exitConfirmer");
@@ -127,6 +162,7 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
     this.claim = Objects.requireNonNull(claim, "claim");
     this.invocationId = claim.target().id();
     this.threadId = threadId;
+    this.turnStartEntryId = turnStartEntryId;
     this.attempt = attempt;
     this.request = Objects.requireNonNull(request, "request");
     this.config = Objects.requireNonNull(config, "config");
@@ -286,7 +322,13 @@ public final class ToolExecution implements ClaimAdmissionGuard.GuardedExecution
 
   private LocalExecutionIdentity localIdentity() {
     return new LocalExecutionIdentity(
-        executionId, threadId, invocationId, attempt, claim.leaseToken(), ExecutionExitKind.TOOL);
+        executionId,
+        threadId,
+        turnStartEntryId,
+        invocationId,
+        attempt,
+        claim.leaseToken(),
+        ExecutionExitKind.TOOL);
   }
 
   private ProcessResult launch(ToolGateway.Run run, LocalExecutionHandle handle) {

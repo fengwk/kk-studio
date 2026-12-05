@@ -20,6 +20,7 @@ export type ComposerPart =
       type: 'attachment'
       partId: string
       uploadId: string
+      tempReceiptId?: string
       filename: string
       imageTier?: ImageInputTier
     }
@@ -198,6 +199,7 @@ export function partsToMessageContents(parts: ComposerPart[]): HarnessUserMessag
       return { type: 'TEXT', text: part.text }
     }
     if (part.type === 'attachment') {
+      if (part.tempReceiptId) return { type: 'TEMP_ATTACHMENT', receiptId: part.tempReceiptId }
       return {
         type: 'ATTACHMENT',
         uploadId: part.uploadId,

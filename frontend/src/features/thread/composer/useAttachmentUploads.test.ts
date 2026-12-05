@@ -3,10 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
 import type { StorageUploadDTO } from '@/shared/api/generated/contracts'
 import type { StorageService } from '@/shared/api/storage-service'
-import { createAttachmentPart } from '@/features/thread/composer/composer-parts'
+import { createAttachmentPart, partsToMessageContents } from '@/features/thread/composer/composer-parts'
+import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel/composer-submission'
+import { TempFileError } from '@/platform/mux/tempFile'
 import { loadUnknownUploads, persistPendingUnknownUpload } from '@/features/thread/composer/composer-draft'
 import { createWorkerHasher } from '@/shared/lib/upload-file'
 import { scaleImageFile } from '@/shared/lib/image-scaler'
+import type { TempAttachmentUpload } from './temp-attachments'
 vi.mock('@/shared/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/shared/api/client')>()
   return {
@@ -81,6 +84,28 @@ describe('Attachment uploads lifecycle & safety', () => {
 
   afterEach(() => {
     localStorage.clear()
+  })
+
+  it('keeps the original file and operation through offline retry and emits only the Temp receipt', async () => {
+    const service = createFakeStorageService()
+    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const upload = vi.fn<TempAttachmentUpload>()
+      .mockRejectedValueOnce(new TempFileError('OFFLINE'))
+      .mockImplementationOnce(async (_id, _file, progress) => { progress(0.5); return receiptId })
+    const file = new File(['original bytes'], 'photo.webp', { type: 'image/webp' })
+    const { result } = renderHook(() => useAttachmentUploads({ storageService: service, tempUpload: upload }))
+    let localId = ''
+    act(() => { localId = result.current.addFiles([file])[0]!.localId })
+    await vi.waitFor(() => expect(result.current.uploads[0]?.temp).toEqual({ error: 'OFFLINE' }))
+    await act(async () => { await result.current.retryComplete(localId) })
+    expect(upload.mock.calls.map(([id, bytes, , , retry]) => [id, bytes, retry])).toEqual([
+      [localId, file, false], [localId, file, true],
+    ])
+    expect(service.reserveUpload).not.toHaveBeenCalled()
+    const parts = [createAttachmentPart(localId, file.name)]
+    expect(partsToMessageContents(resolveSubmissionPayload(parts, result.current.uploads))).toEqual([
+      { type: 'TEMP_ATTACHMENT', receiptId },
+    ])
   })
 
   it('uploads scaled image bytes with consistent image facts and resizes tier changes from the source file', async () => {

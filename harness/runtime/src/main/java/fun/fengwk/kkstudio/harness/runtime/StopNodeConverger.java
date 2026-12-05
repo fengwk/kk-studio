@@ -123,7 +123,7 @@ final class StopNodeConverger {
             ? node.thread()
             : StopTurnWrites.materializeQueuedNotifications(
                 tx, node.thread(), queuedNotifications, now);
-    driver.completeStop(stoppedThread, DriverCommits.of(tx, driver.id(), facts.thread().id()));
+    driver.completeStop(node.thread(), DriverCommits.of(tx, driver.id(), facts.thread().id()));
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(

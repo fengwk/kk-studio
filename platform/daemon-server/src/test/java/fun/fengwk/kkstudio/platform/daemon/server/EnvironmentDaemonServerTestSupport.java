@@ -1002,6 +1002,11 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     @Override
+    public void finish() {
+      close();
+    }
+
+    @Override
     public void close() {
       closed = true;
     }
