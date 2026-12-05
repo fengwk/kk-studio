@@ -26,10 +26,10 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadSnapshot;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolFileMutationOrder;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.codec.HistoryEntryPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.HistoryPayloadMapper;
 import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
 import fun.fengwk.kkstudio.harness.codec.ToolApprovalJsonCodec;
+import fun.fengwk.kkstudio.harness.runtime.history.VisibleHistory;
 import fun.fengwk.kkstudio.harness.tool.codec.ToolResultJsonCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.HarnessExecutionSelectionDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessActiveAssistantOutputDTO;
@@ -64,8 +64,6 @@ import java.util.function.Function;
 /** Harness Runtime domain 事实到严格 HTTP DTO 的响应投影。 */
 public final class HarnessRuntimeResponseMapper {
 
-  private static final HistoryEntryPayloadJsonCodec ENTRY_PAYLOADS =
-      new HistoryEntryPayloadJsonCodec();
   private static final ThreadCommandPayloadJsonCodec COMMAND_PAYLOADS =
       new ThreadCommandPayloadJsonCodec();
   private static final ToolApprovalJsonCodec TOOL_APPROVALS = new ToolApprovalJsonCodec();
@@ -145,7 +143,11 @@ public final class HarnessRuntimeResponseMapper {
     Objects.requireNonNull(selection, "selection");
     HarnessExecutionSelectionDTO dto = new HarnessExecutionSelectionDTO();
     dto.setDriver(selection.driver());
-    dto.setSettings(JSON.read(selection.settingsJson(), JsonNode.class, "execution.settings"));
+    dto.setSettings(
+        JSON.read(
+            VisibleHistory.publicSelection(selection).settingsJson(),
+            JsonNode.class,
+            "execution.settings"));
     return dto;
   }
 
@@ -157,13 +159,7 @@ public final class HarnessRuntimeResponseMapper {
     dto.setSessionId(entry.sessionId().toString());
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
-    var payload = ENTRY_PAYLOADS.encodeNode(entry.payload());
-    payload.remove("identity");
-    // Private Local prompts and native CLI diagnostics are retained in the ledger, not ordinary
-    // responses.
-    payload.remove("injectedContext");
-    payload.remove("nativeToolCalls");
-    dto.setPayload(payload);
+    dto.setPayload(VisibleHistory.publicPayload(entry.payload()));
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;
@@ -201,7 +197,7 @@ public final class HarnessRuntimeResponseMapper {
     if (generation.error() != null) {
       HarnessAssistantErrorDTO error = new HarnessAssistantErrorDTO();
       error.setCode(generation.error().code());
-      error.setMessage(generation.error().message());
+      error.setMessage(VisibleHistory.publicErrorMessage(generation.error().code()));
       dto.setError(error);
     }
     dto.setResultEntryId(
@@ -416,7 +412,7 @@ public final class HarnessRuntimeResponseMapper {
     failureDto.setText(failure.text());
     failureDto.setThinking(failure.thinking());
     failureDto.setErrorCode(failure.errorCode());
-    failureDto.setErrorMessage(failure.errorMessage());
+    failureDto.setErrorMessage(VisibleHistory.publicErrorMessage(failure.errorCode()));
     failureDto.setFailedAt(failure.failedAt());
     failureDto.setRetryAt(failure.retryAt());
     return failureDto;
