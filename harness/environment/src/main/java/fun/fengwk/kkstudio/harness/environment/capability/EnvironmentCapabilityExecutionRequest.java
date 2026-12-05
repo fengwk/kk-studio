@@ -18,14 +18,15 @@ public record EnvironmentCapabilityExecutionRequest(
     EnvironmentCapabilityCall call,
     Duration timeout,
     ExpectedFile expectedFile,
-    Execution execution) {
+    Execution execution,
+    String imageInputTier) {
 
   /** 普通能力调用不携带文件前置条件。 */
   public EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityDescriptor descriptor,
       EnvironmentCapabilityCall call,
       Duration timeout) {
-    this(descriptor, call, timeout, null, null);
+    this(descriptor, call, timeout, null, null, null);
   }
 
   /** Ordinary capability call with a file precondition. */
@@ -34,7 +35,17 @@ public record EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityCall call,
       Duration timeout,
       ExpectedFile expectedFile) {
-    this(descriptor, call, timeout, expectedFile, null);
+    this(descriptor, call, timeout, expectedFile, null, null);
+  }
+
+  /** Capability call with both a file precondition and execution identity. */
+  public EnvironmentCapabilityExecutionRequest(
+      EnvironmentCapabilityDescriptor descriptor,
+      EnvironmentCapabilityCall call,
+      Duration timeout,
+      ExpectedFile expectedFile,
+      Execution execution) {
+    this(descriptor, call, timeout, expectedFile, execution, null);
   }
 
   /** Scoped process.exec call without a file precondition. */
@@ -43,7 +54,7 @@ public record EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityCall call,
       Duration timeout,
       Execution execution) {
-    this(descriptor, call, timeout, null, execution);
+    this(descriptor, call, timeout, null, execution, null);
   }
 
   public EnvironmentCapabilityExecutionRequest {
@@ -55,6 +66,16 @@ public record EnvironmentCapabilityExecutionRequest(
     }
     if (execution != null && !EnvironmentCapabilityIds.PROCESS_EXEC.equals(descriptor.id())) {
       throw new IllegalArgumentException("execution is only valid for process.exec");
+    }
+    if (imageInputTier != null) {
+      if (!EnvironmentCapabilityIds.FS_READ.equals(descriptor.id())) {
+        throw new IllegalArgumentException("imageInputTier is only valid for fs.read");
+      }
+      if (!imageInputTier.equals("720P")
+          && !imageInputTier.equals("1080P")
+          && !imageInputTier.equals("ORIGINAL")) {
+        throw new IllegalArgumentException("imageInputTier must be 720P, 1080P, or ORIGINAL");
+      }
     }
     if (expectedFile != null) {
       boolean edit = EnvironmentCapabilityIds.FS_EDIT.equals(descriptor.id());

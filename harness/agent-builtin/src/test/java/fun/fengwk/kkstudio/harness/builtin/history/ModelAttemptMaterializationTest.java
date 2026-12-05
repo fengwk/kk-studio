@@ -48,6 +48,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.port.store.StreamCheckpoint;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelCost;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
@@ -690,7 +691,8 @@ class ModelAttemptMaterializationTest {
             List.of(),
             List.of(),
             groupExecution,
-            Map.of("system", "Test system instruction."));
+            Map.of("system", "Test system instruction."),
+            ImageInputTier.P1080);
     ProviderResponse response =
         new ProviderResponse(
             "complete",

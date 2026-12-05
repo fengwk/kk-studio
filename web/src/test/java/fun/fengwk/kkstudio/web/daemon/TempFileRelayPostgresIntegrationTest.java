@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
 import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
@@ -124,11 +125,24 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               "KK_TEMP_INTEROP_OTHER_SESSION", otherSession.toString(),
               "KK_TEMP_INTEROP_RECEIPT_FILE", receiptFile.toString());
       runBrowser(root, files, browser, "online", "");
-      UUID receipt = UUID.fromString(Files.readString(receiptFile));
+      var receiptIds = Files.readAllLines(receiptFile);
+      UUID receipt = UUID.fromString(receiptIds.get(0));
+      UUID draftReceipt = UUID.fromString(receiptIds.get(1));
       int count =
           jdbc.queryForObject(
               "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class);
-      assertEquals(1, count, "failed uploads and replays must not add Temp rows");
+      assertEquals(2, count, "only the successful session and draft uploads register receipts");
+      assertEquals(
+          TempCreationBindingHash.sha256(
+              actor, space, UUID.fromString("88888888-8888-4888-8888-888888888888")),
+          jdbc.queryForObject(
+              "select create_request_hash from storage_upload where id = ? and owner_user_id = ? and chat_space_id = ? and harness_session_id is null and environment_id = ? and cwd = ?",
+              String.class,
+              draftReceipt,
+              actor,
+              space,
+              environment,
+              cwd.toString()));
       assertEquals(
           receipt,
           jdbc.queryForObject(
@@ -253,7 +267,7 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
     try {
       runBrowser(root, files, browser, "rtc", "");
       assertEquals(
-          3,
+          4,
           jdbc.queryForObject(
               "select count(*) from storage_upload where upload_kind = 'TEMP'", Integer.class),
           "Only the successful direct and fallback transfers may add Temp rows");

@@ -7,6 +7,7 @@ import { FakeApplicationEventChannelHarness } from '@/test-support/fake-event-ch
 import type { HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 
 const URL = 'ws://test/ws/client'
+const DRAFT_CREATE_KEY = '10000000-0000-4000-8000-000000000003'
 const THREAD_A = { kind: 'thread', id: 'aaaaaaaa-0000-4000-8000-000000000001' } as const
 const THREAD_B = { kind: 'thread', id: 'bbbbbbbb-0000-4000-8000-000000000002' } as const
 const CANVAS_A = { kind: 'canvas', id: 'cccccccc-0000-4000-8000-000000000003' } as const
@@ -111,6 +112,31 @@ describe('ApplicationEventManager', () => {
     channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, issued })
     await expect(pending).resolves.toBe(relaySession)
     expect(openRelay).toHaveBeenCalledWith(issued)
+    manager.disconnect()
+  })
+
+  it('sends the stable creation key for a new-session upload rather than a client-computed hash', async () => {
+    const { manager, harness } = setup()
+    const channel = harness.openLatest()
+    connectLatest(channel)
+    const createKey = DRAFT_CREATE_KEY
+    const pending = manager.openRelay({
+      mode: 'upload', chatSpaceId: VIEW_A, environmentId: ENVIRONMENT_A, cwd: '/repo',
+      operationId: CLAIM_A, createKey,
+    })
+    const request = channel.sentMessages().at(-1)
+    expect(request).toMatchObject({
+      type: 'relay-ticket', mode: 'upload', chatSpaceId: VIEW_A,
+      environmentId: ENVIRONMENT_A, cwd: '/repo', operationId: CLAIM_A, createKey,
+    })
+    expect(request).not.toHaveProperty('createRequestHash')
+    if (request?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
+    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, status: 'OFFLINE' })
+    await expect(pending).rejects.toMatchObject({ status: 'OFFLINE' })
+    await expect(manager.openRelay({
+      mode: 'upload', chatSpaceId: VIEW_A, environmentId: ENVIRONMENT_A, cwd: '/repo',
+      operationId: CLAIM_A, createKey: '2a'.repeat(32),
+    })).rejects.toMatchObject({ status: 'INVALID_METADATA' })
     manager.disconnect()
   })
 

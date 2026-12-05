@@ -132,6 +132,8 @@ import fun.fengwk.kkstudio.platform.harness.model.ProviderResolutionService.Reso
 import fun.fengwk.kkstudio.platform.harness.model.ProviderResourceMaterializer;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsTestFixture;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
 
@@ -2590,7 +2592,8 @@ class DatabaseTurnResolverTest {
               (path, systemMessages) -> {
                 estimatedSystemMessages = List.copyOf(systemMessages);
                 return TokenEstimator.estimateRequestTokens(path, systemMessages);
-              });
+              },
+              new SystemSettingsSnapshot(SystemSettingsTestFixture.DEFAULT));
     }
 
     /** 把 branch 可见的不可变 Environment name 注册为内部路由身份。 */

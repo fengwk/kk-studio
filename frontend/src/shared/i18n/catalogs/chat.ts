@@ -169,12 +169,12 @@ export const chatCatalog = {
     'zh-CN': '{{name}} 图片清晰度',
   },
   'ai.runtime.composer.imageTierHelp': {
-    'en-US': 'The image is scaled to this size before upload.',
-    'zh-CN': '图片会在上传前缩放到所选尺寸。',
+    'en-US': 'Choose how the server handles this image. Leave unchanged to use the system default.',
+    'zh-CN': '选择服务端处理此图片的清晰度；不作选择时使用系统默认值。',
   },
   'ai.runtime.composer.imageTierLoading': {
-    'en-US': 'Loading…',
-    'zh-CN': '读取中…',
+    'en-US': 'System default',
+    'zh-CN': '系统默认',
   },
   'ai.runtime.composer.tierOriginal': {
     'en-US': 'Original',

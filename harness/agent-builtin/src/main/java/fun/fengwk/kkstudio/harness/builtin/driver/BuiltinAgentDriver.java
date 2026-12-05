@@ -195,7 +195,8 @@ public final class BuiltinAgentDriver implements AgentDriver {
         spec,
         resolved.contextWindow(),
         maxOutputTokens,
-        new TurnCapabilities(spec.subagentBindings(), mediaCapabilities(spec)),
+        new TurnCapabilities(
+            spec.subagentBindings(), mediaCapabilities(spec), spec.imageInputTier()),
         BuiltinExecution.of(resolved.selection()),
         systemChange(thread, candidatePath, spec));
   }
@@ -216,7 +217,8 @@ public final class BuiltinAgentDriver implements AgentDriver {
         spec.toolBindings(),
         spec.subagentBindings(),
         spec.groupExecution(),
-        spec.systemSections());
+        spec.systemSections(),
+        spec.imageInputTier());
   }
 
   private static TurnMediaCapabilities mediaCapabilities(ModelRequestSpec spec) {

@@ -37,6 +37,7 @@ import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.harness.builtin.BuiltinModelBudget;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.MemberRuntime;
 import fun.fengwk.kkstudio.platform.harness.thread.command.TurnModelSelectionResolver.SelectionSnapshot;
+import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
 
 import java.util.List;
 import java.util.Map;
@@ -54,6 +55,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
   private final CompactionConfigProvider compactionConfigProvider;
   private final DatabaseAgentTurnContextResolver contextResolver;
   private final RequestTokenEstimator requestTokenEstimator;
+  private final SystemSettingsSnapshot systemSettings;
 
   public DatabaseTurnResolver(
       AgentRepository agentRepository,
@@ -65,7 +67,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
       CompactionConfigProvider compactionConfigProvider,
       CompactionModelProvider compactionModelProvider,
       DatabaseAgentTurnContextResolver contextResolver,
-      RequestTokenEstimator requestTokenEstimator) {
+      RequestTokenEstimator requestTokenEstimator,
+      SystemSettingsSnapshot systemSettings) {
     this.selectionResolver =
         new TurnModelSelectionResolver(modelConfigParser, groupConfigCodec, providerFactories);
     this.compactionConfigProvider =
@@ -73,6 +76,7 @@ public final class DatabaseTurnResolver implements TurnResolver {
     this.contextResolver = Objects.requireNonNull(contextResolver, "contextResolver");
     this.requestTokenEstimator =
         Objects.requireNonNull(requestTokenEstimator, "requestTokenEstimator");
+    this.systemSettings = Objects.requireNonNull(systemSettings, "systemSettings");
   }
 
   @Override
@@ -251,7 +255,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
                 context.toolBindings(),
                 context.subagentBindings(),
                 resolved.group(),
-                context.systemSections()),
+                context.systemSections(),
+                systemSettings.get().storageMedia().imageTier()),
             contextWindow,
             context.candidateTools()),
         resolved.group() == null
@@ -351,7 +356,8 @@ public final class DatabaseTurnResolver implements TurnResolver {
             List.of(),
             List.of(),
             resolved.group(),
-            inherited.sections()),
+            inherited.sections(),
+            systemSettings.get().storageMedia().imageTier()),
         resolved.contextWindow(),
         outputTokens);
   }

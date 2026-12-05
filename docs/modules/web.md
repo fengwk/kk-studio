@@ -284,7 +284,7 @@ Oversize realtime 事件不在通知里携带正文：owner 把完整 canonical 
 
 ### 点对点中转
 
-浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，共同字段为 `requestId`、浏览器 Noise `publicKey`、`chatSpaceId` 与 `mode`。`upload` 模式需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createRequestHash` 二选一；查询同一次上传时重用这些绑定重签票据。`read` 模式只需要 `receiptId`，目标 Environment 由 Storage 回执确定。`relay-ticket-result` 按 `requestId` 关联，包含 `issued` 或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
+浏览器在同一 `/ws/client` 的 `events` 流发送 `relay-ticket`，共同字段为 `requestId`、浏览器 Noise `publicKey`、`chatSpaceId` 与 `mode`。`upload` 模式需要 `environmentId`、`cwd`、稳定的 `operationId`，以及 `sessionId` 或 `createKey` 二选一；查询同一次上传时重用这些绑定重签票据。`createKey` 是新建会话请求将使用的 UUID `Idempotency-Key`。Studio 用已认证 Actor UUID、空间 UUID（各 16 字节、网络字节序）以及该键的规范 UUID 文本（UTF-8）按顺序计算 SHA-256，得到创建绑定摘要。`read` 模式只需要 `receiptId`，目标 Environment 由 Storage 回执确定。`relay-ticket-result` 按 `requestId` 关联，包含 `issued` 或失败 `status`（例如 `DENIED`、`OFFLINE`、`EXPIRED`、`UNAVAILABLE`）。
 
 浏览器使用 `issued` 在原连接上打开优先级 1 的 `relay`，OPEN 为 `{ticketRef,targetEnvironmentId}`。目标 owner 复核空间/放置或读取回执，只把其解析出来的上传 cwd、操作 ID、操作键，或读取条目 ID 传给 Daemon。`target` 包含 Environment、实例、路由代次和公钥，`expiresAt` 是毫秒时间戳；密钥和引用使用无补位 Base64URL。源端仅在目标确认 OPEN 后收到 ACK。票据的 30 秒有效期限制新连接认证，不限制已受理流的上传时长。
 

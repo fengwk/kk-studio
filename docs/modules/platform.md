@@ -499,7 +499,7 @@ DTO 位于 [`platform/storage/dto`](../../platform/runtime/src/main/java/fun/fen
 
 客户端可在预约中传 `reuseUploadId` 免传：来源须为登录用户自己持有的 READY 上传，未过期、未进入清理且关联的可用 Blob 与本次摘要和大小一致。验证在锁定来源行的事务内完成，并原子登记新 READY 上传及其独立引用，不消费来源。来源不可用或不匹配时仍返回 PENDING；Session 与 Canvas 的下载授权只沿各自引用边生效，不是上传复用凭证。无用户所有者的受信 staging 不走免传。
 
-图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 是客户端缩放前展示尺寸，`storedWidth` / `storedHeight` 是 PUT 字节的实际显示尺寸。浏览器直传图片须提供完整尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；复用 Blob 时也核对其已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
+图片上传只声明一次实际上传文件的 MIME；`originalWidth` / `originalHeight` 与 `storedWidth` / `storedHeight` 分别表示原始图片及 PUT 字节的显示尺寸。浏览器解码原件读取方向校正后的尺寸，但上传与散列均使用原始文件，不在浏览器缩放；因此用户图片的两组尺寸相同。浏览器直传图片须提供四个尺寸，服务端 staging 可以没有尺寸，不能从 MIME 声明补造。complete 阶段由服务端探测实际字节，并核对声明与真实图片 MIME、显示尺寸一致后才写入或复用 `storage_blob`（不缩放用户已上传字节）；复用 Blob 时也核对其已验证媒体事实。PENDING/READY 不重复回显格式字段；非图片不发送图片尺寸。服务端 stage 使用独立路径，并可为其图片内容生成媒体事实。
 Daemon 使用受控 staging 预约，不提供可信像素尺寸；完成时校验字节大小和 SHA-256，并由服务端探测 PNG/JPEG 的 MIME 和像素尺寸。Daemon 的直传签名只允许创建对象；签名到期时可在原预约剩余寿命内对同一对象键和校验条件换签。所有预签名 PUT（浏览器预约与 Daemon 签发/换签）在返回 URL 前将签名失效时刻持久化到 `storage_upload.presigned_put_expires_at`。
 complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结单次上传操作预算（覆盖 S3 写入硬超时 `kk-studio.storage.s3.write-timeout` 与媒体探测硬截止 `kk-studio.storage.media.operation-timeout`），在事务外完成 checksum HEAD、探测与 copy，再短事务绑定 Blob；
 上传对象大小或 checksum 不匹配、checksum 不可用等存储校验失败以 `conflict` 返回，
@@ -526,11 +526,11 @@ complete 与服务端 `stage` 在专用会话级 upload advisory lock 内冻结�
 [`storage/media`](../../platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/storage/media/) 在完成上传前探测实际字节。ffprobe 探针按 EXIF 方向换算 JPEG 宽高；动画 WebP 使用整图画布尺寸，当 ffprobe 无法提供尺寸时读取 VP8X 画布头。
 HEIF/HEIC 由 PATH 中的 `kk-studio-heif-probe` 子进程调用 libheif 验证 MIME，并读取应用裁剪和方向后的主图显示尺寸，不解码像素。浏览器须能读取该图片的显示尺寸才能上传；不能生成预览时仍可使用原件。
 探针失败时退回只有 MIME 的 HEAD 元数据，不可用于通过图片尺寸校验，非媒体内容的上传契约不受影响。预览由 ffmpeg 生成；ffprobe/ffmpeg 可执行文件与临时目录（含服务端上传暂存）由
-`kk-studio.storage.media` 配置。用户上传的已缩放图片将原始尺寸与存储尺寸保存在 durable Resource 中，Provider 读取时直接发送存储字节。图片前的英文标签包含 `resource://files/<uuid>`、原始尺寸和显示尺寸；仅当图像实际缩放时提示将坐标映射回原图。插件原图保持不变；首次需要缩放时按原图与档位生成独立 Blob，并在 `storage_image_model_view` 持久化原图、档位、模型视图 Blob 与尺寸。模型视图由该关联持有引用，原图最后一个引用释放时同事务删除关联并释放模型视图。被移到用户消息的工具图片以 `Tool call <toolCallId> image:` 标出来源。
+`kk-studio.storage.media` 配置。用户原图及其显示尺寸保存在 durable Resource 中，Provider 读取时可按档位生成并使用独立模型视图；该处理不改写用户上传字节。图片前的英文标签包含 `resource://files/<uuid>`、原始尺寸和显示尺寸；仅当图像实际缩放时提示将坐标映射回原图。插件原图保持不变；首次需要缩放时按原图与档位生成独立 Blob，并在 `storage_image_model_view` 持久化原图、档位、模型视图 Blob 与尺寸。模型视图由该关联持有引用，原图最后一个引用释放时同事务删除关联并释放模型视图。被移到用户消息的工具图片以 `Tool call <toolCallId> image:` 标出来源。
 
 普通图片的默认档位来自 `storageMedia.imageTier`，空库初始化为 `1080P`。新消息未指定档位时在接受阶段补齐；显式档位和已冻结的历史内容不被默认设置改写。单图仍可选择 `720P`、`1080P` 或 `ORIGINAL`，缩放不放大小图。
 
-`storageMedia.maxImagesPerRequest` 默认 20。接受新用户消息时，图片数量取系统设置与所选模型端点已知协议上限的较小值；没有已知协议上限时，只使用系统设置。Composer 通过只读的 `GET /api/platform/settings/image-input` 读取同源档位和有效预算，发送前提示已知的超额图片，不改写草稿。服务端在写入历史前保留预算内的图片、截去超出的图片，并附加用户和模型可见的说明。该限制只处理当前新消息，不删减历史中的图片；跨历史累计超限由压缩流程处理。Provider attempt 读取缓存权重总计 100 MiB、单项最多 8 MiB，只按容量淘汰，不按时间过期；持久模型视图不会因缓存淘汰而重算。
+`storageMedia.maxImagesPerRequest` 默认 20。接受新用户消息时，图片数量取系统设置与所选模型端点已知协议上限的较小值；没有已知协议上限时，只使用系统设置。Composer 通过只读的 `GET /api/platform/settings/image-input` 仅读取有效预算，发送前提示已知的超额图片，不改写草稿。服务端在写入历史前保留预算内的图片、截去超出的图片，并附加用户和模型可见的说明。该限制只处理当前新消息，不删减历史中的图片；跨历史累计超限由压缩流程处理。Provider attempt 读取缓存权重总计 100 MiB、单项最多 8 MiB，只按容量淘汰，不按时间过期；持久模型视图不会因缓存淘汰而重算。
 
 Tool 结果先经过无副作用 plan 与硬限校验，再外部化 Binary/Resource。
 普通文本内联预算 50 KiB / 2000 行，可信内置 read 为 320 KiB / 2020 行。

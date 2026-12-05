@@ -58,6 +58,13 @@ public final class HistoryPayloadMapper {
    * message + codec 详情且 error=true。metadata 精确映射 invocation terminal status。
    */
   public MessagePayload toolResultPayload(ToolInvocation invocation) {
+    return toolResultPayload(invocation, ImageInputTier.P1080);
+  }
+
+  /** Builtin host reads keep the tier frozen on the model call that requested them. */
+  public MessagePayload toolResultPayload(
+      ToolInvocation invocation, ImageInputTier imageInputTier) {
+    Objects.requireNonNull(imageInputTier, "imageInputTier");
     Objects.requireNonNull(invocation, "invocation");
     if (!invocation.status().isTerminal()) {
       throw new IllegalArgumentException("tool result payload requires a terminal invocation");
@@ -68,7 +75,7 @@ public final class HistoryPayloadMapper {
       if (result == null) {
         throw new IllegalArgumentException("succeeded invocation requires a result");
       }
-      content = succeededContent(invocation, result);
+      content = succeededContent(invocation, result, imageInputTier);
     } else {
       content = failedContent(invocation);
     }
@@ -117,12 +124,13 @@ public final class HistoryPayloadMapper {
         new AgentMessage(AgentMessageRole.TOOL, List.of(content)), null, metadata);
   }
 
-  private ToolResultMessageContent succeededContent(ToolInvocation invocation, ToolResult result) {
+  private ToolResultMessageContent succeededContent(
+      ToolInvocation invocation, ToolResult result, ImageInputTier imageInputTier) {
     var contributor = invocation.binding().contributor();
     ImageInputTier imageTier =
         BuiltinHarnessContributor.ID.value().equals(contributor.contributorId())
                 && FileTool.READ_NAME.equals(contributor.localName())
-            ? ImageInputTier.P1080
+            ? imageInputTier
             : ImageInputTier.P720;
     List<AgentMessageContent> contents = new ArrayList<>();
     for (ResultContent toolContent : result.contents()) {

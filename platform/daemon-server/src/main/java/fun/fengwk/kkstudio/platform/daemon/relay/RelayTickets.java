@@ -68,6 +68,21 @@ public final class RelayTickets {
     }
   }
 
+  /** Browser file intent before Studio turns a create key into a trusted internal binding hash. */
+  public record BrowserFileIntent(
+      UUID operationId, String cwd, UUID sessionId, UUID createKey, UUID receiptId) {
+    public BrowserFileIntent {
+      if (receiptId != null) {
+        if (operationId != null || cwd != null || sessionId != null || createKey != null) {
+          throw new IllegalArgumentException("Read authorization must only name a receipt");
+        }
+      } else if (operationId == null || cwd == null || (sessionId == null) == (createKey == null)) {
+        throw new IllegalArgumentException(
+            "Upload authorization requires an operation and placement");
+      }
+    }
+  }
+
   /** Browser file intent, frozen into the one-use grant after Studio has authorized it. */
   public record FileIntent(
       UUID operationId, String cwd, UUID sessionId, String createRequestHash, UUID receiptId) {

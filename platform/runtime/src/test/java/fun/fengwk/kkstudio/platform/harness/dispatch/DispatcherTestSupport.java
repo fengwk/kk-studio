@@ -33,6 +33,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
 import fun.fengwk.kkstudio.harness.builtin.store.testing.InMemoryBuiltinHarnessStore;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -693,7 +694,8 @@ final class DispatcherTestSupport {
         List.of(),
         List.of(),
         null,
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        ImageInputTier.P1080);
   }
 
   /** 带 bash binding 的机械请求（与 {@link #toolRequest()} 的 binding renderer 全等）。 */
@@ -708,7 +710,8 @@ final class DispatcherTestSupport {
         List.of(toolRequest().binding()),
         List.of(),
         base.groupExecution(),
-        Map.of("system", "Test system instruction."));
+        Map.of("system", "Test system instruction."),
+        base.imageInputTier());
   }
 
   private static ProviderResponse toolResponse() {

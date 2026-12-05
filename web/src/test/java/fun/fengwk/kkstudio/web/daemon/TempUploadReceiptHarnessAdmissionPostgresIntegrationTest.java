@@ -19,6 +19,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.OpeningTurn;
 import fun.fengwk.kkstudio.harness.api.TurnCommand;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnReceipt;
@@ -36,8 +37,10 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessCommandAcceptanceOrchestrator.CreationBinding;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.storage.persistence.TempUploadReceiptRepository;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 import fun.fengwk.kkstudio.platform.storage.service.TempUploadReceiptService;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Binding;
 import fun.fengwk.kkstudio.platform.storage.service.model.TempUploadReceipt.Registration;
@@ -57,7 +60,9 @@ import java.util.concurrent.TimeUnit;
 class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgresTestSupport {
   private static final String AGENT = "default-assistant";
   private static final String SHA256 = "a".repeat(64);
-  private static final String CREATE_REQUEST_HASH = "b".repeat(64);
+  private static final UUID CREATE_KEY = UUID.fromString("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb");
+  private static final UUID OTHER_CREATE_KEY =
+      UUID.fromString("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
   private static final String CWD = "/work/chat";
   private static final BranchSettings SETTINGS =
       new BranchSettings(
@@ -81,8 +86,9 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     UUID session = UUID.randomUUID();
     UUID thread = UUID.randomUUID();
     UUID idempotencyKey = UUID.randomUUID();
-    Binding binding = new Binding(actor, space, null, CREATE_REQUEST_HASH, environment, CWD);
+    Binding binding = creationReceiptBinding(actor, space, CREATE_KEY, environment);
     UUID receiptId = register(binding);
+    CreationBinding creation = new CreationBinding(space, CREATE_KEY, environment, CWD);
 
     NewThreadCommand rawCommand =
         new NewThreadCommand(
@@ -102,12 +108,25 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
     // A failure by the placement owner after admission must roll the receipt back too.
     writes.executeWithoutResult(
         status -> {
-          acceptance.createSession(actor, request, binding);
+          acceptance.createSession(actor, request, creation);
           status.setRollbackOnly();
         });
     assertFalse(receiptRepository.find(receiptId).orElseThrow().consumed());
+    assertEquals(
+        "TEMP_RECEIPT_BINDING_MISMATCH",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    writes.execute(
+                        status ->
+                            acceptance.createSession(
+                                actor,
+                                request,
+                                new CreationBinding(space, OTHER_CREATE_KEY, environment, CWD))))
+            .reason());
+    assertFalse(receiptRepository.find(receiptId).orElseThrow().consumed());
     AcceptedCommands accepted =
-        writes.execute(status -> acceptance.createSession(actor, request, binding));
+        writes.execute(status -> acceptance.createSession(actor, request, creation));
 
     assertFalse(accepted.replayed());
     assertEquals(1, accepted.acceptedCommands().size());
@@ -147,7 +166,7 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
         jdbc.queryForObject(
             "select consumed_at from storage_upload where id = ?", OffsetDateTime.class, receiptId);
     AcceptedCommands replayed =
-        writes.execute(status -> acceptance.createSession(actor, request, binding));
+        writes.execute(status -> acceptance.createSession(actor, request, creation));
 
     assertTrue(replayed.replayed());
     assertEquals(accepted.acceptedCommands(), replayed.acceptedCommands());
@@ -164,6 +183,97 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
             "select count(*) from harness_thread_command where thread_id = ?",
             Integer.class,
             thread));
+  }
+
+  @Test
+  void openingTurnCreationConsumesCreationBoundTempReceipt() {
+    var scope = scope();
+    UUID actor = scope.actor();
+    UUID space = scope.space();
+    UUID environment = scope.environment();
+    UUID session = UUID.randomUUID();
+    UUID thread = UUID.randomUUID();
+    UUID receiptId = register(creationReceiptBinding(actor, space, CREATE_KEY, environment));
+    UUID agentId =
+        jdbc.queryForObject(
+            "select id from agent where owner_user_id = ? and name = ?", UUID.class, actor, AGENT);
+    var agent =
+        new TurnIdentity.AgentSnapshot(agentId, actor, "fixture", "builtin", SETTINGS, "{}");
+    var message =
+        new AgentMessage(
+            AgentMessageRole.USER,
+            List.of(
+                new TempReceiptMessageContent(receiptId),
+                new TextMessageContent("Read the attached note")));
+    var opening =
+        new OpeningTurn(
+            actor,
+            CREATE_KEY,
+            null,
+            message,
+            agent,
+            new TurnIdentity.Placement(environment, CWD),
+            "test-grant");
+    TransactionTemplate writes = new TransactionTemplate(transactionManager);
+    var differentKeyOpening =
+        new OpeningTurn(
+            actor,
+            OTHER_CREATE_KEY,
+            null,
+            message,
+            agent,
+            new TurnIdentity.Placement(environment, CWD),
+            "test-grant");
+    assertEquals(
+        "TEMP_RECEIPT_BINDING_MISMATCH",
+        assertThrows(
+                DomainException.class,
+                () ->
+                    writes.execute(
+                        status ->
+                            acceptance.createSession(
+                                session,
+                                thread,
+                                "Temp creation",
+                                SETTINGS,
+                                differentKeyOpening,
+                                createdSession -> insertPlacement(scope, createdSession),
+                                null,
+                                space)))
+            .reason());
+    assertFalse(receiptRepository.find(receiptId).orElseThrow().consumed());
+
+    TurnReceipt accepted =
+        writes.execute(
+            status ->
+                acceptance
+                    .createSession(
+                        session,
+                        thread,
+                        "Temp creation",
+                        SETTINGS,
+                        opening,
+                        createdSession -> insertPlacement(scope, createdSession),
+                        null,
+                        space)
+                    .orElseThrow());
+
+    assertEquals(session, accepted.sessionId());
+    assertTrue(receiptRepository.find(receiptId).orElseThrow().consumed());
+    var queued = store.transaction(tx -> tx.commands().listQueued(thread));
+    assertEquals(1, queued.size());
+    List<AgentMessageContent> durableContents =
+        assertInstanceOf(UserMessageCommandPayload.class, queued.getFirst().payload())
+            .message()
+            .contents();
+    assertEquals(
+        List.of(
+            new TempFileMessageContent(
+                receiptId,
+                "notes.txt",
+                ".kk-studio/temp/" + environment + "/" + receiptId + "/notes.txt"),
+            new TextMessageContent("Read the attached note")),
+        durableContents);
   }
 
   @Test
@@ -304,6 +414,27 @@ class TempUploadReceiptHarnessAdmissionPostgresIntegrationTest extends WebPostgr
 
   private static AgentMessage message(UUID receipt) {
     return new AgentMessage(AgentMessageRole.USER, List.of(new TempReceiptMessageContent(receipt)));
+  }
+
+  private void insertPlacement(Scope scope, UUID session) {
+    jdbc.update(
+        "insert into chat_space_item(chat_space_id,position,harness_session_id,created_by_user_id,environment_id,cwd) values (?,0,?,?,?,?)",
+        scope.space(),
+        session,
+        scope.actor(),
+        scope.environment(),
+        CWD);
+  }
+
+  private static Binding creationReceiptBinding(
+      UUID actor, UUID space, UUID createKey, UUID environment) {
+    return new Binding(
+        actor,
+        space,
+        null,
+        TempCreationBindingHash.sha256(actor, space, createKey),
+        environment,
+        CWD);
   }
 
   private UUID register(Binding binding) {

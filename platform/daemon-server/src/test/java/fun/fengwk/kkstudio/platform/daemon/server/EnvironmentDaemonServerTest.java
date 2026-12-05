@@ -4037,10 +4037,19 @@ class EnvironmentDaemonServerTest {
     fixture.settings.set(
         new EnvironmentServerSettings(
             Duration.ofSeconds(60), 16L * 1024 * 1024, ImageInputTier.ORIGINAL, 259200L, 1800L));
-    fixture.server.invoke(ENVIRONMENT_ID, capabilityRequest(CALL_TWO), new RecordingListener());
+    fixture.server.invoke(
+        ENVIRONMENT_ID,
+        new EnvironmentCapabilityExecutionRequest(
+            descriptor(),
+            new EnvironmentCapabilityCall(CALL_TWO.toString(), "{\"path\":\"/srv/repo\"}"),
+            Duration.ofSeconds(5),
+            null,
+            null,
+            "720P"),
+        new RecordingListener());
 
     assertEquals(2, channel.countOf(MessageType.INVOKE));
-    assertEquals(ImageInputTier.P1080, channel.lastEnvelope().getInvoke().getImageInputTier());
+    assertEquals(ImageInputTier.P720, channel.lastEnvelope().getInvoke().getImageInputTier());
   }
 
   /** 测试意图：非 fs.read 的每次 INVOKE 仍读取当前系统图片档位，设置变更只影响后续调用。 */

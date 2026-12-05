@@ -316,6 +316,10 @@ describe('composer draft storage', () => {
       mediaType: 'image/png',
       sizeBytes: 100,
       sha256: 'ha',
+      originalWidth: 200,
+      originalHeight: 100,
+      storedWidth: 200,
+      storedHeight: 100,
     }
     const uploadB = {
       localId: 'loc-b',

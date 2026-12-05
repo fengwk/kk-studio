@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
@@ -16,6 +17,7 @@ import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup;
+import fun.fengwk.kkstudio.platform.storage.service.TempCreationBindingHash;
 
 import java.time.Clock;
 import java.util.UUID;
@@ -45,12 +47,27 @@ public final class RelayGrants {
   }
 
   public Issued issueBrowser(
-      BrowserSource source, UUID space, UUID target, String key, FileIntent file) {
-    if (file.receiptId() != null) {
-      target = temp.authorizeRead(source.userId(), space, file.receiptId()).environmentId();
-    } else if (!access.canUseEnv(source.userId(), target, space)) {
-      throw DomainException.forbidden(
-          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+      BrowserSource source, UUID space, UUID target, String key, BrowserFileIntent browserFile) {
+    FileIntent file;
+    if (browserFile.receiptId() != null) {
+      file = new FileIntent(null, null, null, null, browserFile.receiptId());
+      target = temp.authorizeRead(source.userId(), space, browserFile.receiptId()).environmentId();
+    } else {
+      String createRequestHash =
+          browserFile.createKey() == null
+              ? null
+              : TempCreationBindingHash.sha256(source.userId(), space, browserFile.createKey());
+      file =
+          new FileIntent(
+              browserFile.operationId(),
+              browserFile.cwd(),
+              browserFile.sessionId(),
+              createRequestHash,
+              null);
+      if (!access.canUseEnv(source.userId(), target, space)) {
+        throw DomainException.forbidden(
+            "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
+      }
     }
     Daemon peer = requireReadyDaemon(target);
     if (file.receiptId() == null) {

@@ -29,6 +29,7 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.model.ImageInputTier;
 import fun.fengwk.kkstudio.harness.model.ModelDescriptor;
 import fun.fengwk.kkstudio.harness.model.ModelInputModality;
 import fun.fengwk.kkstudio.harness.model.ModelUsage;
@@ -102,7 +103,8 @@ class ModelOutcomeAppenderTest {
             List.of(),
             List.of(),
             group,
-            Map.of("system", "system"));
+            Map.of("system", "system"),
+            ImageInputTier.P1080);
     return invocation(request, new ModelGroupProgress("group", 1, 1, 0));
   }
 
@@ -117,7 +119,8 @@ class ModelOutcomeAppenderTest {
             List.of(),
             List.of(),
             null,
-            Map.of("system", "system")),
+            Map.of("system", "system"),
+            ImageInputTier.P1080),
         progress);
   }
 

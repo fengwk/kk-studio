@@ -117,7 +117,7 @@ export function AttachmentStrip({
                       aria-label={t('ai.runtime.composer.imageTier', { name: displayName })}
                       value={upload.imageTier ?? ''}
                       placeholder={t('ai.runtime.composer.imageTierLoading')}
-                      disabled={disabled || !upload.imageTier || !upload.sourceFileAvailable}
+                      disabled={disabled}
                       options={tierOptions}
                       onChange={(tier) => onTierChange?.(upload, tier as ImageInputTier)}
                     />

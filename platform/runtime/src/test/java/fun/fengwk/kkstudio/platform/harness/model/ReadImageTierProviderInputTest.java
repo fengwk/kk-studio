@@ -88,21 +88,22 @@ class ReadImageTierProviderInputTest {
     assertEquals(1080, delivered.getHeight());
   }
 
-  /** 已绑定 Environment 的 read 读取框内截屏（1440x900）：同样冻结 1080P，且字节逐字节直通、不重新编码。 */
+  /** Daemon 的 ORIGINAL 档位必须穿过持久消息，不能在 Provider 物化时按默认档位重新缩放。 */
   @Test
-  void environmentReadScreenshotAlreadyInsideTheTierIsDeliveredUnchanged() {
-    byte[] screenshot = TestImages.screenshotPng(1440, 900);
+  void environmentReadWithFrozenOriginalIsDeliveredUnchanged() {
+    byte[] screenshot = TestImages.screenshotPng(2048, 1080);
 
-    ProviderInput input = providerInput(environmentReadInvocation(screenshot), screenshot);
+    ProviderInput input =
+        providerInput(environmentReadInvocation(screenshot), screenshot, ImageInputTier.ORIGINAL);
 
-    assertEquals(ImageInputTier.P1080, input.durable().imageTier());
+    assertEquals(ImageInputTier.ORIGINAL, input.durable().imageTier());
     assertEquals(
         "data:image/png;base64," + Base64.getEncoder().encodeToString(screenshot),
         input.image().source(),
-        "已在 1080P 档位框内的 Environment 截屏必须逐字节直通");
+        "ORIGINAL 档位必须逐字节直通");
     BufferedImage delivered = decode(input.image());
-    assertEquals(1440, delivered.getWidth());
-    assertEquals(900, delivered.getHeight());
+    assertEquals(2048, delivered.getWidth());
+    assertEquals(1080, delivered.getHeight());
   }
 
   /** 非内置的同名工具不享受新档位：同一张截屏仍缩到 1280x720。 */
@@ -143,7 +144,13 @@ class ReadImageTierProviderInputTest {
 
   /** 走完 mapper → Provider 投影 → attempt 物化，返回 durable 图片内容与本次 attempt 的真实 tool result。 */
   private static ProviderInput providerInput(ToolInvocation invocation, byte[] image) {
-    MessagePayload payload = new HistoryPayloadMapper().toolResultPayload(invocation);
+    return providerInput(invocation, image, ImageInputTier.P1080);
+  }
+
+  private static ProviderInput providerInput(
+      ToolInvocation invocation, byte[] image, ImageInputTier imageInputTier) {
+    MessagePayload payload =
+        new HistoryPayloadMapper().toolResultPayload(invocation, imageInputTier);
     AgentMessage message = payload.message();
     ToolResultMessageContent result =
         assertInstanceOf(ToolResultMessageContent.class, message.contents().get(0));
