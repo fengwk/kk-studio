@@ -11,10 +11,13 @@ import { Button } from '@/shared/ui/controls/Button'
 import { StateBlock } from '@/shared/ui/feedback/StateBlock'
 import type { ConfigSyncImportCheckDTO } from '@/shared/api/generated/contracts'
 
+/**
+ * Transitional settings-owned props retained only while F3's SettingsRoute caller is being migrated.
+ * Remove this interface and the props together when F3 switches the caller.
+ */
 interface SyncTabProps {
-  /** 重新读取权威设置并重建 draft 快照；失败时 reject。 */
-  reloadSettings: () => Promise<void>
-  settingsDirty: boolean
+  reloadSettings?: () => Promise<void>
+  settingsDirty?: boolean
 }
 
 /**
@@ -28,7 +31,7 @@ interface PendingImport {
 }
 
 /** 设置同步页签：只提供导入、导出两个操作。 */
-export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
+export function SyncTab(_props: SyncTabProps = {}) {
   const { t } = useI18n()
   const queryClient = useQueryClient()
   const inventoryQuery = useQuery({
@@ -49,6 +52,7 @@ export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
 
   const openFilePicker = () => {
     setFileError(null)
+    setStatus(null)
     fileInputRef.current?.click()
   }
 
@@ -103,6 +107,11 @@ export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
     ])
   }
 
+  const openExport = () => {
+    setStatus(null)
+    setExportOpen(true)
+  }
+
   const handleExported = (filename: string) => {
     setExportOpen(false)
     setStatus(t('settings.sync.export.done', { filename }))
@@ -127,7 +136,7 @@ export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
         </Button>
         <Button
           variant="primary"
-          onClick={() => setExportOpen(true)}
+          onClick={openExport}
           disabled={!canExport}
         >
           {t('settings.sync.export')}
@@ -173,10 +182,8 @@ export function SyncTab({ reloadSettings, settingsDirty }: SyncTabProps) {
           fileName={pendingImport.fileName}
           yaml={pendingImport.yaml}
           preview={pendingImport.preview}
-          settingsDirty={settingsDirty}
           onClose={closeImport}
           onImported={handleImported}
-          onReloadSettings={reloadSettings}
         />
       ) : null}
     </div>

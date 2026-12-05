@@ -714,9 +714,9 @@ export interface ConfigSyncExportRequestDTO {
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckDTO */
 export interface ConfigSyncImportCheckDTO {
   created: ConfigSyncRef[]
-  updated: ConfigSyncRef[]
+  conflicts: ConfigSyncRef[]
   skipped: ConfigSyncSkipped[]
-  pluginCredentialResets: string[]
+  credentialsRequired: ConfigSyncRef[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportCheckRequestDTO */
@@ -728,13 +728,15 @@ export interface ConfigSyncImportCheckRequestDTO {
 export interface ConfigSyncImportRequestDTO {
   yaml: string
   allowPartial?: boolean | null
-  confirmedPluginCredentialResets?: string[] | null
+  keepExisting?: boolean | null
+  confirmedConflicts?: ConfigSyncRef[] | null
 }
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncImportResultDTO */
 export interface ConfigSyncImportResultDTO {
   imported: ConfigSyncRef[]
   skipped: ConfigSyncSkipped[]
+  credentialsRequired: ConfigSyncRef[]
 }
 
 /** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncInventoryDTO */
@@ -755,7 +757,6 @@ export type ConfigSyncKind =
   | 'models'
   | 'agents'
   | 'environments'
-  | 'settings'
   | 'plugins'
 
 export const CONFIG_SYNC_KIND_VALUES: readonly ConfigSyncKind[] = [
@@ -763,7 +764,6 @@ export const CONFIG_SYNC_KIND_VALUES: readonly ConfigSyncKind[] = [
   'models',
   'agents',
   'environments',
-  'settings',
   'plugins',
 ]
 
@@ -778,6 +778,16 @@ export interface ConfigSyncSkipped {
   kind?: ConfigSyncKind | null
   name: string
   reason: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSystemSettingsImportRequestDTO */
+export interface ConfigSyncSystemSettingsImportRequestDTO {
+  yaml: string
+}
+
+/** Java：fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncSystemSettingsImportResultDTO */
+export interface ConfigSyncSystemSettingsImportResultDTO {
+  version: string
 }
 
 /** Java：fun.fengwk.kkstudio.platform.account.dto.CreateStudioUserRequestDTO */
@@ -3175,6 +3185,9 @@ export interface ApiRoutes {
     path: { environmentId: string }
     response: EnvironmentIdeManagedWindowDTO[]
   }
+  'GET /api/me/config-sync': {
+    response: ConfigSyncInventoryDTO
+  }
   'GET /api/me/plugins': {
     response: PluginDTO[]
   }
@@ -3187,9 +3200,6 @@ export interface ApiRoutes {
   }
   'GET /api/platform/agents': {
     response: AgentDTO[]
-  }
-  'GET /api/platform/config-sync': {
-    response: ConfigSyncInventoryDTO
   }
   'GET /api/platform/environment-summaries': {
     response: EnvironmentSummaryDTO[]
@@ -3447,6 +3457,18 @@ export interface ApiRoutes {
     body: EnvironmentIdeViewBindingDTO
     response: void
   }
+  'POST /api/me/config-sync/check-import': {
+    body: ConfigSyncImportCheckRequestDTO
+    response: ConfigSyncImportCheckDTO
+  }
+  'POST /api/me/config-sync/export': {
+    body: ConfigSyncExportRequestDTO
+    response: ConfigSyncExportDTO
+  }
+  'POST /api/me/config-sync/import': {
+    body: ConfigSyncImportRequestDTO
+    response: ConfigSyncImportResultDTO
+  }
   'POST /api/me/plugins/{pluginId}/auth/complete': {
     path: { pluginId: string }
     body: PluginAuthCompleteRequestDTO
@@ -3471,17 +3493,12 @@ export interface ApiRoutes {
     query: { expectedVersion: string }
     response: void
   }
-  'POST /api/platform/config-sync/check-import': {
-    body: ConfigSyncImportCheckRequestDTO
-    response: ConfigSyncImportCheckDTO
-  }
-  'POST /api/platform/config-sync/export': {
-    body: ConfigSyncExportRequestDTO
+  'POST /api/platform/config-sync/system-settings/export': {
     response: ConfigSyncExportDTO
   }
-  'POST /api/platform/config-sync/import': {
-    body: ConfigSyncImportRequestDTO
-    response: ConfigSyncImportResultDTO
+  'POST /api/platform/config-sync/system-settings/import': {
+    body: ConfigSyncSystemSettingsImportRequestDTO
+    response: ConfigSyncSystemSettingsImportResultDTO
   }
   'POST /api/platform/environments': {
     body: EnvironmentCreateDTO

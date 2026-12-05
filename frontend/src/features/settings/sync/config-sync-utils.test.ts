@@ -28,23 +28,19 @@ const INVENTORY: ConfigSyncItem[] = [
   item('models', 'openai/gpt', [{ kind: 'providers', name: 'openai' }]),
   item('providers', 'openai'),
   item('environments', 'dev-env'),
-  item('settings', 'settings'),
 ]
 
 describe('sync selection grouping', () => {
-  // Agent/模型/提供商必须同组，其余种类各自成组，避免依赖链被割裂展示。
-  it('keeps agents/models/providers in one group and other kinds separate', () => {
+  // Agent/模型/提供商同组呈现；其余当前同步种类各自成组。
+  it('groups only the personal configuration kinds', () => {
     expect(CONFIG_SYNC_GROUPS[0]!.kindKeys).toEqual(['agents', 'models', 'providers'])
     expect(CONFIG_SYNC_GROUPS.slice(1).map((group) => group.kindKeys)).toEqual([
       ['environments'],
-      ['settings'],
       ['plugins'],
     ])
   })
 
-  // 插件配置固定排在末尾，展示顺序由前端名次表决定。
-  it('keeps plugin configurations last in the display order', () => {
-    expect(CONFIG_SYNC_KIND_ORDER).toHaveLength(6)
+  it('keeps plugin configurations last and covers every generated kind', () => {
     expect(CONFIG_SYNC_KIND_ORDER.at(-1)).toBe('plugins')
     expect(CONFIG_SYNC_GROUPS.at(-1)).toEqual({
       key: 'plugins',
@@ -52,45 +48,36 @@ describe('sync selection grouping', () => {
       labelKey: 'settings.sync.kind.plugins',
     })
     expect(configSyncKindLabelKey('plugins')).toBe('settings.sync.kind.plugins')
-  })
-
-  // 展示顺序直接取自契约种类：后端新增类别必然出现在列表里，不会静默消失。
-  it('covers every generated contract kind in the display order', () => {
     expect([...CONFIG_SYNC_KIND_ORDER].sort()).toEqual([...CONFIG_SYNC_KIND_VALUES].sort())
     expect(new Set(CONFIG_SYNC_KIND_ORDER).size).toBe(CONFIG_SYNC_KIND_ORDER.length)
   })
 })
 
 describe('configSyncImportMode', () => {
-  // 有可执行项且无跳过项才是全量导入。
-  it('returns full when there are usable items and no skips', () => {
-    expect(configSyncImportMode({ pluginCredentialResets: [], created: [{ kind: 'providers', name: 'a' }], updated: [], skipped: [] })).toBe('full')
-    expect(configSyncImportMode({ pluginCredentialResets: [], created: [], updated: [{ kind: 'settings', name: 'settings' }], skipped: [] })).toBe('full')
+  // 新增项且无跳过项时可直接确认。
+  it('returns full when created items have no skips', () => {
+    expect(configSyncImportMode({ created: [{ kind: 'providers', name: 'a' }], conflicts: [], skipped: [], credentialsRequired: [] })).toBe('full')
   })
 
-  // 有跳过项时只有显式部分导入才安全。
-  it('returns partial when usable items coexist with skips', () => {
-    expect(
-      configSyncImportMode({
-        pluginCredentialResets: [],
-        created: [{ kind: 'providers', name: 'a' }],
-        updated: [],
-        skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
-      }),
-    ).toBe('partial')
+  // 有跳过项时，用户必须明确选择只导入可用配置。
+  it('returns partial when created items coexist with skips', () => {
+    expect(configSyncImportMode({
+      created: [{ kind: 'providers', name: 'a' }],
+      conflicts: [],
+      skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
+      credentialsRequired: [],
+    })).toBe('partial')
   })
 
-  // 没有 created/updated 时没有可执行动作，不应提供执行按钮。
-  it('returns empty when nothing can be executed', () => {
-    expect(configSyncImportMode({ pluginCredentialResets: [], created: [], updated: [], skipped: [] })).toBe('empty')
-    expect(
-      configSyncImportMode({
-        pluginCredentialResets: [],
-        created: [],
-        updated: [],
-        skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }],
-      }),
-    ).toBe('empty')
+  // 只有冲突或跳过项时没有新配置可应用。
+  it('returns empty when there are no new items', () => {
+    expect(configSyncImportMode({
+      created: [],
+      conflicts: [{ kind: 'models', name: 'existing' }],
+      skipped: [],
+      credentialsRequired: [],
+    })).toBe('empty')
+    expect(configSyncImportMode({ created: [], conflicts: [], skipped: [{ kind: 'agents', name: 'broken', reason: 'unsupported tool' }], credentialsRequired: [] })).toBe('empty')
   })
 })
 
@@ -98,9 +85,7 @@ describe('computeExportScope', () => {
   // 直接选择一项时，其全部传递依赖必须进入闭包且只出现一次。
   it('adds transitive dependencies exactly once', () => {
     const scope = computeExportScope(INVENTORY, new Set([configSyncRefKey(INVENTORY[0]!)]))
-    expect([...scope].sort()).toEqual(
-      ['agents:reviewer', 'models:openai/gpt', 'providers:openai'].sort(),
-    )
+    expect([...scope].sort()).toEqual(['agents:reviewer', 'models:openai/gpt', 'providers:openai'].sort())
   })
 
   // 互相引用的 Agent 依赖必须终止，不能无限展开。
@@ -109,33 +94,27 @@ describe('computeExportScope', () => {
       item('agents', 'a', [{ kind: 'agents', name: 'b' }]),
       item('agents', 'b', [{ kind: 'agents', name: 'a' }]),
     ]
-    const scope = computeExportScope(cyclic, new Set(['agents:a']))
-    expect([...scope].sort()).toEqual(['agents:a', 'agents:b'])
+    expect([...computeExportScope(cyclic, new Set(['agents:a']))].sort()).toEqual(['agents:a', 'agents:b'])
   })
 
   it('returns an empty scope for an empty selection', () => {
     expect(computeExportScope(INVENTORY, new Set()).size).toBe(0)
   })
 
-  // 请求引用按库存顺序输出，跳过库存中不存在的依赖（由后端补齐）。
-  it('emits scope refs in inventory order and skips unknown dependencies', () => {
+  it('emits scope refs in inventory order and aggregates counts for known items only', () => {
     const withUnknown: ConfigSyncItem[] = [
       item('agents', 'reviewer', [{ kind: 'providers', name: 'ghost' }]),
       item('providers', 'openai'),
     ]
     const scope = computeExportScope(withUnknown, new Set(['agents:reviewer']))
     expect(configSyncScopeRefs(withUnknown, scope)).toEqual([{ kind: 'agents', name: 'reviewer' }])
-  })
-
-  it('aggregates kind counts for the effective scope only', () => {
-    const scope = computeExportScope(INVENTORY, new Set(['models:openai/gpt']))
-    expect(configSyncScopeKindCounts(INVENTORY, scope)).toEqual([
+    expect(configSyncScopeKindCounts(INVENTORY, computeExportScope(INVENTORY, new Set(['models:openai/gpt'])))).toEqual([
       { kind: 'models', count: 1 },
       { kind: 'providers', count: 1 },
     ])
   })
 
-  // 插件配置以 pluginId 为身份，其 Agent 依赖必须进入闭包并计入类别统计。
+  // 插件配置仍可作为独立根，并将声明的 Agent 依赖加入闭包。
   it('resolves a plugin closure through its declared agents', () => {
     const withPlugins: ConfigSyncItem[] = [
       item('plugins', 'minimax-mavis', [{ kind: 'agents', name: 'reviewer' }]),
@@ -143,12 +122,7 @@ describe('computeExportScope', () => {
       item('models', 'openai/gpt'),
     ]
     const scope = computeExportScope(withPlugins, new Set(['plugins:minimax-mavis']))
-
-    expect([...scope].sort()).toEqual([
-      'agents:reviewer',
-      'models:openai/gpt',
-      'plugins:minimax-mavis',
-    ])
+    expect([...scope].sort()).toEqual(['agents:reviewer', 'models:openai/gpt', 'plugins:minimax-mavis'])
     expect(configSyncScopeRefs(withPlugins, scope)).toEqual([
       { kind: 'plugins', name: 'minimax-mavis' },
       { kind: 'agents', name: 'reviewer' },
