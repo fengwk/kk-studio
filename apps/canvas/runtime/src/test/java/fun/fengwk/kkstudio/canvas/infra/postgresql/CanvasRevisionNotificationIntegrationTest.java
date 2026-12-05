@@ -17,6 +17,8 @@ import fun.fengwk.kkstudio.canvas.CanvasDocuments;
 import fun.fengwk.kkstudio.canvas.CanvasResourceInput;
 import fun.fengwk.kkstudio.canvas.CanvasTransform;
 import fun.fengwk.kkstudio.canvas.notification.CanvasVersionNotifications;
+import fun.fengwk.kkstudio.common.error.DomainErrorCode;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 
@@ -67,6 +69,25 @@ class CanvasRevisionNotificationIntegrationTest extends PostgresCanvasInfraTestS
       assertNoNotification(listener);
 
       assertTrue(canvasStore.advanceRevision(canvasId, 1L, 1L));
+      assertNoNotification(listener);
+    }
+  }
+
+  /**
+   * Versioned title changes check and advance the shared document revision, notifying on commit.
+   */
+  @Test
+  void renameUsesExpectedRevisionAndNotifies() throws Exception {
+    UUID canvasId = addDocument();
+    try (Connection listener = listenOn(CanvasVersionNotifications.CHANNEL)) {
+      canvasDocuments.rename(canvasId, "renamed", 0L);
+      assertRevisionNotification(listener, canvasId + ":1");
+      assertEquals("renamed", canvasStore.findDocument(canvasId).orElseThrow().title());
+
+      DomainException conflict =
+          assertThrows(DomainException.class, () -> canvasDocuments.rename(canvasId, "stale", 0L));
+      assertEquals(DomainErrorCode.VERSION_CONFLICT, conflict.code());
+      assertEquals(1L, canvasStore.findDocument(canvasId).orElseThrow().revision());
       assertNoNotification(listener);
     }
   }

@@ -30,8 +30,8 @@ import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasResourceRepos
 import fun.fengwk.kkstudio.canvas.infra.postgresql.PostgresqlCanvasStore;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -73,7 +73,7 @@ public class CanvasFunctionRunTransactions {
   private final CanvasFunctionRunOutputs outputs;
   private final CanvasFunctionRunStateCodec stateCodec;
   private final Clock clock;
-  private final ResourceAccess resourceAccess;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public CanvasFunctionRunTransactions(
       PostgresqlCanvasStore canvasStore,
@@ -86,7 +86,7 @@ public class CanvasFunctionRunTransactions {
       CanvasResourceLifecycle resourceLifecycle,
       PlatformCanvasFunctionBlobAccess blobAccess,
       Clock clock,
-      ResourceAccess resourceAccess) {
+      ChatSpaceAccess chatSpaceAccess) {
     this.canvasStore = Objects.requireNonNull(canvasStore, "canvasStore");
     this.runRepository = Objects.requireNonNull(runRepository, "runRepository");
     this.refRepository = Objects.requireNonNull(refRepository, "refRepository");
@@ -94,7 +94,7 @@ public class CanvasFunctionRunTransactions {
     this.argsCodec = Objects.requireNonNull(argsCodec, "argsCodec");
     this.resourceLifecycle = Objects.requireNonNull(resourceLifecycle, "resourceLifecycle");
     this.stateCodec = Objects.requireNonNull(stateCodec, "stateCodec");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
     // 毫秒精度是 Run 时间的既有契约（列类型 timestamptz(3)）：同一事务内多次 clock.instant() 必须可比，
     // 且本类与持久化协作者必须共用同一个已截断时钟，否则 terminal/checkpoint 会把纳秒写进库。
     this.clock = Clock.tick(Objects.requireNonNull(clock, "clock"), Duration.ofMillis(1));
@@ -124,7 +124,7 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(nodeId, "nodeId");
     Objects.requireNonNull(expectedVersion, "expectedVersion");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
-    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     NodeRecord node =
         canvasStore
@@ -282,7 +282,7 @@ public class CanvasFunctionRunTransactions {
     Objects.requireNonNull(canvasId, "canvasId");
     Objects.requireNonNull(nodeId, "nodeId");
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
-    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     canvasStore
         .lockNode(canvasId, nodeId)
@@ -336,7 +336,7 @@ public class CanvasFunctionRunTransactions {
     }
     UUID validatedRequestId = CanvasFunctionRequestIds.validate(requestId);
     String validatedVerification = CanvasFunctionRunTexts.validateVerification(verification);
-    resourceAccess.lock(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess.lockVisiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId);
     CanvasDocument document = persistence.requireDocumentForUpdate(canvasId);
     canvasStore
         .lockNode(canvasId, nodeId)

@@ -17,7 +17,9 @@ import fun.fengwk.kkstudio.common.number.DecimalLongs;
 import fun.fengwk.kkstudio.ide.browser.ConnectionIdentity;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenIntent;
 
-/** 与事件连接已登记意图形状一致的开窗请求；viewId 只出现在路径中。 */
+import java.util.UUID;
+
+/** 开窗请求携带已登记意图与可选的显式 ChatSpace 使用范围；viewId 只出现在路径中。 */
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "action")
 @JsonSubTypes({
   @JsonSubTypes.Type(value = EnvironmentIdeOpenViewDTO.Create.class, name = "create"),
@@ -35,6 +37,13 @@ public sealed interface EnvironmentIdeOpenViewDTO {
   String claimId();
 
   String intentRevision();
+
+  @Nullable String chatSpaceId();
+
+  default @Nullable UUID parsedChatSpaceId() {
+    String value = chatSpaceId();
+    return value == null ? null : Uuids.parseCanonical(value, "chatSpaceId");
+  }
 
   IdeOpenIntent toIntent();
 
@@ -65,8 +74,19 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @JsonProperty(required = true) String connectionId,
       @JsonProperty(required = true) String claimId,
       @JsonProperty(required = true) String intentRevision,
-      @Nullable String directory)
+      @Nullable String directory,
+      @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
+    public Create(
+        String browserSessionId,
+        String eventNodeId,
+        String connectionId,
+        String claimId,
+        String intentRevision,
+        @Nullable String directory) {
+      this(browserSessionId, eventNodeId, connectionId, claimId, intentRevision, directory, null);
+    }
+
     @Override
     public IdeOpenIntent toIntent() {
       return new IdeOpenIntent.Create(directory);
@@ -80,8 +100,28 @@ public sealed interface EnvironmentIdeOpenViewDTO {
       @JsonProperty(required = true) String claimId,
       @JsonProperty(required = true) String intentRevision,
       @JsonProperty(required = true) String expectedDaemonInstanceId,
-      @JsonProperty(required = true) String expectedBindingEpoch)
+      @JsonProperty(required = true) String expectedBindingEpoch,
+      @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
+    public Resume(
+        String browserSessionId,
+        String eventNodeId,
+        String connectionId,
+        String claimId,
+        String intentRevision,
+        String expectedDaemonInstanceId,
+        String expectedBindingEpoch) {
+      this(
+          browserSessionId,
+          eventNodeId,
+          connectionId,
+          claimId,
+          intentRevision,
+          expectedDaemonInstanceId,
+          expectedBindingEpoch,
+          null);
+    }
+
     @Override
     public IdeOpenIntent toIntent() {
       return new IdeOpenIntent.Resume(
@@ -104,8 +144,34 @@ public sealed interface EnvironmentIdeOpenViewDTO {
           @Nullable String expectedDaemonInstanceId,
       @JsonInclude(JsonInclude.Include.NON_NULL)
           @JsonDeserialize(using = RecoveryFieldDeserializer.class)
-          @Nullable String expectedBindingEpoch)
+          @Nullable String expectedBindingEpoch,
+      @Nullable String chatSpaceId)
       implements EnvironmentIdeOpenViewDTO {
+    public Recover(
+        String browserSessionId,
+        String eventNodeId,
+        String connectionId,
+        String claimId,
+        String intentRevision,
+        String originalClaimId,
+        String originalEventNodeId,
+        String originalConnectionId,
+        @Nullable String expectedDaemonInstanceId,
+        @Nullable String expectedBindingEpoch) {
+      this(
+          browserSessionId,
+          eventNodeId,
+          connectionId,
+          claimId,
+          intentRevision,
+          originalClaimId,
+          originalEventNodeId,
+          originalConnectionId,
+          expectedDaemonInstanceId,
+          expectedBindingEpoch,
+          null);
+    }
+
     public Recover {
       if (expectedBindingEpoch != null && expectedDaemonInstanceId == null) {
         throw new IllegalArgumentException("expected instance is required with an epoch");

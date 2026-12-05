@@ -19,9 +19,10 @@ import fun.fengwk.kkstudio.canvas.dto.CanvasFunctionUnknownResolutionDTO;
 import fun.fengwk.kkstudio.canvas.infra.dto.CanvasDtoMapper;
 import fun.fengwk.kkstudio.canvas.infra.function.CanvasFunctionService;
 import fun.fengwk.kkstudio.canvas.infra.platform.PluginCanvasFunctionCatalogSource;
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 
 import java.util.List;
 import java.util.Objects;
@@ -39,17 +40,17 @@ public class CanvasFunctionController {
   private final PluginCanvasFunctionCatalogSource catalogSource;
   private final CanvasFunctionService runtimeService;
   private final CanvasDtoMapper mapper;
-  private final ResourceAccess resourceAccess;
+  private final ChatSpaceAccess chatSpaceAccess;
 
   public CanvasFunctionController(
       PluginCanvasFunctionCatalogSource catalogSource,
       CanvasFunctionService runtimeService,
       CanvasDtoMapper mapper,
-      ResourceAccess resourceAccess) {
+      ChatSpaceAccess chatSpaceAccess) {
     this.catalogSource = Objects.requireNonNull(catalogSource, "catalogSource");
     this.runtimeService = Objects.requireNonNull(runtimeService, "runtimeService");
     this.mapper = Objects.requireNonNull(mapper, "mapper");
-    this.resourceAccess = Objects.requireNonNull(resourceAccess, "resourceAccess");
+    this.chatSpaceAccess = Objects.requireNonNull(chatSpaceAccess, "chatSpaceAccess");
   }
 
   @GetMapping("/functions")
@@ -85,7 +86,9 @@ public class CanvasFunctionController {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public CanvasFunctionRunDTO get(
       @PathVariable UUID canvasId, @PathVariable UUID nodeId, StudioPrincipal principal) {
-    resourceAccess.require(principal, Kind.CANVAS, canvasId);
+    chatSpaceAccess
+        .visiblePlacement(principal.userId(), ItemKind.CANVAS, canvasId)
+        .orElseThrow(() -> DomainException.notFound("canvas"));
     return mapper.toDto(runtimeService.get(canvasId, nodeId));
   }
 

@@ -36,6 +36,7 @@ import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
@@ -277,6 +278,11 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     @Bean
     WorkspaceService workspaceService() {
       return mock(WorkspaceService.class);
+    }
+
+    @Bean
+    ChatSpaceAccess chatSpaceAccess() {
+      return mock(ChatSpaceAccess.class);
     }
   }
 }

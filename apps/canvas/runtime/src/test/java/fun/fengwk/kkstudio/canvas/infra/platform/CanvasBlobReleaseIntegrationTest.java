@@ -37,7 +37,7 @@ import fun.fengwk.kkstudio.common.error.DomainErrorCode;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 import fun.fengwk.kkstudio.platform.storage.StorageMaintenance;
 import fun.fengwk.kkstudio.work.BoundedWorkDispatcher;
@@ -72,7 +72,7 @@ class CanvasBlobReleaseIntegrationTest extends PostgresSpringTestSupport {
   @Autowired private TransactionalCanvasCaller transactionalCaller;
   @MockitoBean private StorageMaintenance storageBlobSweeper;
   @MockitoBean private CanvasUploadOwnership uploadOwnership;
-  @MockitoBean private ResourceAccess resourceAccess;
+  @MockitoBean private ChatSpaceAccess chatSpaceAccess;
 
   @BeforeEach
   void configureReadyUploadFixture() {

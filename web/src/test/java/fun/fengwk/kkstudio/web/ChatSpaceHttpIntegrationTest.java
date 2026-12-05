@@ -1,0 +1,370 @@
+package fun.fengwk.kkstudio.web;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioRole;
+
+import java.util.UUID;
+
+/**
+ * ChatSpace routes and access-revocation behavior through the PostgreSQL-backed Web application.
+ */
+class ChatSpaceHttpIntegrationTest extends WebPostgresTestSupport {
+  private static final String BASE = "/api/chat-spaces";
+  private static final String ORIGIN = "http://localhost";
+
+  @Autowired private WebApplicationContext context;
+  @Autowired private StudioAccountFilter accountFilter;
+  @Autowired private ObjectMapper mapper;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private StudioAccountService accounts;
+
+  private MockMvc mvc;
+  private Cookie administrator;
+  private Cookie alice;
+  private Cookie bob;
+  private Cookie studioAdmin;
+  private UUID aliceId;
+  private UUID bobId;
+
+  @BeforeEach
+  void setUp() {
+    mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
+    administrator =
+        cookie(
+            accounts
+                .login(WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+                .token());
+    aliceId = accounts.create("chat-alice", "password-123", StudioRole.USER).id();
+    bobId = accounts.create("chat-bob", "password-123", StudioRole.USER).id();
+    accounts.create("chat-admin", "password-123", StudioRole.ADMIN);
+    alice = cookie(accounts.login("chat-alice", "password-123").token());
+    bob = cookie(accounts.login("chat-bob", "password-123").token());
+    studioAdmin = cookie(accounts.login("chat-admin", "password-123").token());
+  }
+
+  @Test
+  void defaultSpaceMembershipDirectoryVersionsAndStudioAdminBoundary() throws Exception {
+    JsonNode defaultSpace =
+        json(mvc.perform(get(BASE).cookie(alice)).andExpect(status().isOk()).andReturn());
+    assertEquals(1, defaultSpace.size());
+    String spaceId = defaultSpace.get(0).get("id").asText();
+    assertEquals("My ChatSpace", defaultSpace.get(0).get("title").asText());
+    assertEquals(aliceId.toString(), defaultSpace.get(0).get("defaultForUserId").asText());
+    mvc.perform(get(BASE + "/" + spaceId + "/members").cookie(alice))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].userId").value(aliceId.toString()))
+        .andExpect(jsonPath("$[0].role").value("OWNER"));
+
+    mvc.perform(get(BASE + "/" + spaceId + "/members").cookie(studioAdmin))
+        .andExpect(status().isNotFound());
+    mvc.perform(get(BASE + "/" + spaceId + "/user-directory").cookie(studioAdmin))
+        .andExpect(status().isNotFound());
+    mvc.perform(get(BASE + "/" + spaceId + "/members").cookie(administrator))
+        .andExpect(status().isNotFound());
+
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), bob, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isNotFound());
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    JsonNode members =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/members").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    boolean foundBobAsMember = false;
+    for (JsonNode member : members) {
+      if (member.get("userId").asText().equals(bobId.toString())) {
+        foundBobAsMember = "MEMBER".equals(member.get("role").asText());
+      }
+    }
+    assertTrue(foundBobAsMember);
+    mvc.perform(
+            patch(BASE + "/" + spaceId)
+                .cookie(bob)
+                .header("Origin", ORIGIN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":\"0\",\"title\":\"Nope\"}"))
+        .andExpect(status().isForbidden());
+
+    JsonNode directory =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/user-directory").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertTrue(directory.size() >= 3);
+    String aliceUsername = null;
+    for (JsonNode entry : directory) {
+      assertEquals(2, entry.size(), "the V1 user directory exposes only id and username");
+      assertTrue(entry.has("id"));
+      assertTrue(entry.has("username"));
+      if (entry.get("id").asText().equals(aliceId.toString())) {
+        aliceUsername = entry.get("username").asText();
+      }
+    }
+    assertEquals("chat-alice", aliceUsername);
+
+    JsonNode canvas =
+        json(
+            mvc.perform(
+                    write(
+                            post(BASE + "/" + spaceId + "/canvases"),
+                            alice,
+                            "{\"groupId\":null,\"title\":\"Private canvas\",\"expectedTreeVersion\":\"0\"}")
+                        .header("Idempotency-Key", UUID.randomUUID().toString()))
+                .andExpect(status().isOk())
+                .andReturn());
+    mvc.perform(
+            get("/api/canvas/canvases/" + canvas.get("canvasId").asText()).cookie(administrator))
+        .andExpect(status().isNotFound());
+    mvc.perform(get("/api/canvas/canvases/" + canvas.get("canvasId").asText()).cookie(bob))
+        .andExpect(status().isOk());
+
+    mvc.perform(
+            write(
+                patch(BASE + "/" + spaceId),
+                alice,
+                "{\"expectedVersion\":\"0\",\"title\":\"Renamed\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.title").value("Renamed"))
+        .andExpect(jsonPath("$.version").value("1"));
+    mvc.perform(
+            write(
+                patch(BASE + "/" + spaceId),
+                alice,
+                "{\"expectedVersion\":\"0\",\"title\":\"Stale\"}"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void environmentSharingAcceptsOnlyAnOwnedAsset() throws Exception {
+    String aliceSpace = createSpace(alice, "Alice's space");
+    UUID aliceEnvironment = environment(aliceId, "alice-env");
+    UUID bobEnvironment = environment(bobId, "bob-env");
+    mvc.perform(
+            write(
+                put(BASE + "/" + aliceSpace + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+
+    mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + bobEnvironment), alice, ""))
+        .andExpect(status().isNotFound());
+    mvc.perform(
+            write(put(BASE + "/" + aliceSpace + "/environments/" + aliceEnvironment), alice, ""))
+        .andExpect(status().isOk());
+    JsonNode shared =
+        json(
+            mvc.perform(get(BASE + "/" + aliceSpace + "/environments").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    boolean foundSharedEnvironment = false;
+    for (JsonNode environment : shared) {
+      if (environment.get("id").asText().equals(aliceEnvironment.toString())) {
+        foundSharedEnvironment = environment.get("ownerId").asText().equals(aliceId.toString());
+      }
+    }
+    assertTrue(foundSharedEnvironment);
+    mvc.perform(write(put(BASE + "/" + aliceSpace + "/environments/" + aliceEnvironment), bob, ""))
+        .andExpect(status().isNotFound());
+  }
+
+  @Test
+  void environmentArchivePausesScheduleDeletesWorkAndPreservesRunHistory() throws Exception {
+    String spaceId = createSpace(alice, "Archive space");
+    UUID environmentId = environment(aliceId, "archive-env");
+    UUID agentId = agent(aliceId, "archive-agent");
+    UUID scheduleId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    String hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    jdbc.update(
+        "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
+            + "values (?,?,?,'message',true,'{}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+        scheduleId,
+        UUID.fromString(spaceId),
+        "Archive schedule",
+        aliceId,
+        hash,
+        agentId,
+        environmentId);
+    jdbc.update(
+        "insert into durable_work(target_type,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
+        scheduleId,
+        environmentId);
+    jdbc.update(
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        runId,
+        scheduleId,
+        aliceId);
+
+    mvc.perform(write(put(BASE + "/" + spaceId + "/environments/" + environmentId), alice, ""))
+        .andExpect(status().isOk());
+    String archive = "/api/platform/environments/" + environmentId + "/archive";
+    mvc.perform(write(post(archive), alice, "{\"expectedVersion\":\"1\"}"))
+        .andExpect(status().isConflict());
+    assertTrue(
+        jdbc.queryForObject(
+            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            Integer.class,
+            scheduleId));
+    mvc.perform(write(post(archive), alice, "{\"expectedVersion\":\"0\"}"))
+        .andExpect(status().isOk());
+
+    assertFalse(
+        jdbc.queryForObject(
+            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            Integer.class,
+            scheduleId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_schedule_run where id=? and schedule_id=?",
+            Integer.class,
+            runId,
+            scheduleId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_environment where chat_space_id=? and environment_id=?",
+            Integer.class,
+            UUID.fromString(spaceId),
+            environmentId));
+  }
+
+  @Test
+  void disablingAnAccountRevokesItsScheduleWorkAndKeepsHistory() throws Exception {
+    String spaceId = createSpace(alice, "Disable space");
+    mvc.perform(
+            write(put(BASE + "/" + spaceId + "/members/" + bobId), alice, "{\"role\":\"MEMBER\"}"))
+        .andExpect(status().isOk());
+    UUID environmentId = environment(aliceId, "disable-env");
+    UUID agentId = agent(aliceId, "disable-agent");
+    UUID scheduleId = UUID.randomUUID();
+    UUID runId = UUID.randomUUID();
+    String hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+    jdbc.update(
+        "insert into chat_space_schedule(id,chat_space_id,title,message,enabled,trigger,time_zone,owner_user_id,version,create_request_hash,target_type,agent_id,environment_id,cwd) "
+            + "values (?,?,?,'message',true,'{}'::jsonb,'UTC',?,1,?,'NEW_SESSION',?,?,'/')",
+        scheduleId,
+        UUID.fromString(spaceId),
+        "Disable schedule",
+        aliceId,
+        hash,
+        agentId,
+        environmentId);
+    jdbc.update(
+        "insert into durable_work(target_type,target_id,available_at,wake_version,required_environment_id) values ('SCHEDULE',?,current_timestamp,1,?)",
+        scheduleId,
+        environmentId);
+    jdbc.update(
+        "insert into chat_space_schedule_run(id,schedule_id,actor_user_id,occurrence_key,scheduled_at,time_zone,result) values (?,?,?,'history',current_timestamp,'UTC','SKIPPED')",
+        runId,
+        scheduleId,
+        aliceId);
+
+    accounts.update(aliceId, null, null, null, false);
+
+    assertFalse(
+        jdbc.queryForObject(
+            "select enabled from chat_space_schedule where id=?", Boolean.class, scheduleId));
+    assertEquals(
+        0,
+        jdbc.queryForObject(
+            "select count(*) from durable_work where target_type='SCHEDULE' and target_id=?",
+            Integer.class,
+            scheduleId));
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            "select count(*) from chat_space_schedule_run where id=? and schedule_id=?",
+            Integer.class,
+            runId,
+            scheduleId));
+    JsonNode directory =
+        json(
+            mvc.perform(get(BASE + "/" + spaceId + "/user-directory").cookie(bob))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertTrue(directory.toString().contains("chat-bob"));
+    assertFalse(directory.toString().contains("chat-alice"));
+  }
+
+  private String createSpace(Cookie user, String title) throws Exception {
+    return json(mvc.perform(write(post(BASE), user, "{\"title\":\"" + title + "\"}"))
+            .andExpect(status().isOk())
+            .andReturn())
+        .get("id")
+        .asText();
+  }
+
+  private UUID environment(UUID owner, String name) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        """
+        insert into environment(id,owner_user_id,name,daemon_config)
+        values (?,?,?,'{"studioUrl":"http://127.0.0.1:8080"}'::jsonb)
+        """,
+        id,
+        owner,
+        name + "-" + id.toString().substring(0, 8));
+    return id;
+  }
+
+  private UUID agent(UUID owner, String name) {
+    UUID id = UUID.randomUUID();
+    jdbc.update(
+        "insert into agent(id,owner_user_id,name,driver,config) values (?,?,?,'local','{}'::jsonb)",
+        id,
+        owner,
+        name + "-" + id.toString().substring(0, 8));
+    return id;
+  }
+
+  private MockHttpServletRequestBuilder write(
+      MockHttpServletRequestBuilder request, Cookie user, String body) {
+    return request
+        .cookie(user)
+        .header("Origin", ORIGIN)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(body);
+  }
+
+  private JsonNode json(MvcResult result) throws Exception {
+    return mapper.readTree(result.getResponse().getContentAsString());
+  }
+
+  private static Cookie cookie(String token) {
+    return new Cookie("studio_session", token);
+  }
+}

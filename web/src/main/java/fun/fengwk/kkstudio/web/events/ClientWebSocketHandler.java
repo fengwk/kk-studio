@@ -24,6 +24,8 @@ import fun.fengwk.kkstudio.mux.MuxStream;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
 import fun.fengwk.kkstudio.platform.account.StudioBrowserSession;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Placement;
@@ -83,6 +85,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final StudioAccountService accounts;
   private final ResourceAccess access;
   private final WorkspaceService spaces;
+  private final ChatSpaceAccess chatSpaces;
   private final ScheduledFuture<?> heartbeatTask;
 
   @Autowired
@@ -95,7 +98,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
       ResourceAccess access,
-      WorkspaceService spaces) {
+      WorkspaceService spaces,
+      ChatSpaceAccess chatSpaces) {
     this(
         hub,
         codec,
@@ -106,7 +110,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         System::nanoTime,
         accounts,
         access,
-        spaces);
+        spaces,
+        chatSpaces);
   }
 
   ClientWebSocketHandler(
@@ -119,7 +124,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
-      WorkspaceService spaces) {
+      WorkspaceService spaces,
+      ChatSpaceAccess chatSpaces) {
     this.hub = Objects.requireNonNull(hub, "hub");
     this.codec = Objects.requireNonNull(codec, "codec");
     this.eventNodeId = Objects.requireNonNull(eventNodeId, "eventNodeId");
@@ -129,6 +135,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.accounts = Objects.requireNonNull(accounts, "accounts");
     this.access = Objects.requireNonNull(access, "access");
     this.spaces = Objects.requireNonNull(spaces, "spaces");
+    this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
     sendScheduler.setRemoveOnCancelPolicy(true);
     this.heartbeatTask =
         heartbeatScheduler.scheduleAtFixedRate(
@@ -148,7 +155,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       LongSupplier nanoClock,
       StudioAccountService accounts,
       ResourceAccess access,
-      WorkspaceService spaces) {
+      WorkspaceService spaces,
+      ChatSpaceAccess chatSpaces) {
     this(
         hub,
         codec,
@@ -159,7 +167,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         nanoClock,
         accounts,
         access,
-        spaces);
+        spaces,
+        chatSpaces);
   }
 
   @Override
@@ -288,6 +297,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             accounts,
             access,
             spaces,
+            chatSpaces,
             nanoClock.getAsLong());
     try {
       state.start();
@@ -400,6 +410,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final StudioAccountService accounts;
     private final ResourceAccess access;
     private final WorkspaceService spaces;
+    private final ChatSpaceAccess chatSpaces;
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
     private long workspaceRemovalVersion;
@@ -430,6 +441,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         StudioAccountService accounts,
         ResourceAccess access,
         WorkspaceService spaces,
+        ChatSpaceAccess chatSpaces,
         long nowNanos) {
       this.hub = hub;
       this.codec = codec;
@@ -443,6 +455,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.accounts = accounts;
       this.access = access;
       this.spaces = spaces;
+      this.chatSpaces = chatSpaces;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
       this.lastHeartbeatNanos = nowNanos;
     }
@@ -497,6 +510,9 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private ResourceKey bindResource(ResourceKey resource) {
       if (resource.kind() == ResourceKind.WORKSPACES) {
         return new ResourceKey(ResourceKind.WORKSPACES, userId);
+      }
+      if (resource.kind() == ResourceKind.CHAT_SPACES) {
+        return new ResourceKey(ResourceKind.CHAT_SPACES, userId);
       }
       return resource;
     }
@@ -662,10 +678,13 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (closed) {
           return;
         }
-        if (!thread && resource.kind() != ResourceKind.THREAD_TREE) {
+        boolean chatSpace =
+            resource.kind() == ResourceKind.CHAT_SPACE
+                || resource.kind() == ResourceKind.CHAT_SPACES;
+        if (!thread && resource.kind() != ResourceKind.THREAD_TREE && !chatSpace) {
           enqueueResourceError(
               EventFrameCodec.INVALID_REFRESH_RESOURCE,
-              "refresh is only supported for thread and thread-tree resources",
+              "refresh is not supported for this resource",
               resource);
           return;
         }
@@ -673,8 +692,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (subscription == null) {
           enqueueResourceError(
               EventFrameCodec.RESOURCE_NOT_SUBSCRIBED,
-              (thread ? "thread" : "thread-tree")
-                  + " resource is not subscribed on this connection",
+              "resource is not subscribed on this connection",
               resource);
           return;
         }
@@ -694,14 +712,16 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
           deny(resource, subscription);
         } else if (!(thread
             ? hub.requestThreadSnapshot(subscription.handle())
-            : hub.requestThreadTreeSnapshot(resource))) {
+            : resource.kind() == ResourceKind.THREAD_TREE
+                ? hub.requestThreadTreeSnapshot(resource)
+                : hub.requestChatSpaceRefresh(resource))) {
           enqueueResourceError(
               thread
                   ? EventFrameCodec.THREAD_SNAPSHOT_FAILED
                   : EventFrameCodec.TREE_SNAPSHOT_FAILED,
               thread
                   ? "thread snapshot could not be requested"
-                  : "thread-tree snapshot could not be requested",
+                  : "resource refresh could not be requested",
               resource);
         }
       }
@@ -890,12 +910,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private BooleanSupplier admission(
         ResourceKey resource, ActiveSubscription subscription, Signal signal) {
       return switch (resource.kind()) {
-        case THREAD, THREAD_TREE, CANVAS, WORKSPACE -> new FrameAdmission(
+        case THREAD, THREAD_TREE, CANVAS, WORKSPACE, CHAT_SPACE -> new FrameAdmission(
             resource, subscription, null);
         case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
             ? new FrameAdmission(resource, subscription, changed.rootThreadId())
             : null;
-        case WORKSPACES, ENVIRONMENTS -> null;
+        case WORKSPACES, CHAT_SPACES, ENVIRONMENTS -> null;
       };
     }
 
@@ -941,11 +961,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       return switch (resource.kind()) {
         case WORKSPACE -> resource.id();
         case THREAD, THREAD_TREE -> workspaceOfThread(resource.id());
-        case CANVAS -> access
-            .placement(Kind.CANVAS, resource.id())
-            .map(Placement::workspaceId)
-            .orElse(null);
-        case WORKSPACES, INTERACTIONS, ENVIRONMENTS -> null;
+        case CANVAS, CHAT_SPACE, WORKSPACES, CHAT_SPACES, INTERACTIONS, ENVIRONMENTS -> null;
       };
     }
 
@@ -960,9 +976,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {
       return switch (resource.kind()) {
         case THREAD, THREAD_TREE -> access.allowsThread(actor, resource.id());
-        case CANVAS -> access.allows(actor, Kind.CANVAS, resource.id());
+        case CANVAS -> chatSpaces
+            .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
+            .isPresent();
         case WORKSPACE -> spaces.allows(actor, resource.id());
-        case WORKSPACES -> actor.userId().equals(resource.id());
+        case CHAT_SPACE -> chatSpaces.isMember(actor.userId(), resource.id());
+        case WORKSPACES, CHAT_SPACES -> actor.userId().equals(resource.id());
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
     }

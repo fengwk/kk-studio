@@ -107,6 +107,11 @@ public class PostgresqlCanvasStore {
     }
   }
 
+  /** CAS-protected title update; the caller owns the document row lock and advances revision. */
+  public boolean renameDocument(UUID canvasId, String title, long expectedRevision) {
+    return documentStore.rename(canvasId, title, expectedRevision) == 1;
+  }
+
   /** 在已持有 document 行锁的事务内推进 revision；返回是否命中预期值。 */
   @Transactional
   public boolean advanceRevision(UUID canvasId, long expectedRevision, long newRevision) {

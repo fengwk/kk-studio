@@ -9,8 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -51,8 +51,10 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
 import fun.fengwk.kkstudio.platform.storage.service.SessionBlobRefManager;
@@ -89,6 +91,7 @@ class IdeViewServiceTest {
   private static final UUID CONNECTION = UUID.fromString("12345678-1234-1234-1234-123456789abc");
   private static final UUID CLAIM = UUID.fromString("87654321-4321-4321-4321-cba987654321");
   private static final UUID USER_ID = UUID.fromString("77777777-7777-4777-8777-777777777777");
+  private static final UUID CHAT_SPACE_ID = UUID.fromString("88888888-8888-4888-8888-888888888888");
   private static final StudioPrincipal PRINCIPAL =
       new StudioPrincipal(USER_ID, "test", StudioRole.USER);
   private static final UUID ATTACHMENT_ID = UUID.fromString("abcdefab-cdef-4abc-8def-abcdefabcdef");
@@ -104,6 +107,7 @@ class IdeViewServiceTest {
   private IdeBootstrapTicketService tickets;
   private IdeViewSnapshotStore snapshots;
   private ResourceAccess resourceAccess;
+  private ChatSpaceAccess chatSpaceAccess;
   private SessionBlobRefManager sessionBlobRefManager;
   private StorageBlobRepository blobRepository;
   private SessionBlobAccess sessionBlobAccess;
@@ -117,10 +121,15 @@ class IdeViewServiceTest {
     tickets = new IdeBootstrapTicketService();
     snapshots = new IdeViewSnapshotStore(transport);
     resourceAccess = mock(ResourceAccess.class);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.canUseEnv(any(), any(), isNull())).thenReturn(true);
+    when(chatSpaceAccess.visiblePlacement(any(), eq(ItemKind.SESSION), any()))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null)));
     sessionBlobRefManager = mock(SessionBlobRefManager.class);
     blobRepository = mock(StorageBlobRepository.class);
     sessionBlobAccess =
-        new SessionBlobAccess(resourceAccess, sessionBlobRefManager, blobRepository);
+        new SessionBlobAccess(
+            resourceAccess, sessionBlobRefManager, blobRepository, chatSpaceAccess);
     blobContentService = mock(StorageBlobContentService.class);
     service =
         new IdeViewService(
@@ -129,8 +138,87 @@ class IdeViewServiceTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
+            chatSpaceAccess,
             sessionBlobAccess,
             blobContentService);
+  }
+
+  @Test
+  void openViewRejectsEnvironmentWithoutPersonalUseAuthorizationBeforeNetworkAccess() {
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), null)).thenReturn(false);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), createRequest(null), PRINCIPAL));
+
+    assertEquals("RESOURCE_NOT_FOUND", error.reason());
+    assertTrue(transport.commands.isEmpty());
+    assertTrue(browserUse.admissions.isEmpty());
+  }
+
+  @Test
+  void scopedOpenCarriesSpaceIntoBootstrapAndActions() {
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+    transport.replies.add(openSnapshot(5L, 7L));
+    EnvironmentIdeOpenViewDTO request =
+        new EnvironmentIdeOpenViewDTO.Create(
+            BROWSER_SESSION.toString(),
+            EVENT_NODE.toString(),
+            CONNECTION.toString(),
+            CLAIM.toString(),
+            "4",
+            null,
+            CHAT_SPACE_ID.toString());
+
+    EnvironmentIdeViewDTO opened = openView(VIEW.toString(), request, PRINCIPAL);
+    String ticketValue = opened.getEntryUrl().substring(opened.getEntryUrl().indexOf("token=") + 6);
+    assertEquals(CHAT_SPACE_ID, tickets.consume(ticketValue).orElseThrow().chatSpaceId());
+
+    EnvironmentIdeChangeDirectoryDTO change = new EnvironmentIdeChangeDirectoryDTO();
+    change.setBrowserSessionId(BROWSER_SESSION.toString());
+    change.setBindingEpoch(7L);
+    change.setExpectedDaemonInstanceId(DAEMON_INSTANCE);
+    change.setDirectory("/next");
+    transport.replies.add(snapshot(6L, summary(7L, CLAIM, "/daemon/next")));
+
+    service.changeDirectory(ENV, VIEW.toString(), change, PRINCIPAL);
+
+    verify(chatSpaceAccess, times(4)).canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID);
+    assertEquals(List.of(IdeAction.OPEN_VIEW, IdeAction.CHANGE_DIRECTORY), actions());
+  }
+
+  @Test
+  void resumeRejectsChangingTheChatSpaceContext() {
+    when(chatSpaceAccess.canUseEnv(USER_ID, ENV.value(), CHAT_SPACE_ID)).thenReturn(true);
+    transport.replies.add(openSnapshot(5L, 7L));
+    EnvironmentIdeOpenViewDTO request =
+        new EnvironmentIdeOpenViewDTO.Create(
+            BROWSER_SESSION.toString(),
+            EVENT_NODE.toString(),
+            CONNECTION.toString(),
+            CLAIM.toString(),
+            "4",
+            null,
+            CHAT_SPACE_ID.toString());
+    openView(VIEW.toString(), request, PRINCIPAL);
+
+    EnvironmentIdeOpenViewDTO changedScopeResume =
+        new EnvironmentIdeOpenViewDTO.Resume(
+            BROWSER_SESSION.toString(),
+            EVENT_NODE.toString(),
+            CONNECTION.toString(),
+            CLAIM.toString(),
+            "5",
+            DAEMON_INSTANCE,
+            "7",
+            null);
+
+    DomainException error =
+        assertThrows(
+            DomainException.class, () -> openView(VIEW.toString(), changedScopeResume, PRINCIPAL));
+
+    assertEquals("STALE_BINDING", error.reason());
+    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
   }
 
   @Test
@@ -595,6 +683,28 @@ class IdeViewServiceTest {
   }
 
   @Test
+  void openAttachmentRejectsSessionOutsideCurrentChatSpacePlacement() {
+    transport.replies.add(openSnapshot(5L, 7L));
+    openView(VIEW.toString(), createRequest(null), PRINCIPAL);
+    when(chatSpaceAccess.visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID))
+        .thenReturn(Optional.empty());
+
+    assertThrows(
+        DomainException.class,
+        () ->
+            service.openAttachment(
+                ENV,
+                VIEW.toString(),
+                ATTACHMENT_SESSION_ID.toString(),
+                ATTACHMENT_ID.toString(),
+                PRINCIPAL,
+                binding(7L)));
+
+    verifyNoInteractions(sessionBlobRefManager);
+    assertEquals(List.of(IdeAction.OPEN_VIEW), actions());
+  }
+
+  @Test
   void openAttachmentSendsBoundTextWithResourceIdentity() {
     prepareAttachment("hello attachment".getBytes(StandardCharsets.UTF_8), "text/plain");
 
@@ -616,7 +726,9 @@ class IdeViewServiceTest {
     assertEquals("hello attachment", command.getAttachmentText());
     assertFalse(command.hasDirectory());
     assertFalse(command.hasDiscard());
-    verify(resourceAccess, times(2)).require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(chatSpaceAccess, times(2))
+        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
+    verifyNoInteractions(resourceAccess);
   }
 
   @Test
@@ -626,12 +738,12 @@ class IdeViewServiceTest {
     doAnswer(
             invocation -> {
               if (authorizationChecks.incrementAndGet() == 2) {
-                throw ResourceAccess.notFound();
+                return Optional.empty();
               }
-              return null;
+              return Optional.of(new Placement(UUID.randomUUID(), ENV.value(), null));
             })
-        .when(resourceAccess)
-        .require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+        .when(chatSpaceAccess)
+        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
 
     assertThrows(
         DomainException.class,
@@ -672,7 +784,8 @@ class IdeViewServiceTest {
                 PRINCIPAL,
                 binding(7L)));
 
-    verify(resourceAccess, times(2)).require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+    verify(chatSpaceAccess, times(2))
+        .visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID);
     verify(blobContentService).withBlobStream(eq(ATTACHMENT_ID), any(), any());
     assertFalse(actions().contains(IdeAction.OPEN_ATTACHMENT));
   }
@@ -699,9 +812,8 @@ class IdeViewServiceTest {
   void openAttachmentRequiresOwnedSessionAndSessionResourceReference() {
     transport.replies.add(openSnapshot(5L, 7L));
     openView(VIEW.toString(), createRequest(null), PRINCIPAL);
-    doThrow(DomainException.notFound("session"))
-        .when(resourceAccess)
-        .require(PRINCIPAL, Kind.SESSION, ATTACHMENT_SESSION_ID);
+    when(chatSpaceAccess.visiblePlacement(USER_ID, ItemKind.SESSION, ATTACHMENT_SESSION_ID))
+        .thenReturn(Optional.empty());
 
     assertThrows(
         DomainException.class,
@@ -1188,6 +1300,7 @@ class IdeViewServiceTest {
             browserUse,
             snapshots,
             Duration.ofMillis(150),
+            chatSpaceAccess,
             sessionBlobAccess,
             blobContentService);
     DaemonConnectionIdentity identity = new DaemonConnectionIdentity(ENV, DAEMON_INSTANCE);
@@ -1289,11 +1402,9 @@ class IdeViewServiceTest {
     assertEquals(1, service.trackedUserBindingCount());
     assertEquals(USER_ID, service.boundUser(identity, VIEW, 7L));
     transport.replies.add(snapshot(5L, summary(7L, CLAIM)));
-    assertEquals(
-        List.of(
-            new EnvironmentIdeManagedWindowDTO(
-                VIEW.toString(), "dir", EnvironmentIdeViewState.OPEN, false)),
-        service.listManagedWindows(ENV, USER_ID));
+    assertTrue(
+        service.listManagedWindows(ENV, USER_ID).isEmpty(),
+        "a recovered binding with no recorded ChatSpace scope is not reconciled as a window");
 
     UUID newConnection = UUID.fromString("fedcba98-7654-4321-8765-abcdef012345");
     UUID newClaim = UUID.fromString("11223344-5566-4778-899a-bbccddeeff00");

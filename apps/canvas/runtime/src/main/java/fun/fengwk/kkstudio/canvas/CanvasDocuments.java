@@ -45,6 +45,22 @@ public class CanvasDocuments {
     canvasStore.renameDocument(canvasId, validateTitle(title));
   }
 
+  /** Renames a placed Canvas using the same document revision coordinate as content edits. */
+  @Transactional
+  public void rename(UUID canvasId, String title, long expectedRevision) {
+    CanvasDocument document = canvasStore.requireLockedDocument(canvasId);
+    if (document.revision() != expectedRevision) {
+      throw DomainException.versionConflict("canvas", expectedRevision, document.revision());
+    }
+    long nextRevision = Math.incrementExact(expectedRevision);
+    if (!canvasStore.renameDocument(canvasId, validateTitle(title), expectedRevision)) {
+      throw DomainException.versionConflict("canvas", expectedRevision, document.revision());
+    }
+    if (!canvasStore.advanceRevision(canvasId, expectedRevision, nextRevision)) {
+      throw DomainException.versionConflict("canvas", expectedRevision, document.revision());
+    }
+  }
+
   /** 按 document → node → run → work 锁序深删；调用方维护目录归属。 */
   @Transactional
   public void delete(UUID canvasId, long expectedRevision) {

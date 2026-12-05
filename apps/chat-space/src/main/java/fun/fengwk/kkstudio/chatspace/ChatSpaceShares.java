@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentAccessQuery;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
+import java.util.List;
 import java.util.UUID;
 
 @Service
@@ -35,6 +36,31 @@ public class ChatSpaceShares {
     this.agents = agents;
     this.revocations = revocations;
     this.notifications = notifications;
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<UUID> sharedEnvironments(UUID actor, UUID space) {
+    spaces.requireMember(actor, space);
+    return sharedIds("chat_space_environment", "environment_id", space);
+  }
+
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public List<UUID> sharedAgents(UUID actor, UUID space) {
+    spaces.requireMember(actor, space);
+    return sharedIds("chat_space_agent", "agent_id", space);
+  }
+
+  private List<UUID> sharedIds(String table, String column, UUID space) {
+    return jdbc.sql(
+            "select "
+                + column
+                + " from "
+                + table
+                + " where chat_space_id = :space order by "
+                + column)
+        .param("space", space)
+        .query(UUID.class)
+        .list();
   }
 
   @Transactional(isolation = Isolation.READ_COMMITTED)

@@ -23,8 +23,9 @@ import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipalArgumentResolver;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceOwnership.Kind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.storage.dto.StoragePresignedUrlDTO;
 import fun.fengwk.kkstudio.platform.storage.dto.StorageUrlMethod;
 import fun.fengwk.kkstudio.platform.storage.persistence.StorageBlobRepository;
@@ -35,6 +36,7 @@ import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Blob URL routes expose only resources held by an authorized Canvas. */
@@ -51,19 +53,21 @@ class CanvasResourceControllerTest {
   private CanvasQueryService queryService;
   private StorageBlobRepository blobRepository;
   private StorageBlobManager blobManager;
-  private ResourceAccess resourceAccess;
+  private ChatSpaceAccess chatSpaceAccess;
 
   @BeforeEach
   void setUp() {
     queryService = mock(CanvasQueryService.class);
     blobRepository = mock(StorageBlobRepository.class);
     blobManager = mock(StorageBlobManager.class);
-    resourceAccess = mock(ResourceAccess.class);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.visiblePlacement(USER, ItemKind.CANVAS, CANVAS))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     mockMvc =
         standaloneSetup(
                 new CanvasResourceController(
                     new CanvasResourceUrlService(
-                        queryService, blobRepository, blobManager, resourceAccess)))
+                        queryService, blobRepository, blobManager, chatSpaceAccess)))
             .setCustomArgumentResolvers(new StudioPrincipalArgumentResolver())
             .setMessageConverters(
                 new JacksonJsonHttpMessageConverter(StrictHttpJsonMapperTestSupport.get()))
@@ -104,7 +108,7 @@ class CanvasResourceControllerTest {
                 .requestAttr(StudioBrowserSession.PRINCIPAL_ATTRIBUTE, PRINCIPAL))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.url").value("https://s3.fengwk.fun/signed"));
-    verify(resourceAccess, times(2)).require(PRINCIPAL, Kind.CANVAS, CANVAS);
+    verify(chatSpaceAccess, times(2)).visiblePlacement(USER, ItemKind.CANVAS, CANVAS);
     verify(blobManager).presignOriginalUrl(BLOB);
     verify(blobManager).presignPreviewUrl(BLOB);
   }

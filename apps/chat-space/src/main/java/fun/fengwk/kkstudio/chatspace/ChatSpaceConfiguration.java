@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.chatspace;
 
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -11,7 +12,8 @@ import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations;
 
 @Configuration(proxyBeanMethods = false)
-class ChatSpaceConfiguration {
+@ComponentScan(basePackageClasses = ChatSpaceConfiguration.class)
+public class ChatSpaceConfiguration {
   @Bean
   ChatSpaceAccess chatSpaceAccess(
       ChatSpaceRelations relations,

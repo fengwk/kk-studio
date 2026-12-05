@@ -6,7 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -44,6 +47,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 
@@ -123,6 +127,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
             new AllowGateway(),
             new IdeViewSnapshotStore(transportB),
             Duration.ofSeconds(1),
+            allowedChatSpaceAccess(),
             mock(SessionBlobAccess.class),
             mock(StorageBlobContentService.class));
 
@@ -467,6 +472,12 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
     return new IdeOwnerRouter(registryA, client, localService());
   }
 
+  private static ChatSpaceAccess allowedChatSpaceAccess() {
+    ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+    when(access.canUseEnv(any(), any(), isNull())).thenReturn(true);
+    return access;
+  }
+
   private IdeViewService localService() {
     return new IdeViewService(
         localTransportA,
@@ -474,6 +485,7 @@ class IdeOwnerRouterRemoteMetadataIntegrationTest {
         new AllowGateway(),
         new IdeViewSnapshotStore(localTransportA),
         Duration.ofSeconds(1),
+        allowedChatSpaceAccess(),
         mock(SessionBlobAccess.class),
         mock(StorageBlobContentService.class));
   }

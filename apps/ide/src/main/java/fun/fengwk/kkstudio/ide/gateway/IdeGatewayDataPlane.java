@@ -31,6 +31,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /**
  * IDE 数据面网关核心：负责同源校验、路由调度、本地隧道交付与远程单跳转发。
@@ -141,7 +142,15 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get());
+    executeLocal(
+        environmentId,
+        viewId,
+        rawPathAndQuery,
+        request,
+        response,
+        access.get(),
+        principal.userId(),
+        true);
   }
 
   /** 处理 owner 内部数据面请求（已校验 HMAC，来源为同集群其它节点）。 */
@@ -187,7 +196,8 @@ public class IdeGatewayDataPlane {
       return;
     }
 
-    executeLocal(environmentId, viewId, rawPathAndQuery, request, response, access.get());
+    executeLocal(
+        environmentId, viewId, rawPathAndQuery, request, response, access.get(), userId, false);
   }
 
   private void executeLocal(
@@ -196,7 +206,9 @@ public class IdeGatewayDataPlane {
       String rawPathAndQuery,
       HttpServletRequest request,
       HttpServletResponse response,
-      IdeDataViewAuthorizer.IdeDataViewAccess access)
+      IdeDataViewAuthorizer.IdeDataViewAccess access,
+      UUID userId,
+      boolean verifyStudioLogin)
       throws IOException {
     if (!workspaceQueryAllowed(access, rawPathAndQuery, request)) {
       IdeDataHeaderPolicy.sendError(response, HttpServletResponse.SC_FORBIDDEN);
@@ -214,6 +226,22 @@ public class IdeGatewayDataPlane {
     }
 
     boolean isWs = StudioOriginPolicy.isWebSocketUpgrade(request);
+    if (isWs) {
+      String cookieHeader = request.getHeader("Cookie");
+      BooleanSupplier authorizationCheck =
+          () ->
+              viewAuthorizer
+                      .authorize(environmentId, viewId, cookieHeader)
+                      .filter(access::equals)
+                      .isPresent()
+                  && viewAuthorizer.belongsToUser(environmentId, viewId, cookieHeader, userId);
+      request.setAttribute(
+          IdeStudioSessionMonitor.LISTENER_ATTRIBUTE,
+          verifyStudioLogin
+              ? sessionMonitor.listener(
+                  StudioBrowserSession.token(request), userId, authorizationCheck)
+              : sessionMonitor.authorizationListener(authorizationCheck));
+    }
     String daemonPath = IdeDataPaths.daemonPath(viewId, access.bindingEpoch(), rawPathAndQuery);
     Map<String, List<String>> forwardHeaders =
         IdeDataHeaderPolicy.forwardRequestHeaders(request, isWs);

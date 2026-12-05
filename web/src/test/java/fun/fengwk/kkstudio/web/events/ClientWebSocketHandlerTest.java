@@ -42,6 +42,9 @@ import fun.fengwk.kkstudio.platform.harness.dto.HarnessThreadTreeNodeDTO;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.NotificationInvalidationSource;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
 import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
@@ -105,7 +108,9 @@ class ClientWebSocketHandlerTest {
   private NotificationInvalidationSource environmentChangeSource;
   private ApplicationEventHub hub;
   private WorkspaceNotifications workspaceNotifications;
+  private ChatSpaceNotifications chatSpaceNotifications;
   private WorkspaceService workspaces;
+  private ChatSpaceAccess chatSpaceAccess;
   private IdeBrowserUseRegistry browserUseRegistry;
   private ClientWebSocketHandler handler;
   private ClientWebSocketHandler.ConnectionState connection;
@@ -133,6 +138,7 @@ class ClientWebSocketHandlerTest {
         .thenReturn(new SourceSubscribed(3L, () -> {}));
     when(environmentChangeSource.subscribe(any(), any())).thenReturn(() -> {});
     workspaceNotifications = new WorkspaceNotifications();
+    chatSpaceNotifications = new ChatSpaceNotifications();
     hub =
         new ApplicationEventHub(
             harnessChanges,
@@ -145,7 +151,8 @@ class ClientWebSocketHandlerTest {
             null,
             null,
             null,
-            workspaceNotifications);
+            workspaceNotifications,
+            chatSpaceNotifications);
     browserUseRegistry = new IdeBrowserUseRegistry();
     nowNanos = new AtomicLong(1_000_000_000L);
     rebuildHandler(DEFAULT_SENDER_CAPACITY);
@@ -192,8 +199,11 @@ class ClientWebSocketHandlerTest {
     when(accounts.authenticate("test-session")).thenReturn(Optional.of(principal));
     access = mock(ResourceAccess.class);
     when(access.allowsThread(any(), any())).thenReturn(true);
-    when(access.allows(any(), any(), any())).thenReturn(true);
     workspaces = mock(WorkspaceService.class);
+    chatSpaceAccess = mock(ChatSpaceAccess.class);
+    when(chatSpaceAccess.isMember(any(), any())).thenReturn(true);
+    when(chatSpaceAccess.visiblePlacement(any(), any(), any()))
+        .thenReturn(Optional.of(new Placement(UUID.randomUUID(), null, null)));
     handler =
         new ClientWebSocketHandler(
             hub,
@@ -206,7 +216,8 @@ class ClientWebSocketHandlerTest {
             nowNanos::get,
             accounts,
             access,
-            workspaces);
+            workspaces,
+            chatSpaceAccess);
     recorder = new SentRecorder(capacity, maxBytes);
     sender = recorder.sender;
     connection = null;
@@ -663,6 +674,45 @@ class ClientWebSocketHandlerTest {
   }
 
   @Test
+  void chatSpaceSubscriptionAndDeliveryRecheckMembership() throws Exception {
+    UUID spaceId = UUID.randomUUID();
+    connection = openEvents();
+    handleMessage(null, textMessage(chatSpaceSubscribeFrame(spaceId)));
+    assertTrue(recorder.sent.stream().anyMatch(frame -> frame.contains("\"type\":\"subscribed\"")));
+    verify(chatSpaceAccess, times(2)).isMember(EVENT_NODE, spaceId);
+    recorder.complete(0);
+
+    chatSpaceNotifications.onNotification(spaceId.toString());
+    assertTrue(
+        recorder.sent.stream()
+            .anyMatch(
+                frame ->
+                    frame.contains("\"type\":\"event\"")
+                        && frame.contains("\"kind\":\"chat-space\"")
+                        && frame.contains("\"name\":\"changed\",\"data\":{}")));
+    verify(chatSpaceAccess, times(3)).isMember(EVENT_NODE, spaceId);
+    recorder.complete(1);
+
+    when(chatSpaceAccess.isMember(EVENT_NODE, spaceId)).thenReturn(false);
+    chatSpaceNotifications.onNotification(spaceId.toString());
+    assertTrue(
+        recorder.sent.stream()
+            .anyMatch(
+                frame ->
+                    frame.contains("\"code\":\"RESOURCE_NOT_FOUND\"")
+                        && frame.contains("\"kind\":\"chat-space\"")));
+    assertEquals(
+        1,
+        recorder.sent.stream()
+            .filter(
+                frame ->
+                    frame.contains("\"type\":\"event\"")
+                        && frame.contains("\"kind\":\"chat-space\""))
+            .count());
+    verify(chatSpaceAccess, times(4)).isMember(EVENT_NODE, spaceId);
+  }
+
+  @Test
   void refreshRejectsUnsupportedAndUnsubscribedResources() throws Exception {
     connection = openEvents();
 
@@ -730,7 +780,8 @@ class ClientWebSocketHandlerTest {
 
     // 两项资源都失权，但主动动作只裁决其目标，空闲订阅仍由原周期回收。
     when(access.allowsThread(any(), eq(THREAD))).thenReturn(false);
-    when(access.allows(any(), any(), eq(CANVAS_KEY.id()))).thenReturn(false);
+    when(chatSpaceAccess.visiblePlacement(EVENT_NODE, ItemKind.CANVAS, CANVAS_KEY.id()))
+        .thenReturn(Optional.empty());
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(58));
     handleMessage(null, textMessage("{\"type\":\"refresh\",\"resource\":" + tree + "}"));
 
@@ -746,6 +797,8 @@ class ClientWebSocketHandlerTest {
     nowNanos.addAndGet(TimeUnit.SECONDS.toNanos(2));
     handler.heartbeatTick();
     verify(releaseCanvas).close();
+    verify(chatSpaceAccess, times(3))
+        .visiblePlacement(EVENT_NODE, ItemKind.CANVAS, CANVAS_KEY.id());
     assertTrue(recorder.sent.getLast().contains("RESOURCE_NOT_FOUND"));
     assertTrue(recorder.sent.getLast().contains(canvas));
     recorder.complete(4);
@@ -1184,6 +1237,12 @@ class ClientWebSocketHandlerTest {
     verify(threadSnapshotSource, times(1)).subscribe(any(), any());
     connection.handle(unsubscribeFrame(THREAD));
     verify(versionHandle).close();
+  }
+
+  private static String chatSpaceSubscribeFrame(UUID spaceId) {
+    return "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"chat-space\",\"id\":\""
+        + spaceId
+        + "\"}}";
   }
 
   private static String workspaceSubscribeFrame(UUID workspaceId) {
