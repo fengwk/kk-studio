@@ -10,7 +10,7 @@ if (process.argv[2] === '--version') {
   assert(args.includes('--resume=saved-session'));
   assert(args.includes('--agent=fixture-profile'));
   assert.equal(process.env.KK_IPC_ADDR, '127.0.0.1:1');
-  assert(['fixture-handle', 'compact-handle'].includes(process.env.KK_EXECUTION_HANDLE));
+  assert(/^(?:fixture-handle|compact-handle|[A-Za-z0-9_-]{43})$/.test(process.env.KK_EXECUTION_HANDLE));
   assert.equal(process.env.PATH.split(':')[0], process.cwd());
   const send = frame => console.log(JSON.stringify(frame));
   for await (const line of createInterface({ input: process.stdin })) {

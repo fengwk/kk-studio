@@ -25,7 +25,7 @@ Java 侧是带 `type` 字段的扁平类（如 Harness 命令、交互、上传�
 [control.pb.go](../../../../daemon/internal/protocol/control.pb.go)。`daemon/scripts/check-generated.sh` 用相同生成器重跑并比较
 生成结果；Go golden round-trip 测试校验所有 Envelope 样例。原始注册握手 protobuf 样例位于
 [golden/register](../../../../platform/daemon-server/src/main/protocol/golden/register)，由 `protoc --encode` 从同目录的
-textproto 输入生成；`write.sh` 更新它们，`check.sh` 在临时目录生成并比较，不修改工作树。
+textproto 输入生成。同样方式生成 [golden/local-turn](../../../../platform/daemon-server/src/main/protocol/golden/local-turn) 中的 Local 回合控制与 `agent-turn` 样例。`write.sh` 更新它们，`check.sh` 在临时目录生成并比较，不修改工作树。
 
 Capability JSON Schema 以 Java classpath 资源为唯一来源，
 [capabilities.mjs](capabilities.mjs) 把它们同步到 `daemon/internal/capability/schemas`。`check.sh` 发现内容或多余副本即失败，

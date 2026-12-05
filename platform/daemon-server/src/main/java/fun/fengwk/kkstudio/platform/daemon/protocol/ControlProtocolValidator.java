@@ -7,6 +7,7 @@ import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireHttpOrigin;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireInt64;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonObject;
+import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireJsonValue;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requireNoUnknown;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePattern;
 import static fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolFields.requirePayload;
@@ -90,6 +91,8 @@ public final class ControlProtocolValidator {
           MessageType.IDE_COMMAND,
           MessageType.IDE_RESULT,
           MessageType.IDE_LEASE,
+          MessageType.LOCAL_TURN_CONTROL,
+          MessageType.LOCAL_TURN_RESULT,
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
           MessageType.TEMP_PUBLICATION_RESULT,
@@ -128,7 +131,9 @@ public final class ControlProtocolValidator {
           MessageType.IDE_LEASE,
           MessageType.ENVIRONMENT_CONFIG,
           MessageType.TEMP_PUBLICATION,
-          MessageType.TEMP_PUBLICATION_RESULT);
+          MessageType.TEMP_PUBLICATION_RESULT,
+          MessageType.LOCAL_TURN_CONTROL,
+          MessageType.LOCAL_TURN_RESULT);
 
   private ControlProtocolValidator() {}
 
@@ -173,6 +178,14 @@ public final class ControlProtocolValidator {
       case UPDATE, UPDATE_RESULT -> validateUpdatePayload(envelope, messageType);
       case IDE_COMMAND, IDE_RESULT, IDE_LEASE -> ControlProtocolIdeChecks.validatePayload(
           envelope, messageType);
+      case LOCAL_TURN_CONTROL -> {
+        requirePayload(envelope, Envelope.PayloadCase.LOCAL_TURN_CONTROL, "LOCAL_TURN_CONTROL");
+        validateLocalTurnControl(envelope.getLocalTurnControl());
+      }
+      case LOCAL_TURN_RESULT -> {
+        requirePayload(envelope, Envelope.PayloadCase.LOCAL_TURN_RESULT, "LOCAL_TURN_RESULT");
+        validateLocalTurnResult(envelope.getLocalTurnResult());
+      }
       default -> throw new ControlProtocolException("unsupported messageType: " + messageType);
     }
     return envelope;
@@ -298,6 +311,124 @@ public final class ControlProtocolValidator {
     }
   }
 
+  private static void validateLocalTurnControl(LocalTurnControl control) {
+    requireNoUnknown(control, "localTurnControl");
+    requireText(true, control.getTurnId(), "localTurnControl.turnId", 128, true);
+    requireText(true, control.getRequestId(), "localTurnControl.requestId", 128, true);
+    switch (control.getActionCase()) {
+      case PROBE -> {
+        for (String runtime : control.getProbe().getRuntimesList()) {
+          requireText(true, runtime, "localTurnControl.probe.runtimes", 128, true);
+        }
+      }
+      case START, COMPACT -> {
+        LocalTurnStart start =
+            control.getActionCase() == LocalTurnControl.ActionCase.START
+                ? control.getStart()
+                : control.getCompact();
+        if (!start.hasPlan()) {
+          throw new ControlProtocolException("localTurnControl.start.plan is required");
+        }
+        if (!start.hasAuthorization()) {
+          throw new ControlProtocolException("localTurnControl.start.authorization is required");
+        }
+        validateLocalLaunchAuthorization(
+            start.getAuthorization(), "localTurnControl.start.authorization");
+      }
+      case ATTACH -> {
+        requireText(
+            true,
+            control.getAttach().getStreamEpoch(),
+            "localTurnControl.attach.streamEpoch",
+            128,
+            false);
+        if (!control.getAttach().hasAuthorization()) {
+          throw new ControlProtocolException("localTurnControl.attach.authorization is required");
+        }
+        validateLocalLaunchAuthorization(
+            control.getAttach().getAuthorization(), "localTurnControl.attach.authorization");
+      }
+      case ABORT -> requireText(
+          true,
+          control.getAbort().getExecutionId(),
+          "localTurnControl.abort.executionId",
+          128,
+          true);
+      case ANSWER -> {
+        requireText(
+            true,
+            control.getAnswer().getExecutionId(),
+            "localTurnControl.answer.executionId",
+            128,
+            true);
+        requireText(
+            true,
+            control.getAnswer().getQuestionId(),
+            "localTurnControl.answer.questionId",
+            128,
+            true);
+        requireJsonValue(
+            true,
+            control.getAnswer().getAnswerJson(),
+            "localTurnControl.answer.answerJson",
+            64 * 1024);
+      }
+      case STEER -> {
+        requireText(
+            true,
+            control.getSteer().getExecutionId(),
+            "localTurnControl.steer.executionId",
+            128,
+            true);
+        requireText(
+            true, control.getSteer().getInput(), "localTurnControl.steer.input", 64 * 1024, false);
+      }
+      case NATIVE_COMMAND -> {
+        requireText(
+            true,
+            control.getNativeCommand().getExecutionId(),
+            "localTurnControl.nativeCommand.executionId",
+            128,
+            true);
+        requireText(
+            true,
+            control.getNativeCommand().getName(),
+            "localTurnControl.nativeCommand.name",
+            128,
+            true);
+      }
+      case ACTION_NOT_SET -> throw new ControlProtocolException(
+          "localTurnControl.action is required");
+    }
+  }
+
+  private static void validateLocalLaunchAuthorization(
+      LocalLaunchAuthorization authorization, String path) {
+    requireText(true, authorization.getExecutionId(), path + ".executionId", 128, true);
+    requireText(true, authorization.getDaemonInstanceId(), path + ".daemonInstanceId", 128, true);
+    requireText(true, authorization.getRouteGeneration(), path + ".routeGeneration", 128, true);
+    if (authorization.getIssuedAtMillis() <= 0) {
+      throw new ControlProtocolException(path + ".issuedAtMillis must be positive");
+    }
+  }
+
+  private static void validateLocalTurnResult(LocalTurnResult result) {
+    requireNoUnknown(result, "localTurnResult");
+    requireText(true, result.getTurnId(), "localTurnResult.turnId", 128, true);
+    requireText(true, result.getRequestId(), "localTurnResult.requestId", 128, true);
+    if (result.getState() == LocalTurnState.UNRECOGNIZED
+        || result.getHistory() == LocalTurnHistory.UNRECOGNIZED) {
+      throw new ControlProtocolException("localTurnResult contains an unknown enum value");
+    }
+    if (!result.getErrorCode().isEmpty()) {
+      requireText(true, result.getErrorCode(), "localTurnResult.errorCode", 128, true);
+    }
+    if (!result.getControlReceiptJson().isEmpty()) {
+      requireJsonObject(
+          true, result.getControlReceiptJson(), "localTurnResult.controlReceiptJson", 64 * 1024);
+    }
+  }
+
   private static void validateSettings(Settings settings) {
     if (!settings.hasResourceBudgets()) {
       throw new ControlProtocolException("settings.resourceBudgets is required");
@@ -343,6 +474,13 @@ public final class ControlProtocolValidator {
           requireText(true, config.getProxyUrl(), path + ".proxyUrl", MAX_CONFIG_URL_CHARS, true),
           path + ".proxyUrl",
           true);
+    }
+    if (config.hasLocalAgent() && config.getLocalAgent().hasMaxConcurrentSessions()) {
+      int maxConcurrentSessions = config.getLocalAgent().getMaxConcurrentSessions();
+      if (maxConcurrentSessions < 1 || maxConcurrentSessions > 128) {
+        throw new ControlProtocolException(
+            path + ".localAgent.maxConcurrentSessions must be in 1..128");
+      }
     }
     validateMcpServers(config.getMcpServersList(), path + ".mcpServers");
   }

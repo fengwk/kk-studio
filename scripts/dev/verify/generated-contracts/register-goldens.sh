@@ -17,18 +17,22 @@ FIXTURE_DIR=platform/daemon-server/src/main/protocol/golden/register
 TEMP=$(mktemp -d)
 trap 'rm -rf "$TEMP"' EXIT HUP INT TERM
 
-for message in Register RegisterAck; do
-  case "$message" in
-    Register) name=register ;;
-    RegisterAck) name=register-ack ;;
-  esac
-  output="$TEMP/$name.bin"
+generate_fixture() {
+  local message=$1 fixture=$2 output="$TEMP/fixture.bin"
   protoc --proto_path=. --encode="kkstudio.environment.control.$message" "$PROTO" \
-    < "$FIXTURE_DIR/$name.textproto" > "$output"
+    < "$fixture.textproto" > "$output"
   if [[ "$MODE" == "--write" ]]; then
-    cp "$output" "$FIXTURE_DIR/$name.bin"
-  elif ! cmp -s "$output" "$FIXTURE_DIR/$name.bin"; then
-    echo "raw protobuf golden is stale: $FIXTURE_DIR/$name.bin (run $SCRIPT_DIR/register-goldens.sh --write)" >&2
+    cp "$output" "$fixture.bin"
+  elif ! cmp -s "$output" "$fixture.bin"; then
+    echo "raw protobuf golden is stale: $fixture.bin (run $SCRIPT_DIR/register-goldens.sh --write)" >&2
     exit 1
   fi
+}
+
+generate_fixture Register "$FIXTURE_DIR/register"
+generate_fixture RegisterAck "$FIXTURE_DIR/register-ack"
+for input in "$FIXTURE_DIR"/../local-turn/*.textproto; do
+  [[ -f "$input" ]] || continue
+  name=${input##*/}
+  generate_fixture "${name%%.*}" "${input%.textproto}"
 done

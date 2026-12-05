@@ -1,0 +1,213 @@
+package localagent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"github.com/fengwk/kk-studio/daemon/internal/uuid"
+	"google.golang.org/protobuf/proto"
+)
+
+// Persisted acceptance survives a lost START reply and a daemon restart. A
+// stopped question, terminal event and supervisor exit settle independently.
+func TestJournalTurnLifecycle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	bridge := newFakeBridge(t)
+	stop := context.AfterFunc(ctx, func() { _ = bridge.fromHost.Close(); _ = bridge.toHost.Close() })
+	defer stop()
+	supervisor := &fakeSupervisor{process: bridge}
+	cwd := t.TempDir()
+	host, err := New(supervisor, filepath.Join(cwd, "node"), filepath.Join(cwd, "bridge.mjs"), cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(cwd, "journal")
+	service, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := Route{uuid.New(), uuid.New()}
+	id, execution := uuid.New(), uuid.New()
+	auth := &p.LocalLaunchAuthorization{ExecutionId: execution, DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	plan := &p.LocalTurnPlan{Runtime: "claude", Cwd: cwd, Input: "fixture", InjectedContext: "context"}
+	start := &p.LocalTurnControl{TurnId: id, RequestId: "start", Action: &p.LocalTurnControl_Start{Start: &p.LocalTurnStart{Plan: plan, Authorization: auth}}}
+	attach := &p.LocalTurnControl{TurnId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth}}}
+	call := func(q *p.LocalTurnControl) *p.LocalTurnResult { return service.Control(ctx, route, q, true) }
+	if got := call(attach); got.State != notStarted {
+		t.Fatalf("fresh absence: %v", got)
+	}
+	if got := call(start); got.State != accepted {
+		t.Fatalf("start: %v", got)
+	}
+	reader := json.NewDecoder(bridge.fromHost)
+	var cmd command
+	if err := reader.Decode(&cmd); err != nil || cmd.Type != "start" {
+		t.Fatalf("first command: %v, %v", cmd, err)
+	}
+	var sent Plan
+	if err := json.Unmarshal(cmd.Plan, &sent); err != nil || sent.Input != "context\n\nfixture" {
+		t.Fatalf("unexpected frozen input: %v", err)
+	}
+	epoch := cmd.StreamEpoch
+	retry := proto.CloneOf(start)
+	retry.RequestId = "lost-response"
+	if got := call(retry); got.State != accepted || got.ErrorCode != "" {
+		t.Fatalf("duplicate: %v", got)
+	}
+	retry.GetStart().Plan.Model = "different"
+	if got := call(retry); got.ErrorCode != "PLAN_CONFLICT" {
+		t.Fatalf("conflict: %v", got)
+	}
+	retry.TurnId = uuid.New()
+	if got := call(retry); got.State != notStarted || got.ErrorCode != "CAPACITY" {
+		t.Fatalf("quota: %v", got)
+	}
+	writeFrame(t, bridge.toHost, Event{Type: "session", StreamEpoch: epoch, Seq: 1, NativeSessionID: "saved", Capabilities: Capabilities{Answer: true}})
+	writeFrame(t, bridge.toHost, Event{Type: "question", StreamEpoch: epoch, Seq: 2, RequestID: "question-1"})
+	open := &p.AgentTurnOpen{TurnId: id, ExecutionId: execution, StreamEpoch: epoch}
+	var stream *Subscription
+	for stream == nil {
+		stream, _ = service.Subscribe(open)
+		if stream == nil {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}
+	for cursor := uint64(0); cursor < 2; cursor++ {
+		if _, err := stream.Next(ctx, cursor); err != nil {
+			t.Fatal(err)
+		}
+	}
+	attach.GetAttach().StreamEpoch, attach.GetAttach().CommittedCursor = epoch, 2
+	if got := call(attach); got.QuestionId != "question-1" || got.AckedCursor != 0 {
+		t.Fatalf("ATTACH must not ACK: %v", got)
+	}
+	stale := proto.CloneOf(open)
+	stale.StreamEpoch = "stale-epoch"
+	if _, err := service.Subscribe(stale); !errors.Is(err, ErrJournalGap) {
+		t.Fatalf("stale epoch: %v", err)
+	}
+	ack := &p.AgentTurnAck{TurnId: id, StreamEpoch: epoch, CommittedCursor: 2}
+	if err := stream.Ack(ack, 1); !errors.Is(err, ErrJournalGap) {
+		t.Fatalf("unsent ACK: %v", err)
+	}
+	if err := stream.Ack(ack, 2); err != nil {
+		t.Fatal(err)
+	}
+	// Copy the private on-disk image as it would be seen after loss of the process.
+	restartDir := t.TempDir()
+	body, err := os.ReadFile(service.file(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(restartDir, id+".json"), body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := NewService(ctx, host, restartDir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRoute := Route{uuid.New(), uuid.New()}
+	if got := restarted.Control(ctx, otherRoute, start, true); got.State != unknown || got.AckedCursor != 2 || got.QuestionId != "" {
+		t.Fatalf("restart: %v", got)
+	}
+	absent := proto.CloneOf(attach)
+	absent.TurnId = uuid.New()
+	if got := restarted.Control(ctx, otherRoute, absent, true); got.State != unknown {
+		t.Fatalf("different instance cannot prove absence: %v", got)
+	}
+	absent.GetAttach().Authorization.IssuedAtMillis = time.Now().Add(-2 * journalWindow).UnixMilli()
+	if got := restarted.Control(ctx, otherRoute, absent, true); got.History != expired {
+		t.Fatalf("expired: %v", got)
+	}
+	abort := &p.LocalTurnControl{TurnId: id, RequestId: "stop", Action: &p.LocalTurnControl_Abort{Abort: &p.LocalTurnAbort{ExecutionId: execution}}}
+	result := make(chan *p.LocalTurnResult, 1)
+	go func() { result <- call(abort) }()
+	if err := reader.Decode(&cmd); err != nil || cmd.Type != "abort" {
+		t.Fatalf("interrupt: %v, %v", cmd, err)
+	}
+	writeFrame(t, bridge.toHost, map[string]any{"type": "result", "id": cmd.ID, "outcome": ControlResult{Kind: "accepted"}})
+	if got := <-result; got.ErrorCode != "" || got.Terminal != nil || got.Exit != nil {
+		t.Fatalf("abort receipt: %v", got)
+	}
+	if got := call(abort); got.ControlReceiptJson == "" {
+		t.Fatalf("abort must replay receipt: %v", got)
+	}
+	writeFrame(t, bridge.toHost, Event{Type: "turn_ended", StreamEpoch: epoch, Seq: 3})
+	readEvent := func(cursor uint64) *p.AgentTurnEvent {
+		t.Helper()
+		data, err := stream.Next(ctx, cursor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e := new(p.AgentTurnEvent)
+		if err := proto.Unmarshal(data, e); err != nil {
+			t.Fatal(err)
+		}
+		return e
+	}
+	if got := readEvent(2); got.GetTerminal() == nil || got.GetExit() != nil {
+		t.Fatalf("terminal: %v", got)
+	}
+	if got := call(attach); got.State != logicalEnd || got.QuestionId != "" || got.Exit != nil {
+		t.Fatalf("scope exited too early: %v", got)
+	}
+	_ = bridge.toHost.Close()
+	close(bridge.exited)
+	if got := readEvent(3); got.GetExit() == nil || !got.GetExit().Confirmed {
+		t.Fatalf("exit proof: %v", got)
+	}
+	if _, err := stream.Next(ctx, 4); !errors.Is(err, io.EOF) {
+		t.Fatalf("stream must finish: %v", err)
+	}
+	service.StopAdmission()
+	service.Wait()
+	if len(supervisor.specs) != 1 {
+		t.Fatalf("unexpected starts: %d", len(supervisor.specs))
+	}
+}
+
+// Cropping an oversized event leaves a visible hole, not an implicit ACK.
+func TestJournalTrimKeepsReconciliation(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	host, err := New(&fakeSupervisor{}, filepath.Join(dir, "node"), filepath.Join(dir, "bridge.mjs"), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewService(ctx, host, dir, "127.0.0.1:1", new(executionipc.Registry), func() int { return 1 })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.StopAdmission(); s.Wait() }()
+	id := uuid.New()
+	route := Route{uuid.New(), uuid.New()}
+	auth := &p.LocalLaunchAuthorization{ExecutionId: uuid.New(), DaemonInstanceId: route.Instance, RouteGeneration: route.Generation, IssuedAtMillis: time.Now().UnixMilli()}
+	r := &record{Authorization: auth, State: running, Epoch: "epoch", Expires: s.now().Add(journalWindow), Requests: make(map[string]receipt)}
+	s.mu.Lock()
+	s.records[id] = r
+	s.append(id, r, &p.AgentTurnEvent{Body: &p.AgentTurnEvent_RuntimeEventJson{RuntimeEventJson: strings.Repeat("x", bodyBudget)}})
+	s.mu.Unlock()
+	s.observe(id, r, Event{Type: "turn_ended", StreamEpoch: r.Epoch})
+	attach := &p.LocalTurnControl{TurnId: id, RequestId: "attach", Action: &p.LocalTurnControl_Attach{Attach: &p.LocalTurnAttach{Authorization: auth, StreamEpoch: r.Epoch}}}
+	out := s.Control(ctx, route, attach, false)
+	if out.History != trimmed || out.AckedCursor != 0 || out.LastCursor != 2 || out.State != logicalEnd || out.Terminal == nil || out.Exit != nil {
+		t.Fatalf("trimmed output: %v", out)
+	}
+	if _, err := s.Subscribe(&p.AgentTurnOpen{TurnId: id, ExecutionId: auth.ExecutionId, StreamEpoch: r.Epoch}); !errors.Is(err, ErrJournalGap) {
+		t.Fatalf("a consumer must not skip a missing event: %v", err)
+	}
+}

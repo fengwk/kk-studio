@@ -67,6 +67,16 @@ func validateMessage(e *Envelope) error {
 		return validateIDEResult(x.IdeResult)
 	case *Envelope_IdeLease:
 		return validateIDELease(x.IdeLease)
+	case *Envelope_LocalTurnControl:
+		v := x.LocalTurnControl
+		if v.Action == nil || v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || (v.TurnId == "" && v.GetProbe() == nil) {
+			return invalid("local turn control requires action and request identity")
+		}
+	case *Envelope_LocalTurnResult:
+		v := x.LocalTurnResult
+		if v.RequestId == "" || len(v.RequestId) > 256 || len(v.TurnId) > 256 || v.State < 0 || v.State > LocalTurnState_LOCAL_TURN_EXITED || v.History < 0 || v.History > LocalTurnHistory_LOCAL_HISTORY_EPOCH_MISMATCH || v.AckedCursor > v.LastCursor {
+			return invalid("invalid local turn result")
+		}
 	case *Envelope_Error:
 		return requireString(x.Error.Message, "error.message", true, 4096)
 	}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
@@ -33,6 +34,7 @@ type DialConfig struct {
 	Observer               runtimeapi.ControlObserver
 	Resolver               ViewResolver
 	Temp                   *temp.Manager
+	LocalTurns             *localagent.Service
 }
 
 // Dial establishes a pinned Noise IK session, registers it and opens the sole control stream.
@@ -112,6 +114,7 @@ func Dial(ctx context.Context, c DialConfig) (*ControlConnection, error) {
 		resolver: c.Resolver, ready: make(chan struct{}), done: make(chan struct{}),
 		environmentID: c.Applied.EnvironmentID, instanceID: c.InstanceID,
 		generation: generation, localKey: localKey,
+		localTurns: c.LocalTurns, localTurnCalls: make(chan struct{}, 16),
 		ctx: connectionCtx, cancel: cancel, temporary: c.Temp,
 	}
 	go connection.acceptPeerStreams()
@@ -169,23 +172,25 @@ const controlStreamTimeout = 10 * time.Second
 var _ runtimeapi.Connection = (*ControlConnection)(nil)
 
 type ControlConnection struct {
-	session       *mux.Session
-	control       *mux.Stream
-	client        *http.Client
-	observer      runtimeapi.ControlObserver
-	resolver      ViewResolver
-	ready         chan struct{}
-	done          chan struct{}
-	ctx           context.Context
-	cancel        context.CancelFunc
-	writeMu       sync.Mutex
-	closeOnce     sync.Once
-	environmentID string
-	instanceID    string
-	generation    string
-	localKey      noise.DHKey
-	temporary     *temp.Manager
-	publications  sync.Map // request ID -> chan string, scoped to this control connection
+	session        *mux.Session
+	control        *mux.Stream
+	client         *http.Client
+	observer       runtimeapi.ControlObserver
+	resolver       ViewResolver
+	ready          chan struct{}
+	done           chan struct{}
+	ctx            context.Context
+	cancel         context.CancelFunc
+	writeMu        sync.Mutex
+	closeOnce      sync.Once
+	environmentID  string
+	instanceID     string
+	generation     string
+	localKey       noise.DHKey
+	localTurns     *localagent.Service
+	localTurnCalls chan struct{}
+	temporary      *temp.Manager
+	publications   sync.Map // request ID -> chan string, scoped to this control connection
 }
 
 func cancelMuxStreamOnContext(ctx context.Context, stream *mux.Stream) func() {
@@ -304,6 +309,8 @@ func (c *ControlConnection) acceptPeerStreams() {
 		case <-c.ready:
 			if stream.Type() == "ide" && stream.Priority() == 1 {
 				go serveIDEMuxStream(c.ctx, stream, c.resolver, c.client)
+			} else if stream.Type() == "agent-turn" && stream.Priority() == 1 && c.localTurns != nil {
+				go serveAgentTurn(c.ctx, stream, c.localTurns)
 			} else if stream.Type() == "relay" && stream.Priority() == relayPriority {
 				go serveRelay(c.ctx, stream, c.localKey, c.environmentID, c.instanceID, c.generation, c.serveRelayTempFile)
 			} else {

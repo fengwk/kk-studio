@@ -24,6 +24,9 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateCommand;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
+import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentAgentTurnStreams;
+import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClient;
+import fun.fengwk.kkstudio.platform.daemon.localturn.EnvironmentLocalTurnClients;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
@@ -59,7 +62,10 @@ import java.util.function.Supplier;
 
 /** Environment daemon 的服务端会话核心：组合准入与会话注册、单连接会话、调用跟踪、上传协调、IDE 命令与更新控制。 */
 public final class EnvironmentDaemonServer
-    implements DaemonSessions, EnvironmentIdeStreams, EnvironmentCapabilityTransport {
+    implements DaemonSessions,
+        EnvironmentIdeStreams,
+        EnvironmentLocalTurnClients,
+        EnvironmentCapabilityTransport {
 
   private static final Logger LOG = System.getLogger(EnvironmentDaemonServer.class.getName());
 
@@ -95,6 +101,7 @@ public final class EnvironmentDaemonServer
   private final DaemonInvocationTracker invocationTracker = new DaemonInvocationTracker();
   private final DaemonTransferCoordinator transferCoordinator;
   private final DaemonIdeCoordinator ideCoordinator = new DaemonIdeCoordinator();
+  private final DaemonLocalTurnCoordinator localTurnCoordinator = new DaemonLocalTurnCoordinator();
   private final DaemonUpdateCoordinator updateCoordinator = new DaemonUpdateCoordinator();
 
   private final Object inventory = new Object();
@@ -323,6 +330,7 @@ public final class EnvironmentDaemonServer
     DaemonConnectionSession session =
         new DaemonConnectionSession(
             gen,
+            admitted.routeGeneration(),
             admitted.environmentId(),
             admitted.daemonInstanceId(),
             leaseToken,
@@ -341,6 +349,7 @@ public final class EnvironmentDaemonServer
             invocationTracker,
             transferCoordinator,
             ideCoordinator,
+            localTurnCoordinator,
             updateCoordinator,
             this::removeSession);
     session.initializeSettings(currentSettings);
@@ -458,6 +467,29 @@ public final class EnvironmentDaemonServer
       return Optional.of(session.ide());
     }
     return Optional.empty();
+  }
+
+  /** Resolves a local-turn client bound to the current READY identity and route generation. */
+  @Override
+  public Optional<EnvironmentLocalTurnClient> localTurn(UUID environmentUuid) {
+    EnvironmentId environmentId =
+        EnvironmentId.of(Objects.requireNonNull(environmentUuid, "environmentId"));
+    DaemonConnectionSession session = sessionOf(environmentId);
+    if (session == null
+        || !session.isReady()
+        || !session.isCurrent()
+        || !(session.ide() instanceof EnvironmentAgentTurnStreams)) {
+      return Optional.empty();
+    }
+    try {
+      if (!leaseStore.holdsReadyLease(environmentId, session.leaseToken())) {
+        return Optional.empty();
+      }
+    } catch (RuntimeException error) {
+      return Optional.empty();
+    }
+    return Optional.of(
+        new DaemonLocalTurnClient(environmentId, session, localTurnCoordinator, leaseStore));
   }
 
   /**

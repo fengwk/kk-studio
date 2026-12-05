@@ -15,6 +15,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/hostmcp"
 	"github.com/fengwk/kk-studio/daemon/internal/ide"
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
@@ -59,7 +60,16 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	if err != nil {
 		return err
 	}
-	defer cleanupProcesses()
+	var localTurns *localagent.Service
+	defer func() {
+		if localTurns != nil {
+			localTurns.StopAdmission()
+		}
+		cleanupProcesses()
+		if localTurns != nil {
+			localTurns.Wait()
+		}
+	}()
 	networks, cleanupNetworks, err := startNetworks(initial, &runErr)
 	if err != nil {
 		return err
@@ -92,6 +102,10 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 	if err != nil {
 		return err
 	}
+	localTurns, err = r.startLocalTurns(cleanupCtx, initial, processes, environmentConfig.Current)
+	if err != nil {
+		return productionFailure("local turn journal is unavailable", err)
+	}
 	core, resourceControl, err := r.assembleRuntime(initial, productionAssembly{
 		processes:          processes,
 		networks:           networks,
@@ -100,6 +114,7 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		lspFacade:          lspFacade,
 		ideService:         ideService,
 		environmentConfig:  environmentConfig,
+		localTurns:         localTurns,
 	})
 	if err != nil {
 		return err
@@ -207,6 +222,7 @@ type productionAssembly struct {
 	lspFacade          *lsp.Facade
 	ideService         *ide.Service
 	environmentConfig  *daemonruntime.EnvironmentConfigRuntime
+	localTurns         *localagent.Service
 }
 
 // assembleRuntime wires the started services into the runtime session, sharing the environment
@@ -224,7 +240,7 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		connection, err := transport.Dial(ctx, transport.DialConfig{
 			Applied: applied, InstanceID: assembly.instanceID,
 			Token: r.token, StudioPublicKey: r.studioKey,
-			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources,
+			Observer: observer, Resolver: assembly.ideService, Temp: assembly.temporaryResources, LocalTurns: assembly.localTurns,
 		})
 		if err != nil {
 			if registered && errors.Is(err, daemonruntime.ErrRegistrationRejected) {

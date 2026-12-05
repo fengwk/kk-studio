@@ -1,0 +1,123 @@
+package transport
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
+	"github.com/fengwk/kk-studio/daemon/internal/mux"
+	p "github.com/fengwk/kk-studio/daemon/internal/protocol"
+	"google.golang.org/protobuf/proto"
+)
+
+// DispatchLocalTurn keeps bridge calls and journal I/O off the control reader.
+// The result is sent only on the connection which carried the request.
+func (c *ControlConnection) DispatchLocalTurn(q *p.LocalTurnControl, allowLaunch bool) error {
+	respond := func(result *p.LocalTurnResult) error {
+		ctx, cancel := context.WithTimeout(c.ctx, controlStreamTimeout)
+		defer cancel()
+		return c.Send(ctx, &p.Envelope{MessageType: p.MessageType_LOCAL_TURN_RESULT, EnvironmentId: &c.environmentID, Payload: &p.Envelope_LocalTurnResult{LocalTurnResult: result}})
+	}
+	reply := &p.LocalTurnResult{TurnId: q.TurnId, RequestId: q.RequestId}
+	if c.localTurns == nil {
+		reply.ErrorCode = "UNAVAILABLE"
+		return respond(reply)
+	}
+	select {
+	case c.localTurnCalls <- struct{}{}:
+		go func() {
+			defer func() { <-c.localTurnCalls }()
+			ctx, cancel := context.WithTimeout(c.ctx, 65*time.Second)
+			defer cancel()
+			result := c.localTurns.Control(ctx, localagent.Route{Instance: c.instanceID, Generation: c.generation}, q, allowLaunch)
+			_ = respond(result)
+		}()
+		return nil
+	default:
+		reply.ErrorCode = "BUSY"
+		return respond(reply)
+	}
+}
+
+func serveAgentTurn(ctx context.Context, stream *mux.Stream, service *localagent.Service) {
+	var open p.AgentTurnOpen
+	if proto.Unmarshal(stream.Params(), &open) != nil || len(open.ProtoReflect().GetUnknown()) != 0 {
+		_ = stream.Reset(mux.ProtocolError)
+		return
+	}
+	sub, err := service.Subscribe(&open)
+	if err != nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if err := stream.Accept(nil); err != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	release := cancelMuxStreamOnContext(ctx, stream)
+	defer release()
+	var sendMu sync.Mutex
+	sent := open.CommittedCursor
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer cancel()
+		for {
+			data, err := p.ReadFrame(stream)
+			if err != nil {
+				return
+			}
+			var ack p.AgentTurnAck
+			if proto.Unmarshal(data, &ack) != nil || len(ack.ProtoReflect().GetUnknown()) != 0 {
+				_ = stream.Reset(mux.ProtocolError)
+				return
+			}
+			sendMu.Lock()
+			boundary := sent
+			sendMu.Unlock()
+			if sub.Ack(&ack, boundary) != nil {
+				_ = stream.Reset(mux.ProtocolError)
+				return
+			}
+		}
+	}()
+	cursor := open.CommittedCursor
+	for {
+		data, err := sub.Next(ctx, cursor)
+		if errors.Is(err, io.EOF) {
+			_ = stream.CloseWrite()
+			timer := time.NewTimer(controlStreamTimeout)
+			defer timer.Stop()
+			select {
+			case <-done:
+			case <-timer.C:
+				_ = stream.Reset(mux.Cancel)
+				<-done
+			}
+			return
+		}
+		if err != nil {
+			_ = stream.Reset(mux.Cancel)
+			<-done
+			return
+		}
+		cursor++
+		// A fast ACK can arrive while WriteFrame is returning. Publish the
+		// boundary only after the complete frame has been written.
+		sendMu.Lock()
+		err = p.WriteFrame(stream, data)
+		if err == nil {
+			sent = cursor
+		}
+		sendMu.Unlock()
+		if err != nil {
+			_ = stream.Reset(mux.Cancel)
+			<-done
+			return
+		}
+	}
+}

@@ -1,0 +1,4 @@
+turn_id: "44444444-4444-4444-8444-444444444444"
+stream_epoch: "fixture-epoch"
+cursor: 42
+exit { confirmed: true code: 0 }

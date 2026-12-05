@@ -1,0 +1,66 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/localagent"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
+)
+
+func (r productionRuntime) startLocalTurns(ctx context.Context, initial config.DaemonConfig, processes native.Supervisor, current func() config.DaemonConfig) (*localagent.Service, error) {
+	if r.executionRegistry == nil || r.executionIPCAddress == "" || !filepath.IsAbs(r.cliExecutable) {
+		return nil, nil
+	}
+	dir := filepath.Join(initial.DistributionDir, "runtime", "localagent")
+	bundle := filepath.Join(dir, "bridge.mjs")
+	var host localagent.LocalRuntimeHost
+	_, err := os.Stat(bundle)
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err == nil {
+		node := "node"
+		if runtime.GOOS == "windows" {
+			node += ".exe"
+		}
+		for _, path := range []string{filepath.Join(initial.DistributionDir, "runtime", "code-server", "lib", node), filepath.Join(dir, node)} {
+			if nodeSupportsBridge(ctx, path) {
+				host, err = localagent.New(processes, path, bundle, filepath.Dir(r.cliExecutable))
+				if err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+		if host == nil {
+			slog.Warn("LocalAgent bridge unavailable: distribution does not contain Node 24 or newer")
+		}
+	}
+	return localagent.NewService(ctx, host, filepath.Join(initial.DataDir, "local-turns"), r.executionIPCAddress, r.executionRegistry, func() int {
+		if limit := current().LocalAgentMaxConcurrentSessions; limit > 0 {
+			return limit
+		}
+		return 4
+	})
+}
+
+func nodeSupportsBridge(ctx context.Context, path string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, path, "--version").Output()
+	if err != nil {
+		return false
+	}
+	major, _, found := strings.Cut(strings.TrimPrefix(strings.TrimSpace(string(out)), "v"), ".")
+	version, err := strconv.Atoi(major)
+	return found && err == nil && version >= 24
+}
