@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 )
@@ -22,10 +23,16 @@ type CapabilityCall struct {
 	MaxOutputBytes int64
 	ImageInputTier ImageInputTier
 	ExpectedFile   *ExpectedFile
+	Execution      ExecutionIdentity
 }
 
 // ImageInputTier is the image scaling tier carried by each INVOKE; it selects the box that
 // local images are scaled into before they leave the daemon.
+type ExecutionIdentity struct {
+	ExecutionID string
+	TurnID      string
+}
+
 type ImageInputTier string
 
 const (
@@ -101,6 +108,10 @@ type CapabilityContext struct {
 	Progress             Progress
 	FileChanged          func(string)
 	ConfirmExecutionExit func()
+	Execution            ExecutionIdentity
+	ExecutionRegistry    *executionipc.Registry
+	ExecutionIPCAddress  string
+	CLIExecutable        string
 }
 
 // CapabilityExecutor is implemented by coding, LSP, and IDE capability providers.

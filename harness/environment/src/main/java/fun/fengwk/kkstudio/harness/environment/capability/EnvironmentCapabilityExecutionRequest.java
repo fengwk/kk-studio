@@ -2,6 +2,7 @@ package fun.fengwk.kkstudio.harness.environment.capability;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * 发给本地或远端 Environment Capability 的单次执行请求。
@@ -16,14 +17,33 @@ public record EnvironmentCapabilityExecutionRequest(
     EnvironmentCapabilityDescriptor descriptor,
     EnvironmentCapabilityCall call,
     Duration timeout,
-    ExpectedFile expectedFile) {
+    ExpectedFile expectedFile,
+    Execution execution) {
 
   /** 普通能力调用不携带文件前置条件。 */
   public EnvironmentCapabilityExecutionRequest(
       EnvironmentCapabilityDescriptor descriptor,
       EnvironmentCapabilityCall call,
       Duration timeout) {
-    this(descriptor, call, timeout, null);
+    this(descriptor, call, timeout, null, null);
+  }
+
+  /** Ordinary capability call with a file precondition. */
+  public EnvironmentCapabilityExecutionRequest(
+      EnvironmentCapabilityDescriptor descriptor,
+      EnvironmentCapabilityCall call,
+      Duration timeout,
+      ExpectedFile expectedFile) {
+    this(descriptor, call, timeout, expectedFile, null);
+  }
+
+  /** Scoped process.exec call without a file precondition. */
+  public EnvironmentCapabilityExecutionRequest(
+      EnvironmentCapabilityDescriptor descriptor,
+      EnvironmentCapabilityCall call,
+      Duration timeout,
+      Execution execution) {
+    this(descriptor, call, timeout, null, execution);
   }
 
   public EnvironmentCapabilityExecutionRequest {
@@ -32,6 +52,9 @@ public record EnvironmentCapabilityExecutionRequest(
     timeout = Objects.requireNonNull(timeout, "timeout");
     if (timeout.isNegative()) {
       throw new IllegalArgumentException("timeout must not be negative");
+    }
+    if (execution != null && !EnvironmentCapabilityIds.PROCESS_EXEC.equals(descriptor.id())) {
+      throw new IllegalArgumentException("execution is only valid for process.exec");
     }
     if (expectedFile != null) {
       boolean edit = EnvironmentCapabilityIds.FS_EDIT.equals(descriptor.id());
@@ -42,6 +65,15 @@ public record EnvironmentCapabilityExecutionRequest(
       if (edit && expectedFile.sha256() == null) {
         throw new IllegalArgumentException("expectedFile.sha256 is required for fs.edit");
       }
+    }
+  }
+
+  /** Execution identity vouched for by Studio and carried over the authenticated control stream. */
+  public record Execution(UUID executionId, UUID turnId) {
+
+    public Execution {
+      Objects.requireNonNull(executionId, "executionId");
+      Objects.requireNonNull(turnId, "turnId");
     }
   }
 }

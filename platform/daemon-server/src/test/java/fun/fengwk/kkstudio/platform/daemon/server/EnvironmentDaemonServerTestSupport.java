@@ -528,6 +528,10 @@ final class EnvironmentDaemonServerTestSupport {
     }
 
     Fixture(Executor configExecutor, Clock clock) {
+      this(configExecutor, clock, null);
+    }
+
+    Fixture(Executor configExecutor, Clock clock, ExecutionCallHandler executionCallHandler) {
       configs.put(ENVIRONMENT_ID, configSnapshot(ENVIRONMENT_ID, 0L));
       configs.put(OTHER_ENVIRONMENT_ID, configSnapshot(OTHER_ENVIRONMENT_ID, 0L));
       this.server =
@@ -569,7 +573,8 @@ final class EnvironmentDaemonServerTestSupport {
               configExecutor,
               (environmentId, invocationId) ->
                   exitReceiptLookup.isAcknowledged(environmentId, invocationId),
-              clock);
+              clock,
+              executionCallHandler);
     }
 
     private Optional<EnvironmentConfigSnapshot> findConfig(EnvironmentId environmentId) {

@@ -53,6 +53,10 @@ type Registry struct {
 
 // Issue creates a separate bearer for this invocation or turn and snapshots the allowed operations.
 func (r *Registry) Issue(identity Identity, operations ...Operation) (string, error) {
+	return r.issue(context.Background(), identity, operations...)
+}
+
+func (r *Registry) issue(parent context.Context, identity Identity, operations ...Operation) (string, error) {
 	if identity.ExecutionID == "" || identity.TurnID == "" {
 		return "", errors.New("executionId and turnId are required")
 	}
@@ -63,7 +67,7 @@ func (r *Registry) Issue(identity Identity, operations ...Operation) (string, er
 		}
 		allowed[op] = struct{}{}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(parent)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.grants == nil {
@@ -94,7 +98,11 @@ func (r *Registry) Revoke(handle string) {
 func (r *Registry) lookup(handle string) *grant {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	return r.grants[handle]
+	grant := r.grants[handle]
+	if grant != nil && grant.ctx.Err() != nil {
+		return nil
+	}
+	return grant
 }
 
 func validHandle(value string) bool {

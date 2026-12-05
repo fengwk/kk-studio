@@ -24,6 +24,7 @@ var (
 	ErrExecutionRequired = errors.New("run this command inside an Agent execution with a valid execution handle")
 	ErrForbidden         = errors.New("this operation is not permitted in the current Agent execution")
 	ErrUnavailable       = errors.New("this operation is not available yet")
+	ErrInvalidArguments  = errors.New("invalid execution command arguments")
 )
 
 type Request struct {
@@ -118,6 +119,10 @@ func dispatch(registry *Registry, handler Handler, w http.ResponseWriter, r *htt
 		w.WriteHeader(http.StatusUnauthorized)
 	case errors.Is(err, ErrUnavailable):
 		w.WriteHeader(http.StatusNotImplemented)
+	case errors.Is(err, ErrInvalidArguments):
+		w.WriteHeader(http.StatusBadRequest)
+	case errors.Is(err, ErrForbidden):
+		w.WriteHeader(http.StatusForbidden)
 	case err != nil || len(result) > maxResponse || !json.Valid(result):
 		w.WriteHeader(http.StatusInternalServerError)
 	default:
@@ -157,6 +162,8 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 		return nil, ErrExecutionRequired
 	case http.StatusForbidden:
 		return nil, ErrForbidden
+	case http.StatusBadRequest:
+		return nil, ErrInvalidArguments
 	case http.StatusNotImplemented:
 		return nil, ErrUnavailable
 	default:

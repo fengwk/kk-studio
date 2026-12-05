@@ -48,7 +48,7 @@ func (r *Runtime) handleInvoke(ctx context.Context, e *protocol.Envelope, ready 
 		r.releaseInvoke(id)
 		return r.rejectCall(id, "control connection send failed")
 	}
-	capctx := r.capabilityContext(id)
+	capctx := r.capabilityContext(id, call.Execution)
 	go r.execute(callCtx, id, call, executor, capctx, call.MaxOutputBytes, active)
 	return nil
 }
@@ -88,7 +88,8 @@ func (r *Runtime) admitInvoke(id string, e *protocol.Envelope) (CapabilityCall, 
 	if err := jsonv2.Unmarshal(arguments, &parsed); err != nil || parsed == nil {
 		return CapabilityCall{}, nil, false, r.rejectCall(id, "arguments must be a JSON object")
 	}
-	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier}
+	identity := request.GetExecution()
+	call := CapabilityCall{InvocationID: id, CapabilityID: capabilityID, Arguments: arguments, TimeoutMillis: request.GetTimeoutMillis(), MaxOutputBytes: budget, ImageInputTier: tier, Execution: ExecutionIdentity{ExecutionID: identity.GetExecutionId(), TurnID: identity.GetTurnId()}}
 	if f := request.ExpectedFile; f != nil {
 		call.ExpectedFile = &ExpectedFile{Path: f.GetPath(), SHA256: f.GetSha256()}
 	}
@@ -143,11 +144,11 @@ func (r *Runtime) releaseInvoke(id string) {
 }
 
 // capabilityContext snapshots the applied configuration and the injected execution boundaries.
-func (r *Runtime) capabilityContext(id string) CapabilityContext {
+func (r *Runtime) capabilityContext(id string, execution ExecutionIdentity) CapabilityContext {
 	r.mu.RLock()
 	snapshot := r.config
 	r.mu.RUnlock()
-	return CapabilityContext{Config: snapshot, Processes: r.options.Processes, FileChanged: r.options.FileChanged, Resources: r.options.Resources, Progress: func(progress CapabilityResult) error { return r.sendProgress(id, progress) }, ConfirmExecutionExit: func() { r.noteExecutionExit(id) }}
+	return CapabilityContext{Config: snapshot, Processes: r.options.Processes, FileChanged: r.options.FileChanged, Resources: r.options.Resources, Progress: func(progress CapabilityResult) error { return r.sendProgress(id, progress) }, ConfirmExecutionExit: func() { r.noteExecutionExit(id) }, Execution: execution, ExecutionRegistry: r.options.ExecutionRegistry, ExecutionIPCAddress: r.options.ExecutionIPCAddress, CLIExecutable: r.options.CLIExecutable}
 }
 
 func (r *Runtime) execute(ctx context.Context, id string, call CapabilityCall, executor CapabilityExecutor, capctx CapabilityContext, budget int64, active *runningCall) {

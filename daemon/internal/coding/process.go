@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
 )
@@ -54,7 +55,30 @@ func (p Provider) executeProcess(ctx context.Context, call runtime.CapabilityCal
 		return errorResult(call.InvocationID, failServiceUnavailable("temporary output storage is unavailable")), nil
 	}
 	capture = newOutputCapture(p.Temp, workdir, call.InvocationID)
-	process, err := capability.Processes.Start(ctx, processSpec(capability.Config.BashExecutable, command, workdir))
+	spec := processSpec(capability.Config.BashExecutable, command, workdir)
+	if capability.Execution.ExecutionID != "" || capability.Execution.TurnID != "" {
+		if capability.Execution.ExecutionID == "" || capability.Execution.TurnID == "" || capability.ExecutionRegistry == nil || capability.ExecutionIPCAddress == "" || capability.CLIExecutable == "" {
+			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
+		}
+		handle, revoke, issueErr := executionipc.IssueForCall(ctx, capability.ExecutionRegistry,
+			executionipc.Identity{ExecutionID: capability.Execution.ExecutionID, TurnID: capability.Execution.TurnID},
+			executionipc.SpaceInspect, executionipc.SessionHistory, executionipc.SessionExport,
+			executionipc.EnvList, executionipc.EnvCopy, executionipc.EnvExec,
+			executionipc.MCPList, executionipc.MCPCall, executionipc.PluginList, executionipc.PluginCall)
+		if issueErr != nil {
+			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
+		}
+		defer revoke()
+		env, envErr := executionipc.Environment(capability.ExecutionIPCAddress, handle, capability.CLIExecutable, "")
+		if envErr != nil {
+			return errorResult(call.InvocationID, failServiceUnavailable("execution CLI forwarding is unavailable")), nil
+		}
+		// Keep the login shell's PATH, taking the prefix in the shell's own path syntax.
+		spec.Env = append(spec.Env, env[:2]...)
+		spec.Args = append(spec.Args, filepath.ToSlash(filepath.Dir(capability.CLIExecutable)))
+		spec.Args[1] = `kk_cli_dir=$(cd -- "$2" && pwd) || exit 1; export PATH="$kk_cli_dir:$PATH"; unset kk_cli_dir; cd -- "$1" || exit 1; shift 2; ` + command
+	}
+	process, err := capability.Processes.Start(ctx, spec)
 	if err != nil {
 		executionExited = !errors.Is(err, native.ErrScopeNotConverged)
 		if executionExited && ctx.Err() != nil {

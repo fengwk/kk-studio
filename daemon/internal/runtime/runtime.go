@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	"github.com/fengwk/kk-studio/daemon/internal/update"
@@ -49,6 +50,9 @@ type RuntimeOptions struct {
 	Update                   update.Runner
 	ReportError              func(error)
 	IDE                      IDEService
+	ExecutionRegistry        *executionipc.Registry
+	ExecutionIPCAddress      string
+	CLIExecutable            string
 }
 
 // Runtime owns one bound control connection, its handshake gate, in-flight calls and invocation journal.
@@ -74,6 +78,8 @@ type Runtime struct {
 	ideMu                  sync.Mutex
 	ideCommands            map[string]*ideCommandCall
 	ideWG                  sync.WaitGroup
+	executionMu            sync.Mutex
+	executionCalls         map[string]*executionCall
 	ideLeaseMu             sync.Mutex
 	ideLeaseRound          int64
 	ideLeaseSentAt         time.Time
@@ -123,7 +129,7 @@ func NewRuntime(options RuntimeOptions) (*Runtime, error) {
 	if options.EnvironmentConfig != nil {
 		initialConfig = options.EnvironmentConfig.Current()
 	}
-	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), updateOps: update.NewOperations(), resourcePolicyChanged: make(chan struct{}, 1), shutdown: newShutdownFailureTracker(nil)}
+	runtime := &Runtime{options: options, hostInfo: hostInfo, journal: journal, status: options.Status, config: initialConfig, calls: make(map[string]*runningCall), exitRequested: make(map[string]bool), exitCleanupUnconfirmed: make(map[string]bool), ideCommands: make(map[string]*ideCommandCall), executionCalls: make(map[string]*executionCall), updateOps: update.NewOperations(), resourcePolicyChanged: make(chan struct{}, 1), shutdown: newShutdownFailureTracker(nil)}
 	runtime.bindOptionCallbacks()
 	if options.EnvironmentConfig != nil {
 		runtime.bindEnvironmentHooks(options.EnvironmentConfig)
