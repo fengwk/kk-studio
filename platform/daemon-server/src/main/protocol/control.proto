@@ -226,6 +226,8 @@ message LocalTurnPlan {
   string injected_context = 8;
   repeated string allowed_operations = 9;
   string input = 10;
+  // When resume fails before prompt dispatch, open fresh and replace injected_context.
+  string fresh_session_context = 11;
 }
 message LocalLaunchAuthorization {
   string execution_id = 1;

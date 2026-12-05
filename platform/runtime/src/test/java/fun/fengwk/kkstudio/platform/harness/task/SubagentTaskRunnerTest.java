@@ -12,11 +12,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
@@ -35,6 +35,7 @@ import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
+import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
@@ -57,6 +58,7 @@ import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.SubagentTaskAcce
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
 import fun.fengwk.kkstudio.platform.agenttask.AgentTaskService;
+import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
@@ -190,8 +192,7 @@ class SubagentTaskRunnerTest {
   }
 
   @Test
-  void rejectsLocalDelegationBeforeHostPreparationOrSpawn() {
-    stubParent(List.of(AGENT));
+  void preparesLocalDelegationOutsideAdmissionTransaction() {
     var authorization = mock(HarnessTurnAuthorization.class);
     var agents = mock(SessionInitialSettings.class);
     var host = mock(BuiltinHostPreparation.class);
@@ -199,24 +200,30 @@ class SubagentTaskRunnerTest {
     when(transactions.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
     when(authorization.lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID)))
         .thenReturn(AUTHORIZATION_SOURCE);
-    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null))
-        .thenReturn(
-            new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", target, "{}"));
-    var runner =
-        new SubagentTaskRunner(
-            () -> runtime,
-            new AgentTaskService(provider(runtime)),
-            new SubagentTurnAdmission(
-                authorization, agents, host, mock(JdbcClient.class), transactions),
-            SubagentTaskRunnerTest::config);
+    var settings = new BranchSettings(AGENT, new ExecutionSelection("local", "{}"));
+    var child =
+        new TurnIdentity.AgentSnapshot(TARGET_AGENT_ID, OWNER_ID, "1", "local", settings, "{}");
+    when(agents.resolve(TARGET_AGENT_ID, OWNER_ID, null)).thenReturn(child);
+    var local = mock(LocalTurnPreparation.class);
+    var parent =
+        new TurnIdentity(
+            UUID.randomUUID(),
+            parentActorId,
+            child,
+            parentPlacement,
+            AUTHORIZATION_SOURCE,
+            parentHeadEntryId);
+    when(host.prepare(child, parent.placement())).thenReturn(child);
+    when(local.prepare(child, parent.placement())).thenReturn(child);
+    var admission =
+        new SubagentTurnAdmission(
+            authorization, agents, host, local, mock(JdbcClient.class), transactions);
 
-    var rejected =
-        assertThrows(
-            SubagentTaskRejectedException.class, () -> acceptAsync(runner, request(null, null)));
-    assertEquals("Delegation to a Local Agent is not supported yet", rejected.getMessage());
-    verify(authorization).lockDelegation(eq(parentThreadId), any(), eq(TARGET_AGENT_ID));
-    verifyNoInteractions(host);
-    verify(runtime, never()).spawn(any(SpawnRequest.class), any(AcceptancePreflight.class));
+    assertEquals(
+        child, admission.prepare(parentThreadId, parent, TARGET_AGENT_ID, AGENT).snapshot());
+    var ordered = inOrder(transactions, local);
+    ordered.verify(transactions).commit(any());
+    ordered.verify(local).prepare(child, parent.placement());
   }
 
   private SubagentTaskRequest request(Integer maxTurns, UUID resumeThreadId) {

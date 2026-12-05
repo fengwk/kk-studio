@@ -9,11 +9,13 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.RootPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.realtime.RealtimeEvent;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.local.LocalAgentDriver;
+import fun.fengwk.kkstudio.harness.local.LocalHistoryHandoff;
 import fun.fengwk.kkstudio.harness.local.LocalTurnProjection;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore;
 import fun.fengwk.kkstudio.harness.local.LocalTurnStore.Turn;
@@ -33,14 +35,18 @@ import fun.fengwk.kkstudio.platform.daemon.localturn.LocalTurnRouteIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.AgentTurnEvent;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalLaunchAuthorization;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnHistory;
+import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnPlan;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.LocalTurnState;
 import fun.fengwk.kkstudio.platform.harness.store.PostgresqlHarnessTransaction;
+import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
+import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 /** Owns the short, fenced database transactions between LocalTurnWorker and the host journal. */
@@ -53,23 +59,39 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
   private final UUID nodeId;
   private final RealtimeEventSink realtime;
 
-  public PostgresqlLocalTurnJournal(HarnessStore store, UUID nodeId, RealtimeEventSink realtime) {
+  private final BiFunction<Execution, UUID, String> publishHandoff;
+
+  public PostgresqlLocalTurnJournal(
+      HarnessStore store,
+      UUID nodeId,
+      RealtimeEventSink realtime,
+      BiFunction<Execution, UUID, String> publishHandoff) {
     this.store = Objects.requireNonNull(store);
     this.nodeId = Objects.requireNonNull(nodeId);
     this.realtime = Objects.requireNonNull(realtime);
+    this.publishHandoff = Objects.requireNonNull(publishHandoff);
   }
 
   public static AgentDriver driver(
       HarnessStore store,
       UUID nodeId,
       RealtimeEventSink realtime,
-      EnvironmentLocalTurnClients clients) {
+      EnvironmentLocalTurnClients clients,
+      BiFunction<Execution, UUID, String> publishHandoff) {
     return new LocalAgentDriver(
-        new LocalTurnWorker(clients, new PostgresqlLocalTurnJournal(store, nodeId, realtime)));
+        new LocalTurnWorker(
+            clients, new PostgresqlLocalTurnJournal(store, nodeId, realtime, publishHandoff)));
   }
 
   @Override
   public LocalTurnWorker.Launch prepare(ClaimedWork claim, LocalTurnRouteIdentity route) {
+    // Resolve the immutable cut while fenced, but never hold a DB transaction across relay I/O.
+    Handoff handoff = commit(claim, route, Work::handoff);
+    String context =
+        handoff == null
+            ? null
+            : LocalHistoryHandoff.context(
+                handoff.summary(), publishHandoff.apply(handoff.execution(), handoff.cut()));
     return commit(
         claim,
         route,
@@ -84,6 +106,10 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           if (fact == null) {
             if (work.stopped()) {
               return null;
+            }
+            if (context != null) {
+              work.data.put("handoffContext", context);
+              work.save();
             }
             daemon = UUID.fromString(route.daemonInstanceId());
             generation = route.routeGeneration();
@@ -111,7 +137,9 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
           var answer = work.data.path("answer");
           return new LocalTurnWorker.Launch(
               authorization,
-              LocalAgentDriver.decodePlan(turn.frozenPlan()),
+              withHandoff(
+                  LocalAgentDriver.decodePlan(turn.frozenPlan()),
+                  work.data.path("handoffContext").asString(null)),
               turn.accepted(),
               turn.epoch() == null ? "" : turn.epoch(),
               turn.cursor(),
@@ -396,6 +424,21 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
     }
   }
 
+  private static LocalTurnPlan withHandoff(LocalTurnPlan plan, String context) {
+    if (context == null) {
+      return plan;
+    }
+    var builder = plan.toBuilder();
+    if (plan.getNativeSessionId().isEmpty()) {
+      builder.setInjectedContext(plan.getInjectedContext() + "\n\n" + context);
+    } else {
+      builder.setFreshSessionContext(plan.getFreshSessionContext() + "\n\n" + context);
+    }
+    return builder.build();
+  }
+
+  private record Handoff(Execution execution, UUID cut, String summary) {}
+
   private static final class Work {
     final HarnessStore.Transaction tx;
     final LocalTurnStore local;
@@ -413,6 +456,30 @@ public final class PostgresqlLocalTurnJournal implements LocalTurnWorker.Journal
       var journal = HarnessJson.STRICT_DECIMAL.readTree(turn.frozenPlan()).get("journal");
       this.data =
           journal == null ? HarnessJson.STRICT_DECIMAL.createObjectNode() : (ObjectNode) journal;
+    }
+
+    Handoff handoff() {
+      if (fact != null || stopped() || turn.endEntryId() != null) {
+        return null;
+      }
+      var identity =
+          ((TurnStartPayload) tx.entries().find(turn.startEntryId()).orElseThrow().payload())
+              .identity();
+      var cut = identity.acceptedHeadEntryId();
+      if (tx.entries().find(cut).orElseThrow().payload() instanceof RootPayload) {
+        return null;
+      }
+      var placement = identity.placement();
+      var execution =
+          new Execution(
+              turn.id(),
+              identity.actorId(),
+              turn.sessionId(),
+              thread.rootThreadId(),
+              HarnessTurnAuthorization.authorizedSpace(identity.authorizationSource()),
+              placement.environmentId(),
+              placement.cwd());
+      return new Handoff(execution, cut, LocalHistoryHandoff.summarize(tx.entries().loadPath(cut)));
     }
 
     boolean stopped() {

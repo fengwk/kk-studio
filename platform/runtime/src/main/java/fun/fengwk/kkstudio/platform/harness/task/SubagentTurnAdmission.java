@@ -9,7 +9,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.TurnIdentity.AgentSnapshot;
-import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
+import fun.fengwk.kkstudio.platform.harness.local.LocalTurnPreparation;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessTurnAuthorization;
 import fun.fengwk.kkstudio.platform.orchestration.SessionInitialSettings;
 
@@ -23,6 +23,7 @@ public class SubagentTurnAdmission {
   private final HarnessTurnAuthorization authorization;
   private final SessionInitialSettings agents;
   private final BuiltinHostPreparation host;
+  private final LocalTurnPreparation localTurns;
   private final JdbcClient jdbc;
   private final TransactionTemplate transactions;
 
@@ -30,11 +31,13 @@ public class SubagentTurnAdmission {
       HarnessTurnAuthorization authorization,
       @Lazy SessionInitialSettings agents,
       @Lazy BuiltinHostPreparation host,
+      LocalTurnPreparation localTurns,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
     this.authorization = authorization;
     this.agents = agents;
     this.host = host;
+    this.localTurns = localTurns;
     this.jdbc = jdbc;
     this.transactions = new TransactionTemplate(transactions);
     this.transactions.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -47,7 +50,8 @@ public class SubagentTurnAdmission {
   public Prepared prepare(UUID root, TurnIdentity parent, UUID agent, String name) {
     var selection =
         Objects.requireNonNull(transactions.execute(status -> select(root, parent, agent, name)));
-    return new Prepared(selection, host.prepare(selection.snapshot(), parent.placement()));
+    var snapshot = host.prepare(selection.snapshot(), parent.placement());
+    return new Prepared(selection, localTurns.prepare(snapshot, parent.placement()));
   }
 
   public <T> T commit(UUID root, TurnIdentity parent, Prepared prepared, Supplier<T> accept) {
@@ -72,9 +76,6 @@ public class SubagentTurnAdmission {
   private Selection select(UUID root, TurnIdentity parent, UUID id, String name) {
     String source = authorization.lockDelegation(root, parent, id);
     AgentSnapshot agent = agents.resolve(id, parent.agent().ownerId(), null);
-    if (!BuiltinExecution.DRIVER.equals(agent.driverId())) {
-      throw new SubagentTaskRejectedException("Delegation to a Local Agent is not supported yet");
-    }
     if (!Objects.equals(agent.settings().agentName(), name)) {
       throw new SubagentTaskRejectedException(
           "The frozen Subagent selection is no longer available");

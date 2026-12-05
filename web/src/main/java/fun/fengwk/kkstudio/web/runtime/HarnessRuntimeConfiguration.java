@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
+import fun.fengwk.kkstudio.platform.harness.HistoryTempMaterializer;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreviewService;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
@@ -127,13 +128,14 @@ public class HarnessRuntimeConfiguration {
       HarnessStore store,
       @Qualifier("nodeInstanceId") UUID nodeInstanceId,
       RealtimeEventSink realtime,
+      HistoryTempMaterializer historyTemp,
       ObjectProvider<EnvironmentDaemonServer> daemon) {
     return PostgresqlLocalTurnJournal.driver(
         store,
         nodeInstanceId,
         realtime,
-        environment ->
-            daemon.stream().findFirst().flatMap(server -> server.localTurn(environment)));
+        environment -> daemon.stream().findFirst().flatMap(server -> server.localTurn(environment)),
+        historyTemp::publishHandoff);
   }
 
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */

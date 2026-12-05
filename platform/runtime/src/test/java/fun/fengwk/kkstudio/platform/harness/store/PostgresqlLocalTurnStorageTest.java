@@ -90,7 +90,14 @@ class PostgresqlLocalTurnStorageTest {
                         .claimNext(target.type(), UUID.randomUUID(), Duration.ofMinutes(2), node2))
             .isEmpty());
     ClaimedWork stale = claim(store, target, node1);
-    var first = new PostgresqlLocalTurnJournal(store, node1, realtime::add);
+    var first =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node1,
+            realtime::add,
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     var authorization = first.prepare(stale, route1).authorization();
     first.beforeStart(stale, route1);
     first.commitEvent(
@@ -130,7 +137,14 @@ class PostgresqlLocalTurnStorageTest {
         turnId);
     var route2 = new LocalTurnRouteIdentity(env.value(), daemon.toString(), route2Generation);
     ClaimedWork replacement = claim(store, target, node2);
-    var second = new PostgresqlLocalTurnJournal(store, node2, realtime::add);
+    var second =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node2,
+            realtime::add,
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     var resumed = second.prepare(replacement, route2);
     assertEquals(authorization, resumed.authorization());
     assertEquals(epoch, resumed.epoch());
@@ -203,7 +217,14 @@ class PostgresqlLocalTurnStorageTest {
     var fixture = seedLocalTurn(store, env, turnId);
     UUID threadId = fixture.threadId();
     var runtime = runtime(store, node);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
@@ -265,7 +286,14 @@ class PostgresqlLocalTurnStorageTest {
     seedRoute(jdbc, env, node, daemon, generation);
     var fixture = seedLocalTurn(store, env, turnId);
     var pending = new LocalPendingQuestionQuery(jdbc);
-    var journal = new PostgresqlLocalTurnJournal(store, node, ignored -> {});
+    var journal =
+        new PostgresqlLocalTurnJournal(
+            store,
+            node,
+            ignored -> {},
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     var route = new LocalTurnRouteIdentity(env.value(), daemon.toString(), generation);
     var claim = claim(store, new WorkTarget(LocalTurnWorker.TYPE, turnId), node);
     journal.prepare(claim, route);
@@ -323,7 +351,14 @@ class PostgresqlLocalTurnStorageTest {
 
   private static HarnessRuntime runtime(HarnessStore store, UUID node) {
     var driver =
-        PostgresqlLocalTurnJournal.driver(store, node, ignored -> {}, env -> Optional.empty());
+        PostgresqlLocalTurnJournal.driver(
+            store,
+            node,
+            ignored -> {},
+            env -> Optional.empty(),
+            (execution, cut) -> {
+              throw new AssertionError("Unexpected handoff");
+            });
     return new HarnessRuntime(store, new DriverRegistry(driver), () -> new CompactionConfig(1024));
   }
 

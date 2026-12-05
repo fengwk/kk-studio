@@ -126,10 +126,27 @@ public class HarnessTurnAuthorization {
     if (!target.actorId().equals(actorId)) {
       throw HarnessVisibility.notFound();
     }
-    Grant current = lockStart(actorId, rootThreadId, target.agent().agentId());
+    var delegated = delegatedSource(target);
+    var root =
+        delegated == null
+            ? null
+            : HarnessJson.STRICT.readValue(
+                delegated.rootAuthorization(), AuthorizationSource.class);
+    Grant current =
+        root == null
+            ? lockStart(actorId, rootThreadId, target.agent().agentId())
+            : lockStart(
+                actorId,
+                rootThreadId,
+                root.agent().asset().id(),
+                root.spaceId(),
+                delegated.delegations());
+    UUID expectedOwner = root == null ? target.agent().ownerId() : root.agent().ownerId();
+    String expectedSource =
+        root == null ? target.authorizationSource() : delegated.rootAuthorization();
     if (!Objects.equals(current.placement(), target.placement())
-        || !current.agentOwnerId().equals(target.agent().ownerId())
-        || !current.authorizationSource().equals(target.authorizationSource())) {
+        || !current.agentOwnerId().equals(expectedOwner)
+        || !current.authorizationSource().equals(expectedSource)) {
       throw DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "Turn authorization changed");
     }
   }
@@ -165,7 +182,7 @@ public class HarnessTurnAuthorization {
         : null;
   }
 
-  static UUID authorizedSpace(String authorizationSource) {
+  public static UUID authorizedSpace(String authorizationSource) {
     var source = HarnessJson.STRICT.readTree(authorizationSource);
     if (source.has("delegations")) {
       source = HarnessJson.STRICT.readTree(source.path("rootAuthorization").asText());

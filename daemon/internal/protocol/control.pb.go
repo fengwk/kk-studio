@@ -2088,8 +2088,10 @@ type LocalTurnPlan struct {
 	InjectedContext   string                 `protobuf:"bytes,8,opt,name=injected_context,json=injectedContext,proto3" json:"injected_context,omitempty"`
 	AllowedOperations []string               `protobuf:"bytes,9,rep,name=allowed_operations,json=allowedOperations,proto3" json:"allowed_operations,omitempty"`
 	Input             string                 `protobuf:"bytes,10,opt,name=input,proto3" json:"input,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// When resume fails before prompt dispatch, open fresh and replace injected_context.
+	FreshSessionContext string `protobuf:"bytes,11,opt,name=fresh_session_context,json=freshSessionContext,proto3" json:"fresh_session_context,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *LocalTurnPlan) Reset() {
@@ -2188,6 +2190,13 @@ func (x *LocalTurnPlan) GetAllowedOperations() []string {
 func (x *LocalTurnPlan) GetInput() string {
 	if x != nil {
 		return x.Input
+	}
+	return ""
+}
+
+func (x *LocalTurnPlan) GetFreshSessionContext() string {
+	if x != nil {
+		return x.FreshSessionContext
 	}
 	return ""
 }
@@ -7182,7 +7191,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x06answer\x18\x06 \x01(\bR\x06answer\x12\x18\n" +
 	"\acompact\x18\a \x01(\bR\acompact\x12\x14\n" +
 	"\x05steer\x18\b \x01(\tR\x05steer\x12'\n" +
-	"\x0fnative_commands\x18\t \x03(\tR\x0enativeCommands\"\xc9\x02\n" +
+	"\x0fnative_commands\x18\t \x03(\tR\x0enativeCommands\"\xfd\x02\n" +
 	"\rLocalTurnPlan\x12\x18\n" +
 	"\aruntime\x18\x01 \x01(\tR\aruntime\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
@@ -7195,7 +7204,8 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x10injected_context\x18\b \x01(\tR\x0finjectedContext\x12-\n" +
 	"\x12allowed_operations\x18\t \x03(\tR\x11allowedOperations\x12\x14\n" +
 	"\x05input\x18\n" +
-	" \x01(\tR\x05input\"\xc0\x01\n" +
+	" \x01(\tR\x05input\x122\n" +
+	"\x15fresh_session_context\x18\v \x01(\tR\x13freshSessionContext\"\xc0\x01\n" +
 	"\x18LocalLaunchAuthorization\x12!\n" +
 	"\fexecution_id\x18\x01 \x01(\tR\vexecutionId\x12,\n" +
 	"\x12daemon_instance_id\x18\x02 \x01(\tR\x10daemonInstanceId\x12)\n" +

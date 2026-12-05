@@ -46,11 +46,20 @@ export function serve(open) {
 
   async function run(command) {
     const { id, plan } = command;
+    let input = plan.input;
     streamEpoch = command.streamEpoch;
     try {
-      session = await open(plan);
+      try {
+        session = await open(plan);
+      } catch (error) {
+        // A failed open never reached prompt(). Keep fallback inside this same
+        // supervised launch and never retry a failure during/after prompt().
+        if (ending || command.type !== 'start' || !plan.nativeSessionId || !plan.freshSessionInput) throw error;
+        input = plan.freshSessionInput;
+        session = await open({ ...plan, nativeSessionId: undefined, input });
+      }
       if (ending) return;
-      if (plan.nativeSessionId && session.id !== plan.nativeSessionId) {
+      if (plan.nativeSessionId && input === plan.input && session.id !== plan.nativeSessionId) {
         throw new Error('runtime did not reopen the requested native session');
       }
       emit('session', { nativeSessionId: session.id, capabilities: {
@@ -87,7 +96,7 @@ export function serve(open) {
           const afterSeq = session.records().at(-1)?.seq ?? -1;
           prompting = true;
           const inputId = randomUUID();
-          const admission = await Promise.race([session.prompt(plan.input, { inputId }), stopped.promise]);
+          const admission = await Promise.race([session.prompt(input, { inputId }), stopped.promise]);
           if (!admission || ending) return;
           if (admission.kind !== 'accepted') throw new Error(admission.reason ?? admission.code ?? 'runtime refused input');
           result(id, { kind: admission.kind });

@@ -1,6 +1,7 @@
 package fun.fengwk.kkstudio.web.daemon;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +12,9 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -26,7 +30,14 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.builtin.store.testing.SingleModelGateway;
+import fun.fengwk.kkstudio.harness.model.ModelUsage;
+import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderCompletion;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderResponse;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderStreamEvent.TextDelta;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolCall;
+import fun.fengwk.kkstudio.harness.model.provider.ProviderToolResultBlock;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
@@ -45,11 +56,14 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /** Real Studio HTTP/Work/PostgreSQL and packaged-layout Go daemon; only the native CLI is fake. */
+@Import(LocalTurnProductionChainTest.FakeModelConfiguration.class)
 @EnabledOnOs(OS.LINUX)
 @EnabledIfEnvironmentVariable(named = "KK_LOCALAGENT_PRODUCTION_TEST", matches = "1")
 class LocalTurnProductionChainTest extends WebPostgresTestSupport {
@@ -63,7 +77,7 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
-  void answersAndStopsFreshNativeTurnsThroughProductionRoutes(@TempDir Path files)
+  void resumesAndHandsOffWithoutRedeliveringInputThroughProductionRoutes(@TempDir Path files)
       throws Exception {
     Path repo = repositoryRoot();
     Path cwd = Files.createDirectory(files.resolve("work"));
@@ -136,28 +150,22 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
               .required("text")
               .asString());
       assertEquals("2.1.330 (Claude Code)", runtimeVersion(turn));
-      request(
-          thread + "/local-turns/" + turn + "/question",
-          json.createObjectNode()
-              .put("requestId", UUID.randomUUID().toString())
-              .put("questionId", question.required("questionId").asString())
-              .set(
-                  "answer",
-                  json.readTree(
-                      "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
-              .toString(),
-          null,
-          200);
-      await(
-          () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
-          "confirmed exit after answer");
-      assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
-      var snapshot = request(thread, null, null, 200);
-      assertTrue(snapshot.toString().contains("fixture text"));
-      String next =
-          start(thread, agent, snapshot.required("thread").required("headEntryId").asString());
+      answerAndWait(thread, turn, question);
+      assertTrue(request(thread, null, null, 200).toString().contains("fixture text"));
+      String original = localFact(turn, "native_session_id");
+      String resumed = startAtHead(thread, agent);
+      answerAndWait(thread, resumed, question(root.thread(), resumed));
+      assertEquals(original, localFact(resumed, "native_session_id"));
+
+      Files.createFile(cwd.resolve("fixture-missing-history"));
+      String next = startAtHead(thread, agent);
       question(root.thread(), next);
-      assertNotEquals(localFact(turn, "native_session_id"), localFact(next, "native_session_id"));
+      String fresh = localFact(next, "native_session_id");
+      assertNotEquals(original, fresh);
+      assertEquals(
+          List.of(original, original), Files.readAllLines(cwd.resolve("fixture-resume-attempts")));
+      assertEquals(
+          List.of(original, original, fresh), Files.readAllLines(cwd.resolve("fixture-inputs")));
       var stopped =
           request(
               thread + "/stop",
@@ -175,6 +183,8 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
           () -> "REMOTE_ACKNOWLEDGED".equals(exitState(next)) ? Boolean.TRUE : null,
           "confirmed exit after Stop");
       assertEquals("CANCELLED", localFact(next, "terminal_status"));
+      Files.delete(cwd.resolve("fixture-missing-history"));
+      assertDelegation(actor, environment, cwd, agent);
     } finally {
       workers.stop();
       daemon.destroy();
@@ -183,6 +193,111 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
         assertTrue(daemon.destroyForcibly().waitFor(5, TimeUnit.SECONDS));
       }
     }
+  }
+
+  private void assertDelegation(UUID actor, UUID environment, Path cwd, String localAgent)
+      throws Exception {
+    request(
+        "/api/platform/providers",
+        """
+        {"name":"local-chain-model","providerType":"openai","baseUrl":"http://127.0.0.1:1/v1","credential":{"operation":"SET","value":"fixture-value"}}
+        """,
+        null,
+        201);
+    var model =
+        request(
+                "/api/platform/models",
+                """
+        {"type":"MODEL","providerName":"local-chain-model","name":"local-chain-model","modelId":"fixture",
+        "config":{"limit":{"context":128000,"output":4096},"abilities":{"tools":true,"reasoning":false,"inputModalities":["TEXT"]},
+        "pricing":null,"defaultVariant":"default","variants":[{"id":"default","promptCacheRetention":"NONE"}]}}
+        """,
+                null,
+                201)
+            .required("id")
+            .asString();
+    var builtin =
+        request(
+                "/api/platform/agents",
+                """
+        {"name":"builtin-fixture","driver":"builtin","defaultModelId":"%s","tools":[],"skills":[],"subagentIds":["%s"],"launchArgs":[]}
+        """
+                    .formatted(model, localAgent),
+                null,
+                201)
+            .required("id")
+            .asString();
+    var parent = place(actor, environment, cwd);
+    String parentThread = "/api/harness/threads/" + parent.thread();
+    String parentTurn = start(parentThread, builtin, parent.head().toString());
+    var pending =
+        await(
+            () -> {
+              for (var item :
+                  request(
+                          "/api/harness/interactions?rootThreadId=" + parent.thread(),
+                          null,
+                          null,
+                          200)
+                      .required("items")) {
+                if ("LOCAL_QUESTION".equals(item.path("type").asString())) {
+                  return item;
+                }
+              }
+              return null;
+            },
+            "delegated Local question");
+    String childThreadId = pending.required("threadId").asString();
+    String childTurn = pending.required("turnId").asString();
+    assertNotEquals(parent.thread().toString(), childThreadId);
+    assertNotEquals(parentTurn, childTurn);
+    String childThread = "/api/harness/threads/" + childThreadId;
+    answerAndWait(childThread, childTurn, pending);
+    await(
+        () ->
+            request(parentThread, null, null, 200).toString().contains("joined Local child")
+                ? Boolean.TRUE
+                : null,
+        "Builtin consumed the Local Join result");
+    assertEquals(
+        1,
+        jdbc.queryForObject(
+            """
+        select count(*) from harness_thread_join j
+        join local_turn_execution l on l.thread_id = j.child_thread_id
+        where j.parent_thread_id = ? and j.child_thread_id = ? and j.delivery = 'SETTLE_TOOL_RESULT'
+          and j.final_answer_entry_id is not null and l.environment_id = ?
+        """,
+            Integer.class,
+            parent.thread(),
+            UUID.fromString(childThreadId),
+            environment));
+  }
+
+  private String startAtHead(String thread, String agent) throws Exception {
+    return start(
+        thread,
+        agent,
+        request(thread, null, null, 200).required("thread").required("headEntryId").asString());
+  }
+
+  private void answerAndWait(String thread, String turn, JsonNode question) throws Exception {
+    request(
+        thread + "/local-turns/" + turn + "/question",
+        json.createObjectNode()
+            .put("requestId", UUID.randomUUID().toString())
+            .put("questionId", question.required("questionId").asString())
+            .set(
+                "answer",
+                json.readTree(
+                    "{\"kind\":\"answered\",\"answers\":{\"Continue?\":{\"text\":\"Yes\"}}}"))
+            .toString(),
+        null,
+        200);
+    await(
+        () -> "REMOTE_ACKNOWLEDGED".equals(exitState(turn)) ? Boolean.TRUE : null,
+        "confirmed exit after answer");
+    assertEquals("SUCCEEDED", localFact(turn, "terminal_status"));
   }
 
   private String runtimeVersion(String turn) {
@@ -392,4 +507,64 @@ class LocalTurnProductionChainTest extends WebPostgresTestSupport {
   }
 
   private record Root(UUID thread, UUID head) {}
+
+  static class FakeModelConfiguration {
+    @Bean
+    @Primary
+    SingleModelGateway localChainModel() {
+      return new SingleModelGateway() {
+        @Override
+        public Admission admit(Execution execution) {
+          var messages = execution.request().messages();
+          var results =
+              messages.stream()
+                  .flatMap(message -> message.contents().stream())
+                  .filter(ProviderToolResultBlock.class::isInstance)
+                  .map(ProviderToolResultBlock.class::cast)
+                  .toList();
+          ProviderResponse response;
+          var usage = new ModelUsage(1, 2, 0, 0, Map.of(), 0L, 3L);
+          if (results.isEmpty()) {
+            response =
+                new ProviderResponse(
+                    null,
+                    null,
+                    List.of(
+                        new ProviderToolCall(
+                            "call-local",
+                            "task",
+                            "{\"subagent_type\":\"local-fixture\",\"prompt\":\"fixture input\"}")),
+                    GenerationStopReason.COMPLETE,
+                    usage,
+                    null,
+                    null,
+                    null);
+          } else {
+            assertEquals(1, results.size());
+            assertFalse(results.getFirst().error());
+            assertTrue(results.getFirst().contents().toString().contains("fixture text"));
+            response =
+                new ProviderResponse(
+                    "joined Local child",
+                    null,
+                    List.of(),
+                    GenerationStopReason.COMPLETE,
+                    usage,
+                    null,
+                    null,
+                    null);
+          }
+          return new Admitted() {
+            @Override
+            public Outcome run(Sink sink) {
+              return new Succeeded(new ProviderCompletion(response));
+            }
+
+            @Override
+            public void close() {}
+          };
+        }
+      };
+    }
+  }
 }
