@@ -9,11 +9,13 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.dao.DuplicateKeyException;
@@ -27,6 +29,7 @@ import fun.fengwk.kkstudio.harness.model.provider.impl.ProviderModelDiscovery;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderUpdateDTO;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
@@ -35,13 +38,24 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 /** Provider 服务的输入规范化、凭据补丁与 CAS 失败映射（仓库为替身，不触库）。 */
 public class ProviderServiceUnitTest {
 
+  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
+
   private final ProviderRepository repository = mock(ProviderRepository.class);
   private final ProviderModelDiscovery discovery = mock(ProviderModelDiscovery.class);
+  private final ModelRepository modelRepository = mock(ModelRepository.class);
   private final ProviderService service = newService();
+
+  @BeforeEach
+  void stubIdRead() {
+    lenient()
+        .when(repository.getById(eq(OWNER), any()))
+        .thenAnswer(ignored -> existing(null, "{}"));
+  }
 
   private ProviderService newService() {
     ObjectMapper objectMapper = JsonMapper.builder().build();
@@ -50,7 +64,7 @@ public class ProviderServiceUnitTest {
         new ProviderConfigurationCodec(objectMapper),
         new AgentEditableSupport(),
         discovery,
-        mock(ModelRepository.class),
+        modelRepository,
         new ModelRuntimeConfigParser(objectMapper));
   }
 
@@ -58,17 +72,17 @@ public class ProviderServiceUnitTest {
 
   @Test
   public void shouldRejectInvalidProviderConfiguration() {
-    assertThrows(DomainException.class, () -> service.createProvider(null));
-    assertThrows(DomainException.class, () -> service.createProvider(provider(" ", null)));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, null));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, provider(" ", null)));
 
     // 协议类型是枚举，未知 wire 值在 HTTP 边界即被拒绝；服务仍防御性拒绝缺失类型。
     ProviderCreateDTO missingType = provider("provider", null);
     missingType.setProviderType(null);
-    assertThrows(DomainException.class, () -> service.createProvider(missingType));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, missingType));
 
     ProviderCreateDTO invalidTimeout = provider("provider", null);
     invalidTimeout.setModelCallIdleTimeoutMillis(0L);
-    assertThrows(DomainException.class, () -> service.createProvider(invalidTimeout));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, invalidTimeout));
     verify(repository, never()).create(any());
   }
 
@@ -77,7 +91,7 @@ public class ProviderServiceUnitTest {
   public void shouldEnforceProviderSchemaStringLimitsAfterNormalization() {
     assertThrows(
         DomainException.class,
-        () -> service.createProvider(provider(" provider ", "c".repeat(512))));
+        () -> service.createProvider(OWNER, provider(" provider ", "c".repeat(512))));
 
     ProviderCreateDTO accepted = provider("n".repeat(64), "c".repeat(512));
     accepted.setDescription("d".repeat(4096));
@@ -86,14 +100,16 @@ public class ProviderServiceUnitTest {
     assertEquals("d".repeat(4096), created(accepted).description());
 
     assertThrows(
-        DomainException.class, () -> service.createProvider(provider("n".repeat(65), null)));
+        DomainException.class, () -> service.createProvider(OWNER, provider("n".repeat(65), null)));
     assertThrows(
-        DomainException.class, () -> service.createProvider(provider("provider/name", null)));
+        DomainException.class,
+        () -> service.createProvider(OWNER, provider("provider/name", null)));
     assertThrows(
-        DomainException.class, () -> service.createProvider(provider("provider", "c".repeat(513))));
+        DomainException.class,
+        () -> service.createProvider(OWNER, provider("provider", "c".repeat(513))));
     ProviderCreateDTO oversizedBaseUrl = provider("provider", "c".repeat(512));
     oversizedBaseUrl.setBaseUrl("u".repeat(513));
-    assertThrows(DomainException.class, () -> service.createProvider(oversizedBaseUrl));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, oversizedBaseUrl));
   }
 
   @Test
@@ -108,11 +124,11 @@ public class ProviderServiceUnitTest {
   public void createMapsRepositoryFailures() {
     ProviderCreateDTO create = provider("provider", null);
     when(repository.create(any())).thenReturn(false);
-    assertThrows(IllegalStateException.class, () -> service.createProvider(create));
+    assertThrows(IllegalStateException.class, () -> service.createProvider(OWNER, create));
 
     // 创建直接依赖主键唯一约束：数据库重复键映射为 DomainException。
     when(repository.create(any())).thenThrow(new DuplicateKeyException("dup"));
-    assertThrows(DomainException.class, () -> service.createProvider(create));
+    assertThrows(DomainException.class, () -> service.createProvider(OWNER, create));
   }
 
   // ---- 更新与凭据补丁 ----
@@ -154,12 +170,12 @@ public class ProviderServiceUnitTest {
     // 测试意图：更新路径读取损坏的持久配置时，不把可能携带原始配置的解析器 cause 暴露给
     // Web 异常边界。
     Provider provider = existing("initial-secret", "{\"credential\":\"sensitive-value\"");
-    when(repository.getByNameForUpdate("provider")).thenReturn(provider);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(provider);
 
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.updateProvider("provider", update(SecretUpdate.keep())));
+            () -> service.updateProvider(OWNER, "provider", update(SecretUpdate.keep())));
 
     assertFalse(error.getMessage().contains("sensitive-value"));
     assertNull(error.getCause());
@@ -168,30 +184,32 @@ public class ProviderServiceUnitTest {
   @Test
   public void updateRejectsMissingOrStaleExpectedVersionBeforeMutating() {
     assertThrows(
-        DomainException.class, () -> service.updateProvider("provider", new ProviderUpdateDTO()));
+        DomainException.class,
+        () -> service.updateProvider(OWNER, "provider", new ProviderUpdateDTO()));
 
-    when(repository.getByNameForUpdate("provider")).thenReturn(existing(null, "{}", 1L));
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}", 1L));
     assertThrows(
         DomainException.class,
-        () -> service.updateProvider("provider", versioned(update(SecretUpdate.keep()), 0L)));
-    verify(repository, never()).updateByName(any(), anyLong());
+        () ->
+            service.updateProvider(OWNER, "provider", versioned(update(SecretUpdate.keep()), 0L)));
+    verify(repository, never()).updateById(any(), anyLong());
   }
 
   @Test
   public void updateCasFailureDistinguishesMissingRowFromNewerVersion() {
-    when(repository.getByNameForUpdate("provider")).thenReturn(existing(null, "{}"));
-    when(repository.updateByName(any(), eq(0L))).thenReturn(false);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}"));
+    when(repository.updateById(any(), eq(0L))).thenReturn(false);
     ProviderUpdateDTO update = versioned(update(SecretUpdate.keep()), 0L);
 
     assertEquals(
         DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> service.updateProvider("provider", update))
+        assertThrows(DomainException.class, () -> service.updateProvider(OWNER, "provider", update))
             .code());
 
-    when(repository.getByName("provider")).thenReturn(existing(null, "{}", 5L));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 5L));
     assertEquals(
         DomainErrorCode.VERSION_CONFLICT,
-        assertThrows(DomainException.class, () -> service.updateProvider("provider", update))
+        assertThrows(DomainException.class, () -> service.updateProvider(OWNER, "provider", update))
             .code());
   }
 
@@ -199,7 +217,7 @@ public class ProviderServiceUnitTest {
   public void updateOfMissingProviderIsNotFound() {
     assertThrows(
         DomainException.class,
-        () -> service.updateProvider("missing", versioned(update(SecretUpdate.keep()), 0L)));
+        () -> service.updateProvider(OWNER, "missing", versioned(update(SecretUpdate.keep()), 0L)));
   }
 
   // ---- 导入 upsert ----
@@ -208,27 +226,28 @@ public class ProviderServiceUnitTest {
   @Test
   public void importCreatesWhenAbsent() {
     when(repository.create(any())).thenReturn(true);
-    when(repository.getByName("provider")).thenReturn(existing(null, "{}"));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}"));
 
-    ProviderDTO imported = service.importProvider(properties(ProviderType.OPENAI, null), Set.of());
+    ProviderDTO imported =
+        service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of());
 
     assertEquals("provider", imported.getName());
     verify(repository).create(any());
-    verify(repository, never()).updateByName(any(), anyLong());
+    verify(repository, never()).updateById(any(), anyLong());
   }
 
   /** 导入已有 Provider 用读取到的当前版本做 CAS；null/空白凭据按文件事实清空，与普通更新的保留语义相反。 */
   @Test
   public void importUpdatesExistingWithReadVersionAndClearsMissingCredential() {
     Provider current = existing("initial-secret", "{}", null, 3L);
-    when(repository.getByNameForUpdate("provider")).thenReturn(current);
-    when(repository.getByName("provider")).thenReturn(current);
-    when(repository.updateByName(any(), eq(3L))).thenReturn(true);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
+    when(repository.getByName(OWNER, "provider")).thenReturn(current);
+    when(repository.updateById(any(), eq(3L))).thenReturn(true);
 
-    service.importProvider(properties(ProviderType.OPENAI, "   "), Set.of());
+    service.importProvider(OWNER, properties(ProviderType.OPENAI, "   "), Set.of());
 
     ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
-    verify(repository).updateByName(captor.capture(), eq(3L));
+    verify(repository).updateById(captor.capture(), eq(3L));
     assertNull(captor.getValue().credential());
     verify(repository, never()).create(any());
   }
@@ -237,16 +256,16 @@ public class ProviderServiceUnitTest {
   @Test
   public void importRestoresCredential() {
     Provider current = existing(null, "{}", "http://localhost:8080", 0L);
-    when(repository.getByNameForUpdate("provider")).thenReturn(current);
-    when(repository.getByName("provider")).thenReturn(current);
-    when(repository.updateByName(any(), eq(0L))).thenReturn(true);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
+    when(repository.getByName(OWNER, "provider")).thenReturn(current);
+    when(repository.updateById(any(), eq(0L))).thenReturn(true);
     ProviderCreateDTO props = properties(ProviderType.OPENAI, "restored-secret");
     props.setBaseUrl("http://localhost:8080");
 
-    service.importProvider(props, Set.of());
+    service.importProvider(OWNER, props, Set.of());
 
     ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
-    verify(repository).updateByName(captor.capture(), eq(0L));
+    verify(repository).updateById(captor.capture(), eq(0L));
     assertEquals("restored-secret", captor.getValue().credential());
   }
 
@@ -254,18 +273,20 @@ public class ProviderServiceUnitTest {
   @Test
   public void importCasFailureMapsToNotFoundOrConflict() {
     ProviderCreateDTO properties = properties(ProviderType.OPENAI, null);
-    when(repository.updateByName(any(), eq(3L))).thenReturn(false);
+    when(repository.updateById(any(), eq(3L))).thenReturn(false);
 
-    when(repository.getByNameForUpdate("provider")).thenReturn(existing(null, "{}", 3L));
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(existing(null, "{}", 3L));
     assertEquals(
         DomainErrorCode.NOT_FOUND,
-        assertThrows(DomainException.class, () -> service.importProvider(properties, Set.of()))
+        assertThrows(
+                DomainException.class, () -> service.importProvider(OWNER, properties, Set.of()))
             .code());
 
-    when(repository.getByName("provider")).thenReturn(existing(null, "{}", 4L));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 4L));
     assertEquals(
         DomainErrorCode.VERSION_CONFLICT,
-        assertThrows(DomainException.class, () -> service.importProvider(properties, Set.of()))
+        assertThrows(
+                DomainException.class, () -> service.importProvider(OWNER, properties, Set.of()))
             .code());
   }
 
@@ -276,7 +297,7 @@ public class ProviderServiceUnitTest {
 
     assertThrows(
         DomainException.class,
-        () -> service.importProvider(properties(ProviderType.OPENAI, null), Set.of()));
+        () -> service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of()));
   }
 
   @Test
@@ -294,41 +315,42 @@ public class ProviderServiceUnitTest {
   /** 同名不同类型：换协议即新建 Provider，导入必须拒绝，不能把既有模型接到另一协议上。 */
   @Test
   public void importRejectsTypeChangeOfExistingProvider() {
-    when(repository.getByNameForUpdate("provider"))
+    when(repository.getByNameForUpdate(OWNER, "provider"))
         .thenReturn(existing(ProviderType.ANTHROPIC, null, "{}"));
 
     DomainException error =
         assertThrows(
             DomainException.class,
-            () -> service.importProvider(properties(ProviderType.OPENAI, null), Set.of()));
+            () -> service.importProvider(OWNER, properties(ProviderType.OPENAI, null), Set.of()));
 
     assertEquals(DomainErrorCode.CONFLICT, error.code());
     assertEquals("PROVIDER_TYPE_IMMUTABLE", error.reason());
-    verify(repository, never()).updateByName(any(), anyLong());
+    verify(repository, never()).updateById(any(), anyLong());
   }
 
   // ---- 删除 ----
 
   @Test
   public void deleteChecksVersionBeforeReferencesAndMapsCasFailure() {
-    assertThrows(DomainException.class, () -> service.deleteProvider("provider", 0L));
+    assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 0L));
 
     Provider provider = existing(null, "{}", 1L);
-    when(repository.getByNameForUpdate("provider")).thenReturn(provider);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(provider);
     // 版本过期优先于引用检查。
-    when(repository.hasModels("provider")).thenReturn(true);
-    assertThrows(DomainException.class, () -> service.deleteProvider("provider", 0L));
-    verify(repository, never()).hasModels("provider");
+    when(modelRepository.listByProvider(OWNER, provider.id()))
+        .thenReturn(List.of(mock(Model.class)));
+    assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 0L));
+    verify(modelRepository, never()).listByProvider(OWNER, provider.id());
 
-    assertThrows(DomainException.class, () -> service.deleteProvider("provider", 1L));
-    verify(repository, never()).deleteByName(any(), anyLong());
+    assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 1L));
+    verify(repository, never()).deleteById(any(), any(), anyLong());
 
-    when(repository.hasModels("provider")).thenReturn(false);
-    when(repository.deleteByName("provider", 1L)).thenReturn(false);
-    when(repository.getByName("provider")).thenReturn(null);
-    assertThrows(DomainException.class, () -> service.deleteProvider("provider", 1L));
-    when(repository.getByName("provider")).thenReturn(existing(null, "{}", 5L));
-    assertThrows(DomainException.class, () -> service.deleteProvider("provider", 1L));
+    when(modelRepository.listByProvider(OWNER, provider.id())).thenReturn(List.of());
+    when(repository.deleteById(OWNER, provider.id(), 1L)).thenReturn(false);
+    when(repository.getByName(OWNER, "provider")).thenReturn(null);
+    assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 1L));
+    when(repository.getByName(OWNER, "provider")).thenReturn(existing(null, "{}", 5L));
+    assertThrows(DomainException.class, () -> service.deleteProvider(OWNER, "provider", 1L));
   }
 
   // ---- 远端模型发现 ----
@@ -337,17 +359,17 @@ public class ProviderServiceUnitTest {
   @Test
   public void shouldListRemoteModelsWithSavedConnection() {
     Provider provider = existing("k", "{}", "https://h/v1");
-    when(repository.getByName("provider")).thenReturn(provider);
+    when(repository.getByName(OWNER, "provider")).thenReturn(provider);
 
     when(discovery.listModelIds(ProviderType.OPENAI, "https://h/v1", "k"))
         .thenReturn(List.of("m1"));
-    assertEquals(List.of("m1"), service.listRemoteModelIds("provider"));
+    assertEquals(List.of("m1"), service.listRemoteModelIds(OWNER, "provider"));
 
     when(discovery.listModelIds(ProviderType.OPENAI, "https://h/v1", "k"))
         .thenThrow(new IllegalArgumentException("bad url"));
     assertEquals(
         "bad url",
-        assertThrows(DomainException.class, () -> service.listRemoteModelIds("provider"))
+        assertThrows(DomainException.class, () -> service.listRemoteModelIds(OWNER, "provider"))
             .getMessage());
 
     doThrow(new ProviderModelDiscovery.Failure("HTTP 401"))
@@ -355,7 +377,7 @@ public class ProviderServiceUnitTest {
         .listModelIds(ProviderType.OPENAI, "https://h/v1", "k");
     assertEquals(
         "HTTP 401",
-        assertThrows(DomainException.class, () -> service.listRemoteModelIds("provider"))
+        assertThrows(DomainException.class, () -> service.listRemoteModelIds(OWNER, "provider"))
             .getMessage());
   }
 
@@ -364,8 +386,8 @@ public class ProviderServiceUnitTest {
   /** 创建并返回传给仓库的实体。 */
   private Provider created(ProviderCreateDTO dto) {
     when(repository.create(any())).thenReturn(true);
-    when(repository.getByName(dto.getName())).thenReturn(existing(null, "{}"));
-    service.createProvider(dto);
+    when(repository.getById(eq(OWNER), any())).thenReturn(existing(null, "{}"));
+    service.createProvider(OWNER, dto);
     ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
     verify(repository, atLeastOnce()).create(captor.capture());
     return captor.getValue();
@@ -373,13 +395,13 @@ public class ProviderServiceUnitTest {
 
   /** 以 expectedVersion 等于当前版本更新，并返回传给仓库的实体。 */
   private Provider updated(Provider current, ProviderUpdateDTO update) {
-    when(repository.getByNameForUpdate("provider")).thenReturn(current);
-    when(repository.getByName("provider")).thenReturn(current);
-    when(repository.updateByName(any(), anyLong())).thenReturn(true);
+    when(repository.getByNameForUpdate(OWNER, "provider")).thenReturn(current);
+    when(repository.getByName(OWNER, "provider")).thenReturn(current);
+    when(repository.updateById(any(), anyLong())).thenReturn(true);
     versioned(update, current.version());
-    service.updateProvider("provider", update);
+    service.updateProvider(OWNER, "provider", update);
     ArgumentCaptor<Provider> captor = ArgumentCaptor.forClass(Provider.class);
-    verify(repository, atLeastOnce()).updateByName(captor.capture(), anyLong());
+    verify(repository, atLeastOnce()).updateById(captor.capture(), anyLong());
     return captor.getValue();
   }
 
@@ -422,7 +444,17 @@ public class ProviderServiceUnitTest {
   private static Provider existing(
       ProviderType providerType, String credential, String configJson) {
     return new Provider(
-        "provider", null, providerType, null, credential, configJson, 0L, null, null);
+        UUID.randomUUID(),
+        OWNER,
+        "provider",
+        null,
+        providerType,
+        null,
+        credential,
+        configJson,
+        0L,
+        null,
+        null);
   }
 
   private static Provider existing(String credential, String configJson, long version) {
@@ -436,6 +468,8 @@ public class ProviderServiceUnitTest {
   private static Provider existing(
       String credential, String configJson, String baseUrl, long version) {
     return new Provider(
+        UUID.randomUUID(),
+        OWNER,
         "provider",
         null,
         ProviderType.OPENAI,

@@ -7,7 +7,5 @@ import lombok.EqualsAndHashCode;
 @Data
 @EqualsAndHashCode(callSuper = true)
 public class AgentCreateDTO extends AgentEditablePropertiesDTO {
-
-  /** 必填 Agent 唯一名（资源路由身份）：trim 后非空白、不得包含 {@code '/'}、≤64 字符。 */
   private String name;
 }

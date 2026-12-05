@@ -2,7 +2,6 @@ package fun.fengwk.kkstudio.platform.configsync;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncParser.AgentSpec;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
@@ -98,19 +97,13 @@ final class ConfigSyncAgentPlanning {
       if (modelKey != null && !availableModelKeys.contains(modelKey)) {
         return "missing model: " + modelKey;
       }
-      AgentConfigDTO config = spec.properties().getConfig();
-      if (config == null) {
-        return "missing config";
-      }
-      if (config.getSubagents() != null) {
-        for (String subagent : config.getSubagents()) {
-          if (!agentPool.contains(subagent)) {
-            return "missing subagent: " + subagent;
-          }
+      for (String subagent : spec.subagentNames()) {
+        if (!agentPool.contains(subagent)) {
+          return "missing subagent: " + subagent;
         }
       }
-      if (config.getTools() != null) {
-        for (String tool : config.getTools()) {
+      if (spec.properties().getTools() != null) {
+        for (String tool : spec.properties().getTools()) {
           if (!toolAvailable(tool)) {
             return "unsupported or unknown agent tool: " + tool;
           }

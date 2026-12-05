@@ -61,11 +61,6 @@ public final class ConfigSyncPlanner {
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
-  /** 读取快照后按 ParsedDocument 构建可写入计划。 */
-  public ConfigSyncPlan plan(ConfigSyncParser.ParsedDocument document) {
-    return plan(document, snapshotReader.read());
-  }
-
   /** 在给定快照上校验并构建可写入计划；预检查与执行复用同一套规则。 */
   public ConfigSyncPlan plan(
       ConfigSyncParser.ParsedDocument document, ConfigSyncSnapshot snapshot) {

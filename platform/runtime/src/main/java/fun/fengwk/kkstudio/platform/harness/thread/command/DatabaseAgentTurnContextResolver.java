@@ -90,7 +90,7 @@ public final class DatabaseAgentTurnContextResolver {
     CurrentEnvironmentContext currentEnvironment = currentEnvironment(selectedEnvironment);
     // 路由身份与 prompt 上下文同源于选中的 Environment，绝不各自回退。
     EnvironmentId environmentId = currentEnvironment.environmentId();
-    List<SubagentBinding> subagentBindings = resolveSubagents(agentConfig.getSubagents());
+    List<SubagentBinding> subagentBindings = resolveSubagents(agent);
 
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       List<String> toolNames = resolveToolNames(lease.catalog(), agentConfig);
@@ -243,13 +243,13 @@ public final class DatabaseAgentTurnContextResolver {
    * task 只由最新 Agent 的非空 subagents allowlist 绑定：名称与描述在 ModelRequestSpec 中冻结，Tool 执行绝不依据后续 Agent
    * 配置扩权，也不按 Session depth 动态移除声明；递归上限由 {@code task} 调用期的深度 gate 拒绝。
    */
-  private List<SubagentBinding> resolveSubagents(List<String> names) {
-    if (names.isEmpty()) {
-      return List.of();
-    }
-    List<SubagentBinding> bindings = new ArrayList<>(names.size());
-    for (String name : names) {
-      Agent subagent = require(agentRepository.getByName(name), "subagent not found: " + name);
+  private List<SubagentBinding> resolveSubagents(Agent parent) {
+    List<SubagentBinding> bindings = new ArrayList<>(parent.subagentIds().size());
+    for (UUID id : parent.subagentIds()) {
+      Agent subagent = agentRepository.getById(parent.ownerUserId(), id);
+      if (subagent == null || subagent.archived()) {
+        throw rejection("subagent configuration is unavailable");
+      }
       bindings.add(
           new SubagentBinding(
               subagent.name(), subagent.description() == null ? "" : subagent.description()));

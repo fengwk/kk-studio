@@ -22,11 +22,13 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
- * 全局 provider CRUD：输入规范化、名称唯一、(name, version) CAS、删除引用检查与远端模型发现。
+ * User-owned Provider CRUD with normalized inputs, owner-scoped uniqueness and versioned mutations.
  *
- * <p>公开 DTO 永不携带凭据；{@code name} 与 {@code providerType} 存续期间不可变，硬删除后可同名重建。换协议即新建 Provider，再让模型改指向它。
+ * <p>Public DTOs never carry credentials. Name and provider type are immutable while a provider
+ * exists.
  */
 @Service
 public class ProviderService {
@@ -58,22 +60,22 @@ public class ProviderService {
     this.modelConfigParser = modelConfigParser;
   }
 
-  public List<ProviderDTO> listProviders() {
-    return repository.listAll().stream().map(this::toDto).toList();
+  public List<ProviderDTO> listProviders(UUID ownerUserId) {
+    return repository.listAll(ownerUserId).stream().map(this::toDto).toList();
   }
 
   @Transactional
-  public ProviderDTO createProvider(ProviderCreateDTO createDTO) {
+  public ProviderDTO createProvider(UUID ownerUserId, ProviderCreateDTO createDTO) {
     if (createDTO == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
     Mutation mutation = mutation(createDTO, null);
-    return insertProvider(mutation, createCredential(createDTO.getCredential()));
+    return insertProvider(ownerUserId, mutation, createCredential(createDTO.getCredential()));
   }
 
   /** 基于 (name, {@code updateDTO.expectedVersion}) 的原子 CAS 整体替换；凭据按 {@link SecretUpdate} 三态处理。 */
   @Transactional
-  public ProviderDTO updateProvider(String name, ProviderUpdateDTO updateDTO) {
+  public ProviderDTO updateProvider(UUID ownerUserId, String name, ProviderUpdateDTO updateDTO) {
     if (updateDTO == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
@@ -81,15 +83,15 @@ public class ProviderService {
     if (expected == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
     }
-    Provider provider = repository.getByNameForUpdate(name);
+    Provider provider = repository.getByNameForUpdate(ownerUserId, name);
     if (provider == null) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureExpectedVersion(provider, expected);
     String credential = applyCredential(updateDTO.getCredential(), provider.credential());
     Mutation mutation = mutation(updateDTO, provider.providerType());
-    validateRetainedModels(provider, mutation, Set.of());
-    return persistUpdate(applyEdits(provider, mutation, credential), expected);
+    validateRetainedModels(ownerUserId, provider, mutation, Set.of());
+    return persistUpdate(ownerUserId, applyEdits(provider, mutation, credential), expected);
   }
 
   /**
@@ -99,32 +101,36 @@ public class ProviderService {
    * 只在创建时设置；同名但类型不同直接拒绝，避免把既有模型接到另一协议上。
    */
   @Transactional
-  public ProviderDTO importProvider(ProviderCreateDTO spec, Set<String> plannedModels) {
+  public ProviderDTO importProvider(
+      UUID ownerUserId, ProviderCreateDTO spec, Set<String> plannedModels) {
     if (spec == null) {
       throw DomainException.validation(RESOURCE, RESOURCE + " body must not be null");
     }
     String name = requireName(spec.getName());
-    Provider existing = repository.getByNameForUpdate(name);
+    Provider existing = repository.getByNameForUpdate(ownerUserId, name);
     if (existing == null) {
-      return insertProvider(mutation(spec, null), importCredential(spec.getCredential()));
+      return insertProvider(
+          ownerUserId, mutation(spec, null), importCredential(spec.getCredential()));
     }
     if (existing.providerType() != spec.getProviderType()) {
       throw typeConflict(name, existing.providerType(), spec.getProviderType());
     }
     long expected = existing.version();
     Mutation mutation = mutation(spec, existing.providerType());
-    validateRetainedModels(existing, mutation, plannedModels);
+    validateRetainedModels(ownerUserId, existing, mutation, plannedModels);
     return persistUpdate(
-        applyEdits(existing, mutation, importCredential(spec.getCredential())), expected);
+        ownerUserId,
+        applyEdits(existing, mutation, importCredential(spec.getCredential())),
+        expected);
   }
 
   /** 目标为该 Provider 的单模型写入先获取同一 Provider 行锁；这里无需锁模型。 */
   private void validateRetainedModels(
-      Provider current, Mutation mutation, Set<String> plannedModels) {
+      UUID ownerUserId, Provider current, Mutation mutation, Set<String> plannedModels) {
     if (Objects.equals(current.baseUrl(), mutation.baseUrl())) {
       return;
     }
-    for (var model : modelRepository.listByProvider(current.name())) {
+    for (var model : modelRepository.listByProvider(ownerUserId, current.id())) {
       if (!plannedModels.contains(model.name())) {
         ModelService.validateVariantCapabilities(
             current.name(),
@@ -144,25 +150,25 @@ public class ProviderService {
     mutation(spec, null);
   }
 
-  /** 基于 (name, expectedVersion) 的原子 CAS 删除；仍被模型引用时拒绝。 */
+  /** Owner-scoped CAS delete; reject while a model references this provider. */
   @Transactional
-  public void deleteProvider(String name, long expected) {
-    Provider provider = repository.getByNameForUpdate(name);
+  public void deleteProvider(UUID ownerUserId, String name, long expected) {
+    Provider provider = repository.getByNameForUpdate(ownerUserId, name);
     if (provider == null) {
       throw DomainException.notFound(RESOURCE);
     }
     ensureExpectedVersion(provider, expected);
-    if (repository.hasModels(name)) {
+    if (!modelRepository.listByProvider(ownerUserId, provider.id()).isEmpty()) {
       throw DomainException.inUse(RESOURCE, RESOURCE + " in use by models: " + name);
     }
-    if (!repository.deleteByName(name, expected)) {
-      throw casFailure(name, expected);
+    if (!repository.deleteById(ownerUserId, provider.id(), expected)) {
+      throw casFailure(ownerUserId, name, expected);
     }
   }
 
   /** 用已保存的连接配置向 Provider 查询当前公布的模型 id（去重排序）。不在事务内：先读取配置，再发起有超时的上游请求。 */
-  public List<String> listRemoteModelIds(String name) {
-    Provider provider = requireProvider(name);
+  public List<String> listRemoteModelIds(UUID ownerUserId, String name) {
+    Provider provider = requireProvider(ownerUserId, name);
     try {
       return modelDiscovery.listModelIds(
           provider.providerType(), provider.baseUrl(), provider.credential());
@@ -173,12 +179,14 @@ public class ProviderService {
     }
   }
 
-  private ProviderDTO insertProvider(Mutation mutation, String credential) {
+  private ProviderDTO insertProvider(UUID ownerUserId, Mutation mutation, String credential) {
     String normalizedCredential = editableSupport.trimToNull(credential);
     editableSupport.validateMaxLength(
         RESOURCE, "credential", normalizedCredential, CREDENTIAL_MAX_LENGTH);
     Provider provider =
         Provider.builder()
+            .id(UUID.randomUUID())
+            .ownerUserId(ownerUserId)
             .name(mutation.name())
             .description(mutation.description())
             .providerType(mutation.providerType())
@@ -191,31 +199,31 @@ public class ProviderService {
         throw new IllegalStateException("create provider failed");
       }
     } catch (DuplicateKeyException error) {
-      // 创建直接依赖 name 主键的唯一约束；同名已存在时数据库拒绝，不预先查询。
+      // The owner-scoped unique constraint arbitrates same-name creation races.
       throw DomainException.duplicate(
           RESOURCE, "provider name already exists: " + provider.name(), error);
     }
-    return toDto(repository.getByName(provider.name()));
+    return toDto(repository.getById(ownerUserId, provider.id()));
   }
 
-  private ProviderDTO persistUpdate(Provider provider, long expected) {
-    if (!repository.updateByName(provider, expected)) {
-      throw casFailure(provider.name(), expected);
+  private ProviderDTO persistUpdate(UUID ownerUserId, Provider provider, long expected) {
+    if (!repository.updateById(provider, expected)) {
+      throw casFailure(ownerUserId, provider.name(), expected);
     }
-    return toDto(repository.getByName(provider.name()));
+    return toDto(repository.getById(ownerUserId, provider.id()));
   }
 
   /** CAS 落空后重读：行已消失为未找到，否则为版本冲突。 */
-  private RuntimeException casFailure(String name, long expected) {
-    Provider reread = repository.getByName(name);
+  private RuntimeException casFailure(UUID ownerUserId, String name, long expected) {
+    Provider reread = repository.getByName(ownerUserId, name);
     if (reread == null) {
       return DomainException.notFound(RESOURCE);
     }
     return DomainException.versionConflict(RESOURCE, expected, reread.version());
   }
 
-  private Provider requireProvider(String name) {
-    Provider provider = repository.getByName(name);
+  private Provider requireProvider(UUID ownerUserId, String name) {
+    Provider provider = repository.getByName(ownerUserId, name);
     if (provider == null) {
       throw DomainException.notFound(RESOURCE);
     }
@@ -359,6 +367,7 @@ public class ProviderService {
   /** 将 provider 转换为不含凭据的公开 DTO。 */
   private ProviderDTO toDto(Provider provider) {
     ProviderDTO dto = new ProviderDTO();
+    dto.setId(provider.id());
     dto.setName(provider.name());
     dto.setDescription(provider.description());
     dto.setProviderType(provider.providerType());

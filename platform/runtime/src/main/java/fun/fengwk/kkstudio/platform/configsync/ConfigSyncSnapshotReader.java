@@ -7,6 +7,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
+import fun.fengwk.kkstudio.platform.catalog.model.Model;
+import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
@@ -17,6 +19,7 @@ import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.UUID;
 
 /** 读取一次性配置同步快照；不取业务锁，只依赖仓库的有序 listAll 与权威插件目录。 */
 @AllArgsConstructor
@@ -41,7 +44,7 @@ public class ConfigSyncSnapshotReader {
    * <p>插件配置取自已安装插件的当前配置行，只含 pluginId、修订与普通值。
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public ConfigSyncSnapshot read() {
+  public ConfigSyncSnapshot read(UUID ownerUserId) {
     SystemSettingsRepository.SystemSettingsRecord settings = systemSettingsRepository.get();
     if (settings == null) {
       throw DomainException.notFound(RESOURCE);
@@ -51,10 +54,21 @@ public class ConfigSyncSnapshotReader {
             .filter(row -> pluginRegistry.find(row.pluginId()).isPresent())
             .sorted(Comparator.comparing(PluginConfigurationRow::pluginId))
             .toList();
+    List<Model> models =
+        modelRepository.listAll(ownerUserId).stream()
+            .map(
+                model ->
+                    model.toBuilder()
+                        .groupMembers(
+                            model.kind() != ModelKind.GROUP
+                                ? List.of()
+                                : modelRepository.listGroupMembers(ownerUserId, model.id()))
+                        .build())
+            .toList();
     return new ConfigSyncSnapshot(
-        providerRepository.listAll(),
-        modelRepository.listAll(),
-        agentRepository.listAll(),
+        providerRepository.listAll(ownerUserId),
+        models,
+        agentRepository.listAll(ownerUserId).stream().filter(agent -> !agent.archived()).toList(),
         environmentRepository.listAll(),
         settings,
         plugins);

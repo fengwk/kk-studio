@@ -10,7 +10,6 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
-import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentEditablePropertiesDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
@@ -40,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -103,12 +103,13 @@ public class ConfigSyncApplier {
 
   /** 事务内写入计划中的全部事实。 */
   @Transactional
-  public void apply(ConfigSyncPlan plan, Set<String> confirmedPluginCredentialResets) {
+  public void apply(
+      UUID ownerUserId, ConfigSyncPlan plan, Set<String> confirmedPluginCredentialResets) {
     lockImport();
-    applyProviders(plan);
-    applyModels(plan.models());
+    applyProviders(ownerUserId, plan);
+    applyModels(ownerUserId, plan.models());
     applyEnvironments(plan.environments());
-    applyAgents(plan.agents());
+    applyAgents(ownerUserId, plan.agents());
     applyPlugins(plan, confirmedPluginCredentialResets);
     if (plan.settings() != null) {
       applySettings(plan.settings());
@@ -126,7 +127,7 @@ public class ConfigSyncApplier {
   }
 
   /** 在任何模型加锁前按名称取得全部目标 Provider；null spec 表示只引用、不写入。 */
-  private void applyProviders(ConfigSyncPlan plan) {
+  private void applyProviders(UUID ownerUserId, ConfigSyncPlan plan) {
     Set<String> plannedModels =
         plan.models().stream().map(ConfigSyncParser.ModelSpec::name).collect(Collectors.toSet());
     Map<String, ConfigSyncParser.ProviderSpec> targets = new TreeMap<>();
@@ -142,20 +143,21 @@ public class ConfigSyncApplier {
       ConfigSyncParser.ProviderSpec spec = target.getValue();
       if (spec != null) {
         // 在同一顺序中锁住已有行或插入新行，并按文件事实恢复配置。
-        providerService.importProvider(spec.properties(), plannedModels);
-      } else if (providerRepository.getByNameForUpdate(target.getKey()) == null) {
+        providerService.importProvider(ownerUserId, spec.properties(), plannedModels);
+      } else if (providerRepository.getByNameForUpdate(ownerUserId, target.getKey()) == null) {
         throw DomainException.notFound("provider");
       }
     }
   }
 
-  private void applyModels(List<ConfigSyncParser.ModelSpec> models) {
+  private void applyModels(UUID ownerUserId, List<ConfigSyncParser.ModelSpec> models) {
     for (ConfigSyncParser.ModelSpec spec : models) {
-      Model existing = modelRepository.getByName(spec.name());
+      Model existing = modelRepository.getByName(ownerUserId, spec.name());
       if (existing == null) {
-        modelService.createModel(spec.properties());
+        modelService.createModel(ownerUserId, spec.properties());
       } else {
-        modelService.updateModel(spec.name(), toUpdate(spec.properties(), existing.version()));
+        modelService.updateModel(
+            ownerUserId, spec.name(), toUpdate(spec.properties(), existing.version()));
       }
     }
   }
@@ -201,20 +203,22 @@ public class ConfigSyncApplier {
     }
   }
 
-  private void applyAgents(List<ConfigSyncParser.AgentSpec> agents) {
-    // 阶段一：先以空 subagent allowlist 创建新 Agent，使同事务内的循环引用有目标行可引用。
+  private void applyAgents(UUID ownerUserId, List<ConfigSyncParser.AgentSpec> agents) {
+    // Resolve legacy portable names only against this owner's catalog before writing references.
     for (ConfigSyncParser.AgentSpec spec : agents) {
-      if (agentRepository.getByName(spec.name()) == null) {
-        AgentCreateDTO create = buildAgentCreate(spec);
-        agentService.createAgent(create);
+      if (agentRepository.getByName(ownerUserId, spec.name()) == null) {
+        AgentCreateDTO create = buildAgentCreate(ownerUserId, spec);
+        agentService.createAgent(ownerUserId, create);
       }
     }
-    // 阶段二：把所有 Agent 更新为完整配置，此时全部被引用的 Agent 已存在。
     for (ConfigSyncParser.AgentSpec spec : agents) {
-      Agent current = agentRepository.getByName(spec.name());
-      AgentUpdateDTO update = buildAgentUpdate(spec);
+      Agent current = agentRepository.getByName(ownerUserId, spec.name());
+      if (current == null || current.archived()) {
+        throw DomainException.notFound("agent");
+      }
+      AgentUpdateDTO update = buildAgentUpdate(ownerUserId, spec);
       update.setExpectedVersion(current.version());
-      agentService.updateAgent(spec.name(), update);
+      agentService.updateAgent(ownerUserId, spec.name(), update);
     }
   }
 
@@ -256,34 +260,52 @@ public class ConfigSyncApplier {
     systemSettingsService.update(dto);
   }
 
-  private static AgentCreateDTO buildAgentCreate(ConfigSyncParser.AgentSpec spec) {
+  private AgentCreateDTO buildAgentCreate(UUID ownerUserId, ConfigSyncParser.AgentSpec spec) {
     AgentCreateDTO create = new AgentCreateDTO();
-    copyAgent(spec.properties(), create);
+    copyAgent(ownerUserId, spec, create);
     create.setName(spec.name());
-    create.setConfig(withSubagents(spec.properties().getConfig(), List.of()));
+    create.setSubagentIds(List.of());
     return create;
   }
 
-  private static AgentUpdateDTO buildAgentUpdate(ConfigSyncParser.AgentSpec spec) {
+  private AgentUpdateDTO buildAgentUpdate(UUID ownerUserId, ConfigSyncParser.AgentSpec spec) {
     AgentUpdateDTO update = new AgentUpdateDTO();
-    copyAgent(spec.properties(), update);
-    update.setConfig(spec.properties().getConfig());
+    copyAgent(ownerUserId, spec, update);
+    update.setSubagentIds(resolveSubagentIds(ownerUserId, spec));
     return update;
   }
 
-  private static void copyAgent(
-      AgentEditablePropertiesDTO source, AgentEditablePropertiesDTO target) {
+  private void copyAgent(
+      UUID ownerUserId, ConfigSyncParser.AgentSpec spec, AgentEditablePropertiesDTO target) {
+    AgentEditablePropertiesDTO source = spec.properties();
     target.setDescription(source.getDescription());
+    target.setDriver("builtin");
     target.setSystemPrompt(source.getSystemPrompt());
-    target.setExecution(source.getExecution());
-    target.setConfig(source.getConfig());
+    target.setDefaultModelId(resolveDefaultModelId(ownerUserId, spec));
+    target.setVariant(spec.builtinModel().variant());
+    target.setTools(source.getTools());
+    target.setSkills(source.getSkills());
   }
 
-  private static AgentConfigDTO withSubagents(AgentConfigDTO config, List<String> subagents) {
-    AgentConfigDTO copy = new AgentConfigDTO();
-    copy.setTools(config.getTools());
-    copy.setSkills(config.getSkills());
-    copy.setSubagents(subagents);
-    return copy;
+  private UUID resolveDefaultModelId(UUID ownerUserId, ConfigSyncParser.AgentSpec spec) {
+    Model model = modelRepository.getByName(ownerUserId, spec.builtinModel().modelName());
+    if (model == null) {
+      throw DomainException.notFound("model");
+    }
+    return model.id();
+  }
+
+  private List<UUID> resolveSubagentIds(UUID ownerUserId, ConfigSyncParser.AgentSpec spec) {
+    return spec.subagentNames().stream()
+        .map(
+            name -> {
+              Agent subagent = agentRepository.getByName(ownerUserId, name);
+              if (subagent == null || subagent.archived()) {
+                throw DomainException.validation(
+                    "agent", "portable subagent reference is not an active Agent");
+              }
+              return subagent.id();
+            })
+        .toList();
   }
 }

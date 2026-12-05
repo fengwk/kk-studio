@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.configsync.ConfigSyncService;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportDTO;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncExportRequestDTO;
@@ -25,23 +26,25 @@ public class ConfigSyncController {
   private final ConfigSyncService configSyncService;
 
   @GetMapping
-  public ConfigSyncInventoryDTO inventory() {
-    return configSyncService.inventory();
+  public ConfigSyncInventoryDTO inventory(StudioPrincipal principal) {
+    return configSyncService.inventory(principal.userId());
   }
 
   @PostMapping("/export")
-  public ConfigSyncExportDTO export(@RequestBody ConfigSyncExportRequestDTO request) {
-    return configSyncService.export(request);
+  public ConfigSyncExportDTO export(
+      StudioPrincipal principal, @RequestBody ConfigSyncExportRequestDTO request) {
+    return configSyncService.export(principal.userId(), request);
   }
 
   @PostMapping("/check-import")
   public ConfigSyncImportCheckDTO checkImport(
-      @RequestBody ConfigSyncImportCheckRequestDTO request) {
-    return configSyncService.checkImport(request);
+      StudioPrincipal principal, @RequestBody ConfigSyncImportCheckRequestDTO request) {
+    return configSyncService.checkImport(principal.userId(), request);
   }
 
   @PostMapping("/import")
-  public ConfigSyncImportResultDTO importYaml(@RequestBody ConfigSyncImportRequestDTO request) {
-    return configSyncService.importYaml(request);
+  public ConfigSyncImportResultDTO importYaml(
+      StudioPrincipal principal, @RequestBody ConfigSyncImportRequestDTO request) {
+    return configSyncService.importYaml(principal.userId(), request);
   }
 }

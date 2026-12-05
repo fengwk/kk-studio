@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 逻辑模型（MODEL 或 MODEL_GROUP）到冻结执行身份的解析：选择回退、variant 选择、组成员冻结与能力交集。
@@ -67,33 +68,40 @@ final class TurnModelSelectionResolver {
    * 失效一律停止。
    */
   SelectionSnapshot resolve(ModelSelection requested, Agent agent) {
-    Model model = modelRepository.getByName(requested.modelName());
+    UUID ownerUserId =
+        require(
+            agent.ownerUserId(), "agent owner is unavailable; model selection cannot be resolved");
+    Model model = modelRepository.getByName(ownerUserId, requested.modelName());
     if (model != null) {
-      return resolveLogical(model, requested.variant(), null);
+      return resolveLogical(ownerUserId, model, requested.variant(), null);
     }
     ModelSelection defaultSelection = builtinAgentModel(agent);
-    String defaultModel = defaultSelection == null ? null : defaultSelection.modelName();
     Model fallback =
-        defaultModel == null || defaultModel.equals(requested.modelName())
+        agent.defaultModelId() == null
             ? null
-            : modelRepository.getByName(defaultModel);
+            : modelRepository.getById(ownerUserId, agent.defaultModelId());
     if (fallback == null) {
       throw TurnRejection.of(
           "model "
               + requested.modelName()
               + " and the agent default model are both unavailable; bind an available model");
     }
-    return resolveLogical(fallback, requested.variant(), defaultSelection.variant());
+    return resolveLogical(
+        ownerUserId,
+        fallback,
+        requested.variant(),
+        defaultSelection == null ? agent.variant() : defaultSelection.variant());
   }
 
-  /** 按显式选择解析单个 MODEL 或 MODEL_GROUP；GROUP 必须不带 variant。 */
-  SelectionSnapshot resolveExplicit(ModelSelection selection) {
+  /** 按可信 owner 与显式选择解析单个 MODEL 或 MODEL_GROUP；GROUP 必须不带 variant。 */
+  SelectionSnapshot resolveExplicit(UUID ownerUserId, ModelSelection selection) {
+    Objects.requireNonNull(ownerUserId, "ownerUserId");
     Objects.requireNonNull(selection, "selection");
     Model model =
         require(
-            modelRepository.getByName(selection.modelName()),
+            modelRepository.getByName(ownerUserId, selection.modelName()),
             "model not found: " + selection.modelName());
-    return resolveLogical(model, selection.variant(), null);
+    return resolveLogical(ownerUserId, model, selection.variant(), null);
   }
 
   /** 把冻结选择回写为仅含模型身份的显式选择：组不带 variant，单 Model 保留其 variant。 */
@@ -122,12 +130,12 @@ final class TurnModelSelectionResolver {
    * variant）；GROUP 没有组级 variant，一次性冻结组版本与有序成员。
    */
   private SelectionSnapshot resolveLogical(
-      Model model, String preferredVariant, String secondaryVariant) {
+      UUID ownerUserId, Model model, String preferredVariant, String secondaryVariant) {
     if (model.kind() == ModelKind.GROUP) {
       if (preferredVariant != null) {
         throw TurnRejection.of("model group must not select a variant: " + model.name());
       }
-      return resolveGroup(model);
+      return resolveGroup(ownerUserId, model);
     }
     ParsedAgentModelConfig parsed = parseModel(model);
     String variantName =
@@ -136,31 +144,35 @@ final class TurnModelSelectionResolver {
             : findVariant(parsed, secondaryVariant) != null
                 ? secondaryVariant
                 : parsed.defaultVariant();
-    MemberRuntime member = resolveMember(model, variantName);
+    MemberRuntime member = resolveMember(ownerUserId, model, variantName);
     return new SelectionSnapshot(
         member.descriptor(), TurnModelBudget.contextWindow(member.parsed()), List.of(member), null);
   }
 
   /** 冻结组版本、有序成员及其 Provider/Descriptor/Variant：组能力取成员输入模态的交集、上下文取最小值，成员切换绝不重新读取 Catalog。 */
-  private SelectionSnapshot resolveGroup(Model groupModel) {
-    ModelGroupConfigDTO group = groupConfigCodec.decode(groupModel.groupConfigJson());
-    List<MemberRuntime> members = new ArrayList<>(group.getMembers().size());
-    List<ModelGroupMemberExecution> executions = new ArrayList<>(group.getMembers().size());
+  private SelectionSnapshot resolveGroup(UUID ownerUserId, Model groupModel) {
+    ModelGroupConfigDTO group =
+        groupConfigCodec.decode(
+            groupModel.groupConfigJson(),
+            modelRepository.listGroupMembers(ownerUserId, groupModel.id()));
+    List<ModelGroupMemberDTO> groupMembers = group.getMembers();
+    List<MemberRuntime> members = new ArrayList<>(groupMembers.size());
+    List<ModelGroupMemberExecution> executions = new ArrayList<>(groupMembers.size());
     Set<ModelInputModality> modalities = null;
     boolean tools = true;
     boolean reasoning = true;
     boolean midConversationSystemMessages = true;
     boolean messageLevelEffort = true;
     int contextWindow = Integer.MAX_VALUE;
-    for (ModelGroupMemberDTO member : group.getMembers()) {
+    for (ModelGroupMemberDTO member : groupMembers) {
       Model memberModel =
           require(
-              modelRepository.getByName(member.getModelName()),
+              modelRepository.getByName(ownerUserId, member.getModelName()),
               "group member model not found: " + member.getModelName());
       if (memberModel.kind() != ModelKind.MODEL) {
         throw TurnRejection.of("group member is not a single model: " + member.getModelName());
       }
-      MemberRuntime runtime = resolveMember(memberModel, member.getVariant());
+      MemberRuntime runtime = resolveMember(ownerUserId, memberModel, member.getVariant());
       members.add(runtime);
       executions.add(
           new ModelGroupMemberExecution(
@@ -202,10 +214,10 @@ final class TurnModelSelectionResolver {
   }
 
   /** 解析单 Model 的执行身份；{@code variantName} 必须由该 Model 的 config 声明。 */
-  private MemberRuntime resolveMember(Model model, String variantName) {
+  private MemberRuntime resolveMember(UUID ownerUserId, Model model, String variantName) {
     Provider provider =
         require(
-            providerRepository.getByName(model.providerName()),
+            providerRepository.getById(ownerUserId, model.providerId()),
             "provider not found: " + model.providerName());
     ProviderType providerType = provider.providerType();
     if (providerType == null) {

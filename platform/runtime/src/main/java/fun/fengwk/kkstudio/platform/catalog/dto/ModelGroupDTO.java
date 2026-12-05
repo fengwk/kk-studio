@@ -4,12 +4,16 @@ import lombok.Data;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
+import java.util.UUID;
 
 /** MODEL GROUP 资源；{@code config} 是从成员派生的只读能力摘要，不承载组级价格或 Variant。 */
 @Data
 public non-sealed class ModelGroupDTO implements ModelDTO {
 
-  /** 全局唯一逻辑名。 */
+  /** Stable model identity. */
+  private UUID id;
+
+  /** Owner-scoped logical name. */
   private String name;
 
   /** 可空描述。 */

@@ -5,15 +5,13 @@ import lombok.Builder;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
 
 import java.time.Instant;
+import java.util.UUID;
 
-/**
- * 全局 Provider 资源（{@code provider} 行）。
- *
- * <p>{@code credential} 为敏感字段：不进入公开 DTO，仅在构造 Provider 运行时适配器时使用。{@code configJson} 为 jsonb
- * 配置（模型调用超时与 HTTP 重试白名单）。{@code version} 从 0 开始，每次写入 +1，作为 CAS 依据；新建未持久化的实例为 null。
- */
+/** User-owned Provider row. Credentials are sensitive and never included in public DTOs. */
 @Builder(toBuilder = true)
 public record Provider(
+    UUID id,
+    UUID ownerUserId,
     String name,
     String description,
     ProviderType providerType,
@@ -24,10 +22,12 @@ public record Provider(
     Instant createdAt,
     Instant updatedAt) {
 
-  /** 不输出凭据与配置，避免经日志泄露。 */
+  /** Do not expose credential or configuration in logs. */
   @Override
   public String toString() {
-    return "Provider[name="
+    return "Provider[id="
+        + id
+        + ", name="
         + name
         + ", providerType="
         + providerType

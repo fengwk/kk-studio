@@ -34,10 +34,11 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 
 /**
- * 全局 model CRUD：单 MODEL 与 MODEL GROUP 共享全局名称空间。负责字段与结构化配置规范化、Provider 父行锁、组成员行锁与引用校验、(name,
- * version) CAS、改名改写 Agent 与组成员引用，以及删除与 Variant 移除的引用检查。
+ * Owner-scoped Model and Model Group CRUD with provider/member locking, reference validation and
+ * optimistic version checks.
  *
  * <p>MODEL 配置的 JSON 形状委托给 {@link ModelRuntimeConfigParser}，组配置委托给 {@link
  * ModelGroupConfigCodec}；组的只读能力摘要由 {@link ModelGroupConfigDerivation} 从成员派生。
@@ -69,13 +70,24 @@ public class ModelService {
     this.groupCodec = Objects.requireNonNull(groupCodec, "groupCodec");
   }
 
-  public List<ModelDTO> listModels() {
-    return repository.listAll().stream().map(this::toDto).toList();
+  public List<ModelDTO> listModels(UUID ownerUserId) {
+    return repository.listAll(ownerUserId).stream()
+        .map(model -> toDto(ownerUserId, model))
+        .toList();
+  }
+
+  public ModelDTO getModel(UUID ownerUserId, String modelName) {
+    String name = canonicalName(modelName);
+    Model model = repository.getByName(ownerUserId, name);
+    if (model == null) {
+      throw DomainException.notFound(RESOURCE);
+    }
+    return toDto(ownerUserId, model);
   }
 
   /** Resolves draft capabilities without requiring a persisted Model. */
-  public ModelCapabilitiesDTO capabilities(String providerName, String modelId) {
-    Provider provider = providerRepository.getByName(providerName);
+  public ModelCapabilitiesDTO capabilities(UUID ownerUserId, String providerName, String modelId) {
+    Provider provider = providerRepository.getByName(ownerUserId, providerName);
     if (provider == null) {
       throw DomainException.notFound(PROVIDER_RESOURCE);
     }
@@ -107,17 +119,20 @@ public class ModelService {
   }
 
   @Transactional
-  public ModelDTO createModel(ModelCreateDTO createDTO) {
+  public ModelDTO createModel(UUID ownerUserId, ModelCreateDTO createDTO) {
     Mutation mutation = mutation(createDTO);
     if (mutation.kind() == ModelKind.MODEL) {
-      lockProviderAndValidate(mutation);
+      mutation = lockProviderAndValidate(ownerUserId, mutation);
     } else {
-      validateMembers(mutation.group());
+      validateMembers(ownerUserId, mutation.group());
     }
     Model model =
         Model.builder()
+            .id(UUID.randomUUID())
+            .ownerUserId(ownerUserId)
             .name(mutation.name())
             .kind(mutation.kind())
+            .providerId(mutation.providerId())
             .providerName(mutation.providerName())
             .modelId(mutation.modelId())
             .description(mutation.description())
@@ -125,7 +140,7 @@ public class ModelService {
             .groupConfigJson(mutation.groupConfigJson())
             .build();
     try {
-      if (!repository.create(model)) {
+      if (!repository.create(ownerUserId, model)) {
         throw new IllegalStateException("create model failed");
       }
     } catch (DuplicateKeyException error) {
@@ -137,11 +152,14 @@ public class ModelService {
       }
       throw error;
     }
-    return toDto(repository.getByName(model.name()));
+    if (model.kind() == ModelKind.GROUP) {
+      persistMembers(ownerUserId, model.id(), mutation.group());
+    }
+    return toDto(ownerUserId, repository.getById(ownerUserId, model.id()));
   }
 
   @Transactional
-  public ModelDTO updateModel(String modelName, ModelUpdateDTO updateDTO) {
+  public ModelDTO updateModel(UUID ownerUserId, String modelName, ModelUpdateDTO updateDTO) {
     Long expected = expectedVersion(updateDTO);
     if (expected == null) {
       throw DomainException.validation(RESOURCE, "expectedVersion is required");
@@ -151,15 +169,15 @@ public class ModelService {
     if (updateDTO instanceof SingleModelUpdateDTO) {
       singleMutation = mutation(updateDTO);
       // 单模型写入与导入统一先锁目标 Provider，再锁模型。
-      lockProviderAndValidate(singleMutation);
+      singleMutation = lockProviderAndValidate(ownerUserId, singleMutation);
     } else if (updateDTO instanceof ModelGroupUpdateDTO groupUpdate) {
-      Model snapshot = repository.getByName(name);
+      Model snapshot = repository.getByName(ownerUserId, name);
       if (snapshot != null && snapshot.kind() == ModelKind.GROUP) {
         // 先锁成员再锁组行，避免组配置引用已删除的成员或 Variant。
-        lockMembers(snapshot, groupUpdate.getGroup());
+        lockMembers(ownerUserId, snapshot, groupUpdate.getGroup());
       }
     }
-    Model current = requireModelForUpdate(name);
+    Model current = requireModelForUpdate(ownerUserId, name);
     ensureExpectedVersion(current, expected);
     Mutation mutation = singleMutation != null ? singleMutation : mutation(updateDTO);
     if (current.kind() != mutation.kind()) {
@@ -167,35 +185,37 @@ public class ModelService {
     }
     if (mutation.kind() == ModelKind.MODEL) {
       for (String removedVariant : removedVariants(current.configJson(), mutation.configJson())) {
-        if (repository.hasVariantReferences(name, removedVariant)) {
+        if (repository.hasVariantReferences(ownerUserId, current.id(), removedVariant)) {
           throw DomainException.inUse(
               RESOURCE,
               "model variant is still referenced: " + name + " variant=" + removedVariant);
         }
       }
     } else {
-      validateMembers(mutation.group());
+      validateMembers(ownerUserId, mutation.group());
     }
     Model model =
         current.toBuilder()
             .name(mutation.name())
+            .providerId(mutation.providerId())
             .providerName(mutation.providerName())
             .modelId(mutation.modelId())
             .description(mutation.description())
             .configJson(mutation.configJson())
             .groupConfigJson(mutation.groupConfigJson())
             .build();
-    persist(name, model, expected);
-    return toDto(repository.getByName(model.name()));
+    persist(ownerUserId, model, expected);
+    if (model.kind() == ModelKind.GROUP) {
+      persistMembers(ownerUserId, model.id(), mutation.group());
+    }
+    return toDto(ownerUserId, repository.getById(ownerUserId, model.id()));
   }
 
-  /** 按名字是否变化选择 rename 或 CAS update，并把持久层异常翻译成与其余模型操作一致的领域错误。 */
-  private void persist(String name, Model model, long expected) {
+  /** Applies an ID-based versioned update and translates persistence conflicts to domain errors. */
+  private void persist(UUID ownerUserId, Model model, long expected) {
     try {
-      if (!name.equals(model.name())) {
-        repository.rename(name, model, expected);
-      } else if (!repository.updateByName(model, expected)) {
-        Model reread = repository.getByName(name);
+      if (!repository.updateByName(ownerUserId, model, expected)) {
+        Model reread = repository.getById(ownerUserId, model.id());
         if (reread == null) {
           throw DomainException.notFound(RESOURCE);
         }
@@ -213,18 +233,18 @@ public class ModelService {
   }
 
   @Transactional
-  public void deleteModel(String modelName, long expected) {
+  public void deleteModel(UUID ownerUserId, String modelName, long expected) {
     String name = canonicalName(modelName);
-    Model model = requireModelForUpdate(name);
+    Model model = requireModelForUpdate(ownerUserId, name);
     ensureExpectedVersion(model, expected);
-    if (repository.hasAgents(name)) {
+    if (repository.hasAgents(ownerUserId, model.id())) {
       throw DomainException.inUse(RESOURCE, RESOURCE + " in use by agents: " + name);
     }
-    if (repository.hasGroupsReferencing(name)) {
+    if (repository.hasGroupsReferencing(ownerUserId, model.id())) {
       throw DomainException.inUse(RESOURCE, RESOURCE + " in use by model groups: " + name);
     }
-    if (!repository.deleteByName(name, expected)) {
-      Model reread = repository.getByName(name);
+    if (!repository.deleteByName(ownerUserId, name, expected)) {
+      Model reread = repository.getByName(ownerUserId, name);
       if (reread == null) {
         throw DomainException.notFound(RESOURCE);
       }
@@ -239,9 +259,10 @@ public class ModelService {
   }
 
   /** 将 model 行映射为公开 DTO；GROUP 的 config 是从成员派生的只读能力摘要，不承载组级价格或 Variant。 */
-  public ModelDTO toDto(Model model) {
+  public ModelDTO toDto(UUID ownerUserId, Model model) {
     if (model.kind() == ModelKind.MODEL) {
       SingleModelDTO dto = new SingleModelDTO();
+      dto.setId(model.id());
       dto.setName(model.name());
       dto.setDescription(model.description());
       dto.setProviderName(model.providerName());
@@ -252,28 +273,29 @@ public class ModelService {
       dto.setUpdatedAt(model.updatedAt());
       return dto;
     }
-    ModelGroupConfigDTO group = decodeGroup(model);
+    ModelGroupConfigDTO group = decodeGroup(ownerUserId, model);
     ModelGroupDTO dto = new ModelGroupDTO();
+    dto.setId(model.id());
     dto.setName(model.name());
     dto.setDescription(model.description());
     dto.setGroup(group);
-    dto.setConfig(deriveGroupConfig(group));
+    dto.setConfig(deriveGroupConfig(ownerUserId, group));
     dto.setVersion(model.version());
     dto.setCreatedAt(model.createdAt());
     dto.setUpdatedAt(model.updatedAt());
     return dto;
   }
 
-  private Model requireModelForUpdate(String name) {
-    Model model = repository.getByNameForUpdate(name);
+  private Model requireModelForUpdate(UUID ownerUserId, String name) {
+    Model model = repository.getByNameForUpdate(ownerUserId, name);
     if (model == null) {
       throw DomainException.notFound(RESOURCE);
     }
     return model;
   }
 
-  private Provider requireProviderForUpdate(String providerName) {
-    Provider provider = providerRepository.getByNameForUpdate(providerName);
+  private Provider requireProviderForUpdate(UUID ownerUserId, String providerName) {
+    Provider provider = providerRepository.getByNameForUpdate(ownerUserId, providerName);
     if (provider == null) {
       throw DomainException.notFound(PROVIDER_RESOURCE);
     }
@@ -311,44 +333,54 @@ public class ModelService {
     }
   }
 
-  private void lockProviderAndValidate(Mutation mutation) {
-    Provider provider = requireProviderForUpdate(mutation.providerName());
+  private Mutation lockProviderAndValidate(UUID ownerUserId, Mutation mutation) {
+    Provider provider = requireProviderForUpdate(ownerUserId, mutation.providerName());
     ModelConfigDTO config = decodeConfig(mutation.configJson());
     validateVariantCapabilities(
         provider.name(), provider.providerType(), provider.baseUrl(), mutation.modelId(), config);
+    return new Mutation(
+        mutation.name(),
+        mutation.kind(),
+        mutation.providerName(),
+        provider.id(),
+        mutation.modelId(),
+        mutation.description(),
+        mutation.configJson(),
+        mutation.groupConfigJson(),
+        mutation.group());
   }
 
   /**
    * 校验组结构，并在锁定组自身行之前按 canonical 名称顺序锁定旧、新成员行。组更新与成员改名/删除共用同一把成员行锁，避免旧成员在更新期间被改名导致 JSON
    * 失效，也避免新成员被并发删除。
    */
-  private void lockMembers(Model existing, ModelGroupConfigDTO group) {
+  private void lockMembers(UUID ownerUserId, Model existing, ModelGroupConfigDTO group) {
     if (group == null) {
       return;
     }
     groupCodec.validateShape(group);
     Set<String> names = new TreeSet<>();
     if (existing.groupConfigJson() != null) {
-      decodeStoredGroup(existing, existing.groupConfigJson())
-          .getMembers()
+      repository
+          .listGroupMembers(ownerUserId, existing.id())
           .forEach(member -> names.add(member.getModelName()));
     }
     group.getMembers().forEach(member -> names.add(member.getModelName()));
-    names.forEach(repository::getByNameForUpdate);
+    names.forEach(memberName -> repository.getByNameForUpdate(ownerUserId, memberName));
   }
 
   /** 成员必须是已存在的单 MODEL，Variant 由该 Model 当前 config 声明，且成员之间存在共同输入模态。 */
-  private void validateMembers(ModelGroupConfigDTO group) {
+  private void validateMembers(UUID ownerUserId, ModelGroupConfigDTO group) {
     group.getMembers().stream()
         .map(ModelGroupMemberDTO::getModelName)
         .distinct()
         .sorted()
-        .forEach(repository::getByNameForUpdate);
+        .forEach(memberName -> repository.getByNameForUpdate(ownerUserId, memberName));
     List<ModelConfigDTO> memberConfigs = new ArrayList<>();
     for (int index = 0; index < group.getMembers().size(); index++) {
       ModelGroupMemberDTO member = group.getMembers().get(index);
       String path = "group.members[" + index + "]";
-      Model model = repository.getByNameForUpdate(member.getModelName());
+      Model model = repository.getByNameForUpdate(ownerUserId, member.getModelName());
       if (model == null) {
         throw DomainException.validation(
             RESOURCE, path + ".modelName references an unknown model: " + member.getModelName());
@@ -415,27 +447,44 @@ public class ModelService {
     return runtimeConfigParser.decode(configJson);
   }
 
-  private ModelGroupConfigDTO decodeGroup(Model model) {
+  private ModelGroupConfigDTO decodeGroup(UUID ownerUserId, Model model) {
     if (model.groupConfigJson() == null || model.groupConfigJson().isBlank()) {
       throw DomainException.validation(RESOURCE, "model group config is required: " + model.name());
     }
-    return decodeStoredGroup(model, model.groupConfigJson());
+    return decodeStoredGroup(ownerUserId, model, model.groupConfigJson());
   }
 
   /** 持久化的组配置必须由写入路径保证合法：损坏时按内部错误处理，而不是请求错误。 */
-  private ModelGroupConfigDTO decodeStoredGroup(Model model, String groupConfigJson) {
+  private ModelGroupConfigDTO decodeStoredGroup(
+      UUID ownerUserId, Model model, String groupConfigJson) {
     try {
-      return groupCodec.decode(groupConfigJson);
+      return groupCodec.decode(
+          groupConfigJson, repository.listGroupMembers(ownerUserId, model.id()));
     } catch (DomainException error) {
       throw new IllegalStateException(
           "stored model group config is invalid: " + model.name(), error);
     }
   }
 
-  private ModelConfigDTO deriveGroupConfig(ModelGroupConfigDTO group) {
+  private void persistMembers(UUID ownerUserId, UUID groupId, ModelGroupConfigDTO group) {
+    List<UUID> memberIds = new ArrayList<>(group.getMembers().size());
+    List<String> variants = new ArrayList<>(group.getMembers().size());
+    for (ModelGroupMemberDTO member : group.getMembers()) {
+      Model model = repository.getByName(ownerUserId, member.getModelName());
+      if (model == null || model.kind() != ModelKind.MODEL) {
+        throw DomainException.validation(
+            RESOURCE, "group member model is missing: " + member.getModelName());
+      }
+      memberIds.add(model.id());
+      variants.add(member.getVariant());
+    }
+    repository.replaceGroupMembers(ownerUserId, groupId, memberIds, variants);
+  }
+
+  private ModelConfigDTO deriveGroupConfig(UUID ownerUserId, ModelGroupConfigDTO group) {
     List<ModelConfigDTO> members = new ArrayList<>(group.getMembers().size());
     for (ModelGroupMemberDTO member : group.getMembers()) {
-      Model memberModel = repository.getByName(member.getModelName());
+      Model memberModel = repository.getByName(ownerUserId, member.getModelName());
       if (memberModel == null || memberModel.kind() != ModelKind.MODEL) {
         throw DomainException.validation(
             RESOURCE, "group member model is missing: " + member.getModelName());
@@ -531,6 +580,7 @@ public class ModelService {
         name,
         ModelKind.MODEL,
         providerName,
+        null,
         modelId,
         editableSupport.trimToNull(rawDescription),
         configJson,
@@ -548,6 +598,7 @@ public class ModelService {
     return new Mutation(
         name,
         ModelKind.GROUP,
+        null,
         null,
         null,
         editableSupport.trimToNull(rawDescription),
@@ -572,6 +623,7 @@ public class ModelService {
       String name,
       ModelKind kind,
       String providerName,
+      UUID providerId,
       String modelId,
       String description,
       String configJson,

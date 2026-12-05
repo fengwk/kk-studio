@@ -2,9 +2,11 @@ package fun.fengwk.kkstudio.platform.catalog.provider;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,6 +26,7 @@ import fun.fengwk.kkstudio.platform.secret.SecretUpdate;
 
 import java.util.Arrays;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -31,51 +34,69 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
-/** Provider 名称全局唯一；记录存续期间名称与协议类型不可变，硬删除后可同名重建。凭据绝不回读。 */
+/**
+ * Owner-scoped Provider uniqueness, immutable identity fields, CAS behavior and credential
+ * redaction.
+ */
 public class ProviderServiceTest extends PostgresSpringTestSupport {
+
+  private static final UUID OWNER = UUID.fromString("00000000-0000-0000-0000-000000000001");
 
   @Autowired private ProviderService providerService;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ProviderRepository providerRepository;
   @Autowired private ModelService modelService;
 
+  @BeforeEach
+  void insertOwnerFixture() {
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, ?, 'USER')",
+        OWNER,
+        "provider-service-owner",
+        "unused");
+  }
+
   @Test
-  public void shouldEnforceGlobalNameAndRedactCredential() {
+  public void shouldEnforceOwnerScopedNameAndRedactCredential() {
     String name = "provider-" + System.nanoTime();
-    ProviderDTO provider = providerService.createProvider(provider(name, "secret"));
+    ProviderDTO provider = providerService.createProvider(OWNER, provider(name, "secret"));
 
     assertTrue(provider.getCredential().configured());
+    assertNotNull(provider.getId());
     assertEquals(name, provider.getName());
     assertEquals(ProviderType.OPENAI, provider.getProviderType());
     assertEquals(0L, provider.getVersion());
     assertThrows(
-        DomainException.class, () -> providerService.createProvider(provider(name, "another")));
+        DomainException.class,
+        () -> providerService.createProvider(OWNER, provider(name, "another")));
     assertTrue(
-        providerService.listProviders().stream()
+        providerService.listProviders(OWNER).stream()
             .anyMatch(candidate -> candidate.getName().equals(name)));
 
     ProviderUpdateDTO update = update(SecretUpdate.set("rotated-secret"), provider.getVersion());
-    ProviderDTO updated = providerService.updateProvider(name, update);
+    ProviderDTO updated = providerService.updateProvider(OWNER, name, update);
     assertEquals(name, updated.getName());
     assertEquals(ProviderType.OPENAI, updated.getProviderType());
     assertTrue(updated.getCredential().configured());
     assertEquals(1L, updated.getVersion());
-    assertThrows(DomainException.class, () -> providerService.updateProvider(name, update));
+    assertThrows(DomainException.class, () -> providerService.updateProvider(OWNER, name, update));
 
     ProviderUpdateDTO badUpdate = new ProviderUpdateDTO();
-    assertThrows(DomainException.class, () -> providerService.updateProvider(name, badUpdate));
     assertThrows(
-        DomainException.class, () -> providerService.updateProvider("missing-" + name, update));
+        DomainException.class, () -> providerService.updateProvider(OWNER, name, badUpdate));
+    assertThrows(
+        DomainException.class,
+        () -> providerService.updateProvider(OWNER, "missing-" + name, update));
 
     // 硬删除：行物理消失且同名立即可重建。
-    providerService.deleteProvider(name, updated.getVersion());
+    providerService.deleteProvider(OWNER, name, updated.getVersion());
     assertEquals(
         0,
         jdbc.queryForObject("select count(*) from provider where name = ?", Integer.class, name));
-    ProviderDTO recreated = providerService.createProvider(provider(name, "replacement"));
+    ProviderDTO recreated = providerService.createProvider(OWNER, provider(name, "replacement"));
     assertEquals(name, recreated.getName());
-    providerService.deleteProvider(name, recreated.getVersion());
-    assertThrows(DomainException.class, () -> providerService.deleteProvider(name, 0L));
+    providerService.deleteProvider(OWNER, name, recreated.getVersion());
+    assertThrows(DomainException.class, () -> providerService.deleteProvider(OWNER, name, 0L));
   }
 
   /** 普通 PUT 和导入写入都不能让一个仍保留的模型配置失效。 */
@@ -87,64 +108,71 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
     ProviderCreateDTO spec = provider(name, "original-test-value");
     spec.setProviderType(ProviderType.OPENAI_RESPONSES);
     spec.setBaseUrl(original);
-    ProviderDTO created = providerService.createProvider(spec);
+    ProviderDTO created = providerService.createProvider(OWNER, spec);
     SingleModelCreateDTO model = new SingleModelCreateDTO();
     model.setName(name + "-model");
     model.setProviderName(name);
     model.setModelId("gpt-5.5");
     ModelTestData.executable(model);
     model.getConfig().getVariants().getFirst().setPromptCacheRetention(PromptCacheRetention.LONG);
-    var storedModel = modelService.createModel(model);
+    var storedModel = modelService.createModel(OWNER, model);
+    assertThrows(
+        DomainException.class,
+        () -> providerService.deleteProvider(OWNER, name, created.getVersion()));
 
     ProviderUpdateDTO change = update(SecretUpdate.clear(), created.getVersion());
     change.setBaseUrl(proxy);
     DomainException error =
-        assertThrows(DomainException.class, () -> providerService.updateProvider(name, change));
+        assertThrows(
+            DomainException.class, () -> providerService.updateProvider(OWNER, name, change));
     assertTrue(error.getMessage().contains("LONG"));
     assertFalse(error.getMessage().contains(proxy));
     spec.setBaseUrl(proxy);
     spec.setCredential(null);
-    assertThrows(DomainException.class, () -> providerService.importProvider(spec, Set.of()));
-    Provider unchanged = providerRepository.getByName(name);
+    assertThrows(
+        DomainException.class, () -> providerService.importProvider(OWNER, spec, Set.of()));
+    Provider unchanged = providerRepository.getByName(OWNER, name);
     assertEquals(original, unchanged.baseUrl());
     assertEquals(created.getVersion(), unchanged.version());
     assertTrue("original-test-value".equals(unchanged.credential()));
 
     change.setBaseUrl(" " + original + " ");
     change.setCredential(SecretUpdate.keep());
-    ProviderDTO updated = providerService.updateProvider(name, change);
+    ProviderDTO updated = providerService.updateProvider(OWNER, name, change);
     assertEquals(original, updated.getBaseUrl());
-    modelService.deleteModel(model.getName(), storedModel.getVersion());
-    providerService.deleteProvider(name, updated.getVersion());
+    modelService.deleteModel(OWNER, model.getName(), storedModel.getVersion());
+    providerService.deleteProvider(OWNER, name, updated.getVersion());
   }
 
   /** 更新用 SecretUpdate 三态：KEEP 保留、CLEAR 清除、SET 覆盖。 */
   @Test
   public void shouldApplyCredentialSecretUpdates() {
     String name = "provider-secret-" + System.nanoTime();
-    ProviderDTO created = providerService.createProvider(provider(name, "initial"));
+    ProviderDTO created = providerService.createProvider(OWNER, provider(name, "initial"));
     assertTrue(created.getCredential().configured());
 
     ProviderDTO kept =
-        providerService.updateProvider(name, update(SecretUpdate.keep(), created.getVersion()));
+        providerService.updateProvider(
+            OWNER, name, update(SecretUpdate.keep(), created.getVersion()));
     assertTrue(kept.getCredential().configured());
 
     ProviderDTO cleared =
-        providerService.updateProvider(name, update(SecretUpdate.clear(), kept.getVersion()));
+        providerService.updateProvider(
+            OWNER, name, update(SecretUpdate.clear(), kept.getVersion()));
     assertFalse(cleared.getCredential().configured());
 
     ProviderDTO set =
         providerService.updateProvider(
-            name, update(SecretUpdate.set("next"), cleared.getVersion()));
+            OWNER, name, update(SecretUpdate.set("next"), cleared.getVersion()));
     assertTrue(set.getCredential().configured());
 
-    providerService.deleteProvider(name, set.getVersion());
+    providerService.deleteProvider(OWNER, name, set.getVersion());
   }
 
   @Test
   public void concurrentUpdatesAllowExactlyOneWinningCas() throws Exception {
     String name = "provider-concurrent-" + System.nanoTime();
-    ProviderDTO created = providerService.createProvider(provider(name, "secret"));
+    ProviderDTO created = providerService.createProvider(OWNER, provider(name, "secret"));
     ProviderUpdateDTO first = update(SecretUpdate.set("first-secret"), created.getVersion());
     ProviderUpdateDTO second = update(SecretUpdate.set("second-secret"), created.getVersion());
     CountDownLatch ready = new CountDownLatch(2);
@@ -172,7 +200,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
         }
       }
       assertEquals(1, successes);
-      providerService.deleteProvider(name, currentVersion);
+      providerService.deleteProvider(OWNER, name, currentVersion);
     } finally {
       executor.shutdownNow();
     }
@@ -183,7 +211,7 @@ public class ProviderServiceTest extends PostgresSpringTestSupport {
       throws InterruptedException {
     ready.countDown();
     start.await();
-    return providerService.updateProvider(name, update);
+    return providerService.updateProvider(OWNER, name, update);
   }
 
   private static ProviderUpdateDTO update(SecretUpdate credential, long expectedVersion) {

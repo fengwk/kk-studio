@@ -119,7 +119,6 @@ public final class ConfigSyncExporter {
     putIfNotNull(map, "description", provider.description());
     map.put("providerType", provider.providerType().wireValue());
     putIfNotNull(map, "baseUrl", provider.baseUrl());
-    putIfNotNull(map, "credential", provider.credential());
     map.put("modelCallTimeoutMillis", timeout.modelCallTimeout().toMillis());
     map.put("modelCallIdleTimeoutMillis", timeout.modelCallIdleTimeout().toMillis());
     putIfNotNull(
@@ -141,7 +140,9 @@ public final class ConfigSyncExporter {
     } else {
       map.put(
           "group",
-          yaml.toMap(modelGroupConfigCodec.decode(model.groupConfigJson()), "model.group"));
+          yaml.toMap(
+              modelGroupConfigCodec.decode(model.groupConfigJson(), model.groupMembers()),
+              "model.group"));
     }
     return map;
   }
