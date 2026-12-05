@@ -56,6 +56,7 @@ import fun.fengwk.kkstudio.harness.model.cache.PromptCacheRetention;
 import fun.fengwk.kkstudio.harness.model.provider.GenerationStopReason;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderToolDefinition;
 import fun.fengwk.kkstudio.harness.model.provider.ProviderType;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
@@ -318,7 +319,10 @@ class BuiltinAgentDriverContractTest {
     return store.transaction(
         tx -> {
           ThreadState thread = tx.threads().lock(threadId).orElseThrow();
-          return driver.lockState(tx, thread, tx.entries().loadCurrent(headEntryId));
+          return driver.lockState(
+              DriverCommits.storageOf(tx, driver.id()),
+              thread,
+              tx.entries().loadCurrent(headEntryId));
         });
   }
 

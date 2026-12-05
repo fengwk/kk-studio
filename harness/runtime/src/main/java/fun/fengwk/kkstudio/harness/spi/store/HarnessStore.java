@@ -97,5 +97,13 @@ public interface HarnessStore {
 
     /** 执行退出账本聚合视图。 */
     ExecutionExitStore exits();
+
+    /**
+     * Resolve a registered Driver-private transaction view; implementations must fail closed by
+     * default.
+     */
+    default <T> T driverStorage(String driverId, Class<T> storageType) {
+      throw new UnsupportedOperationException("Driver-private storage is not available");
+    }
   }
 }

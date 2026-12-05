@@ -10,7 +10,7 @@ public final class BuiltinWorkType {
    *
    * <p>rank 位于内核 THREAD 与 TOOL 之间，保持既有 {@code THREAD -> MODEL -> TOOL} 加锁顺序。
    */
-  public static final WorkTargetType MODEL = WorkTargetType.driver("MODEL", 1);
+  public static final WorkTargetType MODEL = WorkTargetType.driver("MODEL", false, 1);
 
   private BuiltinWorkType() {}
 }

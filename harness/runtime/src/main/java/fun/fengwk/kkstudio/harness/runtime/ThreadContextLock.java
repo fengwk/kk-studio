@@ -44,7 +44,8 @@ final class ThreadContextLock {
       DriverRegistry registry) {
     Objects.requireNonNull(registry, "registry");
     AgentDriver driver = registry.of(state.baseSettings());
-    LockedDriverState driverState = driver.lockState(tx, thread, state);
+    LockedDriverState driverState =
+        driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, state);
     List<ToolInvocation> siblings = List.of();
     if (state.openTurnStart().isPresent() && assistantHead(state)) {
       siblings =

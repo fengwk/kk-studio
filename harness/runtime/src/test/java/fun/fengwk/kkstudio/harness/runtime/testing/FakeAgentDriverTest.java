@@ -29,7 +29,7 @@ class FakeAgentDriverTest {
 
     assertNull(driver.resolveTurn(null, null, null, null));
     assertEquals(DriverActivity.NONE, driver.readState(null, null, null).activity());
-    assertTrue(driver.stop(null, null, null, null, null, id(1)).executionIds().isEmpty());
+    assertTrue(driver.stop(null, null, null, null, id(1)).executionIds().isEmpty());
     assertTrue(driver.allowsQueuedInputHarvest(null, null, null));
   }
 
@@ -50,16 +50,16 @@ class FakeAgentDriverTest {
             .withApplied(applied)
             .withStopResult(stop);
 
-    assertSame(resolution, driver.resolveTurn(null, null, null, null));
+    assertSame(resolution, driver.resolveTurn(id(1), null, null, null));
     assertSame(state, driver.lockState(null, null, null));
-    assertSame(applied, driver.applyResponse(null, null, null, state, null));
-    assertSame(stop, driver.stop(null, null, null, state, null, id(6)));
+    assertSame(applied, driver.applyResponse(null, null, state, null));
+    assertSame(stop, driver.stop(null, null, state, null, id(6)));
     assertEquals(DriverActivity.ACTIVE, state.activity());
     assertEquals(new WorkTarget(TestWorkTypes.MODEL, id(4)), state.workTarget());
     assertFalse(state.cancelsToolBatch());
     assertTrue(driver.allowsQueuedInputHarvest(null, null, null));
 
-    driver.completeStop(null, null, null);
+    driver.completeStop(null, null);
     assertEquals(1, driver.completeStopInvocations());
 
     driver.withAllowsQueuedInputHarvest(false);

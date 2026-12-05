@@ -47,7 +47,7 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 | `ROOT` | 唯一根，保存初始 [`BranchSettings`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/BranchSettings.java)：agent 与 [`ExecutionSelection`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/api/entry/ExecutionSelection.java)（`driver` + `settings` JSON 对象）；Environment 不属于分支设置 |
 | `TURN_START` | 打开回合，冻结完整 settings、实际执行配置 `executedSelection`、owner Thread、启动原因（`INPUT` / `CONTINUATION` / `COMPACTION` / `STOP`）与解析出的上下文窗口和输出预算 |
 | `SYSTEM` | 回合间的系统上下文基线或增量，保存具名 prompt sections 与模型可见工具定义 |
-| `MESSAGE` | USER / ASSISTANT / TOOL 消息；assistant 原生 Provider 数据保存在各自内容块上 |
+| `MESSAGE` | USER 可带 `injectedContext`，ASSISTANT 可记录原生 CLI 的 `NativeToolCall`（不登记 Harness invocation）；这两类原始记录不进入普通响应。Provider 原生数据保存在各自内容块上 |
 | `CUSTOM_MESSAGE` | 可信调用方注入的消息 |
 | `MODEL_ATTEMPT_FAILURE` | 与 Provider 无关的重试审计 |
 | `ASSISTANT_ERROR` / `ASSISTANT_ABORTED` | 异常与中止屏障 |
@@ -198,7 +198,7 @@ Model / Tool Processor 以组合方式共用公开的已认领执行骨架 [`Cla
 
 真实退出证据是 `STUDIO_EXITED`、`OWNER_EXITED`、`REMOTE_ACKNOWLEDGED` 与 `NOT_STARTED` 四种。`OWNER_EXITED` 只表示本地执行所有者已不可能继续执行，不表示 finally 成功执行、不表示业务成功，更不表示 REMOTE 停止；Schema 与应用只允许它用于本地 `DRIVER` / `TOOL`。本地 owner 退出不确认 REMOTE，不重跑 Bash、不重复发送模型请求，也不把 `UNKNOWN` 变成成功；远端仍须精确 ACK 或保持未确认。日志写入只证明正向证据已落盘，不证明远端进程已经退出。
 
-`ABANDONED` 是用户显式放弃继续等待确认的独立事实，不是物理退出，也不能伪造 ACK。只有 `UNCONFIRMED` 阻止收敛；首次放弃要求 Thread 已 `STOPPED`、执行属于该 Thread 且 `expectedVersion` 精确匹配，重复放弃或已真实确认是安全 replay，容忍旧 version。真实证据到达后可以把 `ABANDONED` 升级为已确认状态并保留原 `abandonedAt`；两种时刻都不得早于 `registeredAt`，但 `confirmedAt` 可以早于 `abandonedAt`，绝不改写观测时间。退出事实行（包括放弃行）保留到 Thread 深删除，没有 TTL，也不以 lease 到期、`cluster_node` 路由记录或 journal 存在推断宿主已死亡。
+`ABANDONED` 是用户显式放弃继续等待确认的独立事实，不是物理退出，也不能伪造 ACK。只有 `UNCONFIRMED` 阻止收敛；首次放弃要求 Thread 已 `STOPPED`、执行属于该 Thread 且 `expectedVersion` 精确匹配，重复放弃或已真实确认是安全 replay，容忍旧 version。真实证据到达后可以把 `ABANDONED` 升级为已确认状态并保留原 `abandonedAt`；两种时刻都不得早于 `registeredAt`，但 `confirmedAt` 可以早于 `abandonedAt`，绝不改写观测时间。放弃解除等待，但深删仍要求该执行收到真实退出证据。退出事实行保留到 Thread 深删除，没有 TTL，也不以 lease 到期、`cluster_node` 路由记录或 journal 存在推断宿主已死亡。
 
 跨实例远端退出对账由 [`RemoteExitReconciler`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/execution/RemoteExitReconciler.java) 承载：当目标 Environment 达到 READY 状态时，它在专用虚拟线程 Executor 上异步加载该环境全部未确认的远端退出事实（`loadUnconfirmedRemote(environmentId)`），不阻塞事件回调线程。对账仅处理 TOOL 父执行事实（跳过父执行为 DRIVER 的事实，由对应 Driver 的对账链路处理）：检查其对应的 ToolInvocation 状态，若工具当前为 `RUNNING` 则跳过，留给后续认领该工具的 ToolProcessor 恢复挂接；若工具非 `RUNNING`（包括工具记录已被物理清理），则通过 `EnvironmentCapabilityTransport.attach` 挂接仅确认退出的监听器。监听器在 `onExitConfirmed()` 到达时调用 `ExecutionExitConfirmer.confirm(fact, ExecutionExitState.REMOTE_ACKNOWLEDGED)`，沿用库中既有事实身份入账，不额外发起新的执行代次；终态结果与常规异常（含 `RECOVER_NOT_FOUND`）均被忽略且保持 `UNCONFIRMED`。单条挂接遇 `IllegalArgumentException`（当前节点已存在活跃执行）仅跳过该条继续处理后续事实，遇 `EnvironmentCapabilityUnavailableException`（路由不可用）则中止本轮对账。
 
@@ -232,7 +232,7 @@ preflight 创建的 execution 在返回 `STARTED` 前由 Processor 负责清理�
 
 全部方法都在调用方已开启的事务内执行：不开启事务、不做外部 I/O、不执行工具、不绕过历史校验。
 
-- `resolveTurn`：按 candidate 路径返回 [`TurnResolution`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/TurnResolution.java)：`Rejected`（确定性拒绝）、`Compaction`（先压缩）或 `Accepted`。接受后 Runtime 提交 `TURN_START` 与输入 Entry，并在同一事务内调用 `Accepted.install`，由 Driver 创建私有状态并请求自己的 Work。
+- `resolveTurn`：按 candidate 路径返回 [`TurnResolution`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/TurnResolution.java)：`Rejected`（确定性拒绝）、`Compaction`（先压缩）或 `Accepted`。接受后 Runtime 提交 `TURN_START` 与输入 Entry，并在同一事务内调用 `Accepted.install`；Driver 通过窄提交端口创建私有状态并返回 Work 请求，Runtime 校验请求类型已由该 Driver 声明后在同一事务调度。
 - `readState` / `lockState`：读取或锁定当前 open 回合的 Driver 状态；只有 `lockState` 的结果可用于执行与变更。
 - `applyResponse`：generation 已终止但尚未物化（`GENERATION_TERMINAL_PENDING`）时，由 ThreadProcessor 或 Stop 调用，把结果原子物化为公共 Entry 与工具调用。
 - `completeToolBatch`：工具结果与 `TURN_END` 已追加、Thread head 已推进之后调用，供 Driver 校验并清理该 generation 的私有状态。
@@ -243,7 +243,7 @@ preflight 创建的 execution 在返回 `STARTED` 前由 Processor 负责清理�
 
 ### 私有持久化与锁序
 
-Driver 私有状态经 Driver 自己的 Store 视图读写，视图只投影调用方已有的事务，不开启事务。Builtin 的 `BuiltinStore` 由 Platform Runtime 的 PostgreSQL 实现，与 Runtime 共享连接、数据库时间与锁序跟踪。所有事务遵守同一锁阶梯：
+Driver 回调只用 `DriverStorage` 访问自己的私有事务视图。`DriverCommit` 额外提供 Entry/ToolInvocation 追加和指定执行代次的真实退出证据写入；Thread head、Work、Join 和停止规则由 Runtime 提交。PostgreSQL 装配按 Driver ID 注册工厂，各 Work 类型只归属一个 Driver。Runtime 深删时访问所有已注册 Driver 的私有状态，先锁并收集 Work，再删除 Work、工具和私有状态。所有读写共享同一事务与锁阶梯：
 
 ```text
 Session -> Thread -> Commands -> Driver 私有行 -> ToolInvocation -> Work

@@ -11,7 +11,7 @@
 | 方法 | Builtin 行为 |
 | --- | --- |
 | `resolveTurn` | 调用 [`TurnResolver`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/TurnResolver.java)，把 Resolved 结果校验为冻结 `ModelRequestSpec`、上下文窗口、输出预算与能力；Accepted 由 Runtime 调用 `install` |
-| `install` | 在同一事务创建 `READY` 的 [`ModelInvocation`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelInvocation.java) 并请求 MODEL Work |
+| `install` | 通过窄提交端口在同一事务创建 `READY` 的 [`ModelInvocation`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/port/store/ModelInvocation.java)，并返回 MODEL Work 请求供 Runtime 调度 |
 | `lockState` | 按 open `TURN_START` 锁定当前 generation；terminal 但尚未物化时为 `RESPONSE_PENDING`，否则为 `ACTIVE` 或 `NONE`；`workTarget()` 声明以 `ModelInvocation` id 为键的 MODEL Work，Stop 据此锁定并删除 |
 | `applyResponse` | 经 [`ModelOutcomeAppender`](../../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/processor/ModelOutcomeAppender.java) 把终态物化为 Assistant / Error / Compaction / ToolBatch 历史 |
 | `completeToolBatch` | 校验 generation 已附着到当前 Assistant head，并删除临时 ModelInvocation |

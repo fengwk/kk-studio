@@ -1009,7 +1009,7 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         }
         try {
           if (interactionRoot != null) {
-            return access.allowInteractionRoot(actor, interactionRoot);
+            return harnessVisibility.allowsInteractionRoot(actor, interactionRoot);
           }
           if (canRead(resource, actor)) {
             return true;

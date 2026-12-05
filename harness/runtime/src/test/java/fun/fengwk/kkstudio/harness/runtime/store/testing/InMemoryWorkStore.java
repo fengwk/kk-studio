@@ -163,7 +163,7 @@ final class InMemoryWorkStore implements WorkStore {
     tx.locks().requireCanClaimWork();
     List<Work> due =
         state.works.values().stream()
-            .filter(work -> work.target().type() == targetType)
+            .filter(work -> work.target().type().equals(targetType))
             .filter(work -> !work.availableAt().isAfter(now))
             .filter(work -> work.leaseToken() == null || !work.leaseUntil().isAfter(now))
             .filter(

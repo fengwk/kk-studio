@@ -5,6 +5,7 @@ import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
@@ -34,7 +35,8 @@ public final class ThreadContextProbe {
     Objects.requireNonNull(thread, "thread");
     Objects.requireNonNull(state, "state");
     AgentDriver driver = driverRegistry.of(state.baseSettings());
-    LockedDriverState driverState = driver.readState(tx, thread, state);
+    LockedDriverState driverState =
+        driver.readState(DriverCommits.storageOf(tx, driver.id()), thread, state);
     List<ToolInvocation> siblings = List.of();
     if (state.openTurnStart().isPresent() && assistantHead(state)) {
       siblings =

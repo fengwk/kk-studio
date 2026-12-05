@@ -29,6 +29,9 @@ public interface ExecutionExitStore {
   /** 读取 Thread 上尚未确认退出的执行代次。 */
   List<ExecutionExitFact> loadUnconfirmed(UUID threadId);
 
+  /** 读取 Thread 上尚未取得真实退出证据的放弃执行代次。 */
+  List<ExecutionExitFact> loadAbandoned(UUID threadId);
+
   /** 读取指定 Environment 下全部尚未确认退出的远端执行代次，按 (registeredAt, executionId) 升序排序。 */
   List<ExecutionExitFact> loadUnconfirmedRemote(EnvironmentId environmentId);
 

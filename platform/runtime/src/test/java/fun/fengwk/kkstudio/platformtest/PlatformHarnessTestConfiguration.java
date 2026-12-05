@@ -9,7 +9,6 @@ import org.springframework.context.annotation.Configuration;
 
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinAgentDriver;
 import fun.fengwk.kkstudio.harness.builtin.port.TurnResolver;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessContributor;
 import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
@@ -39,8 +38,7 @@ public class PlatformHarnessTestConfiguration {
   @Bean
   @ConditionalOnMissingBean(DriverRegistry.class)
   public DriverRegistry platformDriverRegistry() {
-    return new DriverRegistry(
-        new BuiltinAgentDriver(mock(BuiltinStore.class), mock(TurnResolver.class)));
+    return new DriverRegistry(new BuiltinAgentDriver(mock(TurnResolver.class)));
   }
 
   @Bean

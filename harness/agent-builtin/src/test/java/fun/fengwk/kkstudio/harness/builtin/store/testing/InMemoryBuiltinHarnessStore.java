@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.builtin.store.testing;
 
+import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.builtin.port.BuiltinWorkType;
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
@@ -61,6 +62,17 @@ public final class InMemoryBuiltinHarnessStore extends InMemoryHarnessStore
     private BuiltinTransaction(InMemoryState state) {
       super(InMemoryBuiltinHarnessStore.this, state);
       this.models = new InMemoryBuiltinModelStore(this);
+    }
+
+    @Override
+    public <T> T driverStorage(String driverId, Class<T> storageType) {
+      if (!BuiltinExecution.DRIVER.equals(driverId)) {
+        throw new IllegalArgumentException("Unknown Driver storage: " + driverId);
+      }
+      if (storageType == BuiltinStore.PrivateModels.class) {
+        return storageType.cast(privateModels());
+      }
+      throw new IllegalArgumentException("Unknown Driver storage view: " + storageType.getName());
     }
 
     @Override

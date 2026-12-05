@@ -41,6 +41,7 @@ import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcher;
 import fun.fengwk.kkstudio.platform.harness.dispatch.HarnessWorkDispatcherConfig;
 import fun.fengwk.kkstudio.platform.harness.model.DatabaseProviderResolutionService;
 import fun.fengwk.kkstudio.platform.harness.notification.HarnessChangeNotifications;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlDriverStorageFactory;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.plugin.resource.PluginResourceGateway;
 import fun.fengwk.kkstudio.platform.pluginhost.PluginProperties;
@@ -100,9 +101,10 @@ public class HarnessRuntimeConfiguration {
   public PostgresqlBuiltinHarnessStore harnessStore(
       DataSource dataSource,
       PlatformTransactionManager transactionManager,
-      NotificationBus notificationBus) {
+      NotificationBus notificationBus,
+      List<PostgresqlDriverStorageFactory> driverFactories) {
     return new PostgresqlBuiltinHarnessStore(
-        dataSource, transactionManager, UUID::randomUUID, notificationBus);
+        dataSource, transactionManager, UUID::randomUUID, notificationBus, driverFactories);
   }
 
   /**
@@ -111,11 +113,8 @@ public class HarnessRuntimeConfiguration {
    * <p>Driver 只在 Runtime 已开启的事务内工作，不执行外部 I/O。
    */
   @Bean
-  public AgentDriver agentDriver(
-      PostgresqlBuiltinHarnessStore store,
-      TurnResolver turnResolver,
-      ModelProcessor modelProcessor) {
-    return new BuiltinAgentDriver(store, turnResolver, modelProcessor);
+  public AgentDriver agentDriver(TurnResolver turnResolver, ModelProcessor modelProcessor) {
+    return new BuiltinAgentDriver(turnResolver, modelProcessor);
   }
 
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */

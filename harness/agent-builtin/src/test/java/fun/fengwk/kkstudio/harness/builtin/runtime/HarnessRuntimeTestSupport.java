@@ -168,7 +168,7 @@ public final class HarnessRuntimeTestSupport {
 
   public static BuiltinAgentDriver driver(HarnessStore store, TurnResolver resolver) {
     if (store instanceof BuiltinStore builtin) {
-      return new BuiltinAgentDriver(builtin, resolver);
+      return new BuiltinAgentDriver(resolver);
     }
     throw new IllegalArgumentException("test runtime requires a BuiltinStore");
   }

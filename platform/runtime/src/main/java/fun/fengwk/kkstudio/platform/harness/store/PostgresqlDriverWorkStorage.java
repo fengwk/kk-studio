@@ -11,6 +11,11 @@ import java.util.UUID;
  */
 public interface PostgresqlDriverWorkStorage {
 
+  /** Exposes only the registered Driver's narrow callback surface. */
+  default <T> T privateView(Class<T> view) {
+    return view.cast(this);
+  }
+
   Optional<UUID> workOwner(UUID targetId);
 
   boolean workTargetExists(UUID targetId);

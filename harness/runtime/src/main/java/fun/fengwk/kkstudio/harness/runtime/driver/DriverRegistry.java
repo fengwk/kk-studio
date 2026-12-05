@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.runtime.driver;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActiveWork;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
@@ -102,7 +103,9 @@ public final class DriverRegistry implements DriverThreadDeletion {
 
   public List<DriverActiveWork> readActiveWork(HarnessStore.Transaction tx, List<UUID> threadIds) {
     return orderedDrivers().stream()
-        .flatMap(driver -> driver.readActiveWork(tx, threadIds).stream())
+        .flatMap(
+            driver ->
+                driver.readActiveWork(DriverCommits.storageOf(tx, driver.id()), threadIds).stream())
         .toList();
   }
 
@@ -110,7 +113,8 @@ public final class DriverRegistry implements DriverThreadDeletion {
   public List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds) {
     List<WorkTarget> targets = new ArrayList<>();
     for (AgentDriver driver : orderedDrivers()) {
-      targets.addAll(driver.lockThreadStateForDeletion(tx, threadIds));
+      targets.addAll(
+          driver.lockThreadStateForDeletion(DriverCommits.storageOf(tx, driver.id()), threadIds));
     }
     return List.copyOf(targets);
   }
@@ -119,7 +123,8 @@ public final class DriverRegistry implements DriverThreadDeletion {
   public void deleteLocked(
       HarnessStore.Transaction tx, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
     for (AgentDriver driver : orderedDrivers()) {
-      driver.deleteLockedThreadState(tx, threadIds, lockedWorkTargets);
+      driver.deleteLockedThreadState(
+          DriverCommits.storageOf(tx, driver.id()), threadIds, lockedWorkTargets);
     }
   }
 

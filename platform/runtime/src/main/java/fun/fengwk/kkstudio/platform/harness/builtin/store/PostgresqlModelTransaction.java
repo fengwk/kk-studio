@@ -76,6 +76,11 @@ final class PostgresqlModelTransaction
   }
 
   @Override
+  public <T> T privateView(Class<T> view) {
+    return view.cast(privateModels());
+  }
+
+  @Override
   public Optional<UUID> workOwner(UUID targetId) {
     return findModelInvocation(targetId).map(ModelInvocation::threadId);
   }

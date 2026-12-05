@@ -20,6 +20,25 @@ public interface BuiltinStore {
   /** 取得当前 Runtime 事务上的 Builtin typed 视图；transaction 必须由同一 Store 的运行时产生。 */
   Transaction in(HarnessStore.Transaction tx);
 
+  interface PrivateModels {
+
+    Optional<ModelInvocation> findModelInvocation(UUID id);
+
+    Optional<ModelInvocation> lockModelInvocation(UUID id);
+
+    Optional<ModelInvocation> findModelInvocationByTurn(UUID threadId, UUID turnStartEntryId);
+
+    List<ModelInvocation> findModelInvocationsByThread(UUID threadId);
+
+    List<DriverActiveWork> readActiveModelWork(List<UUID> threadIds);
+
+    void insertModelInvocation(ModelInvocation invocation);
+
+    void updateModelInvocation(ModelInvocation invocation);
+
+    boolean deleteModelInvocation(UUID modelInvocationId);
+  }
+
   interface Transaction extends HarnessStore.Transaction {
 
     Optional<ModelInvocation> findModelInvocation(UUID id);
@@ -39,5 +58,52 @@ public interface BuiltinStore {
     void updateModelInvocation(ModelInvocation invocation);
 
     boolean deleteModelInvocation(UUID modelInvocationId);
+
+    /** Private, non-transaction view for Driver callbacks. */
+    default PrivateModels privateModels() {
+      Transaction transaction = this;
+      return new PrivateModels() {
+        @Override
+        public Optional<ModelInvocation> findModelInvocation(UUID id) {
+          return transaction.findModelInvocation(id);
+        }
+
+        @Override
+        public Optional<ModelInvocation> lockModelInvocation(UUID id) {
+          return transaction.lockModelInvocation(id);
+        }
+
+        @Override
+        public Optional<ModelInvocation> findModelInvocationByTurn(
+            UUID threadId, UUID turnStartEntryId) {
+          return transaction.findModelInvocationByTurn(threadId, turnStartEntryId);
+        }
+
+        @Override
+        public List<ModelInvocation> findModelInvocationsByThread(UUID threadId) {
+          return transaction.findModelInvocationsByThread(threadId);
+        }
+
+        @Override
+        public List<DriverActiveWork> readActiveModelWork(List<UUID> threadIds) {
+          return transaction.readActiveModelWork(threadIds);
+        }
+
+        @Override
+        public void insertModelInvocation(ModelInvocation invocation) {
+          transaction.insertModelInvocation(invocation);
+        }
+
+        @Override
+        public void updateModelInvocation(ModelInvocation invocation) {
+          transaction.updateModelInvocation(invocation);
+        }
+
+        @Override
+        public boolean deleteModelInvocation(UUID modelInvocationId) {
+          return transaction.deleteModelInvocation(modelInvocationId);
+        }
+      };
+    }
   }
 }

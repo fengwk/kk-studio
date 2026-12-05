@@ -28,6 +28,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryType;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptSnapshot;
+import fun.fengwk.kkstudio.harness.api.history.NativeToolCall;
 import fun.fengwk.kkstudio.harness.api.history.NotificationKind;
 import fun.fengwk.kkstudio.harness.api.history.NotificationPayload;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
@@ -136,6 +137,55 @@ class HistoryEntryPayloadJsonCodecTest {
 
     assertEquals(List.of(tool), decoded.addedTools());
     assertTrue(decoded.removedTools().isEmpty());
+  }
+
+  @Test
+  void roundTripsPrivateMessageContextAndNativeToolCalls() {
+    MessagePayload userPayload =
+        new MessagePayload(
+            user("request"), null, null, "<system-reminder>private</system-reminder>", List.of());
+    NativeToolCall nativeCall =
+        new NativeToolCall(
+            "Bash", "{\"command\":\"pwd\"}", "~/project", "completed", 0, List.of("README.md"));
+    MessagePayload assistantPayload =
+        new MessagePayload(
+            assistant("done"),
+            metadata(GenerationStopReason.COMPLETE),
+            null,
+            null,
+            List.of(nativeCall));
+
+    MessagePayload decodedUser =
+        (MessagePayload) CODEC.decode(EntryType.MESSAGE, CODEC.encode(userPayload));
+    MessagePayload decodedAssistant =
+        (MessagePayload) CODEC.decode(EntryType.MESSAGE, CODEC.encode(assistantPayload));
+
+    assertEquals(userPayload, decodedUser);
+    assertEquals(assistantPayload, decodedAssistant);
+    assertTrue(CODEC.encode(userPayload).contains("injectedContext"));
+    assertTrue(CODEC.encode(assistantPayload).contains("nativeToolCalls"));
+  }
+
+  @Test
+  void rejectsPrivateMessageFieldsOnWrongRoles() {
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new MessagePayload(
+                assistant("answer"),
+                metadata(GenerationStopReason.COMPLETE),
+                null,
+                "private",
+                List.of()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new MessagePayload(
+                user("request"),
+                null,
+                null,
+                null,
+                List.of(new NativeToolCall("Bash", "{}", null, "running", null, List.of()))));
   }
 
   @Test

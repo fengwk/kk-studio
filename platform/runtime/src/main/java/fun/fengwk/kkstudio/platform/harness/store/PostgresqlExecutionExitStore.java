@@ -141,6 +141,20 @@ final class PostgresqlExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
+  public List<ExecutionExitFact> loadAbandoned(UUID threadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    return tx.queryList(
+        """
+        select * from harness_execution_exit
+         where thread_id = ? and state = 'ABANDONED'
+         order by registered_at, execution_id
+        """,
+        PostgresqlHarnessRows.EXECUTION_EXIT,
+        threadId);
+  }
+
+  @Override
   public List<ExecutionExitFact> loadUnconfirmedRemote(EnvironmentId environmentId) {
     tx.checkOpen();
     Objects.requireNonNull(environmentId, "environmentId");

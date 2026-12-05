@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.platform.harness.store;
 
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -11,8 +12,12 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.harness.builtin.store.PostgresqlBuiltinHarnessStore;
 
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -65,6 +70,64 @@ class PostgresqlHarnessStoreGuardTest {
 
     assertThrows(
         IllegalStateException.class, () -> escaped[0].findModelInvocation(UUID.randomUUID()));
+  }
+
+  @Test
+  void dispatchesStorageByDriverAndWorkTypeWithoutSharingPrivateViews() {
+    var type = WorkTargetType.driver("LOCAL_TURN", true, 30);
+    var factory = new PostgresqlDriverStorageFactory("local", Set.of(type), tx -> new LocalView());
+    var dataSource = new DriverManagerDataSource();
+    var store =
+        new PostgresqlBuiltinHarnessStore(
+            dataSource,
+            NOOP_TRANSACTIONS,
+            UUID::randomUUID,
+            PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+            List.of(factory));
+    LocalView previous =
+        store.transaction(
+            tx -> {
+              LocalView local = store.driverStorage(tx, "local", LocalView.class);
+              var concrete = (PostgresqlHarnessTransaction) tx;
+              assertSame(local, concrete.driverWorkStorage(type));
+              assertNotSame(local, store.in(tx));
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () -> store.driverStorage(tx, "missing", LocalView.class));
+              assertThrows(
+                  IllegalArgumentException.class,
+                  () ->
+                      concrete.driverWorkStorage(WorkTargetType.driver("UNREGISTERED", true, 31)));
+              return local;
+            });
+    store.transaction(
+        tx -> {
+          assertNotSame(previous, store.driverStorage(tx, "local", LocalView.class));
+          return null;
+        });
+    var duplicate =
+        new PostgresqlDriverStorageFactory("other", Set.of(type), tx -> new LocalView());
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new PostgresqlBuiltinHarnessStore(
+                dataSource,
+                NOOP_TRANSACTIONS,
+                UUID::randomUUID,
+                PostgresqlHarnessStoreFixture.notificationBus(dataSource),
+                List.of(factory, duplicate)));
+  }
+
+  private static final class LocalView implements PostgresqlDriverWorkStorage {
+    @Override
+    public Optional<UUID> workOwner(UUID targetId) {
+      return Optional.empty();
+    }
+
+    @Override
+    public boolean workTargetExists(UUID targetId) {
+      return false;
+    }
   }
 
   private static PostgresqlBuiltinHarnessStore newStore() {

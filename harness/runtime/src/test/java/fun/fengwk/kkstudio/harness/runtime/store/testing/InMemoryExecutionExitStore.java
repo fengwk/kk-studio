@@ -106,6 +106,20 @@ final class InMemoryExecutionExitStore implements ExecutionExitStore {
   }
 
   @Override
+  public List<ExecutionExitFact> loadAbandoned(UUID threadId) {
+    tx.checkOpen();
+    Objects.requireNonNull(threadId, "threadId");
+    return state.executions.values().stream()
+        .filter(
+            fact ->
+                fact.threadId().equals(threadId) && fact.state() == ExecutionExitState.ABANDONED)
+        .sorted(
+            Comparator.comparing(ExecutionExitFact::registeredAt)
+                .thenComparing(ExecutionExitFact::executionId, UuidOrder.COMPARATOR))
+        .toList();
+  }
+
+  @Override
   public List<ExecutionExitFact> loadUnconfirmedRemote(EnvironmentId environmentId) {
     tx.checkOpen();
     Objects.requireNonNull(environmentId, "environmentId");

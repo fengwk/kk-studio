@@ -21,7 +21,6 @@ import fun.fengwk.kkstudio.harness.model.provider.ProviderErrorKind;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -38,12 +37,10 @@ final class BuiltinStop {
 
   private static final String CANCELLED_MESSAGE = "Cancelled by user";
 
-  private final BuiltinStore store;
-  private final HarnessStore.Transaction core;
+  private final BuiltinStore.PrivateModels modelWrites;
 
-  BuiltinStop(BuiltinStore store, HarnessStore.Transaction core) {
-    this.store = store;
-    this.core = core;
+  BuiltinStop(BuiltinStore.PrivateModels modelWrites) {
+    this.modelWrites = modelWrites;
   }
 
   DriverStopResult stop(EntryPath path, BuiltinState builtin, DriverCommit commit) {
@@ -57,15 +54,13 @@ final class BuiltinStop {
         new ModelInvocationError(ProviderErrorKind.CANCELLED, CANCELLED_MESSAGE);
     UUID parentId =
         ModelAttemptFailureAppender.append(
-            store.in(core), path.root().sessionId(), path.head().id(), model);
+            commit, path.root().sessionId(), path.head().id(), model);
     UUID barrierId = commit.nextId();
     commit.insertEntry(
         new Entry(
             barrierId, path.root().sessionId(), parentId, barrier(model.streamCheckpoint()), now));
-    store
-        .in(core)
-        .updateModelInvocation(model.cancel(error, now).attachResultEntry(barrierId, now));
-    store.in(core).deleteModelInvocation(model.id());
+    modelWrites.updateModelInvocation(model.cancel(error, now).attachResultEntry(barrierId, now));
+    modelWrites.deleteModelInvocation(model.id());
     return new DriverStopResult(barrierId, List.of(model.id()));
   }
 
@@ -75,7 +70,7 @@ final class BuiltinStop {
       return;
     }
     ModelAttemptMaterialization.validateAttached(model, path);
-    store.in(core).deleteModelInvocation(model.id());
+    modelWrites.deleteModelInvocation(model.id());
   }
 
   /** 有 partial 时以 AssistantAborted 固化已产出内容，否则写明确的取消错误。 */

@@ -6,7 +6,7 @@ import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 public final class TestWorkTypes {
 
   /** 与 Builtin 生产类型同形：rank 位于 THREAD 与 TOOL 之间。 */
-  public static final WorkTargetType MODEL = WorkTargetType.driver("MODEL", 1);
+  public static final WorkTargetType MODEL = WorkTargetType.driver("MODEL", false, 1);
 
   private TestWorkTypes() {}
 }

@@ -136,8 +136,9 @@ class PostgresqlHarnessSchemaTest {
             String.class);
     assertEquals(
         List.of(
+            "ck_harness_execution_exit_evidence",
             "ck_harness_execution_exit_kind",
-            "ck_harness_execution_exit_owner_exited",
+            "ck_harness_execution_exit_scope",
             "ck_harness_execution_exit_state",
             "ck_harness_execution_exit_time"),
         checks);
@@ -160,7 +161,7 @@ class PostgresqlHarnessSchemaTest {
                         + " set confirmed_at = registered_at - interval '1 millisecond'"
                         + " where execution_id = ?",
                     executionId));
-    assertTrue(beforeRegistration.getMessage().contains("ck_harness_execution_exit_time"));
+    assertTrue(beforeRegistration.getMessage().contains("ck_harness_execution_exit_evidence"));
 
     DataIntegrityViolationException unknownKind =
         assertThrows(
@@ -216,7 +217,7 @@ class PostgresqlHarnessSchemaTest {
                     threadId,
                     UUID.randomUUID(),
                     executionId));
-    assertTrue(remoteOwnerExited.getMessage().contains("ck_harness_execution_exit_owner_exited"));
+    assertTrue(remoteOwnerExited.getMessage().contains("ck_harness_execution_exit_evidence"));
   }
 
   @Test
@@ -242,15 +243,21 @@ class PostgresqlHarnessSchemaTest {
         agentExecutionId);
 
     // 2. REMOTE 可以以 DRIVER 执行代次为 parent_execution
+    UUID ownerUserId = UUID.randomUUID();
+    jdbc.update(
+        "insert into studio_user (id, username, password_hash, role) values (?, ?, 'test', 'USER')",
+        ownerUserId,
+        "harness-schema-" + ownerUserId.toString().substring(0, 8));
     UUID envId = UUID.randomUUID();
     jdbc.update(
-        "insert into environment (id, name, note, registration_token_hash, daemon_config,"
-            + " created_at, updated_at)"
-            + " values (?, 'env-1', null,"
+        "insert into environment (id, owner_user_id, name, note, registration_token_hash,"
+            + " daemon_config, created_at, updated_at)"
+            + " values (?, ?, 'env-1', null,"
             + " '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',"
             + " '{\"studioUrl\":\"https://studio.example.com\",\"bashExecutable\":null,"
             + "\"lsp\":null,\"proxyUrl\":null}'::jsonb, now(), now())",
-        envId);
+        envId,
+        ownerUserId);
     UUID remoteExecutionId = UUID.randomUUID();
     jdbc.update(
         "insert into harness_execution_exit (execution_id, thread_id, invocation_id, attempt,"
