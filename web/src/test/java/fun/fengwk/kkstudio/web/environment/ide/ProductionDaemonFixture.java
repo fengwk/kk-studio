@@ -26,8 +26,8 @@ import java.util.concurrent.TimeoutException;
  * <p>Daemon 从可执行文件的父目录解析发行根。临时发行根包含 daemon 二进制、IDE 扩展副本，以及指向只读 code-server 产物的 {@code
  * runtime/code-server} 软链。
  *
- * <p>注册凭据只写进临时数据目录的 {@code daemon.token}（0600），进程 stdout/stderr 落在工作区 {@code records} 目录（0700）内的
- * 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
+ * <p>Environment 卡片和注册凭据只写进私有临时 home 下的卡片目录（目录 0700、文件 0600）；运行配置单独位于私有发行数据目录。进程 stdout/stderr
+ * 落在工作区 {@code records} 目录（0700）内的 0600 文件里；夹具从不把凭据写进命令行、环境或异常消息。
  */
 final class ProductionDaemonFixture implements AutoCloseable {
 
@@ -79,18 +79,24 @@ final class ProductionDaemonFixture implements AutoCloseable {
    * @param repoRoot 仓库根（提供 Go 源码与 {@code daemon/ide-extension}）
    * @param codeServerRelease 只读的已构建 code-server 发行目录
    * @param environmentId 创建环境后由服务端返回的 canonical UUID
+   * @param environmentName 创建环境后由服务端返回的名称
+   * @param studioOrigin trusted Studio origin returned by the test server
+   * @param studioPublicKey trust anchor returned by binding-code redemption
    * @param configVersion 创建环境后由服务端返回的配置 CAS 版本
    * @param daemonConfigJson 创建环境后由服务端返回的完整 daemonConfig JSON
-   * @param registrationToken 注册凭据明文；只写进 0600 的 {@code daemon.token}
+   * @param daemonToken one-time binding redemption credential, stored in the private card
    * @param recordsDir 私有日志目录（0700）
    */
   static ProductionDaemonFixture start(
       Path repoRoot,
       Path codeServerRelease,
       String environmentId,
+      String environmentName,
+      String studioOrigin,
+      String studioPublicKey,
       long configVersion,
       String daemonConfigJson,
-      String registrationToken,
+      String daemonToken,
       Path recordsDir)
       throws IOException {
     Path workspace = Files.createTempDirectory("kk-ide-acceptance-");
@@ -118,6 +124,26 @@ final class ProductionDaemonFixture implements AutoCloseable {
 
       Path homeDir = Files.createDirectory(workspace.resolve("home"));
       restrictDirectory(homeDir);
+      Path cardState = homeDir.resolve(".kk-studio");
+      Path cardRoot = cardState.resolve("environments");
+      Files.createDirectories(cardRoot);
+      restrictDirectory(cardState);
+      restrictDirectory(cardRoot);
+      Path cardDir = cardRoot.resolve(environmentId);
+      Files.createDirectory(cardDir);
+      restrictDirectory(cardDir);
+      writePrivate(
+          cardDir.resolve("daemon.json"),
+          "{\"studioOrigin\":\""
+              + studioOrigin
+              + "\",\"environmentId\":\""
+              + environmentId
+              + "\",\"environmentName\":\""
+              + environmentName
+              + "\",\"studioPublicKey\":\""
+              + studioPublicKey
+              + "\"}\n");
+      writePrivate(cardDir.resolve("daemon.token"), daemonToken);
       Path dataDir = distributionDir.resolve("data");
       Files.createDirectories(dataDir);
       restrictDirectory(dataDir);
@@ -131,8 +157,6 @@ final class ProductionDaemonFixture implements AutoCloseable {
               + "\",\"daemonConfig\":"
               + daemonConfigJson
               + "}\n");
-      Path tokenFile = dataDir.resolve("daemon.token");
-      writePrivate(tokenFile, registrationToken + "\n");
 
       Files.createDirectories(recordsDir);
       restrictDirectory(recordsDir);

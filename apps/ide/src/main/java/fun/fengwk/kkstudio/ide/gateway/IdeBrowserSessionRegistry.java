@@ -164,6 +164,22 @@ public final class IdeBrowserSessionRegistry {
     }
   }
 
+  /** 精确撤销仍关联预期绑定的 cookie；迟到的撤销不能删除同 token 的其它会话。 */
+  boolean invalidate(String cookieValue, Session expected) {
+    Objects.requireNonNull(expected, "expected");
+    if (cookieValue == null) {
+      return false;
+    }
+    synchronized (lock) {
+      SessionState state = sessions.get(cookieValue);
+      if (state == null || !state.binding.equals(expected)) {
+        return false;
+      }
+      removeSession(cookieValue);
+      return true;
+    }
+  }
+
   /** 核验凭据期间可能到期或已清除；续期只修改仍登记且未到期的原会话。 */
   Optional<Timing> renew(String cookieValue, Session expected) {
     synchronized (lock) {

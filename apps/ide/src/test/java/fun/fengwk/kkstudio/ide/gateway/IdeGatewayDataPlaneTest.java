@@ -14,6 +14,7 @@ import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -63,6 +64,13 @@ class IdeGatewayDataPlaneTest {
       new DaemonConnectionIdentity(ENV, "daemon-1");
 
   private final IdeStudioSessionMonitor sessionMonitor = mock(IdeStudioSessionMonitor.class);
+  private final IdeStreamAuthorization streamAuthorization = mock(IdeStreamAuthorization.class);
+
+  @BeforeEach
+  void returnUnwrappedExchangeFromStreamAuthorization() {
+    when(streamAuthorization.protect(any(), any(), any()))
+        .thenAnswer(invocation -> invocation.getArgument(1));
+  }
 
   @Test
   void rejectsCrossSiteOrUnsafePath() throws IOException {
@@ -74,7 +82,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest crossSiteReq = browserRequest();
     when(crossSiteReq.getMethod()).thenReturn("GET");
@@ -106,7 +120,8 @@ class IdeGatewayDataPlaneTest {
             authorizer,
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
     HttpServletRequest request = browserRequest();
     when(request.getMethod()).thenReturn("GET");
     when(request.getHeader("Sec-Fetch-Site")).thenReturn("same-origin");
@@ -136,7 +151,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -169,7 +190,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("POST");
@@ -238,9 +265,11 @@ class IdeGatewayDataPlaneTest {
               exchange.fakeStream().peer().endOutput();
             });
 
-    dataPlane.handleBrowserTraffic(ENV, VIEW, "/src/app.ts", req, res);
+    String rawPathAndQuery = "/src/app.ts?workspace=%2Fworkspace";
+    dataPlane.handleBrowserTraffic(ENV, VIEW, rawPathAndQuery, req, res);
     awaitDaemonSide(daemonSide);
 
+    assertEquals(rawPathAndQuery, tunnel.exchanges().getFirst().request().getPathAndQuery());
     verify(res).setStatus(200);
     verify(res).addHeader("Content-Type", "text/plain");
     assertEquals("daemon-response", out.toString(StandardCharsets.UTF_8));
@@ -266,7 +295,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -325,9 +360,11 @@ class IdeGatewayDataPlaneTest {
               exchange.fakeStream().peer().endOutput();
             });
 
-    dataPlane.handleBrowserTraffic(ENV, VIEW, "/large-file.bin", req, res);
+    String rawPathAndQuery = "/large-file.bin?workspace=%2Fworkspace";
+    dataPlane.handleBrowserTraffic(ENV, VIEW, rawPathAndQuery, req, res);
     awaitDaemonSide(daemonSide);
 
+    assertEquals(rawPathAndQuery, tunnel.exchanges().getFirst().request().getPathAndQuery());
     assertEquals(totalChunks * chunkSize, bytesReceived.get());
   }
 
@@ -351,7 +388,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -394,7 +437,8 @@ class IdeGatewayDataPlaneTest {
             browserAuthorizer(),
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest request = browserRequest();
     when(request.getMethod()).thenReturn("GET");
@@ -449,7 +493,8 @@ class IdeGatewayDataPlaneTest {
             browserAuthorizer(),
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest request = browserRequest();
     when(request.getMethod()).thenReturn("GET");
@@ -507,7 +552,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     HttpServletResponse res = mock(HttpServletResponse.class);
@@ -577,7 +628,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     HttpServletResponse res = mock(HttpServletResponse.class);
@@ -651,7 +708,8 @@ class IdeGatewayDataPlaneTest {
             authorizer,
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest folder = browserRequest();
     when(folder.getQueryString()).thenReturn("folder=%2Fmanaged%2Fzero.code-workspace");
@@ -731,7 +789,8 @@ class IdeGatewayDataPlaneTest {
             authorizer,
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
 
     CompletableFuture<Void> readEntered = new CompletableFuture<>();
     AtomicInteger readsAfterReturn = new AtomicInteger();
@@ -840,7 +899,8 @@ class IdeGatewayDataPlaneTest {
             browserAuthorizer(),
             mock(IdeBrowserSessionHandler.class),
             mock(IdeRemoteDataPlaneForwarder.class),
-            sessionMonitor);
+            sessionMonitor,
+            streamAuthorization);
 
     byte[] formBytes = "folder=%2Fetc&key=value".getBytes(StandardCharsets.UTF_8);
     ByteArrayInputStream rawBody = new ByteArrayInputStream(formBytes);
@@ -929,7 +989,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     // 1. HEAD request returns without writing body
     HttpServletRequest headReq = browserRequest();
@@ -995,7 +1061,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1033,7 +1105,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1081,7 +1159,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1121,7 +1205,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1155,7 +1245,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");
@@ -1194,7 +1290,13 @@ class IdeGatewayDataPlaneTest {
 
     IdeGatewayDataPlane dataPlane =
         new IdeGatewayDataPlane(
-            registry, tunnels, authorizer, sessionHandler, forwarder, sessionMonitor);
+            registry,
+            tunnels,
+            authorizer,
+            sessionHandler,
+            forwarder,
+            sessionMonitor,
+            streamAuthorization);
 
     HttpServletRequest req = browserRequest();
     when(req.getMethod()).thenReturn("GET");

@@ -272,6 +272,28 @@ export function useIdeClaimReconciliation({
     onProbeFailureOrStopped: (viewId) => {
       clearWorkbenchTimeout(viewId)
     },
+    onAuthorizationRevoked: (viewId) => {
+      releaseFrame(viewId)
+      const current = getView(viewId)
+      if (current == null) {
+        return
+      }
+      updateView(viewId, current.attempt, {
+        status: 'error',
+        errorMessage: 'CHAT_SPACE_ACCESS_REVOKED',
+        entryUrl: undefined,
+        entryExpiresAt: undefined,
+        iframeLoaded: false,
+        workbenchReady: false,
+        workbenchError: undefined,
+        cookieStatus: 'idle',
+        sessionExpiresAt: undefined,
+        pending: undefined,
+        closeInFlight: false,
+      })
+      writeSession()
+      registerUsageQuiet()
+    },
   })
   const { closeView: closeEnvironmentRaw, dismissCloseError } = useIdeCloseCommands({
     viewsRef,

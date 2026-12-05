@@ -1,6 +1,7 @@
 import { Activity } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { getLocale, setLocale } from '@/shared/i18n'
 import { IdePaneCloseContext } from './ide-pane-close'
 import { useIdeWorkspace } from './ide-workspace-context'
 import type { IdeViewState } from './ide-view-state'
@@ -63,6 +64,51 @@ function mockWorkspace(views: Record<string, IdeViewState>, overrides: Record<st
 }
 
 describe('VsCodePaneRenderer', () => {
+  it('shows the secure-context hint only for insecure origins in both locales', () => {
+    const secureContextDescriptor = Object.getOwnPropertyDescriptor(window, 'isSecureContext')
+    const originalLocale = getLocale()
+    mockWorkspace({ [VIEW_A]: makeView() })
+    const props = {
+      space: {} as never,
+      target: { kind: 'vscode' as const, environmentId: ENV_ID, viewId: VIEW_A },
+      active: true,
+      replace: vi.fn(),
+      open: vi.fn(),
+      openBeside: vi.fn(),
+      onUnsentChange: vi.fn(),
+    }
+
+    try {
+      Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false })
+      act(() => setLocale('en-US'))
+      const { rerender } = render(<VsCodePaneRenderer {...props} />)
+      expect(screen.getByTestId('ide-insecure-context-hint')).toHaveTextContent(
+        'Webview features need trusted HTTPS or localhost; core editing is not affected.',
+      )
+      expect(screen.getByTestId('ide-iframe')).toBeInTheDocument()
+
+      act(() => setLocale('zh-CN'))
+      expect(screen.getByTestId('ide-insecure-context-hint')).toHaveTextContent(
+        'Webview 功能需要可信 HTTPS 或 localhost；核心编辑不受影响。',
+      )
+
+      Object.defineProperty(window, 'isSecureContext', { configurable: true, value: true })
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.queryByTestId('ide-insecure-context-hint')).not.toBeInTheDocument()
+
+      Reflect.deleteProperty(window, 'isSecureContext')
+      rerender(<VsCodePaneRenderer {...props} />)
+      expect(screen.queryByTestId('ide-insecure-context-hint')).not.toBeInTheDocument()
+    } finally {
+      act(() => setLocale(originalLocale))
+      if (secureContextDescriptor == null) {
+        Reflect.deleteProperty(window, 'isSecureContext')
+      } else {
+        Object.defineProperty(window, 'isSecureContext', secureContextDescriptor)
+      }
+    }
+  })
+
   // 意图：区分 T3（document load）与 T4（workbench-ready），在 T4 到达前保留加载遮罩并隐藏 iframe。
   it('keeps iframe hidden after T3 load and reveals it only upon exact T4 workbench-ready message', async () => {
     const ide = mockWorkspace({ [VIEW_A]: makeView({ iframeLoaded: false, workbenchReady: false }) })
@@ -218,6 +264,22 @@ describe('VsCodePaneRenderer', () => {
       expect(screen.getByTestId('ide-iframe')).toBe(iframe)
     }
 
+    const revoked = mockWorkspace({
+      [VIEW_A]: makeView({
+        status: 'error',
+        entryUrl: undefined,
+        iframeLoaded: false,
+        workbenchReady: false,
+        errorMessage: 'CHAT_SPACE_ACCESS_REVOKED',
+      }),
+    })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(screen.queryByTestId('ide-iframe')).not.toBeInTheDocument()
+    expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
+      '此 IDE 视图的访问权限已撤销，请在权限恢复后重试。',
+    )
+    expect(revoked.retryClaim).not.toHaveBeenCalled()
+
     const preReadyWithProbeError = mockWorkspace({
       [VIEW_A]: makeView({ iframeLoaded: true, workbenchReady: false, cookieStatus: 'probe-error' }),
     })
@@ -226,6 +288,18 @@ describe('VsCodePaneRenderer', () => {
     fireEvent.click(screen.getByTestId('ide-workbench-retry-btn'))
     expect(preReadyWithProbeError.reprobeSession).toHaveBeenCalledWith(VIEW_A)
     expect(preReadyWithProbeError.retryClaim).not.toHaveBeenCalled()
+
+    const inUse = mockWorkspace({
+      [VIEW_A]: makeView({ status: 'error', entryUrl: undefined, errorMessage: 'VIEW_IN_USE' }),
+    })
+    rerender(<VsCodePaneRenderer {...props} />)
+    expect(screen.getByTestId('ide-error-banner')).toHaveTextContent(
+      '此 IDE 视图仍在其他位置运行。请等待其关闭后重试。',
+    )
+    expect(screen.getByTestId('ide-retry-claim-btn')).toHaveTextContent('对账')
+    fireEvent.click(screen.getByTestId('ide-retry-claim-btn'))
+    expect(inUse.retryClaim).toHaveBeenCalledWith(VIEW_A)
+
   })
 
   // 意图：验证窗格标题按环境名与目录 basename 汇报，目录变更实时更新，切换 viewId 时清理旧标题数据。

@@ -25,8 +25,9 @@ func serveIDEMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewRes
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
-	defer stop()
+	stopParent := context.AfterFunc(ctx, func() { _ = stream.Close() })
+	defer stopParent()
+	ctx = stream.Context()
 	if resolver == nil {
 		_ = stream.Reset(mux.RefusedStream)
 		return
@@ -43,9 +44,9 @@ func serveIDEMuxStream(ctx context.Context, stream *mux.Stream, resolver ViewRes
 	if up.Release != nil {
 		defer up.Release()
 	}
-	ctx, cancel := upstreamContext(ctx, up.Context)
-	defer cancel()
-	stop = context.AfterFunc(ctx, func() { _ = stream.Close() })
+	ctx, upstreamCancel := upstreamContext(ctx, up.Context)
+	defer upstreamCancel()
+	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer stop()
 	if err := validateViewUpstream(up); err != nil {
 		_ = stream.Reset(mux.InternalError)

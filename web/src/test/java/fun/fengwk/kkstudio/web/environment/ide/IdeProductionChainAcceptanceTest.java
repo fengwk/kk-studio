@@ -61,6 +61,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -1116,10 +1117,10 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
-  /** 同一 owner 的新事件通道必须立即接管旧 epoch：旧 WS/usage 仍活着，旧 cookie/票据不能再授权。 */
+  /** 新事件通道不能 RESUME 仍在有效期内的 binding；原 binding 身份保持不变。 */
   @Test
   @Order(7)
-  void newEventChannelTakesOverTheOldEpochWhileTheOldWebSocketStaysLive() throws Exception {
+  void newEventChannelCannotTakeOverAnActiveBinding() throws Exception {
     String environmentId = startEnvironmentAndDaemon();
     UUID browserSessionId = UUID.randomUUID();
     try (EventChannel oldEvents = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
@@ -1136,24 +1137,7 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
       String daemonInstance = opened.path("daemonInstanceId").asText();
       String workspacePath = opened.path("workspacePath").asText();
       String directory = opened.path("directory").asText();
-      String oldCookie = bootstrap(environmentId, viewId, opened.path("entryUrl").asText());
-      assertTrue(
-          fetchView(environmentId, viewId, oldCookie, "/").toLowerCase().contains("<html"),
-          "the old epoch must serve the workbench before takeover");
-
-      // Same claim replay must not allocate an epoch; keep a still-unused old-epoch ticket for the
-      // post-takeover rejection assertion.
-      String unusedOldEntry =
-          reissueOpenEntry(
-              environmentId,
-              viewId,
-              browserSessionId,
-              oldIdentity,
-              oldClaim,
-              firstEpoch,
-              daemonInstance);
-      // The old physical connection is still the live usage proof for this owner while takeover
-      // starts; this is not a "close the old connection first" shortcut.
+      // A still-live old event connection must not permit a second binding to replace the view.
       oldEvents.registerUsage(
           browserSessionId,
           2L,
@@ -1189,62 +1173,36 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             2L,
             List.of(
                 IntentView.resume(environmentId, viewId, newClaim, daemonInstance, firstEpoch)));
-        JsonNode resumed =
-            openView(environmentId, viewId, browserSessionId, newIdentity, newClaim, "resume");
-        long secondEpoch = Long.parseLong(resumed.path("bindingEpoch").asText());
-        assertTrue(
-            secondEpoch > firstEpoch,
-            "resume must allocate a newer binding epoch ("
-                + firstEpoch
-                + " -> "
-                + secondEpoch
-                + ")");
-        assertEquals(daemonInstance, resumed.path("daemonInstanceId").asText());
-        assertEquals(viewId.toString(), resumed.path("viewId").asText());
-        assertEquals(browserSessionId.toString(), resumed.path("browserSessionId").asText());
-        assertEquals(newIdentity.eventNodeId(), resumed.path("eventNodeId").asText());
-        assertEquals(newIdentity.connectionId(), resumed.path("connectionId").asText());
-        assertEquals(newClaim.toString(), resumed.path("claimId").asText());
-        assertEquals(workspacePath, resumed.path("workspacePath").asText());
-        assertEquals(directory, resumed.path("directory").asText());
-        assertEquals("OPEN", resumed.path("state").asText());
-
-        // The old channel is still live, but recovery must name the exact new binding.
-        newEvents.registerUsage(
-            browserSessionId,
-            3L,
-            List.of(new IntentView(environmentId, viewId, newClaim, secondEpoch)));
-        JsonNode oldRead =
-            recoverView(
+        try (Response rejectedResume =
+            postOpenView(
                 environmentId,
                 viewId,
                 browserSessionId,
-                oldEvents,
-                3L,
                 newIdentity,
                 newClaim,
-                daemonInstance,
-                secondEpoch);
-        assertCurrentSnapshot(
-            oldRead, viewId, browserSessionId, secondEpoch, workspacePath, directory);
-        assertEquals(newIdentity.eventNodeId(), oldRead.path("eventNodeId").asText());
-        assertEquals(newIdentity.connectionId(), oldRead.path("connectionId").asText());
-        assertEquals(newClaim.toString(), oldRead.path("claimId").asText());
-
-        assertViewRejected(
-            environmentId, viewId, oldCookie, "the old epoch cookie must stop authorizing");
-        assertEntryRejected(unusedOldEntry);
-        Response staleClose = deleteView(environmentId, viewId, browserSessionId, firstEpoch);
-        try (staleClose) {
+                "resume",
+                daemon.workspaceDirectory())) {
+          String body = rejectedResume.body().string();
+          assertEquals(409, rejectedResume.code(), "an active binding must reject RESUME: " + body);
           assertEquals(
-              409, staleClose.code(), "the old epoch must not be able to close the new binding");
+              "VIEW_IN_USE", JsonMapper.builder().build().readTree(body).path("reason").asText());
         }
 
-        String newCookie = bootstrap(environmentId, viewId, resumed.path("entryUrl").asText());
-        assertTrue(
-            fetchView(environmentId, viewId, newCookie, "/").toLowerCase().contains("<html"),
-            "the new epoch cookie must serve the workbench");
-        closeView(environmentId, viewId, browserSessionId, secondEpoch);
+        var currentView =
+            localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
+                .filter(view -> viewId.toString().equals(view.getViewId()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals(viewId.toString(), currentView.getViewId());
+        assertEquals(browserSessionId.toString(), currentView.getBrowserSessionId());
+        assertEquals(firstEpoch, currentView.getBindingEpoch());
+        assertEquals(workspacePath, currentView.getWorkspacePath());
+        assertEquals(directory, currentView.getDirectory());
+        assertEquals("OPEN", currentView.getState().name());
+        assertEquals(oldIdentity.eventNodeId(), currentView.getEventNodeId());
+        assertEquals(oldIdentity.connectionId(), currentView.getConnectionId());
+        assertEquals(oldClaim.toString(), currentView.getClaimId());
+        closeView(environmentId, viewId, browserSessionId, firstEpoch);
       }
     }
   }
@@ -1635,23 +1593,42 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
             201);
     JsonNode card = created;
     String environmentId = card.path("id").asText();
-    String registrationToken = card.path("registrationToken").asText();
     JsonNode daemonConfig = card.path("daemonConfig");
     long configVersion = Long.parseLong(card.path("version").asText());
     assertFalse(environmentId.isBlank(), "environment creation must return an id");
-    assertFalse(
-        registrationToken.isBlank(), "environment creation must return a registration token");
     assertTrue(
         daemonConfig.isObject(), "environment creation must return the complete daemonConfig");
+
+    JsonNode bindCode =
+        postJson(
+            "/api/platform/environments/" + environmentId + "/bind-codes",
+            "{\"expectedVersion\":\"" + configVersion + "\"}",
+            200);
+    assertFalse(bindCode.path("code").asText().isBlank(), "binding code must be issued");
+    JsonNode bound =
+        postJson(
+            "/api/daemon/bind",
+            "{\"environmentId\":\""
+                + environmentId
+                + "\",\"bindCode\":\""
+                + bindCode.path("code").asText()
+                + "\"}",
+            200);
+    assertFalse(bound.path("daemonToken").asText().isBlank(), "binding must return daemon token");
+    assertFalse(
+        bound.path("studioPublicKey").asText().isBlank(), "binding must return Studio public key");
 
     daemon =
         ProductionDaemonFixture.start(
             repoRoot(),
             release,
             environmentId,
+            card.path("name").asText(),
+            baseUrl(),
+            bound.path("studioPublicKey").asText(),
             configVersion,
-            daemonConfig.toString(),
-            registrationToken,
+            daemonWireConfig(daemonConfig),
+            bound.path("daemonToken").asText(),
             recordsDir());
     awaitReady(environmentId);
     return environmentId;
@@ -1818,6 +1795,17 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
   }
 
   private record ConfigurationObservation(JsonNode probe, Path workspace) {}
+
+  private static String daemonWireConfig(JsonNode environmentConfig) throws IOException {
+    Map<String, JsonNode> config = new LinkedHashMap<>();
+    for (String key : List.of("studioUrl", "bashExecutable", "lsp", "proxyUrl")) {
+      JsonNode value = environmentConfig.path(key);
+      if (!value.isMissingNode() && !value.isNull()) {
+        config.put(key, value);
+      }
+    }
+    return JsonMapper.builder().build().writeValueAsString(config);
+  }
 
   private String baseUrl() {
     return "http://127.0.0.1:" + port;

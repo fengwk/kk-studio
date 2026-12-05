@@ -148,6 +148,7 @@ func TestReplayClaimAtomicWithConcurrentViewMutations(t *testing.T) {
 		}
 	}
 
+	expireBindingAuthorityForResume(t, service, viewID)
 	resumeClaim := fmt.Sprintf("dddddddd-dddd-4ddd-8ddd-%012d", 1)
 	resumed := service.HandleCommand(context.Background(), &protocol.IdeCommand{
 		Action:                   protocol.IdeAction_OPEN_VIEW,

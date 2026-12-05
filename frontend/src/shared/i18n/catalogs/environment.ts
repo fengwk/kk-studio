@@ -6,6 +6,10 @@ export const environmentCatalog = {
     'en-US': 'Workspace IDE',
     'zh-CN': '工作区 IDE',
   },
+  'ai.ide.insecureContextHint': {
+    'en-US': 'Webview features need trusted HTTPS or localhost; core editing is not affected.',
+    'zh-CN': 'Webview 功能需要可信 HTTPS 或 localhost；核心编辑不受影响。',
+  },
   'ai.ide.dismiss': {
     'en-US': 'Dismiss',
     'zh-CN': '忽略',
@@ -85,6 +89,14 @@ export const environmentCatalog = {
   'ai.ide.viewGone': {
     'en-US': 'The IDE view is gone and was not recreated automatically.',
     'zh-CN': 'IDE 视图已不存在，未自动创建替代视图。',
+  },
+  'ai.ide.viewInUse': {
+    'en-US': 'This IDE view is still active elsewhere. Wait for it to close, then retry.',
+    'zh-CN': '此 IDE 视图仍在其他位置运行。请等待其关闭后重试。',
+  },
+  'ai.ide.chatSpaceAccessRevoked': {
+    'en-US': 'Access to this IDE view was revoked. Retry after access is restored.',
+    'zh-CN': '此 IDE 视图的访问权限已撤销，请在权限恢复后重试。',
   },
   'ai.ide.openNewView': {
     'en-US': 'Open New View',

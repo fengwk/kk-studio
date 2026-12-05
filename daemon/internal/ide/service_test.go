@@ -380,6 +380,68 @@ func TestClaimReplayAndDrift(t *testing.T) {
 	}
 }
 
+// Verifies a live authority lease blocks refresh and a lease arriving in the admission gap blocks it atomically.
+func TestResumeRequiresExpiredBindingAndRechecksLease(t *testing.T) {
+	bridge, err := NewBridge()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close(context.Background())
+	scheduler := newFakeIdeScheduler(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	manager := &fakeCodeServerManager{}
+	service, err := NewService(config.DaemonConfig{DataDir: t.TempDir()}, nil, nil, ServiceOptions{
+		DaemonInstanceID: "99999999-9999-4999-8999-999999999999", Bridge: bridge, Manager: manager, Scheduler: scheduler,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer service.Close(context.Background())
+	root := t.TempDir()
+	opened := service.HandleCommand(context.Background(), openCommandForTest(root, "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
+	if !opened.GetOk() {
+		t.Fatalf("open reply=%v", opened)
+	}
+	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+	resume.Mode = protocol.IdeOpenMode_RESUME
+	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
+	proof := &protocol.IdeLease{Bindings: []*protocol.IdeLeaseBinding{{
+		ViewId: stringPointer(opened.GetViewId()), BrowserSessionId: stringPointer(opened.GetBrowserSessionId()),
+		BindingEpoch: int64Pointer(opened.GetBindingEpoch()),
+	}}}
+	service.ApplyLease(proof, scheduler.Now())
+	if result := service.HandleCommand(context.Background(), resume); result.GetCode() != "VIEW_IN_USE" {
+		t.Fatalf("resume with active authority=%v", result)
+	}
+
+	// The initial check sees an expired lease; a fresh lease arriving in the real await-ready gap
+	// must be rechecked under the resume commit lock, before the old request can claim a new epoch.
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
+	parsed, err := service.parseOpen(resume)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.mu.Lock()
+	view := service.views[opened.GetViewId()]
+	service.mu.Unlock()
+	if _, err := service.admitsResume(parsed, view); err != nil {
+		t.Fatalf("expired binding was not resumable: %v", err)
+	}
+	service.ApplyLease(proof, scheduler.Now().Add(time.Second))
+	if _, err := service.beginResume(parsed, view); err == nil {
+		t.Fatal("old request admitted after the authority renewed the old binding")
+	} else if ideErr, ok := err.(*Error); !ok || ideErr.Code != "VIEW_IN_USE" {
+		t.Fatalf("renewed binding admission error=%v", err)
+	}
+	if view.bindingPending || view.bindingEpoch != opened.GetBindingEpoch() || manager.registerCalls != 1 {
+		t.Fatalf("old request changed binding after renewed lease: pending=%v epoch=%d registrations=%d", view.bindingPending, view.bindingEpoch, manager.registerCalls)
+	}
+
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
+	if result := service.HandleCommand(context.Background(), resume); !result.GetOk() || result.GetBindingEpoch() <= opened.GetBindingEpoch() {
+		t.Fatalf("resume after authority expiry=%v", result)
+	}
+}
+
 // Verifies resume advances the epoch and an old close cannot touch the new binding.
 func TestEpochCAS(t *testing.T) {
 	root := t.TempDir()
@@ -397,6 +459,7 @@ func TestEpochCAS(t *testing.T) {
 	if !open.GetOk() {
 		t.Fatalf("open reply=%v", open)
 	}
+	expireBindingAuthorityForResume(t, service, open.GetViewId())
 	resume := openCommandForTest(root, open.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(open.GetBindingEpoch())
@@ -683,6 +746,7 @@ func TestOwnerCapacityAndRevision(t *testing.T) {
 		t.Fatalf("foreign create=%v", result)
 	}
 	duplicate.BrowserSessionId = stringPointer(opened.GetBrowserSessionId())
+	duplicate.ConnectionId = stringPointer("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	if result := service.HandleCommand(context.Background(), duplicate); result.GetCode() != "STALE_BINDING" {
 		t.Fatalf("same-owner duplicate create=%v", result)
 	}
@@ -703,7 +767,9 @@ func TestOwnerCapacityAndRevision(t *testing.T) {
 	if result := service.HandleCommand(context.Background(), changedResume); result.GetCode() != "VIEW_IN_USE" {
 		t.Fatalf("directory-changing resume=%v", result)
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+	resume.ConnectionId = stringPointer("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
 	resumed := service.HandleCommand(context.Background(), resume)
@@ -778,6 +844,7 @@ func TestRevisionExhaustionRollsBackResume(t *testing.T) {
 	if !opened.GetOk() {
 		t.Fatalf("open reply=%v", opened)
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -796,6 +863,7 @@ func TestRevisionExhaustionRollsBackResume(t *testing.T) {
 	if pending || !scheduled {
 		t.Fatalf("failed resume left the view pending=%v with an expiry timer=%v", pending, scheduled)
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	if retried := service.HandleCommand(context.Background(), resume); !retried.GetOk() {
 		t.Fatalf("resume after revision recovery=%v", retried)
 	}
@@ -1009,6 +1077,7 @@ func TestResumeGenerationChangeDuringRegistration(t *testing.T) {
 		t.Fatalf("open reply=%v", opened)
 	}
 	manager.registerHook = manager.Crash
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -1055,6 +1124,7 @@ func TestResumeRegistrationReconciliation(t *testing.T) {
 	manager.mu.Lock()
 	manager.registerMode = "after-error"
 	manager.mu.Unlock()
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	newBinding := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	newBinding.Mode = protocol.IdeOpenMode_RESUME
 	newBinding.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -1066,6 +1136,7 @@ func TestResumeRegistrationReconciliation(t *testing.T) {
 	manager.registerMode = "before-error"
 	manager.listError = false
 	manager.mu.Unlock()
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	oldStillBound := openCommandForTest(root, opened.GetViewId(), "ffffffff-ffff-4fff-8fff-ffffffffffff")
 	oldStillBound.Mode = protocol.IdeOpenMode_RESUME
 	oldStillBound.ExpectedBindingEpoch = int64Pointer(adopted.GetBindingEpoch())
@@ -1075,6 +1146,7 @@ func TestResumeRegistrationReconciliation(t *testing.T) {
 	manager.mu.Lock()
 	manager.listError = true
 	manager.mu.Unlock()
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	unproven := openCommandForTest(root, opened.GetViewId(), "99999999-9999-4999-8999-999999999998")
 	unproven.Mode = protocol.IdeOpenMode_RESUME
 	unproven.ExpectedBindingEpoch = int64Pointer(adopted.GetBindingEpoch())
@@ -1114,6 +1186,7 @@ func TestSnapshotDuringBlockedResume(t *testing.T) {
 		close(registerEntered)
 		<-registerRelease
 	}
+	expireBindingAuthorityForResume(t, service, first.GetViewId())
 	resume := openCommandForTest(root, first.GetViewId(), "ffffffff-ffff-4fff-8fff-ffffffffffff")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(first.GetBindingEpoch())
@@ -1463,6 +1536,7 @@ func TestViewRebindCancelsStreamContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -1585,6 +1659,7 @@ func TestBridgeDirectoryBindingOnCreateAndResume(t *testing.T) {
 		}
 	}
 	assertBinding(opened)
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -1651,6 +1726,7 @@ func TestCancelledChangeDirectoryReconcilesOnReplacementHost(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("cancelled directory request did not stop waiting")
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -2498,6 +2574,7 @@ func TestForceAuthorizationDoesNotCrossEpoch(t *testing.T) {
 	if unknown.GetOk() || unknown.GetCode() != "CONTROL_UNAVAILABLE" || service.GetViewState(opened.GetViewId()).GetState() != protocol.IdeViewState_OPEN {
 		t.Fatalf("disconnected close=%v state=%v", unknown, service.GetViewState(opened.GetViewId()))
 	}
+	expireBindingAuthorityForResume(t, service, opened.GetViewId())
 	resume := openCommandForTest(root, opened.GetViewId(), "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -2537,6 +2614,7 @@ func TestForceCloseRecoveryRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	expireBindingAuthorityForResume(t, service, "11111111-1111-4111-8111-111111111111")
 	resume := openCommandForTest(root, "11111111-1111-4111-8111-111111111111", opened.GetViewId())
 	resume.Mode = protocol.IdeOpenMode_RESUME
 	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
@@ -3348,6 +3426,23 @@ func (s *fakeIdeScheduler) takeDue() []func() {
 		due = append(due, timer.callback)
 	}
 	return due
+}
+
+func expireBindingAuthorityForResume(t *testing.T, service *Service, viewID string) {
+	t.Helper()
+	service.mu.Lock()
+	view := service.views[viewID]
+	if view == nil {
+		service.mu.Unlock()
+		t.Fatalf("view %s is missing before resume", viewID)
+	}
+	now := service.scheduler.Now()
+	view.createdAt = now.Add(-viewLeaseDuration - time.Second)
+	if view.hasProof {
+		view.lastProofAt = now.Add(-viewLeaseDuration - time.Second)
+	}
+	view.bindingExpiresAt = now.Add(-time.Second)
+	service.mu.Unlock()
 }
 
 func stringPointer(value string) *string { return &value }

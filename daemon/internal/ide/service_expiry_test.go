@@ -386,6 +386,33 @@ func TestLeaseExpiryDefersOnBackupWriteFailure(t *testing.T) {
 	f.requirePreviousBackup(opened.GetViewId())
 }
 
+// Verifies a retry-only cleanup deadline does not extend an expired binding's authority.
+func TestDeferredCleanupDoesNotRestoreBindingAuthority(t *testing.T) {
+	f := newExpiryFixture(t)
+	opened, root := f.openRoot()
+	f.clock.Advance(viewLeaseDuration)
+	f.requireDeferred(opened.GetViewId())
+
+	if _, err := f.service.ResolveView(context.Background(), transport.ViewRequest{
+		ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
+	}); FailureCode(err) != "STALE_BINDING" {
+		t.Fatalf("deferred cleanup restored data-plane authority: err=%v", err)
+	}
+
+	resume := openCommandForTest(root, opened.GetViewId(), expiryTestClaim2ID)
+	resume.Mode = protocol.IdeOpenMode_RESUME
+	resume.ExpectedBindingEpoch = int64Pointer(opened.GetBindingEpoch())
+	resumed := f.service.HandleCommand(context.Background(), resume)
+	if !resumed.GetOk() || resumed.GetBindingEpoch() <= opened.GetBindingEpoch() {
+		t.Fatalf("expired authority was blocked by the cleanup retry timer: %v", resumed)
+	}
+	if _, err := f.service.ResolveView(context.Background(), transport.ViewRequest{
+		ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
+	}); FailureCode(err) != "VIEW_GONE" {
+		t.Fatalf("superseded epoch remained admissible after deferred cleanup: err=%v", err)
+	}
+}
+
 // Verifies a deferred view stays usable: it renews on a fresh proof, retries only at the next lease
 // and can still be closed explicitly.
 func TestLeaseExpiryDeferralKeepsViewUsable(t *testing.T) {
@@ -519,6 +546,11 @@ func TestLeaseExpiryDrainsDataStreamsBeforeBackup(t *testing.T) {
 	}
 	t.Cleanup(upstream.Release)
 	f.clock.advanceTime(viewLeaseDuration)
+	if _, err := f.service.ResolveView(context.Background(), transport.ViewRequest{
+		ViewID: opened.GetViewId(), BindingEpoch: opened.GetBindingEpoch(), Mode: "http", Method: "GET", Path: "/",
+	}); FailureCode(err) != "STALE_BINDING" {
+		t.Fatalf("expired authority admitted a new stream: err=%v", err)
+	}
 	due := f.clock.takeDue()
 	if len(due) != 1 {
 		t.Fatalf("due callbacks=%d want 1", len(due))

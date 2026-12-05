@@ -3,6 +3,18 @@ import { ApiError } from '@/shared/api/client'
 import { failureStatus, ideFailureReason, isUnknownIdeFailure } from '@/features/environment/ide/ide-failure'
 
 describe('IDE structured failure classification', () => {
+  it('uses explicit wait-and-retry handling for an active IDE binding', () => {
+    const viewInUse = new ApiError(
+      'generic conflict',
+      409,
+      'conflict',
+      undefined,
+      'VIEW_IN_USE',
+    )
+
+    expect(failureStatus(viewInUse)).toEqual({ status: 'error', message: 'VIEW_IN_USE' })
+  })
+
   it('distinguishes unknown outcomes from unavailable control and ordinary unavailable/conflict failures', () => {
     const outcomeUnknown = new ApiError('unknown', 503, 'unavailable', undefined, 'IDE_OUTCOME_UNKNOWN')
     const controlUnavailable = new ApiError('control unavailable', 503, 'unavailable', undefined, 'IDE_CONTROL_UNAVAILABLE')
