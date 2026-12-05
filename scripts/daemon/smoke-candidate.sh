@@ -8,15 +8,15 @@ usage() {
 Usage: scripts/daemon/smoke-candidate.sh <candidate-1.tar.gz> <candidate-2.tar.gz>
 
 Both inputs must be distinct, same-version Linux/amd64 release archives with adjacent .sha256
-files. Archive inspection and A1 execution use X2A_DEV_IMAGE (default my-cc-env/dev:latest)
-inside temporary, network-restricted containers. The host runs the existing Z0 reliability stack
+files. Archive inspection and A1 execution use temporary containers. The host orchestrates the
+existing Z0 reliability stack
 for trusted HTTPS bind and authenticated READY checks. Install/update use the real installer,
 checked archives, actual kk-cli and a temporary systemctl shim; A1 runs against the installed
 Node and bridge after READY. No host HOME or Docker socket is mounted into tested containers.
 
 Requires Linux/amd64, local Docker/Compose v2, curl, Node, OpenSSL, JDK 21 keytool, and the Z0
 images z0-distributed-stack-app:local and z0-distributed-stack-daemon:entrypoint. Set JAVA_HOME
-if JDK 21 is not at /usr/local/opt/jdk21. Override the tool image with X2A_DEV_IMAGE.
+if JDK 21 is not at /usr/local/opt/jdk21.
 Set KK_LOCALAGENT_TEST_BINARY to the Linux/amd64 binary from CGO_ENABLED=0 go test -c
 ./internal/localagent (run from daemon/ in a build container).
 EOF
@@ -45,8 +45,7 @@ VERSION=${BASH_REMATCH[1]}
 A1_TEST=${KK_LOCALAGENT_TEST_BINARY:-}
 [ -x "$A1_TEST" ] || fail 'set KK_LOCALAGENT_TEST_BINARY to the compiled Linux A1 test'
 A1_TEST=$(realpath "$A1_TEST")
-TOOL_IMAGE=${X2A_DEV_IMAGE:-my-cc-env/dev:latest}
-for image in "$TOOL_IMAGE" z0-distributed-stack-app:local z0-distributed-stack-daemon:entrypoint; do
+for image in z0-distributed-stack-app:local z0-distributed-stack-daemon:entrypoint; do
   docker image inspect "$image" >/dev/null 2>&1 || fail "required local image unavailable: $image"
 done
 
@@ -71,7 +70,12 @@ IMAGE_BUILT=false
 cleanup() {
   local status=$?
   trap - EXIT
-  if [ "$RUNNER_STARTED" = true ]; then docker rm -f "$RUNNER" >/dev/null 2>&1 || true; fi
+  if [ "$RUNNER_STARTED" = true ]; then
+    if [ "$status" -ne 0 ]; then
+      docker exec "$RUNNER" tail -n 30 /tmp/x2a-candidate-manager/daemon.log >&2 || true
+    fi
+    docker rm -f "$RUNNER" >/dev/null 2>&1 || true
+  fi
   if [ "$STACK_ATTEMPTED" = true ]; then
     TMPDIR="$WORK" RELIABILITY_PROJECT_NAME="$PROJECT" \
       RELIABILITY_APP_IMAGE=z0-distributed-stack-app:local \
@@ -83,13 +87,15 @@ cleanup() {
   return "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Verify checksums, archive structure, candidate versions and a changed installed member inside
-# the approved dev image. No candidate executable or archive is run/extracted on the host.
+# the isolated daemon image. No candidate executable or archive is run/extracted on the host.
 validation=$(docker run --rm --network none --tmpfs /tmp:rw,exec,nosuid,size=2g \
   --mount "type=bind,source=$WORK/candidates,target=/candidate,readonly" \
   --mount "type=bind,source=$SCRIPT_DIR,target=/scripts/daemon,readonly" \
-  --env HOME=/tmp/empty-home --entrypoint /bin/bash "$TOOL_IMAGE" -c '
+  --env HOME=/tmp/empty-home --entrypoint /bin/bash z0-distributed-stack-daemon:entrypoint -c '
 set -euo pipefail
 mkdir -p /tmp/empty-home /tmp/a /tmp/b
 for side in a b; do
@@ -122,7 +128,7 @@ printf "DISTINCT_MEMBER=%s\nDISTINCT_SHA256=%s\n" "$member" "$member_sha"
 ' _ "$ASSET_A")
 DISTINCT_MEMBER=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_MEMBER=/ {print $2}' | tail -n 1)
 DISTINCT_SHA256=$(printf '%s\n' "$validation" | awk -F= '/^DISTINCT_SHA256=/ {print $2}' | tail -n 1)
-[[ $DISTINCT_MEMBER =~ ^[A-Za-z0-9._/-]+$ && $DISTINCT_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail 'dev-container archive validation did not report a differing installed member'
+[[ $DISTINCT_MEMBER =~ ^[A-Za-z0-9._/-]+$ && $DISTINCT_SHA256 =~ ^[0-9a-f]{64}$ ]] || fail 'archive validation did not report a differing installed member'
 printf '%s\n' "$validation"
 
 # Build a temporary Z0-compatible image carrying candidate A for native trusted bind/bootstrap.
@@ -220,7 +226,8 @@ case $action in
     [[ $service =~ ^kk-cli-([0-9a-f-]+)\.service$ ]] || exit 1
     id=${BASH_REMATCH[1]}
     lib="$HOME/.kk-studio/environments/$id/lib"
-    nohup "$lib/kk-cli" daemon start "$id" --runtime-dir "$lib" >>"$state/daemon.log" 2>&1 </dev/null &
+    # Unlike this shim, a real service manager does not inherit the installer's lock pipe.
+    nohup "$lib/kk-cli" daemon start "$id" --runtime-dir "$lib" >>"$state/daemon.log" 2>&1 </dev/null 9>&- &
     echo "$!" >"$pidfile"
     sleep 0.2
     kill -0 "$(cat "$pidfile")" 2>/dev/null
@@ -254,10 +261,10 @@ export STACK_TLS_DIR="$TLS_DIR"
 cp "$TLS_DIR/ca.crt" "$WORK/ca/ca.crt"
 chmod 0644 "$WORK/ca/ca.crt"
 
-compose=(docker compose --project-name "$PROJECT" --file "$REPO_ROOT/deploy/test/compose.yaml")
+compose=(docker compose --project-name "$PROJECT" --profile reliability --file "$REPO_ROOT/deploy/test/compose.yaml")
 # The loop intentionally expands only inside the daemon container.
 # shellcheck disable=SC2016
-daemon_id=$("${compose[@]}" exec -T daemon bash -lc 'for p in /workspace/.kk-studio/environments/*; do [ -d "$p" ] && basename "$p"; done' | tr -d '\r')
+daemon_id=$("${compose[@]}" exec -T daemon bash -c 'for p in /workspace/.kk-studio/environments/*; do if [ -d "$p" ]; then basename "$p"; fi; done' | tr -d '\r') || fail 'cannot read the bound Environment UUID from the Z0 daemon container'
 [[ $daemon_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail 'Z0 did not create exactly one bound environment UUID'
 "${compose[@]}" stop daemon >/dev/null
 
@@ -279,7 +286,7 @@ docker run --detach --init --name "$RUNNER" --network "$network" \
   --tmpfs /tmp:rw,exec,nosuid,size=2g \
   --env HOME=/workspace --env PATH=/candidate-shims:/workspace/.local/bin:/usr/local/bin:/usr/bin:/bin \
   --env SSL_CERT_FILE=/run/kk-studio-ca/ca.crt --env SSL_CERT_DIR=/run/kk-studio-ca \
-  --entrypoint /bin/bash "$TOOL_IMAGE" -c 'sleep infinity' >/dev/null
+  --entrypoint /bin/bash z0-distributed-stack-daemon:entrypoint -c 'sleep infinity' >/dev/null
 RUNNER_STARTED=true
 
 api_cookie=$(node --input-type=module -e '
@@ -323,7 +330,7 @@ wait_ready
 # Execute A1 only after READY, using Node and bridge from the installed lib.
 installed_node="$card_dir/lib/runtime/code-server/lib/node"
 installed_bridge="$card_dir/lib/runtime/localagent/bridge.mjs"
-docker exec "$RUNNER" mkdir -p /source/daemon/internal/localagent
+docker exec --user 0 "$RUNNER" mkdir -p /source/daemon/internal/localagent
 docker exec --workdir /source/daemon/internal/localagent --user 10001:10001 \
   --env KK_LOCALAGENT_TEST_NODE="$installed_node" \
   --env KK_LOCALAGENT_TEST_BUNDLE="$installed_bridge" "$RUNNER" \

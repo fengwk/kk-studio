@@ -170,7 +170,8 @@ describe('Windows installer security: card isolation, credentials and task owner
 
   it('rejects removed config inputs and unknown or misplaced options', () => {
     assertIncludesAll(functionBody('Assert-OptionSet'), [
-      '$script:InvocationParameters.Keys',
+      '$script:InstallParameterNames + "DeleteCardData"',
+      '$script:InvocationParameters.ContainsKey($name)',
       '$Allowed -notcontains $name',
       'does not accept -$name',
     ])
