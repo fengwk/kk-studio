@@ -1,6 +1,9 @@
 package protocol
 
-import "unicode"
+import (
+	"encoding/base64"
+	"unicode"
+)
 
 // validateMessage dispatches one envelope payload to the validator for its message family. Case
 // order and rejection messages mirror the control protocol contract shared with Studio.
@@ -30,6 +33,16 @@ func validateMessage(e *Envelope) error {
 		}
 		if x.TempPublicationResult.ReceiptId != nil {
 			return uuid(x.TempPublicationResult.GetReceiptId(), "tempPublicationResult.receiptId")
+		}
+	case *Envelope_RelayRtcSignal:
+		v := x.RelayRtcSignal
+		ref, err := base64.RawURLEncoding.Strict().DecodeString(v.TicketRef)
+		if err != nil || len(ref) != 32 || len(v.TicketRef) != 43 {
+			return invalid("invalid RTC ticket reference")
+		}
+		sdp := v.GetOffer() + v.GetAnswer()
+		if len(sdp) == 0 || len(sdp) > 16384 {
+			return invalid("invalid RTC description length")
 		}
 	case *Envelope_Started:
 		if x.Started.Replayed != nil && !x.Started.GetReplayed() {

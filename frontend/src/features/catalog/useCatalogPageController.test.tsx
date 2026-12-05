@@ -30,6 +30,7 @@ vi.mock('@/shared/api/agent-service', () => ({
     createAgent: vi.fn(),
     updateAgent: vi.fn(),
     archiveAgent: vi.fn(),
+    restoreAgent: vi.fn(),
   },
 }))
 vi.mock('@/features/environment/environment-service', () => ({
@@ -127,6 +128,20 @@ describe('useCatalogPageController', () => {
 
     await waitFor(() => expect(result.current.error).toBeNull())
     expect(result.current.agentPanelProps.agents).toHaveLength(1)
+  })
+
+  // Restore submits the archived version and refreshes the personal Agent list.
+  it('restores an archived Agent by ID and version', async () => {
+    const archived = { ...agent(), archived: true, version: '7' }
+    vi.mocked(agentService.listAgents).mockResolvedValueOnce([archived])
+    vi.mocked(agentService.restoreAgent).mockResolvedValue(agent())
+    const { result } = renderHook(() => useCatalogPageController('agents'), {
+      wrapper: queryWrapper(new QueryClient(queryClientOptions)),
+    })
+    await waitFor(() => expect(result.current.agentPanelProps.agents[0]?.archived).toBe(true))
+    act(() => result.current.agentPanelProps.onRestore(archived))
+    await waitFor(() => expect(result.current.agentPanelProps.agents[0]?.archived).toBe(false))
+    expect(agentService.restoreAgent).toHaveBeenCalledWith(archived.id, '7')
   })
 
   // 删除失败发生在确认弹窗内：错误随弹窗就地呈现，页面横幅不再承担它。
@@ -290,7 +305,7 @@ function agent(): AgentDTO {
     name: 'default-assistant', description: null, driver: 'builtin', systemPrompt: null,
     defaultModelId: '00000000-0000-4000-8000-000000000020', variant: 'default',
     tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
-    nativeAgent: null, launchArgs: [], archived: false,
+    nativeAgent: null, launchArgs: [], archived: false, sharedSpaceCount: 0,
     version: '1',
     createdAt: 0,
     updatedAt: 0,

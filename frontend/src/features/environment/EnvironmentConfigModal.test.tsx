@@ -141,6 +141,36 @@ describe('EnvironmentConfigModal', () => {
     await waitFor(() => expect(close).toHaveBeenCalled())
   })
 
+  it('shows MCP secret keys and status without copying status into editable or saved configuration', async () => {
+    const user = userEvent.setup()
+    const publicServers = {
+      remote: { type: 'http', url: 'https://mcp.example.com/mcp' },
+      local: { type: 'stdio', command: 'mcp-server', args: [] },
+    }
+    const mcpServers = {
+      remote: { ...publicServers.remote, secretConfigured: { 'headers.Authorization': true } },
+      local: { ...publicServers.local, secretConfigured: { 'env.API_TOKEN': false } },
+    }
+    open({
+      ...card,
+      daemonConfig: { ...card.daemonConfig, mcpServers },
+    })
+
+    await user.click(screen.getByText('MCP 服务器'))
+    expect(screen.getByRole('textbox', { name: 'MCP 服务器' })).toHaveValue(JSON.stringify(publicServers, null, 2))
+    expect(screen.getByText('env.API_TOKEN')).toBeInTheDocument()
+    expect(screen.getByText('headers.Authorization')).toBeInTheDocument()
+    expect(screen.getByText('已配置')).toBeInTheDocument()
+    expect(screen.getByText('未配置')).toBeInTheDocument()
+
+    await user.click(saveButton())
+    await waitFor(() => expect(environmentService.updateEnvironment).toHaveBeenCalled())
+    const data = vi.mocked(environmentService.updateEnvironment).mock.calls[0]![1]
+    expect(data.daemonConfig.mcpServers).toEqual(publicServers)
+    expect(data.mcpSecretPatch).toBeUndefined()
+    expect(JSON.stringify(data)).not.toContain('secretConfigured')
+  })
+
   it('edits host rules and concurrency and sends MCP credentials only as explicit operations', async () => {
     const user = userEvent.setup()
     const mcpServers = {

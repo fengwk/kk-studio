@@ -336,9 +336,17 @@ class DaemonConfigCodecTest {
                 + "\"env\":{\"TOKEN\":\"private-env\"}},"
                 + "\"api\":{\"type\":\"http\",\"url\":\"https://mcp.example/api\","
                 + "\"headers\":{\"Authorization\":\"private-header\"}}}}");
-    DaemonConfigDTO publicConfig = DaemonConfigCodec.redact(config);
+    assertFalse(
+        DaemonConfigCodec.tree(config).get("mcpServers").get("search").has("secretConfigured"));
+    DaemonConfigDTO publicConfig = DaemonConfigCodec.redactForOwner(config);
     assertNull(publicConfig.getMcpServers().get("search").getEnv());
     assertNull(publicConfig.getMcpServers().get("api").getHeaders());
+    assertEquals(
+        Map.of("env.TOKEN", true),
+        publicConfig.getMcpServers().get("search").getSecretConfigured());
+    assertEquals(
+        Map.of("headers.Authorization", true),
+        publicConfig.getMcpServers().get("api").getSecretConfigured());
     assertEquals("private-env", config.getMcpServers().get("search").getEnv().get("TOKEN"));
     assertEquals(
         "private-header", config.getMcpServers().get("api").getHeaders().get("Authorization"));

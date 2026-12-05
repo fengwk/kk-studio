@@ -1208,6 +1208,64 @@ class IdeProductionChainAcceptanceTest extends WebPostgresTestSupport {
     }
   }
 
+  /** Raw reload restores the newly active tab through the real gateway without rebinding. */
+  @Test
+  @Order(16)
+  void restoresActiveEditorAcrossBrowserReloadsThroughGateway() throws Exception {
+    Path playwright = explicitPlaywrightModule();
+    Path node = nodeBinary();
+    browserTempDir = Files.createTempDirectory("kk-ide-br-");
+    Files.setPosixFilePermissions(browserTempDir, PosixFilePermissions.fromString("rwx------"));
+    String environmentId = startEnvironmentAndDaemon();
+    Path workspace = daemon.workspaceDirectory();
+    Files.writeString(workspace.resolve("editable.txt"), "first editor\n");
+    Files.writeString(workspace.resolve("alternate.txt"), "second editor\n");
+
+    UUID browserSessionId = UUID.randomUUID();
+    UUID viewId = UUID.randomUUID();
+    UUID claim = UUID.randomUUID();
+    try (EventChannel events = connectEventChannel(webSocketUrl(ClientWebSocketHandler.PATH))) {
+      EventIdentity identity = events.awaitConnected();
+      events.registerUsage(
+          browserSessionId,
+          1L,
+          List.of(IntentView.create(environmentId, viewId, claim, workspace)));
+      JsonNode opened = openView(environmentId, viewId, browserSessionId, identity, claim);
+      long epoch = Long.parseLong(opened.path("bindingEpoch").asText());
+      events.registerUsage(
+          browserSessionId, 2L, List.of(new IntentView(environmentId, viewId, claim, epoch)));
+
+      browserDriver = BrowserDriver.start(node, recordsDir());
+      browserDriver.send(
+          Map.ofEntries(
+              Map.entry("playwrightModule", playwright.toString()),
+              Map.entry("baseUrl", baseUrl()),
+              Map.entry("accountCookie", adminCookieHeader()),
+              Map.entry("environmentId", environmentId),
+              Map.entry("browserSessionId", browserSessionId.toString()),
+              Map.entry("workspaceDirectory", workspace.toString()),
+              Map.entry("browserTempDirectory", browserTempDir.toString()),
+              Map.entry("entryUrl", opened.path("entryUrl").asText()),
+              Map.entry("viewId", viewId.toString()),
+              Map.entry("bindingEpoch", Long.toString(epoch)),
+              Map.entry("scenario", "active-editor-reload")));
+      browserDriver.await("workbench-ready");
+      for (int i = 1; i <= 20; i++) {
+        browserDriver.proceed();
+        assertEquals(i, browserDriver.await("active-editor-restored").path("iteration").asInt());
+      }
+      browserDriver.await("done");
+      browserDriver.finish();
+      var view =
+          localIdeService.listViews(EnvironmentId.parse(environmentId)).getViews().stream()
+              .filter(candidate -> candidate.getViewId().equals(viewId.toString()))
+              .findFirst()
+              .orElseThrow();
+      assertEquals(epoch, view.getBindingEpoch());
+      closeView(environmentId, viewId, browserSessionId, epoch);
+    }
+  }
+
   /** 真正到期后，编辑器草稿应有本机备份，旧视图和 Cookie 均不可复用。 */
   @Test
   @Order(8)

@@ -142,6 +142,12 @@ public final class RelayGrants {
     return daemon.equals(readyDaemon(daemon.environmentId()));
   }
 
+  /** An offline target is not evidence of relocation. */
+  public boolean hasReplacement(Daemon daemon) {
+    Daemon current = readyDaemon(daemon.environmentId());
+    return current != null && !daemon.equals(current);
+  }
+
   private Daemon readyDaemon(UUID environment) {
     return jdbc.sql(
             """

@@ -109,6 +109,8 @@ version(u8) = 1 | type(u8) | flags(u8) | priority(u8) | streamId(u32) | length(u
 
 `relay` 流的 `DATA` 承载内层连接的原始字节；内层连接在两个端点之间运行完整的 Noise profile，有自己的流编号与流控。中转方只按顺序泵送字节，不解析、不缓存超出流窗口的数据，内外两层流控相互独立。
 
+点对点发起方可在外层 `relay` OPEN 请求中声明 `rtc: true`。具备直连信令时，外层 ACK 携带 `{stunUrls}`，同一票据引用上的 SDP offer/answer 分别经浏览器 `events` 流或 Daemon `control` 流转发；ICE 候选包含在 SDP 中，不传票据秘密。发起方在外层流写一个选择字节（`0` 中转、`1` 直连），然后仅在选中承载上开始内层 Noise IK 和 `AUTH`。直连期间外层流只用于授权生命周期；外层关闭即结束直连。空 ACK 直接使用中转，无选择字节。
+
 ## 一致性验证
 
 三端实现都必须通过同一组夹具：

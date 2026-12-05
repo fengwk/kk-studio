@@ -33,6 +33,9 @@ public interface ChatSpaceRelations {
 
   boolean shared(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
+  /** Counts active ChatSpaces visible to the user that share the user's Agent. */
+  int visibleSharedAgentCount(UUID userId, UUID agentId);
+
   boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId);
 
   /** An actorless placement describes scope, not permission. */

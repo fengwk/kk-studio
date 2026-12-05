@@ -47,6 +47,7 @@ enum MessageType {
   TEMP_PUBLICATION_RESULT = 51;
   LOCAL_TURN_CONTROL = 70;
   LOCAL_TURN_RESULT = 71;
+  RELAY_RTC_SIGNAL = 100;
 }
 
 enum ImageInputTier {
@@ -131,6 +132,16 @@ message TempPublicationResult {
   optional string receipt_id = 2;
 }
 
+// Non-trickle ICE: the SDP contains all gathered candidates. This is
+// scoped to an already admitted relay; no ticket secret appears in signaling.
+message RelayRtcSignal {
+  string ticket_ref = 1;
+  oneof description {
+    string offer = 2;
+    string answer = 3;
+  }
+}
+
 message Envelope {
   MessageType message_type = 1;
   optional string environment_id = 2;
@@ -169,6 +180,7 @@ message Envelope {
     TempPublicationResult temp_publication_result = 51;
     LocalTurnControl local_turn_control = 70;
     LocalTurnResult local_turn_result = 71;
+    RelayRtcSignal relay_rtc_signal = 100;
   }
   reserved 28, 29;
   reserved "resource_download_request", "resource_download_ticket";

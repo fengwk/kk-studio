@@ -127,6 +127,8 @@ Studio → Daemon → code-server 的真实链路入口是
 `-Dkk-studio.it.ide.code-server-release`。可用 `-Dkk-studio.it.ide.records-dir` 指定私有记录目录。
 该入口使用真实控制连接、Web 数据面和浏览器页面，不拦截 `/views`，并以服务端权威快照验证绑定。浏览器 reload、旧 WS 重叠、复制 tab 与 BFCache 等场景必须使用同一真实浏览器入口验证；只有实际完成并报告的场景才算覆盖，不预设或编造用例数。显式给出无效 Node、发行目录或 Playwright 路径必须使测试失败，不能降级为 skipped 或本地 stub。
 
+验证同一绑定内普通刷新后的活动编辑器时，使用包含刷新修复的 code-server 构建，按上述命令用 `-Dtest=IdeProductionChainAcceptanceTest#restoresActiveEditorAcrossBrowserReloadsThroughGateway` 定向运行。Chromium 通过 Studio 网关交替激活两个文件，立即刷新，共 20 次；每次确认续用原视图并恢复刷新前的活动编辑器。
+
 验证受管视图到期后的本机草稿恢复时，按上述真实链路命令追加 `-Dkk-studio.it.ide.lease-expiry=true`，并用 `-Dtest=IdeProductionChainAcceptanceTest#preservesDirtyTextForLocalRecoveryWhenLeaseReclaimsView` 定向运行。该用例使用 Daemon 的真实 10 分钟租约：保留有未保存文本的 Chromium 工作台，撤回使用证明，检查到期回收留下完整的本机草稿、宿主原文件不变，且旧入口与原视图的重新绑定请求均被拒绝。
 
 测量 Studio 界面的冷开、第二个新窗和原窗恢复时，在隔离工作树执行 `npm --prefix frontend run build` 和 `env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp test-compile`，再把前端 dist 目录的内容复制到 `web/target/test-classes/static/`。按上述真实链路命令追加 `-Dkk-studio.it.ide.studio-ui=true`，用 `-Dtest=IdeProductionChainAcceptanceTest#observesStudioUiForColdOpenSecondWindowAndOriginalWindowResume` 定向运行。驱动在真实工作区点击开窗与右分栏新窗后，通过工作区菜单（`SpaceMenu`）在同一 Document 与同一 `/ws/client` Mux 连接内切换到另一工作区，再从 `IDE Windows` 对话框点击恢复原窗（保持同一 `viewId`、`browserSessionId` 与单调递增的 usage revision，不触发整页重载，也不发视图预读 `GET`），核对每次绑定的一次阻塞 ACK、一次 PUT 与原生 T4；`studio-ui-timing-*.json` 记录各阶段毫秒数、epoch、连接/文档/读取计数和进程是否复用所需的 PID，不记录浏览器凭据。T0 是界面进入开窗流程的计时点；单次本机样本不作为固定性能门槛。
@@ -467,7 +469,7 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 
 运行分布式用例前执行 `npm --prefix frontend ci` 并将 `JAVA_HOME=/usr/local/opt/jdk21`（或本机 JDK 21 路径）设为环境变量。`distributed.sh up` 为本次运行生成临时 CA 和服务端证书，经受信 HTTPS 申请绑定码，再通过标准输入交给真实 `kk-cli daemon bind`；三张卡片只写入各自的 Daemon 私有卷。普通 HTTP API 默认绑定 loopback `18082`/`18083`，独立 TLS 入口默认绑定 `18482`/`18483`。端口、TLS、named volume 与手动生命周期见[部署与运行](deployment.md#deploydistributed双节点零-app-to-app-网络栈)。
 
-API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 回显。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、旧票据被拒绝和已受理 FILE 流中断，再显式申请新票据验证新路由。运行这两项 L5 回归：
+API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片输入、L3 真实分支、L4 Environment/Tool/approval、L5 双节点分布式。L5 覆盖共享状态、租约路由、数据库断连 fail-closed、优雅排空、进程崩溃/Daemon 重启边界，以及可信中转和租约换主。可信中转用例在节点 A 签发票据，经节点 B 连接目标 Daemon，验证内层 Noise 的 `file` 上传与 Temp 回执。换主用例停止 Daemon C 的原所有者节点，检查新代次 READY、未受理的 relay OPEN 重新签票一次，以及已经受理的 FILE 流中断且不重放。运行这两项 L5 回归：
 
 ```bash
 ./scripts/dev/verify/e2e/run.sh --distributed \
@@ -482,6 +484,8 @@ API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选�
 
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
+
+个人设置的 L1 契约用例 `crud.agent.archive_restore` 验证 Agent 恢复版本和共享计数，`environment.mcp_secret_status` 验证 MCP 已配置状态和秘密值不回显。两项均不依赖模型或 Daemon，可用 `--only` 单独运行。
 
 阅读 case 结果时还需保留两个边界：
 
