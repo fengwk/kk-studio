@@ -1,0 +1,20 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/** Plugin configuration identity frozen by the accepted Canvas Function Run. */
+public record PluginPromptTaskOriginBinding(
+    UUID actorUserId, String pluginId, long configurationRevision, String configurationFingerprint) {
+
+  public PluginPromptTaskOriginBinding {
+    Objects.requireNonNull(actorUserId, "actorUserId");
+    Objects.requireNonNull(pluginId, "pluginId");
+    Objects.requireNonNull(configurationFingerprint, "configurationFingerprint");
+    if (pluginId.isBlank()
+        || configurationRevision < 0
+        || !configurationFingerprint.matches("[0-9a-f]{64}")) {
+      throw new IllegalArgumentException("invalid plugin prompt origin binding");
+    }
+  }
+}
