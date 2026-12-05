@@ -88,6 +88,7 @@ final class ManagedTempPublisher implements ExecutionTempPublisher {
                 execution.actor(),
                 execution.space(),
                 new FileIntent(operationId, execution.cwd(), execution.session(), null, null),
+                null,
                 null));
     try (MuxTransport carrier =
         route.local() ? local.open(target, params) : remote.open(route, target, params)) {

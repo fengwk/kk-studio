@@ -93,7 +93,8 @@ public class ExecutionOperations implements ExecutionCallHandler {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     var args = call.getArgsList();
-    if ("env.exec".equals(call.getOperation()) && isReceipt(args)) {
+    if (("env.exec".equals(call.getOperation()) || "env.cp".equals(call.getOperation()))
+        && isReceipt(args)) {
       return operation.receipt(source, executionId, args);
     }
     var execution =

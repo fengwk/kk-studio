@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserFileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.CopyScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
@@ -125,6 +126,45 @@ public final class RelayGrants {
             scope);
   }
 
+  public Issued issueCopyDaemon(UUID executionId, UUID targetId, CopyScope scope) {
+    var execution = executions.find(executionId).orElse(null);
+    if (execution == null
+        || !scope.executionId().equals(executionId)
+        || !scope.turnId().equals(execution.turnId())
+        || !access.canUseEnv(execution.actor(), targetId, execution.space())
+        || !access.canUseEnv(execution.actor(), scope.otherEndpointId(), execution.space())) {
+      return null;
+    }
+    Daemon source = readyDaemon(execution.environment());
+    Daemon target = readyDaemon(targetId);
+    if (source == null || target == null) {
+      return null;
+    }
+    return tickets.issueCopy(
+        new DaemonSource(source, executionId),
+        execution.actor(),
+        execution.space(),
+        source.publicKey(),
+        target,
+        scope);
+  }
+
+  public boolean allowCopy(CopyScope scope, UUID actor, UUID space, Daemon target) {
+    return isCurrent(target)
+        && target.environmentId().equals(scope.endpointId())
+        && readyDaemon(scope.otherEndpointId()) != null
+        && access.canUseEnv(actor, target.environmentId(), space)
+        && access.canUseEnv(actor, scope.otherEndpointId(), space)
+        && executions
+            .find(scope.executionId())
+            .filter(
+                active ->
+                    active.actor().equals(actor)
+                        && active.space().equals(space)
+                        && active.turnId().equals(scope.turnId()))
+            .isPresent();
+  }
+
   public Grant reserve(String reference, UUID target, Source source) {
     return tickets.reserve(reference, target, source);
   }
@@ -135,6 +175,15 @@ public final class RelayGrants {
       return false;
     }
     if (grant.source() instanceof DaemonSource daemon) {
+      CopyScope copy = grant.copyScope();
+      if (copy != null) {
+        return allowCopy(copy, grant.userId(), grant.spaceId(), grant.target())
+            && isCurrent(daemon.daemon())
+            && executions
+                .find(daemon.executionId())
+                .filter(active -> active.environment().equals(daemon.daemon().environmentId()))
+                .isPresent();
+      }
       ExecScope scope = grant.execScope();
       return scope != null
           && executions
