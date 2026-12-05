@@ -158,8 +158,8 @@ final class PostgresqlCommandStore implements CommandStore {
           insert into harness_thread_command (
               thread_id, sequence, command_type, payload, idempotency_key,
               request_hash, applied_entry_id, stop_request_id,
-              cancelled_at, created_at
-          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?)
+              cancelled_at, created_at, submitted_by
+          ) values (?, ?, ?, cast(? as jsonb), ?, ?, ?, ?, ?, ?, ?)
           """,
           command.threadId(),
           command.sequence(),
@@ -170,7 +170,8 @@ final class PostgresqlCommandStore implements CommandStore {
           command.appliedEntryId(),
           command.stopRequestId(),
           PostgresqlHarnessRows.timestamp(command.cancelledAt()),
-          PostgresqlHarnessRows.timestamp(command.createdAt()));
+          PostgresqlHarnessRows.timestamp(command.createdAt()),
+          command.submittedBy());
       tx.lockResource(LockKey.command(command.threadId(), command.sequence()));
     }
   }
@@ -346,9 +347,10 @@ final class PostgresqlCommandStore implements CommandStore {
         || !stored.idempotencyKey().equals(command.idempotencyKey())
         || !stored.requestHash().equals(command.requestHash())
         || stored.sequence() != command.sequence()
-        || !stored.createdAt().equals(command.createdAt())) {
+        || !stored.createdAt().equals(command.createdAt())
+        || !Objects.equals(stored.submittedBy(), command.submittedBy())) {
       throw new IllegalArgumentException(
-          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt) must not change");
+          "command identity (thread/payload/idempotencyKey/requestHash/sequence/createdAt/submittedBy) must not change");
     }
   }
 }

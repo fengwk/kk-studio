@@ -68,7 +68,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     }
     return requireRuntime()
         .acceptCommands(
-            command,
+            command.withSubmitter(userId),
             (session, commands, copiedEntries, branchSettings) ->
                 prepareUserContents(userId, session.id(), commands, branchSettings));
   }
@@ -89,7 +89,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     AcceptancePreflight preflight =
         (session, commands, copiedEntries, branchSettings) ->
             prepareUserContents(userId, session.id(), commands, branchSettings);
-    return runtime.acceptCommands(command, preflight);
+    return runtime.acceptCommands(command.withSubmitter(userId), preflight);
   }
 
   /**

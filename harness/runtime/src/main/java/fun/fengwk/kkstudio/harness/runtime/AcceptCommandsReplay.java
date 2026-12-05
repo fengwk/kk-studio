@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,7 +36,8 @@ final class AcceptCommandsReplay {
       AcceptCommandsTarget.Thread target,
       List<NewThreadCommand> commands,
       ThreadState thread,
-      boolean cursorFreeBatch) {
+      boolean cursorFreeBatch,
+      UUID submittedBy) {
     List<Optional<ThreadCommand>> existing = new ArrayList<>(commands.size());
     for (NewThreadCommand request : commands) {
       existing.add(tx.commands().findByIdempotencyKey(target.threadId(), request.idempotencyKey()));
@@ -54,7 +56,7 @@ final class AcceptCommandsReplay {
     }
     if (present == existing.size()) {
       return Optional.of(
-          replayThreadBatch(tx, target, commands, thread, existing, cursorFreeBatch));
+          replayThreadBatch(tx, target, commands, thread, existing, cursorFreeBatch, submittedBy));
     }
     return Optional.empty();
   }
@@ -73,7 +75,8 @@ final class AcceptCommandsReplay {
       UUID threadId,
       ThreadState immutable,
       List<NewThreadCommand> requests,
-      String creationRequestHash) {
+      String creationRequestHash,
+      UUID submittedBy) {
     requireCreationRequest(
         sessionId, threadId, creationRequestHash, immutable.sessionId(), immutable);
     // immutable 快照只用于定位 Session；随即按 KEY SHARE Session -> FOR UPDATE Thread 复核。
@@ -84,7 +87,7 @@ final class AcceptCommandsReplay {
             .orElseThrow(
                 () -> DomainException.notFound("thread", "thread " + threadId + " does not exist"));
     requireCreationRequest(sessionId, threadId, creationRequestHash, thread.sessionId(), thread);
-    List<ThreadCommand> ordered = replayInitialCommands(tx, threadId, requests);
+    List<ThreadCommand> ordered = replayInitialCommands(tx, threadId, requests, submittedBy);
     Session session = tx.sessions().find(sessionId).orElseThrow();
     return new AcceptedCommands(
         session, tx.entries().findRoot(sessionId).orElseThrow(), thread, ordered, true, false);
@@ -111,7 +114,10 @@ final class AcceptCommandsReplay {
 
   /** 按请求顺序重放初始命令：idempotencyKey 必须存在且 hash 一致，sequence 必须从 1 连续。 */
   private static List<ThreadCommand> replayInitialCommands(
-      HarnessStore.Transaction tx, UUID threadId, List<NewThreadCommand> requests) {
+      HarnessStore.Transaction tx,
+      UUID threadId,
+      List<NewThreadCommand> requests,
+      UUID submittedBy) {
     List<ThreadCommand> ordered = new ArrayList<>(requests.size());
     for (NewThreadCommand request : requests) {
       ThreadCommand existing =
@@ -125,14 +131,7 @@ final class AcceptCommandsReplay {
                               + threadId
                               + " is missing idempotencyKey "
                               + request.idempotencyKey()));
-      if (!existing.requestHash().equals(request.requestHash())) {
-        throw conflict(
-            HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
-            "idempotencyKey "
-                + request.idempotencyKey()
-                + " is reused with a different request hash on thread "
-                + threadId);
-      }
+      requireReplayIdentity(request, existing, submittedBy);
       ordered.add(existing);
     }
     for (int i = 0; i < ordered.size(); i++) {
@@ -157,19 +156,13 @@ final class AcceptCommandsReplay {
       List<NewThreadCommand> commands,
       ThreadState thread,
       List<Optional<ThreadCommand>> found,
-      boolean cursorFreeBatch) {
+      boolean cursorFreeBatch,
+      UUID submittedBy) {
     List<ThreadCommand> ordered = new ArrayList<>(found.size());
     for (int i = 0; i < found.size(); i++) {
       ThreadCommand existing = found.get(i).orElseThrow();
       NewThreadCommand request = commands.get(i);
-      if (!existing.requestHash().equals(request.requestHash())) {
-        throw conflict(
-            HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
-            "idempotencyKey "
-                + request.idempotencyKey()
-                + " is reused with a different request hash on thread "
-                + target.threadId());
-      }
+      requireReplayIdentity(request, existing, submittedBy);
       ordered.add(existing);
     }
     long firstSequence = ordered.getFirst().sequence();
@@ -200,6 +193,16 @@ final class AcceptCommandsReplay {
         List.copyOf(ordered),
         true,
         false);
+  }
+
+  private static void requireReplayIdentity(
+      NewThreadCommand request, ThreadCommand existing, UUID submittedBy) {
+    if (!Objects.equals(existing.submittedBy(), submittedBy)
+        || !existing.requestHash().equals(request.requestHash())) {
+      throw conflict(
+          HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
+          "idempotencyKey " + request.idempotencyKey() + " does not match the accepted request");
+    }
   }
 
   private static DomainException conflict(HarnessConflictReason reason, String message) {
