@@ -195,8 +195,11 @@ describe('Windows installer security: card isolation, credentials and task owner
       'daemon.lock',
       'install.lock',
       'last-operation.json',
-      'Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop',
+      'Remove-CardDataItem -Item $item',
     ])
+    const item = functionBody('Remove-CardDataItem')
+    assertInOrder(item, 'ReparsePoint', '[IO.Directory]::Delete($Item.FullName, $false)', 'return', 'Get-ChildItem')
+    assertIncludesNone(item, ['-Recurse'])
     assertInOrder(functionBody('Invoke-Main'), 'Remove-CardData', 'Write-LastOperation -Result "succeeded"')
   })
 

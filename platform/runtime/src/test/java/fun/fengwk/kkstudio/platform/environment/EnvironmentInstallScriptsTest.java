@@ -70,7 +70,7 @@ class EnvironmentInstallScriptsTest {
     String command =
         EnvironmentInstallScripts.uninstall(ENV_ID, DaemonOperatingSystem.LINUX, RELEASE);
 
-    assertTrue(command.contains("uninstall --environment-id '" + ENV_ID + "'"));
+    assertTrue(command.contains("uninstall --env '" + ENV_ID + "'"));
     assertTrue(command.contains("/v3.0.0/scripts/daemon/install.sh"));
     assertFalse(command.contains("kk-cli daemon bind"));
   }

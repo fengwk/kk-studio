@@ -756,9 +756,8 @@ function Assert-OptionSet {
         [Parameter(Mandatory = $true)][string] $ForCommand,
         [Parameter(Mandatory = $true)][AllowEmptyCollection()][string[]] $Allowed
     )
-    foreach ($name in $script:InvocationParameters.Keys) {
-        if ($name -eq "Command") { continue }
-        if ($Allowed -notcontains $name) {
+    foreach ($name in ($script:InstallParameterNames + "DeleteCardData")) {
+        if ($script:InvocationParameters.ContainsKey($name) -and $Allowed -notcontains $name) {
             Throw-Failure "$ForCommand does not accept -$name"
         }
     }
@@ -1160,17 +1159,26 @@ function Remove-InstalledProgramFromUserPath {
     Remove-Item -LiteralPath $script:PathEntryMarker -Force
 }
 
+function Remove-CardDataItem {
+    param([Parameter(Mandatory = $true)][IO.FileSystemInfo] $Item)
+    if ($Item.PSIsContainer) {
+        # A directory junction is removed without ever enumerating its target, including in PS 5.1.
+        if (($Item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            [IO.Directory]::Delete($Item.FullName, $false)
+            return
+        }
+        foreach ($child in @(Get-ChildItem -LiteralPath $Item.FullName -Force -ErrorAction Stop)) {
+            Remove-CardDataItem -Item $child
+        }
+    }
+    Remove-Item -LiteralPath $Item.FullName -Force -ErrorAction Stop
+}
+
 function Remove-CardData {
-    # Keep lock files and the result record while the kernel install lock is held; removing the
-    # locked directory would permit a concurrent operation to open a replacement lock inode.
-    foreach ($item in @(Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force)) {
+    # Keep the lock paths and result record until the operation has finished.
+    foreach ($item in @(Get-ChildItem -LiteralPath $script:EnvironmentRoot -Force -ErrorAction Stop)) {
         if (@("daemon.lock", "install.lock", "last-operation.json") -contains $item.Name) { continue }
-        if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
-            Remove-Item -LiteralPath $item.FullName -Force -ErrorAction Stop
-        }
-        else {
-            Remove-Item -LiteralPath $item.FullName -Recurse -Force -ErrorAction Stop
-        }
+        Remove-CardDataItem -Item $item
     }
 }
 
@@ -1402,7 +1410,8 @@ function Invoke-Main {
         if ($script:HelperHeld) {
             # 先清理受管暂存，再写成功结果；任何真实清理或记录错误都不能宣称成功。
             Remove-WorkDirectory
-            if ($code -eq 0 -and $Command -eq "uninstall" -and $DeleteCardData) {
+            if (-not $script:CleanupFailed -and $code -eq 0 -and $Command -eq "uninstall" -and $DeleteCardData) {
+                $script:PhaseCode = "cleanup"
                 Remove-CardData
             }
             if ($script:CleanupFailed) {
