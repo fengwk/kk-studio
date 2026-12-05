@@ -166,6 +166,20 @@ public record ThreadState(
         now);
   }
 
+  /** Reserves one input on an execution root; a handoff clears YOLO in the same version. */
+  public ThreadState acceptTurnInput(boolean clearYolo, Instant now) {
+    if (parentThreadId != null) {
+      throw new IllegalArgumentException("explicit turn input requires the execution root");
+    }
+    return copy(
+        headEntryId,
+        ThreadExecutionControl.RUNNABLE,
+        inputThroughSequence,
+        Math.addExact(nextCommandSequence, 1L),
+        yoloEnabled && !clearYolo,
+        now);
+  }
+
   /**
    * 在一个原子步骤中推进 head Entry cursor，恒保留当前冻结的 YOLO runtime policy 与输入水位（不接受外部传入值，杜绝 terminal / resolver
    * 提交路径写入过期策略）；{@code version} 严格 +1。
@@ -280,6 +294,17 @@ public record ThreadState(
       ThreadExecutionControl executionControl,
       long inputThroughSequence,
       long nextCommandSequence,
+      Instant now) {
+    return copy(
+        headEntryId, executionControl, inputThroughSequence, nextCommandSequence, yoloEnabled, now);
+  }
+
+  private ThreadState copy(
+      UUID headEntryId,
+      ThreadExecutionControl executionControl,
+      long inputThroughSequence,
+      long nextCommandSequence,
+      boolean yoloEnabled,
       Instant now) {
     ThreadState next =
         new ThreadState(

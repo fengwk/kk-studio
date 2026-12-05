@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.api.history;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
@@ -29,8 +30,30 @@ public record TurnStartPayload(
     Integer maxOutputTokens,
     CompactionStart compaction,
     ExecutionSelection executedSelection,
-    TurnCapabilities capabilities)
+    TurnCapabilities capabilities,
+    TurnIdentity identity)
     implements EntryPayload {
+
+  public TurnStartPayload(
+      TurnStartReason reason,
+      BranchSettings settings,
+      UUID ownerThreadId,
+      Integer contextWindow,
+      Integer maxOutputTokens,
+      CompactionStart compaction,
+      ExecutionSelection executedSelection,
+      TurnCapabilities capabilities) {
+    this(
+        reason,
+        settings,
+        ownerThreadId,
+        contextWindow,
+        maxOutputTokens,
+        compaction,
+        executedSelection,
+        capabilities,
+        null);
+  }
 
   /** 候补 path / rejected turn：contextWindow 与 maxOutputTokens 尚未补齐，无压缩元数据与冻结能力。 */
   public TurnStartPayload(TurnStartReason reason, BranchSettings settings, UUID ownerThreadId) {

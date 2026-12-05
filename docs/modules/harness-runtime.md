@@ -84,7 +84,9 @@ tree 锁只用于结构或跨 Thread 的写操作（spawn、Stop、删除、fork
 
 ## 命令邮箱
 
-`acceptCommands` 接收一批有序命令与一个 sealed target：
+内核的 `submitTurn` 在既有执行根上区分两个意图：`TurnCommand.Start` 比较预期 head，并在执行根锁内拒绝忙碌的根；`TurnCommand.Append` 只能由目标活动回合的 Actor 提交，排队到后续回合，不能替换 Agent。平台先完成授权和放置、Agent 快照解析，再把结果作为值传入。接受事务写入命令、冻结的回合身份与 Work；`TURN_START` 沿用同一份身份，继续推理沿用逻辑回合 ID。回执由 Session、Thread、命令序号与目标回合 ID 组成，精确重放不运行附件物化。`setTurnYolo` 在执行根锁内复核目标回合与 Actor；新 Actor 接手时，开轮事务关闭 YOLO。
+
+现有 HTTP 批命令通过 `acceptCommands`；该入口接收一批有序命令与一个 sealed target：
 
 - `NEW_ROOT_SESSION`：调用方预分配 Session/Thread ID，同一事务创建 Session、ROOT、Thread、Commands 与 THREAD Work；同一 `threadId` 携带相同创建哈希为精确重放，不同哈希为 `THREAD_ID_REUSED`。
 - `THREAD`：续写既有 Thread。精确的有序重放先于一切游标与 preflight 准入；单条纯 `USER_MESSAGE` 不带游标、按锁内邮箱尾部入队，其它批次必须携带 `expectedHeadEntryId` 与 `expectedNextCommandSequence` 并精确匹配（不匹配为 `STALE_COMMAND_CURSOR`）。

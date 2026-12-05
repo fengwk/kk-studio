@@ -18,6 +18,9 @@ import fun.fengwk.kkstudio.harness.api.ThreadTreeNode;
 import fun.fengwk.kkstudio.harness.api.ToolApprovalCommand;
 import fun.fengwk.kkstudio.harness.api.ToolInputAcceptance;
 import fun.fengwk.kkstudio.harness.api.ToolInputSubmissionCommand;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
@@ -162,6 +165,24 @@ public final class HarnessRuntime {
   public AcceptedCommands acceptCommands(
       AcceptCommandsCommand command, AcceptancePreflight preflight) {
     return acceptCommandsControl.acceptCommands(command, preflight);
+  }
+
+  /** Accepts explicit authorized input against an execution root. */
+  public TurnReceipt submitTurn(TurnCommand command, AcceptancePreflight preflight) {
+    return store.transaction(tx -> TurnAdmission.submit(tx, command, preflight, driverRegistry));
+  }
+
+  /**
+   * Internal pre-read for platform authorization; writes still revalidate the target under the
+   * lock.
+   */
+  public Optional<TurnIdentity> findActiveTurn(UUID rootThreadId) {
+    return store.readSnapshot(
+        tx ->
+            tx.threads()
+                .find(rootThreadId)
+                .filter(thread -> thread.id().equals(thread.rootThreadId()))
+                .flatMap(thread -> Optional.ofNullable(TurnAdmission.current(tx, thread))));
   }
 
   /**
@@ -456,9 +477,24 @@ public final class HarnessRuntime {
    * 推进不会拒绝本次写入，最后一次序列化写入生效。本操作绝不唤醒 processors，也不改写已冻结的 WAITING_APPROVAL、不回答问卷、不回滚已派发的工具。
    */
   public ThreadState setThreadYolo(SetThreadYoloCommand command) {
+    return updateThreadYolo(command, null, null);
+  }
+
+  /** Sets the root switch only while the caller owns the specified accepted turn. */
+  public ThreadState setTurnYolo(UUID threadId, UUID turnId, UUID actorId, boolean enabled) {
+    return updateThreadYolo(
+        new SetThreadYoloCommand(threadId, enabled),
+        Objects.requireNonNull(turnId, "turnId"),
+        Objects.requireNonNull(actorId, "actorId"));
+  }
+
+  private ThreadState updateThreadYolo(SetThreadYoloCommand command, UUID turnId, UUID actorId) {
     Objects.requireNonNull(command, "command");
     return store.transaction(
         tx -> {
+          if (turnId != null) {
+            ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
+          }
           ThreadState thread =
               tx.threads()
                   .lock(command.threadId())
@@ -472,6 +508,9 @@ public final class HarnessRuntime {
                 "thread "
                     + command.threadId()
                     + " follows its execution root and does not own a yolo switch");
+          }
+          if (turnId != null) {
+            TurnAdmission.requireActor(tx, thread, turnId, actorId);
           }
           if (thread.yoloEnabled() == command.enabled()) {
             return thread;

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.harness.runtime.processor;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.SetEnvironmentCommandPayload;
@@ -12,6 +13,7 @@ import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
 import fun.fengwk.kkstudio.harness.api.history.CustomMessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
@@ -74,18 +76,24 @@ final class TurnPlanBuilder {
 
     List<ThreadCommand> consumedCommands =
         consumedCommands(reason, plannedCommands, pendingNotificationInput);
+    TurnIdentity identity = identityForTurn(sourcePath, reason, consumedCommands);
+    if (reason == TurnStartReason.INPUT && consumedCommands.size() < plannedCommands.size()) {
+      cutoffSequence = plannedCommands.get(consumedCommands.size()).sequence() - 1;
+    }
     BranchSettings settings =
-        plannedSettings(
-            threadId,
-            sourcePath.baseSettings(),
-            consumedCommands,
-            childThread,
-            rootEnvironmentName);
+        identity != null
+            ? identity.agent().settings()
+            : plannedSettings(
+                threadId,
+                sourcePath.baseSettings(),
+                consumedCommands,
+                childThread,
+                rootEnvironmentName);
     UUID sessionId = sourcePath.root().sessionId();
     CandidateEntries candidates =
         new CandidateEntries(sessionId, sourcePath.head().id(), idAllocator, now);
     UUID turnStartEntryId =
-        appendTurnStart(candidates, sourcePath, reason, settings, threadId, preparation);
+        appendTurnStart(candidates, sourcePath, reason, settings, threadId, preparation, identity);
     Map<Long, UUID> appliedEntryIds =
         appendConsumedCommands(candidates, reason, consumedCommands, turnStartEntryId);
     return new TurnPlan(
@@ -109,7 +117,18 @@ final class TurnPlanBuilder {
       List<ThreadCommand> plannedCommands,
       boolean pendingNotificationInput) {
     List<ThreadCommand> consumedCommands = new ArrayList<>();
+    UserMessageCommandPayload firstExplicitInput = null;
     for (ThreadCommand command : plannedCommands) {
+      if (reason == TurnStartReason.INPUT
+          && command.payload() instanceof UserMessageCommandPayload message
+          && message.identity() != null) {
+        if (firstExplicitInput != null
+            && (firstExplicitInput.appendToTurnId() == null
+                || !firstExplicitInput.appendToTurnId().equals(message.appendToTurnId()))) {
+          break;
+        }
+        firstExplicitInput = message;
+      }
       if (isConsumed(reason, command)) {
         consumedCommands.add(command);
       }
@@ -138,6 +157,24 @@ final class TurnPlanBuilder {
     return settings;
   }
 
+  private static TurnIdentity identityForTurn(
+      EntryPath sourcePath, TurnStartReason reason, List<ThreadCommand> consumedCommands) {
+    if (reason == TurnStartReason.INPUT) {
+      for (ThreadCommand command : consumedCommands) {
+        if (command.payload() instanceof UserMessageCommandPayload message
+            && message.identity() != null) {
+          return message.identity();
+        }
+      }
+    } else if (reason == TurnStartReason.CONTINUATION) {
+      Entry previous = EntryCurrentState.from(sourcePath).referencedTurnStartEntry();
+      if (previous != null && previous.payload() instanceof TurnStartPayload start) {
+        return start.identity();
+      }
+    }
+    return null;
+  }
+
   /** INPUT 先追加历史规范化 suffix，再追加挂在 suffix 末尾的 TURN_START。 */
   private static UUID appendTurnStart(
       CandidateEntries candidates,
@@ -145,7 +182,8 @@ final class TurnPlanBuilder {
       TurnStartReason reason,
       BranchSettings settings,
       UUID threadId,
-      CompactionPreparation preparation) {
+      CompactionPreparation preparation,
+      TurnIdentity identity) {
     if (reason == TurnStartReason.INPUT) {
       candidates.appendNormalization(sourcePath);
     }
@@ -157,7 +195,9 @@ final class TurnPlanBuilder {
             null,
             null,
             preparation == null ? null : preparation.pendingStart(),
-            null));
+            null,
+            null,
+            identity));
   }
 
   /** 消息与通知按 consumed 顺序追加并记录 applied Entry；设置类命令的 applied 坐标回落到 TURN_START。 */
