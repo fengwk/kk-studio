@@ -1,5 +1,6 @@
-package fun.fengwk.kkstudio.web.events.postgresql;
+package fun.fengwk.kkstudio.platform.settings;
 
+import static fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport.POSTGRES;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -12,11 +13,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.settings.SystemSettings;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsRepository;
-import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.platform.persistence.test.PostgresSpringTestSupport;
 
 import javax.sql.DataSource;
 
@@ -34,7 +31,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * PostgreSQL 语义：提交的 version 推进投递通知并刷新快照；回滚事务绝不投递通知（用随后一条已提交控制通知作为投递屏障）；断连期间提交的变更没有投递路径，只能靠 listener
  * 重连 resync 补齐。测试不 mock {@code pg_notify}，也不修改生产 wiring。
  */
-class SystemSettingsChangedNotificationIntegrationTest extends WebPostgresTestSupport {
+class SystemSettingsChangedNotificationIntegrationTest extends PostgresSpringTestSupport {
 
   private static final Duration LOOP_POLL_INTERVAL = Duration.ofMillis(50);
   private static final Duration LOOP_RECONNECT_BACKOFF = Duration.ofMillis(20);
@@ -165,7 +162,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends WebPostgresTestSu
     // Another node owns its LISTEN connections; don't consume the application's bounded pool.
     var listenerSource =
         new SimpleDriverDataSource(
-            new Driver(), sharedJdbcUrl(), sharedJdbcUsername(), sharedJdbcPassword());
+            new Driver(), POSTGRES.getJdbcUrl(), POSTGRES.getUsername(), POSTGRES.getPassword());
     OtherNode node = new OtherNode(listenerSource, systemSettingsRepository, record.settings());
     try {
       node.start();
@@ -234,7 +231,7 @@ class SystemSettingsChangedNotificationIntegrationTest extends WebPostgresTestSu
           new PostgresNotificationBus(
               dataSource, () -> LOOP_POLL_INTERVAL, () -> LOOP_RECONNECT_BACKOFF);
       bus.subscribe(
-          SystemSettingsChangeHandler.CHANNEL,
+          SystemSettingsChangeNotifier.TOPIC,
           payload -> {
             deliveredPayloads.add(payload);
             changeHandler.onNotification(payload);

@@ -47,7 +47,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
   void committedCasNotifiesWithDecimalVersionAndUncommittedIsInvisible() throws Exception {
     try (Connection listener = newConnection();
         Statement statement = listener.createStatement()) {
-      statement.execute("listen " + SystemSettingsChangeHandler.CHANNEL);
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
       TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
@@ -70,7 +70,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
   void rolledBackCasIsSilent() throws Exception {
     try (Connection listener = newConnection();
         Statement statement = listener.createStatement()) {
-      statement.execute("listen " + SystemSettingsChangeHandler.CHANNEL);
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
       TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
@@ -94,7 +94,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
   void staleRepositoryCasIsSilent() throws Exception {
     try (Connection listener = newConnection();
         Statement statement = listener.createStatement()) {
-      statement.execute("listen " + SystemSettingsChangeHandler.CHANNEL);
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
       TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
@@ -115,7 +115,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
 
     try (Connection listener = newConnection();
         Statement statement = listener.createStatement()) {
-      statement.execute("listen " + SystemSettingsChangeHandler.CHANNEL);
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
       TransactionTemplate tx = new TransactionTemplate(transactionManager);
 
@@ -151,7 +151,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
     long versionBefore = currentVersion();
     try (Connection listener = newConnection();
         Statement statement = listener.createStatement()) {
-      statement.execute("listen " + SystemSettingsChangeHandler.CHANNEL);
+      statement.execute("listen " + SystemSettingsChangeNotifier.TOPIC);
       PGConnection pg = listener.unwrap(PGConnection.class);
 
       assertThrows(
@@ -182,7 +182,7 @@ class SystemSettingsChangeNotificationIntegrationTest extends PostgresSpringTest
   private static void assertNotification(PGConnection pg, String expectedPayload) {
     List<PGNotification> notifications = drain(pg, 2000);
     assertEquals(1, notifications.size());
-    assertEquals(SystemSettingsChangeHandler.CHANNEL, notifications.get(0).getName());
+    assertEquals(SystemSettingsChangeNotifier.TOPIC, notifications.get(0).getName());
     assertEquals(expectedPayload, notifications.get(0).getParameter());
   }
 

@@ -60,6 +60,8 @@ PluginResourceGateway 留在 Harness 组合内，因为它需要 Harness 会话�
 | PluginCatalogRuntime | 唯一拥有当前快照与插件实例，关闭禁止新租用，已有租用释放后回收实例 |
 | PluginCatalogRefresher | 启动立即对账，周期与通知合并排队；停止后不开始待执行对账，有界等待在途任务，前代退出前禁止重启 |
 
+Web 通过 `NotificationBus` 订阅 [`system_settings_changed`](platform.md#notificationbus)。收到提示或总线重连时，先回读系统设置快照，再同步本节点已启用的 Daemon Server；版本 payload 不作为配置事实。
+
 ## HTTP 入口
 
 JSON Controller 的成功响应直接返回资源，status 与业务结果对齐；

@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketResponse;
@@ -18,6 +19,10 @@ import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.ToStringSerializer;
+
+import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
+
+import java.time.Duration;
 
 /**
  * Platform 模块的 Spring Boot 测试入口。
@@ -49,6 +54,13 @@ public class PlatformTestApplication {
         .disable(DateTimeFeature.READ_DATE_TIMESTAMPS_AS_NANOSECONDS)
         .addModule(longToStringModule)
         .build();
+  }
+
+  /** 使用真实事务通知发布器，使 settings 写入与通知共用 PostgreSQL 事务。 */
+  @Bean
+  PostgresNotificationBus testNotificationBus(JdbcTemplate jdbc) {
+    return new PostgresNotificationBus(
+        jdbc, () -> Duration.ofMillis(100), () -> Duration.ofMillis(100));
   }
 
   @Bean
