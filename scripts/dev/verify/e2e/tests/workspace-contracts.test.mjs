@@ -18,7 +18,7 @@ const STALE_DELAY = '2504'
 function createSettingsWorld(backendNetwork) {
   let version = 7n
   const state = {
-    tool: { permission: { bash: [{ pattern: '*', action: 'ASK' }] }, maxOutputMib: 16 },
+    tool: { permission: { shell: [{ pattern: '*', action: 'ASK' }] }, maxOutputMib: 16 },
     aiRuntime: {
       retryMaxRetries: 3,
       retryBackoffStrategy: 'EXPONENTIAL',

@@ -43,8 +43,8 @@ public class SystemSettingsControllerTest extends WebPostgresTestSupport {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.version").value("0"))
         .andExpect(jsonPath("$.tool.modelGatewayBusyRetryMillis").value("5000"))
-        .andExpect(jsonPath("$.tool.permission['bash'][0].pattern").value("*"))
-        .andExpect(jsonPath("$.tool.permission['bash'][0].action").value("ask"))
+        .andExpect(jsonPath("$.tool.permission['shell'][0].pattern").value("*"))
+        .andExpect(jsonPath("$.tool.permission['shell'][0].action").value("ask"))
         .andExpect(jsonPath("$.aiRuntime.retryBackoffStrategy").value("EXPONENTIAL"))
         .andExpect(jsonPath("$.aiRuntime.retryMaxRetries").value(3))
         // 压缩模型默认未配置（可空引用在 wire 上省略）；回复预留默认 16,384。

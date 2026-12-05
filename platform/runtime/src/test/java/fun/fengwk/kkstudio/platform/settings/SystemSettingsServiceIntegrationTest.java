@@ -32,8 +32,8 @@ public class SystemSettingsServiceIntegrationTest extends PostgresSpringTestSupp
     assertNotNull(dto.getUpdatedAt());
     assertEquals(
         systemSettingsCodec.toSections(SystemSettingsTestFixture.DEFAULT), sectionsOf(dto));
-    assertTrue(dto.getTool().getPermission().containsKey("bash"));
-    assertEquals("ask", dto.getTool().getPermission().get("bash").get(0).getAction());
+    assertTrue(dto.getTool().getPermission().containsKey("shell"));
+    assertEquals("ask", dto.getTool().getPermission().get("shell").get(0).getAction());
   }
 
   @Test

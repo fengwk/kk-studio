@@ -69,8 +69,8 @@ test('report artifacts never repeat the 12KiB payload', () => {
           error: null,
           turnStarted: true,
           costKnown: true,
-          toolOrder: ['find', 'grep', 'read', 'edit', 'bash', 'write'],
-          toolCounts: { find: 1, grep: 1, read: 1, edit: 1, bash: 1, write: 1 },
+          toolOrder: ['find', 'grep', 'read', 'edit', 'shell', 'write'],
+          toolCounts: { find: 1, grep: 1, read: 1, edit: 1, shell: 1, write: 1 },
           metrics,
           tests: { precheck: 'expected-fail-confirmed', postcheck: 'pass', diffCheck: 'pass' },
         },
@@ -100,7 +100,7 @@ test('report artifacts never repeat the 12KiB payload', () => {
     const summary = JSON.parse(readFileSync(path.join(runDir, 'summary.json'), 'utf8'))
     assert.deepEqual(summary.configuration.toolNames, TOOL_NAMES)
     const report = readFileSync(path.join(runDir, 'report.md'), 'utf8')
-    assert.match(report, /Model-visible tool names: `read, write, edit, bash, grep, find`/)
+    assert.match(report, /Model-visible tool names: `read, write, edit, shell, grep, find`/)
     assert.match(
       report,
       /Models: `minimax\/MiniMax-M2\.7`, `minimax\/MiniMax-M3-Responses`; variant `high`/,

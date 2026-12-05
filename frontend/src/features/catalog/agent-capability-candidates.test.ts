@@ -26,16 +26,16 @@ function tool(name: string, description: string): ToolCatalogEntryDTO {
 describe('agent-capability-candidates', () => {
   it('stores tool names as values and names', () => {
     const tools = [
-      tool('bash', 'shell'),
-      tool('bash', 'duplicate'),
+      tool('shell', 'shell'),
+      tool('shell', 'duplicate'),
       tool('read', 'files'),
     ]
 
     expect(buildToolCandidates(tools)).toEqual([
-      { value: 'bash', name: 'bash', description: 'shell', group: 'BUILTIN' },
+      { value: 'shell', name: 'shell', description: 'shell', group: 'BUILTIN' },
       { value: 'read', name: 'read', description: 'files', group: 'BUILTIN' },
     ])
-    expect(buildToolCandidates(tools).map((item) => item.name)).toEqual(['bash', 'read'])
+    expect(buildToolCandidates(tools).map((item) => item.name)).toEqual(['shell', 'read'])
     expect(buildToolCandidates(tools)[0]).not.toHaveProperty('source')
   })
 
@@ -75,12 +75,12 @@ describe('agent-capability-candidates', () => {
 
   it('retains selected orphans for tools/subagents without overwriting available candidates', () => {
     const candidates = [
-      { value: 'bash', name: 'bash', description: 'shell' },
+      { value: 'shell', name: 'shell', description: 'shell' },
       { value: 'read', name: 'read', description: null },
     ]
 
-    expect(withSelectedOrphans(candidates, ['bash', 'missing', '  '])).toEqual([
-      { value: 'bash', name: 'bash', description: 'shell' },
+    expect(withSelectedOrphans(candidates, ['shell', 'missing', '  '])).toEqual([
+      { value: 'shell', name: 'shell', description: 'shell' },
       { value: 'read', name: 'read', description: null },
       {
         value: 'missing',

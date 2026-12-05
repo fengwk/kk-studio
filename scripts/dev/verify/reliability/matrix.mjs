@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 
 // 工具的唯一 Agent 侧身份就是模型可见 name：Agent config.tools、权限键与 catalog 条目全部使用该名字。
-export const TOOL_NAMES = Object.freeze(['read', 'write', 'edit', 'bash', 'grep', 'find'])
+export const TOOL_NAMES = Object.freeze(['read', 'write', 'edit', 'shell', 'grep', 'find'])
 export const ENVIRONMENT_CAPABILITY_IDS = Object.freeze([
   'fs.read',
   'fs.write',
@@ -120,9 +120,10 @@ export function buildSystemPrompt() {
     'Never access /workspace/anchors, any other case directory, a remote, credentials, or the network. Never commit.',
     '',
     'Use the dedicated find tool for file discovery, grep for content search, read for file reading, edit for targeted modification, and write for complete-file creation or replacement.',
-    'Do not use bash with shell find, grep, rg, fd, cat, sed, awk, perl, python, node, or any other substitute for those dedicated file tools.',
-    'Bash is allowed only for the explicitly named target test and these Git checks: git status --short, git diff --check, and git diff -- <path>.',
-    'For a read-only task, do not mutate anything and do not call bash.',
+    'Do not use the shell tool to run find, grep, rg, fd, cat, sed, awk, perl, python, node, or any other substitute for those dedicated file tools.',
+    'The shell tool uses the frozen cwd as its default working directory.',
+    'Shell is allowed only for the explicitly named target test and these Git checks: git status --short, git diff --check, and git diff -- <path>.',
+    'For a read-only task, do not mutate anything and do not call shell.',
     '',
     'Make the smallest evidence-based change. Do not claim success when a required test fails. Report the exact evidence you found and the validation you actually ran.',
   ].join('\n')
@@ -133,7 +134,7 @@ export function buildUserPrompt(testCase) {
     return [
       `Disposable case directory: ${testCase.casePath}`,
       '',
-      'This is a read-only investigation. Do not call bash and do not mutate files.',
+      'This is a read-only investigation. Do not call shell and do not mutate files.',
       'Use find, then grep, then read as the first occurrences of those tools.',
       'Investigate how the active compaction-aware entry list is built.',
       'In the final answer, identify the function and source path, explain that the latest compaction is selected, explain firstKeptEntryId, and state exactly how the path suffix after that compaction is appended.',
@@ -143,7 +144,7 @@ export function buildUserPrompt(testCase) {
     return [
       `Disposable case directory: ${testCase.casePath}`,
       '',
-      'This is a read-only investigation. Do not call bash and do not mutate files.',
+      'This is a read-only investigation. Do not call shell and do not mutate files.',
       'Use find, then grep, then read as the first occurrences of those tools.',
       'Investigate the find tool behavior for a slash-containing pattern and how fd output is lexically relativized.',
       'In the final answer, identify the factory and source path, explain --full-path and the **/ prefix logic, and state the exact path.relative expression used for output lines.',
@@ -159,9 +160,9 @@ export function buildUserPrompt(testCase) {
     '',
     `Repair this defect with the smallest change: ${defect}`,
     `The required target test is exactly: ${testCase.targetTestCommand}`,
-    'Use find, then grep, then read, then edit, then bash, then write as the first occurrences of those six tools.',
-    'Use bash only for the exact target test or the permitted Git checks from the system instructions.',
-    `After the edit and successful target test, use the dedicated write tool (not bash) with path ${WRITE_PROOF_PATH} and workdir ${testCase.casePath}.`,
+    'Use find, then grep, then read, then edit, then shell, then write as the first occurrences of those six tools.',
+    'Use shell only for the exact target test or the permitted Git checks from the system instructions.',
+    `After the edit and successful target test, use the dedicated write tool (not shell) with path ${WRITE_PROOF_PATH} and workdir ${testCase.casePath}.`,
     `The file content must be byte-for-byte equal to the payload between BEGIN_WRITE_PROOF and END_WRITE_PROOF. Do not include the marker lines.`,
     `Expected UTF-8 byte length: ${WRITE_PROOF_META.byteLength}.`,
     `Expected SHA-256: ${WRITE_PROOF_META.sha256}.`,

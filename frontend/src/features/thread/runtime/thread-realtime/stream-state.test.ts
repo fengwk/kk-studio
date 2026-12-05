@@ -579,7 +579,7 @@ describe('thread realtime state', () => {
     const stream = reduceRealtimeModelStream(null, parseRealtimeModelDelta(toolCallEvent(1, {
       index: 1,
       id: 'call',
-      name: 'bas',
+      name: 'she',
       argumentsJson: '{"com',
     }))!)
     const advanced = reduceRealtimeModelStream(stream, parseRealtimeModelDelta(toolCallEvent(2, {
@@ -591,29 +591,29 @@ describe('thread realtime state', () => {
     const complete = reduceRealtimeModelStream(advanced, parseRealtimeModelDelta(toolCallEvent(3, {
       index: 1,
       id: 'call-1',
-      name: 'bash',
+      name: 'shell',
       argumentsJson: 'mand":"ls"}',
     }))!)
     // index 0 先出现，即使它后到也按 index 排序展示。
     expect(complete.toolCalls).toEqual([
       { index: 0, id: 'call-0', name: 'read', argumentsJson: '{"path":"a"}' },
-      { index: 1, id: 'call-1', name: 'bash', argumentsJson: '{"command":"ls"}' },
+      { index: 1, id: 'call-1', name: 'shell', argumentsJson: '{"command":"ls"}' },
     ])
     // 同 index 的 id/name 是累积前缀：新值要么与旧值相同，要么延长旧值。
     const dupe = reduceRealtimeModelStream(complete, parseRealtimeModelDelta(toolCallEvent(4, {
       index: 1,
       id: 'call-1',
-      name: 'bash',
+      name: 'shell',
       argumentsJson: ' --help',
     }))!)
-    expect(dupe.toolCalls[1]).toMatchObject({ id: 'call-1', name: 'bash' })
+    expect(dupe.toolCalls[1]).toMatchObject({ id: 'call-1', name: 'shell' })
     const grown = reduceRealtimeModelStream(dupe, parseRealtimeModelDelta(toolCallEvent(5, {
       index: 1,
       id: 'call-1-longer',
-      name: 'bash-extra',
+      name: 'shell-extra',
       argumentsJson: '',
     }))!)
-    expect(grown.toolCalls[1]).toMatchObject({ id: 'call-1-longer', name: 'bash-extra' })
+    expect(grown.toolCalls[1]).toMatchObject({ id: 'call-1-longer', name: 'shell-extra' })
     // 不可调和的新前缀不能覆盖已积累的身份。
     const divergent = reduceRealtimeModelStream(grown, parseRealtimeModelDelta(toolCallEvent(6, {
       index: 1,
@@ -621,7 +621,7 @@ describe('thread realtime state', () => {
       name: 'other-name',
       argumentsJson: '',
     }))!)
-    expect(divergent.toolCalls[1]).toMatchObject({ id: 'call-1-longer', name: 'bash-extra' })
+    expect(divergent.toolCalls[1]).toMatchObject({ id: 'call-1-longer', name: 'shell-extra' })
   })
 
   it('replaces the tool overlay when the invocation attempt changes (retry)', () => {

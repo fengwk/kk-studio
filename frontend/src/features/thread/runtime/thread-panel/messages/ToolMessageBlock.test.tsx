@@ -125,11 +125,11 @@ describe('ToolMessageBlock shell', () => {
 
   it('waits statically for the frozen environment and uses invocation state without a task receipt', () => {
     const { container, rerender } = render(<ToolMessageBlock message={message({
-      phase: 'call', toolName: 'bash', invocationStatus: 'READY',
+      phase: 'call', toolName: 'shell', invocationStatus: 'READY',
       requiredEnvironmentId: 'environment-frozen', requiredEnvironmentName: 'archlinux',
       waitingForEnvironment: true, arguments: '{"command":"pwd"}',
     })} />)
-    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('bash · 等待环境 archlinux 上线')
+    expect(container.querySelector('.thread-tool-summary')).toHaveTextContent('shell · 等待环境 archlinux 上线')
     expect(container.querySelector('.animate-spin')).toBeNull()
     rerender(<ToolMessageBlock message={message({
       phase: 'call', toolName: 'task', invocationStatus: 'SUCCEEDED',
@@ -178,8 +178,8 @@ describe('ToolMessageBlock shell', () => {
           message={message({
             phase: 'result',
             status: 'streaming',
-            toolName: 'bash',
-            rendererKey: 'bash',
+            toolName: 'shell',
+            rendererKey: 'shell',
             arguments: '{"command":"npm test"}',
             contents: [text(Array.from({ length: 20 }, (_, index) => `line-${index + 1}`).join('\n'))],
           })}
@@ -321,7 +321,7 @@ describe('ToolMessageBlock shell', () => {
   it('does not offer a toggle when the card has no body to collapse', () => {
     const { container } = render(
       <ToolMessageBlock
-        message={message({ phase: 'call', toolName: 'bash', arguments: '{"command":"pwd"}' })}
+        message={message({ phase: 'call', toolName: 'shell', arguments: '{"command":"pwd"}' })}
       />,
     )
 
@@ -376,8 +376,8 @@ describe('ToolMessageBlock shell', () => {
   })
 })
 
-describe('ToolMessageBlock empty regions: bash', () => {
-  const toolName = 'bash'
+describe('ToolMessageBlock empty regions: shell', () => {
+  const toolName = 'shell'
   it.each([
     ['preparing', { phase: 'call', status: 'streaming' }],
     ['queued', { phase: 'call', invocationStatus: 'READY' }],
@@ -424,7 +424,7 @@ describe('ToolMessageBlock nonempty content', () => {
 
   it.each([false, 0, null])('keeps JSON %s visible', (value) => {
     const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'bash', rendererKey: 'bash', contents: [json(value)],
+      toolName: 'shell', rendererKey: 'shell', contents: [json(value)],
     })} />)
     expect(container.querySelector('.thread-disclosure-preview')).not.toBeNull()
     expect(container.querySelector('.thread-tool-output')?.textContent).toBe(String(value))
@@ -520,8 +520,8 @@ describe('ToolMessageBlock failures', () => {
       <ToolMessageBlock
         message={message({
           phase: 'result',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           status: 'error',
           errorMessage: 'exit code 1',
           contents: [text('npm ERR! missing script: test')],
@@ -577,8 +577,8 @@ describe('ToolMessageBlock failures', () => {
       <ToolMessageBlock
         message={message({
           phase: 'call',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           status: 'error',
           partialErrorText: 'boom',
         })}
@@ -1025,7 +1025,7 @@ describe('ToolMessageBlock per-tool bodies', () => {
     )
   })
 
-  it('fixes the bash preview at the last ten logical lines and puts the full record in details', async () => {
+  it('fixes the shell preview at the last ten logical lines and puts the full record in details', async () => {
     const user = userEvent.setup()
     const output = Array.from({ length: 30 }, (_, index) => `build step ${index + 1}`).join('\n')
     const tail = Array.from({ length: 10 }, (_, index) => `build step ${index + 21}`).join('\n')
@@ -1033,8 +1033,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
       <ToolMessageBlock
         message={message({
           phase: 'call',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           status: 'streaming',
           arguments: '{"command":"npm run build"}',
           partialContents: [text(output)],
@@ -1060,11 +1060,11 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(container.querySelector('.thread-tool-text-preview .thread-tool-output')?.textContent).toBe(tail)
   })
 
-  it('creates no preview region for bash output that has no visible text', () => {
+  it('creates no preview region for shell output that has no visible text', () => {
     const marker = '... [output omitted] ...'
     const omitted = render(<ToolMessageBlock message={message({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       arguments: '{"command":"seq 1 200000"}',
       contents: [text(marker)],
     })} />)
@@ -1076,8 +1076,8 @@ describe('ToolMessageBlock per-tool bodies', () => {
     omitted.unmount()
 
     const blank = render(<ToolMessageBlock message={message({
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       arguments: JSON.stringify({ command: 'printf " \\n "' }),
       contents: [text('   \n  ')],
     })} />)
@@ -1087,13 +1087,13 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(blank.container.querySelector('.thread-tool-output')).toBeNull()
   })
 
-  it('recomputes the collapsed bash tail as streaming output grows', () => {
+  it('recomputes the collapsed shell tail as streaming output grows', () => {
     const log = (count: number) =>
       Array.from({ length: count }, (_, index) => `step-${index + 1}`).join('\n')
     const messageFor = (count: number) => message({
       phase: 'call',
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       status: 'streaming',
       subjectEntryId: null,
       arguments: '{"command":"npm test"}',
@@ -1615,13 +1615,13 @@ describe('ToolMessageBlock per-tool bodies', () => {
 })
 
 describe('ToolMessageBlock resources and approvals', () => {
-  it('keeps bash text in the tail window and every resource in the details', async () => {
+  it('keeps shell text in the tail window and every resource in the details', async () => {
     const user = userEvent.setup()
     const { container } = render(
       <ToolMessageBlock
         message={message({
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           contents: [
             text('before resource'),
             resource({
@@ -1654,8 +1654,8 @@ describe('ToolMessageBlock resources and approvals', () => {
     render(
       <ToolMessageBlock
         message={message({
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           contents: [
             resource({
               type: 'image',
@@ -1697,8 +1697,8 @@ describe('ToolMessageBlock resources and approvals', () => {
     render(
       <ToolMessageBlock
         message={message({
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           contents: [resource({
             type: 'file',
             name: 'manifest.json',
@@ -1721,8 +1721,8 @@ describe('ToolMessageBlock resources and approvals', () => {
     const { container } = render(
       <ToolMessageBlock
         message={message({
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           contents: [
             resource({
               type: 'audio',
@@ -1828,13 +1828,13 @@ describe('ToolMessageBlock resources and approvals', () => {
 })
 
 describe('ToolMessageBlock integrated disclosure boundaries', () => {
-  it('shows an early bash failure outside the tail window in its own slot', async () => {
+  it('shows an early shell failure outside the tail window in its own slot', async () => {
     const user = userEvent.setup()
     const log = [...Array.from({ length: 30 }, (_, i) => `step-${i}`), '[Command exited with code 2.]'].join('\n')
     const tail = log.split('\n').slice(-10).join('\n')
     // 真实投影把失败的所有文本合成 errorMessage：开头不在尾部窗口里，必须另外给出。
     const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'bash', status: 'error', errorMessage: log, contents: [text(log)],
+      toolName: 'shell', status: 'error', errorMessage: log, contents: [text(log)],
     })} />)
 
     const error = container.querySelector('.thread-disclosure-error-slot .thread-tool-error')
@@ -1851,7 +1851,7 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
     expect(container.querySelector('.thread-disclosure-error-slot .thread-tool-error')).toHaveTextContent('step-0')
   })
 
-  it('does not count daemon spool metadata or the timeout note as bash output', async () => {
+  it('does not count daemon spool metadata or the timeout note as shell output', async () => {
     const user = userEvent.setup()
     const path = '/workspace/logs/captured.log'
     const note = '[Command timed out after 10 ms and was terminated.]'
@@ -1866,11 +1866,11 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
       note,
     ].join('\n')
     const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'bash', status: 'error', errorMessage: output, contents: [text(output)],
+      toolName: 'shell', status: 'error', errorMessage: output, contents: [text(output)],
       details: { process: { outcome: 'TIMED_OUT' }, textOutput: { totalBytes: 512, path } },
     })} />)
 
-    expect(card()).toHaveAccessibleName('bash: 执行超时')
+    expect(card()).toHaveAccessibleName('shell: 执行超时')
     expect(container.querySelector('.thread-disclosure-error-text')).toHaveTextContent(note)
     const preview = container.querySelector('.thread-disclosure-preview')!
     expect(preview.querySelector('pre')?.textContent).toBe(lines.slice(-10).join('\n'))
@@ -1880,10 +1880,10 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
     expect(screen.getByRole('region', { name: '完整详情' })).toHaveTextContent(`已保存的日志：${path}`)
   })
 
-  it('deduplicates a bash failure that is already inside the visible tail window', () => {
+  it('deduplicates a shell failure that is already inside the visible tail window', () => {
     const output = ['step-1', 'step-2', '[Command exited with code 2.]'].join('\n')
     const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'bash', status: 'error', errorMessage: '[Command exited with code 2.]',
+      toolName: 'shell', status: 'error', errorMessage: '[Command exited with code 2.]',
       contents: [text(output)],
     })} />)
 
@@ -2008,15 +2008,15 @@ describe('ToolMessageBlock identity', () => {
       <ToolMessageBlock
         message={message({
           phase: 'call',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           status: 'streaming',
           partialContents: [text('stale partial')],
         })}
         result={message({
           phase: 'result',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           status: 'streaming',
           partialContents: [text('stable text')],
           contents: [text('durable text')],

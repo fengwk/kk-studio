@@ -15,7 +15,7 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/disclosure-policy'
 import { formatToolCallSummary } from '@/features/thread/runtime/thread-panel/messages/tool-display'
 import {
-  bashOutput,
+  shellOutput,
   joinTextContents,
   splitContents,
   toolBodyContents,
@@ -48,8 +48,8 @@ function resolveAuthoritativeToolTimestamp(message: ToolDialogueMessage): number
 /**
  * 统一工具卡片适配器：把工具调用的状态、配额和内容投影到 ThreadDisclosure。
  *
- * bash/write/edit 的短窗口不随详情展开或执行阶段改变；完整记录单独展示。
- * bash 的错误只与最终可见的尾部窗口去重。
+ * shell/write/edit 的短窗口不随详情展开或执行阶段改变；完整记录单独展示。
+ * shell 的错误只与最终可见的尾部窗口去重。
  */
 export function ToolMessageBlock({
   message,
@@ -73,16 +73,16 @@ export function ToolMessageBlock({
   const summary = formatToolCallSummary(view.toolName, view.arguments, { expanded })
 
   const normalizedName = view.toolName.trim().toLowerCase()
-  const isBash = normalizedName === 'bash'
+  const isShell = normalizedName === 'shell'
   const isTask = normalizedName === 'task'
   const isAskUser = normalizedName === 'ask_user'
   const isMutation = normalizedName === 'write' || normalizedName === 'edit'
-  const showTextPreview = isBash
+  const showTextPreview = isShell
   const taskReceipt = isTask ? parseTaskReceipt(view.resultMessage?.details) : null
-  const bash = isBash
-    ? bashOutput(joinTextContents(splitContents(view.contents).text), view.resultMessage?.details, view.hasError)
+  const shell = isShell
+    ? shellOutput(joinTextContents(splitContents(view.contents).text), view.resultMessage?.details, view.hasError)
     : null
-  const stateLabel = bash?.timedOut
+  const stateLabel = shell?.timedOut
     ? t('ai.runtime.tool.timedOut')
     : view.executionState === 'environment'
     ? t('ai.runtime.tool.environment', { environment: message.requiredEnvironmentName ?? '' })
@@ -92,28 +92,28 @@ export function ToolMessageBlock({
       ? t(`ai.runtime.tool.task.${taskReceipt.status}`)
       : t(`ai.runtime.tool.${view.executionState}`)
 
-  const errorText = bash?.note ?? (view.errorText?.trim() ? view.errorText : undefined)
+  const errorText = shell?.note ?? (view.errorText?.trim() ? view.errorText : undefined)
   const errorTrimmed = errorText?.trim() ?? ''
   const errorIsOutput = errorTrimmed !== ''
     && joinTextContents(view.contents.filter((content) => content.type === 'text')).trim() === errorTrimmed
-  // 失败原文被错误块完整承载时，不再在正文中重复同一段文本；bash 的失败说明
+  // 失败原文被错误块完整承载时，不再在正文中重复同一段文本；shell 的失败说明
   // 通常在输出末尾，由尾部窗口直接显示，因此只在可见输出不含错误时补错误块。
-  const contents = (errorTrimmed !== '' && !isBash
+  const contents = (errorTrimmed !== '' && !isShell
     ? view.contents.filter((content) =>
       !(content.type === 'text' && (errorIsOutput || content.text.trim() === errorTrimmed)))
     : view.contents)
     .filter((content) => content.type !== 'text' || content.text !== '')
   const split = splitContents(contents)
-  const text = bash?.text ?? ''
-  const bashWindow = isBash ? discloseText(text, previewLines, 'end') : null
-  const showErrorBlock = errorText != null && !bashWindow?.text.includes(errorTrimmed)
+  const text = shell?.text ?? ''
+  const shellWindow = isShell ? discloseText(text, previewLines, 'end') : null
+  const showErrorBlock = errorText != null && !shellWindow?.text.includes(errorTrimmed)
   const errorWindow = showErrorBlock && errorText != null
     ? discloseText(errorText, ERROR_COLLAPSED_LINES)
     : null
-  // 先用完整预算判断 bash 错误是否可见，只有独立错误槽位占用预算时才重算窗口。
+  // 先用完整预算判断 shell 错误是否可见，只有独立错误槽位占用预算时才重算窗口。
   const previewMaxChars = COLLAPSED_MAX_CHARS - Array.from(errorWindow?.text ?? '').length
-  const textWindow = isBash
-    ? (showErrorBlock ? discloseText(text, previewLines, 'end', previewMaxChars) : bashWindow)
+  const textWindow = isShell
+    ? (showErrorBlock ? discloseText(text, previewLines, 'end', previewMaxChars) : shellWindow)
     : null
   // 同一调用已有可见审批卡时，冻结审查材料只在审批卡里出现一次：工具卡退化为
   // 名称 + 目标 + 等待审批。未加载的审批卡和只读视图不会让工具卡丢失 diff。
@@ -126,9 +126,9 @@ export function ToolMessageBlock({
     : null
   const mutationHint = mutation?.window ? disclosureHint(mutation.window, 'end') : null
   const mutationDetails = mutationHint != null || mutation?.hasFullDetails === true
-  const bashVisible = isBash && Boolean(textWindow?.text.trim())
-  const bashDetails = bash != null && !bash.incomplete && text !== ''
-    && (!bashVisible || textWindow?.hiddenLines !== 0 || textWindow.truncated)
+  const shellVisible = isShell && Boolean(textWindow?.text.trim())
+  const shellDetails = shell != null && !shell.incomplete && text !== ''
+    && (!shellVisible || textWindow?.hiddenLines !== 0 || textWindow.truncated)
   const taskPromptAvailable = isTask && Renderer != null && view.hasCallRecordBody
   const askRecordAvailable = isAskUser && view.hasCallRecordBody
   const bodyContents = toolBodyContents(contents, {
@@ -144,18 +144,18 @@ export function ToolMessageBlock({
     && view.resultMessage != null
     && (taskReceipt == null || taskReceipt.status === 'completed' || taskReceipt.status === 'failed' || taskReceipt.status === 'cancelled')
   const rendererResultMessage = rendererResult
-    ? withoutExactError(view.resultMessage!, errorTrimmed, isBash)
+    ? withoutExactError(view.resultMessage!, errorTrimmed, isShell)
     : undefined
   const hasRendererBody = !isAskUser && (rendererResultMessage?.contents.some((content) =>
     content.type !== 'text' || content.text !== '') ?? false)
 
   const mainPreview: ReactNode[] = []
-  if (bashVisible && textWindow != null) {
+  if (shellVisible && textWindow != null) {
     // 对仅有摘录的流不能把可计算的已接收行数说成总省略行数。
-    const hint = disclosureHint(bash?.incomplete ? { ...textWindow, hiddenLines: 0 } : textWindow, 'end')
+    const hint = disclosureHint(shell?.incomplete ? { ...textWindow, hiddenLines: 0 } : textWindow, 'end')
     mainPreview.push(
-      <div key="bash-preview" className="thread-tool-text-preview thread-tool-short-preview">
-        {bash?.incomplete ? <span className="thread-disclosure-hint">{t('ai.runtime.disclosure.outputOmitted')}</span> : null}
+      <div key="shell-preview" className="thread-tool-text-preview thread-tool-short-preview">
+        {shell?.incomplete ? <span className="thread-disclosure-hint">{t('ai.runtime.disclosure.outputOmitted')}</span> : null}
         {hint ? <span className="thread-disclosure-hint">{hint}</span> : null}
         <ToolOutputViewport bounded={false}><ResourceUriText text={textWindow.text} /></ToolOutputViewport>
       </div>,
@@ -185,10 +185,10 @@ export function ToolMessageBlock({
     </div>
   ) : undefined
 
-  const bashBody = isBash ? (bashDetails
-    ? bash?.note ? [{ type: 'text' as const, text }, ...split.resources] : contents
+  const shellBody = isShell ? (shellDetails
+    ? shell?.note ? [{ type: 'text' as const, text }, ...split.resources] : contents
     : split.resources) : []
-  const hasBody = bashBody.length > 0 || bash?.storedPath != null || mutationDetails || errorHidden
+  const hasBody = shellBody.length > 0 || shell?.storedPath != null || mutationDetails || errorHidden
     || bodyContents.length > 0 || hasRendererBody || taskPromptAvailable || askRecordAvailable
   const body = expanded && hasBody ? (
     <div
@@ -197,12 +197,12 @@ export function ToolMessageBlock({
       tabIndex={0}
       aria-label={t('ai.runtime.disclosure.fullDetails')}
     >
-      {errorHidden && !(bashDetails && errorIsOutput)
+      {errorHidden && !(shellDetails && errorIsOutput)
         ? <ToolOutputViewport bounded={false}>{errorText}</ToolOutputViewport> : null}
-      {bashBody.length > 0 ? <ToolContentView contents={bashBody} /> : null}
-      {bash?.storedPath ? (
+      {shellBody.length > 0 ? <ToolContentView contents={shellBody} /> : null}
+      {shell?.storedPath ? (
         <ToolOutputViewport bounded={false}>
-          {t('ai.runtime.disclosure.storedLogPath', { path: bash.storedPath })}
+          {t('ai.runtime.disclosure.storedLogPath', { path: shell.storedPath })}
         </ToolOutputViewport>
       ) : null}
       {mutationDetails ? <ToolCallPreview preview={view.preview} streaming={false} variant="transcript" /> : null}
@@ -230,7 +230,7 @@ export function ToolMessageBlock({
     )
     : undefined
 
-  const showState = bash?.timedOut || ['environment', 'waiting-child', 'approval', 'input', 'failed', 'cancelled', 'unknown']
+  const showState = shell?.timedOut || ['environment', 'waiting-child', 'approval', 'input', 'failed', 'cancelled', 'unknown']
     .includes(view.executionState)
   const timestampTooltipId = useId()
   const authoritativeTimestamp = resolveAuthoritativeToolTimestamp(message)

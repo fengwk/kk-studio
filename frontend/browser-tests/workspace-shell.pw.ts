@@ -103,7 +103,7 @@ async function setup(page: Page, initialOptions?: {
       rootThreadId: thread,
       sessionId: session,
       toolCallId: 'call-2',
-      toolName: 'bash',
+      toolName: 'shell',
       argumentsJson: '{}',
       queuedSameFileCount: 0,
       createdAt: 2,

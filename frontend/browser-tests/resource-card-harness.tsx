@@ -64,7 +64,7 @@ export function ResourceCardHarnessApp() {
           }
           meta={[
             ['类型', 'agent'],
-            { label: '工具', tags: ['read', 'bash', 'grep', 'write'], limit: 2 },
+            { label: '工具', tags: ['read', 'shell', 'grep', 'write'], limit: 2 },
             ['超时', '180s'],
             ['空闲', '1500ms'],
           ]}
@@ -288,7 +288,7 @@ const FULL_AGENT: AgentDTO = {
   systemPrompt: null,
   defaultModelId: '00000000-0000-4000-8000-000000002002',
   variant: 'variant-alpha-primary',
-  tools: ['read', 'grep', 'bash', 'edit'],
+  tools: ['read', 'grep', 'shell', 'edit'],
   skills: ['dev', 'review', 'test'],
   subagentIds: [
     '00000000-0000-4000-8000-000000002011',
@@ -311,7 +311,7 @@ const EXTRA_AGENT: AgentDTO = {
   id: '00000000-0000-4000-8000-000000002009',
   name: 'ops-helper',
   description: '运维巡检',
-  tools: ['bash'],
+  tools: ['shell'],
   subagentIds: [],
 }
 

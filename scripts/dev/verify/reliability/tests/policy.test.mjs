@@ -27,8 +27,8 @@ const piBaseInvestigate = CASES.find((testCase) => testCase.id === 'm27-pi-base-
 test('required tool order uses first occurrences and rejects inversions', () => {
   assert.doesNotThrow(() =>
     assertRequiredFirstOrder(
-      ['find', 'find', 'grep', 'read', 'edit', 'bash', 'write'],
-      ['find', 'grep', 'read', 'edit', 'bash', 'write'],
+      ['find', 'find', 'grep', 'read', 'edit', 'shell', 'write'],
+      ['find', 'grep', 'read', 'edit', 'shell', 'write'],
     ),
   )
   assert.throws(
@@ -37,7 +37,7 @@ test('required tool order uses first occurrences and rejects inversions', () => 
   )
 })
 
-test('bash policy allows only target test and narrow Git checks', () => {
+test('shell policy allows only target test and narrow Git checks', () => {
   assert.deepEqual(validateBashCommand(piRepair.targetTestCommand, piRepair), {
     ok: true,
     reason: null,
@@ -121,9 +121,9 @@ test('durable trace uses resource previews, emits markers without previews, and 
         },
         {
           type: 'tool_result',
-          toolCallId: 'bash-1',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolCallId: 'shell-1',
+          toolName: 'shell',
+          rendererKey: 'shell',
           contents: [
             {
               type: 'resource',
@@ -172,10 +172,10 @@ test('durable trace uses resource previews, emits markers without previews, and 
 
 test('repair policy distinguishes intact write arguments from missing/damaged arguments', () => {
   const valid = {
-    toolCalls: ['find', 'grep', 'read', 'edit', 'bash', 'write'].map((toolName) => ({
+    toolCalls: ['find', 'grep', 'read', 'edit', 'shell', 'write'].map((toolName) => ({
       toolName,
       arguments:
-        toolName === 'bash'
+        toolName === 'shell'
           ? { command: piRepair.targetTestCommand, workdir: piRepair.casePath }
           : toolName === 'write'
             ? { path: WRITE_PROOF_PATH, workdir: piRepair.casePath }
@@ -193,6 +193,16 @@ test('repair policy distinguishes intact write arguments from missing/damaged ar
     ],
   }
   assert.doesNotThrow(() => validateToolPolicy(piRepair, valid))
+  assert.doesNotThrow(() =>
+    validateToolPolicy(piRepair, {
+      ...valid,
+      toolCalls: valid.toolCalls.map((call) =>
+        call.toolName === 'shell'
+          ? { ...call, arguments: { command: piRepair.targetTestCommand } }
+          : call,
+      ),
+    }),
+  )
   assert.doesNotThrow(() =>
     validateToolPolicy(piRepair, {
       ...valid,

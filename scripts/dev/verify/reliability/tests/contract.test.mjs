@@ -14,7 +14,7 @@ import {
 test('reliability contract freezes model-visible tool names as the only selectable identity', () => {
   // Test intent: the model-visible name is the single Agent-facing tool identity used by
   // Agent config, permission keys and the catalog; internal resolver tools stay unselectable.
-  assert.deepEqual(TOOL_NAMES, ['read', 'write', 'edit', 'bash', 'grep', 'find'])
+  assert.deepEqual(TOOL_NAMES, ['read', 'write', 'edit', 'shell', 'grep', 'find'])
   assert.equal(TOOL_NAMES.includes('task'), false)
 })
 

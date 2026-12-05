@@ -40,7 +40,7 @@ type HarnessState = {
  */
 function initialState(): HarnessState {
   return {
-    messages: [...filler(6), bashTool('call-bash', 40, false), bashResult('call-bash', 40)],
+    messages: [...filler(6), shellTool('call-shell', 40, false), shellResult('call-shell', 40)],
     streaming: false,
   }
 }
@@ -65,11 +65,11 @@ function filler(count: number): DialogueMessage[] {
   )
 }
 
-function bashOutput(lines: number): string {
+function shellOutput(lines: number): string {
   return Array.from({ length: lines }, (_, index) => `build step ${index + 1} completed`).join('\n')
 }
 
-function bashTool(id: string, lines: number, partial: boolean): ToolDialogueMessage {
+function shellTool(id: string, lines: number, partial: boolean): ToolDialogueMessage {
   if (partial) {
     // 流式阶段只有调用草稿：partial 内容挂在 call 上，终态 result 尚未出现。
     return {
@@ -80,10 +80,10 @@ function bashTool(id: string, lines: number, partial: boolean): ToolDialogueMess
       status: 'streaming',
       phase: 'call',
       contents: [],
-      partialContents: [{ type: 'text', text: bashOutput(lines) }],
+      partialContents: [{ type: 'text', text: shellOutput(lines) }],
       toolCallId: id,
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       arguments: '{"command":"npm run build","timeout_seconds":600}',
     }
   }
@@ -96,13 +96,13 @@ function bashTool(id: string, lines: number, partial: boolean): ToolDialogueMess
     phase: 'call',
     contents: [],
     toolCallId: id,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     arguments: '{"command":"npm run build","timeout_seconds":600}',
   }
 }
 
-function bashResult(id: string, lines: number): ToolDialogueMessage {
+function shellResult(id: string, lines: number): ToolDialogueMessage {
   return {
     id: `40:tool-result:${id}`,
     role: 'tool',
@@ -110,10 +110,10 @@ function bashResult(id: string, lines: number): ToolDialogueMessage {
     createdAt: Date.parse('2026-10-06T10:00:02Z'),
     status: 'done',
     phase: 'result',
-    contents: [{ type: 'text', text: bashOutput(lines) }],
+    contents: [{ type: 'text', text: shellOutput(lines) }],
     toolCallId: id,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     arguments: '{"command":"npm run build","timeout_seconds":600}',
   }
 }
@@ -324,7 +324,7 @@ const toolCardHarness = {
     })
     publish({
       messages: [{
-        ...bashTool('task-running', 1, false),
+        ...shellTool('task-running', 1, false),
         toolName: 'task',
         rendererKey: 'task',
         invocationStatus: 'RUNNING',
@@ -342,10 +342,10 @@ const toolCardHarness = {
     })
     publish({
       messages: [
-        { ...bashTool('task', 1, false), toolName: 'task', rendererKey: 'task',
+        { ...shellTool('task', 1, false), toolName: 'task', rendererKey: 'task',
           invocationStatus: 'SUCCEEDED', arguments: argumentsValue },
         {
-          ...bashResult('task', 1),
+          ...shellResult('task', 1),
           toolName: 'task',
           rendererKey: 'task',
           arguments: argumentsValue,
@@ -363,7 +363,7 @@ const toolCardHarness = {
   longPath() {
     publish({
       messages: [{
-        ...bashTool('long-path', 1, false),
+        ...shellTool('long-path', 1, false),
         toolName: 'read', rendererKey: 'read', invocationStatus: 'RUNNING',
         arguments: JSON.stringify({ path: `/srv/${'long-directory/'.repeat(30)}end.txt` }),
         partialContents: [{ type: 'text', text: 'reading' }],
@@ -377,7 +377,7 @@ const toolCardHarness = {
         'READY', 'WAITING_APPROVAL', 'WAITING_INPUT', 'RUNNING',
         'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN',
       ].map((status) => ({
-        ...bashTool(status, 1, false), invocationStatus: status,
+        ...shellTool(status, 1, false), invocationStatus: status,
       })),
       streaming: false,
     })
@@ -385,8 +385,8 @@ const toolCardHarness = {
   timestampStates() {
     publish({
       messages: [
-        { ...bashTool('has-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: Date.parse('2026-10-06T10:00:01Z') },
-        { ...bashTool('no-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: 0 },
+        { ...shellTool('has-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: Date.parse('2026-10-06T10:00:01Z') },
+        { ...shellTool('no-ts', 1, false), invocationStatus: 'SUCCEEDED', createdAt: 0 },
         {
           id: 'transient:tool-result:transient-only',
           role: 'tool',
@@ -396,8 +396,8 @@ const toolCardHarness = {
           phase: 'result',
           contents: [{ type: 'text', text: 'transient output' }],
           toolCallId: 'transient-only',
-          toolName: 'bash',
-          rendererKey: 'bash',
+          toolName: 'shell',
+          rendererKey: 'shell',
           arguments: '{"command":"echo ok"}',
         },
       ],
@@ -405,13 +405,13 @@ const toolCardHarness = {
     })
   },
   /**
-   * 流式且卡片在末尾：外部贴底时 bash 卡片与末尾 read 文本卡片都在可视区内。
+   * 流式且卡片在末尾：外部贴底时 shell 卡片与末尾 read 文本卡片都在可视区内。
    * 末尾 read 文本卡片默认收起，点开箭头就是「流式期间手动展开」。
    */
   streamingTail(lines = 40) {
     const read = readTextTool('call-read-text')
     publish({
-      messages: [...filler(8), bashTool('call-bash', lines, true), read.call, read.result],
+      messages: [...filler(8), shellTool('call-shell', lines, true), read.call, read.result],
       streaming: true,
     })
   },
@@ -419,7 +419,7 @@ const toolCardHarness = {
   growTail(lines: number) {
     const read = readTextTool('call-read-text')
     publish({
-      messages: [...filler(8), bashTool('call-bash', lines, true), read.call, read.result],
+      messages: [...filler(8), shellTool('call-shell', lines, true), read.call, read.result],
       streaming: true,
     })
   },
@@ -430,7 +430,7 @@ const toolCardHarness = {
   shrinkTail(lines = 60) {
     const read = readTextTool('call-read-text')
     publish({
-      messages: [...filler(2), bashTool('call-bash', lines, true), read.call, read.result],
+      messages: [...filler(2), shellTool('call-shell', lines, true), read.call, read.result],
       streaming: true,
     })
   },
@@ -441,7 +441,7 @@ const toolCardHarness = {
     publish({
       messages: [
         ...filler(8),
-        bashTool('call-bash', lines, true),
+        shellTool('call-shell', lines, true),
         read.call,
         read.result,
         image.call,
@@ -476,8 +476,8 @@ const toolCardHarness = {
     publish({
       messages: [
         ...filler(5),
-        bashTool('call-bash', lines, false),
-        bashResult('call-bash', lines),
+        shellTool('call-shell', lines, false),
+        shellResult('call-shell', lines),
         ...filler(8),
       ],
       streaming: false,
@@ -486,27 +486,27 @@ const toolCardHarness = {
   /** 空闲场景：全部消息已终态，工具结果已到达。 */
   idle(lines = 40) {
     publish({
-      messages: [...filler(6), bashTool('call-bash', lines, false), bashResult('call-bash', lines)],
+      messages: [...filler(6), shellTool('call-shell', lines, false), shellResult('call-shell', lines)],
       streaming: false,
     })
   },
-  /** 流式场景：bash 调用持续输出中（只有调用草稿）。 */
+  /** 流式场景：shell 调用持续输出中（只有调用草稿）。 */
   streaming(lines = 20) {
     publish({
-      messages: [...filler(6), bashTool('call-bash', lines, true)],
+      messages: [...filler(6), shellTool('call-shell', lines, true)],
       streaming: true,
     })
   },
-  /** 流式增长：同一条 bash 调用继续产出。 */
+  /** 流式增长：同一条 shell 调用继续产出。 */
   grow(lines: number) {
     publish({
-      messages: [...filler(6), bashTool('call-bash', lines, true)],
+      messages: [...filler(6), shellTool('call-shell', lines, true)],
       streaming: true,
     })
   },
   handoff(stage = 0) {
     const createdAt = 1791453600000
-    const call = { toolCallId: 'call-bash', toolName: 'bash', rendererKey: 'bash' }
+    const call = { toolCallId: 'call-shell', toolName: 'shell', rendererKey: 'shell' }
     const argumentsJson = '{"command":"example"}'
     const entry = (entryId: string, parentEntryId: string, role: string, contents: unknown[],
       metadata: Record<string, unknown> = {}): HarnessSessionEntryDTO => ({
@@ -516,12 +516,12 @@ const toolCardHarness = {
     const assistant = entry('assistant', 'head', 'ASSISTANT', [{ type: 'tool_call', ...call, argumentsJson }])
     const durable = entry('result', 'assistant', 'TOOL', [{
       type: 'tool_result', ...call,
-      contents: stage === 7 ? [{ type: 'text', text: bashOutput(40) }] : [], error: false,
+      contents: stage === 7 ? [{ type: 'text', text: shellOutput(40) }] : [], error: false,
     }], { toolResultMetadata: { assistantEntryId: 'assistant', callIndex: 0, status: 'SUCCEEDED' } })
     const invocation: ToolInvocationDTO = {
       ...call, argumentsJson, id: 'invocation', threadId: 'thread', turnStartEntryId: 'turn',
       assistantEntryId: 'assistant', callIndex: 0, attempt: 1, status: stage >= 4 ? 'SUCCEEDED' : 'RUNNING',
-      result: stage >= 4 ? { contents: [{ type: 'text', text: bashOutput(20).replaceAll('build step', 'transient final') }], error: false } : null,
+      result: stage >= 4 ? { contents: [{ type: 'text', text: shellOutput(20).replaceAll('build step', 'transient final') }], error: false } : null,
       error: null, approval: null, childThreadId: null, queuedBehindToolCallId: null,
       environmentId: null, requiredEnvironmentId: null, waitingForEnvironment: false,
       requiredEnvironmentName: null, environmentWaitFreshnessAt: null, createdAt, updatedAt: createdAt,
@@ -532,11 +532,11 @@ const toolCardHarness = {
       stage < 3 ? {
         threadId: 'thread', invocationId: 'model', attempt: 1, sequence: stage + 1,
         text: '', thinking: '', status: 'streaming', createdAt,
-        toolCalls: [{ index: 0, id: stage === 1 ? call.toolCallId : '', name: 'bash', argumentsJson }],
+        toolCalls: [{ index: 0, id: stage === 1 ? call.toolCallId : '', name: 'shell', argumentsJson }],
       } : null,
       stage >= 3 ? new Map([[invocation.id, {
         threadId: 'thread', invocationId: invocation.id, toolCallId: call.toolCallId,
-        attempt: 1, text: bashOutput(40), error: false, createdAt,
+        attempt: 1, text: shellOutput(40), error: false, createdAt,
       }]]) : null,
       [],
       stage >= 6 ? null : {
@@ -561,8 +561,8 @@ const toolCardHarness = {
     publish({
       messages: [
         ...filler(5),
-        bashTool('call-long', lines, false),
-        bashResult('call-long', lines),
+        shellTool('call-long', lines, false),
+        shellResult('call-long', lines),
         ...filler(5),
       ],
       streaming: false,

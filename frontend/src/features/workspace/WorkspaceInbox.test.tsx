@@ -64,7 +64,7 @@ describe('WorkspaceInbox', () => {
                 rootThreadId: rootA,
                 sessionId: id(31),
                 toolCallId: 'c2',
-                toolName: 'bash',
+                toolName: 'shell',
                 argumentsJson: '{}',
                 queuedSameFileCount: 0,
                 createdAt: 20,

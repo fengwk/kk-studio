@@ -49,7 +49,7 @@ function formatKnownToolDetail(
       return pathWithWorkdir(values)
     case 'edit':
       return editSummary(values)
-    case 'bash': {
+    case 'shell': {
       const command = stringField(values.command)
       if (!command) {
         return null

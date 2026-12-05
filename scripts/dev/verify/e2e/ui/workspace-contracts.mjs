@@ -291,7 +291,7 @@ export async function runWorkspaceContractMatrix(ui) {
 
   await run(
     'ui.workspace.tool_card.streaming_layout_scroll',
-    'Tool 卡流式输入、审查布局、write/edit/bash 审批与有界滚动',
+    'Tool 卡流式输入、审查布局、write/edit/shell 审批与有界滚动',
     async (caseArt) => {
       await ensureSignedIn?.()
       const originalViewport = page.viewportSize()
@@ -462,35 +462,35 @@ export async function runWorkspaceContractMatrix(ui) {
             })
             await page.locator('.thread-working').waitFor({ state: 'hidden', timeout: 10_000 })
 
-            await fixture.start('bash')
+            await fixture.start('shell')
             await page.locator('.thread-working').waitFor({ state: 'visible', timeout: 10_000 })
             await fixture.stream()
-            const bashCard = page.locator('.thread-block-tool').filter({
-              has: page.locator('.thread-tool-name', { hasText: 'bash' }),
+            const shellCard = page.locator('.thread-block-tool').filter({
+              has: page.locator('.thread-tool-name', { hasText: 'shell' }),
             }).last()
             await fixture.finish()
-            const bashApproval = page.locator('.interaction-approval-card')
-            await bashApproval.waitFor({ state: 'visible', timeout: 15_000 })
+            const shellApproval = page.locator('.interaction-approval-card')
+            await shellApproval.waitFor({ state: 'visible', timeout: 15_000 })
             assert(
-              await bashCard.locator('.thread-tool-name').textContent() === 'bash'
-              && await bashApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).count() === 1
-              && await bashApproval.getByRole('button', { name: UI_LABELS.denyButton, exact: true }).count() === 1,
-              `bash did not enter approval: ${await bashCard.innerText()}`,
+              await shellCard.locator('.thread-tool-name').textContent() === 'shell'
+              && await shellApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).count() === 1
+              && await shellApproval.getByRole('button', { name: UI_LABELS.denyButton, exact: true }).count() === 1,
+              `shell did not enter approval: ${await shellCard.innerText()}`,
             )
-            await bashApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).click()
+            await shellApproval.getByRole('button', { name: UI_LABELS.allowButton, exact: true }).click()
             await waitForQuiescentThread(apiCtx, fixture.threadId, {
               timeoutMs: 30_000,
               intervalMs: 100,
             })
             await page.locator('.thread-working').waitFor({ state: 'hidden', timeout: 10_000 })
 
-            await bashCard.locator('.thread-disclosure-toggle').click()
-            const output = bashCard.locator('.thread-tool-details')
+            await shellCard.locator('.thread-disclosure-toggle').click()
+            const output = shellCard.locator('.thread-tool-details')
             await output.waitFor({ state: 'visible', timeout: 15_000 })
             const outputText = await output.textContent() ?? ''
             assert(
-              outputText.includes('tool-card-bash-1\n') && outputText.includes('tool-card-bash-80'),
-              'expanded bash output did not retain the first and last fixture lines',
+              outputText.includes('tool-card-shell-1\n') && outputText.includes('tool-card-shell-80'),
+              'expanded shell output did not retain the first and last fixture lines',
             )
             const outputStyle = await output.evaluate((element) => ({
               overflow: getComputedStyle(element).overflow,
@@ -586,8 +586,8 @@ export async function runWorkspaceContractMatrix(ui) {
                     title: fixture.space.title,
                     link: `/workspaces/${fixture.space.id}`,
                   },
-                  toolCallId: 'call-bash-1',
-                  toolName: 'bash',
+                  toolCallId: 'call-shell-1',
+                  toolName: 'shell',
                   argumentsJson: '{"command":"echo approval"}',
                   approval: { required: true, decision: null, reason: 'Permission rules require approval' },
                   createdAt: 1,
@@ -1107,7 +1107,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
   )
   const suffix = cid().slice(0, 8)
   const markers = {
-    bash: `bash tool card ${stamp} ${suffix}`,
+    shell: `shell tool card ${stamp} ${suffix}`,
     edit: `edit tool card ${stamp} ${suffix}`,
     write: `write tool card ${stamp} ${suffix}`,
   }
@@ -1187,7 +1187,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
       systemPrompt: 'Follow each deterministic Tool request exactly once.',
       execution: { driver: 'builtin', settings: { modelName: state.model.name, variant: 'default' } },
       config: {
-        tools: ['write', 'edit', 'bash'],
+        tools: ['write', 'edit', 'shell'],
         skills: [],
         subagents: [],
       },
@@ -1350,10 +1350,10 @@ class CompletingOpenAiMock {
 class ToolCardOpenAiMock {
   constructor({ markers, path, workdir, oldText, newText }) {
     this.calls = {
-      bash: {
-        marker: markers.bash,
+      shell: {
+        marker: markers.shell,
         argumentsJson: JSON.stringify({
-          command: 'printf "tool-card-bash-%s\\n" {1..80}',
+          command: 'printf "tool-card-shell-%s\\n" {1..80}',
           workdir,
         }),
       },

@@ -1,4 +1,4 @@
-The environment tools (bash.md, edit.md, find.md, grep.md, lsp_goto_definition.md,
+The environment tools (shell.md, edit.md, find.md, grep.md, lsp_goto_definition.md,
 lsp_java_decompile.md, lsp_workspace_symbols.md, read.md, write.md), and task.md,
 task-system.md and task.schema.json are copied or adapted from pi-base under the MIT
 License.

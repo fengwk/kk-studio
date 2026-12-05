@@ -8,7 +8,7 @@ import type {
 /**
  * 可点击提示行：节点本身完成展开回调；未截断时不渲染任何东西。
  *
- * `placement` 决定提示行相对内容的位置：bash 的窗口保留尾部，提示在上方（earlier），
+ * `placement` 决定提示行相对内容的位置：shell 的窗口保留尾部，提示在上方（earlier），
  * 其余工具提示在内容之后（more）。
  */
 export function DisclosureHint({

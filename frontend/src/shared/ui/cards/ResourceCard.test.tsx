@@ -47,7 +47,7 @@ describe('ResourceCard', () => {
         title="resource"
         meta={[
           ['Kind', 'agent'],
-          { label: 'Tools', tags: ['read', 'bash', 'grep', 'write'], limit: 2 },
+          { label: 'Tools', tags: ['read', 'shell', 'grep', 'write'], limit: 2 },
           ['Idle', '180s'],
         ]}
       />,
@@ -59,13 +59,13 @@ describe('ResourceCard', () => {
     expect(screen.getByText('agent')).toBeInTheDocument()
     expect(screen.getByText('Tools')).toBeInTheDocument()
     expect(screen.getByText('read')).toBeInTheDocument()
-    expect(screen.getByText('bash')).toBeInTheDocument()
+    expect(screen.getByText('shell')).toBeInTheDocument()
     // 超出 limit 的标签折叠为 +N，并保留完整清单的提示。
     expect(screen.queryByText('grep')).not.toBeInTheDocument()
     expect(screen.getByText('+2')).toBeInTheDocument()
     expect(screen.getByText('read').closest('.resource-card-tags')).toHaveAttribute(
       'title',
-      'read, bash, grep, write',
+      'read, shell, grep, write',
     )
     expect(screen.getByText('180s')).toBeInTheDocument()
 

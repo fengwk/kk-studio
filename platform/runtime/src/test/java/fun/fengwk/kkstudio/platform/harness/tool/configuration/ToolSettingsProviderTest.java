@@ -23,11 +23,11 @@ import java.util.Map;
 
 class ToolSettingsProviderTest {
 
-  /** 默认 permission 规则：write/edit/bash 各 {@code * -> ask}（read 保持不限制）。 */
+  /** 默认 permission 规则：write/edit/shell 各 {@code * -> ask}（read 保持不限制）。 */
   private static final List<PermissionRule> ASK_ALL =
       List.of(new PermissionRule("*", PermissionAction.ASK));
 
-  /** 快照默认聚合的 permission 为 write/edit/bash 的 {@code * -> ask}，read 不受限。 */
+  /** 快照默认聚合的 permission 为 write/edit/shell 的 {@code * -> ask}，read 不受限。 */
   @Test
   void convertsSnapshotToolSectionAndSafeDefaults() {
     ToolSettingsProvider provider = providerFor(SystemSettingsTestFixture.TOOL);
@@ -35,7 +35,7 @@ class ToolSettingsProviderTest {
     ToolSettings settings = provider.get();
     assertEquals(ASK_ALL, settings.rulesFor("write"));
     assertEquals(ASK_ALL, settings.rulesFor("edit"));
-    assertEquals(ASK_ALL, settings.rulesFor("bash"));
+    assertEquals(ASK_ALL, settings.rulesFor("shell"));
     assertTrue(settings.rulesFor("read").isEmpty(), "production default must not restrict read");
   }
 
@@ -73,8 +73,8 @@ class ToolSettingsProviderTest {
 
     // SystemSettings.Tool.permission 与 ToolSettings.permission 是同一规则模型；转换后规则完全等价。
     assertEquals(
-        SystemSettingsTestFixture.TOOL.permission().get("bash"),
-        settings.rulesFor("bash"),
+        SystemSettingsTestFixture.TOOL.permission().get("shell"),
+        settings.rulesFor("shell"),
         "permission rules must come from the snapshot aggregate, no second permission source");
   }
 

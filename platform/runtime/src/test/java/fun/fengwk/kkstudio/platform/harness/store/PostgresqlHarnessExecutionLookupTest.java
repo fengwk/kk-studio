@@ -26,6 +26,7 @@ import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
 import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.tool.AgentToolDefinition;
+import fun.fengwk.kkstudio.harness.tool.ToolCall;
 import fun.fengwk.kkstudio.harness.tool.ToolDescriptor;
 import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
@@ -37,7 +38,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * PostgreSQL-backed proof that only a live bash invocation with its durable exit ledger is exposed.
+ * PostgreSQL-backed proof that only a live shell invocation with its durable exit ledger is
+ * exposed.
  */
 class PostgresqlHarnessExecutionLookupTest {
   private static final EnvironmentId ENVIRONMENT =
@@ -53,8 +55,8 @@ class PostgresqlHarnessExecutionLookupTest {
   }
 
   @Test
-  void resolvesFrozenIdentityOnlyWhileBashRemoteAndToolExitsAreUnconfirmed() {
-    Seed seed = seedRunningBash();
+  void resolvesFrozenIdentityOnlyWhileShellRemoteAndToolExitsAreUnconfirmed() {
+    Seed seed = seedRunningShell();
 
     var active = runtime.findActiveToolExecution(seed.remoteId()).orElseThrow();
     assertEquals(seed.identity(), active.turn());
@@ -77,7 +79,7 @@ class PostgresqlHarnessExecutionLookupTest {
 
   @Test
   void rejectsAbandonedRemoteExecutionAndStoppedRoot() {
-    Seed abandoned = seedRunningBash();
+    Seed abandoned = seedRunningShell();
     store.transaction(
         tx -> {
           tx.threads().lock(abandoned.threadId()).orElseThrow();
@@ -89,7 +91,7 @@ class PostgresqlHarnessExecutionLookupTest {
 
     store = PostgresqlHarnessStoreFixture.resetAndCreate();
     runtime = new HarnessRuntime(store, new DriverRegistry(), () -> null);
-    Seed stopped = seedRunningBash();
+    Seed stopped = seedRunningShell();
     store.transaction(
         tx -> {
           var thread = tx.threads().lock(stopped.threadId()).orElseThrow();
@@ -102,7 +104,7 @@ class PostgresqlHarnessExecutionLookupTest {
     assertTrue(runtime.findActiveToolExecution(stopped.remoteId()).isEmpty());
   }
 
-  private Seed seedRunningBash() {
+  private Seed seedRunningShell() {
     UUID actor = UUID.randomUUID();
     UUID agent = UUID.randomUUID();
     UUID agentOwner = UUID.randomUUID();
@@ -118,7 +120,7 @@ class PostgresqlHarnessExecutionLookupTest {
     UUID parentExecutionId = UUID.randomUUID();
     UUID remoteId = UUID.randomUUID();
     UUID ownerLease = UUID.randomUUID();
-    String toolCallId = "bash-call";
+    String toolCallId = "shell-call";
     var settings = StoreTestSupport.branchSettings();
     var identity =
         new TurnIdentity(
@@ -140,14 +142,14 @@ class PostgresqlHarnessExecutionLookupTest {
             new TurnCapabilities(List.of()),
             identity);
     var now = StoreTestSupport.T1;
-    var call = StoreTestSupport.toolCall(toolCallId);
+    var call = new ToolCall(toolCallId, "shell", "{}");
     var binding =
         new ToolBinding(
             new AgentToolDefinition(
                 new ToolDescriptor(
-                    "bash",
                     "shell",
-                    "bash",
+                    "shell",
+                    "shell",
                     new InputSchema("arguments", Map.of(), Set.of(), false),
                     ToolSideEffect.READ_ONLY,
                     Duration.ofSeconds(30)),
@@ -175,7 +177,7 @@ class PostgresqlHarnessExecutionLookupTest {
                       assistantId,
                       sessionId,
                       userEntryId,
-                      StoreTestSupport.assistantPayload(toolCallId),
+                      StoreTestSupport.assistantPayloadForTool("shell", toolCallId),
                       now));
           tx.threads()
               .insert(

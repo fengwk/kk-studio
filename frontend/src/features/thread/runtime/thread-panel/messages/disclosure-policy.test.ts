@@ -7,8 +7,12 @@ import {
 } from '@/features/thread/runtime/thread-panel/messages/disclosure-policy'
 
 describe('tool preview quota', () => {
-  it.each(['bash', 'write', 'edit'])('caps %s at ten source lines', (tool) => {
+  it.each(['shell', 'write', 'edit'])('caps %s at ten source lines', (tool) => {
     expect(toolPreviewLines(tool)).toBe(10)
+  })
+
+  it('does not treat the former bash identity as shell', () => {
+    expect(toolPreviewLines('bash')).toBe(0)
   })
 
   it('hides unrecognized tools', () => {
@@ -42,7 +46,7 @@ describe('discloseText', () => {
     expect(disclosureHint(result, 'start')).toBe('… 下方还有 3 行')
   })
 
-  it('keeps the trailing window for bash and reports earlier lines', () => {
+  it('keeps the trailing window for shell and reports earlier lines', () => {
     const result = discloseText('1\n2\n3\n4\n5', 2, 'end')
     expect(result).toEqual({ text: '4\n5', hiddenLines: 3, truncated: false })
     expect(disclosureHint(result, 'end')).toBe('… 上方还有 3 行')
@@ -70,7 +74,7 @@ describe('discloseText', () => {
     expect(disclosureHint(result, 'start')).toBe('… 下方还有 1 行，长行已截断')
   })
 
-  it('keeps the end of a bash tail window when early lines are huge and the exit error is last', () => {
+  it('keeps the end of a shell tail window when early lines are huge and the exit error is last', () => {
     // 尾部窗口内有多行早期大行，末尾才是退出码：字符上限必须保留末尾。
     const huge1 = `huge-a-${'x'.repeat(2_000)}`
     const huge2 = `huge-b-${'y'.repeat(2_000)}`

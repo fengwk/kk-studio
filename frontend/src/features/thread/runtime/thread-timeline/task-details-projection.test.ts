@@ -253,7 +253,7 @@ describe('durable tool result status after invocation deletion', () => {
       entryType: 'MESSAGE', createdAt: 1, usageCost: null,
       payload: {
         message: { role: 'TOOL', contents: [{
-          type: 'tool_result', toolCallId: 'call', toolName: 'bash', rendererKey: 'bash',
+          type: 'tool_result', toolCallId: 'call', toolName: 'shell', rendererKey: 'shell',
           error: true, contents: [{ type: 'text', text: 'Original terminal result' }],
           detailsJson: '{}',
         }] },

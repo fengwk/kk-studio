@@ -40,7 +40,7 @@ describe('system settings draft codec', () => {
     expect(draft.tool.permission).toEqual([
       { tool: 'write', rules: [{ pattern: '*', action: 'ask' }] },
       { tool: 'edit', rules: [{ pattern: '*', action: 'ask' }] },
-      { tool: 'bash', rules: [{ pattern: '*', action: 'ask' }] },
+      { tool: 'shell', rules: [{ pattern: '*', action: 'ask' }] },
     ])
     expect(draft.tool.maxOutputMib).toBe('16')
     expect(draft.aiRuntime.retryMaxRetries).toBe('3')
@@ -147,7 +147,7 @@ describe('system settings draft codec', () => {
 
     const blankPattern = settingsSectionsToDraft(makeSettingsDto())
     blankPattern.tool.permission = [
-      { tool: 'bash', rules: [{ pattern: '  ', action: 'ask' }] },
+      { tool: 'shell', rules: [{ pattern: '  ', action: 'ask' }] },
     ]
     expect(() => assembleSettingsUpdate(blankPattern, '0')).toThrowError(
       expect.objectContaining({ reason: 'blankPattern' }),

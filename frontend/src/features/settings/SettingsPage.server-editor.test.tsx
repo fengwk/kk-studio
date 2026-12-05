@@ -23,7 +23,7 @@ vi.mock('@/shared/api/agent-service', () => ({
   agentService: {
     listTools: vi.fn(async () => [
       {
-        name: 'bash',
+        name: 'shell',
         description: 'shell command tool',
         environmentRequired: false,
         environmentId: null,
@@ -579,7 +579,7 @@ describe('SettingsPage server editor', () => {
     initial.tool.permission = {
       'write': [{ pattern: '*', action: 'ask' }],
       'edit': [{ pattern: '*', action: 'ask' }],
-      'bash': [{ pattern: '*', action: 'ask' }],
+      'shell': [{ pattern: '*', action: 'ask' }],
     }
     const backend = createBackend(initial)
     mocks.get.mockImplementation(backend.get)

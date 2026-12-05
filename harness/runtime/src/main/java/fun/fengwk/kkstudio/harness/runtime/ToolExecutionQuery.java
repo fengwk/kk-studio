@@ -31,7 +31,7 @@ final class ToolExecutionQuery {
         || tool.status() != ToolInvocationStatus.RUNNING
         || tool.attempt() != remote.attempt()
         || !tool.threadId().equals(remote.threadId())
-        || !"bash".equals(tool.call().toolName())
+        || !"shell".equals(tool.call().toolName())
         || !remote.environmentId().equals(tool.requiredEnvironmentId())) {
       return Optional.empty();
     }

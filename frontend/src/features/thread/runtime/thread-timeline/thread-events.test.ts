@@ -97,8 +97,8 @@ function toolInvocation(overrides: Partial<ToolInvocationDTO> = {}): ToolInvocat
     attempt: 1,
     toolCallId: 'call-1',
     queuedBehindToolCallId: null,
-    toolName: 'bash',
-    rendererKey: 'bash',
+    toolName: 'shell',
+    rendererKey: 'shell',
     environmentId: null,
     requiredEnvironmentId: null,
     waitingForEnvironment: false,
@@ -308,10 +308,10 @@ describe('buildThreadEventTimeline', () => {
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'reply' }])),
       entry('assistant-tool-1', 'MESSAGE', messagePayload('ASSISTANT', [
         { type: 'text', text: 'running' },
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{"command":"ls"}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{"command":"ls"}' },
       ])),
       entry('tool-1', 'MESSAGE', messagePayload('TOOL', [
-        { type: 'tool_result', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', contents: [{ type: 'text', text: 'ok' }] },
+        { type: 'tool_result', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', contents: [{ type: 'text', text: 'ok' }] },
       ])),
       entry('system-1', 'MESSAGE', messagePayload('SYSTEM', [{ type: 'text', text: 'system note' }])),
       entry('weird-1', 'MESSAGE', messagePayload('SOMETHING', [{ type: 'text', text: 'odd' }])),
@@ -336,7 +336,7 @@ describe('buildThreadEventTimeline', () => {
       'SOMETHING',
     ])
     expect(events[3]!.summary).toContain('"tool_call"')
-    expect(events[3]!.summary).toContain('bash')
+    expect(events[3]!.summary).toContain('shell')
     expect(events[4]!.summary).toContain('"tool_result"')
     expect(events[4]!.summary).toContain('call-1')
   })
@@ -639,7 +639,7 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
         { type: 'text', text: 'run' },
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
     ]
@@ -655,10 +655,10 @@ describe('buildThreadEventTimeline', () => {
     const toolEvent = events[2]!
     expect(toolEvent.kind).toBe('ACTIVE_TOOL_INVOCATION')
     expect(toolEvent.status).toBe('pending')
-    expect(toolEvent.summary).toContain('bash')
+    expect(toolEvent.summary).toContain('shell')
     expect(toolEvent.details).toEqual(
       expect.arrayContaining([
-        { label: '工具', value: 'bash' },
+        { label: '工具', value: 'shell' },
         { label: '工具调用 ID', value: 'call-1' },
       ]),
     )
@@ -761,7 +761,7 @@ describe('buildThreadEventTimeline', () => {
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
         { type: 'text', text: 'run' },
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
     ]
     const invocation = toolInvocation({ status: 'RUNNING' })
@@ -780,15 +780,15 @@ describe('buildThreadEventTimeline', () => {
     const entries = [
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
       entry('tool-1', 'MESSAGE', messagePayload('TOOL', [
-        { type: 'tool_result', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', contents: [{ type: 'text', text: 'ok' }] },
+        { type: 'tool_result', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', contents: [{ type: 'text', text: 'ok' }] },
       ])),
       entry('end-1', 'TURN_END', { outcome: 'COMPLETED' }),
       entry('turn-2', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-2', 'MESSAGE', messagePayload('ASSISTANT', [
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
     ]
     const newTurnInvocation = toolInvocation({
@@ -813,8 +813,8 @@ describe('buildThreadEventTimeline', () => {
     const assistantToolCall = {
       type: 'tool_call' as const,
       toolCallId: 'call-1',
-      toolName: 'bash',
-      rendererKey: 'bash',
+      toolName: 'shell',
+      rendererKey: 'shell',
       argumentsJson: '{}',
     }
     // durable tool_result 已物化（同 Turn）：durable Entry 是权威记录，overlay 消失。
@@ -892,7 +892,7 @@ describe('buildThreadEventTimeline', () => {
     const entriesTool = [
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
     ]
     const toolStream = {
@@ -914,7 +914,7 @@ describe('buildThreadEventTimeline', () => {
     const emptyResult = build([
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
-        { type: 'tool_call', toolCallId: 'call-1', toolName: 'bash', rendererKey: 'bash', argumentsJson: '{}' },
+        { type: 'tool_call', toolCallId: 'call-1', toolName: 'shell', rendererKey: 'shell', argumentsJson: '{}' },
       ])),
       entry('tool-1', 'MESSAGE', messagePayload('TOOL', [
         { type: 'tool_result', toolCallId: 'call-1', contents: [{ type: 'text', text: '' }] },
@@ -989,7 +989,7 @@ describe('buildThreadEventTimeline', () => {
     const entries = [
       entry('turn-1', 'TURN_START', { reason: 'USER_MESSAGE' }),
       entry('assistant-1', 'MESSAGE', messagePayload('ASSISTANT', [
-        { type: 'tool_call', toolCallId: 'call-full', toolName: 'bash' },
+        { type: 'tool_call', toolCallId: 'call-full', toolName: 'shell' },
       ])),
     ]
     const fullInvocation = toolInvocation({
@@ -1001,8 +1001,8 @@ describe('buildThreadEventTimeline', () => {
       status: 'SUCCEEDED',
       attempt: 1,
       toolCallId: 'call-full',
-      toolName: 'bash',
-      rendererKey: 'bash-renderer',
+      toolName: 'shell',
+      rendererKey: 'shell-renderer',
       environmentId: 'env-1',
       argumentsJson: '{"command":"echo hello","timeout":30}',
       approval: { approved: true, approver: 'admin' },
@@ -1044,9 +1044,9 @@ describe('buildThreadEventTimeline', () => {
     expect(detailMap.get('会话线程 ID')).toBe('thread-1')
     expect(detailMap.get('回合起始 Entry ID')).toBe('turn-1')
     expect(detailMap.get('助手 Entry ID')).toBe('assistant-1')
-    expect(detailMap.get('工具')).toBe('bash')
+    expect(detailMap.get('工具')).toBe('shell')
     expect(detailMap.get('工具调用 ID')).toBe('call-full')
-    expect(detailMap.get('渲染器')).toBe('bash-renderer')
+    expect(detailMap.get('渲染器')).toBe('shell-renderer')
     expect(detailMap.get('调用索引')).toBe('2')
     expect(detailMap.get('尝试次数')).toBe('1')
 
@@ -1172,16 +1172,16 @@ describe('buildThreadEventTimeline', () => {
       entry('asst-no-meta', 'MESSAGE', messagePayload('ASSISTANT', [{ type: 'text', text: 'no meta' }])),
       entry('tool-call-with-meta', 'MESSAGE', messagePayload(
         'ASSISTANT',
-        [{ type: 'tool_call', toolCallId: 'c1', toolName: 'bash', argumentsJson: '{}' }],
+        [{ type: 'tool_call', toolCallId: 'c1', toolName: 'shell', argumentsJson: '{}' }],
         { usage: { inputTokens: 15, outputTokens: 5 } },
       )),
       entry('tool-call-no-meta', 'MESSAGE', messagePayload(
         'ASSISTANT',
-        [{ type: 'tool_call', toolCallId: 'c2', toolName: 'bash', argumentsJson: '{}' }],
+        [{ type: 'tool_call', toolCallId: 'c2', toolName: 'shell', argumentsJson: '{}' }],
       )),
       entry('tool-result-1', 'MESSAGE', messagePayload(
         'TOOL',
-        [{ type: 'tool_result', toolCallId: 'c1', toolName: 'bash', contents: [{ type: 'text', text: 'ok' }] }],
+        [{ type: 'tool_result', toolCallId: 'c1', toolName: 'shell', contents: [{ type: 'text', text: 'ok' }] }],
       )),
       entry('notification-1', 'NOTIFICATION', { kind: 'SUBAGENT_RESULT', sourceThreadId: 'sub-1' }),
       entry('fork-1', 'FORK', {

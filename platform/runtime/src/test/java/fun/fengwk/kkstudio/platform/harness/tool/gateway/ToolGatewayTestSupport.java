@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import fun.fengwk.kkstudio.common.resource.ResourceRef;
 import fun.fengwk.kkstudio.common.result.TextResultContent;
 import fun.fengwk.kkstudio.common.schema.InputSchema;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolApproval;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
@@ -58,11 +59,13 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -155,7 +158,7 @@ final class ToolGatewayTestSupport {
             null));
   }
 
-  /** 真实 daemon capability 的 ENVIRONMENT 请求：绑定 {@code bash} 并路由到指定 canonical 环境。 */
+  /** 真实 daemon capability 的 ENVIRONMENT 请求：绑定 {@code shell} 并路由到指定 canonical 环境。 */
   static ToolInvocationRequest environmentRequest(String callId, EnvironmentId environmentId) {
     return environmentRequest(
         callId, environmentId, "{\"command\":\"ls\",\"workdir\":\"/home/dev\"}");
@@ -165,14 +168,14 @@ final class ToolGatewayTestSupport {
   static ToolInvocationRequest environmentRequest(
       String callId, EnvironmentId environmentId, String argumentsJson) {
     HarnessCatalog catalog = defaultCatalog();
-    ToolContribution bashContribution = catalog.findTool("bash").orElseThrow();
+    ToolContribution shellContribution = catalog.findTool("shell").orElseThrow();
     ContributorBinding contributor =
         new ContributorBinding(
-            bashContribution.id().contributorId().value(), bashContribution.id().localName());
+            shellContribution.id().contributorId().value(), shellContribution.id().localName());
     return new ToolInvocationRequest(
-        new ToolCall(callId, "bash", argumentsJson),
+        new ToolCall(callId, "shell", argumentsJson),
         new ToolBinding(
-            bashContribution.definition(),
+            shellContribution.definition(),
             contributor,
             EnvironmentSupport.REQUIRED,
             environmentId,
@@ -256,6 +259,24 @@ final class ToolGatewayTestSupport {
         OVERLOAD_RETRY_DELAY,
         TEST_CLOCK,
         admission);
+  }
+
+  static ToolExecutionGateway gateway(
+      HarnessCatalog catalog,
+      FakeTransport transport,
+      FakeResourceStager store,
+      Function<ToolGateway.ExecutionScope, Optional<TurnIdentity.Placement>> placementResolver) {
+    return new ToolExecutionGateway(
+        TestRuntimeToolCatalogSource.of(catalog),
+        transport,
+        new PermissionEvaluator(new BashSurfaceAnalyzer()),
+        new FixedToolSettingsProvider(settings(PermissionAction.ALLOW)),
+        store,
+        () -> RESOURCE_MAX_BYTES,
+        OVERLOAD_RETRY_DELAY,
+        TEST_CLOCK,
+        new ConcurrencyAdmission(Integer.MAX_VALUE),
+        placementResolver);
   }
 
   static ToolExecutionGateway gateway(

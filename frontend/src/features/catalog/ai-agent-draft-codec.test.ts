@@ -37,7 +37,7 @@ function draft(overrides: Partial<AgentDraft> = {}): AgentDraft {
     description: ' description ',
     systemPrompt: ' prompt ',
     variant: 'quality',
-    tools: [' read ', 'bash'],
+    tools: [' read ', 'shell'],
     skills: ['dev'],
     subagentIds: [agentId],
     runtime: 'node',
@@ -89,13 +89,13 @@ describe('ai-agent-draft-codec', () => {
   it('creates flat UUID-based create and update bodies', () => {
     expect(toEditableAgent(draft())).toEqual({
       name: 'assistant', description: 'description', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: modelId, variant: 'quality', tools: ['read', 'bash'], skills: ['dev'],
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skills: ['dev'],
       subagentIds: [agentId], runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })
     expect(toEditableAgentUpdate(draft())).toEqual({
       description: 'description', driver: 'builtin', systemPrompt: 'prompt',
-      defaultModelId: modelId, variant: 'quality', tools: ['read', 'bash'], skills: ['dev'],
+      defaultModelId: modelId, variant: 'quality', tools: ['read', 'shell'], skills: ['dev'],
       subagentIds: [agentId], runtime: null, model: null, effort: null,
       nativeAgent: null, launchArgs: [],
     })

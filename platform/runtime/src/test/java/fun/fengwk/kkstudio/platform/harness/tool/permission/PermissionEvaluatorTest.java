@@ -12,7 +12,7 @@ import java.util.Map;
 class PermissionEvaluatorTest {
   private static final String BROWSER = "browser";
   private static final String WRITE = "write";
-  private static final String BASH = "bash";
+  private static final String SHELL = "shell";
   private static final String CUSTOM_EXEC = "custom_exec";
 
   private final PermissionEvaluator evaluator = new PermissionEvaluator(new BashSurfaceAnalyzer());
@@ -34,7 +34,10 @@ class PermissionEvaluatorTest {
     assertEquals(PermissionAction.ASK, evaluate(WRITE, "{\"path\":\"README.md\"}", settings));
   }
 
-  /** 任何工具只要包含 textual command 字段，均应用通用 command-surface 分析。 */
+  /**
+   * Any tool with a textual command gets command-surface analysis, with shell-specific policy
+   * applied by tool key.
+   */
   @Test
   void appliesCommandSurfaceAnalyzerForAnyToolWithCommandField() {
     ToolSettings settings =
@@ -52,6 +55,15 @@ class PermissionEvaluatorTest {
         PermissionAction.DENY, evaluate(CUSTOM_EXEC, "{\"command\":\"rm -rf target\"}", settings));
     assertEquals(
         PermissionAction.ASK, evaluate(CUSTOM_EXEC, "{\"command\":\"npm install\"}", settings));
+  }
+
+  @Test
+  void evaluatesTheShellPermissionKey() {
+    ToolSettings settings =
+        settings(Map.of(SHELL, List.of(new PermissionRule("rm *", PermissionAction.DENY))));
+
+    assertEquals(
+        PermissionAction.DENY, evaluate(SHELL, "{\"command\":\"rm -rf target\"}", settings));
   }
 
   /**

@@ -94,7 +94,7 @@ describe('tool card style contracts', () => {
     const hint = rule(disclosureCss, /^\.thread-disclosure-hint\s*\{[^}]*\}/m)
     const buttonHint = rule(disclosureCss, /^button\.thread-disclosure-hint\s*\{[^}]*\}/m)
 
-    // bash/write/edit 的省略计数是静态文本，不能看起来可点击。
+    // shell/write/edit 的省略计数是静态文本，不能看起来可点击。
     expect(hint).not.toContain('cursor: pointer')
     expect(buttonHint).toContain('cursor: pointer')
   })

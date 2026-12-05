@@ -20,11 +20,11 @@ describe('tool display', () => {
     })).text).toBe(
       'grep "needle" in src from /srv/project [glob=**/*.ts ignore_case limit=12]',
     )
-    expect(formatToolCallSummary('bash', JSON.stringify({
+    expect(formatToolCallSummary('shell', JSON.stringify({
       command: 'npm test',
       workdir: '/srv/project/frontend',
       timeout_seconds: 30,
-    })).text).toBe('bash npm test in /srv/project/frontend [timeout_seconds=30]')
+    })).text).toBe('shell npm test in /srv/project/frontend [timeout_seconds=30]')
     expect(formatToolCallSummary('lsp_goto_definition', JSON.stringify({
       path: 'src/App.java',
       workdir: '/srv/project',
@@ -177,11 +177,16 @@ describe('tool display', () => {
       .toBe('edit App.java')
   })
 
-  it('formats bash/grep/find summaries and falls back when required fields are absent', () => {
+  it('does not alias the former bash identity to shell', () => {
     expect(formatToolCallSummary('bash', JSON.stringify({ command: 'npm test' })).text)
-      .toBe('bash npm test')
+      .toBe('bash {"command":"npm test"}')
+  })
+
+  it('formats shell/grep/find summaries and falls back when required fields are absent', () => {
+    expect(formatToolCallSummary('shell', JSON.stringify({ command: 'npm test' })).text)
+      .toBe('shell npm test')
     // command 缺失时回退为原始 JSON 文本（{} 是合法解析结果）。
-    expect(formatToolCallSummary('bash', JSON.stringify({})).text).toBe('bash {}')
+    expect(formatToolCallSummary('shell', JSON.stringify({})).text).toBe('shell {}')
     expect(formatToolCallSummary('grep', JSON.stringify({
       pattern: 'needle',
       path: 'src',
