@@ -894,7 +894,7 @@ describe('AiResourceForms', () => {
     expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000001')
     await selectFormOption(user, '默认模型', 'Claude-Sonnet-4.5')
     expect(screen.getByLabelText('默认模型')).toHaveAttribute('data-value', '00000000-0000-4000-8000-000000000002')
-    expect(screen.getByLabelText('模型预设覆盖')).toHaveValue('')
+    expect(screen.getByLabelText('模型预设覆盖')).toHaveAttribute('data-value', '')
     // 能力区默认收起：先展开 Tools 面板再确认空目录文案。
     expect(screen.getByText('目录还没有工具')).toBeInTheDocument()
   })

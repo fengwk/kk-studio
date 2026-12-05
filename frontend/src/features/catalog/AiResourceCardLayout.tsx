@@ -43,8 +43,8 @@ export function ResourceCardLayout({
   badge?: ReactNode
   rows: ResourceCardRow[]
   onStart?: () => void
-  onEdit: () => void
-  onDelete: () => void
+  onEdit?: () => void
+  onDelete?: () => void
   deletePending: boolean
   /** 受保护资源（如系统内置）禁止删除时保持按钮可见但不可用。 */
   deleteDisabled?: boolean
@@ -75,7 +75,7 @@ export function ResourceCardLayout({
               {t('ai.catalog.action.createSession')}
             </Button>
           ) : null}
-          <Button
+          {onEdit && <Button
             variant="secondary"
             size="compact"
             aria-label={editAriaLabel ?? `${t('ai.catalog.action.edit')} ${title}`}
@@ -83,8 +83,8 @@ export function ResourceCardLayout({
           >
             <Pencil aria-hidden="true" />
             {t('ai.catalog.action.edit')}
-          </Button>
-          <Button
+          </Button>}
+          {onDelete && <Button
             variant="secondary"
             size="compact"
             danger
@@ -94,7 +94,7 @@ export function ResourceCardLayout({
           >
             <DeleteIcon aria-hidden="true" />
             {deleteLabel ?? t('ai.catalog.action.delete')}
-          </Button>
+          </Button>}
         </>
       }
     />

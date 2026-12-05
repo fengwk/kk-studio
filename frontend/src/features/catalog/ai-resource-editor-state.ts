@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useI18n } from '@/shared/i18n'
+import { apiErrorDetail, isConflictError } from '@/shared/api/client'
 import { toUserFacingErrorMessage } from '@/shared/lib/user-facing-error'
 import type { ConfirmModalState } from '@/shared/ui/overlays/confirm-modal'
 import type { ResourceFieldKey } from '@/features/catalog/ai-resource-form-validation'
@@ -126,7 +127,7 @@ export function useResourceDeleteConfirm() {
 
   /** 失败只属于当前弹窗：重试或关闭后不再保留。 */
   function failDelete(error: unknown) {
-    const message = toUserFacingErrorMessage(error)
+    const message = (isConflictError(error) ? apiErrorDetail(error) : null) ?? toUserFacingErrorMessage(error)
     setDeleteConfirm((modal) => modal ? { ...modal, error: message } : null)
   }
 

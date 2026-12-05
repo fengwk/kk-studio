@@ -121,6 +121,10 @@ describe('ai-agent-draft-codec', () => {
       description: null, defaultModelId: null,
     })
     expect(() => toEditableAgent(draft({ name: ' ' }))).toThrow(/name/)
+    expect(() => toEditableAgent(draft({ defaultModelId: '' }))).toThrow(/required for builtin/)
+    expect(() => toEditableAgent(draft({ driver: 'local', runtime: 'node' }))).toThrow(/请选择本地运行时/)
+    expect(() => toEditableAgent(draft({ driver: 'local', runtime: 'codex' }))).toThrow(/原生 Agent/)
+    expect(() => toEditableAgent(draft({ driver: 'local', runtime: 'pi', nativeAgent: '' }))).toThrow(/启动参数/)
     expect(() => toEditableAgent(draft({ defaultModelId: 'not-a-uuid' }))).toThrow(/UUID/)
     expect(() => toEditableAgent(draft({ tools: ['read', 'read'] }))).toThrow(/名称不能重复/)
     expect(() => toEditableAgent(draft({ subagentIds: [agentId, agentId] }))).toThrow(/名称不能重复/)
