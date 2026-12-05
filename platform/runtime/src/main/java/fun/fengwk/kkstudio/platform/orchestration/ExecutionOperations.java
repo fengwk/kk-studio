@@ -1,8 +1,6 @@
 package fun.fengwk.kkstudio.platform.orchestration;
 
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
@@ -25,6 +23,10 @@ public class ExecutionOperations implements ExecutionCallHandler {
     String name();
 
     ExecutionResult execute(Execution execution, List<String> args);
+
+    default ExecutionResult execute(Execution execution, List<String> args, String operationId) {
+      return execute(execution, args);
+    }
   }
 
   private final ExecutionLookup executions;
@@ -42,8 +44,12 @@ public class ExecutionOperations implements ExecutionCallHandler {
   }
 
   @Override
-  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ExecutionResult handle(EnvironmentId source, ExecutionCall call) {
+    return handle(source, null, call);
+  }
+
+  @Override
+  public ExecutionResult handle(EnvironmentId source, String operationId, ExecutionCall call) {
     var identity = call.getExecution();
     var execution =
         executions
@@ -57,7 +63,7 @@ public class ExecutionOperations implements ExecutionCallHandler {
     var operation = operations.get(call.getOperation());
     return operation == null
         ? failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
-        : operation.execute(execution, call.getArgsList());
+        : operation.execute(execution, call.getArgsList(), operationId);
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {
