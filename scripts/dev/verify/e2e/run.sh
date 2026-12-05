@@ -231,11 +231,16 @@ fi
 # 1) ensure stack（--distributed 时栈即 deploy/distributed，跳过宿主单实例栈）
 if [ "$DISTRIBUTED" != "true" ]; then
   trap cleanup_owned_stack EXIT
+  # Real and browser session fixtures need a READY placement without enabling tool cases.
+  START_DAEMON="$WITH_TOOLS"
+  if [ "$REAL" = "true" ] || [ "$WITH_UI" = "true" ]; then
+    START_DAEMON=true
+  fi
   if [ "$RESULTS_ONLY" = "true" ]; then
     step "Starting isolated results-only stack"
-    ensure_stack "$REBUILD" "$WITH_TOOLS" >/dev/null 2>&1
+    ensure_stack "$REBUILD" "$START_DAEMON" >/dev/null 2>&1
   else
-    ensure_stack "$REBUILD" "$WITH_TOOLS"
+    ensure_stack "$REBUILD" "$START_DAEMON"
   fi
 fi
 

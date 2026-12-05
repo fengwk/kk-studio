@@ -20,7 +20,7 @@ const sentinel = '普通回显 <sample> "quoted" | unmarked\nsecond line'
 async function fixture(t, { failLogin = false } = {}) {
   const directory = mkdtempSync(path.join(tmpdir(), 'e2e-results-only-'))
   t.after(() => rmSync(directory, { recursive: true, force: true }))
-  const [spaceId, sessionId, threadId, commandId, userId] = Array.from({ length: 5 }, () => randomUUID())
+  const [spaceId, sessionId, threadId, commandId, environmentId, agentId, modelId, userId] = Array.from({ length: 8 }, () => randomUUID())
   const threadPath = `/api/harness/threads/${threadId}`
   const requests = []
   const errors = []
@@ -53,25 +53,33 @@ async function fixture(t, { failLogin = false } = {}) {
         name: model.providerName, providerType: model.providerType, baseUrl, credential: { configured: true },
       }])
       if (url === '/api/platform/models') return json([{
-        name: model.modelName, providerName: model.providerName,
+        id: modelId, name: model.modelName, providerName: model.providerName,
         config: { variants: model.variants.map((id) => ({ id })) },
       }])
+      if (url === '/api/platform/environments') return json([
+        { id: environmentId, name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null },
+      ])
       if (url === '/api/platform/agents' && method === 'POST') {
-        const { name, execution } = await body()
-        assert.deepEqual(execution.settings, { modelName: model.modelName, variant: model.variant })
-        return json({ name, execution, version: '0' })
+        const agent = await body()
+        assert.equal(agent.driver, 'builtin')
+        assert.equal(agent.defaultModelId, modelId)
+        assert.equal(agent.variant, model.variant)
+        return json({ id: agentId, name: agent.name, driver: agent.driver, defaultModelId: modelId, variant: model.variant, version: '0' })
       }
-      if (url === '/api/admin/workspaces' && method === 'POST') {
-        return json({ id: spaceId, title: 'fixture', version: '0', defaultAgentName: 'fixture-agent' })
+      if (url === '/api/chat-spaces' && method === 'POST') {
+        const chatSpace = await body()
+        return json({ id: spaceId, title: chatSpace.title, version: '0', treeVersion: '0', archivedAt: null })
       }
-      if (url === `/api/admin/workspaces/${spaceId}/members/${userId}` && method === 'PUT') {
-        response.writeHead(204).end()
-        return
-      }
-      if (url === `/api/workspaces/${spaceId}/sessions` && method === 'POST') {
-        const { message, modelSelection } = await body()
-        assert.equal(modelSelection.modelName, model.modelName)
-        const text = message[0].text
+      if (url === `/api/chat-spaces/${spaceId}/agents/${agentId}` && method === 'PUT') return json(null)
+      if (url === `/api/chat-spaces/${spaceId}/environments/${environmentId}` && method === 'PUT') return json(null)
+      if (url === `/api/chat-spaces/${spaceId}/sessions` && method === 'POST') {
+        const { contents, agentId: requestAgentId, environmentId: requestEnvironmentId, cwd, title } = await body()
+        assert.equal(requestAgentId, agentId)
+        assert.equal(requestEnvironmentId, environmentId)
+        assert.equal(cwd, '/')
+        assert.match(title, new RegExp(`^e2e-space-${model.idSuffix}-[a-f0-9]{8}$`))
+        assert.deepEqual(contents.length, 1)
+        const text = contents[0].text
         const entry = (entryType, payload) => ({ entryId: randomUUID(), entryType, payload })
         entries = [
           entry('TURN_START', {}),
@@ -82,7 +90,7 @@ async function fixture(t, { failLogin = false } = {}) {
           }),
           entry('TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ]
-        return json({ sessionId, threadId, commandId, treeVersion: '1' })
+        return json({ sessionId, threadId, initialCommandId: commandId, treeVersion: '1' })
       }
       if (url === threadPath) return json({
         thread: { threadId, sessionId, headEntryId: entries.at(-1).entryId, name: 'fixture', status: 'IDLE',
@@ -91,18 +99,16 @@ async function fixture(t, { failLogin = false } = {}) {
         entries, activeAssistantOutput: null,
       })
       if (url === '/mock-provider/responses') return echo()
-      if (url === `${threadPath}/command-batches`) {
+      if (url === `${threadPath}/turns` && method === 'POST') {
         const upstream = await fetch(`${baseUrl}/mock-provider/responses`)
         response.writeHead(upstream.status, { 'Content-Type': 'text/plain' })
         return response.end(await upstream.text())
       }
-      if (url === `/api/workspaces/${spaceId}/tree`) return json({ treeVersion: '1' })
-      if (url === '/api/admin/workspaces' && method === 'GET') {
-        return json([{ id: spaceId, version: '1', defaultAgentName: 'fixture-agent', defaultEnvironmentId: null }])
+      if (url === `/api/chat-spaces/${spaceId}/tree`) return json({ treeVersion: '1', groups: [], items: [] })
+      if (url === '/api/chat-spaces' && method === 'GET') {
+        return json([{ id: spaceId, version: '1', archivedAt: null }])
       }
-      if (url === `/api/admin/workspaces/${spaceId}` && method === 'PATCH') {
-        return json({ id: spaceId, version: '2', defaultAgentName: null, defaultEnvironmentId: null, archived: true })
-      }
+      if (url === `/api/chat-spaces/${spaceId}/archive` && method === 'PUT') return json({ id: spaceId, version: '2', archivedAt: 1 })
       if (method === 'DELETE') {
         response.writeHead(204).end()
         return
@@ -151,7 +157,7 @@ test('strict API CLI omits successful round artifacts and a synthetic upstream e
   assert.equal(strict.stderr, `FAIL ${apiCase}\n`)
   assert.equal(strict.stdout.includes('quoted'), false)
   assert.equal(requests[0], 'POST /api/auth/login')
-  assert.ok(requests.includes(`POST ${threadPath}/command-batches`), JSON.stringify(requests))
+  assert.ok(requests.includes(`POST ${threadPath}/turns`), JSON.stringify(requests))
   assert.ok(requests.includes('GET /mock-provider/responses'))
   assert.deepEqual(errors, [])
   const latest = path.join(directory, 'latest')

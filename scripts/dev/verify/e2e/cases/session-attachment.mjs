@@ -1,5 +1,5 @@
 import { assert, cid, expectHttpError } from '../lib/http.mjs'
-import { createWorkspaceSession } from '../lib/harness.mjs'
+import { createChatSpaceSession } from '../lib/harness.mjs'
 import { TINY_PNG, uploadPng } from '../lib/image-attachment.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
 
@@ -14,7 +14,7 @@ registerCase({
   async run(ctx) {
     const workspaceId = await ctx.createSpace(`e2e-attachment-${cid().slice(0, 8)}`)
     const upload = await uploadPng(ctx)
-    const { sessionId } = await createWorkspaceSession(ctx, workspaceId, {
+    const { sessionId } = await createChatSpaceSession(ctx, workspaceId, {
       idempotencyKey: cid(),
       message: [{ type: 'TEXT', text: 'Image attachment.' }, { type: 'ATTACHMENT', uploadId: upload.id }],
     })
@@ -32,7 +32,7 @@ registerCase({
     assert(stream.status === 200 && stream.headers.get('content-type') === 'image/png' && stream.text.startsWith('\uFFFDPNG'),
       'same-origin stream did not return the PNG')
 
-    const unrelated = await createWorkspaceSession(ctx, workspaceId, {
+    const unrelated = await createChatSpaceSession(ctx, workspaceId, {
       idempotencyKey: cid(), message: [{ type: 'TEXT', text: 'No attachment.' }],
     })
     await expectHttpError(

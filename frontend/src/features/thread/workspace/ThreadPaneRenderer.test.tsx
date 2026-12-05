@@ -12,7 +12,7 @@ import { workspaceKeys } from '@/features/workspace/queries'
 import { agentService } from '@/shared/api/agent-service'
 import { ApiError } from '@/shared/api/client'
 import * as apiClient from '@/shared/api/client'
-import type { ChatSpaceTreeDTO, HarnessThreadSnapshotDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { ChatSpaceTreeDTO, HarnessThreadSnapshotDTO } from '@/shared/api/generated/contracts'
 import { harnessService } from '@/shared/api/harness-service'
 import { ApplicationEventProvider } from '@/shared/app-events'
 import { queryKeys } from '@/shared/lib/query-keys'
@@ -133,7 +133,7 @@ function renderThreadPane({
         <ApplicationEventProvider url="ws://test/ws/client" channelFactory={sockets.factory}>
           <MemoryRouter>
             <ThreadPaneRenderer
-              space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1', defaultYoloEnabled: false }}
+              space={{ id: 'space', title: 'Workspace', version: '1', treeVersion: '1' }}
               target={{ kind: 'thread', threadId }}
               active={active}
               replace={replace}
@@ -161,9 +161,9 @@ function placeCaretAtStart(editor: HTMLElement) {
 }
 
 describe('ThreadPaneRenderer', () => {
-  it('hides the fork entry when the source session has no current placement', async () => {
+  it('hides the fork action when the source session has no current placement', async () => {
     renderThreadPane()
-    expect(await screen.findByRole('button', { name: '从此处分支' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '从此处分支' })).toBeNull()
     expect(screen.queryByRole('button', { name: '从此处新建会话' })).toBeNull()
   })
 
@@ -201,27 +201,11 @@ describe('ThreadPaneRenderer', () => {
     await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus())
   })
 
-  it('opens branch and fork TurnCutDialog from TURN_END, toggles debug view, and inspects child thread', async () => {
+  it('confirms unsent input before forking from TURN_END, then toggles debug and inspects a child thread', async () => {
     const user = userEvent.setup()
-    const treeData: WorkspaceTreeDTO = {
-      treeVersion: '1',
-      folders: [{
-        id: 'f1',
-        name: 'Root',
-        children: [],
-        resources: [{
-          kind: 'SESSION',
-          id: SESSION,
-          title: 'My Session',
-          threads: [
-            { id: THREAD, title: '分支 1', state: 'IDLE', version: '0', lastActivityAt: 0 },
-          ],
-        }],
-      }],
-    }
-    queryClient.setQueryData(workspaceKeys.tree('space'), treeData)
+    await saveThreadDraftParts('u-test', THREAD, [createTextPart('unsent draft')], [])
     queryClient.setQueryData([...workspaceKeys.tree('space'), 'temp-placement'], {
-      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', harnessSessionId: SESSION,
+      treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
         environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
     } satisfies ChatSpaceTreeDTO)
     queryClient.setQueryData(queryKeys.threads.snapshot(CHILD_THREAD), {
@@ -266,40 +250,44 @@ describe('ThreadPaneRenderer', () => {
     ]
     queryClient.setQueryData(queryKeys.threads.tree(THREAD), treeNodes)
     vi.spyOn(harnessService, 'getThreadTree').mockResolvedValue(treeNodes)
+    let forkCallCount = 0
     const reqSpy = vi.spyOn(apiClient, 'request').mockImplementation((async (endpoint: string) => {
       if (endpoint === 'GET /api/platform/environment-summaries') return []
       if (endpoint === 'GET /api/platform/model-summaries') return [{ name: 'm1', type: 'MODEL', variantIds: ['fast'], defaultVariant: 'fast' }]
       if (endpoint === 'GET /api/chat-spaces/{spaceId}/tree') return {
-        treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', harnessSessionId: SESSION,
+        treeVersion: '1', groups: [], items: [{ id: SESSION, position: 0, kind: 'SESSION', sessionTitle: 'My Session', harnessSessionId: SESSION,
           environmentId: 'env-current', cwd: '/workspace', createdByUserId: 'u-test' }],
       }
-      if (endpoint === 'POST /api/workspaces/{workspaceId}/sessions/{id}/branches') return { sessionId: SESSION, threadId: 'new-branch' }
-      if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') return { sessionId: 'fork-session', threadId: 'fork-thread', treeVersion: '2' }
+      if (endpoint === 'POST /api/chat-spaces/{spaceId}/forks') {
+        forkCallCount += 1
+        if (forkCallCount === 1) throw new Error('fork outcome unknown')
+        return { sessionId: 'fork-session', threadId: 'fork-thread', treeVersion: '2' }
+      }
       return {}
     }) as unknown as typeof apiClient.request)
 
     const replace = vi.fn()
     renderThreadPane({ replace })
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveTextContent('unsent draft'))
 
-    // Open branch dialog -> suggested title increments to 分支 2
-    await user.click(await screen.findByRole('button', { name: '从此处分支' }))
-    expect(screen.getByLabelText('分支名称')).toHaveValue('分支 2')
-    await user.click(screen.getByRole('button', { name: '创建' }))
-    await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'new-branch' }))
-    await user.click(screen.getByRole('button', { name: '取消' }))
-
-    // Open fork dialog -> suggested title uses session title
-    await user.click(screen.getByRole('button', { name: '从此处新建会话' }))
+    // Open fork dialog -> suggested title uses the current session title.
+    await user.click(await screen.findByRole('button', { name: '从此处新建会话' }))
     expect(screen.getByLabelText('会话名称')).toHaveValue('My Session · 分叉')
+    expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: /未发送/ }))
     await user.click(screen.getByRole('button', { name: '创建' }))
+    await user.click(await screen.findByRole('button', { name: '重试创建' }))
     await waitFor(() => expect(replace).toHaveBeenCalledWith({ kind: 'thread', threadId: 'fork-thread' }))
-    expect(reqSpy).toHaveBeenCalledWith('POST /api/chat-spaces/{spaceId}/forks', {
+    const forkCalls = reqSpy.mock.calls.filter(([endpoint]) => endpoint === 'POST /api/chat-spaces/{spaceId}/forks')
+    expect(forkCalls).toHaveLength(2)
+    expect(forkCalls[0]).toEqual(['POST /api/chat-spaces/{spaceId}/forks', {
       path: { spaceId: 'space' },
       body: {
         sourceSessionId: SESSION, sourceThreadId: THREAD, turnEndEntryId: TURN_END_ENTRY,
         title: 'My Session · 分叉', environmentId: 'env-current', cwd: '/workspace',
       },
-    }, { idempotencyKey: expect.any(String) })
+    }, { idempotencyKey: expect.any(String) }])
+    expect(forkCalls[1]).toEqual(forkCalls[0])
     await user.click(screen.getByRole('button', { name: '取消' }))
 
     // Switch to debug mode via command palette button and close debug mode

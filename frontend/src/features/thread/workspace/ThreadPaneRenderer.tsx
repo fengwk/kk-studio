@@ -4,6 +4,7 @@ import { useAccount } from '@/features/account/account-context'
 import { useBoundBranchPanel } from '@/features/thread/runtime/controllers/useBoundBranchPanel'
 import { useBoundThreadPanelViews } from '@/features/thread/runtime/controllers/useBoundThreadPanelViews'
 import { RootInteractionsProvider } from '@/features/thread/runtime/interactions/root-interactions'
+import { EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import { ActiveThreadTree } from '@/features/thread/runtime/panes/ActiveThreadTree'
 import { ConnectedThreadView } from '@/features/thread/runtime/panes/ChildThreadView'
 import { CompactionBranchView } from '@/features/thread/runtime/panes/CompactionBranchView'
@@ -14,7 +15,6 @@ import { isDebugCloseEscape } from '@/features/thread/runtime/panes/thread-prese
 import { useActiveThreadTree } from '@/features/thread/runtime/queries/useActiveThreadTree'
 import { useCompactionAvailability } from '@/features/thread/runtime/root-thread/useCompactionAvailability'
 import { requestThreadSnapshotRefresh } from '@/features/thread/runtime/state/thread-snapshot-cache'
-import { EntryBranchContext, EntryForkContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type { ThreadComposerHandle } from '@/features/thread/runtime/thread-panel/thread-composer-contract'
 import {
   buildThreadCommands,
@@ -23,13 +23,13 @@ import {
 } from '@/features/thread/runtime/thread-panel/thread-commands'
 import { useThreadProjection, type ThreadProjection } from '@/features/thread/runtime/useThreadProjection'
 import { TempAttachmentContext } from '@/features/thread/runtime/thread-panel/messages/TempAttachmentChip'
-import { bindTempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import { bindTempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
 import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
-import type { EnvironmentSummaryDTO, WorkspaceFolderDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
+import type { EnvironmentSummaryDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
@@ -39,7 +39,7 @@ import { Button } from '@/shared/ui/controls/Button'
 import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
 import { useComposerModels } from './useComposerModels'
-import { TurnCutDialog } from './TurnCutDialog'
+import { ForkSessionDialog } from './ForkSessionDialog'
 import './thread-workspace.css'
 
 type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
@@ -117,14 +117,14 @@ function ReadOnlyPane({ projection, environments, onUnsentChange }: {
 
 function RootPane({
   active,
+  space,
   onUnsentChange,
   projection,
   environments,
-  replace,
-  space,
   focusIntent,
   onConsumeFocusIntent,
   focusTree,
+  replace,
   rootRef,
 }: Props & {
   projection: ThreadProjection
@@ -158,7 +158,7 @@ function RootPane({
   const models = useComposerModels()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [agentPickerOpen, setAgentPickerOpen] = useState(false)
-  const [cut, setCut] = useState<{ kind: 'branch' | 'fork'; endEntryId: string; initialName: string }>()
+  const [fork, setFork] = useState<{ endEntryId: string; title: string }>()
   const [inspections, setInspections] = useState<({ threadId: string } & ThreadNavigationOptions)[]>([])
   const inspection = inspections.at(-1)
   const covered = inspection != null
@@ -237,16 +237,9 @@ function RootPane({
   function back() {
     setInspections((previous) => previous.slice(0, -1))
   }
-  function startCut(kind: 'branch' | 'fork', endEntryId: string) {
-    const folders = cache.getQueryData<WorkspaceTreeDTO>(workspaceKeys.tree(space.id))?.folders ?? []
-    const session = findSession(folders, sessionId)
-    const names = new Set(session?.threads?.map(({ title }) => title))
-    let number = 1
-    while (names.has(t('ai.runtime.branch.suggestedTitle', { number }))) number += 1
-    const title = session?.title ?? projection.thread?.name ?? ''
-    setCut({ kind, endEntryId, initialName: kind === 'branch'
-      ? t('ai.runtime.branch.suggestedTitle', { number })
-      : t('ai.runtime.branch.suggestedFork', { title }) })
+  function startFork(endEntryId: string) {
+    const sessionTitle = placement?.sessionTitle ?? projection.thread?.name ?? ''
+    setFork({ endEntryId, title: t('ai.runtime.branch.suggestedFork', { title: sessionTitle }) })
   }
   function handleCommand({ id }: ThreadCommand) {
     if (id === 'agent') setAgentPickerOpen((open) => !open)
@@ -270,8 +263,7 @@ function RootPane({
       }
     }}>
       <RootInteractionsProvider rootThreadId={threadId} approvalsVisible={!debug && !covered}>
-        <EntryBranchContext.Provider value={(id) => startCut('branch', id)}>
-          <EntryForkContext.Provider value={forkPlacement ? (id) => startCut('fork', id) : null}>
+        <EntryForkContext.Provider value={forkPlacement ? startFork : null}>
             {debug && (
               <header className="workspace-thread-debug-header">
                 <h2 className="workspace-thread-debug-title">{t('ai.runtime.debug.title')}</h2>
@@ -331,17 +323,17 @@ function RootPane({
                   },
                 }} />}
             />
-          </EntryForkContext.Provider>
-        </EntryBranchContext.Provider>
+        </EntryForkContext.Provider>
       </RootInteractionsProvider>
     </div>
     {inspection && (inspection.afterEntryId
       ? <CompactionBranchView key={inspection.afterEntryId} {...inspection} afterEntryId={inspection.afterEntryId} onBack={back} />
       : <ConnectedThreadView key={inspection.threadId} threadId={inspection.threadId} environments={environments} active={active}
         onParent={back} navigation={<Button variant="secondary" onClick={back}>{t('ai.runtime.childThread.back')}</Button>} />)}
-    {cut && <TurnCutDialog kind={cut.kind} initialName={cut.initialName} turnEndEntryId={cut.endEntryId} hasUnsent={unsent}
-      placement={forkPlacement} sourceThreadId={threadId} sessionId={sessionId} spaceId={space.id} onClose={() => setCut(undefined)}
-      onCreated={(createdThreadId) => replace({ kind: 'thread', threadId: createdThreadId })} />}
+    {fork && sessionId && forkPlacement && <ForkSessionDialog title={fork.title} spaceId={space.id}
+      sourceSessionId={sessionId} sourceThreadId={threadId} turnEndEntryId={fork.endEntryId}
+      placement={forkPlacement} hasUnsent={unsent} onClose={() => setFork(undefined)}
+      onCreated={createdThreadId => replace({ kind: 'thread', threadId: createdThreadId })} />}
     <ConflictPresenter
       className="modal-touch-target"
       conflict={combinedConflict}
@@ -362,12 +354,4 @@ function RootPane({
       onClose={dismissCombinedConflict}
     />
   </ThreadNavigationContext.Provider>
-}
-
-function findSession(folders: WorkspaceFolderDTO[], sessionId: string): WorkspaceFolderDTO['resources'][number] | undefined {
-  for (const folder of folders) {
-    const found = folder.resources.find(({ kind, id }) => kind === 'SESSION' && id === sessionId)
-      ?? findSession(folder.children, sessionId)
-    if (found) return found
-  }
 }

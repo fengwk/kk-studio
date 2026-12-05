@@ -1,14 +1,23 @@
 import assert from 'node:assert/strict'
-import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import test from 'node:test'
 
 import { REPO_ROOT } from '../../../lib/repo-root.mjs'
 import {
-  bindBlankComposer,
+  archiveChatSpace,
+  createChatSpace,
+  createChatSpaceSession,
+} from '../lib/harness.mjs'
+import { cid, httpJson, loginStudio } from '../lib/http.mjs'
+import {
+  bindThreadComposer,
   clearWorkspaceBrowserState,
+  expectComposerText,
   expectStorage,
+  cleanupWorkspaceFixtureState,
+  resolveCatalogTarget,
+  resolveSessionPlacement,
 } from '../ui/workspace-helpers.mjs'
 
 function loadPlaywright() {
@@ -23,148 +32,140 @@ function loadPlaywright() {
 
 const { playwright, reason: skipReason } = loadPlaywright()
 
-async function startFixtureServer() {
-  let seq = 0
-  const server = createServer((req, res) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1')
-    const match = String(req.headers.cookie || '').match(/(?:^|;\s*)kk_user=([^;]+)/)
-    const userId = match ? decodeURIComponent(match[1]) : null
-    if (url.pathname === '/fixture/sign-in') {
-      const next = url.searchParams.get('userId') || ''
-      res.writeHead(200, { 'Set-Cookie': `kk_user=${encodeURIComponent(next)}; Path=/; HttpOnly` })
-      return res.end(next)
+async function createFixture(apiCtx) {
+  const target = await resolveCatalogTarget(apiCtx)
+  const placement = await resolveSessionPlacement(apiCtx)
+  const state = { apiCtx, space: null, sessionId: null, threadId: null }
+  try {
+    state.space = await createChatSpace(apiCtx, { title: `browser-thread-draft-${cid()}` })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
+      idempotencyKey: cid(),
+      title: `Thread draft ${cid()}`,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: target.agent.id,
+      contents: null,
+    })
+    state.sessionId = created.sessionId
+    state.threadId = created.threadId
+    return {
+      ...state,
+      dispose: () => cleanupWorkspaceFixtureState(state),
     }
-    if (url.pathname === '/api/auth/me') {
-      res.writeHead(userId ? 200 : 401, { 'Content-Type': 'application/json' })
-      return res.end(JSON.stringify(userId ? { id: userId, username: userId, role: 'USER', profile: {} } : {}))
-    }
-    const spaceMatch = url.pathname.match(/^\/workspaces\/([^/]+)$/)
-    if (spaceMatch && userId) {
-      const spaceId = decodeURIComponent(spaceMatch[1])
-      const panesKey = `workspace-panes:${JSON.stringify([userId, spaceId])}`
-      const draftId = `draft-${userId}-${++seq}`
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      return res.end(`<!doctype html><html><body>
-        <main class="workspace-shell"><div data-pane-active="true">
-          <div class="composer-editor" role="textbox" aria-label="Send a message to AI" contenteditable="true"></div>
-        </div></main>
-        <script>
-          if (!localStorage.getItem(${JSON.stringify(panesKey)})) {
-            localStorage.setItem(${JSON.stringify(panesKey)}, ${JSON.stringify(JSON.stringify({
-              focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId } },
-            }))});
-          }
-        </script></body></html>`)
-    }
-    res.writeHead(200, { 'Content-Type': 'text/html' }).end('<!doctype html><html><body>ok</body></html>')
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return {
-    baseUrl: `http://127.0.0.1:${server.address().port}`,
-    close: () => new Promise((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  } catch (error) {
+    await cleanupWorkspaceFixtureState(state).catch(() => undefined)
+    throw error
   }
 }
 
 async function seedIdb(page, dbName, threadId, record) {
-  await page.evaluate(async ({ dbName: name, id, value }) => {
+  await page.evaluate(async ({ name, value }) => {
     const db = await new Promise((resolve, reject) => {
-      const req = indexedDB.open(name, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore('threadDrafts', { keyPath: 'threadId' })
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => reject(req.error)
+      const request = indexedDB.open(name, 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('threadDrafts', { keyPath: 'threadId' })
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
     })
     try {
       await new Promise((resolve, reject) => {
-        const tx = db.transaction('threadDrafts', 'readwrite')
-        tx.objectStore('threadDrafts').put(value)
-        tx.oncomplete = () => resolve()
-        tx.onerror = () => reject(tx.error)
+        const transaction = db.transaction('threadDrafts', 'readwrite')
+        transaction.objectStore('threadDrafts').put(value)
+        transaction.oncomplete = resolve
+        transaction.onerror = () => reject(transaction.error)
       })
     } finally {
       db.close()
     }
-  }, { dbName, id: threadId, value: record })
+  }, { name: dbName, value: record })
 }
 
-test('Chromium browser fixture verifies per-user blank/thread draft isolation and cleanup', {
-  skip: skipReason || false,
+const liveUiSkipReason = !process.env.FRONTEND_URL || !process.env.BACKEND_URL
+  ? 'set FRONTEND_URL and BACKEND_URL to run the live Studio browser fixture'
+  : null
+
+test('Chromium persists drafts for a real bound Thread in the authenticated IndexedDB and clears workspace state by account', {
+  skip: skipReason || liveUiSkipReason || false,
 }, async (t) => {
-  const server = await startFixtureServer()
-  t.after(() => server.close())
+  const frontendUrl = (process.env.FRONTEND_URL || 'http://127.0.0.1:5173').replace(/\/$/, '')
+  const backendUrl = (process.env.BACKEND_URL || 'http://127.0.0.1:18081').replace(/\/$/, '')
+  await loginStudio(backendUrl)
+  const apiCtx = {
+    call: (method, requestPath, body) => httpJson(backendUrl, method, requestPath, body),
+    request: (requestPath, options = {}) => httpJson(
+      backendUrl,
+      options.method || 'GET',
+      requestPath,
+      options.body,
+      options.timeoutMs,
+      options.headers,
+    ),
+  }
+  const fixture = await createFixture(apiCtx)
+  t.after(() => fixture.dispose())
   const browser = await playwright.chromium.launch({ headless: true })
   t.after(() => browser.close())
   const page = await browser.newPage()
-  const goto = (p) => page.goto(`${server.baseUrl}${p}`, { waitUntil: 'domcontentloaded' })
-  const signInAs = (id) => page.evaluate((u) => fetch(`/fixture/sign-in?userId=${encodeURIComponent(u)}`), id)
+  const goto = (p) => page.goto(`${frontendUrl}${p}`, { waitUntil: 'domcontentloaded' })
+  const signIn = async () => {
+    await goto('/')
+    const form = page.locator('main.account-gate form.sign-in-form')
+    if (await form.count() === 0) return
+    await form.getByLabel(/^(?:Username|用户名)$/).fill(process.env.E2E_STUDIO_USER || 'kkstudio')
+    await form.getByLabel(/^(?:Password|密码)$/).fill(process.env.E2E_STUDIO_PASS || 'kkstudio')
+    await form.getByRole('button', { name: /^(?:Sign in|登录)$/ }).click()
+    await form.waitFor({ state: 'detached', timeout: 20_000 })
+  }
+  await signIn()
+  const userId = await page.evaluate(async () => {
+    const response = await fetch('/api/auth/me', { credentials: 'same-origin' })
+    if (!response.ok) return null
+    return (await response.json()).id
+  })
+  assert.ok(userId, 'the browser must be authenticated before binding a Thread')
 
-  await goto('/')
-  await signInAs('user-alice')
-
-  const spaceId = 'space-1'
-  const bobPanes = `workspace-panes:${JSON.stringify(['user-bob', spaceId])}`
-  const bobSidebar = `workspace-sidebar:${JSON.stringify(['user-bob', spaceId])}`
+  const spaceId = fixture.space.id
+  const bobPanes = `workspace-panes:${JSON.stringify(['other-account', spaceId])}`
+  const bobSidebar = `workspace-sidebar:${JSON.stringify(['other-account', spaceId])}`
   const legacyPanes = `workspace-panes:${spaceId}`
   await page.evaluate(({ bp, bs, lp }) => {
-    localStorage.setItem(bp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'bob-d' } } }))
+    localStorage.setItem(bp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'other' } } }))
     localStorage.setItem(bs, '{"width":260}')
-    localStorage.setItem(lp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'draft', draftId: 'legacy-d' } } }))
+    localStorage.setItem(lp, JSON.stringify({ focusedPaneId: 'p1', bindings: { p1: { kind: 'thread', threadId: 'legacy' } } }))
   }, { bp: bobPanes, bs: bobSidebar, lp: legacyPanes })
 
-  const fixture = { space: { id: spaceId } }
-  const bound = await bindBlankComposer(page, goto, fixture)
-  assert.match(bound.draftId, /^draft-user-alice-/)
-  assert.deepEqual(bound.draftKey, { spaceId, draftId: bound.draftId })
+  const composer = await bindThreadComposer(page, goto, fixture)
+  const threadId = fixture.threadId
+  const actualDb = `kk-studio.thread-drafts:${userId}`
+  const wrongAccountDb = 'kk-studio.thread-drafts:other-account'
+  const legacyDb = 'kk-studio.thread-drafts'
+  const decoy = { threadId, parts: [{ type: 'text', partId: 'decoy', text: 'other-account-secret' }], appliedStopRequestIds: [] }
+  await seedIdb(page, wrongAccountDb, threadId, decoy)
+  await seedIdb(page, legacyDb, threadId, decoy)
+  await assert.rejects(expectStorage(page, { threadId }, 'other-account-secret', { timeoutMs: 100 }), new RegExp(actualDb.replaceAll('.', '\\.')))
 
-  const aliceDraftKey = `kk-studio.composer-draft:${bound.scope}`
-  const bobDraftKey = `kk-studio.composer-draft:workspace-draft:${JSON.stringify(['user-bob', spaceId, bound.draftId])}`
-  const legacyDraftKey = `kk-studio.composer-draft:workspace-draft:${bound.draftId}`
-  await page.evaluate(({ bk, lk }) => {
-    const raw = JSON.stringify({ parts: [{ type: 'text', text: 'secret' }] })
-    localStorage.setItem(bk, raw)
-    localStorage.setItem(lk, raw)
-  }, { bk: bobDraftKey, lk: legacyDraftKey })
-
-  await assert.rejects(expectStorage(page, bound.draftKey, 'secret', { timeoutMs: 100 }), /localStorage mismatch/)
-  await assert.rejects(expectStorage(page, aliceDraftKey, 'secret', { timeoutMs: 100 }), /expectStorage requires/)
-  await page.evaluate((ak) => localStorage.setItem(ak, JSON.stringify({ parts: [{ type: 'text', text: 'secret' }] })), aliceDraftKey)
-  await expectStorage(page, bound.draftKey, 'secret', { timeoutMs: 500 })
+  const draft = `real bound Thread draft ${cid()}`
+  await composer.fill(draft)
+  await expectStorage(page, { threadId }, draft, { timeoutMs: 5_000 })
   await page.reload({ waitUntil: 'domcontentloaded' })
-  await expectStorage(page, bound.draftKey, 'secret', { timeoutMs: 500 })
-  await assert.rejects(expectStorage(page, bound.draftKey, null, { timeoutMs: 100 }), /localStorage mismatch/)
+  await page.locator(`[data-tree-row="${fixture.sessionId}"]`).waitFor({ state: 'visible', timeout: 15_000 })
+  await expectComposerText(page, draft)
+  await expectStorage(page, { threadId }, draft, { timeoutMs: 1_000 })
 
-  const threadId = '11111111-1111-4111-8111-111111111111'
-  await seedIdb(page, 'kk-studio.thread-drafts', threadId, { threadId, parts: [{ type: 'text', partId: 'p', text: 'bob-secret' }], appliedStopRequestIds: [] })
-  await seedIdb(page, 'kk-studio.thread-drafts:user-bob', threadId, { threadId, parts: [{ type: 'text', partId: 'p', text: 'bob-secret' }], appliedStopRequestIds: [] })
-
-  await assert.rejects(expectStorage(page, { threadId }, 'bob-secret', { timeoutMs: 100 }), /kk-studio\.thread-drafts:user-alice/)
-  await assert.rejects(expectStorage(page, { threadId }, null, { timeoutMs: 100 }), /kk-studio\.thread-drafts:user-alice/)
-  const dbs = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  assert.equal(dbs.includes('kk-studio.thread-drafts:user-alice'), false)
-
-  await seedIdb(page, 'kk-studio.thread-drafts:user-alice', threadId, { threadId, parts: [{ type: 'text', partId: 'p', text: 'alice-secret' }], appliedStopRequestIds: [] })
-  await expectStorage(page, { threadId }, 'alice-secret', { timeoutMs: 500 })
-  await seedIdb(page, 'kk-studio.thread-drafts:user-alice', threadId, { threadId, parts: [], appliedStopRequestIds: [] })
-  await expectStorage(page, { threadId }, null, { timeoutMs: 500 })
-  await signInAs('user-bob')
-  await expectStorage(page, { threadId }, 'bob-secret', { timeoutMs: 500 })
-
-  await signInAs('user-alice')
+  await composer.fill('')
+  await expectStorage(page, { threadId }, null, { timeoutMs: 5_000 })
   await clearWorkspaceBrowserState(page, fixture)
-  const left = await page.evaluate(({ ap, as, ad, bp, bs, bd, lp, ld }) => ({
-    alice: [localStorage.getItem(ap), localStorage.getItem(as), localStorage.getItem(ad)],
-    bob: [localStorage.getItem(bp), localStorage.getItem(bs), localStorage.getItem(bd)],
-    legacy: [localStorage.getItem(lp), localStorage.getItem(ld)],
+  const left = await page.evaluate(({ bp, bs, lp, ap, as }) => ({
+    other: [localStorage.getItem(bp), localStorage.getItem(bs)],
+    legacy: localStorage.getItem(lp),
+    current: [localStorage.getItem(ap), localStorage.getItem(as)],
   }), {
-    ap: `workspace-panes:${JSON.stringify(['user-alice', spaceId])}`,
-    as: `workspace-sidebar:${JSON.stringify(['user-alice', spaceId])}`,
-    ad: aliceDraftKey,
     bp: bobPanes,
     bs: bobSidebar,
-    bd: bobDraftKey,
     lp: legacyPanes,
-    ld: legacyDraftKey,
+    ap: `workspace-panes:${JSON.stringify([userId, spaceId])}`,
+    as: `workspace-sidebar:${JSON.stringify([userId, spaceId])}`,
   })
-  assert.deepEqual(left.alice, [null, null, null])
-  assert.ok(left.bob.every((v) => v !== null))
-  assert.ok(left.legacy.every((v) => v !== null))
+  assert.ok(left.other.every((value) => value !== null))
+  assert.notEqual(left.legacy, null)
+  assert.deepEqual(left.current, [null, null])
 })

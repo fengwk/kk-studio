@@ -206,11 +206,11 @@ public final class UserMessageContentPreparer {
   private void requireExistingReferencedResources(UUID sessionId, String text) {
     for (UUID blobId : ResourceUri.referencedFiles(text)) {
       if (!refManager.contains(sessionId, blobId)) {
-        throw ResourceAccess.notFound();
+        throw HarnessVisibility.notFound();
       }
       StorageBlob blob = blobManager.getBlob(blobId);
       if (blob == null || blob.getState() != StorageBlobState.ACTIVE) {
-        throw ResourceAccess.notFound();
+        throw HarnessVisibility.notFound();
       }
     }
   }
@@ -219,7 +219,7 @@ public final class UserMessageContentPreparer {
   private ResourceMessageContent requireOwnedResource(
       UUID sessionId, ResourceMessageContent resource) {
     if (!refManager.contains(sessionId, resource.blobId())) {
-      throw ResourceAccess.notFound();
+      throw HarnessVisibility.notFound();
     }
     ImageInputTier imageTier = imageTierForBlob(resource.blobId(), resource.imageTier());
     if (imageTier == resource.imageTier()) {

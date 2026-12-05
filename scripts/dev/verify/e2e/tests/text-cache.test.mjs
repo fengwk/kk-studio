@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
-import { createWorkspaceSpace } from '../lib/harness.mjs'
+import { createChatSpace } from '../lib/harness.mjs'
 import { REAL_MODEL_DEFINITIONS } from '../lib/real-models.mjs'
 import { getCase } from '../run-matrix.mjs'
 
@@ -14,10 +14,11 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   const artifacts = []
   const deleted = []
   const spaceId = randomUUID()
+  const environmentId = randomUUID()
+  const agentId = randomUUID()
+  const modelId = randomUUID()
   const userId = randomUUID()
-  const rootId = randomUUID()
   let thread
-  let agentName
   let entries = []
   let requestCount = 0
   let snapshotReads = 0
@@ -27,8 +28,8 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
   })
   return {
     userId,
-    async createSpace(title, { defaultAgentName }) {
-      return (await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.userId })).id
+    async createSpace(title) {
+      return (await createChatSpace(this, { title })).id
     },
     artifacts,
     deleted,
@@ -38,20 +39,21 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
     },
     async request(url, options = {}) {
       const method = options.method || 'GET'
-      if (method === 'POST' && url === '/api/admin/workspaces') {
-        return response({ id: spaceId, title: options.body.title, version: '0', defaultAgentName: options.body.defaultAgentName }, 201)
+      if (method === 'POST' && url === '/api/chat-spaces') {
+        return response({ id: spaceId, title: options.body.title, version: '0', treeVersion: '0', archivedAt: null })
       }
-      if (method === 'PUT' && url === `/api/admin/workspaces/${spaceId}/members/${userId}`) {
-        return response(null, 204)
-      }
-      if (method === 'POST' && url === `/api/workspaces/${spaceId}/sessions`) {
+      if (method === 'POST' && url === `/api/chat-spaces/${spaceId}/sessions`) {
+        assert.deepEqual(Object.keys(options.body), ['title', 'groupId', 'environmentId', 'cwd', 'agentId', 'contents'])
+        assert.equal(options.body.environmentId, environmentId)
+        assert.equal(options.body.agentId, agentId)
+        assert.equal(options.body.cwd, '/')
         const sessionId = randomUUID()
         const threadId = randomUUID()
         thread = { threadId, sessionId, name: 'cache-test', parentThreadId: null,
           status: 'IDLE', executionControl: 'RUNNABLE', rootThreadId: threadId, yoloEnabled: false }
         requestCount = 1
         snapshotReads = 0
-        const text = options.body.message[0].text
+        const text = options.body.contents[0].text
         const marker = text.match(/MARKER-[\w-]+/)[0]
         const hit = requestCount === hitAt
         const usage = def.providerType === 'anthropic'
@@ -65,46 +67,16 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
           entry('TURN_END', { outcome: 'COMPLETED', continueModel: false }),
         ]
         thread = { ...thread, headEntryId: entries.at(-1).entryId, nextCommandSequence: '2', version: '1' }
-        return response({ sessionId, threadId, commandId: randomUUID(), treeVersion: '1' }, 201)
+        return response({ sessionId, threadId, initialCommandId: randomUUID(), treeVersion: '1' })
       }
-      throw new Error(`Unexpected mock request: ${method} ${url}`)
-    },
-    async call(method, url, body) {
-      if (method === 'DELETE') {
-        deleted.push(url)
-        return response(null, 204)
-      }
-      if (method === 'GET' && url === `/api/workspaces/${spaceId}/tree`) return response({ treeVersion: '2' })
-      if (method === 'GET' && url === '/api/admin/workspaces') {
-        return response([{ id: spaceId, version: '3', defaultAgentName: agentName }])
-      }
-      if (method === 'PATCH' && url === `/api/admin/workspaces/${spaceId}`) {
-        assert.equal(body.expectedVersion, '3')
-        assert.equal(body.defaultAgentName, null)
-        return response({ id: spaceId, version: '4', defaultAgentName: null })
-      }
-      if (url === '/api/platform/providers') {
-        return response([{ name: def.providerName, providerType: def.providerType,
-          credential: { configured: true }, baseUrl: 'https://mock.invalid' }])
-      }
-      if (url === '/api/platform/models') {
-        return response([{ providerName: def.providerName, name: def.modelName,
-          config: { variants: def.variants.map((id) => ({ id })) } }])
-      }
-      if (method === 'POST' && url === '/api/platform/agents') {
-        assert.deepEqual(body.config.tools, [])
-        assert.deepEqual(body.execution, { driver: 'builtin', settings: { modelName: def.modelName, variant: def.variant } })
-        agentName = body.name
-        return response({ name: body.name, version: '0', execution: body.execution }, 201)
-      }
-      if (method === 'POST' && url === `/api/harness/threads/${thread?.threadId}/command-batches`) {
+      if (method === 'POST' && url === `/api/harness/threads/${thread?.threadId}/turns`) {
+        assert.match(options.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i)
+        assert.equal(options.body.expectedHeadEntryId, thread.headEntryId)
+        assert.equal(options.body.agentId, agentId)
+        assert.equal(options.body.contents.length, 1)
         requestCount++
         snapshotReads = 0
-        // 既有 Thread 续写面 owner-free：单条纯 USER_MESSAGE 只带 commands，不带 cursor。
-        assert.deepEqual(Object.keys(body), ['commands'])
-        assert.equal(Object.hasOwn(body, 'owner'), false)
-        assert.equal(Object.hasOwn(body, 'target'), false)
-        const text = body.commands[0].contents[0].text
+        const text = options.body.contents[0].text
         const marker = text.match(/MARKER-[\w-]+/)[0]
         const hit = requestCount === hitAt
         const usage = def.providerType === 'anthropic'
@@ -112,6 +84,7 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         const end = { outcome: 'COMPLETED', continueModel: false }
         if (requestCount === 2 && fault === 'outcome') end.outcome = 'FAILED'
         if (requestCount === 2 && fault === 'continueModel') end.continueModel = true
+        const sequence = thread.nextCommandSequence
         entries.push(
           entry('TURN_START', {}),
           entry('MESSAGE', { message: { role: 'USER', contents: [{ type: 'text', text }] } }),
@@ -120,16 +93,46 @@ function mockContext(def, { hitAt = 2, fault } = {}) {
         )
         if (!(requestCount === 2 && fault === 'missingEnd')) entries.push(entry('TURN_END', end))
         thread = { ...thread, headEntryId: entries.at(-1).entryId,
-          nextCommandSequence: String(requestCount + 1), version: String(requestCount) }
-        return response({
-          session: { sessionId: thread.sessionId, name: 'cache-session' },
-          rootEntry: { entryId: rootId, sessionId: thread.sessionId, entryType: 'ROOT' },
-          thread, replayed: false,
-          acceptedCommands: body.commands.map((command) => ({
-            type: command.type, idempotencyKey: command.idempotencyKey,
-            threadId: thread.threadId, sequence: String(requestCount),
-          })),
-        }, 202)
+          nextCommandSequence: (BigInt(sequence) + 1n).toString(), version: String(requestCount) }
+        return response({ sessionId: thread.sessionId, threadId: thread.threadId,
+          turnId: randomUUID(), commandSequence: sequence })
+      }
+      throw new Error(`Unexpected mock request: ${method} ${url}`)
+    },
+    async call(method, url, body) {
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/agents/${agentId}`) return response(null)
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/environments/${environmentId}`) return response(null)
+      if (method === 'DELETE') {
+        deleted.push(url)
+        return response(null, 204)
+      }
+      if (method === 'GET' && url === `/api/chat-spaces/${spaceId}/tree`) return response({ treeVersion: '2', groups: [], items: [] })
+      if (method === 'GET' && url === '/api/chat-spaces') {
+        return response([{ id: spaceId, title: 'fixture', version: '3', archivedAt: null }])
+      }
+      if (method === 'PUT' && url === `/api/chat-spaces/${spaceId}/archive`) {
+        assert.deepEqual(body, { archived: true, expectedVersion: '3' })
+        return response({ id: spaceId, version: '4', archivedAt: 1 })
+      }
+      if (method === 'PUT' && url.startsWith(`/api/chat-spaces/${spaceId}/agents/`)) return response(null)
+      if (method === 'PUT' && url.startsWith(`/api/chat-spaces/${spaceId}/environments/`)) return response(null)
+      if (url === '/api/platform/providers') {
+        return response([{ name: def.providerName, providerType: def.providerType,
+          credential: { configured: true }, baseUrl: 'https://mock.invalid' }])
+      }
+      if (url === '/api/platform/environments') {
+        return response([{ id: environmentId, name: 'fixture-env', ready: true, status: 'READY', statusExpiresAt: null }])
+      }
+      if (url === '/api/platform/models') {
+        return response([{ id: modelId, providerName: def.providerName, name: def.modelName,
+          config: { variants: def.variants.map((id) => ({ id })) } }])
+      }
+      if (method === 'POST' && url === '/api/platform/agents') {
+        assert.deepEqual(body.tools, [])
+        assert.equal(body.driver, 'builtin')
+        assert.equal(body.defaultModelId, modelId)
+        assert.equal(body.variant, def.variant)
+        return response({ id: agentId, name: body.name, version: '0', driver: 'builtin', defaultModelId: modelId, variant: def.variant }, 201)
       }
       if (method === 'GET' && url === `/api/harness/threads/${thread?.threadId}`) {
         snapshotReads++

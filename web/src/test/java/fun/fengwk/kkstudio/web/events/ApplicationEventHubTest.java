@@ -34,7 +34,6 @@ import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Sink;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Subscription;
-import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 
 import java.time.Instant;
 import java.util.ArrayDeque;
@@ -609,58 +608,6 @@ class ApplicationEventHubTest {
   }
 
   @Test
-  void workspaceRemovalIsDeliveredSynchronouslyBeforeListInvalidation() {
-    UUID userId = UUID.randomUUID();
-    UUID workspaceId = UUID.randomUUID();
-    WorkspaceNotifications notifications = new WorkspaceNotifications();
-    ApplicationEventHub workspaceHub =
-        new ApplicationEventHub(
-            harnessChanges,
-            realtimeSource,
-            realtimeSubscriptions,
-            canvasVersionSource,
-            environmentChangeSource,
-            () -> BUFFER_CAPACITY,
-            treePublisher(),
-            null,
-            null,
-            null,
-            notifications);
-    List<String> order = new ArrayList<>();
-    Runnable removal =
-        workspaceHub.subscribeWorkspaceRemovals(
-            userId, removedWorkspace -> order.add("remove:" + removedWorkspace));
-    Subscription lists =
-        workspaceHub.subscribe(
-            new ResourceKey(ResourceKind.WORKSPACES, userId),
-            signal -> {
-              if (signal instanceof Signal.WorkspacesChanged) {
-                order.add("list");
-              } else if (signal instanceof Signal.Resync) {
-                order.add("resync");
-              }
-            });
-    lists.activate();
-
-    notifications.onWorkspacesNotification(userId + ":" + workspaceId + ":removed");
-    assertEquals(List.of("remove:" + workspaceId, "list"), order);
-
-    order.clear();
-    notifications.onWorkspacesNotification(userId + ":" + workspaceId + ":added");
-    assertEquals(List.of("list"), order);
-    order.clear();
-    notifications.onWorkspacesNotification(userId.toString());
-    assertEquals(List.of("list"), order);
-    order.clear();
-    notifications.onWorkspacesNotification(userId + ":not-a-uuid:removed");
-    assertEquals(List.of("resync"), order);
-
-    removal.run();
-    lists.close();
-    workspaceHub.close();
-  }
-
-  @Test
   void chatSpaceNotificationsInvalidateSpaceAndListsWithoutExposingListIds() {
     UUID spaceId = UUID.randomUUID();
     ChatSpaceNotifications notifications = new ChatSpaceNotifications();
@@ -676,7 +623,6 @@ class ApplicationEventHubTest {
             null,
             null,
             null,
-            new WorkspaceNotifications(),
             notifications);
     List<Signal> spaceSignals = new ArrayList<>();
     List<Signal> listSignals = new ArrayList<>();

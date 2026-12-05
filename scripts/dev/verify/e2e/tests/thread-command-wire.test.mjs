@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import {
-  acceptCommandBatch,
   stopThread,
   stopThreadForCleanup,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
 } from '../lib/harness.mjs'
 import { cid, HttpError } from '../lib/http.mjs'
 
@@ -24,129 +22,99 @@ const threadDto = (threadId, { status = 'IDLE', executionControl = 'RUNNABLE', h
   yoloEnabled: false,
 })
 
-const acceptedDto = (threadId, command) => ({
-  session: { sessionId: cid(), name: 'fixture-session' },
-  rootEntry: { entryId: cid(), entryType: 'ROOT', sessionId: cid() },
-  thread: threadDto(threadId),
-  replayed: false,
-  acceptedCommands: [{
-    type: command.type,
-    idempotencyKey: command.idempotencyKey,
-    threadId,
-    sequence: '1',
-  }],
+const turnReceipt = (threadId, overrides = {}) => ({
+  sessionId: cid(),
+  threadId,
+  turnId: cid(),
+  commandSequence: 12,
+  ...overrides,
 })
 
-test('THREAD continuation routes to the owner-free thread command-batches endpoint', async () => {
-  // 测试意图：cursor-bound 批次的 wire body 只含 cursor 与 commands，不带 helper 路由描述符。
+test('Start submits the exact head-bound turn request and validates its receipt', async () => {
+  // 测试意图：Start 用 Idempotency-Key header 和 head/agent/contents body 创建 turn，不泄漏 key 到 body。
   const threadId = cid()
   const headEntryId = cid()
-  const command = userMessageCommand('ship it', cid())
+  const agentId = cid()
+  const idempotencyKey = cid()
+  const contents = [{ type: 'TEXT', text: 'ship it' }]
+  const receipt = turnReceipt(threadId)
   const calls = []
-  const ctx = {
-    async call(...args) {
+  const result = await submitTurn({
+    async request(...args) {
       calls.push(args)
-      return { status: 202, json: acceptedDto(threadId, command) }
+      return { status: 200, json: receipt }
     },
-  }
-  await acceptCommandBatch(ctx, {
-    target: threadTarget({
-      threadId,
-      expectedHeadEntryId: headEntryId,
-      expectedNextCommandSequence: '1',
-    }),
-    commands: [command],
-  })
+  }, threadId, { idempotencyKey, expectedHeadEntryId: headEntryId, agentId, contents })
 
-  assert.equal(calls.length, 1)
-  const [method, url, body] = calls[0]
-  assert.equal(method, 'POST')
-  assert.equal(url, `/api/harness/threads/${threadId}/command-batches`)
-  assert.deepEqual(Object.keys(body).sort(), [
-    'commands',
-    'expectedHeadEntryId',
-    'expectedNextCommandSequence',
-  ])
-  assert.equal(body.expectedHeadEntryId, headEntryId)
-  assert.equal(body.expectedNextCommandSequence, '1')
-  assert.deepEqual(body.commands, [command])
-  assert.equal(Object.hasOwn(body, 'owner'), false)
-  assert.equal(Object.hasOwn(body, 'target'), false)
+  assert.equal(result, receipt)
+  assert.deepEqual(calls, [[
+    `/api/harness/threads/${threadId}/turns`,
+    {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: { expectedHeadEntryId: headEntryId, agentId, contents },
+    },
+  ]])
 })
 
-test('pure THREAD message omits both cursor fields from the owner-free wire body', async () => {
-  // 测试意图：单条纯 USER_MESSAGE 不冻结 cursor，wire body 只有 commands；服务端按当前邮箱尾部入队。
+test('Append submits only its explicit turn identity and contents', async () => {
+  // 测试意图：Append 只指向回执给出的 active turn，不携带 Start 字段或 body 幂等键。
   const threadId = cid()
-  const command = userMessageCommand('cursorless', cid())
-  const calls = []
-  const ctx = {
-    async call(...args) {
-      calls.push(args)
-      return { status: 202, json: acceptedDto(threadId, command) }
+  const turnId = cid()
+  const idempotencyKey = cid()
+  const contents = [{ type: 'TEXT', text: 'append' }]
+  const receipt = turnReceipt(threadId, { turnId, commandSequence: 13 })
+  let request
+  await submitTurn({
+    async request(path, options) {
+      request = { path, options }
+      return { status: 200, json: receipt }
     },
-  }
-  await acceptCommandBatch(ctx, {
-    target: threadTarget({ threadId }),
-    commands: [command],
-  })
+  }, threadId, { idempotencyKey, turnId, contents })
 
-  const [, url, body] = calls[0]
-  assert.equal(url, `/api/harness/threads/${threadId}/command-batches`)
-  assert.deepEqual(Object.keys(body).sort(), ['commands'])
-  assert.deepEqual(body.commands, [command])
+  assert.deepEqual(request, {
+    path: `/api/harness/threads/${threadId}/turns`,
+    options: {
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: { turnId, contents },
+    },
+  })
 })
 
-test('cursor-bound THREAD batch without cursor is not silently completed by the helper', async () => {
-  // 测试意图：SET_EXECUTION batch 缺少 cursor 时 helper 不得合成字段，服务端 400 必须原样冒泡。
+test('submitTurn rejects malformed request/receipt and unexpected success status', async () => {
   const threadId = cid()
-  const commands = [
-    { type: 'SET_EXECUTION', idempotencyKey: cid(), execution: { driver: 'builtin', settings: { modelName: 'model' } } },
-    userMessageCommand('mixed', cid()),
-  ]
-  const ctx = {
-    async call(method, url, body) {
-      assert.equal(url, `/api/harness/threads/${threadId}/command-batches`)
-      assert.deepEqual(Object.keys(body).sort(), ['commands'])
-      throw new HttpError(400, JSON.stringify({ type: 'about:blank', title: 'Invalid request', status: 400, code: 'validation', detail: 'cursor required' }), url)
-    },
+  const valid = { idempotencyKey: cid(), expectedHeadEntryId: cid(), agentId: cid(), contents: [{ type: 'TEXT', text: 'start' }] }
+  let called = false
+  const ctx = { async request() { called = true; return { status: 200, json: turnReceipt(threadId) } } }
+  await assert.rejects(submitTurn(ctx, threadId, { ...valid, unexpected: true }), /Start request fields/)
+  await assert.rejects(submitTurn(ctx, threadId, { ...valid, turnId: cid() }), /Append request fields/)
+  assert.equal(called, false)
+
+  for (const json of [
+    { ...turnReceipt(threadId), threadId: cid() },
+    { ...turnReceipt(threadId), commandSequence: 0 },
+    { ...turnReceipt(threadId), unexpected: true },
+    { sessionId: cid(), threadId, turnId: cid() },
+  ]) {
+    await assert.rejects(
+      submitTurn({ request: async () => ({ status: 200, json }) }, threadId, valid),
+    )
   }
   await assert.rejects(
-    () =>
-      acceptCommandBatch(ctx, {
-        target: threadTarget({ threadId }),
-        commands,
-      }),
-    (error) => error instanceof HttpError && error.status === 400,
+    submitTurn({ request: async () => ({ status: 202, json: turnReceipt(threadId) }) }, threadId, valid),
+    /submit Turn status 202/,
   )
 })
 
-test('THREAD continuation surfaces the public rejection of NOTIFICATION commands', async () => {
-  // 测试意图：helper 不静默丢弃/改写命令，NOTIFICATION 会原样到达 owner-free 端点，
-  // 服务端的产品面拒绝（400）必须向上冒泡而不是被吞成成功。
+test('submitTurn propagates HTTP errors without converting them to success', async () => {
   const threadId = cid()
-  const command = {
-    type: 'NOTIFICATION',
-    idempotencyKey: cid(),
-    contents: [{ type: 'TEXT', text: 'system notice' }],
-  }
-  const ctx = {
-    async call(method, url, body) {
-      assert.equal(url, `/api/harness/threads/${threadId}/command-batches`)
-      assert.equal(body.commands[0].type, 'NOTIFICATION')
-      throw new HttpError(400, JSON.stringify({ type: 'about:blank', title: 'Invalid request', status: 400, code: 'validation', detail: 'NOTIFICATION is internal-only' }), url)
-    },
-  }
+  const error = new HttpError(409, '{"code":"TURN_TARGET_INACTIVE"}', `/api/harness/threads/${threadId}/turns`)
   await assert.rejects(
-    () =>
-      acceptCommandBatch(ctx, {
-        target: threadTarget({
-          threadId,
-          expectedHeadEntryId: cid(),
-          expectedNextCommandSequence: '1',
-        }),
-        commands: [command],
-      }),
-    (error) => error instanceof HttpError && error.status === 400,
+    submitTurn({ request: async () => { throw error } }, threadId, {
+      idempotencyKey: cid(), turnId: cid(), contents: [{ type: 'TEXT', text: 'append' }],
+    }),
+    (actual) => actual === error,
   )
 })
 

@@ -18,10 +18,13 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceCanvases;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceDirectory;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceInput;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessionCreation;
+import fun.fengwk.kkstudio.chatspace.ChatSpaceSessions;
 import fun.fengwk.kkstudio.chatspace.ChatSpaceShares;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAgentDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceArchiveDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceAssetDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceBranchCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreateDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasCreatedDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceCanvasPatchDTO;
@@ -35,10 +38,17 @@ import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceItemPositionDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceMemberRequestDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpacePatchDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreateDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionCreatedDTO;
+import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceSessionPatchDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeDTO;
 import fun.fengwk.kkstudio.chatspace.dto.ChatSpaceTreeVersionDTO;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
+import fun.fengwk.kkstudio.platform.harness.dto.HarnessTurnReceiptDTO;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.PublicThread;
+import fun.fengwk.kkstudio.platform.harness.store.HarnessPlacementQuery.SessionTitle;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceDirectoryInputs;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
 
@@ -60,6 +70,9 @@ public class ChatSpaceController {
   private final ChatSpaceCanvases canvases;
   private final ChatSpaceDirectoryInputs directoryInputs;
   private final AgentService agentService;
+  private final ChatSpaceSessions sessions;
+  private final ChatSpaceSessionCreation sessionCreation;
+  private final HarnessPlacementQuery harness;
 
   public ChatSpaceController(
       ChatSpaceService spaces,
@@ -67,13 +80,19 @@ public class ChatSpaceController {
       ChatSpaceShares shares,
       ChatSpaceCanvases canvases,
       ChatSpaceDirectoryInputs directoryInputs,
-      AgentService agentService) {
+      AgentService agentService,
+      ChatSpaceSessions sessions,
+      ChatSpaceSessionCreation sessionCreation,
+      HarnessPlacementQuery harness) {
     this.spaces = spaces;
     this.directory = directory;
     this.shares = shares;
     this.canvases = canvases;
     this.directoryInputs = directoryInputs;
     this.agentService = agentService;
+    this.sessions = sessions;
+    this.sessionCreation = sessionCreation;
+    this.harness = harness;
   }
 
   @GetMapping
@@ -220,6 +239,23 @@ public class ChatSpaceController {
             .filter(id -> id != null)
             .toList();
     Map<UUID, String> titles = canvases.findTitles(canvasIds);
+    var sessionIds =
+        raw.items().stream()
+            .map(ChatSpaceDirectory.Item::harnessSessionId)
+            .filter(Objects::nonNull)
+            .toList();
+    var sessionTitles =
+        harness.sessions(sessionIds).stream()
+            .collect(Collectors.toMap(SessionTitle::id, SessionTitle::title));
+    var branches =
+        harness.threads(sessionIds).stream()
+            .filter(thread -> thread.id().equals(thread.rootId()))
+            .collect(
+                Collectors.groupingBy(
+                    PublicThread::sessionId,
+                    Collectors.mapping(
+                        thread -> new ChatSpaceTreeDTO.Branch(thread.id(), thread.title()),
+                        Collectors.toList())));
     return new ChatSpaceTreeDTO(
         Long.toString(raw.treeVersion()),
         raw.groups().stream()
@@ -239,6 +275,12 @@ public class ChatSpaceController {
                         item.harnessSessionId(),
                         item.canvasId(),
                         item.canvasId() == null ? null : titles.get(item.canvasId()),
+                        item.harnessSessionId() == null
+                            ? null
+                            : sessionTitles.get(item.harnessSessionId()),
+                        item.harnessSessionId() == null
+                            ? null
+                            : branches.getOrDefault(item.harnessSessionId(), List.of()),
                         item.environmentId(),
                         item.cwd(),
                         item.createdByUserId()))
@@ -317,6 +359,57 @@ public class ChatSpaceController {
             request.groupId(),
             request.position(),
             ChatSpaceInput.version(request.expectedTreeVersion())));
+  }
+
+  @PostMapping("/{spaceId}/sessions")
+  public ChatSpaceSessionCreatedDTO createSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @RequestHeader("Idempotency-Key") String key,
+      @RequestBody ChatSpaceSessionCreateDTO request) {
+    return sessionCreation.create(actor.userId(), spaceId, ChatSpaceInput.uuid(key), request);
+  }
+
+  @PostMapping("/{spaceId}/threads/{sourceId}/branches")
+  public HarnessTurnReceiptDTO createBranch(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID sourceId,
+      @RequestHeader("Idempotency-Key") String key,
+      @RequestBody ChatSpaceBranchCreateDTO request) {
+    var receipt =
+        sessionCreation.branch(
+            actor.userId(), spaceId, sourceId, ChatSpaceInput.uuid(key), request);
+    return new HarnessTurnReceiptDTO(
+        receipt.sessionId().toString(),
+        receipt.threadId().toString(),
+        receipt.commandSequence(),
+        receipt.turnId().toString());
+  }
+
+  @PatchMapping("/{spaceId}/sessions/{id}")
+  public ChatSpaceTreeVersionDTO renameSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestBody ChatSpaceSessionPatchDTO request) {
+    return ChatSpaceTreeVersionDTO.of(
+        sessions.rename(
+            actor.userId(),
+            spaceId,
+            id,
+            request.title(),
+            ChatSpaceInput.version(request.expectedTreeVersion())));
+  }
+
+  @DeleteMapping("/{spaceId}/sessions/{id}")
+  public ChatSpaceTreeVersionDTO deleteSession(
+      StudioPrincipal actor,
+      @PathVariable UUID spaceId,
+      @PathVariable UUID id,
+      @RequestParam String expectedTreeVersion) {
+    return ChatSpaceTreeVersionDTO.of(
+        sessions.delete(actor.userId(), spaceId, id, ChatSpaceInput.version(expectedTreeVersion)));
   }
 
   @PostMapping("/{spaceId}/canvases")

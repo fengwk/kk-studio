@@ -287,13 +287,10 @@ Harness 的公共 Runtime 与 Builtin Driver 分别由 [`harness/runtime/pom.xml
 
 ```bash
 env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl web -am verify
-env JAVA_HOME="$JAVA_HOME_21" mvn -B -ntp -pl apps/workspace \
-  jacoco:merge@merge-workspace-coverage jacoco:check@check-workspace-merged-coverage
 find . -path '*/target/site/jacoco/index.html' -print
 ```
 
-Workspace 的会话、资源树、定时任务与 HTTP 控制器在 Web 集成测试完成后检查。
-合并门禁读取本次 reactor 的执行数据，仍以 Workspace 的类文件为准；CI 在 Java `verify` 后执行上述 JaCoCo 命令。
+覆盖率门禁由各模块 POM 声明；CI 在 Java `verify` 后执行相应门禁。
 
 关键逻辑改动查看本次报告的行覆盖率与未覆盖路径，分支覆盖率作为参考；
 低于模块配置的门禁会使 `verify` 失败。不要把静态检查、跳过测试或其它平台的结果算作本次覆盖。
@@ -470,12 +467,12 @@ tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook�
 | `--real` | 启用可能计费的真实 Provider case；默认同步并检查全部四组完整 `TEST_*_BASE_URL` / `TEST_*_API_KEY` |
 | `--real-model <idSuffix>` | 隐含 `--real`，只同步并检查所选模型对应的一组 credential pair，并将所选模型用于真实模型 case，包括 UI、stop、branch 与 Tool；可用值见「真实 Provider 与付费边界」。该选择不绕过 Tool、UI、存储等 capability 前置条件 |
 | `--results-only` | 隔离付费验收只保留固定 case ID、状态、耗时和计数；须与真实模式并用，可叠加 `--ui` |
-| `--with-tools` | 启用 Daemon/Tool case；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
+| `--with-tools` | 启动 Daemon，启用依赖 READY Environment 的 case（包含 ChatSpace 会话创建及 cwd 探测）；`daemon.ready` 校验能力目录，包括 `find` 对应的 `fs.find-files` |
 | `--with-branch` | 启用 branch case，并自动打开 `--real`；与 `--real-model` 并用时 branch 使用所选模型 |
 | `--with-canvas-storage` | 打开附件存储用例的能力门槛，不隐含 `--real`。`real.image_input.*` 另需 `--real`，`tool.read_turn` 还需 `--with-tools`；默认 L1 的 Session/Canvas Blob 契约不需要此开关 |
-| `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用工作区 Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
+| `--with-canvas-function` | 启用 fake Canvas Function，隐含 storage、rebuild 与 `KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED=true`；与 `--ui` 组合时同时启用 ChatSpace Canvas fake 链路 UI 用例，该用例在 UI 添加 `fake-image` 节点、编辑提示词并运行，验证保存与生成图片，不会提交付费 Function |
 | `--distributed` | 启停 [deploy/distributed](../../deploy/distributed) 双节点 mock topology，不与 `--real`、`--with-tools`、`--with-branch`、`--ui`、`--with-canvas-*` 组合 |
-| `--ui` | 在 API 矩阵后执行 Playwright Workspace UI 矩阵，截图并入同一 run |
+| `--ui` | 在 API 矩阵后执行 Playwright 工作台 UI 矩阵，截图并入同一 run |
 | `--only CASE_ID` | 只运行指定 API 或 UI case，可重复；UI case 需同时传 `--ui`，可混选 API 与 UI |
 | `--level L1\|L2\|L3\|L4\|L5` | 过滤 API level，可重复；UI 不受此过滤器影响 |
 | `--list` / `--docs` | 列出完整已注册的 API case、level 和 `requires`；`--docs` 另打印逐项契约。不启动栈或运行 case，也不列出 UI case。与 `--real-model` 并用时仍展示完整 inventory，不因模型选择裁剪清单 |
@@ -494,8 +491,7 @@ API 矩阵分成 L1 免费 API 契约、L2 真实 Provider 文本/推理/图片�
 
 API inventory 以 `--list` / `--docs` 为准；`--only` 和 `--level` 只筛选用例，不会打开它的 `requires`。UI case 独立注册，ID 与执行条件见 [UI runner](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [Composer 矩阵](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs)。
 
-默认 L1 覆盖工作区会话创建、同会话分支与跨会话分叉（`thread.workspace_session_branch_fork`），以及 Environment 绑定码签发、无 Cookie 的绑定兑换成功与同码重放拒绝（`environment.bind_code_install_scripts`）、定时任务立即运行与记录分页、Session/Canvas 附件持有校验、同源附件流及双用户隔离。共享 Workspace 的授权验收区分管理员、已分配成员和非成员，并核对成员变化后的列表刷新和撤权；具体已注册用例以矩阵输出为准。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。`thread.queued_command_batch` 使用本地受控 Provider mock 验证 workspace `threads` 事件的目录版本及公开 Thread 摘要。`canvas.storage_upload_contract` 还验证 MinIO 预签名响应的附件模式、UTF-8 文件名和拒绝未经授权的取址。L3 真实分支先在工作区创建空闲分支，再通过 Thread 命令批续写。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出
-精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
+默认 L1 case inventory、前置条件及契约以矩阵 `--list` / `--docs` 输出为准；退役旧空间管理和 Session 路由的专用 case 已从活动矩阵移除。保留的通用 API case 仍检查 Environment 绑定码、Harness/Canvas、附件、事件和错误响应等独立契约。`events.heartbeat_keepalive` 通过 `/ws/client` 明文 Mux `events` 流验证应用 heartbeat；Thread 事件 case 也通过同一流承载订阅、ACK、snapshot 与增量。所有 HTTP 4xx 断言必须显式给出 problem `code`；`code=conflict` 必须同时给出精确 `reason`，其他 reason 一旦断言也按完整字符串匹配，不能只检查状态码。
 
 L1 `catalog.internal_tools_hidden` 核对 Agent 可选工具目录不包含内部 HOST Tool 或独立插件工具。
 L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系统设置，核对无已知模型上限时使用系统档位和数量预算，并检查必需的 mux STUN 设置 section；它不调用真实 Provider。真实图片识别属于 L2。
@@ -508,7 +504,7 @@ L1 `settings.system_contract_cas` 同时比较 Composer 图片输入接口与系
 - `node --test scripts/dev/verify/e2e/tests/*.test.mjs` 只验证 case 与 HTTP mock 的脚本契约，
   不能替代对真实服务执行对应 case。
 
-更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 以本地受控 Provider mock 验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照；另验证空间 `threads` 事件的 `{change,treeVersion,thread}` 完整摘要契约；完成后用 `afterEntryId` 增量核对持久化 Entry 链。不调用真实 Provider，但需要宿主 mock，双节点 `--distributed` 不运行它。
+更改 API 契约、首发顺序或 usage 语义时，同步 case、fixture、生成的前端契约与本节的分类说明。L1 `thread.queued_command_batch` 以本地受控 Provider mock 验证 Thread GET 基线、WebSocket `subscribed` ACK cursor `0`、后续初始 `snapshot`、`realtime` 提示与不依赖 HTTP 追更的连续快照；完成后用 `afterEntryId` 增量核对持久化 Entry 链。`thread.queued_command_batch`、`model.attempt_failure_visibility` 与 `interaction.pending_input_contract` 不调用真实 Provider；它们需要宿主 mock 和 READY Environment，单实例通过 `--with-tools` 启用，双节点 `--distributed` 不运行它们。
 
 默认 backend URL 是 `http://127.0.0.1:18081`，frontend URL 是 `http://127.0.0.1:5173`。单实例 runner
 每次启动自己管理的 Backend、Vite 和独立 Compose 依赖栈；不会复用已有 Backend/Frontend，也不会杀占用端口的进程。
@@ -529,7 +525,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 `E2E_WORK_DIR` 默认 `runtime/e2e`；工具 case 的任务工作目录默认是其下的 `environment`（fixture
 路径与 Tool 调用的 `workdir` 都由它派生，不是 Daemon 配置），可由 `DAEMON_ENV_ROOT` 覆盖。
 
-`--with-tools` 会启动宿主单实例 E2E 使用的 Daemon。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
+宿主单实例在使用 `--with-tools`、`--real` 或 `--ui` 时启动 Daemon；真实模型和浏览器用例需要 READY Environment 来创建 Session，但不会因此启用额外的 Tool case。每次 E2E run 使用独立 `DAEMON_CARD_HOME`（默认位于 `$E2E_WORK_DIR` 下）与原生卡片根；如果对应 UUID 卡片尚不存在，脚本先通过绑定码 helper 签发一次性码，再经 stdin 交给 `kk-cli daemon bind`，然后运行 `kk-cli daemon start <UUID> --card-root <card-root>` 并等待 READY。此宿主单实例流程使用本机 E2E Studio URL；distributed/reliability 栈则在容器内创建 named-volume 卡片并通过栈内 HTTPS 绑定。
 
 | 变量 | 默认 | 作用 |
 | --- | --- | --- |
@@ -540,11 +536,7 @@ Backend 只连接本次 Compose 项目创建的数据库 `kk_studio_e2e_matrix` 
 
 `DAEMON_ENV_NAME` 与 UUID 对应同一张已绑定卡片；否则 `daemon.ready` 与 Tool case 无法对上。CLI 的 `--card-root` 跟在 selector 后。
 
-`--ui` 除执行工作区 smoke（`ui.workspace.smoke`）、环境管理页契约（`ui.environments.page_loads`）及带参数门禁的 Canvas/真实模型用例（`--with-canvas-function` / `--real` / `--with-tools`）外，还运行覆盖 Composer、Thread 重载恢复、Debug、Footer、多窗格隔离与 Settings CAS 的工作区 UI 回归矩阵。
-其中 `ui.workspace.smoke` 通过登录表单以 E2E 管理员账号登录（不打印密码），进入工作区并在默认新会话窗格配置临时默认 Agent（绑定本地离线
-mock 模型 Provider，不隐式分配环境），发送首条消息创建会话，校验目录树出现该 Session 且窗格标题切换为对应会话线程名，
-然后打开 `/settings/preferences` 并返回工作区，截图写入 `reports/e2e/`。`ui.environments.page_loads`
-校验 `/settings/environments` 卡片与管理弹窗暴露完整 7 项环境动作；上述离线用例均不需要 `--real` 或 Daemon。
+`--ui` 运行已注册的 Playwright UI case，包括环境管理页及需要显式开关的 Canvas/真实模型流程。UI case 的实际入口、ID 与执行条件以 [`ui-smoke.mjs`](../../scripts/dev/verify/e2e/ui-smoke.mjs) 和 [`composer-matrix.mjs`](../../scripts/dev/verify/e2e/ui/composer-matrix.mjs) 为准；API 矩阵的 `--list` / `--docs` 不包含 UI inventory。运行前应核对 UI fixtures 与当前 ChatSpace/Session API 一致，避免把旧 Workspace API fixture 当作有效覆盖。
 
 ### 真实 Provider 与付费边界
 

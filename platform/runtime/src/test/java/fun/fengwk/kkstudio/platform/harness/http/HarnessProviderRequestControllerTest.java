@@ -32,7 +32,6 @@ import fun.fengwk.kkstudio.platform.harness.builtin.query.ProviderRequestPreview
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugRequestDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessProviderRequestPreviewDTO;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -111,7 +110,7 @@ class HarnessProviderRequestControllerTest {
 
   @Test
   void rejectsSessionBeforePreviewWhenAccessFails() throws Exception {
-    doThrow(ResourceAccess.notFound()).when(visibility).requireSession(PRINCIPAL, SESSION_ID);
+    doThrow(HarnessVisibility.notFound()).when(visibility).requireSession(PRINCIPAL, SESSION_ID);
 
     ServletException failure =
         assertThrows(

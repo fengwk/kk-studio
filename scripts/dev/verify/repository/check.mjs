@@ -37,7 +37,6 @@ const moduleDocuments = [
   'schema.md',
   'web.md',
   'work.md',
-  'workspace.md',
   'chat-space.md',
 ]
 
@@ -47,12 +46,7 @@ const documentPaths = [
   'docs/architecture-boundaries.md',
   'docs/architecture-refactor.md',
   'docs/architecture-refactor-execution.md',
-  'docs/workspace-design.md',
-  'docs/workspace-harness.md',
-  'docs/workspace-interactions.md',
-  'docs/workspace-ui.md',
-  'docs/workspace-implementation.md',
-  'docs/workspace-membership.md',
+  'docs/harness.md',
   ...moduleDocuments.map((name) => `docs/modules/${name}`),
   'docs/operations/deployment.md',
   'docs/operations/development-and-testing.md',
@@ -428,7 +422,6 @@ const moduleDependencies = {
     'platform-plugin-api',
     'platform-runtime',
   ],
-  'apps/workspace': ['common', 'harness-runtime', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/chat-space': ['common', 'platform-runtime', 'canvas-runtime', 'work'],
   'apps/ide': ['common', 'harness-environment', 'platform-daemon-server', 'platform-runtime'],
   'plugins/comfyui': ['common', 'canvas-spi', 'platform-plugin-api'],
@@ -442,7 +435,6 @@ const appArtifactProducts = {
   'canvas-spi': 'canvas',
   'canvas-runtime': 'canvas',
   ide: 'ide',
-  workspace: 'workspace',
   'chat-space': 'chat-space',
 }
 

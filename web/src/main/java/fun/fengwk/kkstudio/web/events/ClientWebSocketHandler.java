@@ -41,7 +41,6 @@ import fun.fengwk.kkstudio.web.events.EventFrameCodec.RefreshFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayRtcOffer;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.RelayTicketFrame;
 import fun.fengwk.kkstudio.web.events.EventFrameCodec.SubscriptionFrame;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.io.DataInputStream;
 import java.io.EOFException;
@@ -49,7 +48,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,7 +86,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
   private final Map<String, ClientWebSocketTransport> carriers = new ConcurrentHashMap<>();
   private final Map<UUID, ConnectionState> connections = new ConcurrentHashMap<>();
   private final StudioAccountService accounts;
-  private final WorkspaceService spaces;
   private final ChatSpaceAccess chatSpaces;
   private final HarnessVisibility harnessVisibility;
   private final ScheduledFuture<?> heartbeatTask;
@@ -103,7 +100,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       IdeBrowserUseRegistry browserUseRegistry,
       @Qualifier("applicationEventHeartbeatScheduler") ScheduledExecutorService heartbeatScheduler,
       StudioAccountService accounts,
-      WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays) {
@@ -116,7 +112,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         heartbeatScheduler,
         System::nanoTime,
         accounts,
-        spaces,
         chatSpaces,
         harnessVisibility,
         relays);
@@ -131,7 +126,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays) {
@@ -142,7 +136,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     this.settingsProvider = Objects.requireNonNull(settingsProvider, "settingsProvider");
     this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock");
     this.accounts = Objects.requireNonNull(accounts, "accounts");
-    this.spaces = Objects.requireNonNull(spaces, "spaces");
     this.chatSpaces = Objects.requireNonNull(chatSpaces, "chatSpaces");
     this.harnessVisibility = Objects.requireNonNull(harnessVisibility, "harnessVisibility");
     this.relays = relays;
@@ -164,7 +157,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       ScheduledExecutorService heartbeatScheduler,
       LongSupplier nanoClock,
       StudioAccountService accounts,
-      WorkspaceService spaces,
       ChatSpaceAccess chatSpaces,
       HarnessVisibility harnessVisibility,
       RelayRouter relays) {
@@ -177,7 +169,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         heartbeatScheduler,
         nanoClock,
         accounts,
-        spaces,
         chatSpaces,
         harnessVisibility,
         relays);
@@ -368,7 +359,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             token,
             principal.userId(),
             accounts,
-            spaces,
             chatSpaces,
             harnessVisibility,
             nanoClock.getAsLong());
@@ -481,15 +471,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private final String token;
     private final UUID userId;
     private final StudioAccountService accounts;
-    private final WorkspaceService spaces;
     private final ChatSpaceAccess chatSpaces;
     private final HarnessVisibility harnessVisibility;
     private long lastPeriodicAuthenticationCheckNanos;
     private final Map<ResourceKey, ActiveSubscription> subscriptions = new HashMap<>();
-    private long workspaceRemovalVersion;
-    private Runnable unsubscribeWorkspaceRemovals = () -> {};
 
-    private record ActiveSubscription(Subscription handle, UUID workspaceId) {}
+    private record ActiveSubscription(Subscription handle) {}
 
     /**
      * 单帧超限的 Thread 溢出簿记：记录本连接本订阅已按 {@code snapshot-ref} 逻辑交付的版本，同版本不再重复提示，正常快照 或 unsubscribe 清除。只在
@@ -512,7 +499,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         String token,
         UUID userId,
         StudioAccountService accounts,
-        WorkspaceService spaces,
         ChatSpaceAccess chatSpaces,
         HarnessVisibility harnessVisibility,
         long nowNanos) {
@@ -526,7 +512,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       this.token = token;
       this.userId = userId;
       this.accounts = accounts;
-      this.spaces = spaces;
       this.chatSpaces = chatSpaces;
       this.harnessVisibility = harnessVisibility;
       this.lastPeriodicAuthenticationCheckNanos = nowNanos;
@@ -538,8 +523,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         if (closed) {
           return;
         }
-        unsubscribeWorkspaceRemovals =
-            hub.subscribeWorkspaceRemovals(userId, this::workspaceRemoved);
         if (!sender.enqueue(
             codec.connected(
                 identity.eventNodeId(), identity.connectionId(), heartbeatIntervalMillis))) {
@@ -588,9 +571,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     }
 
     private ResourceKey bindResource(ResourceKey resource) {
-      if (resource.kind() == ResourceKind.WORKSPACES) {
-        return new ResourceKey(ResourceKind.WORKSPACES, userId);
-      }
       if (resource.kind() == ResourceKind.CHAT_SPACES) {
         return new ResourceKey(ResourceKind.CHAT_SPACES, userId);
       }
@@ -599,18 +579,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private void subscribe(ResourceKey resource, UUID afterEntryId) {
       while (!closed) {
-        final long removalVersion;
-        synchronized (closeLock) {
-          removalVersion = workspaceRemovalVersion;
-        }
         StudioPrincipal actor = recheckAuthentication();
         if (actor == null) {
           return;
         }
         final boolean readable;
-        final UUID workspaceId;
         try {
-          workspaceId = workspaceOf(resource);
           readable = canRead(resource, actor);
         } catch (RuntimeException error) {
           authorizationFailed(error);
@@ -619,10 +593,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         synchronized (closeLock) {
           if (closed) {
             return;
-          }
-          if (removalVersion != workspaceRemovalVersion) {
-            // 复核期间提交了撤权，不使用可能早于通知的结果安装订阅。
-            continue;
           }
           if (!readable) {
             unsubscribe(resource);
@@ -633,15 +603,14 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
             return;
           }
         }
-        if (installSubscription(resource, afterEntryId, workspaceId, removalVersion)) {
+        if (installSubscription(resource, afterEntryId)) {
           return;
         }
       }
     }
 
     /** The Hub may read/write its upstream lease here; do not hold the connection lock. */
-    private boolean installSubscription(
-        ResourceKey resource, UUID afterEntryId, UUID workspaceId, long removalVersion) {
+    private boolean installSubscription(ResourceKey resource, UUID afterEntryId) {
       final Subscription handle;
       ActiveSubscription[] current = new ActiveSubscription[1];
       try {
@@ -670,10 +639,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         return true;
       }
       synchronized (closeLock) {
-        if (!closed
-            && removalVersion == workspaceRemovalVersion
-            && !subscriptions.containsKey(resource)) {
-          ActiveSubscription subscription = new ActiveSubscription(handle, workspaceId);
+        if (!closed && !subscriptions.containsKey(resource)) {
+          ActiveSubscription subscription = new ActiveSubscription(handle);
           current[0] = subscription;
           subscriptions.put(resource, subscription);
           if (!sender.enqueue(
@@ -707,43 +674,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
 
     private void releaseSubscriptions(List<ActiveSubscription> released) {
       released.forEach(subscription -> subscription.handle().close());
-    }
-
-    /**
-     * LISTEN callback: invalidate only local identities, never resolve or authorize resources here.
-     */
-    private void workspaceRemoved(UUID workspaceId) {
-      synchronized (closeLock) {
-        if (closed) {
-          return;
-        }
-        workspaceRemovalVersion++;
-        sender.discardMatching(
-            guard -> {
-              FrameAdmission frame = (FrameAdmission) guard;
-              return frame.interactionRoot != null
-                  || workspaceId.equals(frame.subscription.workspaceId());
-            });
-        List<ResourceKey> revoked =
-            subscriptions.entrySet().stream()
-                .filter(entry -> workspaceId.equals(entry.getValue().workspaceId()))
-                .map(Map.Entry::getKey)
-                .toList();
-        List<ActiveSubscription> released = new ArrayList<>(revoked.size());
-        for (ResourceKey resource : revoked) {
-          released.add(detach(resource));
-        }
-        releaseSubscriptions(released);
-        for (ResourceKey resource : revoked) {
-          resourceNotFound(resource);
-        }
-        var inbox = new ResourceKey(ResourceKind.INTERACTIONS, null);
-        var subscription = subscriptions.get(inbox);
-        if (subscription != null && !closed) {
-          // The Inbox spans all roots. Replace old root hints with a safe authoritative reread.
-          enqueueSignal(inbox, subscription, new Signal.Resync());
-        }
-      }
     }
 
     /** Explicit refresh does not create a subscription. */
@@ -990,12 +920,12 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
     private BooleanSupplier admission(
         ResourceKey resource, ActiveSubscription subscription, Signal signal) {
       return switch (resource.kind()) {
-        case THREAD, THREAD_TREE, CANVAS, WORKSPACE, CHAT_SPACE -> new FrameAdmission(
+        case THREAD, THREAD_TREE, CANVAS, CHAT_SPACE -> new FrameAdmission(
             resource, subscription, null);
         case INTERACTIONS -> signal instanceof Signal.InteractionsChanged changed
             ? new FrameAdmission(resource, subscription, changed.rootThreadId())
             : null;
-        case WORKSPACES, CHAT_SPACES, ENVIRONMENTS -> null;
+        case CHAT_SPACES, ENVIRONMENTS -> null;
       };
     }
 
@@ -1037,10 +967,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
       }
     }
 
-    private UUID workspaceOf(ResourceKey resource) {
-      return resource.kind() == ResourceKind.WORKSPACE ? resource.id() : null;
-    }
-
     private boolean canRead(ResourceKey resource, StudioPrincipal actor) {
       return switch (resource.kind()) {
         case THREAD, THREAD_TREE -> harnessVisibility
@@ -1049,9 +975,8 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         case CANVAS -> chatSpaces
             .visiblePlacement(actor.userId(), ItemKind.CANVAS, resource.id())
             .isPresent();
-        case WORKSPACE -> spaces.allows(actor, resource.id());
         case CHAT_SPACE -> chatSpaces.isMember(actor.userId(), resource.id());
-        case WORKSPACES, CHAT_SPACES -> actor.userId().equals(resource.id());
+        case CHAT_SPACES -> true;
         case INTERACTIONS, ENVIRONMENTS -> true;
       };
     }
@@ -1100,7 +1025,6 @@ public final class ClientWebSocketHandler extends BinaryWebSocketHandler {
         closed = true;
         // 已失败的发送链保留待投递的 error 帧；正常断线只释放排队帧。
         sender.discard();
-        unsubscribeWorkspaceRemovals.run();
         var released = List.copyOf(subscriptions.values());
         subscriptions.clear();
         overflowedSnapshotVersions.clear();

@@ -1,5 +1,6 @@
 import {
   assert,
+  assertExactFields,
   cid,
   HttpError,
   sleep,
@@ -9,17 +10,15 @@ import {
  * Harness Runtime 的当前契约辅助函数。
  *
  * 当前端点：
- * - POST /api/harness/threads/{id}/command-batches：Thread 命令批次
+ * - POST /api/harness/threads/{id}/turns：显式 Start / Append
  * - GET  /api/harness/threads/{id}：一致快照（含 stopReceipts）
  * - PUT  /api/harness/threads/{id}/yolo；POST /api/harness/threads/{id}/stop
  * - PUT  /api/harness/threads/{id}/tool-invocations/{toolInvocationId}/approval
  * - GET  /api/harness/builtin/sessions/{sessionId}/entries/{entryId}/provider-request：历史请求预览
  * - WS   /ws/client：明文 Mux events 流承载应用级 Thread/Canvas 事件订阅
  * - GET  /api/platform/environments：只读 Environment 注册表
- * - /api/workspaces：工作区及 Session、branch、fork 创建；创建请求使用 canonical UUID Idempotency-Key。
+ * - /api/chat-spaces：ChatSpace、Session 与 Branch 创建；创建请求使用 canonical UUID Idempotency-Key。
  *
- * 命令批次命令按固定顺序携带 SET_EXECUTION、SET_ENVIRONMENT 前缀及恰一条末尾 USER_MESSAGE；
- * CUSTOM_MESSAGE、NOTIFICATION 在产品 HTTP 面被拒绝。
  */
 
 function positiveDecimal(value, field) {
@@ -176,264 +175,178 @@ export function branchSettingsOf(agent, executionOrModel, environmentName = null
   }
 }
 
-/**
- * THREAD target：既有 Thread 续写的 helper 路由描述符。
- *
- * <p>它不是 HTTP wire：真实请求发往 {@code POST /api/harness/threads/{threadId}/command-batches}，body 只含 {@code commands}
- * 与（非单条纯 USER_MESSAGE 批次必需的）{@code expectedHeadEntryId, expectedNextCommandSequence}，不带 target/type。
- */
-export function threadTarget({ threadId, expectedHeadEntryId, expectedNextCommandSequence }) {
-  canonicalUuid(threadId, 'target.threadId')
-  if (expectedHeadEntryId == null && expectedNextCommandSequence == null) {
-    return { type: 'THREAD', threadId }
-  }
-  canonicalUuid(expectedHeadEntryId, 'target.expectedHeadEntryId')
-  positiveDecimal(expectedNextCommandSequence, 'target.expectedNextCommandSequence')
-  return {
-    type: 'THREAD',
-    threadId,
-    expectedHeadEntryId,
-    expectedNextCommandSequence: String(expectedNextCommandSequence),
-  }
-}
-
 // ---------- 唯一产品写入口 ----------
 
-/** 校验一个 202 accepted 的 HarnessAcceptedCommandsDTO 的核心形状（具体一致性由 acceptCommandBatch 完成）。 */
-function assertAcceptedCommands(accepted) {
-  assert(accepted && typeof accepted === 'object', `expected accepted object: ${JSON.stringify(accepted)}`)
-  canonicalUuid(accepted.session?.sessionId, 'accepted.session.sessionId')
-  // Session DTO 的 name 是服务端派生的必填非空展示名。
-  assert(
-    typeof accepted.session?.name === 'string' && accepted.session.name.trim().length > 0,
-    `accepted session name must be non-blank: ${JSON.stringify(accepted.session)}`,
-  )
-  canonicalUuid(accepted.rootEntry?.entryId, 'accepted.rootEntry.entryId')
-  assert(
-    String(accepted.rootEntry?.entryType || '').toUpperCase() === 'ROOT',
-    `rootEntry must be ROOT: ${JSON.stringify(accepted.rootEntry)}`,
-  )
-  threadIdOf(accepted.thread)
-  assert(Array.isArray(accepted.acceptedCommands), JSON.stringify(accepted))
-  assert(typeof accepted.replayed === 'boolean', JSON.stringify(accepted))
-}
-
-/** 接受一个既有 Thread 的命令批次并严格校验响应形状。 */
-export async function acceptCommandBatch(ctx, { target, commands }) {
-  assert(target?.type === 'THREAD', `target.type must be THREAD: ${JSON.stringify(target)}`)
-  assert(Array.isArray(commands) && commands.length > 0, 'commands required')
-  for (const command of commands) {
-    assert(
-      command && typeof command === 'object' && command.type && command.idempotencyKey,
-      `invalid command: ${JSON.stringify(command)}`,
+/** Submit a head-bound Start or an explicitly turn-bound Append and validate its durable receipt. */
+export async function submitTurn(ctx, threadId, { idempotencyKey, ...body }) {
+  canonicalUuid(threadId, 'threadId')
+  canonicalUuid(idempotencyKey, 'idempotencyKey')
+  assert(Array.isArray(body.contents) && body.contents.length > 0, 'turn contents must be a non-empty array')
+  const append = body.turnId != null
+  if (append) {
+    canonicalUuid(body.turnId, 'turnId')
+    assertExactFields(body, ['turnId', 'contents'], 'Append request')
+  } else {
+    canonicalUuid(body.expectedHeadEntryId, 'expectedHeadEntryId')
+    canonicalUuid(body.agentId, 'agentId')
+    assertExactFields(
+      body,
+      body.modelOverride == null
+        ? ['expectedHeadEntryId', 'agentId', 'contents']
+        : ['expectedHeadEntryId', 'agentId', 'modelOverride', 'contents'],
+      'Start request',
     )
   }
-
-  // 续写请求只带 commands 与（可选）cursor，不发送 helper target。
-  const threadId = canonicalUuid(target.threadId, 'target.threadId')
-  const body = { commands }
-  if (target.expectedHeadEntryId != null || target.expectedNextCommandSequence != null) {
-    body.expectedHeadEntryId = canonicalUuid(
-      target.expectedHeadEntryId,
-      'target.expectedHeadEntryId',
-    )
-    body.expectedNextCommandSequence = positiveDecimal(
-      target.expectedNextCommandSequence,
-      'target.expectedNextCommandSequence',
-    )
-  }
-  const { status, json } = await ctx.call(
-    'POST',
-    `/api/harness/threads/${encodeURIComponent(threadId)}/command-batches`,
-    body,
-  )
-  assert(status === 202, `accept thread command batch status ${status}: ${JSON.stringify(json)}`)
-  const accepted = json
-  assertAcceptedCommands(accepted)
-  assert(
-    String(accepted.thread?.threadId) === threadId,
-    `accepted threadId ${accepted.thread?.threadId} != target ${threadId}: ${JSON.stringify(accepted)}`,
-  )
-  assertAcceptedCommandList(accepted, commands, threadId)
-  return accepted
-}
-
-/** acceptedCommands 与请求 commands 逐项一致（type/idempotencyKey/threadId/positive sequence）。 */
-function assertAcceptedCommandList(accepted, commands, threadId) {
-  assert(
-    accepted.acceptedCommands.length === commands.length,
-    `accepted command count ${accepted.acceptedCommands.length} != ${commands.length}: ${JSON.stringify(accepted)}`,
-  )
-  for (let i = 0; i < commands.length; i++) {
-    const request = commands[i]
-    const response = accepted.acceptedCommands[i]
-    assert(
-      String(response.type) === String(request.type),
-      `accepted command ${i} type ${response?.type} != ${request.type}: ${JSON.stringify(accepted)}`,
-    )
-    assert(
-      String(response.idempotencyKey) === String(request.idempotencyKey),
-      `accepted command ${i} idempotencyKey ${response?.idempotencyKey} != ${request.idempotencyKey}: ${JSON.stringify(accepted)}`,
-    )
-    canonicalUuid(response.idempotencyKey, `accepted.commands[${i}].idempotencyKey`)
-    assert(
-      String(response.threadId) === String(threadId),
-      `accepted command ${i} threadId ${response?.threadId} != target ${threadId}: ${JSON.stringify(accepted)}`,
-    )
-    assert(
-      /^[1-9]\d*$/.test(String(response.sequence)),
-      `accepted command ${i} sequence must be positive decimal: ${JSON.stringify(response)}`,
-    )
-  }
-}
-
-/** Create an empty Workspace using the authenticated administrator. */
-export async function createEmptyWorkspace(admin, { title, defaultAgentName = null, defaultYoloEnabled = false }) {
-  assert(typeof title === 'string' && title.trim(), 'workspace title must be non-blank')
-  assert(defaultAgentName === null || (typeof defaultAgentName === 'string' && defaultAgentName.trim()),
-    'defaultAgentName must be null or non-blank')
-  const response = await admin.request('/api/admin/workspaces', {
+  const path = `/api/harness/threads/${encodeURIComponent(threadId)}/turns`
+  const { status, json } = await ctx.request(path, {
     method: 'POST',
-    headers: { 'Idempotency-Key': cid() },
-    body: { title, rootFolderName: 'E2E', defaultAgentName, defaultYoloEnabled },
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body,
+  })
+  assert(status === 200, `submit Turn status ${status}: ${JSON.stringify(json)}`)
+  assertExactFields(json, ['sessionId', 'threadId', 'turnId', 'commandSequence'], 'Turn receipt')
+  canonicalUuid(json.sessionId, 'receipt.sessionId')
+  assert(json.threadId === threadId, `receipt threadId ${json.threadId} != ${threadId}`)
+  canonicalUuid(json.turnId, 'receipt.turnId')
+  positiveDecimal(json.commandSequence, 'receipt.commandSequence')
+  return json
+}
+
+/** Create a ChatSpace; its creator is the owner and needs no separate membership assignment. */
+export async function createChatSpace(ctx, { title }) {
+  assert(typeof title === 'string' && title.trim(), 'ChatSpace title must be non-blank')
+  const response = await ctx.request('/api/chat-spaces', {
+    method: 'POST',
+    body: { title },
   })
   const space = response.json ?? response
-  canonicalUuid(space.id, 'workspace.id')
+  canonicalUuid(space.id, 'chatSpace.id')
+  assert(space.title === title, `ChatSpace title mismatch: ${JSON.stringify(space)}`)
   return space
 }
 
-export async function setWorkspaceMembership(admin, workspaceId, userId, assigned) {
-  canonicalUuid(workspaceId, 'workspaceId')
-  canonicalUuid(userId, 'userId')
-  const method = assigned ? 'PUT' : 'DELETE'
-  const { status } = await admin.request(`/api/admin/workspaces/${workspaceId}/members/${userId}`, { method })
-  assert(status === 204, `${method} workspace member: expected 204, got ${status}`)
+/** Share the explicit Agent and Environment needed by sessions in this ChatSpace. */
+export async function shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId }) {
+  canonicalUuid(spaceId, 'spaceId')
+  canonicalUuid(agentId, 'agentId')
+  canonicalUuid(environmentId, 'environmentId')
+  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/agents/${agentId}`)
+  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/environments/${environmentId}`)
 }
 
-/** Product creation grants no access, even to the administrator who created the Workspace. */
-export async function createWorkspaceSpace(ctx, { userId, ...workspaceOptions }) {
-  canonicalUuid(userId, 'userId')
-  const admin = ctx.admin ?? ctx
-  const workspace = await createEmptyWorkspace(admin, workspaceOptions)
-  await setWorkspaceMembership(admin, workspace.id, userId, true)
-  return workspace
-}
-
-/** Create a workspace Session through its public idempotent creation API. */
-export async function createWorkspaceSession(
-  ctx,
-  spaceId,
-  { idempotencyKey, folderId = null, message, agentName = null, modelSelection = null, environmentId = null, yoloEnabled = null },
-) {
+/** Create a ChatSpace Session using explicit execution assets and an optional opening turn. */
+export async function createChatSpaceSession(ctx, spaceId, {
+  idempotencyKey,
+  title,
+  groupId = null,
+  environmentId,
+  cwd,
+  agentId,
+  contents = null,
+}) {
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
-  if (folderId !== null) canonicalUuid(folderId, 'folderId')
-  assert(Array.isArray(message) && message.length > 0, 'session message must be a non-empty content array')
-  const response = await ctx.request(`/api/workspaces/${encodeURIComponent(spaceId)}/sessions`, {
+  if (groupId !== null) canonicalUuid(groupId, 'groupId')
+  canonicalUuid(environmentId, 'environmentId')
+  canonicalUuid(agentId, 'agentId')
+  assert(typeof title === 'string' && title.trim(), 'session title must be non-blank')
+  assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
+  assert(contents === null || (Array.isArray(contents) && contents.length > 0), 'contents must be null or a non-empty array')
+  await shareChatSpaceAssets(ctx, spaceId, { agentId, environmentId })
+  const response = await ctx.request(`/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions`, {
     method: 'POST',
     headers: { 'Idempotency-Key': idempotencyKey },
-    body: { folderId, message, agentName, modelSelection, environmentId, yoloEnabled },
+    body: { title, groupId, environmentId, cwd, agentId, contents },
   })
   const created = response.json ?? response
   canonicalUuid(created.sessionId, 'created.sessionId')
   canonicalUuid(created.threadId, 'created.threadId')
-  canonicalUuid(created.commandId, 'created.commandId')
+  if (contents !== null) {
+    canonicalUuid(created.initialCommandId, 'created.initialCommandId')
+  } else {
+    assert(created.initialCommandId == null, `empty session must not have an initial command: ${JSON.stringify(created)}`)
+  }
   nonNegativeDecimal(created.treeVersion, 'created.treeVersion')
   return created
 }
 
-/** Delete a Session as a member, then release the temporary Workspace default Agent as admin. */
-export async function deleteWorkspaceSession(ctx, spaceId, sessionId) {
+/** Delete a ChatSpace Session with the current tree version. */
+export async function deleteChatSpaceSession(ctx, spaceId, sessionId) {
   canonicalUuid(spaceId, 'spaceId')
   canonicalUuid(sessionId, 'sessionId')
-  const tree = (await ctx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)).json
+  const tree = (await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)).json
   await ctx.call(
     'DELETE',
-    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+    `/api/chat-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
   )
-  const admin = ctx.admin ?? ctx
-  const space = await getAdminWorkspace(admin, spaceId)
-  if (space.defaultAgentName != null) {
-    await admin.call('PATCH', `/api/admin/workspaces/${spaceId}`, {
-      expectedVersion: space.version,
-      defaultAgentName: null,
-    })
-  }
 }
 
-/** Read a Workspace resource tree for verification and cleanup. */
-export async function getWorkspaceTree(ctx, spaceId) {
+/** Read the flat ChatSpace directory. */
+export async function getChatSpaceTree(ctx, spaceId) {
   canonicalUuid(spaceId, 'spaceId')
-  const response = await ctx.call('GET', `/api/workspaces/${encodeURIComponent(spaceId)}/tree`)
-  assert(response.status === 200, `get workspace tree failed: HTTP ${response.status}`)
+  const response = await ctx.call('GET', `/api/chat-spaces/${encodeURIComponent(spaceId)}/tree`)
+  assert(response.status === 200, `get ChatSpace tree failed: HTTP ${response.status}`)
   const tree = response.json ?? response
-  assert(tree && Array.isArray(tree.folders), `expected workspace tree: ${JSON.stringify(tree)}`)
+  assert(tree && Array.isArray(tree.groups) && Array.isArray(tree.items), `expected flat ChatSpace tree: ${JSON.stringify(tree)}`)
   return tree
 }
 
-async function getAdminWorkspace(admin, workspaceId) {
-  const { json: workspaces } = await admin.call('GET', '/api/admin/workspaces')
-  assert(Array.isArray(workspaces), `expected admin Workspace list: ${JSON.stringify(workspaces)}`)
-  const workspace = workspaces.find((item) => item.id === workspaceId)
-  assert(workspace, `Workspace ${workspaceId} missing from admin list`)
-  return workspace
-}
-
-/** Release temporary defaults and archive a test Workspace through the management API. */
-export async function archiveWorkspaceSpace(ctx, spaceId) {
-  canonicalUuid(spaceId, 'workspaceId')
-  const admin = ctx.admin ?? ctx
-  const workspace = await getAdminWorkspace(admin, spaceId)
-  if (workspace.archivedAt != null && workspace.defaultAgentName == null && workspace.defaultEnvironmentId == null) return
-  await admin.call('PATCH', `/api/admin/workspaces/${spaceId}`, {
-    expectedVersion: workspace.version,
+/** Archive a ChatSpace through its versioned member API. */
+export async function archiveChatSpace(ctx, spaceId) {
+  canonicalUuid(spaceId, 'spaceId')
+  const { json: spaces } = await ctx.call('GET', '/api/chat-spaces')
+  assert(Array.isArray(spaces), `expected ChatSpace list: ${JSON.stringify(spaces)}`)
+  const space = spaces.find((item) => item.id === spaceId)
+  assert(space, `ChatSpace ${spaceId} missing from member list`)
+  if (space.archivedAt != null) return
+  await ctx.call('PUT', `/api/chat-spaces/${spaceId}/archive`, {
     archived: true,
-    defaultAgentName: null,
-    defaultEnvironmentId: null,
+    expectedVersion: space.version,
   })
 }
 
-/** Create a same-Session branch at a completed turn boundary. */
-export async function createWorkspaceBranch(ctx, spaceId, sessionId, {
+/** Create a branch from a source Thread at exactly one explicit history cut. */
+export async function createChatSpaceBranch(ctx, spaceId, sourceThreadId, {
   idempotencyKey,
-  sourceThreadId,
-  turnEndEntryId,
   title,
-}) {
-  return createWorkspaceTurnCut(ctx, spaceId, sessionId, 'branches', {
-    idempotencyKey, sourceThreadId, turnEndEntryId, title,
-  })
-}
-
-/** Fork a completed turn into a new Session in the same Workspace. */
-export async function createWorkspaceFork(ctx, spaceId, sessionId, {
-  idempotencyKey,
-  sourceThreadId,
-  turnEndEntryId,
-  title,
-}) {
-  return createWorkspaceTurnCut(ctx, spaceId, sessionId, 'forks', {
-    idempotencyKey, sourceThreadId, turnEndEntryId, title,
-  })
-}
-
-async function createWorkspaceTurnCut(ctx, spaceId, sessionId, operation, {
-  idempotencyKey, sourceThreadId, turnEndEntryId, title,
+  expectedHeadEntryId = null,
+  turnEndEntryId = null,
+  contents,
+  agentId,
 }) {
   canonicalUuid(spaceId, 'spaceId')
-  canonicalUuid(sessionId, 'sessionId')
+  canonicalUuid(sourceThreadId, 'sourceThreadId')
   canonicalUuid(idempotencyKey, 'idempotencyKey')
+  canonicalUuid(agentId, 'agentId')
+  assert((expectedHeadEntryId === null) !== (turnEndEntryId === null), 'exactly one branch cut must be provided')
+  if (expectedHeadEntryId !== null) canonicalUuid(expectedHeadEntryId, 'expectedHeadEntryId')
+  if (turnEndEntryId !== null) canonicalUuid(turnEndEntryId, 'turnEndEntryId')
+  assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
+  assert(Array.isArray(contents) && contents.length > 0, 'branch contents must be non-empty')
+  const response = await ctx.request(
+    `/api/chat-spaces/${encodeURIComponent(spaceId)}/threads/${encodeURIComponent(sourceThreadId)}/branches`,
+    { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: { title, expectedHeadEntryId, turnEndEntryId, contents, agentId } },
+  )
+  return response.json ?? response
+}
+
+/** Fork a completed source turn into a new session through the current H3 endpoint. */
+export async function createChatSpaceFork(ctx, spaceId, {
+  idempotencyKey, sourceSessionId, sourceThreadId, turnEndEntryId, title, environmentId, cwd,
+}) {
+  canonicalUuid(spaceId, 'spaceId')
+  canonicalUuid(idempotencyKey, 'idempotencyKey')
+  canonicalUuid(sourceSessionId, 'sourceSessionId')
   canonicalUuid(sourceThreadId, 'sourceThreadId')
   canonicalUuid(turnEndEntryId, 'turnEndEntryId')
+  canonicalUuid(environmentId, 'environmentId')
   assert(typeof title === 'string' && title.trim(), 'title must be non-blank')
-  const response = await ctx.request(
-    `/api/workspaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/${operation}`,
-    {
-      method: 'POST',
-      headers: { 'Idempotency-Key': idempotencyKey },
-      body: { sourceThreadId, turnEndEntryId, title },
-    },
-  )
+  assert(typeof cwd === 'string' && cwd.startsWith('/'), 'cwd must be an absolute path')
+  const response = await ctx.request(`/api/chat-spaces/${encodeURIComponent(spaceId)}/forks`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: { sourceSessionId, sourceThreadId, turnEndEntryId, title, environmentId, cwd },
+  })
   return response.json ?? response
 }
 
@@ -626,32 +539,6 @@ export async function listEnvironments(ctx) {
     }
   }
   return environments
-}
-
-export function userMessageCommand(content, idempotencyKey) {
-  assert(typeof content === 'string' && content.trim(), 'content required')
-  assert(idempotencyKey && typeof idempotencyKey === 'string', 'idempotencyKey required')
-  // Strict wire: USER_MESSAGE carries ONLY type/idempotencyKey/contents（TEXT/ATTACHMENT，无文本 shorthand）。
-  return { type: 'USER_MESSAGE', idempotencyKey, contents: [{ type: 'TEXT', text: content }] }
-}
-
-export function setExecutionCommand(executionOrModel, idempotencyKey) {
-  assert(idempotencyKey && typeof idempotencyKey === 'string', 'idempotencyKey required')
-  const execution = executionOrModel?.driver
-    ? executionOrModel
-    : builtinExecution(executionOrModel?.modelName, executionOrModel?.variant)
-  assert(execution?.driver && execution?.settings, `execution required: ${JSON.stringify(executionOrModel)}`)
-  return { type: 'SET_EXECUTION', idempotencyKey, execution }
-}
-
-export function setEnvironmentCommand(environmentName, idempotencyKey) {
-  assert(
-    arguments.length >= 2,
-    'setEnvironmentCommand requires explicit environmentName (string or null) and idempotencyKey',
-  )
-  canonicalEnvironmentName(environmentName, 'environmentName')
-  assert(idempotencyKey && typeof idempotencyKey === 'string', 'idempotencyKey required')
-  return { type: 'SET_ENVIRONMENT', idempotencyKey, environmentName }
 }
 
 /**

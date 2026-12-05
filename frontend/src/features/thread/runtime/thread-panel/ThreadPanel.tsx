@@ -8,7 +8,7 @@ import type {
 import type { ThreadCommand } from '@/features/thread/runtime/thread-panel/thread-commands'
 import type { ThreadComposerSettingsInput } from '@/features/thread/runtime/thread-panel/ThreadComposerControls'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
-import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import type {
   DialogueMessage,
   QueuedThreadMessage,

@@ -46,15 +46,34 @@ test('reliability profile preserves its isolated project and excludes smoke moun
   const config = composeConfig('--project-name', 'kk-studio-reliability', '--profile', 'reliability')
   assert.deepEqual(new Set(Object.keys(config.services)), new Set([
     'reliability-postgres', 'reliability-minio', 'reliability-minio-init',
-    'reliability-app', 'workspace-init', 'daemon',
+    'reliability-app', 'workspace-init', 'daemon', 'daemon-ingress',
   ]))
   assert.equal(config.name, 'kk-studio-reliability')
   assert.equal(config.networks.reliability.internal, true)
   assert.equal(config.networks['app-ingress'].name, 'kk-studio-reliability_app-ingress')
   assert.equal(config.volumes['postgres-data'].name, 'kk-studio-reliability_postgres-data')
   assert.equal(config.services['reliability-postgres'].ports, undefined)
-  for (const service of Object.values(config.services)) {
-    assert.ok((service.volumes ?? []).every((volume) => volume.type !== 'bind'))
+  assert.ok(!('http-mock' in config.services))
+  const allowedBindTargets = {
+    daemon: ['/run/kk-studio-ca/ca.crt'],
+    'daemon-ingress': [
+      '/etc/nginx/conf.d/default.conf',
+      '/run/kk-studio-tls/server.crt',
+      '/run/kk-studio-tls/server.key',
+    ],
+  }
+  for (const [name, service] of Object.entries(config.services)) {
+    for (const port of service.ports ?? []) {
+      assert.equal(port.host_ip, '127.0.0.1', `${name} must bind published ports to loopback`)
+    }
+    for (const volume of service.volumes ?? []) {
+      if (volume.type === 'bind') {
+        assert.ok(
+          allowedBindTargets[name]?.includes(volume.target),
+          `${name} has an unexpected bind mount at ${volume.target}`,
+        )
+      }
+    }
   }
   assert.ok(config.services['reliability-app'].networks.reliability.aliases.includes('app'))
   assert.ok(config.services['reliability-minio'].networks.reliability.aliases.includes('minio'))

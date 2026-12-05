@@ -25,9 +25,8 @@ export function adaptChatSpaceTree(tree: ChatSpaceTreeDTO, sessionLabel: string)
       if (item.canvasId != null) return [{
         id: item.canvasId, itemId: item.id, kind: 'canvas', name: item.canvasTitle ?? '', parentId, level, children: [],
       }]
-      // P2 exposes the placement and working directory, not the session title or thread tree.
       if (item.harnessSessionId != null) return [{
-        id: item.harnessSessionId, itemId: item.id, kind: 'session', name: item.cwd || sessionLabel, parentId, level, children: [],
+        id: item.harnessSessionId, itemId: item.id, kind: 'session', name: item.sessionTitle || item.cwd || sessionLabel, parentId, level, children: [],
       }]
       return []
     })

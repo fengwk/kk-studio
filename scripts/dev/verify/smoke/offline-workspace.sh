@@ -11,18 +11,20 @@ export COMPOSE_PROFILES=canvas-test
 COMPOSE=(docker compose --project-name kk-studio-canvas-test -f "$COMPOSE_FILE")
 APP_IMAGE=${CANVAS_TEST_APP_IMAGE:-kk-studio-app:canvas-test}
 WITH_APP=false
+SESSION_ARGS=()
 
 usage() {
   cat <<'EOF'
-Usage: scripts/dev/verify/smoke/offline-workspace.sh [--with-app]
+Usage: scripts/dev/verify/smoke/offline-workspace.sh [--with-app] [--with-session]
 
 Builds the current application image, starts the isolated test dependencies,
 waits for health checks, verifies the media tools and dependency reachability,
 then always removes containers, networks, and volumes.
 
 Options:
-  --with-app  Also start the application service and wait for its healthcheck.
-  -h, --help  Show this help.
+  --with-app      Also start the application service and wait for its healthcheck.
+  --with-session  Run the daemon-backed Chat Space Session smoke (implies --with-app).
+  -h, --help      Show this help.
 EOF
 }
 
@@ -77,6 +79,10 @@ while (($#)); do
   case "$1" in
     --with-app)
       WITH_APP=true
+      ;;
+    --with-session)
+      WITH_APP=true
+      SESSION_ARGS=(--with-session)
       ;;
     -h | --help)
       usage
@@ -206,10 +212,10 @@ main().catch((error) => {
 '
 
 if [[ "$WITH_APP" == "true" ]]; then
-  step "Checking global Blob upload, Canvas consumption, Function runs, signed media GET, and offline Workspace"
+  step "Checking global Blob upload, Canvas consumption, Function runs, signed media GET, and offline Chat Space"
   CANVAS_TEST_APP_URL="http://127.0.0.1:${CANVAS_TEST_APP_PORT:-18088}" \
   CANVAS_TEST_IMAGE_FIXTURE="$REPO_ROOT/platform/runtime/src/test/resources/fun/fengwk/kkstudio/platform/storage/media/tiny.png" \
-    node "$SCRIPT_DIR/offline-smoke.mjs"
+    node "$SCRIPT_DIR/offline-smoke.mjs" "${SESSION_ARGS[@]}"
 fi
 
 step "All isolated container checks passed"

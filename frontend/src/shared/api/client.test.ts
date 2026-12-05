@@ -36,11 +36,11 @@ describe('HTTP client', () => {
       .mockResolvedValueOnce(new Response('{"title":"A"}', { headers: { 'Content-Type': 'application/json' } }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }))
     vi.stubGlobal('fetch', fetchMock)
-    expect(await request('POST /api/admin/workspaces', { body: { title: 'A', rootFolderName: 'A' } }))
+    expect(await request('POST /api/chat-spaces', { body: { title: 'A' } }))
       .toEqual({ title: 'A' })
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/admin/workspaces')
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/chat-spaces')
     expect(fetchMock.mock.calls[0]![1]).toMatchObject({
-      method: 'POST', body: '{"title":"A","rootFolderName":"A"}',
+      method: 'POST', body: '{"title":"A"}',
       headers: { 'Accept-Language': 'en-US', 'Content-Type': 'application/json' },
     })
     await expect(request('DELETE /api/platform/models/{*name}', {
@@ -53,10 +53,10 @@ describe('HTTP client', () => {
   it('sends creation idempotency as a request header without changing the JSON body', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { headers: { 'Content-Type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
-    const body = { title: 'Space', rootFolderName: 'Files' }
+    const body = { title: 'Space' }
     const idempotencyKey = '51da3dff-990a-47d6-8742-4057699b9374'
-    await request('POST /api/admin/workspaces', { body }, { idempotencyKey })
-    expect(fetchMock).toHaveBeenCalledWith('/api/admin/workspaces', expect.objectContaining({
+    await request('POST /api/chat-spaces', { body }, { idempotencyKey })
+    expect(fetchMock).toHaveBeenCalledWith('/api/chat-spaces', expect.objectContaining({
       method: 'POST', body: JSON.stringify(body),
       headers: expect.objectContaining({ 'Idempotency-Key': idempotencyKey }),
     }))

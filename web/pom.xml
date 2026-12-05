@@ -62,10 +62,6 @@
         </dependency>
         <dependency>
             <groupId>fun.fengwk.kk-studio</groupId>
-            <artifactId>kk-studio-workspace</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>fun.fengwk.kk-studio</groupId>
             <artifactId>kk-studio-ide</artifactId>
         </dependency>
         <dependency>

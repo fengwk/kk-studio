@@ -74,7 +74,7 @@ public class HarnessCommandAcceptanceOrchestrator {
   }
 
   /** Typed placement inputs supplied by the product creation transaction. */
-  public record CreationBinding(UUID chatSpaceId, UUID createKey, UUID environmentId, String cwd) {
+  private record CreationBinding(UUID chatSpaceId, UUID createKey, UUID environmentId, String cwd) {
     public CreationBinding {
       Objects.requireNonNull(chatSpaceId, "chatSpaceId");
       Objects.requireNonNull(createKey, "createKey");
@@ -91,31 +91,6 @@ public class HarnessCommandAcceptanceOrchestrator {
           environmentId,
           cwd);
     }
-  }
-
-  /** The caller locks the workspace and records the new placement in this physical transaction. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public AcceptedCommands createSession(UUID userId, AcceptCommandsCommand command) {
-    return createSession(userId, command, null);
-  }
-
-  /** The product caller supplies its locked placement and canonical creation key. */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public AcceptedCommands createSession(
-      UUID userId, AcceptCommandsCommand command, CreationBinding creation) {
-    Binding tempBinding = creation == null ? null : creation.forActor(userId);
-    if (!(command.target() instanceof AcceptCommandsTarget.NewRootSession)) {
-      throw new IllegalArgumentException("session creation requires a new root target");
-    }
-    return requireRuntime()
-        .acceptCommands(
-            command.withSubmitter(userId),
-            (session, commands, copiedEntries, branchSettings) ->
-                prepareUserContents(
-                    userId,
-                    session.id(),
-                    TempMessageAttachments.consume(tempReceipts, commands, () -> tempBinding),
-                    branchSettings));
   }
 
   /**
@@ -239,7 +214,20 @@ public class HarnessCommandAcceptanceOrchestrator {
             threadId,
             name,
             firstTurn,
-            openingPreflight(firstTurn, protocolMaxImages, null));
+            (session, commands, copiedEntries, settings) ->
+                contentPreparer.prepare(
+                    firstTurn.actorId(),
+                    session.id(),
+                    TempMessageAttachments.consume(
+                        tempReceipts,
+                        commands,
+                        () ->
+                            sessionBinding(
+                                firstTurn.actorId(),
+                                session.id(),
+                                firstTurn.placement(),
+                                firstTurn.authorizationSource())),
+                    protocolMaxImages));
   }
 
   private AcceptancePreflight openingPreflight(
@@ -286,10 +274,15 @@ public class HarnessCommandAcceptanceOrchestrator {
       placement = appendTarget.placement();
       source = appendTarget.authorizationSource();
     }
+    return sessionBinding(command.actorId(), sessionId, placement, source);
+  }
+
+  private static Binding sessionBinding(
+      UUID actor, UUID sessionId, TurnIdentity.Placement placement, String source) {
     return placement == null
         ? null
         : new Binding(
-            command.actorId(),
+            actor,
             HarnessTurnAuthorization.authorizedSpace(source),
             sessionId,
             null,

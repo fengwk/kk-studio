@@ -1,23 +1,8 @@
-/*
- * 回合分叉入口与统计文本同一行垂直居中。
- */
+/* Keep the turn usage summary aligned with its icon. */
 .thread-block-meta.kind-turn_usage .thread-meta-row {
   align-items: center;
 }
 
 .thread-block-meta.kind-turn_usage .thread-meta-icon {
   margin-top: 0;
-}
-
-.thread-meta-row .thread-meta-branch-btn {
-  align-self: center;
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
-  color: var(--fg-muted);
-}
-
-.thread-meta-row .thread-meta-branch-btn svg {
-  width: 14px;
-  height: 14px;
 }

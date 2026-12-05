@@ -58,7 +58,7 @@ export const SCENARIOS = Object.freeze([
     id: 'canvas',
     name: 'Canvas create transaction',
     concurrency: 4,
-    path: '/api/workspaces/{workspaceId}/canvases',
+    path: '/api/chat-spaces/{spaceId}/canvases',
   }),
 ])
 
@@ -328,10 +328,10 @@ export function validateCanvasCreateResponse(response) {
   requireStatus(response, 200, 'canvas create')
   const canvas = response.json
   requireObject(canvas, 'canvas create data')
-  requireCanonical(canvas.id, UUID_PATTERN, 'canvas create id', 'UUID')
+  requireCanonical(canvas.canvasId, UUID_PATTERN, 'canvas create canvasId', 'UUID')
   requireCanonical(canvas.treeVersion, DECIMAL_PATTERN, 'canvas create treeVersion', 'decimal string')
-  if (canvas.kind !== 'CANVAS' || Object.keys(canvas).length !== 3) {
-    throw new BenchmarkError('canvas create must return only kind=CANVAS, id and treeVersion')
+  if (Object.keys(canvas).length !== 2) {
+    throw new BenchmarkError('canvas create must return only canvasId and treeVersion')
   }
   return canvas
 }
@@ -807,33 +807,27 @@ async function operationFor(scenario, manager, runId) {
     return async () => validateCatalogResponse(await manager.request('GET', scenario.path))
   }
   if (scenario.id === 'canvas') {
-    // Provision outside the timed phases and keep each worker's cursor across both phases.
+    // Provision outside the timed phases and keep each worker's tree version across both phases.
     const workers = []
     for (let index = 0; index < scenario.concurrency; index += 1) {
       const title = `performance-${runId}-${index}`
-      const workspace = await manager.request('POST', '/api/admin/workspaces', { title, rootFolderName: 'Canvas' }, randomUUID())
-      requireStatus(workspace, 200, 'create benchmark workspace')
-      const workspaceId = workspace.json?.id
-      requireCanonical(workspaceId, UUID_PATTERN, 'benchmark workspace id', 'UUID')
-      const identity = await manager.request('GET', '/api/auth/me')
-      requireStatus(identity, 200, 'read benchmark identity')
-      const userId = identity.json?.id
-      requireCanonical(userId, UUID_PATTERN, 'benchmark user id', 'UUID')
-      if (identity.json.role !== 'ADMIN') throw new BenchmarkError('benchmark identity must be an administrator')
-      const assignment = await manager.request('PUT', `/api/admin/workspaces/${workspaceId}/members/${userId}`)
-      requireStatus(assignment, 204, 'assign benchmark workspace member')
-      const tree = await manager.request('GET', `/api/workspaces/${workspaceId}/tree`)
-      requireStatus(tree, 200, 'read benchmark tree')
-      const folderId = tree.json?.folders?.[0]?.id
+      const space = await manager.request('POST', '/api/chat-spaces', { title })
+      requireStatus(space, 200, 'create benchmark Chat Space')
+      const spaceId = space.json?.id
+      requireCanonical(spaceId, UUID_PATTERN, 'benchmark space id', 'UUID')
+      const tree = await manager.request('GET', `/api/chat-spaces/${spaceId}/tree`)
+      requireStatus(tree, 200, 'read benchmark Chat Space tree')
+      if (!Array.isArray(tree.json?.groups) || !Array.isArray(tree.json?.items)) {
+        throw new BenchmarkError('benchmark Chat Space tree must expose flat groups and items arrays')
+      }
       const treeVersion = tree.json?.treeVersion
-      requireCanonical(folderId, UUID_PATTERN, 'benchmark root folder id', 'UUID')
       requireCanonical(treeVersion, DECIMAL_PATTERN, 'benchmark treeVersion', 'decimal string')
-      workers.push({ title, folderId, treeVersion, sequence: 0, path: scenario.path.replace('{workspaceId}', workspaceId) })
+      workers.push({ title, treeVersion, sequence: 0, path: scenario.path.replace('{spaceId}', spaceId) })
     }
     return async (workerIndex) => {
       const worker = workers[workerIndex]
       const receipt = validateCanvasCreateResponse(await manager.request('POST', worker.path, {
-        folderId: worker.folderId,
+        groupId: null,
         title: `${worker.title}-${worker.sequence++}`,
         expectedTreeVersion: worker.treeVersion,
       }, randomUUID()))

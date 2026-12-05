@@ -16,8 +16,11 @@ import { functionBatch } from '../offline-canvas-contract.mjs'
 import {
   canvasBlobUrlPath,
   createAndRun,
-  createAssignedWorkspace,
+  createChatSpace,
+  createOfflineChatSpaceSession,
+  runChatSpaceSessionSmoke,
   createClient,
+  listChatSpaces,
   createStubCatalog,
   initializeOpencliPlugin,
   uploadBlob,
@@ -121,15 +124,13 @@ class CreateAndRunHarness {
   }
 }
 
-test('test intent: Workspace smoke creates administratively, assigns the current identity, then uses membership API', async () => {
-  // Workspace IDs are derived (v3); the idempotency key and user ID are random (v4).
-  const workspaceId = '54d18f6a-2bfd-3260-9e6d-307226e3d083'
-  const userId = randomUUID()
+test('test intent: Chat Space smoke uses the default list and creates a named owner space', async () => {
+  const spaceId = '54d18f6a-2bfd-3260-9e6d-307226e3d083'
   const requests = []
-  const workspace = { id: workspaceId, title: 'offline-smoke' }
-  const identity = { id: userId, username: 'kkstudio', role: 'ADMIN' }
+  const space = { id: spaceId, title: 'offline-smoke', defaultForUserId: null }
+  const identity = { id: randomUUID(), username: 'kkstudio', role: 'ADMIN' }
+  const defaults = [{ id: randomUUID(), title: 'My ChatSpace', defaultForUserId: identity.id }]
   const session = `studio_session=${randomUUID()}`
-  const memberPath = `/api/admin/workspaces/${workspaceId}/members/${userId}`
   const server = createServer(async (request, response) => {
     const chunks = []
     for await (const chunk of request) chunks.push(chunk)
@@ -140,11 +141,10 @@ test('test intent: Workspace smoke creates administratively, assigns the current
     }
     if (headers.cookie !== session) return response.writeHead(401).end()
     requests.push({ method, url, headers, body: Buffer.concat(chunks).toString() })
-    if (method === 'PUT' && url === memberPath) return response.writeHead(204).end()
     const data = {
-      'POST /api/admin/workspaces': workspace,
+      'POST /api/chat-spaces': space,
       'GET /api/auth/me': identity,
-      'GET /api/workspaces': [workspace],
+      'GET /api/chat-spaces': defaults,
     }[`${method} ${url}`]
     if (!data) return response.writeHead(404).end()
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data))
@@ -154,26 +154,81 @@ test('test intent: Workspace smoke creates administratively, assigns the current
   try {
     const client = createClient(baseUrl)
     await client.login('fixture', 'fixture')
-    assert.deepEqual(await createAssignedWorkspace(client), workspace)
+    assert.deepEqual(await listChatSpaces(client), defaults)
+    assert.deepEqual(await createChatSpace(client), space)
     assert.deepEqual(requests.map(({ method, url }) => [method, url]), [
-      ['POST', '/api/admin/workspaces'],
-      ['GET', '/api/auth/me'],
-      ['PUT', memberPath],
-      ['GET', '/api/workspaces'],
+      ['GET', '/api/chat-spaces'],
+      ['POST', '/api/chat-spaces'],
     ])
-    assert.deepEqual(JSON.parse(requests[0].body), {
-      title: 'offline-smoke',
-      rootFolderName: 'Root',
-      defaultAgentName: 'default-assistant',
-      defaultYoloEnabled: false,
-    })
-    assert.equal(requests[0].headers['content-type'], 'application/json')
-    assert.match(requests[0].headers['idempotency-key'], UUID_V4)
-    assert.equal(requests[2].body, '')
-    assert.equal(requests[2].headers.origin, baseUrl)
+    assert.deepEqual(JSON.parse(requests[1].body), { title: 'offline-smoke' })
+    assert.equal(requests[1].headers['content-type'], 'application/json')
+    assert.equal(requests[1].headers['idempotency-key'], undefined)
+    assert.ok(requests.every(({ headers }) => headers.cookie === session), 'Chat Space requests remain authenticated')
   } finally {
     await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()))
   }
+})
+
+test('test intent: daemon-backed Session smoke is skipped without querying Environments by default', async () => {
+  const requests = []
+  await runChatSpaceSessionSmoke(
+    { jsonCall: async (...args) => requests.push(args) },
+    { spaceId: randomUUID(), agentId: randomUUID(), withSession: false },
+  )
+  assert.deepEqual(requests, [])
+})
+
+test('test intent: explicitly requested Session smoke fails clearly when no Environment is READY', async () => {
+  const requests = []
+  await assert.rejects(
+    runChatSpaceSessionSmoke({
+      async jsonCall(...args) {
+        requests.push(args)
+        return []
+      },
+    }, { spaceId: randomUUID(), agentId: randomUUID(), withSession: true }),
+    /no READY Environment is available for the explicitly requested Session smoke/,
+  )
+  assert.deepEqual(requests, [['GET', '/api/platform/environments']])
+})
+
+test('test intent: Chat Space session creation sends required placement, Idempotency-Key, and validates its receipt', async () => {
+  const spaceId = randomUUID()
+  const environmentId = randomUUID()
+  const agentId = randomUUID()
+  const sessionId = randomUUID()
+  const threadId = randomUUID()
+  const initialCommandId = randomUUID()
+  const key = randomUUID()
+  const calls = []
+  const client = {
+    newId: () => key,
+    async jsonCall(...args) {
+      calls.push(args)
+      return { sessionId, threadId, treeVersion: '1', initialCommandId }
+    },
+  }
+  const accepted = await createOfflineChatSpaceSession(client, {
+    spaceId,
+    environmentId,
+    cwd: '/workspace/cases/offline-smoke',
+    agentId,
+    marker: 'offline-marker',
+  })
+  assert.equal(accepted.initialCommandId, initialCommandId)
+  assert.deepEqual(calls, [[
+    'POST',
+    `/api/chat-spaces/${spaceId}/sessions`,
+    {
+      title: 'offline-smoke-session',
+      groupId: null,
+      environmentId,
+      cwd: '/workspace/cases/offline-smoke',
+      agentId,
+      contents: [{ type: 'TEXT', text: 'offline-marker' }],
+    },
+    { 'Idempotency-Key': key },
+  ]])
 })
 
 test('test intent: createAndRun sends flat args, settles the revision and replays without side effects', async () => {
@@ -251,12 +306,16 @@ test('test intent: the smoke script lives outside the deploy runtime assets', ()
 
 test('test intent: the stub catalog uses the unified SecretUpdate credential and current model/agent DTOs', async () => {
   const requests = []
+  const agentId = randomUUID()
   const jsonCall = async (method, requestPath, body = null) => {
     requests.push([method, requestPath, body])
-    return requestPath === '/api/platform/providers' ? { credential: { configured: true } } : {}
+    if (requestPath === '/api/platform/providers') return { credential: { configured: true } }
+    if (requestPath === '/api/platform/agents') return { id: agentId }
+    return {}
   }
 
-  await createStubCatalog({ jsonCall })
+  const createdAgent = await createStubCatalog({ jsonCall })
+  assert.equal(createdAgent.id, agentId)
 
   assert.deepEqual(
     requests.map(([method, requestPath]) => [method, requestPath]),

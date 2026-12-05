@@ -6,9 +6,9 @@ import { branchSettingsOf } from '../../e2e/lib/harness.mjs'
 import { MODELS, TOOL_NAMES, VARIANT } from '../matrix.mjs'
 import {
   assertThreadSettings,
-  assignCurrentAdminToWorkspace,
   buildNewSessionRequest,
-  createReliabilityWorkspace,
+  createReliabilitySession,
+  createReliabilitySpace,
 } from '../run-agent-matrix.mjs'
 
 test('reliability contract freezes model-visible tool names as the only selectable identity', () => {
@@ -18,73 +18,75 @@ test('reliability contract freezes model-visible tool names as the only selectab
   assert.equal(TOOL_NAMES.includes('task'), false)
 })
 
-test('run-agent-matrix contract: Workspace Session request freezes the initial prompt and selected model', () => {
+test('run-agent-matrix Chat Space Session request freezes explicit placement, Agent, and initial contents', () => {
   const model = fakeModel()
   const prompt = 'repair this case'
-  assert.deepEqual(buildNewSessionRequest({
-    testCase: fakeCase(model),
-    prompt,
-  }), {
-    folderId: null,
-    message: [{ type: 'TEXT', text: prompt }],
-    modelSelection: { modelName: model.modelName, variant: VARIANT },
-    yoloEnabled: true,
+  const testCase = { ...fakeCase(model), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
+  const environmentId = cid()
+  const agentId = cid()
+  assert.deepEqual(buildNewSessionRequest({ testCase, prompt, environmentId, agentId, cwd: testCase.casePath }), {
+    title: 'reliability-fixture-case',
+    groupId: null,
+    environmentId,
+    cwd: testCase.casePath,
+    agentId,
+    contents: [{ type: 'TEXT', text: prompt }],
   })
+  assert.throws(
+    () => buildNewSessionRequest({ testCase, prompt, environmentId, agentId, cwd: 'relative/case' }),
+    /absolute/,
+  )
 })
 
-test('run-agent-matrix creates, assigns, and verifies a member-visible Workspace through current APIs', async () => {
-  // Test intent: resource setup must use explicit current-user membership, not implicit creator access.
-  const workspaceId = cid()
-  const userId = cid()
+test('run-agent-matrix creates a named Chat Space and submits an idempotent, explicitly placed Session', async () => {
+  const spaceId = cid()
   const environmentId = cid()
+  const agentId = cid()
+  const sessionId = cid()
+  const threadId = cid()
+  const initialCommandId = cid()
   const calls = []
   const ctx = {
     async call(method, requestPath, body, timeoutMs, headers) {
       calls.push({ method, requestPath, body, timeoutMs, headers })
-      if (method === 'POST' && requestPath === '/api/admin/workspaces') {
-        return {
-          status: 200,
-          json: { id: workspaceId, defaultAgentName: 'reliability-probe', version: '0' },
-        }
+      if (method === 'POST' && requestPath === '/api/chat-spaces') {
+        return { status: 200, json: { id: spaceId, title: body.title, version: '0', treeVersion: '0' } }
       }
-      if (method === 'GET' && requestPath === '/api/auth/me') {
-        return { status: 200, json: { id: userId, username: 'kkstudio', role: 'ADMIN' } }
-      }
-      if (method === 'PUT') {
-        return { status: 204, json: null }
-      }
-      if (method === 'GET' && requestPath === '/api/workspaces') {
-        return { status: 200, json: [{ id: workspaceId }] }
+      if (method === 'POST' && requestPath === `/api/chat-spaces/${spaceId}/sessions`) {
+        return { status: 200, json: { sessionId, threadId, treeVersion: '1', initialCommandId } }
       }
       throw new Error(`unexpected request: ${method} ${requestPath}`)
     },
   }
-
-  const workspace = await createReliabilityWorkspace(
-    ctx,
-    { id: 'fixture-case' },
-    { name: 'reliability-probe' },
+  const testCase = { ...fakeCase(fakeModel()), id: 'fixture-case', casePath: '/workspace/cases/fixture-case' }
+  const agent = { id: agentId, name: 'reliability-probe' }
+  const space = await createReliabilitySpace(ctx, testCase)
+  const receipt = await createReliabilitySession(ctx, {
+    spaceId: space.id,
+    testCase,
+    prompt: 'repair this case',
+    agent,
     environmentId,
-  )
-  await assignCurrentAdminToWorkspace(ctx, workspace)
+  })
 
-  assert.equal(workspace.id, workspaceId)
+  assert.equal(space.id, spaceId)
+  assert.equal(receipt.initialCommandId, initialCommandId)
   assert.deepEqual(calls.map(({ method, requestPath }) => [method, requestPath]), [
-    ['POST', '/api/admin/workspaces'],
-    ['GET', '/api/auth/me'],
-    ['PUT', `/api/admin/workspaces/${workspaceId}/members/${userId}`],
-    ['GET', '/api/workspaces'],
+    ['POST', '/api/chat-spaces'],
+    ['POST', `/api/chat-spaces/${spaceId}/sessions`],
   ])
   assert.match(calls[0].body.title, /^reliability-fixture-case-[0-9a-f]{8}$/)
-  assert.deepEqual(calls[0].body, {
-    title: calls[0].body.title,
-    rootFolderName: 'Root',
-    defaultAgentName: 'reliability-probe',
-    defaultEnvironmentId: environmentId,
-    defaultYoloEnabled: true,
+  assert.deepEqual(Object.keys(calls[0].body), ['title'])
+  assert.equal(calls[0].headers, undefined, 'space creation does not require an idempotency key')
+  assert.deepEqual(calls[1].body, {
+    title: 'reliability-fixture-case',
+    groupId: null,
+    environmentId,
+    cwd: testCase.casePath,
+    agentId,
+    contents: [{ type: 'TEXT', text: 'repair this case' }],
   })
-  assert.match(calls[0].headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
-  assert.equal(calls[2].body, undefined)
+  assert.match(calls[1].headers['Idempotency-Key'], /^[0-9a-f-]{36}$/)
 })
 
 test('run-agent-matrix contract: accepted snapshot assertions enforce the canonical envelope', () => {

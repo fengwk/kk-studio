@@ -1,14 +1,13 @@
 import {
-  archiveWorkspaceSpace,
-  deleteWorkspaceSession,
+  archiveChatSpace,
+  deleteChatSpaceSession,
   stopThreadForCleanup,
   getThreadSnapshot,
+  listEnvironments,
 } from '../lib/harness.mjs'
 import { encodePathTail } from '../lib/fixtures.mjs'
 import { assert, HttpError, sleep } from '../lib/http.mjs'
 import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
-
-export const COMPOSER_DRAFT_STORAGE_PREFIX = 'kk-studio.composer-draft:'
 
 export const UI_LABELS = {
   composerInput: /^(?:Send a message to AI|给 AI 发送消息)$/,
@@ -32,6 +31,8 @@ export const UI_LABELS = {
   backToParentButton: /^(?:Back|返回)$/,
   splitRightButton: /^(?:Split right|向右拆分)$/,
   threadStatusFooter: /^(?:Thread status|Thread 状态)$/,
+  emptyPaneTitle: /^(?:Empty pane|空窗格)$/,
+  threadPaneTitle: /^Thread$/,
   threadToolProposedChanges: /^(?:Proposed changes|拟修改内容)$/,
   allowButton: /^(?:Allow|允许)$/,
   denyButton: /^(?:Deny|拒绝)$/,
@@ -51,19 +52,12 @@ function escapeRegExp(value) {
   return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function blankDraftScope(userId, spaceId, draftId) {
-  return `workspace-draft:${JSON.stringify([userId, spaceId, draftId])}`
-}
-
-export function composerDraftStorageKey(scope) {
-  return `${COMPOSER_DRAFT_STORAGE_PREFIX}${scope}`
-}
-
-export async function authenticatedApiUserId(apiCtx) {
-  const response = await apiCtx.call('GET', '/api/auth/me')
-  assert(response.status === 200 && typeof response.json?.id === 'string' && response.json.id.trim(),
-    'authenticated account id is required from GET /api/auth/me')
-  return response.json.id
+export async function resolveSessionPlacement(apiCtx) {
+  const environments = await listEnvironments(apiCtx)
+  const environment = environments.find((item) => item.ready && item.status === 'READY'
+    && typeof item.homeDirectory === 'string' && item.homeDirectory.startsWith('/'))
+  assert(environment, 'a READY Environment with an absolute homeDirectory is required for ChatSpace sessions')
+  return { environmentId: environment.id, cwd: environment.homeDirectory, environment }
 }
 
 async function authenticatedUserId(page) {
@@ -158,11 +152,11 @@ export async function cleanupWorkspaceFixtureState(state) {
   if (state.space?.id) {
     for (const sessionId of sessionIds) {
       await cleanupStep(errors, `delete session ${sessionId}`, async () => {
-        await deleteWorkspaceSession(state.apiCtx, state.space.id, sessionId)
+        await deleteChatSpaceSession(state.apiCtx, state.space.id, sessionId)
       })
     }
     await cleanupStep(errors, `archive space ${state.space.id}`, async () => {
-      await archiveWorkspaceSpace(state.apiCtx, state.space.id)
+      await archiveChatSpace(state.apiCtx, state.space.id)
     })
   }
   const agents = [...(state.agents ?? []), ...(state.parentAgent ? [state.parentAgent] : []), ...(state.childAgent ? [state.childAgent] : []), ...(state.agent ? [state.agent] : [])]
@@ -221,14 +215,12 @@ export async function cleanupWorkspaceFixtureState(state) {
 export async function clearWorkspaceBrowserState(page, fixture) {
   if (page.url?.() === 'about:blank') return
   const spaceId = fixture?.space?.id ?? null
-  const draftIds = fixture?.draftIds ?? []
   if (!spaceId) return
   const userId = await authenticatedUserId(page)
   const spaceScope = JSON.stringify([userId, spaceId])
   const keys = [
     `workspace-panes:${spaceScope}`,
     `workspace-sidebar:${spaceScope}`,
-    ...draftIds.map((draftId) => composerDraftStorageKey(blankDraftScope(userId, spaceId, draftId))),
   ]
   await page.evaluate((targetKeys) => {
     for (const key of targetKeys) {
@@ -283,57 +275,27 @@ export async function waitForComposer(page, scope = page) {
 
 export async function bindThreadComposer(page, goto, fixture) {
   assert(fixture.space?.id, 'fixture lacks space.id')
-  assert(fixture.threadId, `fixture lacks threadId for space ${fixture.space?.id}`)
-  if (page.url() !== 'about:blank') {
-    await clearWorkspaceBrowserState(page, fixture)
-  }
-  await goto(`/workspaces/${encodeURIComponent(fixture.space.id)}?thread=${encodeURIComponent(fixture.threadId)}`)
-  await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
-  await page.waitForFunction(
-    () => !new URLSearchParams(window.location.search).has('thread'),
-    undefined,
-    { timeout: 15_000 },
-  )
-  const activePane = page.locator('[data-pane-active]').first()
-  await activePane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
-  return waitForComposer(page, activePane)
-}
-
-export async function bindBlankComposer(page, goto, fixture) {
-  assert(fixture.space?.id, 'fixture lacks space.id')
+  assert(fixture.sessionId, `fixture lacks sessionId for space ${fixture.space?.id}`)
+  assert(fixture.threadId, `fixture lacks threadId for session ${fixture.sessionId}`)
   if (page.url() !== 'about:blank') {
     await clearWorkspaceBrowserState(page, fixture)
   }
   await goto(`/workspaces/${encodeURIComponent(fixture.space.id)}`)
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
+  const sessionRow = page.locator(`[data-tree-row="${fixture.sessionId}"]`)
+  await sessionRow.waitFor({ state: 'visible', timeout: 15_000 })
+  await sessionRow.click()
   const activePane = page.locator('[data-pane-active]').first()
-  const composer = await waitForComposer(page, activePane)
-  const userId = await authenticatedUserId(page)
-  const panesKey = `workspace-panes:${JSON.stringify([userId, fixture.space.id])}`
-  const draftId = await page.evaluate((storageKey) => {
-    const parsed = JSON.parse(localStorage.getItem(storageKey) || 'null')
-    const focused = parsed?.bindings?.[parsed?.focusedPaneId]
-    return focused?.kind === 'draft' && typeof focused.draftId === 'string' ? focused.draftId : null
-  }, panesKey)
-  assert(draftId, `active blank pane in space ${fixture.space.id} has no draftId in ${panesKey}`)
-  const scope = blankDraftScope(userId, fixture.space.id, draftId)
-  fixture.draftIds = [...new Set([...(fixture.draftIds ?? []), draftId])]
-  return {
-    composer,
-    draftId,
-    scope,
-    draftKey: { spaceId: fixture.space.id, draftId },
-  }
+  await activePane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
+  return waitForComposer(page, activePane)
 }
 
-export async function bindSplitThreads(page, goto, spaceId, firstThreadId, secondSessionId, secondThreadId) {
-  await goto(`/workspaces/${encodeURIComponent(spaceId)}?thread=${encodeURIComponent(firstThreadId)}`)
+export async function bindSplitThreads(page, goto, spaceId, firstSessionId, secondSessionId) {
+  await goto(`/workspaces/${encodeURIComponent(spaceId)}`)
   await page.locator('.workspace-shell').waitFor({ state: 'visible', timeout: 15_000 })
-  await page.waitForFunction(
-    () => !new URLSearchParams(window.location.search).has('thread'),
-    undefined,
-    { timeout: 15_000 },
-  )
+  const firstSessionRow = page.locator(`[data-tree-row="${firstSessionId}"]`)
+  await firstSessionRow.waitFor({ state: 'visible', timeout: 15_000 })
+  await firstSessionRow.click()
   const firstPane = page.locator('[data-pane-active]').first()
   await firstPane.locator('.thread-dialogue').waitFor({ state: 'visible', timeout: 15_000 })
   await waitForComposer(page, firstPane)
@@ -359,12 +321,7 @@ export async function bindSplitThreads(page, goto, spaceId, firstThreadId, secon
 
   const sessionRow = page.locator(`[data-tree-row="${secondSessionId}"]`)
   await sessionRow.waitFor({ state: 'visible', timeout: 10_000 })
-  if ((await sessionRow.getAttribute('aria-expanded')) !== 'true') {
-    await sessionRow.click()
-  }
-  const threadRow = page.locator(`[data-tree-row="${secondThreadId}"]`)
-  await threadRow.waitFor({ state: 'visible', timeout: 10_000 })
-  await threadRow.click()
+  await sessionRow.click()
 
   const pane1 = page.locator(`[data-pane-id="${pane1Id}"]`)
   const pane2 = page.locator(`[data-pane-id="${pane2Id}"]`)
@@ -403,75 +360,14 @@ export async function expectStorage(page, key, expected, options) {
     expected === null || typeof expected === 'string',
     `expected draft value must be a string or null, got ${JSON.stringify(expected)}`,
   )
-  const timeout = options?.timeoutMs ?? 10_000
-  const userId = await authenticatedUserId(page)
-  const fields = key != null && typeof key === 'object' && !Array.isArray(key)
-    ? Object.keys(key).sort().join(',')
-    : ''
-  if (fields === 'threadId') {
-    assert(typeof key.threadId === 'string' && key.threadId.trim(), 'threadId must be non-empty')
-    await expectThreadDraft(page, userId, key.threadId, expected, timeout)
-    return
-  }
   assert(
-    fields === 'draftId,spaceId'
-      && typeof key.spaceId === 'string' && key.spaceId.trim()
-      && typeof key.draftId === 'string' && key.draftId.trim(),
-    `expectStorage requires { threadId } or { spaceId, draftId }, got ${JSON.stringify(key)}`,
+    key != null && typeof key === 'object' && !Array.isArray(key)
+      && Object.keys(key).length === 1 && Object.hasOwn(key, 'threadId')
+      && typeof key.threadId === 'string' && key.threadId.trim(),
+    `expectStorage requires { threadId }, got ${JSON.stringify(key)}`,
   )
-  const storageKey = composerDraftStorageKey(blankDraftScope(userId, key.spaceId, key.draftId))
-  let actual = null
-  try {
-    if (expected === null) {
-      await page.waitForFunction(
-        (targetKey) => localStorage.getItem(targetKey) === null,
-        storageKey,
-        { timeout },
-      )
-      return
-    }
-    await page.waitForFunction(
-      ({ targetKey, text }) => {
-        const raw = localStorage.getItem(targetKey)
-        if (raw == null) return false
-        let parsed
-        try {
-          parsed = JSON.parse(raw)
-        } catch {
-          return false
-        }
-        if (
-          parsed == null
-          || typeof parsed !== 'object'
-          || Array.isArray(parsed)
-          || JSON.stringify(Object.keys(parsed).sort()) !== '["parts"]'
-          || !Array.isArray(parsed.parts)
-          || parsed.parts.length !== 1
-        ) {
-          return false
-        }
-        const part = parsed.parts[0]
-        return (
-          part != null
-          && typeof part === 'object'
-          && !Array.isArray(part)
-          && JSON.stringify(Object.keys(part).sort()) === '["text","type"]'
-          && part.type === 'text'
-          && part.text === text
-        )
-      },
-      { targetKey: storageKey, text: expected },
-      { timeout },
-    )
-  } catch (error) {
-    if (error?.name !== 'TimeoutError' && error?.code !== 'ERR_ASSERTION') {
-      throw error
-    }
-    actual = await page.evaluate((targetKey) => localStorage.getItem(targetKey), storageKey)
-    throw new Error(
-      `localStorage mismatch for ${storageKey}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`,
-    )
-  }
+  const userId = await authenticatedUserId(page)
+  await expectThreadDraft(page, userId, key.threadId, expected, options?.timeoutMs ?? 10_000)
 }
 
 async function expectThreadDraft(page, userId, threadId, expected, timeoutMs = 10_000) {

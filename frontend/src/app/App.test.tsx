@@ -7,8 +7,6 @@ import App from '@/app/App'
 import { AppProviders } from '@/app/providers'
 import { WorkspaceRoute } from '@/app/WorkspaceRoute'
 import { AccountContext } from '@/features/account/account-context'
-import { restoreComposerDraft, storeComposerDraft } from '@/features/thread/composer/composer-draft'
-import { createTextPart } from '@/features/thread/composer/composer-parts'
 import { serializePaneState } from '@/features/workspace/panes/usePaneState'
 import { workspaceKeys } from '@/features/workspace/queries'
 import type { ChatSpaceDTO } from '@/shared/api/generated/contracts'
@@ -159,7 +157,7 @@ describe('workspace routes', () => {
     await screen.findByRole('button', { name: 'Workshop' })
     fireEvent.click(await members.findByRole('button', { name: 'Archive space' }))
     const archive = within(screen.getByRole('alertdialog', { name: 'Archive space' }))
-    expect(archive.getByText(/Enabled schedules keep running/)).toBeVisible()
+    expect(archive.getByText(/The space moves to Archived/)).toBeVisible()
     fireEvent.click(archive.getByRole('button', { name: 'Archive space' }))
     const notice = await screen.findByRole('dialog', { name: 'This space was archived.' })
     fireEvent.click(within(notice).getByRole('button', { name: 'Close' }))
@@ -221,9 +219,9 @@ describe('workspace routes', () => {
     expect(screen.getByRole('menuitem', { name: 'Change password' })).toBeVisible()
   })
 
-  it.each(['per-space error', 'membership list'])('purges Canvas pane queries on ChatSpace revocation by %s and keeps local drafts', async source => {
+  it.each(['per-space error', 'membership list'])('purges Canvas pane queries on ChatSpace revocation by %s', async source => {
     const sockets = fakeChannels()
-    const groupId = id(6), itemId = id(7), pane = id(8), draft = id(10)
+    const groupId = id(6), itemId = id(7), pane = id(8)
     tree = { treeVersion: '1', groups: [{ id: groupId, parentId: null, name: 'Root', position: 0 }], items: [
       { id: itemId, groupId, position: 0, kind: 'CANVAS', harnessSessionId: null, canvasId: canvas, canvasTitle: 'Canvas', environmentId: null, cwd: null, createdByUserId: id(11) },
     ] }
@@ -231,10 +229,6 @@ describe('workspace routes', () => {
       layout: { paneId: pane }, focusedPaneId: pane,
       bindings: { [pane]: { kind: 'canvas', canvasId: canvas, viewSlot: 0 } },
     }))
-    const draftScope = (spaceId: string) => `workspace-draft:${JSON.stringify(['member', spaceId, draft])}`
-    const draftText = 'Unsent content'
-    storeComposerDraft(draftScope(first), [createTextPart(draftText)])
-    storeComposerDraft(draftScope(recent), [createTextPart(draftText)])
     const router = renderApp(`/workspaces/${first}`, sockets)
     expect(await screen.findByText('Old canvas contentOld signed URL')).toBeInTheDocument()
     const oldClient = scopedClient!
@@ -252,8 +246,6 @@ describe('workspace routes', () => {
     expect(socket.sentMessages()).toContainEqual({ type: 'unsubscribe', resource: workspaceResource })
     expect(oldClient.getQueryCache().getAll()).toEqual([])
     expect(screen.queryByText(/Old canvas content|Old signed URL/)).not.toBeInTheDocument()
-    expect(restoreComposerDraft(draftScope(first), [])).toMatchObject([{ type: 'text', text: draftText }])
-    expect(restoreComposerDraft(draftScope(recent), [])).toMatchObject([{ type: 'text', text: draftText }])
   })
 
   // A list owned by this same actor may still be cached after leaving the workbench.

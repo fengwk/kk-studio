@@ -2,14 +2,12 @@ import { createServer } from 'node:http'
 
 import { assert, cid, sleep } from '../lib/http.mjs'
 import {
-  acceptCommandBatch,
   getThreadSnapshot,
-  createWorkspaceSession,
-  deleteWorkspaceSession,
-  setExecutionCommand,
+  listEnvironments,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
   stopThread,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
   waitForModelTextDeltaAfterEventSubscribed,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
@@ -29,8 +27,8 @@ registerCase({
   title: '模型失败 attempt partial 可见、持久恢复且不进入 Provider 上下文',
   // 本 case 把 Provider baseUrl 指向 case 内自建的宿主 127.0.0.1 mock；App 在
   // distributed 容器内无法回连宿主 loopback，因此必须排除 host-mock capability。
-  requires: ['host-mock'],
-  docs: '本地 node:http OpenAI Chat Completions SSE mock：先经 /ws/client 的 Mux events 流建立 Thread 订阅并收到 ack，首次 Provider attempt 在 checkpoint 窗口内输出确定性 partial 后断连，未提交尾部只冻结到 modelAttemptFailures、不作为活动 MODEL_DELTA 发布；后续自动重试成功，首条 live text 来自 attempt 2。断言 MODEL_ATTEMPT_FAILURE durable 顺序/精确 payload、失败 partial 不拼入 assistant，第二 turn 的 Provider messages 排除失败 partial/thinking/error',
+  requires: ['host-mock', 'tools'],
+  docs: '本地 node:http OpenAI Chat Completions SSE mock：ChatSpace session 的 cwd 校验仍要求一个 READY Environment/Daemon；先经 /ws/client 的 Mux events 流建立 Thread 订阅并收到 ack，首次 Provider attempt 在 checkpoint 窗口内输出确定性 partial 后断连，未提交尾部只冻结到 modelAttemptFailures、不作为活动 MODEL_DELTA 发布；后续自动重试成功，首条 live text 来自 attempt 2。断言 MODEL_ATTEMPT_FAILURE durable 顺序/精确 payload、失败 partial 不拼入 assistant，第二 turn 的 Provider messages 排除失败 partial/thinking/error',
   async run(ctx) {
     const suffix = cid().slice(0, 8)
     const initialMarker = `ATTEMPT-VISIBILITY-FIRST-${suffix}`
@@ -58,6 +56,10 @@ registerCase({
     const cleanupErrors = []
 
     try {
+      const environment = (await listEnvironments(ctx)).find(
+        (item) => item.ready && item.status === 'READY',
+      )
+      assert(environment, 'ChatSpace Session creation requires a READY Environment for cwd validation')
       await mock.start()
 
       const providerResponse = await ctx.call('POST', '/api/platform/providers', {
@@ -89,26 +91,30 @@ registerCase({
         }),
       })
       model = modelResponse.json
-      assert(model?.providerName === provider.name && model?.name, JSON.stringify(modelResponse.json))
+      assert(model?.providerName === provider.name && model?.id && model?.name, JSON.stringify(modelResponse.json))
 
       const agentResponse = await ctx.call('POST', '/api/platform/agents', {
         name: `e2e-agent-attempt-${suffix}`,
         description: 'Local model attempt visibility E2E agent.',
         systemPrompt: 'Reply with the exact mock response. Do not call tools.',
-        execution: { driver: 'builtin', settings: { modelName: model.name, variant: 'default' } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: model.id,
+        variant: 'default',
+        tools: [],
+        skills: [],
+        subagentIds: [],
       })
       agent = agentResponse.json
-      assert(agent?.name && agent.execution?.driver === 'builtin' && agent.execution.settings?.modelName === model.name, JSON.stringify(agentResponse.json))
+      assert(agent?.name && agent.driver === 'builtin' && agent.defaultModelId === model.id, JSON.stringify(agentResponse.json))
 
-      space = { id: await ctx.createSpace(`e2e-attempt-visibility-${suffix}`, { defaultAgentName: agent.name }) }
-      // Workspace Session creation starts the initial model turn; select an unavailable model so the turn
-      // settles without contacting the mock, then submit the real model selection on the existing Thread.
-      const created = await createWorkspaceSession(ctx, space.id, {
+      space = { id: await ctx.createSpace(`e2e-attempt-visibility-${suffix}`) }
+      // Start with an empty Session so no model turn runs before the failure/retry sequence is observed.
+      const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: `materialize ${suffix}` }],
-        modelSelection: { modelName: `e2e-unavailable-${suffix}`, variant: 'default' },
-        yoloEnabled: false,
+        title: `e2e-attempt-visibility-${suffix}`,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: agent.id,
       })
       sessionId = created.sessionId
       threadId = String(created.threadId)
@@ -127,25 +133,21 @@ registerCase({
               partialText: PARTIAL_TEXT,
               signal: activeFailureAbort.signal,
             })
-            return acceptCommandBatch(ctx, {
-              target: threadTarget({
-                threadId,
-                expectedHeadEntryId: idleThread.headEntryId,
-                expectedNextCommandSequence: idleThread.nextCommandSequence,
-              }),
-              commands: [
-                setExecutionCommand(agent.execution.settings, cid()),
-                userMessageCommand(initialMarker, cid()),
-              ],
+            return submitTurn(ctx, threadId, {
+              idempotencyKey: cid(),
+              expectedHeadEntryId: idleThread.headEntryId,
+              agentId: agent.id,
+              contents: [{ type: 'TEXT', text: initialMarker }],
             })
           },
           { timeoutMs: 30_000 },
         )
       assert(
-        Array.isArray(startResult?.acceptedCommands)
-          && startResult.acceptedCommands.length === 2
-          && startResult.acceptedCommands.at(-1).type === 'USER_MESSAGE',
-        `initial message batch: ${JSON.stringify(startResult)}`,
+        startResult?.threadId === threadId
+          && startResult.sessionId === sessionId
+          && startResult.turnId
+          && startResult.commandSequence,
+        `initial Start receipt: ${JSON.stringify(startResult)}`,
       )
       assert(
         firstPublishedDelta.attempt === 2
@@ -178,16 +180,15 @@ registerCase({
         recoveredText: RECOVERED_TEXT,
       })
 
-      const secondStart = await acceptCommandBatch(ctx, {
-        target: threadTarget({
-          threadId,
-        }),
-        commands: [userMessageCommand(secondMarker, cid())],
+      const secondStart = await submitTurn(ctx, threadId, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: firstFinalSnapshot.thread.headEntryId,
+        agentId: agent.id,
+        contents: [{ type: 'TEXT', text: secondMarker }],
       })
       assert(
-        secondStart.acceptedCommands.length === 1
-          && secondStart.acceptedCommands[0].type === 'USER_MESSAGE',
-        `second message batch: ${JSON.stringify(secondStart)}`,
+        secondStart.threadId === threadId && secondStart.turnId !== startResult.turnId,
+        `second Start receipt: ${JSON.stringify(secondStart)}`,
       )
       secondFinalSnapshot = await waitForQuiescentSnapshot(ctx, threadId)
       assertSecondTurnDurable(secondFinalSnapshot, {
@@ -303,7 +304,7 @@ registerCase({
       await cleanup('mock server', cleanupErrors, () => mock.close())
       await cleanup('workspace Session', cleanupErrors, async () => {
         if (space?.id && sessionId) {
-          await deleteWorkspaceSession(ctx, space.id, sessionId)
+          await deleteChatSpaceSession(ctx, space.id, sessionId)
         }
       })
       await cleanup('agent', cleanupErrors, async () => {

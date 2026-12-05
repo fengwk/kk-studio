@@ -179,13 +179,13 @@ test('response validators enforce health, catalog list, and Canvas receipt contr
   )
 
   const id = '00000000-0000-4000-8000-000000000001'
-  const receipt = { kind: 'CANVAS', id, treeVersion: '1' }
+  const receipt = { canvasId: id, treeVersion: '1' }
   assert.deepEqual(validateCanvasCreateResponse({ status: 200, json: receipt }), receipt)
   assert.throws(() => validateCanvasCreateResponse({ status: 201, json: receipt }), /expected HTTP 200/)
   for (const [patch, expected] of [
-    [{ kind: 'SESSION' }, /kind=CANVAS/],
+    [{ canvasId: 'bad' }, /canonical UUID/],
+    [{ kind: 'CANVAS' }, /only/],
     [{ revision: '0' }, /only/],
-    [{ id: 'bad' }, /canonical UUID/],
     [{ treeVersion: undefined }, /treeVersion/],
     [{ treeVersion: '01' }, /treeVersion/],
     [{ treeVersion: 1 }, /treeVersion/],
@@ -311,18 +311,17 @@ test('report writer creates timestamped and latest summary/report files', () => 
 })
 
 test(
-  'one-second local fake integration runs all fixed scenarios and retains created canvases',
+  'one-second local fake integration runs all fixed scenarios and retains created Chat Space canvases',
   { timeout: 30_000 },
   async () => {
     const reportRoot = mkdtempSync(path.join(tmpdir(), 'performance-fake-report-'))
     const session = `studio_session=${randomUUID()}`
-    const userId = randomUUID()
-    const identity = { id: userId, username: 'kkstudio', role: 'ADMIN', profile: null }
+    const identity = { id: randomUUID(), username: 'kkstudio', role: 'ADMIN', profile: null }
     const spaces = new Map()
     const keys = new Set()
     const violations = []
     let loginCount = 0
-    let pendingWorkspace
+    let pendingSpace
     let firstWrites = 0
     // Hold the first write in each space until all four workers are active.
     let releaseFirstWrites
@@ -349,69 +348,43 @@ test(
         if (method === 'GET' && url === '/api/platform/models') {
           return sendJson(response, 200, [])
         }
-        if (method === 'POST') {
+        if (method === 'POST' && url.includes('/canvases')) {
           const key = headers['idempotency-key']
           assert.match(key, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/)
-          assert.equal(keys.has(key), false, 'each logical write gets a fresh key')
+          assert.equal(keys.has(key), false, 'each logical Canvas create gets a fresh key')
           keys.add(key)
         }
-        if (method === 'POST' && url === '/api/admin/workspaces') {
+        if (method === 'POST' && url === '/api/chat-spaces') {
           assert.equal(firstWrites, 0, 'setup must finish before any Canvas create')
-          assert.equal(pendingWorkspace, undefined, 'the previous workspace must already be provisioned')
-          const { title, rootFolderName, ...extra } = JSON.parse(await readRequestBody(request))
+          assert.equal(pendingSpace, undefined, 'the previous Chat Space must already be provisioned')
+          const { title, ...extra } = JSON.parse(await readRequestBody(request))
           assert.deepEqual(extra, {})
           assert.match(title, /^performance-/)
-          assert.ok(rootFolderName)
+          assert.equal(headers['idempotency-key'], undefined, 'Chat Space creation does not require idempotency')
           const id = randomUUID()
-          pendingWorkspace = id
-          spaces.set(id, {
-            identityRead: false,
-            assigned: false,
-            folder: { id: randomUUID(), name: rootFolderName, children: [], resources: [] },
-            version: 0,
-            inflight: false,
-            treeReads: 0,
-          })
+          pendingSpace = id
+          spaces.set(id, { version: 0, inflight: false, treeReads: 0 })
           return sendJson(response, 200, {
-            id, title, version: '0', archivedAt: null,
-            defaultAgentName: null, defaultEnvironmentId: null, defaultYoloEnabled: false,
+            id, title, defaultForUserId: null, archivedAt: null, version: '0', treeVersion: '0',
           })
         }
-        if (method === 'GET' && url === '/api/auth/me') {
-          const space = spaces.get(pendingWorkspace)
-          assert.ok(space, 'create before reading the current identity')
-          assert.equal(space.identityRead, false)
-          space.identityRead = true
-          return sendJson(response, 200, identity)
-        }
-        if (method === 'PUT') {
-          const space = spaces.get(pendingWorkspace)
-          assert.equal(url, `/api/admin/workspaces/${pendingWorkspace}/members/${userId}`)
-          assert.equal(headers.origin, baseUrl)
-          assert.equal(await readRequestBody(request), '')
-          assert.ok(space?.identityRead, 'read the identity before assignment')
-          assert.equal(space.assigned, false)
-          space.assigned = true
-          return response.writeHead(204).end()
-        }
-        const [, workspaceId, resource] = url.match(/^\/api\/workspaces\/([^/]+)\/(tree|canvases)$/) ?? []
-        const space = spaces.get(workspaceId)
+        const [, spaceId, resource] = url.match(/^\/api\/chat-spaces\/([^/]+)\/(tree|canvases)$/) ?? []
+        const space = spaces.get(spaceId)
         assert.ok(space, `unexpected ${method} ${url}`)
-        assert.equal(space.assigned, true, 'member access requires explicit assignment')
         if (method === 'GET' && resource === 'tree') {
-          assert.equal(workspaceId, pendingWorkspace)
+          assert.equal(spaceId, pendingSpace)
           assert.equal(++space.treeReads, 1)
-          pendingWorkspace = undefined
-          return sendJson(response, 200, { treeVersion: String(space.version), folders: [space.folder] })
+          pendingSpace = undefined
+          return sendJson(response, 200, { treeVersion: String(space.version), groups: [], items: [] })
         }
         assert.equal(method, 'POST')
         assert.equal(resource, 'canvases')
         assert.equal(space.treeReads, 1)
-        assert.equal(space.inflight, false, 'writes to each space must be serial')
+        assert.equal(space.inflight, false, 'writes to each Chat Space must be serial')
         space.inflight = true
-        const { folderId, title, expectedTreeVersion, ...extra } = JSON.parse(await readRequestBody(request))
+        const { groupId, title, expectedTreeVersion, ...extra } = JSON.parse(await readRequestBody(request))
         assert.deepEqual(extra, {})
-        assert.equal(folderId, space.folder.id)
+        assert.equal(groupId, null)
         assert.match(title, /^performance-/)
         assert.equal(expectedTreeVersion, String(space.version))
         if (space.version === 0) {
@@ -419,7 +392,7 @@ test(
           await allWorkersActive
         }
         space.inflight = false
-        return sendJson(response, 200, { kind: 'CANVAS', id: randomUUID(), treeVersion: String(++space.version) })
+        return sendJson(response, 200, { canvasId: randomUUID(), treeVersion: String(++space.version) })
       } catch (error) {
         violations.push(error)
         sendJson(response, 400, { title: 'Unexpected benchmark request' })
@@ -452,13 +425,13 @@ test(
       assert.equal(result.summary.status, 'pass')
       const canvasScenario = result.summary.scenarios.find((scenario) => scenario.id === 'canvas')
       assert.equal(canvasScenario.name, 'Canvas create transaction')
-      assert.equal(canvasScenario.path, '/api/workspaces/{workspaceId}/canvases')
+      assert.equal(canvasScenario.path, '/api/chat-spaces/{spaceId}/canvases')
       assert.equal(spaces.size, 4)
       assert.equal(firstWrites, 4)
-      assert.equal(new Set([...spaces.values()].map(({ folder }) => folder.id)).size, 4)
+      assert.equal(spaces.size, 4, 'each worker gets an isolated Chat Space')
       const creates = [...spaces.values()].reduce((sum, space) => sum + space.version, 0)
       assert.equal(canvasScenario.warmup.error, 0)
-      // Admin create, identity, membership and tree reads do not contribute to either phase.
+      // Chat Space creation and tree reads do not contribute to either timed phase.
       assert.equal(creates, canvasScenario.warmup.requests + canvasScenario.metrics.requests)
       assert.equal(creates, canvasScenario.warmup.success + canvasScenario.metrics.success)
       assert.equal('cleanup' in result.summary, false)

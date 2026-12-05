@@ -25,7 +25,7 @@ registerCase({
   title: 'HTTP 错误响应按 Accept-Language 返回英文或中文',
   docs: 'Domain error 与类型化参数校验保持 problem status/code/detail，仅本地化 title；不支持语言回退英文',
   async run(ctx) {
-    const unknownSpacePath = '/api/workspaces/00000000-0000-0000-0000-000000000999/tree'
+    const unknownSpacePath = '/api/chat-spaces/00000000-0000-0000-0000-000000000999/tree'
     const englishDomain = problemBody(
       await localizedGet(ctx, unknownSpacePath, 'en-US', { status: 404, code: 'not_found' }),
     )
@@ -33,10 +33,10 @@ registerCase({
       await localizedGet(ctx, unknownSpacePath, 'zh-CN', { status: 404, code: 'not_found' }),
     )
     assert(englishDomain.code === 'not_found', JSON.stringify(englishDomain))
-    assert(englishDomain.reason === 'WORKSPACE_NOT_FOUND' && englishDomain.title === 'The space was not found.', JSON.stringify(englishDomain))
+    assert(englishDomain.reason === 'RESOURCE_NOT_FOUND' && englishDomain.title === 'The resource was not found.', JSON.stringify(englishDomain))
     assert(chineseDomain.code === 'not_found', JSON.stringify(chineseDomain))
-    assert(chineseDomain.reason === englishDomain.reason && chineseDomain.title === '未找到空间。', JSON.stringify(chineseDomain))
-    assert(chineseDomain.detail === 'Space not found', JSON.stringify(chineseDomain))
+    assert(chineseDomain.reason === englishDomain.reason && chineseDomain.title === '未找到资源。', JSON.stringify(chineseDomain))
+    assert(chineseDomain.detail === 'Resource not found', JSON.stringify(chineseDomain))
 
     // Catalog controller 的类型不匹配由 Domain advice 归一为 validation。
     const mismatchPath = '/api/platform/model-catalog?limit=abc'

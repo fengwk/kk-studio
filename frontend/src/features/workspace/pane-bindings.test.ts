@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bindBeside, bindPane, canOpenDirectly, newDraft, reconcileBindings, resolveDraftFolderId } from './pane-bindings'
+import { bindBeside, bindPane, canOpenDirectly, reconcileBindings } from './pane-bindings'
 import { isPaneTarget, type PaneOpenTarget, type PaneTarget } from './pane-target'
-import type { TreeRow } from './resource-tree'
 import { deserializePaneState, serializePaneState } from './panes/usePaneState'
 import { closePane, initialPaneState, MAX_PANES, paneIds, splitPane, swapPanes } from './panes/model'
 
@@ -18,7 +17,7 @@ function twoPanes() {
 }
 
 describe('workspace pane bindings', () => {
-  it('only bypasses selection in a draft without unsent input', () => {
+  it('only bypasses selection in an empty pane without unsent input', () => {
     const { state, first } = twoPanes()
     expect(canOpenDirectly(state, first, noUnsent)).toBe(true)
     expect(canOpenDirectly(state, first, () => true)).toBe(false)
@@ -31,13 +30,13 @@ describe('workspace pane bindings', () => {
     for (const target of [thread, canvas]) {
       const moved = bindPane(bindPane(state, first, target), second, target)
       expect(moved.bindings[second]).toEqual(target.kind === 'canvas' ? { ...target, viewSlot: 1 } : target)
-      expect(moved.bindings[first]?.kind).toBe(target.kind === 'canvas' ? 'canvas' : 'draft')
+      expect(moved.bindings[first]?.kind).toBe(target.kind === 'canvas' ? 'canvas' : 'empty')
       expect(moved.focusedPaneId).toBe(second)
     }
     const movedIde = bindPane(bindPane(state, first, ide), second, ide)
     expect(paneIds(movedIde.layout)).toEqual([second, first])
     expect(movedIde.bindings[first]).toBe(ide)
-    expect(movedIde.bindings[second]?.kind).toBe('draft')
+    expect(movedIde.bindings[second]?.kind).toBe('empty')
     expect(movedIde.focusedPaneId).toBe(first)
   })
 
@@ -50,7 +49,7 @@ describe('workspace pane bindings', () => {
     const reconciled = reconcileBindings(restored, () => true)
     expect(reconciled.layout).toEqual(state.layout)
     expect(reconciled.bindings[first]).toEqual(valid)
-    expect(reconciled.bindings[second]).toMatchObject({ kind: 'draft' })
+    expect(reconciled.bindings[second]).toMatchObject({ kind: 'empty' })
   })
 
   it('keeps the surviving Canvas slot after closing slot 0 and reopening', () => {
@@ -102,7 +101,7 @@ describe('workspace pane bindings', () => {
     }
   })
 
-  it('opens beside in a clean draft before splitting; preserves an unsent draft', () => {
+  it('opens beside in an empty pane before splitting; preserves unsent input', () => {
     const { state, first, second } = twoPanes()
     const source = bindPane(state, first, thread)
     expect(bindBeside(source, first, canvas, noUnsent, bounds, false)?.focusedPaneId).toBe(second)
@@ -113,56 +112,13 @@ describe('workspace pane bindings', () => {
     expect(bindBeside(source, first, canvas, () => true, { ...bounds, height: 300 }, false)).toBeUndefined()
   })
 
-  it('replaces a removed binding with a distinct draft, keeping layout and other drafts', () => {
+  it('replaces a removed binding with an empty pane, keeping the layout and other bindings', () => {
     const { state, first, second } = twoPanes()
     const bound = bindPane(state, first, canvas)
     const next = reconcileBindings(bound, target => target.kind !== 'canvas')
     expect(next.layout).toBe(state.layout)
-    expect(next.bindings[first]).toMatchObject({ kind: 'draft' })
-    expect(next.bindings[first]).not.toEqual(state.bindings[first])
+    expect(next.bindings[first]).toMatchObject({ kind: 'empty' })
+    expect(next.bindings[first]).toEqual({ kind: 'empty' })
     expect(next.bindings[second]).toBe(state.bindings[second])
-  })
-
-  it('resolves nearest folder ancestor from directory items and falls back to the first root folder', () => {
-    const root1: TreeRow = { kind: 'folder', id: 'root-1', name: 'Root 1', parentId: null, level: 1, children: [] }
-    const childFolder: TreeRow = { kind: 'folder', id: 'child-1', name: 'Child', parentId: 'root-1', level: 2, children: [] }
-    const sessionRow: TreeRow = { kind: 'session', id: 'sess-1', name: 'Session', parentId: 'child-1', level: 3, children: [] }
-    const threadRow: TreeRow = {
-      kind: 'thread',
-      id: 'thread-1',
-      name: 'Thread',
-      parentId: 'sess-1',
-      level: 4,
-      children: [],
-      thread: { id: 'thread-1', title: 'Thread', state: 'IDLE', lastActivityAt: 1, version: '1' },
-    }
-    const canvasRow: TreeRow = { kind: 'canvas', id: 'canvas-1', name: 'Canvas', parentId: 'child-1', level: 3, children: [] }
-    const root2: TreeRow = { kind: 'folder', id: 'root-2', name: 'Root 2', parentId: null, level: 1, children: [] }
-    const rows = new Map<string, TreeRow>([
-      [root1.id, root1],
-      [childFolder.id, childFolder],
-      [sessionRow.id, sessionRow],
-      [threadRow.id, threadRow],
-      [canvasRow.id, canvasRow],
-      [root2.id, root2],
-    ])
-    const roots = [root1, root2]
-
-    expect(resolveDraftFolderId(rows, roots, 'root-2')).toBe('root-2')
-    expect(resolveDraftFolderId(rows, roots, 'child-1')).toBe('child-1')
-    expect(resolveDraftFolderId(rows, roots, 'sess-1')).toBe('child-1')
-    expect(resolveDraftFolderId(rows, roots, 'thread-1')).toBe('child-1')
-    expect(resolveDraftFolderId(rows, roots, 'canvas-1')).toBe('child-1')
-    expect(resolveDraftFolderId(rows, roots, 'missing')).toBe('root-1')
-    expect(resolveDraftFolderId(rows, roots, undefined)).toBe('root-1')
-    expect(resolveDraftFolderId(new Map(), [], undefined)).toBeUndefined()
-
-    const { state, first, second } = twoPanes()
-    const captured = reconcileBindings(bindPane(state, first, canvas), target => target.kind !== 'canvas', () => newDraft('child-1'))
-    expect(captured.bindings[first]).toMatchObject({ kind: 'draft', folderId: 'child-1' })
-    const moved = bindPane(bindPane(captured, first, thread), second, thread, () => newDraft('root-2'))
-    expect(moved.bindings[first]).toMatchObject({ kind: 'draft', folderId: 'root-2' })
-    const split = bindBeside(bindPane(captured, first, thread), second, thread, () => true, bounds, true, () => newDraft('child-1'))!
-    expect(split.bindings[first]).toMatchObject({ kind: 'draft', folderId: 'child-1' })
   })
 })

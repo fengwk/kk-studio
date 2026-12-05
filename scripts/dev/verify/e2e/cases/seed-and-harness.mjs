@@ -11,12 +11,11 @@ import {
   cid,
 } from '../lib/http.mjs'
 import {
-  createWorkspaceBranch,
-  createWorkspaceFork,
-  createWorkspaceSession,
-  deleteWorkspaceSession,
+  createChatSpaceSession,
+  deleteChatSpaceSession,
   getThreadSnapshot,
   waitForQuiescentThread,
+  listEnvironments,
 } from '../lib/harness.mjs'
 import { canonicalSeedCatalog, seedCatalogWithVariants } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -190,15 +189,21 @@ registerCase({
   docs: 'POST /api/harness/builtin/threads/{threadId}/model-request-debug 以 UI 草稿 {model, environmentName}（environmentName 可空，null 表示未选 Environment）在真实 snapshot 上只读现算；响应回显草稿 model/env，tools/skills/subagents 投影符合预览契约；frozenInvocation 与草稿选择相互独立（本 Thread 无活动 Invocation 时显式 null）；缺 model 或非 canonical environmentName => 400，GET => 405；查询不改变 head/version/nextCommandSequence、不入队命令、不启动 Invocation',
   async run(ctx) {
     const target = await resolveAnyCatalogTarget(ctx)
-    const space = { id: await ctx.createSpace(`e2e-model-debug-${cid().slice(0, 8)}`, { defaultAgentName: target.agent.name }) }
+    assert(target.agent.id, 'ChatSpace session creation requires the Agent UUID')
+    const environment = (await listEnvironments(ctx)).find((candidate) => candidate.ready)
+    assert(environment, 'model request debug requires a READY Environment')
+    const space = { id: await ctx.createSpace(`e2e-model-debug-${cid().slice(0, 8)}`) }
     let created
     try {
-      created = await createWorkspaceSession(ctx, space.id, {
+      created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: 'model request debug' }],
-        modelSelection: { modelName: `missing-debug-model-${cid().slice(0, 8)}`, variant: null },
+        title: 'model request debug',
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: target.agent.id,
+        contents: null,
       })
-      // 缺失模型使初始 Turn 在调用 Provider 前确定性失败；预览仍使用独立的 UI 草稿选择。
+      // 不发送 contents，创建没有初始 Turn 的 Thread；预览只读取 catalog 草稿，不会调用 Provider.
       await waitForQuiescentThread(ctx, created.threadId, { timeoutMs: 60_000, intervalMs: 100 })
       const before = await getThreadSnapshot(ctx, created.threadId)
       const endpoint = `/api/harness/builtin/threads/${encodeURIComponent(created.threadId)}/model-request-debug`
@@ -231,41 +236,8 @@ registerCase({
         JSON.stringify({ before: before.thread, after: after.thread }),
       )
     } finally {
-      if (created) await deleteWorkspaceSession(ctx, space.id, created.sessionId)
+      if (created) await deleteChatSpaceSession(ctx, space.id, created.sessionId)
     }
-  },
-})
-
-registerCase({
-  id: 'thread.workspace_session_branch_fork',
-  level: 'L1',
-  title: 'Workspace Session、分支与分叉使用当前 API',
-  docs: '经 Workspace 创建 Session；通过 /api/harness/threads/{id} 读取 Thread 的 TURN_END 切点，再经 Workspace branches/forks 创建分支与新 Session，不调用真实模型',
-  async run(ctx) {
-    const workspaceId = await ctx.createSpace(`e2e-session-${cid().slice(0, 8)}`)
-    const created = await createWorkspaceSession(ctx, workspaceId, {
-      idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: `workspace session ${cid().slice(0, 8)}` }],
-      modelSelection: { modelName: `missing-e2e-model-${cid().slice(0, 8)}`, variant: 'default' },
-    })
-    const snapshot = await getThreadSnapshot(ctx, created.threadId)
-    assert(snapshot.thread.sessionId === created.sessionId, JSON.stringify(snapshot.thread))
-    await waitForQuiescentThread(ctx, created.threadId, { timeoutMs: 60_000 })
-    const settled = await getThreadSnapshot(ctx, created.threadId)
-    const turnEnd = settled.entries.filter((entry) => entry.entryType === 'TURN_END').at(-1)
-    assert(turnEnd, `Session must settle at a TURN_END before branching: ${JSON.stringify(settled.entries)}`)
-    const branch = await createWorkspaceBranch(ctx, workspaceId, created.sessionId, {
-      idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E branch',
-    })
-    assert(branch.sessionId === created.sessionId && branch.threadId, JSON.stringify(branch))
-    const fork = await createWorkspaceFork(ctx, workspaceId, created.sessionId, {
-      idempotencyKey: cid(), sourceThreadId: created.threadId, turnEndEntryId: turnEnd.entryId, title: 'E2E fork',
-    })
-    assert(fork.sessionId !== created.sessionId && fork.threadId, JSON.stringify(fork))
-    let tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${fork.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
-    tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
-    await ctx.call('DELETE', `/api/workspaces/${workspaceId}/sessions/${created.sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
   },
 })
 
@@ -293,11 +265,10 @@ async function resolveAnyCatalogTarget(ctx) {
   const agents = listResults((await ctx.call('GET', '/api/platform/agents')).json)
   const models = listResults((await ctx.call('GET', '/api/platform/models')).json)
   for (const agent of agents) {
-    if (agent.execution?.driver !== 'builtin') continue
-    const { modelName, variant } = agent.execution.settings || {}
-    if (!modelName || (variant !== null && typeof variant !== 'string')) continue
-    if (models.some((model) => model.name === modelName)) {
-      return { agent, model: { modelName, variant } }
+    if (agent.driver !== 'builtin' || !agent.defaultModelId) continue
+    const model = models.find((candidate) => candidate.id === agent.defaultModelId)
+    if (model?.name && (agent.variant === null || typeof agent.variant === 'string')) {
+      return { agent, model: { modelName: model.name, variant: agent.variant } }
     }
   }
   throw new Error(`no resolvable Agent/Model in current Catalog: ${JSON.stringify({ agents, models })}`)

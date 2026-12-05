@@ -162,29 +162,6 @@ test('docs check rejects unrelated SQL files next to the fixed documents', () =>
   }
 })
 
-test('docs check rejects reintroduced workspace-prototype directories under docs', () => {
-  const mirrorRoot = createRepositoryMirror()
-  try {
-    const prototype = path.join(mirrorRoot, 'docs/workspace-prototype')
-    mkdirSync(prototype, { recursive: true })
-    writeFileSync(path.join(prototype, 'index.html'), '<!doctype html>\n')
-    assert.throws(
-      () => execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
-        cwd: mirrorRoot,
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      }),
-      (error) => {
-        const stderr = error.stderr || ''
-        return stderr.includes('unexpected docs file: docs/workspace-prototype/index.html') &&
-          stderr.includes('unexpected docs directory: docs/workspace-prototype')
-      },
-    )
-  } finally {
-    rmSync(mirrorRoot, { recursive: true, force: true })
-  }
-})
-
 test('docs check fails when harness module docs path is reintroduced', () => {
   // Test intent: ensure docs check rejects any docs directory or file under any harness module,
   // verifying that relative paths are reported and real repository is not mutated.
@@ -511,38 +488,6 @@ test('module boundary guard rejects platform depending on an app in isolation', 
           stdio: ['ignore', 'pipe', 'pipe'],
         }),
       (error) => (error.stderr || '').includes('platform/runtime must not depend on kk-studio-canvas-runtime'),
-    )
-  } finally {
-    rmSync(mirrorRoot, { recursive: true, force: true })
-  }
-})
-
-test('module boundary guard rejects an app depending on another app in test scope in isolation', () => {
-  // Test intent: products never depend on other products even in test scope; app -> app test dependency must fail closed while keeping foundation test dependencies.
-  const mirrorRoot = createRepositoryMirror()
-  try {
-    const mirrorApps = path.join(mirrorRoot, 'apps')
-    rmSync(mirrorApps, { recursive: true, force: true })
-    cpSync(path.join(REPOSITORY_ROOT, 'apps'), mirrorApps, {
-      recursive: true,
-      filter: (source) => path.basename(source) !== 'target',
-    })
-    const pom = path.join(mirrorApps, 'workspace/pom.xml')
-    writeFileSync(
-      pom,
-      readFileSync(pom, 'utf8').replace(
-        '</dependencies>',
-        '    <dependency><groupId>fun.fengwk.kk-studio</groupId><artifactId>kk-studio-ide</artifactId><scope>test</scope></dependency>\n    </dependencies>',
-      ),
-    )
-    assert.throws(
-      () =>
-        execFileSync('node', [CHECK_SCRIPT, '--root', mirrorRoot], {
-          cwd: mirrorRoot,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'pipe'],
-        }),
-      (error) => (error.stderr || '').includes('apps/workspace must not depend on kk-studio-ide'),
     )
   } finally {
     rmSync(mirrorRoot, { recursive: true, force: true })

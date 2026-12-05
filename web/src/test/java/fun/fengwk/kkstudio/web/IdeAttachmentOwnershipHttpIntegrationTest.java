@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
+import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
@@ -39,6 +40,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Role;
 import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 
 import java.util.List;
@@ -65,9 +67,9 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private StudioAccountService accounts;
-  @Autowired private ChatSpaceService spaces;
-  @Autowired private JdbcTemplate jdbc;
+  @Autowired private ChatSpaceService chatSpaces;
   @Autowired private SessionBlobAccess sessionBlobAccess;
+  @Autowired private JdbcTemplate jdbc;
   @Autowired private ObjectMapper mapper;
 
   @MockitoBean private IdeCommandTransport ideCommandTransport;
@@ -77,15 +79,16 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   private MockMvc mvc;
   private Cookie ownerCookie;
   private UUID sessionOwnerId;
+  private UUID viewOwnerId;
 
   @BeforeEach
   void configure() throws Exception {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
-    UUID viewOwnerId = accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER).id();
+    viewOwnerId = accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER).id();
     sessionOwnerId =
         accounts.create("ide-attachment-session-owner", PASSWORD, StudioRole.USER).id();
     jdbc.update(
-        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'test', '{}'::jsonb)",
+        "insert into environment (id, owner_user_id, name, daemon_config) values (?, ?, 'ide-attachment-test', '{}'::jsonb)",
         ENVIRONMENT_ID,
         viewOwnerId);
     ownerCookie = loginOverHttp("ide-attachment-view-owner");
@@ -164,10 +167,10 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
                     .header("Origin", "http://localhost")
                     .contentType("application/json")
                     .content(requestBody))
-            .andExpect(status().isNotFound())
             .andReturn()
             .getResponse();
 
+    assertEquals(404, response.getStatus(), response.getContentAsString());
     assertEquals("not_found", mapper.readTree(response.getContentAsString()).path("code").asText());
     verify(ideCommandTransport, times(1)).requestIde(eq(EnvironmentId.of(ENVIRONMENT_ID)), any());
     verify(browserUseGateway, times(1)).admit(any());
@@ -244,7 +247,16 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
-    var space = spaces.create(userId, title);
+    StudioPrincipal admin =
+        accounts
+            .authenticate(
+                accounts
+                    .login(
+                        WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
+                    .token())
+            .orElseThrow();
+    var space = chatSpaces.create(admin.userId(), title);
+    chatSpaces.putMember(admin.userId(), space.id(), userId, Role.MEMBER);
     jdbc.update(
         """
         insert into chat_space_item (
@@ -254,7 +266,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         space.id(),
         sessionId,
         ENVIRONMENT_ID,
-        userId);
+        admin.userId());
     return sessionId;
   }
 }

@@ -1,8 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { EntryMessageBlock } from '@/features/thread/runtime/thread-panel/messages/EntryMessageBlock'
 import { MessageList } from '@/features/thread/runtime/thread-panel/messages/MessageList'
-import { EntryBranchContext } from '@/features/thread/runtime/thread-panel/entry-branch-context'
 import type {
   DialogueMessage,
   EntryAuditMessage,
@@ -44,8 +43,8 @@ function forkEvent(
 }
 
 describe('EntryMessageBlock', () => {
-  it('renders an empty assistant as one line while preserving its turn usage and branch action', () => {
-    // 空输出仍是独立事实；关闭回合的统计及分支必须绑定真实 TURN_END。
+  it('renders an empty assistant as one line while preserving its turn usage', () => {
+    // 空输出仍是独立事实；关闭回合的统计摘要保持可见。
     const messages: DialogueMessage[] = [
       {
         ...event('empty_message', '返回内容为空'),
@@ -63,12 +62,7 @@ describe('EntryMessageBlock', () => {
         createdAt: 1000,
       },
     ]
-    const request = vi.fn()
-    const { container } = render(
-      <EntryBranchContext.Provider value={request}>
-        <MessageList messages={messages} />
-      </EntryBranchContext.Provider>,
-    )
+    const { container } = render(<MessageList messages={messages} />)
     const empty = container.querySelector('[data-entry-kind="empty_message"]')
     expect(empty).toHaveClass('is-inline')
     expect(empty?.querySelectorAll('.thread-entry-title')).toHaveLength(1)
@@ -78,8 +72,7 @@ describe('EntryMessageBlock', () => {
     expect(empty?.querySelector('.thread-entry-text')).toBeNull()
     expect(empty?.querySelector('button')).toBeNull()
     expect(container.querySelector('[data-turn-end="turn-end"]')).toHaveTextContent('↑10 · ↓0')
-    fireEvent.click(screen.getByTestId('thread-turn-end-branch'))
-    expect(request).toHaveBeenCalledExactlyOnceWith('turn-end')
+    expect(container.querySelector('[data-turn-end="turn-end"]')).toBeInTheDocument()
   })
 
   it('shows setting events as a single accessible line', () => {

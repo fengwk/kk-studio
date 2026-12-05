@@ -22,7 +22,6 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.harness.builtin.query.ModelRequestDebugService;
 import fun.fengwk.kkstudio.platform.harness.http.HarnessModelRequestDebugController;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 
 import java.util.UUID;
 
@@ -45,7 +44,7 @@ class HarnessModelRequestDebugAuthorizationTest {
 
   @Test
   void deniedThreadDoesNotReachDebugService() {
-    doThrow(ResourceAccess.notFound()).when(visibility).requireThread(PRINCIPAL, THREAD_ID);
+    doThrow(HarnessVisibility.notFound()).when(visibility).requireThread(PRINCIPAL, THREAD_ID);
 
     ServletException failure =
         assertThrows(

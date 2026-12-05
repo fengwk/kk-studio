@@ -8,7 +8,7 @@ import { resolveSubmissionPayload } from '@/features/thread/runtime/thread-panel
 import { TempFileError } from '@/platform/mux/tempFile'
 import { loadUnknownUploads, persistPendingUnknownUpload } from '@/features/thread/composer/composer-draft'
 import { createWorkerHasher } from '@/shared/lib/upload-file'
-import type { TempAttachmentUpload } from './temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 vi.mock('@/shared/lib/image-metadata', () => ({
   readOriginalImageMetadata: vi.fn(async () => ({
     originalWidth: 2000,

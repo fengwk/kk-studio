@@ -28,15 +28,12 @@ import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeBus;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeEventSource;
 import fun.fengwk.kkstudio.platform.harness.realtime.RealtimeSubscriptionService;
 import fun.fengwk.kkstudio.platform.notification.PostgresNotificationBus;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.platform.pluginhost.credential.PluginCredentialRefreshDispatcher;
 import fun.fengwk.kkstudio.platform.pluginhost.service.PluginConfigurationService;
 import fun.fengwk.kkstudio.platform.settings.SystemSettings;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeHandler;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsChangeNotifier;
 import fun.fengwk.kkstudio.platform.settings.SystemSettingsSnapshot;
-import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
-import fun.fengwk.kkstudio.workspace.WorkspaceTreeService;
 
 import javax.sql.DataSource;
 
@@ -113,8 +110,6 @@ public class ApplicationEventConfiguration {
       CanvasVersionNotifications canvasVersionNotifications,
       EnvironmentChangeNotifications environmentChangeNotifications,
       PluginCredentialRefreshDispatcher pluginCredentialRefreshDispatcher,
-      WorkspaceNotifications workspace,
-      WorkspaceThreadEventPublisher workspaceThreadEvents,
       RealtimeBus realtimeBus,
       HarnessStreamCatchupService streamCatchupService) {
     return () -> {
@@ -126,23 +121,10 @@ public class ApplicationEventConfiguration {
       bus.subscribe(
           threadVersions.channel(), threadVersions.onNotification(), threadVersions.onResync());
       bus.subscribe(
-          threadSnapshots.channel(),
-          payload -> {
-            threadSnapshots.onNotification().accept(payload);
-            workspaceThreadEvents.onNotification(payload);
-          },
-          threadSnapshots.onResync());
+          threadSnapshots.channel(), threadSnapshots.onNotification(), threadSnapshots.onResync());
       bus.subscribe(
           executionTree.channel(), executionTree.onNotification(), executionTree.onResync());
       bus.subscribe(interactions.channel(), interactions.onNotification(), interactions.onResync());
-      bus.subscribe(
-          WorkspaceNotifications.WORKSPACE_CHANNEL,
-          workspace::onNotification,
-          workspaceThreadEvents::resync);
-      bus.subscribe(
-          WorkspaceNotifications.WORKSPACES_CHANNEL,
-          workspace::onWorkspacesNotification,
-          workspace::resyncWorkspaces);
       bus.subscribe(
           CanvasVersionNotifications.CHANNEL,
           canvasVersionNotifications::onNotification,
@@ -186,7 +168,6 @@ public class ApplicationEventConfiguration {
       ThreadSnapshotPublisher threadSnapshotPublisher,
       HarnessThreadService threadService,
       HarnessRuntime runtime,
-      WorkspaceNotifications workspace,
       ChatSpaceNotifications chatSpaceNotifications,
       @Qualifier("applicationEventAdmissionExecutor") Executor eventWorker) {
     return new ApplicationEventHub(
@@ -209,18 +190,8 @@ public class ApplicationEventConfiguration {
             throw new IllegalArgumentException(e.getMessage(), e);
           }
         },
-        workspace,
         chatSpaceNotifications,
         threadId -> realtimeSubscriptions.unregister(threadId, eventWorker));
-  }
-
-  @Bean(destroyMethod = "close")
-  WorkspaceThreadEventPublisher workspaceThreadEventPublisher(
-      WorkspaceNotifications workspace,
-      ResourceAccess access,
-      HarnessRuntime runtime,
-      WorkspaceTreeService workspaceTree) {
-    return new WorkspaceThreadEventPublisher(workspace, access, runtime, workspaceTree, 128);
   }
 
   @Bean(name = "applicationEventTreeExecutor", destroyMethod = "shutdownNow")

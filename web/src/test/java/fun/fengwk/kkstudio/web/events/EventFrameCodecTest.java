@@ -26,7 +26,6 @@ import fun.fengwk.kkstudio.web.StrictJacksonConfiguration;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKey;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.ResourceKind;
 import fun.fengwk.kkstudio.web.events.ApplicationEventHub.Signal;
-import fun.fengwk.kkstudio.workspace.WorkspaceNotifications;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -46,8 +45,6 @@ class EventFrameCodecTest {
       new ResourceKey(ResourceKind.INTERACTIONS, null);
   private static final ResourceKey ENVIRONMENTS_KEY =
       new ResourceKey(ResourceKind.ENVIRONMENTS, null);
-  private static final ResourceKey WORKSPACE_KEY = new ResourceKey(ResourceKind.WORKSPACE, THREAD);
-  private static final ResourceKey WORKSPACES_KEY = new ResourceKey(ResourceKind.WORKSPACES, null);
   private static final UUID CHAT_SPACE = UUID.fromString("77777777-7777-7777-7777-777777777777");
   private static final ResourceKey CHAT_SPACE_KEY =
       new ResourceKey(ResourceKind.CHAT_SPACE, CHAT_SPACE);
@@ -150,17 +147,16 @@ class EventFrameCodecTest {
         new EventFrameCodec.SubscriptionFrame(
             EventFrameCodec.SubscriptionType.SUBSCRIBE, ENVIRONMENTS_KEY),
         CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"environments\"}}"));
-    assertEquals(
-        new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, WORKSPACE_KEY),
-        CODEC.decode(
-            "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-                + THREAD
-                + "\"}}"));
-    assertEquals(
-        new EventFrameCodec.SubscriptionFrame(
-            EventFrameCodec.SubscriptionType.SUBSCRIBE, WORKSPACES_KEY),
-        CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\"}}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            CODEC.decode(
+                "{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
+                    + THREAD
+                    + "\"}}"));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> CODEC.decode("{\"type\":\"subscribe\",\"resource\":{\"kind\":\"workspaces\"}}"));
     assertThrows(
         IllegalArgumentException.class,
         () ->
@@ -450,15 +446,6 @@ class EventFrameCodecTest {
             + THREAD
             + "\"}}",
         CODEC.event(INTERACTIONS_KEY, new Signal.InteractionsChanged(THREAD)));
-    assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"workspaces\"},\"name\":\"changed\",\"data\":{\"change\":\"workspaces\"}}",
-        CODEC.event(WORKSPACES_KEY, new Signal.WorkspacesChanged()));
-    assertEquals(
-        "{\"type\":\"event\",\"resource\":{\"kind\":\"workspace\",\"id\":\""
-            + THREAD
-            + "\"},\"name\":\"space\",\"data\":{\"version\":\"7\"}}",
-        CODEC.event(
-            WORKSPACE_KEY, new Signal.WorkspaceChanged(new WorkspaceNotifications.Workspace(7))));
   }
 
   @Test

@@ -38,7 +38,6 @@ import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.i18n.MessageService;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.HarnessVisibility;
-import fun.fengwk.kkstudio.platform.orchestration.ResourceAccess;
 import fun.fengwk.kkstudio.plugin.comfyui.ComfyuiAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.media.MediaAutoConfiguration;
 import fun.fengwk.kkstudio.plugin.minimaxmavis.MiniMaxMavisAutoConfiguration;
@@ -47,8 +46,6 @@ import fun.fengwk.kkstudio.web.MuxWebSocketTestClient;
 import fun.fengwk.kkstudio.web.StudioAccountFilter;
 import fun.fengwk.kkstudio.web.advice.ProblemAdvice;
 import fun.fengwk.kkstudio.web.daemon.RelayRouter;
-import fun.fengwk.kkstudio.workspace.WorkspaceAutoConfiguration;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -208,7 +205,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
         FlywayAutoConfiguration.class,
         PlatformAutoConfiguration.class,
         IdeAutoConfiguration.class,
-        WorkspaceAutoConfiguration.class,
         CanvasHttpAutoConfiguration.class,
         CanvasInfraAutoConfiguration.class,
         CanvasPlatformAutoConfiguration.class,
@@ -241,7 +237,6 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     @Bean
     ApplicationEventHub eventHub() {
       ApplicationEventHub hub = mock(ApplicationEventHub.class);
-      when(hub.subscribeWorkspaceRemovals(any(), any())).thenReturn(() -> {});
       return hub;
     }
 
@@ -272,26 +267,15 @@ class ClientWebSocketEndpointStandaloneIntegrationTest {
     }
 
     @Bean
-    ResourceAccess resourceAccess() {
-      return mock(ResourceAccess.class);
-    }
-
-    // This test exercises frame delivery, not the database-backed visibility policy.
-    @Bean
     HarnessVisibility harnessVisibility() {
       HarnessVisibility visibility = mock(HarnessVisibility.class);
-      when(visibility.allowsInteractionRoot(PRINCIPAL, INTERACTION_ROOT)).thenReturn(true);
+      when(visibility.allowsInteractionRoot(any(), any())).thenReturn(true);
       return visibility;
     }
 
     @Bean
     RelayRouter relayRouter() {
       return mock(RelayRouter.class);
-    }
-
-    @Bean
-    WorkspaceService workspaceService() {
-      return mock(WorkspaceService.class);
     }
 
     @Bean

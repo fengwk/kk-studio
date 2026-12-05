@@ -59,9 +59,9 @@ test('createNodeCall forwards the body as JSON like the single-node path', async
   // Test intent: dual-node routing must not change the httpJson wire contract.
   const seen = []
   const spaceId = '00000000-0000-4000-8000-000000000001'
-  const requestPath = `/api/workspaces/${spaceId}/canvases`
-  const body = { folderId: '00000000-0000-4000-8000-000000000002', title: 't', expectedTreeVersion: '0' }
-  const receipt = { kind: 'CANVAS', id: '00000000-0000-4000-8000-000000000003', treeVersion: '1' }
+  const requestPath = `/api/chat-spaces/${spaceId}/canvases`
+  const body = { groupId: null, title: 't', expectedTreeVersion: '0' }
+  const receipt = { canvasId: '00000000-0000-4000-8000-000000000003', treeVersion: '1' }
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, options) => {
     seen.push({ url, body: options?.body, headers: options?.headers })

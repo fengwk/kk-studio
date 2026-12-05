@@ -1,32 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { groupThreads, indexRows, resolveTreeDrop, treeRows, visibleRows } from './resource-tree'
+import { indexRows, resolveTreeDrop, visibleRows, type TreeRow } from './resource-tree'
 
-const roots = treeRows({ treeVersion: '1', folders: [
-  { id: 'root', name: 'In Progress', children: [{ id: 'child', name: 'Child', children: [], resources: [] }], resources: [
-    { id: 'session', title: 'Conversation', kind: 'SESSION', threads: [
-      { id: 'thread', state: 'RUNNING', lastActivityAt: 1, title: 'Topic', version: '0' },
-      { id: 'newer', state: 'RUNNING', lastActivityAt: 2, title: 'Another', version: '0' },
-    ] },
-    { id: 'canvas', title: 'Drawing', kind: 'CANVAS' },
-  ] },
-  { id: 'other', name: 'Other', children: [], resources: [] },
-] })
+const roots: TreeRow[] = [
+  {
+    id: 'root', name: 'In Progress', kind: 'folder', parentId: null, level: 1, itemId: undefined,
+    children: [
+      { id: 'session', name: 'Conversation', kind: 'session', parentId: 'root', level: 2, children: [] },
+      { id: 'canvas', name: 'Drawing', kind: 'canvas', parentId: 'root', level: 2, children: [] },
+      { id: 'child', name: 'Child', kind: 'folder', parentId: 'root', level: 2, children: [] },
+    ],
+  },
+  { id: 'other', name: 'Other', kind: 'folder', parentId: null, level: 1, children: [] },
+]
 const index = indexRows(roots)
 const ids = (rows: { id: string }[]) => rows.map(row => row.id)
 
-describe('workspace tree projection', () => {
+describe('ChatSpace tree rows', () => {
   it('shows only name matches and their ancestry, without changing expansion', () => {
     const expanded = new Set(['root'])
-    expect(ids(visibleRows(roots, expanded, ' topic '))).toEqual(['root', 'session', 'thread'])
-    expect(ids(visibleRows(roots, expanded, 'running'))).toEqual([])
+    expect(ids(visibleRows(roots, expanded, ' drawing '))).toEqual(['root', 'canvas'])
+    expect(ids(visibleRows(roots, expanded, 'missing'))).toEqual([])
     expect(ids(visibleRows(roots, expanded, ''))).toEqual(['root', 'session', 'canvas', 'child', 'other'])
-  })
-
-  it('sorts activity within status groups without modifying tree order', () => {
-    const groups = groupThreads(index.values())
-    expect([...groups.keys()]).toEqual(['NEEDS_YOU', 'RUNNING', 'WAITING', 'FAILED', 'IDLE'])
-    expect(ids(groups.get('RUNNING')!)).toEqual(['newer', 'thread'])
-    expect(ids(index.get('session')!.children)).toEqual(['thread', 'newer'])
   })
 
   it('uses drop zones for folder nesting and reorder, rejecting cycles', () => {
@@ -40,8 +34,6 @@ describe('workspace tree projection', () => {
     expect(resolveTreeDrop(roots, index, 'canvas', 'session', 0.2)).toEqual({ parentId: 'root', beforeId: 'session', position: 'before' })
     expect(resolveTreeDrop(roots, index, 'canvas', 'root', 0.5)).toEqual({ parentId: 'root', beforeId: 'session', position: 'into' })
     expect(resolveTreeDrop(roots, index, 'canvas', 'other', 0.5)).toEqual({ parentId: 'other', beforeId: null, position: 'into' })
-    expect(resolveTreeDrop(roots, index, 'thread', 'other', 0.5)).toBeUndefined()
-    // The top-level target is usable even when there are no root content rows yet.
     expect(resolveTreeDrop(roots, index, 'session', null, 0.5)).toEqual({ parentId: null, beforeId: null, position: 'into' })
     expect(resolveTreeDrop(roots, index, 'root', null, 0.5)).toBeUndefined()
   })

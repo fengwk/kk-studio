@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@/styles.css'
 import { setLocale } from '@/shared/i18n'
 import { TempFileError } from '@/platform/mux/tempFile'
-import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import type { ComposerPart } from '@/features/thread/composer/composer-parts'
 import { ThreadComposer } from '@/features/thread/runtime/thread-panel/ThreadComposer'
 

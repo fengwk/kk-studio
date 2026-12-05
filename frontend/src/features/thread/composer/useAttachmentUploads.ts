@@ -10,7 +10,7 @@ import {
   type ComposerPart,
   type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
-import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import type { TempAttachmentUpload } from '@/platform/mux/temp-attachments'
 import { TempFileError } from '@/platform/mux/tempFile'
 import { useUploadPipeline } from '@/features/thread/composer/useUploadPipeline'
 import { useUploadRegistry } from '@/features/thread/composer/useUploadRegistry'

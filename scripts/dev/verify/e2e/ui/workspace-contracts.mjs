@@ -2,20 +2,17 @@ import { createServer } from 'node:http'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-import { baseModelConfig, environmentCreateBody } from '../lib/fixtures.mjs'
+import { baseModelConfig } from '../lib/fixtures.mjs'
 import { MuxApplicationEventDecoder } from '../lib/mux-websocket.mjs'
 import {
-  acceptCommandBatch,
   assertRootYoloEnabled,
-  createWorkspaceSession,
-  createWorkspaceSpace,
+  createChatSpaceSession,
+  createChatSpace,
   getThreadSnapshot,
   listEnvironments,
-  setEnvironmentCommand,
-  setExecutionCommand,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
   waitForQuiescentThread,
+  setThreadYolo,
 } from '../lib/harness.mjs'
 import {
   assert,
@@ -23,7 +20,6 @@ import {
   sleep,
 } from '../lib/http.mjs'
 import {
-  authenticatedApiUserId,
   bindSplitThreads as bindWorkspaceSplitThreads,
   bindThreadComposer as bindWorkspaceThreadComposer,
   cleanupWorkspaceFixtureState,
@@ -31,6 +27,7 @@ import {
   UI_LABELS,
   waitForThreadSubscription as waitForWorkspaceThreadSubscription,
   withUiFixture as withWorkspaceUiFixture,
+  resolveSessionPlacement,
 } from './workspace-helpers.mjs'
 
 function escapeRegExp(value) {
@@ -41,7 +38,6 @@ export async function runWorkspaceContractMatrix(ui) {
   const {
     apiCtx,
     consoleErrors,
-    createWorkspaceDurableHistoryFixture,
     createWorkspaceHoldingQueueFixture,
     daemonEnv,
     ensureSignedIn,
@@ -191,9 +187,8 @@ export async function runWorkspaceContractMatrix(ui) {
             page,
             goto,
             fixture.space.id,
-            fixture.threadId,
+            fixture.sessionId,
             fixture.secondSessionId,
-            fixture.secondThreadId,
           )
           const permission1 = pane1.getByRole('button', { name: UI_LABELS.permissionButton })
           const permission2 = pane2.getByRole('button', { name: UI_LABELS.permissionButton })
@@ -255,13 +250,12 @@ export async function runWorkspaceContractMatrix(ui) {
           // 只读单行 Footer：组分隔符固定为 U+2223（∣），组内统计项固定为 U+00B7（·）。
           const line = footer.locator('.thread-status-line')
           assert(await line.count() === 1, `Footer must render exactly one status line: ${await footer.innerText()}`)
-          const escapedEnvName = escapeRegExp(fixture.otherEnvironment.name)
+          const escapedEnvName = escapeRegExp(fixture.environment.name)
           const expectedStats = '∣ ctx 30/4.1K ∣ ↑16 · ↓9 · R14 · W0 · $0.000034 · cache 46.67% · '
           const expectedPattern = new RegExp(
             `^${escapedEnvName} · (?:unavailable|不可用) ${escapeRegExp(expectedStats)}(?:—|\\d+(?:\\.\\d+)?) tok\\/s$`,
           )
-          // Environment 由当前 branch settings 显式绑定，fixture 已切到另一 Environment，
-          // Footer 必须投影该 Environment（无 daemon 连接 => unavailable）。
+          // A Session's Environment is fixed at creation, so the Footer reflects its independently placed Session.
           const lineText = (await line.innerText()).replace(/\s+/g, ' ').trim()
           assert(expectedPattern.test(lineText), `Footer facts are incorrect: ${lineText}`)
           const footerTitle = await line.getAttribute('title')
@@ -794,22 +788,23 @@ async function createTwoWorkspaceSessionsFixture(
     secondThreadId: null,
   }
   try {
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title,
-      defaultAgentName: target.agent.name,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    const first = await createWorkspaceSession(apiCtx, state.space.id, {
+    const placement = await resolveSessionPlacement(apiCtx)
+    state.space = await createChatSpace(apiCtx, { title })
+    const first = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: firstMessage }],
-      modelSelection: target.model,
-      yoloEnabled: false,
+      title: firstMessage,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: target.agent.id,
+      contents: [{ type: 'TEXT', text: firstMessage }],
     })
-    const second = await createWorkspaceSession(apiCtx, state.space.id, {
+    const second = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: secondMessage }],
-      modelSelection: target.model,
-      yoloEnabled: false,
+      title: secondMessage,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: target.agent.id,
+      contents: [{ type: 'TEXT', text: secondMessage }],
     })
     state.sessionId = String(first.sessionId)
     state.threadId = String(first.threadId)
@@ -859,8 +854,6 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
     apiCtx,
     agent: null,
     space: null,
-    environment: null,
-    otherEnvironment: null,
     mock,
     model: null,
     provider: null,
@@ -869,17 +862,6 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
   }
   try {
     await mock.start()
-    const environmentResponse = await apiCtx.call(
-      'POST',
-      '/api/platform/environments',
-      environmentCreateBody(`offline-${suffix}`),
-    )
-    assert(
-      environmentResponse.status === 201,
-      `create usage environment: ${JSON.stringify(environmentResponse)}`,
-    )
-    state.environment = environmentResponse.json
-
     const providerResponse = await apiCtx.call('POST', '/api/platform/providers', {
       name: `e2e-ui-usage-provider-${suffix}`,
       description: 'Local completion provider for free Footer usage tests.',
@@ -921,57 +903,25 @@ async function createCompletedUsageFixture(apiCtx, stamp) {
     assert(agentResponse.status === 201, `create usage agent: ${JSON.stringify(agentResponse)}`)
     state.agent = agentResponse.json
 
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title: `e2e-ui-footer-${stamp}-${suffix}`,
-      defaultAgentName: state.agent.name,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    const created = await createWorkspaceSession(apiCtx, state.space.id, {
+    const placement = await resolveSessionPlacement(apiCtx)
+    state.space = await createChatSpace(apiCtx, { title: `e2e-ui-footer-${stamp}-${suffix}` })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: `footer usage ${stamp}` }],
-      modelSelection: state.agent.execution.settings,
-      environmentId: state.environment.id,
-      yoloEnabled: false,
+      title: `footer usage ${stamp}`,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: state.agent.id,
+      contents: [{ type: 'TEXT', text: `footer usage ${stamp}` }],
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
-    const completed = await waitForQuiescentThread(apiCtx, state.threadId, {
-      timeoutMs: 30_000,
-      intervalMs: 100,
-    })
-    // 切换只读 Footer 的 Environment 事实通过 branch settings 的 setEnvironmentCommand 表达。
-    const otherEnvironmentResponse = await apiCtx.call(
-      'POST',
-      '/api/platform/environments',
-      environmentCreateBody(`offline-alt-${suffix}`),
-    )
-    assert(
-      otherEnvironmentResponse.status === 201,
-      `create alt usage environment: ${JSON.stringify(otherEnvironmentResponse)}`,
-    )
-    state.otherEnvironment = otherEnvironmentResponse.json
-    const switched = await acceptCommandBatch(apiCtx, {
-      target: threadTarget({
-        threadId: state.threadId,
-        expectedHeadEntryId: completed.headEntryId,
-        expectedNextCommandSequence: completed.nextCommandSequence,
-      }),
-      commands: [
-        setEnvironmentCommand(state.otherEnvironment.name, cid()),
-        userMessageCommand(`footer environment ${stamp}`, cid()),
-      ],
-    })
-    assert(
-      switched.acceptedCommands.map((command) => command.type).join(',')
-        === 'SET_ENVIRONMENT,USER_MESSAGE',
-      JSON.stringify(switched.acceptedCommands),
-    )
     await waitForQuiescentThread(apiCtx, state.threadId, {
       timeoutMs: 30_000,
       intervalMs: 100,
     })
     return {
       ...state,
+      environment: placement.environment,
       dispose: () => cleanupWorkspaceFixtureState(state),
     }
   } catch (error) {
@@ -1053,24 +1003,19 @@ async function createActiveTaskFixture(apiCtx, stamp) {
     assert(parentResponse.status === 201, `create task parent: ${JSON.stringify(parentResponse)}`)
     state.parentAgent = parentResponse.json
 
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title: `e2e-ui-task-${stamp}-${suffix}`,
-      defaultAgentName: state.parentAgent.name,
-      defaultYoloEnabled: true,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    // 先用不可用的模型创建空闲 Thread，避免 bootstrap 消费 mock；浏览器绑定后再启动任务。
-    const created = await createWorkspaceSession(apiCtx, state.space.id, {
+    const placement = await resolveSessionPlacement(apiCtx)
+    state.space = await createChatSpace(apiCtx, { title: `e2e-ui-task-${stamp}-${suffix}` })
+    // 先用空会话创建 Thread，浏览器绑定并显式启动任务前不消费 mock。
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: `task materialize ${suffix}` }],
-      modelSelection: {
-        modelName: `${state.model.name}-missing`,
-        variant: 'default',
-      },
-      yoloEnabled: true,
+      title: `task materialize ${suffix}`,
+      environmentId: placement.environmentId,
+      cwd: placement.cwd,
+      agentId: state.parentAgent.id,
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
+    await setThreadYolo(apiCtx, state.threadId, { yoloEnabled: true })
     return {
       ...state,
       // 浏览器先绑定 Thread，再显式启动 task。
@@ -1079,16 +1024,11 @@ async function createActiveTaskFixture(apiCtx, stamp) {
           timeoutMs: 60_000,
           intervalMs: 100,
         })
-        await acceptCommandBatch(apiCtx, {
-          target: threadTarget({
-            threadId: state.threadId,
-            expectedHeadEntryId: idle.headEntryId,
-            expectedNextCommandSequence: idle.nextCommandSequence,
-          }),
-          commands: [
-            setExecutionCommand(state.parentAgent.execution.settings, cid()),
-            userMessageCommand(parentMarker, cid()),
-          ],
+        await submitTurn(apiCtx, state.threadId, {
+          idempotencyKey: cid(),
+          expectedHeadEntryId: idle.headEntryId,
+          agentId: state.parentAgent.id,
+          contents: [{ type: 'TEXT', text: parentMarker }],
         })
         await mock.waitForChildRequest()
       },
@@ -1115,6 +1055,7 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
   const environments = await listEnvironments(apiCtx)
   const matchedEnv = environments.find((e) => e.name === daemonEnv)
   assert(matchedEnv, `daemonEnv missing: ${daemonEnv}`)
+  assert(matchedEnv.ready && matchedEnv.status === 'READY', `daemonEnv '${daemonEnv}' must be READY for ChatSpace session creation`)
   assert(
     typeof matchedEnv.homeDirectory === 'string' && matchedEnv.homeDirectory.startsWith('/'),
     `daemonEnv '${daemonEnv}' must project an absolute homeDirectory for explicit workdir arguments: ${JSON.stringify(matchedEnv)}`,
@@ -1195,20 +1136,14 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
     assert(agentResponse.status === 201, `create tool-card agent: ${JSON.stringify(agentResponse)}`)
     state.agent = agentResponse.json
 
-    state.space = await createWorkspaceSpace(apiCtx, {
-      title: `e2e-ui-tool-card-${stamp}-${suffix}`,
-      defaultAgentName: state.agent.name,
-      userId: await authenticatedApiUserId(apiCtx),
-    })
-    const created = await createWorkspaceSession(apiCtx, state.space.id, {
+    state.space = await createChatSpace(apiCtx, { title: `e2e-ui-tool-card-${stamp}-${suffix}` })
+    const created = await createChatSpaceSession(apiCtx, state.space.id, {
       idempotencyKey: cid(),
-      message: [{ type: 'TEXT', text: `tool card materialize ${suffix}` }],
-      modelSelection: {
-        modelName: `${state.model.name}-missing`,
-        variant: 'default',
-      },
+      title: `tool card materialize ${suffix}`,
       environmentId: matchedEnv.id,
-      yoloEnabled: false,
+      cwd: workdir,
+      agentId: state.agent.id,
+      contents: [{ type: 'TEXT', text: `tool card materialize ${suffix}` }],
     })
     state.threadId = String(created.threadId)
     state.sessionId = String(created.sessionId)
@@ -1220,16 +1155,11 @@ async function createToolCardFixture(apiCtx, stamp, daemonEnv) {
           timeoutMs: 60_000,
           intervalMs: 100,
         })
-        await acceptCommandBatch(apiCtx, {
-          target: threadTarget({
-            threadId: state.threadId,
-            expectedHeadEntryId: idle.headEntryId,
-            expectedNextCommandSequence: idle.nextCommandSequence,
-          }),
-          commands: [
-            setExecutionCommand(state.agent.execution.settings, cid()),
-            userMessageCommand(markers[toolName], cid()),
-          ],
+        await submitTurn(apiCtx, state.threadId, {
+          idempotencyKey: cid(),
+          expectedHeadEntryId: idle.headEntryId,
+          agentId: state.agent.id,
+          contents: [{ type: 'TEXT', text: markers[toolName] }],
         })
         await mock.waitForCall(toolName)
       },

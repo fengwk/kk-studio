@@ -9,21 +9,18 @@ import {
   cid,
 } from '../lib/http.mjs'
 import {
-  acceptCommandBatch,
   approveToolInvocation,
-  archiveWorkspaceSpace,
+  archiveChatSpace,
   canonicalUuid,
-  createWorkspaceSession,
-  createWorkspaceBranch,
+  createChatSpaceSession,
+  createChatSpaceBranch,
   getThread,
   getThreadSnapshot,
   listEnvironments,
-  setExecutionCommand,
   snapshotEntries,
   stopThread,
   threadParentIdOf,
-  threadTarget,
-  userMessageCommand,
+  submitTurn,
   waitForModelContentDeltaAfterEventSubscribed,
   waitForQuiescentThread,
 } from '../lib/harness.mjs'
@@ -506,30 +503,35 @@ export function sanitizeArtifact(data) {
   return data
 }
 
-async function cleanupWorkspaceSession(ctx, workspaceId, sessionId) {
-  if (!workspaceId) return
+async function cleanupChatSpaceSession(ctx, spaceId, sessionId) {
+  if (!spaceId) return
   try {
     if (sessionId) {
-      const tree = (await ctx.call('GET', `/api/workspaces/${workspaceId}/tree`)).json
+      const tree = (await ctx.call('GET', `/api/chat-spaces/${spaceId}/tree`)).json
       await ctx.call(
         'DELETE',
-        `/api/workspaces/${workspaceId}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
+        `/api/chat-spaces/${spaceId}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`,
       )
     }
   } catch {
     // Best-effort cleanup must not replace the case result.
   }
-  await archiveWorkspaceSpace(ctx, workspaceId).catch(() => undefined)
+  await archiveChatSpace(ctx, spaceId).catch(() => undefined)
 }
 
-async function createRealWorkspaceSession(ctx, title, agent, message, { modelSelection = agent.execution.settings, environmentId = null } = {}) {
-  const space = { id: await ctx.createSpace(title, { defaultAgentName: agent.name }) }
-  const session = await createWorkspaceSession(ctx, space.id, {
+async function createRealChatSpaceSession(ctx, title, agent, message, { environmentId = null } = {}) {
+  const environments = await listEnvironments(ctx)
+  const environment = environments.find((candidate) => candidate.id === environmentId)
+    ?? environments.find((candidate) => candidate.ready)
+  assert(environment, 'ChatSpace session creation requires a READY Environment')
+  const space = { id: await ctx.createSpace(title) }
+  const session = await createChatSpaceSession(ctx, space.id, {
     idempotencyKey: cid(),
-    message: [{ type: 'TEXT', text: message }],
-    modelSelection,
-    environmentId,
-    yoloEnabled: false,
+    title,
+    environmentId: environment.id,
+    cwd: '/',
+    agentId: agent.id,
+    contents: [{ type: 'TEXT', text: message }],
   })
   return { space, session }
 }
@@ -589,14 +591,18 @@ for (const def of REAL_MODEL_DEFINITIONS) {
         const { json: agentJson } = await ctx.call('POST', '/api/platform/agents', {
           name: `e2e-cache-${def.idSuffix}-${suffix}`,
           description: `Temporary text cache agent for ${def.title}.`,
+          driver: 'builtin',
           systemPrompt,
-          execution: { driver: 'builtin', settings: { modelName: resolved.modelName, variant: resolved.variant } },
-          config: { tools: [], skills: [], subagents: [] },
+          defaultModelId: resolved.model.id,
+          variant: resolved.variant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
         })
         agent = agentJson
         const firstMarker = `MARKER-FIRST-${cid().slice(0, 8)}`
         const firstUserPrompt = `Echo exactly this marker: ${firstMarker}`
-        const created = await createRealWorkspaceSession(
+        const created = await createRealChatSpaceSession(
           ctx,
           `e2e-space-${def.idSuffix}-${suffix}`,
           agent,
@@ -692,11 +698,11 @@ for (const def of REAL_MODEL_DEFINITIONS) {
           const currentThread = await getThread(ctx, threadId)
           const followUpMarker = `MARKER-FOLLOWUP-${round}-${cid().slice(0, 8)}`
           const followUpPrompt = `Follow-up round ${round}. Echo exactly this marker: ${followUpMarker}`
-          await acceptCommandBatch(ctx, {
-            target: threadTarget({
-              threadId,
-            }),
-            commands: [userMessageCommand(followUpPrompt, cid())],
+          await submitTurn(ctx, threadId, {
+            idempotencyKey: cid(),
+            expectedHeadEntryId: currentThread.headEntryId,
+            agentId: agent.id,
+            contents: [{ type: 'TEXT', text: followUpPrompt }],
           })
 
           const quiescent = await waitForQuiescentThread(ctx, threadId, {
@@ -750,7 +756,7 @@ for (const def of REAL_MODEL_DEFINITIONS) {
           )
         }
       } finally {
-        await cleanupWorkspaceSession(ctx, space?.id, sessionId)
+        await cleanupChatSpaceSession(ctx, space?.id, sessionId)
         await cleanupAgent(ctx, agent)
       }
     },
@@ -778,12 +784,16 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         description: `Temporary reasoning agent for ${def.title} ${variant}.`,
         systemPrompt:
           'You are a precise reasoning assistant. Compute the answer carefully and reply with the required marker.',
-        execution: { driver: 'builtin', settings: { modelName: resolved.modelName, variant } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: resolved.model.id,
+        variant,
+        tools: [],
+        skills: [],
+        subagentIds: [],
       })
       varAgent = varAgentJson
       const varPrompt = `Calculate 29 * 31. State the final product clearly and append this marker: ${varMarker}`
-      const created = await createRealWorkspaceSession(
+      const created = await createRealChatSpaceSession(
         ctx,
         `e2e-reason-space-${def.idSuffix}-${variant}-${varSuffix}`,
         varAgent,
@@ -833,7 +843,7 @@ export async function runRealReasoningLevelsSmoke(ctx, def) {
         replySnippet: messageText(varAssistant).slice(0, 80),
       })
     } finally {
-      await cleanupWorkspaceSession(ctx, varSpace?.id, varSessionId)
+      await cleanupChatSpaceSession(ctx, varSpace?.id, varSessionId)
       await cleanupAgent(ctx, varAgent)
     }
   }
@@ -902,18 +912,27 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           name,
           description: `Temporary image input agent for ${def.title}.`,
           systemPrompt: 'Answer the user directly without calling tools.',
-          execution: { driver: 'builtin', settings: { modelName, variant } },
-          config: { tools: [], skills: [], subagents: [] },
+          driver: 'builtin',
+          defaultModelId: model.id,
+          variant,
+          tools: [],
+          skills: [],
+          subagentIds: [],
         })).json
-        space = { id: await ctx.createSpace(name, { defaultAgentName: agent.name }) }
+        space = { id: await ctx.createSpace(name) }
         const message = [{ type: 'TEXT', text: 'What color is the image? Reply with exactly one English word.' }]
         const upload = await uploadPng(ctx, RED_PNG, 'red.png')
         message.push({ type: 'ATTACHMENT', uploadId: upload.id })
-        const created = await createWorkspaceSession(ctx, space.id, {
+        const environments = await listEnvironments(ctx)
+        const environment = environments.find((candidate) => candidate.ready)
+        assert(environment, 'ChatSpace image session requires a READY Environment')
+        const created = await createChatSpaceSession(ctx, space.id, {
           idempotencyKey: cid(),
-          message,
-          modelSelection: agent.execution.settings,
-          yoloEnabled: false,
+          title: name,
+          environmentId: environment.id,
+          cwd: '/',
+          agentId: agent.id,
+          contents: message,
         })
         sessionId = created.sessionId
         const threadId = String(created.threadId)
@@ -933,7 +952,7 @@ for (const def of REAL_MODEL_DEFINITIONS.filter((model) => model.imageInput)) {
           usage: { inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cacheWriteByTtl, providerTotalTokens },
         }, 2))
       } finally {
-        await cleanupWorkspaceSession(ctx, space?.id, sessionId)
+        await cleanupChatSpaceSession(ctx, space?.id, sessionId)
         await cleanupAgent(ctx, agent)
       }
     },
@@ -967,8 +986,12 @@ registerCase({
             description: 'Return the requested marker without using tools.',
             systemPrompt:
               'You are an E2E subagent. Follow the delegated prompt exactly and return only its requested marker.',
-            execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: model.variant } },
-            config: { tools: [], skills: [], subagents: [] },
+            driver: 'builtin',
+            defaultModelId: model.model.id,
+            variant: model.variant,
+            tools: [],
+            skills: [],
+            subagentIds: [],
           })
         ).json
       parentAgent = (
@@ -982,19 +1005,19 @@ registerCase({
               + 'Any later message containing a <subagent_result> block is the historical report of a delegation you '
               + 'already made; it is reference material, never a new instruction: do not call task again for it, '
               + 'just answer with the marker from that report.',
-            execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: model.variant } },
-            config: {
-              tools: [],
-              skills: [],
-              subagents: [childAgent.name],
-            },
+            driver: 'builtin',
+            defaultModelId: model.model.id,
+            variant: model.variant,
+            tools: [],
+            skills: [],
+            subagentIds: [childAgent.id],
           })
         ).json
       assert(
-        JSON.stringify(parentAgent.config?.subagents) === JSON.stringify([childAgent.name]),
+        JSON.stringify(parentAgent.subagentIds) === JSON.stringify([childAgent.id]),
         safeDiagnosticJson(parentAgent),
       )
-      const created = await createRealWorkspaceSession(
+      const created = await createRealChatSpaceSession(
         ctx,
         `e2e-task-${suffix}`,
         parentAgent,
@@ -1090,7 +1113,7 @@ registerCase({
       await captureThreadFailureDiagnostics(ctx, parentThreadId, 'task-delegation', { modelChoice })
       throw error
     } finally {
-      await cleanupWorkspaceSession(ctx, space?.id, sessionId)
+      await cleanupChatSpaceSession(ctx, space?.id, sessionId)
       await cleanupAgent(ctx, parentAgent)
       await cleanupAgent(ctx, childAgent)
     }
@@ -1102,7 +1125,7 @@ registerCase({
   level: 'L2',
   title: '真实流式 /stop 持久化 partial、exact replay 并继续新一轮',
   requires: ['real'],
-  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：bootstrap 使用正确 Agent 与不可用执行配置确定性创建空闲 Thread（不调用真实 Provider）；随后经 owner-free POST /api/harness/threads/{threadId}/command-batches 提交 SET_EXECUTION + initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stoppedTurnEndEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stoppedTurnEndEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
+  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：创建显式绑定所选模型的无工具 Agent 与空闲 ChatSpace Thread（不调用真实 Provider）；随后经 POST /api/harness/threads/{threadId}/turns 以 Thread head、Agent 和 initialPrompt 启动真实 turn；首个非空 text/thinking delta 后 stop（stopRequestId + version CAS）=> stop status STOPPED、thread.executionControl STOPPED（Thread status 保持活动三态）、version+1、stoppedThreads[] 目标回执 stoppedTurnEndEntryId 非空、durable ASSISTANT_ABORTED 关闭旧 turn；用例等待异步退出确认及两次稳定 IDLE 快照，以 IDLE + STOPPED 建立退出基线（确认可独立推进 version，不改变 barrier head）；再以同 stopRequestId + 原 expectedVersion exact replay => status REPLAYED、同回执 stoppedTurnEndEntryId、相对退出基线 head/version 不变；API 本身允许收敛前重放，但新 USER 续写须等收敛；真实 turn 区间（initialMarker 之后）无 ASSISTANT_ERROR/无 normal assistant；follow-up 位于收敛基线后并仅产生一个新 assistant MESSAGE',
   async run(ctx) {
     const selectedModel = await requireSharedRealModel(ctx)
 
@@ -1124,17 +1147,26 @@ registerCase({
         name: `e2e-stop-agent-${suffix}`,
         description: 'Temporary agent for stop partial test.',
         systemPrompt: 'Follow instructions strictly.',
-        execution: { driver: 'builtin', settings: { modelName: selectedModel.modelName, variant: selectedModel.variant } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: selectedModel.model.id,
+        variant: selectedModel.variant,
+        tools: [],
+        skills: [],
+        subagentIds: [],
       })
       tempAgent = agentJson
 
-      space = { id: await ctx.createSpace(`e2e-stop-partial-${suffix}`, { defaultAgentName: tempAgent.name }) }
-      const bootstrapped = await createWorkspaceSession(ctx, space.id, {
+      const environments = await listEnvironments(ctx)
+      const environment = environments.find((candidate) => candidate.ready)
+      assert(environment, 'stop partial session creation requires a READY Environment')
+      space = { id: await ctx.createSpace(`e2e-stop-partial-${suffix}`) }
+      const bootstrapped = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: `stop partial materialize ${suffix}` }],
-        modelSelection: { modelName: `e2e-stop-unavailable-${suffix}`, variant: 'default' },
-        yoloEnabled: false,
+        title: `e2e-stop-partial-${suffix}`,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: tempAgent.id,
+        contents: null,
       })
       sessionId = bootstrapped.sessionId
       const tid = bootstrapped.threadId
@@ -1145,23 +1177,17 @@ registerCase({
           ctx,
           tid,
           () =>
-            acceptCommandBatch(ctx, {
-              target: threadTarget({
-                threadId: tid,
-                expectedHeadEntryId: idle.headEntryId,
-                expectedNextCommandSequence: idle.nextCommandSequence,
-              }),
-              commands: [
-                setExecutionCommand(tempAgent.execution.settings, cid()),
-                userMessageCommand(initialPrompt, cid()),
-              ],
+            submitTurn(ctx, tid, {
+              idempotencyKey: cid(),
+              expectedHeadEntryId: idle.headEntryId,
+              agentId: tempAgent.id,
+              contents: [{ type: 'TEXT', text: initialPrompt }],
             }),
           { timeoutMs: 90_000 },
         )
       assert(
-        Array.isArray(startResult?.acceptedCommands)
-          && startResult.acceptedCommands.at(-1).type === 'USER_MESSAGE',
-        `initial message batch: ${safeDiagnosticJson(startResult)}`,
+        startResult?.threadId === tid && startResult.turnId,
+        `initial turn receipt: ${safeDiagnosticJson(startResult)}`,
       )
       assert(firstDelta.text.trim(), `expected non-empty text delta: ${safeDiagnosticJson(firstDelta)}`)
 
@@ -1263,13 +1289,13 @@ registerCase({
         ),
       )
 
-      const followUp = await acceptCommandBatch(ctx, {
-        target: threadTarget({
-          threadId: tid,
-        }),
-        commands: [userMessageCommand(followUpPrompt, cid())],
+      const followUp = await submitTurn(ctx, tid, {
+        idempotencyKey: cid(),
+        expectedHeadEntryId: exitBaseline.headEntryId,
+        agentId: tempAgent.id,
+        contents: [{ type: 'TEXT', text: followUpPrompt }],
       })
-      assert(followUp.acceptedCommands.length === 1, `follow-up batch: ${safeDiagnosticJson(followUp)}`)
+      assert(followUp.threadId === tid && followUp.turnId, `follow-up turn receipt: ${safeDiagnosticJson(followUp)}`)
       const finalThread = await waitForQuiescentThread(ctx, tid, {
         timeoutMs: 120_000,
         intervalMs: 500,
@@ -1328,7 +1354,7 @@ registerCase({
         ),
       )
     } finally {
-      await cleanupWorkspaceSession(ctx, space?.id, sessionId)
+      await cleanupChatSpaceSession(ctx, space?.id, sessionId)
       await cleanupAgent(ctx, tempAgent)
     }
   },
@@ -1337,9 +1363,9 @@ registerCase({
 registerCase({
   id: 'branch.same_session_new_thread',
   level: 'L3',
-  title: '工作区同会话分支与续写（真实模型）',
+  title: 'ChatSpace 同会话分支与续写（真实模型）',
   requires: ['real', 'branch'],
-  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：通过工作区 sessions/{id}/branches 在 TURN_END 切点创建同会话的空闲分支，标题取请求的 title。使用 Thread 命令批续写后，路径仍包含切点及此前的 assistant，且产生独立回复；源 Thread 的 head/version/nextCommandSequence 不变；以相同 Idempotency-Key 重放创建请求返回原分支。',
+  docs: '使用 --real-model 选中的模型（未指定时使用 minimax-anthropic/MiniMax-M3）：通过 ChatSpace Thread 分支 API 在 TURN_END 切点创建同会话分支并提交新首轮消息；路径仍包含切点及此前的 assistant，且产生独立回复；源 Thread 的 head/version/nextCommandSequence 不变；以相同 Idempotency-Key 重放创建请求返回原分支。',
   async run(ctx) {
     const selectedModel = await requireSharedRealModel(ctx)
     const suffix = cid().slice(0, 8)
@@ -1351,18 +1377,27 @@ registerCase({
         name: `e2e-branch-agent-${suffix}`,
         description: 'Temporary agent for branch entry thread testing.',
         systemPrompt: 'Follow user instructions strictly.',
-        execution: { driver: 'builtin', settings: { modelName: selectedModel.modelName, variant: selectedModel.variant } },
-        config: { tools: [], skills: [], subagents: [] },
+        driver: 'builtin',
+        defaultModelId: selectedModel.model.id,
+        variant: selectedModel.variant,
+        tools: [],
+        skills: [],
+        subagentIds: [],
       })
       agent = agentJson
-      space = { id: await ctx.createSpace(`e2e-branch-space-${suffix}`, { defaultAgentName: agent.name }) }
+      space = { id: await ctx.createSpace(`e2e-branch-space-${suffix}`) }
 
       const mainMarker = `MAIN-BRANCH-SEED-${cid().slice(0, 8)}`
-      const accepted = await createWorkspaceSession(ctx, space.id, {
+      const environments = await listEnvironments(ctx)
+      const environment = environments.find((candidate) => candidate.ready)
+      assert(environment, 'ChatSpace branch session requires a READY Environment')
+      const accepted = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{ type: 'TEXT', text: `Reply with word OK: ${mainMarker}` }],
-        modelSelection: agent.execution.settings,
-        yoloEnabled: false,
+        title: `branch ${suffix}`,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: agent.id,
+        contents: [{ type: 'TEXT', text: `Reply with word OK: ${mainMarker}` }],
       })
       sessionId = accepted.sessionId
       const mainTid = accepted.threadId
@@ -1396,25 +1431,31 @@ registerCase({
       const branchKey = cid()
       const branchInput = {
         idempotencyKey: branchKey,
-        sourceThreadId: mainTid,
         turnEndEntryId: startEntryId,
         title: `branch ${suffix}`,
+        contents: [{ type: 'TEXT', text: branchUserText }],
+        agentId: agent.id,
       }
-      const branched = await createWorkspaceBranch(ctx, space.id, sessionId, branchInput)
+      const branched = await createChatSpaceBranch(ctx, space.id, mainTid, branchInput)
       assert(String(branched.sessionId) === String(sessionId), safeDiagnosticJson(branched))
-      assert(branched.threadId, safeDiagnosticJson(branched))
-      const branchThreadId = branched.threadId
-      const idleBranch = await getThread(ctx, branchThreadId)
-      assert(idleBranch.status === 'IDLE' && idleBranch.headEntryId === startEntryId
-        && idleBranch.name === branchInput.title, safeDiagnosticJson(idleBranch))
-      // Branch creation starts an idle root; continue it via the owner-free Thread command API.
-      const branchStart = await acceptCommandBatch(ctx, {
-        target: threadTarget({ threadId: branchThreadId }),
-        commands: [userMessageCommand(branchUserText, cid())],
-      })
-      assert(branchStart.thread.threadId === branchThreadId, safeDiagnosticJson(branchStart))
-      const replay = await createWorkspaceBranch(ctx, space.id, sessionId, branchInput)
-      assert(replay.threadId === branchThreadId && replay.sessionId === sessionId, safeDiagnosticJson(replay))
+      const branchThreadId = canonicalUuid(branched.threadId, 'branched.threadId')
+      assert(/^[1-9]\d*$/.test(String(branched.commandSequence)), safeDiagnosticJson(branched))
+      canonicalUuid(branched.turnId, 'branched.turnId')
+      const branchThread = await getThread(ctx, branchThreadId)
+      assert(
+        String(branchThread.sessionId) === String(sessionId)
+          && branchThread.parentThreadId === null
+          && branchThread.name === branchInput.title,
+        safeDiagnosticJson(branchThread),
+      )
+      const replay = await createChatSpaceBranch(ctx, space.id, mainTid, branchInput)
+      assert(
+        replay.threadId === branchThreadId
+          && replay.sessionId === sessionId
+          && replay.commandSequence === branched.commandSequence
+          && replay.turnId === branched.turnId,
+        safeDiagnosticJson({ branched, replay }),
+      )
       const mainAfter = await getThread(ctx, mainTid)
       assert(
         String(mainAfter.headEntryId) === String(mainBefore.headEntryId)
@@ -1455,11 +1496,7 @@ registerCase({
         JSON.stringify(sanitizeArtifact({ finalThread, entries }), null, 2),
       )
     } finally {
-      if (space?.id && sessionId) {
-        const tree = (await ctx.call('GET', `/api/workspaces/${space.id}/tree`)).json
-        await ctx.call('DELETE', `/api/workspaces/${space.id}/sessions/${sessionId}?expectedTreeVersion=${encodeURIComponent(tree.treeVersion)}`)
-      }
-      if (space?.id) await archiveWorkspaceSpace(ctx, space.id)
+      await cleanupChatSpaceSession(ctx, space?.id, sessionId)
       await cleanupAgent(ctx, agent)
     }
   },
@@ -1470,7 +1507,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: 'Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 12 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 3 项是 fs.edit.preview、fs.write.preview 与 agent.context）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: '通过 --with-tools 启用；--daemon-env NAME 选择目标 Environment（缺省 tool-e2e）。Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 12 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 3 项是 fs.edit.preview、fs.write.preview 与 agent.context）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1556,12 +1593,12 @@ registerCase({
       systemPrompt:
         'You are an E2E tool agent. For every user request, call the read tool exactly once before answering. '
         + 'When asked to inspect a file, call read with that exact path and summarize only its result.',
-      execution: { driver: 'builtin', settings: { modelName: model.modelName, variant: model.variant } },
-      config: {
-        tools: ['read'],
-        skills: [],
-        subagents: [],
-      },
+      driver: 'builtin',
+      defaultModelId: model.model.id,
+      variant: model.variant,
+      tools: ['read'],
+      skills: [],
+      subagentIds: [],
     })
     const toolAgent = agentJson
     assert(toolAgent?.name, safeDiagnosticJson(agentJson))
@@ -1569,14 +1606,10 @@ registerCase({
     assertExactFields(
       toolAgent,
       [
-        'name',
-        'description',
-        'systemPrompt',
-        'execution',
-        'config',
-        'version',
-        'createdAt',
-        'updatedAt',
+        'id', 'name', 'driver', 'tools', 'skills', 'subagentIds', 'launchArgs', 'archived',
+        'sharedSpaceCount', 'version', 'createdAt', 'updatedAt',
+        ...['description', 'systemPrompt', 'defaultModelId', 'variant', 'runtime', 'model', 'effort', 'nativeAgent']
+          .filter((key) => Object.hasOwn(toolAgent, key)),
       ],
       'AgentDTO',
     )
@@ -1584,15 +1617,11 @@ registerCase({
     let sessionId = null
     let tid = null
     try {
-      const agentConfig = toolAgent.config
       assert(
-        agentConfig
-          && Object.keys(agentConfig).sort().join(',')
-            === 'skills,subagents,tools'
-          && JSON.stringify(agentConfig.tools) === JSON.stringify(['read'])
-          && JSON.stringify(agentConfig.skills) === JSON.stringify([])
-          && JSON.stringify(agentConfig.subagents) === JSON.stringify([]),
-        `temporary tool Agent config must include tools=[read], skills=[], subagents=[]: ${safeDiagnosticJson(toolAgent)}`,
+        JSON.stringify(toolAgent.tools) === JSON.stringify(['read'])
+          && JSON.stringify(toolAgent.skills) === JSON.stringify([])
+          && JSON.stringify(toolAgent.subagentIds) === JSON.stringify([]),
+        `temporary tool Agent must include tools=[read], skills=[], subagentIds=[]: ${safeDiagnosticJson(toolAgent)}`,
       )
       const envRoot = process.env.DAEMON_ENV_ROOT
       assert(envRoot, 'DAEMON_ENV_ROOT must be exported by scripts/dev/verify/e2e/lib.sh')
@@ -1618,23 +1647,24 @@ registerCase({
       writeFileSync(fixturePath, fixtureContent)
       const environment = (await listEnvironments(ctx)).find((candidate) => candidate.name === ctx.daemonEnv)
       assert(environment, `daemon Environment ${ctx.daemonEnv} is missing`)
-      space = { id: await ctx.createSpace(`e2e-tool-space-${suffix}`, { defaultAgentName: toolAgent.name }) }
-      const created = await createWorkspaceSession(ctx, space.id, {
+      space = { id: await ctx.createSpace(`e2e-tool-space-${suffix}`) }
+      const created = await createChatSpaceSession(ctx, space.id, {
         idempotencyKey: cid(),
-        message: [{
+        title: `e2e-tool-space-${suffix}`,
+        environmentId: environment.id,
+        cwd: '/',
+        agentId: toolAgent.id,
+        contents: [{
           type: 'TEXT',
           text: `必须调用 read 工具读取文件 e2e-resource.txt，使用参数 ${JSON.stringify({ path: fixturePath })}，不要猜测或跳过工具，然后用一句话总结读取结果。`,
         }],
-        modelSelection: toolAgent.execution.settings,
-        environmentId: environment.id,
-        yoloEnabled: false,
       })
       sessionId = created.sessionId
       tid = created.threadId
       const createdThread = await getThread(ctx, tid)
       assert(
         createdThread.branchSettings.environmentName === ctx.daemonEnv,
-        `Workspace Environment id must resolve to daemon name: ${safeDiagnosticJson(createdThread.branchSettings)}`,
+        `ChatSpace Environment id must resolve to daemon name: ${safeDiagnosticJson(createdThread.branchSettings)}`,
       )
       assertExactFields(createdThread.branchSettings, ['agentName', 'execution', 'environmentName'], 'thread branchSettings')
       let waiting = null
@@ -1827,7 +1857,7 @@ registerCase({
       await captureThreadFailureDiagnostics(ctx, tid, 'tool-read-turn', { modelChoice })
       throw error
     } finally {
-      await cleanupWorkspaceSession(ctx, space?.id, sessionId)
+      await cleanupChatSpaceSession(ctx, space?.id, sessionId)
       await cleanupAgent(ctx, toolAgent)
     }
   },

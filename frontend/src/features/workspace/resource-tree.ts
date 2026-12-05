@@ -1,5 +1,3 @@
-import type { WorkspaceFolderDTO, WorkspaceResourceDTO, WorkspaceThreadDTO, WorkspaceTreeDTO, WorkspaceThreadState } from '@/shared/api/generated/contracts'
-
 export type TreeRow = {
   id: string
   name: string
@@ -7,25 +5,7 @@ export type TreeRow = {
   level: number
   children: TreeRow[]
   itemId?: string
-} & ({ kind: 'folder' | 'session' | 'canvas' } | { kind: 'thread'; thread: WorkspaceThreadDTO })
-
-export function treeRows(tree: WorkspaceTreeDTO): TreeRow[] {
-  function folderRows(folder: WorkspaceFolderDTO, parentId: string | null, level: number): TreeRow {
-    return { id: folder.id, name: folder.name, kind: 'folder', parentId, level, children: [
-      ...folder.resources.map((resource): TreeRow => ({
-        id: resource.id, itemId: (resource as WorkspaceResourceDTO & { itemId?: string }).itemId,
-        name: resource.title, kind: resource.kind === 'SESSION' ? 'session' : 'canvas',
-        parentId: folder.id, level: level + 1,
-        children: (resource.threads ?? []).map(thread => ({
-          id: thread.id, name: thread.title, kind: 'thread', thread,
-          parentId: resource.id, level: level + 2, children: [],
-        })),
-      })),
-      ...folder.children.map(child => folderRows(child, folder.id, level + 1)),
-    ] }
-  }
-  return tree.folders.map(folder => folderRows(folder, null, 1))
-}
+} & { kind: 'folder' | 'session' | 'canvas' }
 
 export function indexRows(rows: TreeRow[]): Map<string, TreeRow> {
   const index = new Map<string, TreeRow>()
@@ -47,25 +27,16 @@ export function visibleRows(rows: TreeRow[], expanded: ReadonlySet<string>, filt
   return rows.flatMap(visit)
 }
 
-export const threadStates: readonly WorkspaceThreadState[] = ['NEEDS_YOU', 'RUNNING', 'WAITING', 'FAILED', 'IDLE']
-
-export function groupThreads(rows: Iterable<TreeRow>) {
-  const groups = new Map(threadStates.map(state => [state, [] as Extract<TreeRow, { kind: 'thread' }>[]]))
-  for (const row of rows) if (row.kind === 'thread') groups.get(row.thread.state)?.push(row)
-  for (const group of groups.values()) group.sort((a, b) => b.thread.lastActivityAt - a.thread.lastActivityAt)
-  return groups
-}
-
 export type TreeDrop = { parentId: string | null; beforeId: string | null; position: 'before' | 'after' | 'into' }
 
 /** Resolve the visible drop marker and the next sibling in server order, not display order. */
 export function resolveTreeDrop(roots: TreeRow[], index: ReadonlyMap<string, TreeRow>, sourceId: string, targetId: string | null,
   relativeY: number): TreeDrop | undefined {
   const source = index.get(sourceId)
-  if (!source || source.kind === 'thread') return
+  if (!source) return
   if (targetId === null) return source.parentId !== null ? { parentId: null, beforeId: null, position: 'into' } : undefined
   const target = index.get(targetId)
-  if (!target || source === target || target.kind === 'thread') return
+  if (!target || source === target) return
   const folder = source.kind === 'folder'
   if (folder && target.kind !== 'folder') return
   const into = target.kind === 'folder' && (!folder || relativeY >= 0.25 && relativeY <= 0.75)

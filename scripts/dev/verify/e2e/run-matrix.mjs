@@ -31,7 +31,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import { createHttpClient, httpJson, httpJsonAnonymous, listResults, loginStudio, setStudioCookie, studioAuthHeaders, openStudioWebSocket } from './lib/http.mjs'
-import { canonicalUuid, createWorkspaceSpace } from './lib/harness.mjs'
+import { canonicalUuid, createChatSpace } from './lib/harness.mjs'
 import { assertProviderExecutionBoundary } from './lib/provider-boundary.mjs'
 import { copyDistributedAppLogs, createBaseUrls, createNodeCall, runDistributedCommand } from './lib/distributed.mjs'
 import { redactSecrets, writeReportArtifact } from './lib/redact.mjs'
@@ -52,7 +52,6 @@ import { cases as modelAttemptCases } from './cases/model-attempt-visibility.mjs
 import { cases as sessionAttachmentCases } from './cases/session-attachment.mjs'
 import { cases as canvasStorageCases } from './cases/canvas-storage.mjs'
 import { cases as canvasFunctionCases } from './cases/canvas-function.mjs'
-import { workspaceCases } from './cases/workspace.mjs'
 import { cases as canvasApiCases } from './cases/canvas-api.mjs'
 import { cases as interactionCases } from './cases/interaction.mjs'
 import { cases as queuedBatchCases } from './cases/thread-queued-batch.mjs'
@@ -68,7 +67,6 @@ export const ALL_CASES = [
   ...systemSettingsCases, ...environmentCardCases, ...configSyncCases, ...runtimeIdeCases,
   ...appEventsCases, ...modelAttemptCases, ...canvasFunctionCases,
   ...canvasApiCases, ...canvasStorageCases, ...sessionAttachmentCases, ...interactionCases, ...queuedBatchCases,
-  ...workspaceCases,
   ...realCases, ...distributedCases,
 ]
 export const getCase = (id) => findCase(ALL_CASES, id)
@@ -135,9 +133,9 @@ class CaseContext {
     return this.request(requestPath, { method, body, timeoutMs })
   }
 
-  async createSpace(title = `E2E ${randomUUID()}`, { defaultAgentName = 'default-assistant' } = {}) {
-    const workspace = await createWorkspaceSpace(this, { title, defaultAgentName, userId: this.user.id })
-    return workspace.id
+  async createSpace(title = `E2E ${randomUUID()}`) {
+    const space = await createChatSpace(this, { title })
+    return space.id
   }
 
   async createUser() {

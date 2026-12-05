@@ -41,8 +41,10 @@ test('test intent: the e2e entry keeps the single-instance path by default', () 
   const singleStack = E2E_ENTRY.match(/^if \[ "\$DISTRIBUTED" != "true" \]; then\n([\s\S]*?)^fi$/m)?.[1]
   assert.ok(singleStack)
   assert.match(singleStack, /^  trap cleanup_owned_stack EXIT$/m)
-  const startups = (script) => script.match(/^\s*ensure_stack "\$REBUILD" "\$WITH_TOOLS".*$/gm) ?? []
-  assert.ok(startups(singleStack).length > 0)
+  assert.match(singleStack, /START_DAEMON="\$WITH_TOOLS"/)
+  assert.match(singleStack, /if \[ "\$REAL" = "true" \] \|\| \[ "\$WITH_UI" = "true" \]; then\n    START_DAEMON=true/)
+  const startups = (script) => script.match(/^\s*ensure_stack "\$REBUILD" "\$START_DAEMON".*$/gm) ?? []
+  assert.equal(startups(singleStack).length, 2)
   assert.deepEqual(startups(E2E_ENTRY), startups(singleStack))
 })
 
