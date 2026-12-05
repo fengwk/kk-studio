@@ -12,6 +12,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityD
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityId;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
@@ -25,6 +26,7 @@ import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStreams;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExpectedFile;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
@@ -46,8 +48,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
@@ -83,6 +89,8 @@ public final class EnvironmentDaemonServer
   private final EnvironmentConfigSource configSource;
   private final Executor configExecutor;
   private final ExecutionExitReceiptLookup exitReceiptLookup;
+  private final ExecutionCallHandler executionCallHandler;
+  private final ThreadPoolExecutor executionExecutor;
 
   private final DaemonInvocationTracker invocationTracker = new DaemonInvocationTracker();
   private final DaemonTransferCoordinator transferCoordinator;
@@ -107,6 +115,31 @@ public final class EnvironmentDaemonServer
       Executor configExecutor,
       ExecutionExitReceiptLookup exitReceiptLookup,
       Clock clock) {
+    this(
+        leaseStore,
+        configSource,
+        sessionListener,
+        updateListener,
+        ticketService,
+        settings,
+        configExecutor,
+        exitReceiptLookup,
+        clock,
+        null);
+  }
+
+  /** Creates a server with an execution-scoped CLI call handler. */
+  public EnvironmentDaemonServer(
+      DaemonLeaseStore leaseStore,
+      EnvironmentConfigSource configSource,
+      EnvironmentSessionListener sessionListener,
+      EnvironmentUpdateListener updateListener,
+      DaemonResourceTicketService ticketService,
+      Supplier<EnvironmentServerSettings> settings,
+      Executor configExecutor,
+      ExecutionExitReceiptLookup exitReceiptLookup,
+      Clock clock,
+      ExecutionCallHandler executionCallHandler) {
     this.transferCoordinator =
         new DaemonTransferCoordinator(Objects.requireNonNull(clock, "clock"));
     this.leaseStore = Objects.requireNonNull(leaseStore, "leaseStore");
@@ -120,6 +153,23 @@ public final class EnvironmentDaemonServer
     this.settingsSupplier = Objects.requireNonNull(settings, "settings");
     this.configExecutor = Objects.requireNonNull(configExecutor, "configExecutor");
     this.exitReceiptLookup = Objects.requireNonNull(exitReceiptLookup, "exitReceiptLookup");
+    this.executionCallHandler = executionCallHandler;
+    ThreadFactory executionThreads =
+        task -> {
+          Thread thread = new Thread(task, "daemon-execution-call");
+          thread.setDaemon(true);
+          return thread;
+        };
+    this.executionExecutor =
+        new ThreadPoolExecutor(
+            4,
+            4,
+            30L,
+            TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(64),
+            executionThreads,
+            new ThreadPoolExecutor.AbortPolicy());
+    executionExecutor.allowCoreThreadTimeOut(true);
   }
 
   @Override
@@ -285,6 +335,9 @@ public final class EnvironmentDaemonServer
             ticketService,
             settingsSupplier,
             exitReceiptLookup,
+            executionCallHandler,
+            executionExecutor,
+            this::isCurrentSession,
             invocationTracker,
             transferCoordinator,
             ideCoordinator,
@@ -295,6 +348,10 @@ public final class EnvironmentDaemonServer
       sessions.put(admitted.environmentId(), session);
     }
     return session;
+  }
+
+  private boolean isCurrentSession(DaemonConnectionSession session) {
+    return sessionOf(session.environmentId()) == session;
   }
 
   static Settings settingsMessage(EnvironmentServerSettings settings) {
@@ -535,6 +592,14 @@ public final class EnvironmentDaemonServer
             .setTimeoutMillis(request.timeout().toMillis())
             .setMaxOutputBytes(currentSettings.maxOutputBytes())
             .setImageInputTier(invokeImageInputTier(descriptor.id(), currentSettings));
+    Execution execution = request.execution();
+    if (execution != null) {
+      invoke.setExecution(
+          ExecutionIdentity.newBuilder()
+              .setExecutionId(execution.executionId().toString())
+              .setTurnId(execution.turnId().toString())
+              .build());
+    }
     if (request.expectedFile() != null) {
       ExpectedFile.Builder expectedFile =
           ExpectedFile.newBuilder().setPath(request.expectedFile().path());
@@ -621,6 +686,7 @@ public final class EnvironmentDaemonServer
 
   public void drain() {
     draining = true;
+    executionExecutor.shutdownNow();
     List<DaemonConnectionSession> activeSessions;
     synchronized (inventory) {
       activeSessions = new ArrayList<>(sessions.values());

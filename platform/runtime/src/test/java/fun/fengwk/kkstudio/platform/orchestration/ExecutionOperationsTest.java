@@ -1,0 +1,173 @@
+package fun.fengwk.kkstudio.platform.orchestration;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import tools.jackson.databind.ObjectMapper;
+
+import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
+import fun.fengwk.kkstudio.harness.runtime.HarnessRuntime;
+import fun.fengwk.kkstudio.harness.runtime.store.testing.StoreTestSupport;
+import fun.fengwk.kkstudio.platform.catalog.AgentAccessQuery;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.AssetKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
+import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.Placement;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+class ExecutionOperationsTest {
+  private static final UUID ACTOR = UUID.randomUUID();
+  private static final UUID AGENT = UUID.randomUUID();
+  private static final UUID AGENT_OWNER = UUID.randomUUID();
+  private static final UUID SESSION = UUID.randomUUID();
+  private static final UUID ROOT = UUID.randomUUID();
+  private static final UUID SPACE = UUID.randomUUID();
+  private static final UUID TURN = UUID.randomUUID();
+  private static final UUID EXECUTION = UUID.randomUUID();
+  private static final UUID ENVIRONMENT = UUID.randomUUID();
+  private static final String CWD = "/workspace/project";
+
+  private final ObjectProvider<HarnessRuntime> runtimes = mock(ObjectProvider.class);
+  private final HarnessRuntime runtime = mock(HarnessRuntime.class);
+  private final ChatSpaceAccess access = mock(ChatSpaceAccess.class);
+  private final AgentAccessQuery agents = mock(AgentAccessQuery.class);
+  private final ChatSpaceDirectoryInputs directory = mock(ChatSpaceDirectoryInputs.class);
+  private final ChatSpaceRelations spaces = mock(ChatSpaceRelations.class);
+  private final ObjectMapper json = new ObjectMapper();
+  private HarnessExecutionLookup lookup;
+  private ExecutionOperations operations;
+
+  @BeforeEach
+  void setUp() {
+    when(runtimes.getIfAvailable()).thenReturn(runtime);
+    lookup = new HarnessExecutionLookup(runtimes, access, agents);
+    operations =
+        new ExecutionOperations(
+            lookup, List.of(new ExecutionEnvironmentList(directory, spaces, json)));
+    when(runtime.findActiveToolExecution(EXECUTION)).thenReturn(Optional.of(activeToolExecution()));
+    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)));
+    when(access.canUseEnv(ACTOR, ENVIRONMENT, SPACE)).thenReturn(true);
+    when(agents.find(AGENT))
+        .thenReturn(Optional.of(new AssetAccessState(AGENT_OWNER, false, true)));
+    when(access.canUseAgent(ACTOR, AGENT, SPACE)).thenReturn(true);
+  }
+
+  @Test
+  void looksUpSameExecutionAndDispatchesOnlyForMatchingSourceAndTurn() {
+    ExecutionCall request = call(TURN, ENVIRONMENT.toString(), "env.list");
+    when(directory.environmentCandidates()).thenReturn(List.of());
+
+    var result = operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request);
+
+    assertTrue(result.hasResultJson());
+    assertEquals("{\"environments\":[]}", result.getResultJson());
+    verify(runtime).findActiveToolExecution(EXECUTION);
+
+    var wrongSource = operations.handle(EnvironmentId.parse(UUID.randomUUID().toString()), request);
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongSource.getErrorCode());
+
+    var wrongTurn =
+        operations.handle(
+            EnvironmentId.parse(ENVIRONMENT.toString()),
+            call(UUID.randomUUID(), ENVIRONMENT.toString(), "env.list"));
+    assertEquals(ExecutionErrorCode.EXECUTION_FORBIDDEN, wrongTurn.getErrorCode());
+  }
+
+  @Test
+  void actorLosingVisibilityOnTheNextLookupIsDenied() {
+    when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
+        .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());
+    ExecutionCall request = call(TURN, ENVIRONMENT.toString(), "env.list");
+    when(directory.environmentCandidates()).thenReturn(List.of());
+
+    assertTrue(
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request).hasResultJson());
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_FORBIDDEN,
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), request).getErrorCode());
+  }
+
+  @Test
+  void rejectsUnavailableOperationsAndInvalidArgumentsAfterAuthorization() {
+    ExecutionCall unavailable = call(TURN, ENVIRONMENT.toString(), "space.inspect");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE,
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), unavailable).getErrorCode());
+
+    ExecutionCall invalid = call(TURN, ENVIRONMENT.toString(), "env.list", "unexpected");
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS,
+        operations.handle(EnvironmentId.parse(ENVIRONMENT.toString()), invalid).getErrorCode());
+  }
+
+  @Test
+  void environmentListIncludesOnlyOwnedOrSharedCandidatesAndRetainsOnlineState() throws Exception {
+    UUID owned = UUID.randomUUID();
+    UUID shared = UUID.randomUUID();
+    UUID privateToOther = UUID.randomUUID();
+    // Sharing is checked against the actual candidate owner rather than a caller-supplied owner.
+    UUID sharedOwner = UUID.randomUUID();
+    when(directory.environmentCandidates())
+        .thenReturn(
+            List.of(
+                new ChatSpaceDirectoryInputs.Environment(owned, "owned", ACTOR, false),
+                new ChatSpaceDirectoryInputs.Environment(shared, "shared", sharedOwner, true),
+                new ChatSpaceDirectoryInputs.Environment(
+                    privateToOther, "private", UUID.randomUUID(), true)));
+    when(spaces.shared(SPACE, AssetKind.ENVIRONMENT, shared, sharedOwner)).thenReturn(true);
+
+    var result =
+        operations.handle(
+            EnvironmentId.parse(ENVIRONMENT.toString()),
+            call(TURN, ENVIRONMENT.toString(), "env.list"));
+    var values = json.readTree(result.getResultJson()).get("environments");
+
+    assertEquals(2, values.size());
+    assertEquals("owned", values.get(0).get("name").asString());
+    assertFalse(values.get(0).get("online").asBoolean());
+    assertEquals("shared", values.get(1).get("name").asString());
+    assertTrue(values.get(1).get("online").asBoolean());
+    assertFalse(result.hasErrorCode());
+  }
+
+  private static ActiveToolExecution activeToolExecution() {
+    var settings = StoreTestSupport.branchSettings();
+    var identity =
+        new TurnIdentity(
+            TURN,
+            ACTOR,
+            new TurnIdentity.AgentSnapshot(AGENT, AGENT_OWNER, "v1", "builtin", settings, "{}"),
+            new TurnIdentity.Placement(ENVIRONMENT, CWD),
+            "chat-space-member",
+            UUID.randomUUID());
+    return new ActiveToolExecution(
+        identity, SESSION, ROOT, EnvironmentId.parse(ENVIRONMENT.toString()));
+  }
+
+  private static ExecutionCall call(
+      UUID turn, String environment, String operation, String... args) {
+    return ExecutionCall.newBuilder()
+        .setExecution(
+            ExecutionIdentity.newBuilder()
+                .setExecutionId(EXECUTION.toString())
+                .setTurnId(turn.toString()))
+        .setOperation(operation)
+        .addAllArgs(List.of(args))
+        .build();
+  }
+}

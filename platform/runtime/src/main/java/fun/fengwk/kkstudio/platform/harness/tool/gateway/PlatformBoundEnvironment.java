@@ -10,6 +10,8 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityD
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilitySendUncertainException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityTerminationCause;
@@ -40,18 +42,21 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
   private final String modelCallId;
   private final ExpectedFile expectedFile;
   private final ToolGateway.RemoteExecutionObserver remoteExecutions;
+  private final UUID turnId;
 
   PlatformBoundEnvironment(
       EnvironmentId environmentId,
       EnvironmentCapabilityTransport capabilityTransport,
       String modelCallId,
       ExpectedFile expectedFile,
-      ToolGateway.RemoteExecutionObserver remoteExecutions) {
+      ToolGateway.RemoteExecutionObserver remoteExecutions,
+      UUID turnId) {
     this.environmentId = Objects.requireNonNull(environmentId, "environmentId");
     this.capabilityTransport = Objects.requireNonNull(capabilityTransport, "capabilityTransport");
     this.modelCallId = Objects.requireNonNull(modelCallId, "modelCallId");
     this.expectedFile = expectedFile;
     this.remoteExecutions = Objects.requireNonNull(remoteExecutions, "remoteExecutions");
+    this.turnId = turnId;
   }
 
   @Override
@@ -86,7 +91,10 @@ final class PlatformBoundEnvironment implements BoundEnvironment {
             new EnvironmentCapabilityCall(
                 remoteExecutionId.toString(), request.call().argumentsJson()),
             request.timeout(),
-            expectedFile);
+            expectedFile,
+            turnId != null && EnvironmentCapabilityIds.PROCESS_EXEC.equals(capability.id())
+                ? new Execution(remoteExecutionId, turnId)
+                : null);
     CompletableFuture<EnvironmentCapabilityResult> terminal = new CompletableFuture<>();
     EnvironmentCapabilityExecutionListener listener =
         listener(terminal, progress, remoteExecutionId);

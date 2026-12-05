@@ -41,6 +41,8 @@ enum MessageType {
   reserved "RESOURCE_DOWNLOAD_REQUEST", "RESOURCE_DOWNLOAD_TICKET";
   ENVIRONMENT_CONFIG = 27;
   EXECUTION_EXIT_ACK = 28;
+  EXECUTION_CALL = 40;
+  EXECUTION_RESULT = 41;
 }
 
 enum ImageInputTier {
@@ -137,6 +139,8 @@ message Envelope {
     Error error = 27;
     EnvironmentConfig environment_config = 30;
     ExecutionExitAck execution_exit_ack = 31;
+    ExecutionCall execution_call = 40;
+    ExecutionResult execution_result = 41;
   }
   reserved 28, 29;
   reserved "resource_download_request", "resource_download_ticket";
@@ -244,6 +248,35 @@ message Invoke {
   optional ExpectedFile expected_file = 4;
   optional int64 max_output_bytes = 5;
   optional ImageInputTier image_input_tier = 6;
+  ExecutionIdentity execution = 40;
+}
+
+// Studio vouches for this identity on INVOKE; local IPC bearers never cross control.
+message ExecutionIdentity {
+  string execution_id = 1;
+  string turn_id = 2;
+}
+
+// Envelope invocation_id correlates calls and results, independently of the execution ID.
+message ExecutionCall {
+  ExecutionIdentity execution = 1;
+  string operation = 2;
+  repeated string args = 3;
+}
+
+message ExecutionResult {
+  oneof outcome {
+    string result_json = 1;
+    ExecutionErrorCode error_code = 2;
+  }
+}
+
+enum ExecutionErrorCode {
+  EXECUTION_ERROR_CODE_UNSPECIFIED = 0;
+  EXECUTION_FORBIDDEN = 1;
+  EXECUTION_UNAVAILABLE = 2;
+  EXECUTION_INVALID_ARGUMENTS = 3;
+  EXECUTION_FAILED = 4;
 }
 
 message ExpectedFile {

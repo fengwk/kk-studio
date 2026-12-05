@@ -686,7 +686,66 @@ class ControlProtocolCodecTest {
         ControlProtocolException.class, () -> ControlProtocolCodec.decodeBinary(new byte[] {0x0a}));
   }
 
-  /** Java 构造结果必须与 TS 生成的共享 golden 逐字节一致。 */
+  /** EXECUTION_CALL/RESULT 与 optional INVOKE 身份按 Go validator 契约校验。 */
+  @Test
+  void validatesExecutionWireMessagesAndOptionalInvokeIdentity() {
+    assertDoesNotThrow(
+        () -> ControlProtocolValidator.validate(ControlProtocolFixtures.executionCallEnvelope()));
+    assertDoesNotThrow(
+        () -> ControlProtocolValidator.validate(ControlProtocolFixtures.executionResultEnvelope()));
+
+    Envelope call = ControlProtocolFixtures.executionCallEnvelope();
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                call.toBuilder()
+                    .setExecutionCall(
+                        call.getExecutionCall().toBuilder().setOperation("arbitrary.call"))
+                    .build()));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                call.toBuilder()
+                    .setExecutionCall(call.getExecutionCall().toBuilder().clearExecution())
+                    .build()));
+
+    Envelope result = ControlProtocolFixtures.executionResultEnvelope();
+    assertThrows(
+        ControlProtocolException.class,
+        () -> ControlProtocolValidator.validate(result.toBuilder().setInvocationId("").build()));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                result.toBuilder()
+                    .setExecutionResult(ExecutionResult.getDefaultInstance())
+                    .build()));
+
+    Envelope invoke = ControlProtocolFixtures.invokeEnvelope();
+    Invoke scoped =
+        invoke.getInvoke().toBuilder()
+            .setCapabilityId("process.exec")
+            .clearExpectedFile()
+            .setExecution(
+                ExecutionIdentity.newBuilder()
+                    .setExecutionId(ControlProtocolFixtures.EXECUTION_ID)
+                    .setTurnId(ControlProtocolFixtures.TURN_ID))
+            .build();
+    assertDoesNotThrow(
+        () -> ControlProtocolValidator.validate(invoke.toBuilder().setInvoke(scoped).build()));
+    assertThrows(
+        ControlProtocolException.class,
+        () ->
+            ControlProtocolValidator.validate(
+                invoke.toBuilder()
+                    .setInvoke(
+                        scoped.toBuilder().setExecution(ExecutionIdentity.getDefaultInstance()))
+                    .build()));
+  }
+
+  /** Java 构造结果必须与共享 Go golden 逐字节一致。 */
   @Test
   void encodesFixtureMessagesToSharedGolden() throws IOException {
     Envelope settings =
@@ -731,6 +790,12 @@ class ControlProtocolCodecTest {
     assertArrayEquals(
         ControlProtocolFixtures.golden("invoke.bin"),
         ControlProtocolCodec.encodeBinary(ControlProtocolFixtures.invokeEnvelope()));
+    assertArrayEquals(
+        ControlProtocolFixtures.golden("execution-call.bin"),
+        ControlProtocolCodec.encodeBinary(ControlProtocolFixtures.executionCallEnvelope()));
+    assertArrayEquals(
+        ControlProtocolFixtures.golden("execution-result.bin"),
+        ControlProtocolCodec.encodeBinary(ControlProtocolFixtures.executionResultEnvelope()));
     assertArrayEquals(
         ControlProtocolFixtures.golden("completed.bin"),
         ControlProtocolCodec.encodeBinary(ControlProtocolFixtures.completedEnvelope()));

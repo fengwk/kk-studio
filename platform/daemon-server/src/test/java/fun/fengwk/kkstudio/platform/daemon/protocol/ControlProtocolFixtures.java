@@ -10,6 +10,8 @@ final class ControlProtocolFixtures {
   static final String ENVIRONMENT_ID = "3f2a9c1e-7b4d-4e2a-9c6f-1a2b3c4d5e6f";
   static final String DAEMON_INSTANCE_ID = "a1a1a1a1-b2b2-4c3c-8d4d-e5e5e5e5e5e5";
   static final String INVOCATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  static final String EXECUTION_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  static final String TURN_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
   static final String CAPABILITY_ID = "fs.edit";
   static final String ARGUMENTS_JSON =
       "{\"path\":\"src/main/java/App.java\",\"exponent\":1e-7,"
@@ -28,6 +30,8 @@ final class ControlProtocolFixtures {
 
   static final String[] GOLDEN_NAMES = {
     "invoke.bin",
+    "execution-call.bin",
+    "execution-result.bin",
     "completed.bin",
     "execution-exited.bin",
     "settings.bin",
@@ -84,6 +88,27 @@ final class ControlProtocolFixtures {
                     .setImageInputTier(ImageInputTier.P720)
                     .setExpectedFile(
                         ExpectedFile.newBuilder().setPath(EXPECTED_PATH).setSha256(SHA_A))));
+  }
+
+  static Envelope executionCallEnvelope() {
+    return envelope(
+        MessageType.EXECUTION_CALL,
+        Envelope.newBuilder()
+            .setExecutionCall(
+                ExecutionCall.newBuilder()
+                    .setExecution(
+                        ExecutionIdentity.newBuilder()
+                            .setExecutionId(EXECUTION_ID)
+                            .setTurnId(TURN_ID))
+                    .setOperation("env.list")
+                    .addArgs("--json")));
+  }
+
+  static Envelope executionResultEnvelope() {
+    return envelope(
+        MessageType.EXECUTION_RESULT,
+        Envelope.newBuilder()
+            .setExecutionResult(ExecutionResult.newBuilder().setResultJson("{\"items\":[]}")));
   }
 
   static Envelope completedEnvelope() {

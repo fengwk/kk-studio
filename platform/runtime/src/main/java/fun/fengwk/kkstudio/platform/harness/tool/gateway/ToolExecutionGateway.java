@@ -234,15 +234,16 @@ public final class ToolExecutionGateway implements ToolGateway {
                     EDIT_REVIEW_REQUIRED_NEXT_ACTION)));
       }
 
+      ToolGateway.ExecutionScope scope = execution.scope();
       BoundEnvironment boundEnvironment =
           binding.environmentId() != null
               ? remoteExecution.bind(
                   binding.environmentId(),
                   execution.request().call().id(),
                   execution.expectedFile(),
-                  execution.remoteExecutions())
+                  execution.remoteExecutions(),
+                  scope.turnId())
               : null;
-      ToolGateway.ExecutionScope scope = execution.scope();
       ToolExecutionContext context =
           new ToolExecutionContext(
               execution.invocationId(),

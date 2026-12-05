@@ -39,6 +39,11 @@ func (r *Runtime) handleWithIDEContext(ctx, ideCtx context.Context, active *acti
 			return errors.New("resource ticket requires a READY bound connection")
 		}
 		return r.routeResourceTicket(active, e)
+	case protocol.MessageType_EXECUTION_RESULT:
+		if !ready {
+			return errors.New("execution result requires a READY bound connection")
+		}
+		return r.handleExecutionResult(active, e)
 	case protocol.MessageType_IDE_COMMAND:
 		if !ready {
 			return r.sendBoundError(e.InvocationId, "IDE command requires a READY bound connection")

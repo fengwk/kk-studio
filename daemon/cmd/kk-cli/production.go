@@ -12,6 +12,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/capability"
 	"github.com/fengwk/kk-studio/daemon/internal/coding"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/ide"
 	"github.com/fengwk/kk-studio/daemon/internal/lsp"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
@@ -24,10 +25,14 @@ import (
 )
 
 type productionRuntime struct {
-	updateRunner update.Runner
-	token        string
-	studioKey    string
-	studioOrigin string
+	updateRunner        update.Runner
+	token               string
+	studioKey           string
+	studioOrigin        string
+	executionRegistry   *executionipc.Registry
+	executionIPCAddress string
+	executionForwarder  *executionForwarder
+	cliExecutable       string
 }
 
 func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig, startSupervision func(*error) (native.UpdateSupervisor, func(), error)) (runErr error) {
@@ -97,6 +102,9 @@ func (r productionRuntime) run(ctx context.Context, initial config.DaemonConfig,
 		return err
 	}
 	resourceControl.runtime = core
+	if r.executionForwarder != nil {
+		r.executionForwarder.attach(core)
+	}
 	if err := core.Run(ctx); err != nil {
 		return productionFailure("daemon runtime execution failed", err)
 	}
@@ -255,6 +263,9 @@ func (r productionRuntime) assembleRuntime(initial config.DaemonConfig, assembly
 		InvocationJournalPath: filepath.Join(initial.DataDir, "runtime-invocations.json"),
 		Update:                updateRunner,
 		IDE:                   assembly.ideService,
+		ExecutionRegistry:     r.executionRegistry,
+		ExecutionIPCAddress:   r.executionIPCAddress,
+		CLIExecutable:         r.cliExecutable,
 		ReportError:           func(err error) { slog.Error("daemon runtime operation failed", "error", err) },
 	})
 	if err != nil {

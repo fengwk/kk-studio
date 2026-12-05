@@ -1,0 +1,101 @@
+//go:build linux || darwin
+
+package main
+
+import (
+	"context"
+	"net"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/fengwk/kk-studio/daemon/internal/coding"
+	"github.com/fengwk/kk-studio/daemon/internal/config"
+	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
+	"github.com/fengwk/kk-studio/daemon/internal/native"
+	"github.com/fengwk/kk-studio/daemon/internal/protocol"
+	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
+)
+
+// Java owns one authenticated-session fixture; this peer uses the real runtime, IPC and shell.
+func TestExecutionControlPeer(t *testing.T) {
+	address := os.Getenv("KK_EXECUTION_TEST_CONTROL")
+	if address == "" {
+		t.Skip("run with the Java execution control interop test")
+	}
+	binary := os.Getenv("KK_EXECUTION_TEST_CLI")
+	environment := os.Getenv("KK_EXECUTION_TEST_ENVIRONMENT")
+	data := t.TempDir()
+	storage, err := temp.Open(data, environment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	processes, err := native.NewSupervisor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer processes.Close(context.Background())
+	host, err := daemonruntime.DetectHostInfo()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	registry := new(executionipc.Registry)
+	forwarder := new(executionForwarder)
+	ipc, err := executionipc.Listen(registry, forwarder.call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ipc.Close()
+	connected := false
+	core, err := daemonruntime.NewRuntime(daemonruntime.RuntimeOptions{
+		EnvironmentID: environment, HostInfo: host, DaemonVersion: config.DaemonVersion,
+		Connections: connectionFactory(func(ctx context.Context, _ daemonruntime.ControlObserver) (daemonruntime.Connection, error) {
+			if connected {
+				cancel()
+				return nil, ctx.Err()
+			}
+			connected = true
+			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+			if err != nil {
+				return nil, err
+			}
+			deadline, _ := ctx.Deadline()
+			_ = conn.SetDeadline(deadline)
+			return executionInteropConnection{conn}, nil
+		}),
+		ApplyConfig: func(context.Context, int64, *protocol.DaemonConfiguration) (config.DaemonConfig, error) {
+			return config.DaemonConfig{DataDir: data}, nil
+		},
+		Processes: processes, Capabilities: coding.Provider{Temp: storage}.Capabilities(),
+		ExecutionRegistry: registry, ExecutionIPCAddress: ipc.Addr(), CLIExecutable: binary,
+		ReportError: func(err error) { t.Logf("control: %v", err) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	forwarder.attach(core)
+	if err := core.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type executionInteropConnection struct{ net.Conn }
+
+func (c executionInteropConnection) Send(_ context.Context, message *protocol.Envelope) error {
+	payload, err := protocol.MarshalEnvelope(message)
+	if err != nil {
+		return err
+	}
+	return protocol.WriteFrame(c.Conn, payload)
+}
+
+func (c executionInteropConnection) Receive(context.Context) (*protocol.Envelope, error) {
+	payload, err := protocol.ReadFrame(c.Conn)
+	if err != nil {
+		return nil, err
+	}
+	return protocol.UnmarshalEnvelope(payload)
+}

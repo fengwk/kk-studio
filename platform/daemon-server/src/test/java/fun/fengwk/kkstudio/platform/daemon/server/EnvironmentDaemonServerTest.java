@@ -51,6 +51,7 @@ import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityD
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionHandle;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionListener;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest;
+import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityExecutionRequest.Execution;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityFailedException;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityIds;
 import fun.fengwk.kkstudio.harness.environment.capability.EnvironmentCapabilityResult;
@@ -66,7 +67,11 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonUpdateProgress;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlFraming;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExited;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionIdentity;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeAction;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeCommand;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeLease;
@@ -120,6 +125,140 @@ import java.util.logging.Logger;
  * 同实例重连以相同 invocationId 重放；不同实例接管与调用方 expire 才产生终态。
  */
 class EnvironmentDaemonServerTest {
+
+  /** 测试意图：只有 process.exec 执行请求会把执行身份带入 daemon INVOKE；旧式调用仍保持未 scoped。 */
+  @Test
+  void processExecInvokeCarriesOptionalExecutionIdentity() {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("invoke-execution-identity");
+    Execution execution = new Execution(UUID.randomUUID(), UUID.randomUUID());
+    EnvironmentCapabilityExecutionRequest request =
+        new EnvironmentCapabilityExecutionRequest(
+            processExecDescriptor(),
+            new EnvironmentCapabilityCall(
+                CALL_ONE.toString(), "{\"command\":\"pwd\",\"workdir\":\"/srv/repo\"}"),
+            Duration.ofSeconds(5),
+            execution);
+
+    fixture.server.invoke(ENVIRONMENT_ID, request, new RecordingListener());
+
+    Envelope invoke = channel.lastEnvelope();
+    assertEquals(
+        execution.executionId().toString(), invoke.getInvoke().getExecution().getExecutionId());
+    assertEquals(execution.turnId().toString(), invoke.getInvoke().getExecution().getTurnId());
+    assertThrows(NullPointerException.class, () -> new Execution(null, execution.turnId()));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new EnvironmentCapabilityExecutionRequest(
+                descriptor(),
+                new EnvironmentCapabilityCall(CALL_TWO.toString(), "{\"path\":\"README.md\"}"),
+                Duration.ofSeconds(5),
+                execution));
+  }
+
+  /** 测试意图：READY 会话接收执行调用后在线程池外处理并返回同 invocationId 的结构化结果。 */
+  @Test
+  void executionCallRunsOutsideSessionGateAndReturnsStructuredResult() throws Exception {
+    CountDownLatch handled = new CountDownLatch(1);
+    Fixture fixture =
+        new Fixture(
+            Runnable::run,
+            Clock.systemUTC(),
+            (environmentId, call) -> {
+              assertEquals(ENVIRONMENT_ID, environmentId);
+              assertEquals("env.list", call.getOperation());
+              handled.countDown();
+              return ExecutionResult.newBuilder().setResultJson("{}").build();
+            });
+    FakeControlChannel channel = fixture.connectReady("execution-call");
+    Envelope call = executionCallEnvelope(CALL_ONE.toString());
+
+    fixture.receive(channel, call);
+
+    assertTrue(handled.await(2, TimeUnit.SECONDS));
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (channel.countOf(MessageType.EXECUTION_RESULT) == 0 && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+    List<Envelope> results =
+        channel.envelopes().stream()
+            .filter(envelope -> envelope.getMessageType() == MessageType.EXECUTION_RESULT)
+            .toList();
+    assertEquals(1, results.size());
+    assertEquals(CALL_ONE.toString(), results.getFirst().getInvocationId());
+    assertEquals("{}", results.getFirst().getExecutionResult().getResultJson());
+    assertFalse(channel.closed());
+  }
+
+  /** 测试意图：兼容的旧构造器没有 handler 时对有效请求 fail-closed，并用 unavailable 回执回答。 */
+  @Test
+  void executionCallWithoutHandlerReturnsUnavailable() throws Exception {
+    Fixture fixture = new Fixture();
+    FakeControlChannel channel = fixture.connectReady("execution-call-no-handler");
+
+    fixture.receive(channel, executionCallEnvelope(CALL_ONE.toString()));
+    long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+    while (channel.countOf(MessageType.EXECUTION_RESULT) == 0 && System.nanoTime() < deadline) {
+      Thread.sleep(10);
+    }
+
+    Envelope result =
+        channel.envelopes().stream()
+            .filter(envelope -> envelope.getMessageType() == MessageType.EXECUTION_RESULT)
+            .findFirst()
+            .orElseThrow();
+    assertEquals(
+        ExecutionErrorCode.EXECUTION_UNAVAILABLE, result.getExecutionResult().getErrorCode());
+  }
+
+  /** 测试意图：旧连接中的阻塞处理器完成后不得向已接管 Environment 的新连接发布结果。 */
+  @Test
+  void executionCallFromReplacedConnectionCannotPublishResult() throws Exception {
+    CountDownLatch entered = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Fixture fixture =
+        new Fixture(
+            Runnable::run,
+            Clock.systemUTC(),
+            (environmentId, call) -> {
+              entered.countDown();
+              try {
+                if (!release.await(2, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("handler timed out");
+                }
+              } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(error);
+              }
+              return ExecutionResult.newBuilder().setResultJson("{} ").build();
+            });
+    FakeControlChannel oldChannel = fixture.connectReady("execution-call-old");
+    fixture.receive(oldChannel, executionCallEnvelope(CALL_ONE.toString()));
+    assertTrue(entered.await(2, TimeUnit.SECONDS));
+
+    FakeControlChannel newChannel = fixture.reconnectReady("execution-call-new");
+    release.countDown();
+    Thread.sleep(100);
+
+    assertEquals(0, oldChannel.countOf(MessageType.EXECUTION_RESULT));
+    assertEquals(0, newChannel.countOf(MessageType.EXECUTION_RESULT));
+  }
+
+  private static Envelope executionCallEnvelope(String invocationId) {
+    return Envelope.newBuilder()
+        .setMessageType(MessageType.EXECUTION_CALL)
+        .setEnvironmentId(ENVIRONMENT_ID.value().toString())
+        .setInvocationId(invocationId)
+        .setExecutionCall(
+            ExecutionCall.newBuilder()
+                .setExecution(
+                    ExecutionIdentity.newBuilder()
+                        .setExecutionId(UUID.randomUUID().toString())
+                        .setTurnId(UUID.randomUUID().toString()))
+                .setOperation("env.list"))
+        .build();
+  }
 
   /** 测试用 SHA-256 摘要：{@code "abc"} 的标准摘要。 */
   private static final String SHA_A =

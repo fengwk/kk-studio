@@ -16,6 +16,10 @@ func validateMessage(e *Envelope) error {
 		return validateRuntimeStatus(x.RuntimeStatus)
 	case *Envelope_Invoke:
 		return validateInvoke(x.Invoke)
+	case *Envelope_ExecutionCall:
+		return validateExecutionCall(x.ExecutionCall)
+	case *Envelope_ExecutionResult:
+		return validateExecutionResult(x.ExecutionResult)
 	case *Envelope_Started:
 		if x.Started.Replayed != nil && !x.Started.GetReplayed() {
 			return invalid("started.replayed must be true when present")
@@ -68,6 +72,53 @@ func validateSettings(s *Settings) error {
 	}
 	if b.TemporaryResourceCleanupIntervalSeconds == nil || b.GetTemporaryResourceCleanupIntervalSeconds() <= 0 {
 		return invalid("settings.resourceBudgets.temporaryResourceCleanupIntervalSeconds must be positive")
+	}
+	return nil
+}
+
+func validateExecutionIdentity(v *ExecutionIdentity, path string) error {
+	if v == nil {
+		return invalid(path + " is required")
+	}
+	if !canonicalUUID.MatchString(v.ExecutionId) || !canonicalUUID.MatchString(v.TurnId) {
+		return invalid(path + " requires canonical executionId and turnId UUIDs")
+	}
+	return nil
+}
+
+func validateExecutionCall(v *ExecutionCall) error {
+	if err := validateExecutionIdentity(v.Execution, "executionCall.execution"); err != nil {
+		return err
+	}
+	switch v.GetOperation() {
+	case "space.inspect", "session.history", "session.export", "env.list", "env.cp", "env.exec", "mcp.list", "mcp.call", "plugin.list", "plugin.call":
+	default:
+		return invalid("executionCall.operation is not allowed")
+	}
+	if len(v.Args) > 256 {
+		return invalid("executionCall.args exceeds its limit")
+	}
+	for _, arg := range v.Args {
+		if utf16Length(arg) > 4096 || hasControl(arg) {
+			return invalid("executionCall.args contains an invalid argument")
+		}
+	}
+	return nil
+}
+
+func validateExecutionResult(v *ExecutionResult) error {
+	if v.GetOutcome() == nil {
+		return invalid("executionResult.outcome is required")
+	}
+	switch outcome := v.GetOutcome().(type) {
+	case *ExecutionResult_ResultJson:
+		return jsonField(outcome.ResultJson, "executionResult.resultJson", MaxFrameSize, true)
+	case *ExecutionResult_ErrorCode:
+		if outcome.ErrorCode < ExecutionErrorCode_EXECUTION_FORBIDDEN || outcome.ErrorCode > ExecutionErrorCode_EXECUTION_FAILED {
+			return invalid("executionResult.errorCode is invalid")
+		}
+	default:
+		return invalid("executionResult.outcome is invalid")
 	}
 	return nil
 }
@@ -133,6 +184,14 @@ func validateInvoke(v *Invoke) error {
 	}
 	if v.MaxOutputBytes != nil && (v.GetMaxOutputBytes() < 0 || v.GetMaxOutputBytes() > maxSafeInteger) {
 		return invalid("invoke.maxOutputBytes must be a non-negative safe integer")
+	}
+	if v.Execution != nil {
+		if v.GetCapabilityId() != "process.exec" {
+			return invalid("invoke.execution is only valid for process.exec")
+		}
+		if err := validateExecutionIdentity(v.Execution, "invoke.execution"); err != nil {
+			return err
+		}
 	}
 	if v.ExpectedFile != nil {
 		capabilityID := v.GetCapabilityId()

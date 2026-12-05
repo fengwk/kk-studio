@@ -35,7 +35,7 @@ Studio 在数据库中维护内建账号（`studio_user`）和登录会话（`lo
 
 ## 点对点中转授权
 
-`RelayGrants` 在发起端所在节点签发 30 秒有效的单次许可。浏览器须有 `canUseEnv` 资格，许可绑定当前登录用户、物理连接、标签页公钥、可选 ChatSpace 和目标 Daemon 的 READY 实例、公钥与路由代次，只准许 `file`。Daemon 签发入口从 `ExecutionLookup` 回读原执行的 Actor、空间和源 Daemon，再复核双方 Environment 的使用资格；未装配执行解析时不签发。
+`RelayGrants` 在发起端所在节点签发 30 秒有效的单次许可。浏览器须有 `canUseEnv` 资格，许可绑定当前登录用户、物理连接、标签页公钥、可选 ChatSpace 和目标 Daemon 的 READY 实例、公钥与路由代次，只准许 `file`。Daemon 签发入口使用与 `kk-cli` 相同的 `ExecutionLookup` 复核原执行，并检查源 Daemon 的当前 READY 路由和 Actor 对目标 Environment 的资格。
 
 票据由随机 32 字节秘密与其 SHA-256 引用组成。Studio 为匹配的外层 `relay` 预留引用一次，目标 Daemon 在内层 Noise 的首个受保护 `AUTH` 中校验并消费秘密；已受理的中转持续复核授权。承载与集群转发见 [Web](web.md#点对点中转)。
 
@@ -278,6 +278,17 @@ subscriber 独立围栏保证关闭后不再回调，用户回调在全局锁外
 | `fun.fengwk.kkstudio.platform.daemon.server` | 会话、调用、transfer、IDE 通道与围栏裁决；外部 I/O 通过 transport、lease、registration、ticket 端口接入，不引入产品 DTO 或框架 |
 | `fun.fengwk.kkstudio.platform.daemon.ide` | IDE 请求/响应语义与受控 HTTP/WebSocket 数据面的应用边界 |
 | `fun.fengwk.kkstudio.platform.daemon.transport` | Mux Noise WebSocket 会话、唯一 `control` 流及 IDE 流传输；IDE 流按有界 Protobuf 参数头定界，响应状态与头、原始响应字节和 FIN 由应用协议表达 |
+
+### 执行期 CLI 转发
+
+Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一请求 UUID 返回 `EXECUTION_RESULT`（41），
+内容为 JSON 对象或结构化错误码。请求只携带执行 ID、回合 ID、操作名和参数；源 Environment 取自认证会话，
+不接受额外的 Actor 或 ChatSpace 身份。
+
+`ExecutionLookup.find(UUID)` 从仍活跃的 Builtin `bash` 退出账本和 Tool Invocation 读取冻结回合身份，
+在读快照内按会话放置与当前成员、Agent 和 Environment 使用资格复核 Actor。未知、已停止、已退出或失去资格的执行返回空。
+`ExecutionOperations` 比对源 Environment 和回合 ID 后按操作名分发。操作通过 `ExecutionOperations.Operation` Spring Bean 注册，
+`env.list` 仅列出当前 Actor 自有或共享到当前空间的可用 Environment，在线状态由 READY 租约判定。
 
 ## 待处理交互
 

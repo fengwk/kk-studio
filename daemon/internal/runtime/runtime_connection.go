@@ -268,6 +268,7 @@ func (r *Runtime) dropConnection(active *activeConnection) error {
 	r.bound = false
 	r.ready = false
 	r.mu.Unlock()
+	r.cancelExecutionCalls(active)
 	r.gate.Clear()
 	return active.connection.Close()
 }

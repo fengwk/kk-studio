@@ -27,7 +27,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.Work;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
-import fun.fengwk.kkstudio.harness.tool.TurnMediaCapabilities;
 
 import java.time.Instant;
 import java.util.List;
@@ -170,17 +169,19 @@ final class ToolPrepare {
                         new IllegalStateException(
                             "thread " + thread.id() + " lost its execution root " + rootThreadId))
                 .sessionId();
+    TurnStartPayload start = frozenTurnStart(tx, thread, tool);
     return new ExecutionScope(
         thread.id(),
         thread.sessionId(),
         rootThreadId,
         rootSessionId,
         tool.assistantEntryId(),
-        frozenMediaCapabilities(tx, thread, tool));
+        start.capabilities().mediaCapabilities(),
+        start.identity() == null ? null : start.identity().turnId());
   }
 
   /** 消费者媒体能力的唯一来源是该调用 TURN_START 冻结的能力快照；绝不读取 live 模型或 Driver 私有状态。 */
-  private static TurnMediaCapabilities frozenMediaCapabilities(
+  private static TurnStartPayload frozenTurnStart(
       HarnessStore.Transaction tx, ThreadState thread, ToolInvocation tool) {
     Entry turnStart =
         tx.entries()
@@ -198,7 +199,7 @@ final class ToolPrepare {
       throw new IllegalStateException(
           "tool invocation " + tool.id() + " has no frozen turn capabilities for this thread");
     }
-    return start.capabilities().mediaCapabilities();
+    return start;
   }
 
   /**

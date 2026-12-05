@@ -61,6 +61,8 @@ public final class ControlProtocolValidator {
           MessageType.HEARTBEAT,
           MessageType.RUNTIME_STATUS,
           MessageType.INVOKE,
+          MessageType.EXECUTION_CALL,
+          MessageType.EXECUTION_RESULT,
           MessageType.STARTED,
           MessageType.PROGRESS,
           MessageType.COMPLETED,
@@ -86,6 +88,8 @@ public final class ControlProtocolValidator {
   private static final Set<MessageType> INVOCATION =
       Set.of(
           MessageType.INVOKE,
+          MessageType.EXECUTION_CALL,
+          MessageType.EXECUTION_RESULT,
           MessageType.STARTED,
           MessageType.PROGRESS,
           MessageType.COMPLETED,
@@ -136,6 +140,8 @@ public final class ControlProtocolValidator {
           ENVIRONMENT_CONFIG,
           ERROR -> validateHostPayload(envelope, messageType);
       case INVOKE,
+          EXECUTION_CALL,
+          EXECUTION_RESULT,
           STARTED,
           PROGRESS,
           COMPLETED,
@@ -195,6 +201,14 @@ public final class ControlProtocolValidator {
       case INVOKE -> {
         requirePayload(envelope, Envelope.PayloadCase.INVOKE, "INVOKE");
         validateInvoke(envelope.getInvoke());
+      }
+      case EXECUTION_CALL -> {
+        requirePayload(envelope, Envelope.PayloadCase.EXECUTION_CALL, "EXECUTION_CALL");
+        validateExecutionCall(envelope.getExecutionCall());
+      }
+      case EXECUTION_RESULT -> {
+        requirePayload(envelope, Envelope.PayloadCase.EXECUTION_RESULT, "EXECUTION_RESULT");
+        validateExecutionResult(envelope.getExecutionResult());
       }
       case STARTED -> {
         requirePayload(envelope, Envelope.PayloadCase.STARTED, "STARTED");
@@ -524,6 +538,61 @@ public final class ControlProtocolValidator {
     }
     if (invoke.hasExpectedFile()) {
       validateExpectedFile(capabilityId, invoke.getExpectedFile());
+    }
+    if (invoke.hasExecution()) {
+      if (!"process.exec".equals(capabilityId)) {
+        throw new ControlProtocolException("invoke.execution is only valid for process.exec");
+      }
+      validateExecutionIdentity(invoke.getExecution(), "invoke.execution");
+    }
+  }
+
+  private static void validateExecutionIdentity(ExecutionIdentity execution, String path) {
+    requireUuid(true, execution.getExecutionId(), path + ".executionId");
+    requireUuid(true, execution.getTurnId(), path + ".turnId");
+  }
+
+  private static void validateExecutionCall(ExecutionCall call) {
+    validateExecutionIdentity(call.getExecution(), "executionCall.execution");
+    switch (call.getOperation()) {
+      case "space.inspect",
+          "session.history",
+          "session.export",
+          "env.list",
+          "env.cp",
+          "env.exec",
+          "mcp.list",
+          "mcp.call",
+          "plugin.list",
+          "plugin.call" -> {}
+      default -> throw new ControlProtocolException("executionCall.operation is not allowed");
+    }
+    if (call.getArgsCount() > 256) {
+      throw new ControlProtocolException("executionCall.args exceeds its limit");
+    }
+    for (String argument : call.getArgsList()) {
+      requireText(true, argument, "executionCall.args", 4096, false);
+      if (argument.codePoints().anyMatch(Character::isISOControl)) {
+        throw new ControlProtocolException("executionCall.args contains an invalid argument");
+      }
+    }
+  }
+
+  private static void validateExecutionResult(ExecutionResult result) {
+    switch (result.getOutcomeCase()) {
+      case RESULT_JSON -> requireJsonObject(
+          true,
+          result.getResultJson(),
+          "executionResult.resultJson",
+          ControlFraming.MAX_MESSAGE_BYTES);
+      case ERROR_CODE -> {
+        if (result.getErrorCode() == ExecutionErrorCode.EXECUTION_ERROR_CODE_UNSPECIFIED
+            || result.getErrorCode() == ExecutionErrorCode.UNRECOGNIZED) {
+          throw new ControlProtocolException("executionResult.errorCode is invalid");
+        }
+      }
+      case OUTCOME_NOT_SET -> throw new ControlProtocolException(
+          "executionResult.outcome is required");
     }
   }
 

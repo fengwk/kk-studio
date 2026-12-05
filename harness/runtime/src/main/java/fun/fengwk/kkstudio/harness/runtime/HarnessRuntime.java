@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.ActiveToolExecution;
 import fun.fengwk.kkstudio.harness.api.CompactThreadResult;
 import fun.fengwk.kkstudio.harness.api.EntryCleanup;
 import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
@@ -191,6 +192,11 @@ public final class HarnessRuntime {
   /** Pre-reads frozen authorization for an accepted append even after the target turn has ended. */
   public Optional<TurnIdentity> findAcceptedAppendAuthorization(TurnCommand.Append append) {
     return store.readSnapshot(tx -> TurnAdmission.acceptedAppendAuthorization(tx, append));
+  }
+
+  /** Resolves one registered remote shell execution; empty means it cannot authorize an action. */
+  public Optional<ActiveToolExecution> findActiveToolExecution(UUID executionId) {
+    return store.readSnapshot(tx -> ToolExecutionQuery.find(tx, executionId));
   }
 
   /**

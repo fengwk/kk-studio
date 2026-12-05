@@ -19,14 +19,14 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
-`plugin list|call`。它们从 `KK_IPC_ADDR` 读取回环地址，从 `KK_EXECUTION_HANDLE` 读取执行句柄。客户端向
-`POST /v1/call` 发送 JSON `{operation, args}`，以 `Authorization: Bearer` 携带句柄。服务端在验证句柄及其允许
-的操作后，将执行身份与请求交给处理器；处理器收不到 bearer。未接入的操作返回暂不可用，有结果时 CLI 输出 JSON。
+`plugin list|call`。命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
+以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 只在本机校验句柄，经当前 READY `control` 流转发执行 ID、回合 ID、
+操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
-[`executionipc`](../../daemon/internal/executionipc/) 在内存中为每次执行签发随机 256 位句柄；句柄绑定执行和回合，
-不随 Daemon 重启恢复。逻辑终态、撤权或放弃等待时，运行时撤销句柄，后续请求被拒绝，在途处理器的上下文被取消。
-启动子进程时，执行环境覆盖量同时将 `kk-cli` 所在目录放在 `PATH` 最前。IPC 只提供回环上的执行授权，不隔离同一
-操作系统账号下的进程。
+Builtin `bash` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
+在内存中签发绑定该调用的随机 256 位句柄。Daemon 把回环地址和句柄注入子进程，在 Bash 登录初始化后将 `kk-cli` 所在目录置于 `PATH` 首位。
+调用返回、取消或超时即失效，并取消在途的 IPC 等待；Studio 每次独立复核执行状态和当前权限。
+IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启恢复。
 
 ## 控制会话与运行时
 

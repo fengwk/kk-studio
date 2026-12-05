@@ -2,15 +2,40 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"strings"
+	"sync"
 
 	"github.com/fengwk/kk-studio/daemon/internal/card"
 	"github.com/fengwk/kk-studio/daemon/internal/config"
 	"github.com/fengwk/kk-studio/daemon/internal/executionipc"
 	"github.com/fengwk/kk-studio/daemon/internal/native"
+	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
 )
+
+type executionForwarder struct {
+	mu      sync.RWMutex
+	runtime *daemonruntime.Runtime
+}
+
+func (f *executionForwarder) call(ctx context.Context, identity executionipc.Identity, request executionipc.Request) (json.RawMessage, error) {
+	f.mu.RLock()
+	runtime := f.runtime
+	f.mu.RUnlock()
+	if runtime == nil {
+		return nil, executionipc.ErrUnavailable
+	}
+	return runtime.ForwardExecution(ctx, identity, request)
+}
+
+func (f *executionForwarder) attach(runtime *daemonruntime.Runtime) {
+	f.mu.Lock()
+	f.runtime = runtime
+	f.mu.Unlock()
+}
 
 func startDaemon(ctx context.Context, store card.Store, selector, distribution string) error {
 	return runCard(ctx, store, selector, distribution, startProcessSupervision)
@@ -28,14 +53,23 @@ func runCard(ctx context.Context, store card.Store, selector, distribution strin
 	if err != nil {
 		return err
 	}
-	// Forwarding and execution-handle issuance are wired by the execution slices.
-	ipc, err := executionipc.Listen(new(executionipc.Registry), nil)
+	cliExecutable, err := os.Executable()
+	if err != nil {
+		return errors.New("could not resolve kk-cli executable")
+	}
+	registry := new(executionipc.Registry)
+	forwarder := new(executionForwarder)
+	ipc, err := executionipc.Listen(registry, forwarder.call)
 	if err != nil {
 		return errors.New("could not start local execution IPC")
 	}
 	defer func() { err = errors.Join(err, ipc.Close()) }()
 
-	runtime := productionRuntime{token: running.Token(), studioKey: meta.StudioPublicKey, studioOrigin: meta.StudioOrigin}
+	runtime := productionRuntime{
+		token: running.Token(), studioKey: meta.StudioPublicKey, studioOrigin: meta.StudioOrigin,
+		executionRegistry: registry, executionIPCAddress: ipc.Addr(), executionForwarder: forwarder,
+		cliExecutable: cliExecutable,
+	}
 	return runtime.run(ctx, initial, startSupervision)
 }
 

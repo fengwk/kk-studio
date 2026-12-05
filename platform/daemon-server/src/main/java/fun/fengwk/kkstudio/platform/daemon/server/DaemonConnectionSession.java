@@ -11,10 +11,14 @@ import fun.fengwk.kkstudio.platform.daemon.DaemonReadyMetadata;
 import fun.fengwk.kkstudio.platform.daemon.DaemonRuntimeSnapshot;
 import fun.fengwk.kkstudio.platform.daemon.ide.EnvironmentIdeStream;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Cancel;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolCodec;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ControlProtocolException;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Envelope;
 import fun.fengwk.kkstudio.platform.daemon.protocol.EnvironmentConfig;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionExitAck;
+import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.MessageType;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Ready;
 import fun.fengwk.kkstudio.platform.daemon.protocol.Recover;
@@ -29,7 +33,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /** 单个 Daemon 控制连接的会话状态机：实现 {@link DaemonSession}，负责入站信封分派、gate 串行化与锁外回调保序。 */
@@ -54,6 +61,9 @@ final class DaemonConnectionSession implements DaemonSession {
   private final DaemonResourceTicketService ticketService;
   private final Supplier<EnvironmentServerSettings> settingsSupplier;
   private final ExecutionExitReceiptLookup exitReceiptLookup;
+  private final ExecutionCallHandler executionCallHandler;
+  private final Executor executionExecutor;
+  private final Predicate<DaemonConnectionSession> isCurrentSession;
   private final DaemonInvocationTracker invocationTracker;
   private final DaemonTransferCoordinator transferCoordinator;
   private final DaemonIdeCoordinator ideCoordinator;
@@ -84,6 +94,9 @@ final class DaemonConnectionSession implements DaemonSession {
       DaemonResourceTicketService ticketService,
       Supplier<EnvironmentServerSettings> settingsSupplier,
       ExecutionExitReceiptLookup exitReceiptLookup,
+      ExecutionCallHandler executionCallHandler,
+      Executor executionExecutor,
+      Predicate<DaemonConnectionSession> isCurrentSession,
       DaemonInvocationTracker invocationTracker,
       DaemonTransferCoordinator transferCoordinator,
       DaemonIdeCoordinator ideCoordinator,
@@ -102,6 +115,9 @@ final class DaemonConnectionSession implements DaemonSession {
     this.ticketService = Objects.requireNonNull(ticketService, "ticketService");
     this.settingsSupplier = Objects.requireNonNull(settingsSupplier, "settingsSupplier");
     this.exitReceiptLookup = Objects.requireNonNull(exitReceiptLookup, "exitReceiptLookup");
+    this.executionCallHandler = executionCallHandler;
+    this.executionExecutor = Objects.requireNonNull(executionExecutor, "executionExecutor");
+    this.isCurrentSession = Objects.requireNonNull(isCurrentSession, "isCurrentSession");
     this.invocationTracker = Objects.requireNonNull(invocationTracker, "invocationTracker");
     this.transferCoordinator = Objects.requireNonNull(transferCoordinator, "transferCoordinator");
     this.ideCoordinator = Objects.requireNonNull(ideCoordinator, "ideCoordinator");
@@ -317,6 +333,7 @@ final class DaemonConnectionSession implements DaemonSession {
     List<Runnable> deferred = new ArrayList<>();
     RuntimeException protocolError = null;
     boolean backlogFull = false;
+    ExecutionCallWork executionCallWork = null;
 
     synchronized (gate) {
       if (callbacks.full()) {
@@ -352,6 +369,11 @@ final class DaemonConnectionSession implements DaemonSession {
               UUID invocationId = parseInvocationId(envelope);
               ideCoordinator.handleIdeResult(invocationId, envelope.getIdeResult(), this, deferred);
             }
+            case EXECUTION_CALL -> {
+              requireReady();
+              executionCallWork =
+                  new ExecutionCallWork(parseInvocationId(envelope), envelope.getExecutionCall());
+            }
             case ERROR -> handleError(envelope);
             default -> throw new ControlProtocolException(
                 "daemon must not send " + envelope.getMessageType() + " to server");
@@ -379,6 +401,81 @@ final class DaemonConnectionSession implements DaemonSession {
     if (prepared != null) {
       transferCoordinator.executeTransfer(prepared, ticketService, invocationTracker);
     }
+    if (executionCallWork != null) {
+      submitExecutionCall(executionCallWork);
+    }
+  }
+
+  private record ExecutionCallWork(UUID invocationId, ExecutionCall call) {}
+
+  private void submitExecutionCall(ExecutionCallWork work) {
+    try {
+      executionExecutor.execute(() -> handleExecutionCall(work));
+    } catch (RejectedExecutionException rejected) {
+      sendExecutionResult(
+          work.invocationId(), executionFailure(ExecutionErrorCode.EXECUTION_UNAVAILABLE));
+    }
+  }
+
+  private void handleExecutionCall(ExecutionCallWork work) {
+    if (!executionSessionActive()) {
+      return;
+    }
+    if (executionCallHandler == null) {
+      sendExecutionResult(
+          work.invocationId(), executionFailure(ExecutionErrorCode.EXECUTION_UNAVAILABLE));
+      return;
+    }
+    ExecutionResult result;
+    try {
+      result =
+          Objects.requireNonNull(
+              executionCallHandler.handle(environmentId, work.call()), "execution call result");
+      ControlProtocolCodec.validateBinary(
+          Envelope.newBuilder()
+              .setMessageType(MessageType.EXECUTION_RESULT)
+              .setEnvironmentId(environmentId.value().toString())
+              .setInvocationId(work.invocationId().toString())
+              .setExecutionResult(result)
+              .build());
+    } catch (RuntimeException error) {
+      DaemonFailures.log(DaemonConnectionSession.class, "execution call", error);
+      result = executionFailure(ExecutionErrorCode.EXECUTION_FAILED);
+    }
+    sendExecutionResult(work.invocationId(), result);
+  }
+
+  private boolean executionSessionActive() {
+    UUID lease = leaseToken();
+    if (!isReady() || !isCurrentSession.test(this) || lease == null) {
+      return false;
+    }
+    try {
+      return leaseStore.holdsReadyLease(environmentId, lease);
+    } catch (RuntimeException error) {
+      DaemonFailures.log(DaemonConnectionSession.class, "execution lease verification", error);
+      return false;
+    }
+  }
+
+  private void sendExecutionResult(UUID invocationId, ExecutionResult result) {
+    if (!executionSessionActive()) {
+      return;
+    }
+    Envelope response =
+        Envelope.newBuilder()
+            .setMessageType(MessageType.EXECUTION_RESULT)
+            .setEnvironmentId(environmentId.value().toString())
+            .setInvocationId(invocationId.toString())
+            .setExecutionResult(result)
+            .build();
+    if (!offer(response)) {
+      close();
+    }
+  }
+
+  private static ExecutionResult executionFailure(ExecutionErrorCode code) {
+    return ExecutionResult.newBuilder().setErrorCode(code).build();
   }
 
   /** 上传申请：invocation 必须属于本连接，额度按当前 settings 计算。 */
