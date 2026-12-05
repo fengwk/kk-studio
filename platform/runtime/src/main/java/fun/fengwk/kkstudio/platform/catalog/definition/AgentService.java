@@ -274,6 +274,12 @@ public class AgentService {
     if (properties == null) {
       throw DomainException.validation(RESOURCE, "Agent properties are required");
     }
+    if ("local".equals(properties.getDriver())) {
+      validateLocalRuntime(
+          properties.getRuntime(),
+          trim(properties.getNativeAgent()),
+          nullableStrings("launchArgs", properties.getLaunchArgs()));
+    }
   }
 
   public AgentDTO toDto(Agent agent) {
@@ -361,19 +367,11 @@ public class AgentService {
         throw DomainException.validation(RESOURCE, "local Agent cannot define builtin fields");
       }
       runtime = dto.getRuntime();
-      if (runtime == null || !RUNTIMES.contains(runtime)) {
-        throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
-      }
       model = trim(dto.getModel());
       effort = trim(dto.getEffort());
       nativeAgent = trim(dto.getNativeAgent());
-      if (nativeAgent != null && !"claude".equals(runtime)) {
-        throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
-      }
       List<String> args = nullableStrings("launchArgs", dto.getLaunchArgs());
-      if ("pi".equals(runtime) && !args.isEmpty()) {
-        throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
-      }
+      validateLocalRuntime(runtime, nativeAgent, args);
       return Agent.builder()
           .id(id)
           .ownerUserId(owner)
@@ -464,6 +462,19 @@ public class AgentService {
       throw DomainException.validation(RESOURCE, "subagentIds must not contain duplicates");
     }
     return sorted;
+  }
+
+  private static void validateLocalRuntime(
+      String runtime, String nativeAgent, List<String> launchArgs) {
+    if (runtime == null || !RUNTIMES.contains(runtime)) {
+      throw DomainException.validation(RESOURCE, "unsupported local Agent runtime");
+    }
+    if (nativeAgent != null && !"claude".equals(runtime)) {
+      throw DomainException.validation(RESOURCE, "nativeAgent is supported only by claude");
+    }
+    if ("pi".equals(runtime) && !launchArgs.isEmpty()) {
+      throw DomainException.validation(RESOURCE, "pi runtime does not accept launchArgs");
+    }
   }
 
   private static List<String> nullableStrings(String field, List<String> values) {

@@ -706,7 +706,7 @@ local Agent 使用 `runtime`、`model`、`effort`、`nativeAgent`、`launchArgs`
 执行重新规划并按名称新增，不覆盖同名资产、不删除文件外配置。任何冲突都必须在导入请求中同时给出
 `keepExisting: true` 与精确匹配本次全部冲突引用的 `confirmedConflicts`；已确认的冲突保留现有值，文件不写入这些资产。
 有跳过项时还必须显式 `allowPartial: true`；此授权与冲突确认独立。Environment 同名冲突不改变现有卡片或其 UUID。
-应用时由交互式服务校验完整配置（包括 Local runtime 约束），写入失败整体回滚。插件凭据始终保留在本机安全存储中，导入不会创建、清除或恢复凭据。
+预检和应用共用 Local Agent 的 runtime 约束（支持的 runtime、`nativeAgent` 和 `launchArgs` 限制）。应用由交互式服务校验完整配置，写入失败整体回滚。插件凭据始终保留在本机安全存储中，导入不会创建、清除或恢复凭据。
 
 系统设置由独立的管理员接口处理：`POST /api/platform/config-sync/system-settings/export` 与
 `POST /api/platform/config-sync/system-settings/import`，文档格式为 `kk-studio-system-settings-v1`。

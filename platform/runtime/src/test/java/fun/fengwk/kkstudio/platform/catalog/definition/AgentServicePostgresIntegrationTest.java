@@ -175,12 +175,17 @@ class AgentServicePostgresIntegrationTest {
 
   @Test
   void localRuntimeCapabilitiesRejectUnsupportedArguments() {
-    assertThrows(
-        DomainException.class,
-        () -> service.createAgent(owner, local("pi-args", "pi", null, List.of("--flag"))));
-    assertThrows(
-        DomainException.class,
-        () -> service.createAgent(owner, local("codex-native", "codex", "worker", List.of())));
+    assertImportAndApplicationReject(local("unknown-runtime", "unknown", null, List.of()));
+    assertImportAndApplicationReject(local("pi-args", "pi", null, List.of("--flag")));
+    assertImportAndApplicationReject(local("codex-native", "codex", "worker", List.of()));
+  }
+
+  private void assertImportAndApplicationReject(AgentCreateDTO dto) {
+    DomainException importError =
+        assertThrows(DomainException.class, () -> service.validateImport(dto.getName(), dto));
+    DomainException applicationError =
+        assertThrows(DomainException.class, () -> service.createAgent(owner, dto));
+    assertThat(importError.getMessage()).isEqualTo(applicationError.getMessage());
   }
 
   @Test
