@@ -22,6 +22,7 @@ import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
+import fun.fengwk.kkstudio.harness.runtime.ExecutionRootSession;
 import fun.fengwk.kkstudio.harness.runtime.ThreadInputDemand;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionHistory;
@@ -232,7 +233,8 @@ public final class ThreadProcessor {
         // 锁序 Thread -> Commands -> Driver：判断 pre-existing queued message 必须在 lock Driver 前加载。
         boolean hasQueuedMessage =
             ThreadInputDemand.hasQueuedDemand(tx.commands().loadQueued(thread.id()));
-        LockedDriverState driverState = driver.lockState(tx, thread, currentState);
+        LockedDriverState driverState =
+            driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, currentState);
         GenerationProjection projection = driverState.projection();
         if (openTurn.isEmpty()
             || !(openTurn.get().payload() instanceof TurnStartPayload start)
@@ -250,7 +252,8 @@ public final class ThreadProcessor {
       case ThreadContext.GenerationActive ignored -> WorkClaims.complete(tx, claim);
       case ThreadContext.ToolTerminalPending pending -> {
         // 锁序 Thread -> Driver -> Tools：公共工具批次不要求 Driver generation；Driver 只在存在时参与附加校验。
-        LockedDriverState driverState = driver.lockState(tx, thread, currentState);
+        LockedDriverState driverState =
+            driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, currentState);
         List<ToolInvocation> lockedSiblings =
             tx.tools().lockByAssistantEntry(pending.assistant().id());
         applyToolBatch(
@@ -277,7 +280,8 @@ public final class ThreadProcessor {
         // 已关闭 turn 是安全边界：有序消费完整输入快照，让预算提醒、用户 steering 与 child completion
         // 不必等自动续作彻底停止。
         if (ThreadInputDemand.hasInputDemand(tx, thread)
-            && driver.allowsQueuedInputHarvest(tx, thread, path)) {
+            && driver.allowsQueuedInputHarvest(
+                DriverCommits.storageOf(tx, driver.id()), thread, path)) {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
           return;
         }
@@ -287,7 +291,9 @@ public final class ThreadProcessor {
         // 已物化但位于输入水位之后的系统通知仍需普通输入处理：需求只按本 Thread 自己的 Command 判定（fork 不继承源邮箱，
         // 压缩改写 head 也不会丢失该需求）。
         boolean userDemand = ThreadInputDemand.hasInputDemand(tx, thread);
-        if (userDemand && driver.allowsQueuedInputHarvest(tx, thread, path)) {
+        if (userDemand
+            && driver.allowsQueuedInputHarvest(
+                DriverCommits.storageOf(tx, driver.id()), thread, path)) {
           planStep(tx, claim, thread, path, TurnStartReason.INPUT, now);
           return;
         }
@@ -313,7 +319,8 @@ public final class ThreadProcessor {
       EntryPath path,
       Instant now) {
     List<ThreadCommand> queued = tx.commands().loadQueued(thread.id());
-    if (!driverRegistry.of(path.baseSettings()).allowsQueuedInputHarvest(tx, thread, path)) {
+    AgentDriver driver = driverRegistry.of(path.baseSettings());
+    if (!driver.allowsQueuedInputHarvest(DriverCommits.storageOf(tx, driver.id()), thread, path)) {
       return false;
     }
     List<ThreadCommand> settings = new ArrayList<>();
@@ -373,7 +380,8 @@ public final class ThreadProcessor {
       boolean hasQueuedMessage,
       AgentDriver driver) {
     DriverApplied applied =
-        driver.applyResponse(thread, path, driverState, DriverCommits.of(tx, driver.id()));
+        driver.applyResponse(
+            thread, path, driverState, DriverCommits.of(tx, driver.id(), thread.id()));
     UUID head = applied.headEntryId();
     UUID finalAnswerEntryId = applied.finalAnswerEntryId();
     boolean terminal = applied.terminal();
@@ -479,7 +487,7 @@ public final class ThreadProcessor {
     tx.threads().update(advanced);
     // Driver 回调必须看到已提交的 Thread head，并用原 path 校验已挂接结果。
     driver.completeToolBatch(
-        thread, path, driverState, siblings, DriverCommits.of(tx, driver.id()));
+        thread, path, driverState, siblings, DriverCommits.of(tx, driver.id(), thread.id()));
     EntryPath updatedPath = tx.entries().loadPath(turnEndId);
     coordinator.remindSoftBudgetIfDue(tx, advanced, updatedPath, now);
     if (tx.work().lockClaimed(claim).isEmpty()) {
@@ -542,12 +550,7 @@ public final class ThreadProcessor {
             thread.id(),
             path,
             plannedReason,
-            continuation
-                    && !driverRegistry
-                        .of(path.baseSettings())
-                        .allowsQueuedInputHarvest(tx, thread, path)
-                ? List.of()
-                : queued,
+            continuation && !queuedInputHarvestAllowed(tx, thread, path) ? List.of() : queued,
             thread.nextCommandSequence() - 1,
             tx::nextId,
             now,
@@ -562,6 +565,12 @@ public final class ThreadProcessor {
    * 在事务回滚后受控重排（candidate 零写入）；确定性 resolver 异常 / null 结果 / validator 契约失败都转为 durable AssistantError
    * + FAILED TURN_END 并结算 Join，绝不无限重排，也不把 raw cause 写入 durable。
    */
+  private boolean queuedInputHarvestAllowed(
+      HarnessStore.Transaction tx, ThreadState thread, EntryPath path) {
+    AgentDriver driver = driverRegistry.of(path.baseSettings());
+    return driver.allowsQueuedInputHarvest(DriverCommits.storageOf(tx, driver.id()), thread, path);
+  }
+
   private void resolveAndCommitTx(
       HarnessStore.Transaction tx,
       ClaimedWork claim,
@@ -572,7 +581,12 @@ public final class ThreadProcessor {
     TurnResolution resolution;
     AgentDriver driver = driverRegistry.of(plan.candidatePath().baseSettings());
     try {
-      resolution = driver.resolveTurn(tx, thread, plan.candidatePath(), plan.preparation());
+      resolution =
+          driver.resolveTurn(
+              ExecutionRootSession.resolve(tx, thread),
+              thread,
+              plan.candidatePath(),
+              plan.preparation());
     } catch (TurnResolveTransientException transientFailure) {
       throw transientFailure;
     } catch (RuntimeException deterministicFailure) {

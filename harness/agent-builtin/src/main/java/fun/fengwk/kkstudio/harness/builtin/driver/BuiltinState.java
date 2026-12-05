@@ -9,7 +9,6 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverActivity;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.util.Optional;
@@ -35,28 +34,21 @@ final class BuiltinState implements LockedDriverState {
 
   /** 只读投影本 Thread 当前 open turn 的 generation；没有 open turn 或没有 generation 时为无状态。 */
   static LockedDriverState read(
-      BuiltinStore store,
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryCurrentState state) {
-    return find(store, tx, thread, state)
+      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
+    return find(models, thread, state)
         .<LockedDriverState>map(model -> project(model, state))
         .orElse(NoDriverState.INSTANCE);
   }
 
   /** 锁定本 Thread 当前 open turn 的 generation；行消失即为所有权竞争失败，显式抛错。 */
   static LockedDriverState lock(
-      BuiltinStore store,
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryCurrentState state) {
-    Optional<ModelInvocation> found = find(store, tx, thread, state);
+      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
+    Optional<ModelInvocation> found = find(models, thread, state);
     if (found.isEmpty()) {
       return NoDriverState.INSTANCE;
     }
     ModelInvocation model =
-        store
-            .in(tx)
+        models
             .lockModelInvocation(found.get().id())
             .orElseThrow(
                 () ->
@@ -69,15 +61,12 @@ final class BuiltinState implements LockedDriverState {
   }
 
   private static Optional<ModelInvocation> find(
-      BuiltinStore store,
-      HarnessStore.Transaction tx,
-      ThreadState thread,
-      EntryCurrentState state) {
+      BuiltinStore.PrivateModels models, ThreadState thread, EntryCurrentState state) {
     Optional<Entry> openTurn = state.openTurnStart();
     if (openTurn.isEmpty()) {
       return Optional.empty();
     }
-    return store.in(tx).findModelInvocationByTurn(thread.id(), openTurn.get().id());
+    return models.findModelInvocationByTurn(thread.id(), openTurn.get().id());
   }
 
   private static BuiltinState project(ModelInvocation model, EntryCurrentState state) {

@@ -153,7 +153,7 @@ class HarnessRuntimeStopModelTest {
     HarnessRuntimeTestSupport.ModelBaseline baseline =
         seedModel(store, ModelInvocationStatus.RUNNING);
     AgentDriver delegate =
-        new BuiltinAgentDriver(store, (threadId, rootSessionId, path, preparation) -> null);
+        new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null);
     AgentDriver driver =
         (AgentDriver)
             Proxy.newProxyInstance(
@@ -286,7 +286,7 @@ class HarnessRuntimeStopModelTest {
     UUID tool = baseline.toolIds().getFirst();
     HarnessRuntimeTestSupport.seedToolWork(store, tool);
     AgentDriver delegate =
-        new BuiltinAgentDriver(store, (threadId, rootSessionId, path, preparation) -> null);
+        new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null);
     AgentDriver failing =
         (AgentDriver)
             Proxy.newProxyInstance(

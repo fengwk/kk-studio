@@ -12,10 +12,13 @@ import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.runtime.DriverCommits;
 import fun.fengwk.kkstudio.harness.runtime.ThreadLifecycleCoordinator;
 import fun.fengwk.kkstudio.harness.runtime.compaction.CompactionChildSpawn;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
 import fun.fengwk.kkstudio.harness.spi.driver.CompactionResolution;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
 import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.ClaimLostSignal;
@@ -88,14 +91,61 @@ final class TurnCommitter {
     }
     markCommandsApplied(tx, plan);
     if (accepted != null) {
-      ThreadState advanced = advanceCommittedThread(tx, thread, plan, now);
-      accepted.install(tx, thread.id(), plan.turnStartEntryId(), plan.candidateHeadEntryId());
+      advanceCommittedThread(tx, thread, plan, now);
+      installAccepted(tx, plan, accepted);
       WorkClaims.complete(tx, claim);
     } else if (compaction != null) {
       advanceCommittedThread(tx, thread, plan, now);
       WorkClaims.complete(tx, claim);
     } else {
       commitRejected(tx, claim, thread, plan, (TurnResolution.Rejected) resolution, now);
+    }
+  }
+
+  /** Install Driver-private state, then request only Work types registered by that Driver. */
+  private void installAccepted(
+      HarnessStore.Transaction tx, TurnPlan plan, TurnResolution.Accepted accepted) {
+    AgentDriver driver = driverRegistry.of(plan.candidatePath().baseSettings());
+    List<DriverWorkRequest> requests =
+        List.copyOf(
+            Objects.requireNonNull(
+                accepted.install(
+                    DriverCommits.of(tx, driver.id(), plan.threadId()),
+                    plan.threadId(),
+                    plan.turnStartEntryId(),
+                    plan.candidateHeadEntryId()),
+                "Accepted.install result"));
+    List<WorkTargetType> declaredWorkTypes =
+        List.copyOf(Objects.requireNonNull(driver.workTypes(), "driver.workTypes"));
+    for (DriverWorkRequest request : requests) {
+      WorkTargetType requestedType = request.target().type();
+      if (requestedType.equals(WorkTargetType.THREAD)
+          || requestedType.equals(WorkTargetType.TOOL)) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested kernel work type " + requestedType);
+      }
+      WorkTargetType declaredType = null;
+      for (WorkTargetType workType : declaredWorkTypes) {
+        if (workType.equals(request.target().type())) {
+          declaredType = workType;
+          break;
+        }
+      }
+      if (declaredType == null
+          || declaredType.rank() != request.target().type().rank()
+          || declaredType.environmentAffinity() != request.target().type().environmentAffinity()) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested undeclared work type " + request.target().type());
+      }
+      if (request.requiredEnvironmentId() != null && !declaredType.environmentAffinity()) {
+        throw new IllegalStateException(
+            "driver " + driver.id() + " requested environment affinity for " + declaredType);
+      }
+      if (request.requiredEnvironmentId() == null) {
+        tx.work().request(request.target());
+      } else {
+        tx.work().request(request.target(), request.requiredEnvironmentId());
+      }
     }
   }
 

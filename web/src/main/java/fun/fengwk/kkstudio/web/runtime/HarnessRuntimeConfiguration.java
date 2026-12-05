@@ -113,11 +113,8 @@ public class HarnessRuntimeConfiguration {
    * <p>Driver 只在 Runtime 已开启的事务内工作，不执行外部 I/O。
    */
   @Bean
-  public AgentDriver agentDriver(
-      PostgresqlBuiltinHarnessStore store,
-      TurnResolver turnResolver,
-      ModelProcessor modelProcessor) {
-    return new BuiltinAgentDriver(store, turnResolver, modelProcessor);
+  public AgentDriver agentDriver(TurnResolver turnResolver, ModelProcessor modelProcessor) {
+    return new BuiltinAgentDriver(turnResolver, modelProcessor);
   }
 
   /** Builtin debug 专属只读查询；公共快照不暴露 ModelRequestSpec。 */

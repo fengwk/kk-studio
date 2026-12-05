@@ -34,6 +34,7 @@ import fun.fengwk.kkstudio.harness.spi.driver.DriverApplied;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCapabilities;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverStopResult;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverStorage;
 import fun.fengwk.kkstudio.harness.spi.driver.DriverThreadDeletion;
 import fun.fengwk.kkstudio.harness.spi.driver.LockedDriverState;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
@@ -135,8 +136,7 @@ class PostgresqlThreadDeletionLifecycleTest {
     DriverRegistry registry =
         new DriverRegistry(
             List.of(
-                new BuiltinAgentDriver(
-                    builtinStore, (threadId, rootSessionId, path, preparation) -> null),
+                new BuiltinAgentDriver((threadId, rootSessionId, path, preparation) -> null),
                 alpha,
                 beta));
     AtomicBoolean driverDeleteCalled = new AtomicBoolean();
@@ -245,8 +245,8 @@ class PostgresqlThreadDeletionLifecycleTest {
           id, Set.of(workType), tx -> new TestDriverStorage(tx, table));
     }
 
-    private List<WorkTarget> lockForDeletion(HarnessStore.Transaction tx, List<UUID> threadIds) {
-      var view = view(tx);
+    private List<WorkTarget> lockForDeletion(DriverStorage storage, List<UUID> threadIds) {
+      var view = storage.privateStorage(TestDriverStorage.class);
       List<WorkTarget> targets = new ArrayList<>();
       for (UUID threadId : threadIds) {
         targets.addAll(
@@ -255,8 +255,8 @@ class PostgresqlThreadDeletionLifecycleTest {
       return targets;
     }
 
-    private void deleteLocked(HarnessStore.Transaction tx, List<UUID> threadIds) {
-      view(tx).deleteThreads(threadIds);
+    private void deleteLocked(DriverStorage storage, List<UUID> threadIds) {
+      storage.privateStorage(TestDriverStorage.class).deleteThreads(threadIds);
     }
 
     private boolean exists(HarnessStore.Transaction tx, UUID id) {
@@ -282,19 +282,19 @@ class PostgresqlThreadDeletionLifecycleTest {
 
     @Override
     public List<WorkTarget> lockThreadStateForDeletion(
-        HarnessStore.Transaction tx, List<UUID> threadIds) {
-      return lockForDeletion(tx, threadIds);
+        DriverStorage storage, List<UUID> threadIds) {
+      return lockForDeletion(storage, threadIds);
     }
 
     @Override
     public void deleteLockedThreadState(
-        HarnessStore.Transaction tx, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
-      deleteLocked(tx, threadIds);
+        DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {
+      deleteLocked(storage, threadIds);
     }
 
     @Override
     public TurnResolution resolveTurn(
-        HarnessStore.Transaction tx,
+        UUID rootSessionId,
         ThreadState thread,
         EntryPath candidatePath,
         CompactionPreparation preparation) {
@@ -303,13 +303,13 @@ class PostgresqlThreadDeletionLifecycleTest {
 
     @Override
     public LockedDriverState readState(
-        HarnessStore.Transaction tx, ThreadState thread, EntryCurrentState state) {
+        DriverStorage storage, ThreadState thread, EntryCurrentState state) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public LockedDriverState lockState(
-        HarnessStore.Transaction tx, ThreadState thread, EntryCurrentState state) {
+        DriverStorage storage, ThreadState thread, EntryCurrentState state) {
       throw new UnsupportedOperationException();
     }
 

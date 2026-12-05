@@ -17,7 +17,6 @@ import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
-import fun.fengwk.kkstudio.harness.builtin.port.store.BuiltinStore;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.spi.store.CommandStore;
 import fun.fengwk.kkstudio.harness.spi.store.EntryStore;
@@ -590,12 +589,12 @@ public final class PostgresqlHarnessTransaction implements HarnessStore.Transact
   @Override
   public <T> T driverStorage(String driverId, Class<T> storageType) {
     Objects.requireNonNull(storageType, "storageType");
-    Object storage = driverStorage(driverId);
-    if (storageType == BuiltinStore.ModelWrites.class
-        && storage instanceof BuiltinStore.Transaction builtinTransaction) {
-      return storageType.cast(builtinTransaction.modelWrites());
+    T view = driverStorage(driverId).privateView(storageType);
+    if (view instanceof HarnessStore.Transaction) {
+      throw new IllegalArgumentException(
+          "Driver private views cannot expose the Harness transaction");
     }
-    return storageType.cast(storage);
+    return view;
   }
 
   PostgresqlDriverWorkStorage driverStorage(String driverId) {

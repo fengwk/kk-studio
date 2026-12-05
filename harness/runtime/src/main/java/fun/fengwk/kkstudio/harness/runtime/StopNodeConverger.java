@@ -105,7 +105,7 @@ final class StopNodeConverger {
             facts.thread(),
             facts.path(),
             facts.driverState(),
-            DriverCommits.of(tx, driver.id()),
+            DriverCommits.of(tx, driver.id(), facts.thread().id()),
             original.stopRequestId());
 
     StopTurnWrites.NodeStop node =
@@ -123,7 +123,7 @@ final class StopNodeConverger {
             ? node.thread()
             : StopTurnWrites.materializeQueuedNotifications(
                 tx, node.thread(), queuedNotifications, now);
-    driver.completeStop(stoppedThread, DriverCommits.of(tx, driver.id()));
+    driver.completeStop(stoppedThread, DriverCommits.of(tx, driver.id(), facts.thread().id()));
     return new Converged(
         stoppedThread,
         StopReceipts.nodeReceipt(
@@ -191,7 +191,8 @@ final class StopNodeConverger {
       HarnessStore.Transaction tx, ThreadState thread, boolean loadSiblings, AgentDriver driver) {
     EntryPath path = tx.entries().loadPath(thread.headEntryId());
     EntryCurrentState state = EntryCurrentState.from(path);
-    LockedDriverState driverState = driver.lockState(tx, thread, state);
+    LockedDriverState driverState =
+        driver.lockState(DriverCommits.storageOf(tx, driver.id()), thread, state);
     List<ToolInvocation> siblings =
         loadSiblings ? loadAssistantSiblings(tx, thread, path, driverState) : List.of();
     return new NodeFacts(
@@ -266,7 +267,10 @@ final class StopNodeConverger {
     Instant mutationNow = tx.now();
     DriverApplied applied =
         driver.applyResponse(
-            facts.thread(), facts.path(), generationState, DriverCommits.of(tx, driver.id()));
+            facts.thread(),
+            facts.path(),
+            generationState,
+            DriverCommits.of(tx, driver.id(), facts.thread().id()));
     ThreadState current = tx.threads().find(facts.thread().id()).orElseThrow();
     ThreadState advanced;
     if (current.headEntryId().equals(applied.headEntryId())) {
@@ -320,7 +324,7 @@ final class StopNodeConverger {
         facts.path(),
         facts.driverState(),
         siblings,
-        DriverCommits.of(tx, driver.id()));
+        DriverCommits.of(tx, driver.id(), facts.thread().id()));
     return advanced;
   }
 

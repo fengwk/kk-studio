@@ -85,7 +85,10 @@ final class ManualCompactionControl {
           AgentDriver driver = driverRegistry.of(manualPlan.candidatePath().baseSettings());
           TurnResolution result =
               driver.resolveTurn(
-                  tx, manualPlan.thread(), manualPlan.candidatePath(), manualPlan.preparation());
+                  ExecutionRootSession.resolve(tx, manualPlan.thread()),
+                  manualPlan.thread(),
+                  manualPlan.candidatePath(),
+                  manualPlan.preparation());
           if (result == null) {
             throw new IllegalStateException("turn resolver returned null for manual compaction");
           }

@@ -5,8 +5,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 
 import java.util.List;
 import java.util.UUID;
@@ -40,6 +40,11 @@ public interface AgentDriver {
     return List.of();
   }
 
+  /** Work target types this Driver may request during turn installation. */
+  default List<WorkTargetType> workTypes() {
+    return works().stream().map(DriverWork::type).toList();
+  }
+
   /**
    * Stop 事务提交后 best-effort 取消本 Driver 的本地执行。
    *
@@ -54,7 +59,7 @@ public interface AgentDriver {
   }
 
   /** 批量读取指定 Thread 的 Driver 私有活动 Work；只用调用方事务，不加行锁、不写入。默认无活动 Work。 */
-  default List<DriverActiveWork> readActiveWork(HarnessStore.Transaction tx, List<UUID> threadIds) {
+  default List<DriverActiveWork> readActiveWork(DriverStorage storage, List<UUID> threadIds) {
     return List.of();
   }
 
@@ -63,8 +68,7 @@ public interface AgentDriver {
    *
    * <p>在 Command 已锁定、ToolInvocation 未锁定前调用；实现只使用调用方事务，不删除任何事实。默认无私有状态。
    */
-  default List<WorkTarget> lockThreadStateForDeletion(
-      HarnessStore.Transaction tx, List<UUID> threadIds) {
+  default List<WorkTarget> lockThreadStateForDeletion(DriverStorage storage, List<UUID> threadIds) {
     return List.of();
   }
 
@@ -74,22 +78,20 @@ public interface AgentDriver {
    * <p>必须在 Thread 行删除前完成；实现不得重新解释删除顺序。默认无私有状态。
    */
   default void deleteLockedThreadState(
-      HarnessStore.Transaction tx, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {}
+      DriverStorage storage, List<UUID> threadIds, List<WorkTarget> lockedWorkTargets) {}
 
-  /** 在调用方事务内解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。 */
+  /** 解析 candidate Turn；成功时只返回语义计划，具体私有状态由 {@code install} 提交。 */
   TurnResolution resolveTurn(
-      HarnessStore.Transaction tx,
+      UUID rootSessionId,
       ThreadState thread,
       EntryPath candidatePath,
       CompactionPreparation preparation);
 
   /** 只读取当前 open Turn 的 Driver 状态，不取得 Driver 私有行锁。调用方须已锁定 Thread； 返回值仅用于读取投影，不授予执行或变更权限。 */
-  LockedDriverState readState(
-      HarnessStore.Transaction tx, ThreadState thread, EntryCurrentState state);
+  LockedDriverState readState(DriverStorage storage, ThreadState thread, EntryCurrentState state);
 
   /** 锁定当前 open Turn 的 Driver 状态，供执行和变更使用。没有状态时返回 {@link DriverActivity#NONE} 的实现。 */
-  LockedDriverState lockState(
-      HarnessStore.Transaction tx, ThreadState thread, EntryCurrentState state);
+  LockedDriverState lockState(DriverStorage storage, ThreadState thread, EntryCurrentState state);
 
   /** 把已终止的 generation 结果物化为公共 Entry/ToolInvocation，并清理 Driver 私有 terminal 状态。 */
   DriverApplied applyResponse(
@@ -118,7 +120,7 @@ public interface AgentDriver {
    * 阻止新输入或设置在此时被收割。实现只在调用方事务内读取状态，不开启事务、不执行外部 I/O。
    */
   default boolean allowsQueuedInputHarvest(
-      HarnessStore.Transaction tx, ThreadState thread, EntryPath path) {
+      DriverStorage storage, ThreadState thread, EntryPath path) {
     return true;
   }
 

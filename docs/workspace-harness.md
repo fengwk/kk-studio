@@ -402,7 +402,7 @@ sequenceDiagram
 
 Dispatcher 先用独立短事务领取 Work。`ThreadProcessor` 入场做 Work 所有权预检，再开启主事务。它在执行树锁下读取并锁定当前 Thread 与必要的直接父 Thread、Session，加载当前历史和排队命令。每次领取处理一个动作：开回合、应用结果、补派工具、继续下一回合，或结束本次唤醒。
 
-此处是 `INPUT`：`TurnPlanBuilder` 在内存构造候选路径，Driver 同步解析；解析成功后，**同一短事务**里写 `SYSTEM E1`（需要时）、`TURN_START E2`、用户 `MESSAGE E3`，把 `(T, 1).applied_entry_id` 指向 `E3`，更新 `T.head=E3` 和输入水位 `1`。Builtin `Accepted.install` 新建 `M1(READY, attempt=0, requestHead=E3, turnStart=E2)` 并请求 `(MODEL, M1)`。同一事务完成 THREAD claim；失权则整笔回滚。设置命令在回合边界归约为 `SETTINGS` 并标记已应用；模型调用由输入或续作触发。
+此处是 `INPUT`：`TurnPlanBuilder` 在内存构造候选路径，Driver 同步解析；解析成功后，**同一短事务**里写 `SYSTEM E1`（需要时）、`TURN_START E2`、用户 `MESSAGE E3`，把 `(T, 1).applied_entry_id` 指向 `E3`，更新 `T.head=E3` 和输入水位 `1`。Builtin `Accepted.install` 通过窄提交端口新建 `M1(READY, attempt=0, requestHead=E3, turnStart=E2)` 并返回 `(MODEL, M1)` 请求，由 Runtime 校验类型并调度。同一事务完成 THREAD claim；失权则整笔回滚。设置命令在回合边界归约为 `SETTINGS` 并标记已应用；模型调用由输入或续作触发。
 
 实现入口：[ThreadProcessor](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/processor/ThreadProcessor.java#L152)、[TurnCommitter](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/processor/TurnCommitter.java#L53)、[BuiltinAcceptedTurn](../harness/agent-builtin/src/main/java/fun/fengwk/kkstudio/harness/builtin/driver/BuiltinAcceptedTurn.java#L79)。
 

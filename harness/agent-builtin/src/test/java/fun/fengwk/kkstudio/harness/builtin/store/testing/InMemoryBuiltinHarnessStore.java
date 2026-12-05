@@ -69,8 +69,8 @@ public final class InMemoryBuiltinHarnessStore extends InMemoryHarnessStore
       if (!BuiltinExecution.DRIVER.equals(driverId)) {
         throw new IllegalArgumentException("Unknown Driver storage: " + driverId);
       }
-      if (storageType == BuiltinStore.ModelWrites.class) {
-        return storageType.cast(modelWrites());
+      if (storageType == BuiltinStore.PrivateModels.class) {
+        return storageType.cast(privateModels());
       }
       throw new IllegalArgumentException("Unknown Driver storage view: " + storageType.getName());
     }

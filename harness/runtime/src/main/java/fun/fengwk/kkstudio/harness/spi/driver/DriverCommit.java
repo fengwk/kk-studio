@@ -1,5 +1,7 @@
 package fun.fengwk.kkstudio.harness.spi.driver;
 
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
+import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 
@@ -13,7 +15,7 @@ import java.util.UUID;
  * <p>暴露 Entry 与 ToolInvocation 的语义插入原语，以及绑定当前 Driver 身份的私有存储视图；不暴露 Thread head/work 请求或 claim
  * 围栏，这些仍由 Runtime 在 Driver 返回后统一执行。端口不开启事务、不执行外部 I/O。
  */
-public interface DriverCommit {
+public interface DriverCommit extends DriverStorage {
 
   UUID nextId();
 
@@ -24,6 +26,6 @@ public interface DriverCommit {
   /** 插入同一份已规划的 ToolInvocation siblings。 */
   void insertToolInvocations(List<ToolInvocation> invocations);
 
-  /** Resolve this Driver's transaction-bound private storage view. */
-  <T> T privateStorage(Class<T> storageType);
+  /** Records real exit evidence for a registered DRIVER generation on this Thread. */
+  void confirmExecutionExit(ExecutionExitFact expected, ExecutionExitState evidence);
 }

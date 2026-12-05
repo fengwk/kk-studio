@@ -4,16 +4,16 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
 /**
  * Driver 在调用方事务内解析的 Turn 计划。
  *
- * <p>Runtime 负责插入 candidate Entry、推进 Thread 与提交命令；{@link Accepted#install} 由 Driver 在同一事务内创建 私有
- * generation 状态并请求 Model Work。Runtime 不读取或强转该私有状态。
+ * <p>Runtime 负责插入 candidate Entry、推进 Thread 与提交命令；{@link Accepted#install} 由 Driver
+ * 使用窄提交端口在同一事务内创建私有 generation 状态并声明待调度的 Work。Runtime 不读取或强转该私有状态，由内核校验并请求 Driver Work。
  */
 public sealed interface TurnResolution
     permits TurnResolution.Rejected,
@@ -47,7 +47,7 @@ public sealed interface TurnResolution
     }
   }
 
-  /** 普通生成 Turn：Runtime 冻结能力并调用 {@link #install} 提交 Driver 私有状态。 */
+  /** 普通生成 Turn：Runtime 冻结能力并调用 {@link #install} 提交 Driver 私有状态与 Work 请求声明。 */
   non-sealed interface Accepted extends TurnResolution {
 
     Integer contextWindow();
@@ -63,11 +63,12 @@ public sealed interface TurnResolution
     ExecutionSelection executedSelection();
 
     /**
-     * 在 Runtime 已插入 TURN_START / 输入 Entry 并推进 Thread 后，由 Driver 创建私有 generation 状态与 MODEL Work。
+     * 在 Runtime 已插入 TURN_START / 输入 Entry 并推进 Thread 后，由 Driver 创建私有 generation 状态并声明待请求的 Work。
+     * Runtime 在同一事务中校验并调度这些 Work。
      *
-     * <p>必须使用调用方事务；不得开启新事务或执行外部 I/O。
+     * <p>必须使用调用方提供的事务提交端口；不得开启新事务或执行外部 I/O。
      */
-    void install(
-        HarnessStore.Transaction tx, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId);
+    List<DriverWorkRequest> install(
+        DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId);
   }
 }

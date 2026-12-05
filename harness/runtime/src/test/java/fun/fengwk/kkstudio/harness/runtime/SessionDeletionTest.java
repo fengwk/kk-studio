@@ -110,7 +110,13 @@ class SessionDeletionTest {
     store.transaction(
         tx -> {
           tx.threads().lock(baseline.threadId()).orElseThrow();
-          tx.exits().confirm(exit, ExecutionExitState.STUDIO_EXITED, T0.plusSeconds(2));
+          assertThrows(
+              IllegalArgumentException.class,
+              () ->
+                  DriverCommits.of(tx, "builtin", id(999L))
+                      .confirmExecutionExit(exit, ExecutionExitState.STUDIO_EXITED));
+          DriverCommits.of(tx, "builtin", baseline.threadId())
+              .confirmExecutionExit(exit, ExecutionExitState.STUDIO_EXITED);
           return null;
         });
     runtime.deleteSessions(List.of(baseline.sessionId()), ids -> {}, ids -> {});

@@ -10,8 +10,9 @@ import fun.fengwk.kkstudio.harness.builtin.port.store.ModelGroupProgress;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocation;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelInvocationStatus;
 import fun.fengwk.kkstudio.harness.builtin.port.store.ModelRequestSpec;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverCommit;
+import fun.fengwk.kkstudio.harness.spi.driver.DriverWorkRequest;
 import fun.fengwk.kkstudio.harness.spi.driver.TurnResolution;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
 
 import java.time.Instant;
@@ -20,13 +21,12 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * 一次已接受 turn 的冻结计划：写入 system change、安装 READY invocation 并请求 MODEL Work。
+ * 一次已接受 turn 的冻结计划：写入 system change、安装 READY invocation 并返回 MODEL Work 请求。
  *
  * <p>{@link #install} 在 Runtime 已插入 TURN_START / 输入 Entry 并推进 Thread 之后、同一事务内执行；不开启新事务，也不做外部 I/O。
  */
 final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
 
-  private final BuiltinStore store;
   private final ModelRequestSpec spec;
   private final Integer contextWindow;
   private final Integer maxOutputTokens;
@@ -35,14 +35,12 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
   private final SystemPayload systemChange;
 
   BuiltinAcceptedTurn(
-      BuiltinStore store,
       ModelRequestSpec spec,
       int contextWindow,
       int maxOutputTokens,
       TurnCapabilities capabilities,
       ExecutionSelection executedSelection,
       SystemPayload systemChange) {
-    this.store = Objects.requireNonNull(store, "store");
     this.spec = Objects.requireNonNull(spec, "spec");
     this.contextWindow = contextWindow;
     this.maxOutputTokens = maxOutputTokens;
@@ -77,12 +75,12 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
   }
 
   @Override
-  public void install(
-      HarnessStore.Transaction tx, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
-    UUID invocationId = tx.nextId();
-    Instant now = tx.now();
-    store
-        .in(tx)
+  public List<DriverWorkRequest> install(
+      DriverCommit commit, UUID threadId, UUID turnStartEntryId, UUID requestHeadEntryId) {
+    UUID invocationId = commit.nextId();
+    Instant now = commit.now();
+    commit
+        .privateStorage(BuiltinStore.PrivateModels.class)
         .insertModelInvocation(
             new ModelInvocation(
                 invocationId,
@@ -101,7 +99,8 @@ final class BuiltinAcceptedTurn implements TurnResolution.Accepted {
                 now,
                 initialGroupProgress(spec),
                 null));
-    tx.work().request(new WorkTarget(BuiltinWorkType.MODEL, invocationId));
+    return List.of(
+        new DriverWorkRequest(new WorkTarget(BuiltinWorkType.MODEL, invocationId), null));
   }
 
   private static ModelGroupProgress initialGroupProgress(ModelRequestSpec spec) {

@@ -251,7 +251,8 @@ final class StopControl {
       EntryCurrentState state = statesByThread.get(candidate.thread().id());
       AgentDriver driver = driverRegistry.of(path.baseSettings());
       driverStatesByThread.put(
-          candidate.thread().id(), driver.lockState(tx, candidate.thread(), state));
+          candidate.thread().id(),
+          driver.lockState(DriverCommits.storageOf(tx, driver.id()), candidate.thread(), state));
     }
 
     List<ThreadStopContext> contexts = new ArrayList<>();
