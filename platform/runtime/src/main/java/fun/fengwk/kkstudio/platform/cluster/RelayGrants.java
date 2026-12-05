@@ -52,10 +52,7 @@ public final class RelayGrants {
       throw DomainException.forbidden(
           "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
     }
-    Daemon peer = readyDaemon(target);
-    if (peer == null) {
-      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
-    }
+    Daemon peer = requireReadyDaemon(target);
     if (file.receiptId() == null) {
       temp.authorizeUpload(
           source.userId(),
@@ -156,6 +153,15 @@ public final class RelayGrants {
     } catch (DomainException denied) {
       return false;
     }
+  }
+
+  /** Only a routing lookup; callers must authorize the requested operation first. */
+  public Daemon requireReadyDaemon(UUID environmentId) {
+    Daemon peer = readyDaemon(environmentId);
+    if (peer == null) {
+      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
+    }
+    return peer;
   }
 
   public boolean isCurrent(Daemon daemon) {

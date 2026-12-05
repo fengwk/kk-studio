@@ -1,3 +1,4 @@
+import { isCanonicalUuid } from '@/shared/lib/uuid'
 import { getString } from '@/shared/lib/value'
 import { isImageTier } from '@/features/thread/runtime/state/thread-message-validation'
 import type {
@@ -14,6 +15,10 @@ export function toDialogueContents(
     const text = contentText(content)
     if (text.trim()) {
       return [{ type: 'text', text }]
+    }
+    if (content.type === 'temp_file' && isCanonicalUuid(content.receiptId) && typeof content.name === 'string') {
+      return [{ type: 'resource', attachment: { type: 'file', name: content.name,
+        tempReceiptId: content.receiptId, data: '', mime: '', size: null } }]
     }
     const { imageTier } = content
     return toResourceAttachment(content).map((attachment) => ({

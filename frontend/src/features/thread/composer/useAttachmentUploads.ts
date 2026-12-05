@@ -12,6 +12,8 @@ import {
   type ImageInputTier,
 } from '@/features/thread/composer/composer-parts'
 import { removeStoredUnknownUpload } from '@/features/thread/composer/composer-draft'
+import type { TempAttachmentUpload } from '@/features/thread/composer/temp-attachments'
+import { TempFileError } from '@/platform/mux/tempFile'
 import { useUploadPipeline } from '@/features/thread/composer/useUploadPipeline'
 import { useUploadRegistry } from '@/features/thread/composer/useUploadRegistry'
 import { storageService, type StorageService } from '@/shared/api/storage-service'
@@ -42,6 +44,7 @@ export function useAttachmentUploads(options?: {
   scope?: string
   parts?: ComposerPart[]
   modelName?: string
+  tempUpload?: TempAttachmentUpload | null
 }) {
   const service = options?.storageService ?? storageService
   const hashFile = options?.hashFile ?? defaultHashFile
@@ -68,6 +71,36 @@ export function useAttachmentUploads(options?: {
     updateUploads,
   } = registry
 
+  const tempUpload = options?.tempUpload
+  const runTemp = useCallback(async (record: AttachmentUpload, file: File, retry: boolean) => {
+    if (!tempUpload) return
+    const { localId } = record
+    const controller = abortControllersRef.current.get(localId)
+    if (!controller) return
+    patchUpload(localId, { status: 'uploading', progress: 0, temp: {} })
+    try {
+      const receiptId = await tempUpload(localId, file, progress => {
+        if (!controller.signal.aborted) patchUpload(localId, { progress })
+      }, controller.signal, retry)
+      if (!controller.signal.aborted) patchUpload(localId, { temp: { receiptId }, status: 'ready', progress: 1 })
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const reason = error instanceof TempFileError ? error.status : 'FAILED'
+        patchUpload(localId, { temp: { error: reason }, status: 'failed' })
+      }
+    }
+  }, [abortControllersRef, patchUpload, tempUpload])
+
+  const retryUpload = useCallback((localId: string) => {
+    const record = uploadsRef.current.find(upload => upload.localId === localId)
+    if (record?.temp) {
+      const source = filesRef.current.get(localId)
+      if (source) return runTemp(record, source, true)
+    } else {
+      return retryComplete(localId)
+    }
+  }, [filesRef, retryComplete, runTemp, uploadsRef])
+
   const hasAttachments = uploads.some((upload) => !upload.detached)
   useLayoutEffect(() => {
     if (!hasAttachments || !reportDraft) return
@@ -85,7 +118,8 @@ export function useAttachmentUploads(options?: {
       const fresh: AttachmentUpload[] = []
       for (const file of files) {
         const localId = createPartId()
-        const validationError = validateUploadFile(file)
+        const validationError = tempUpload === null ? 'No Environment placement' : tempUpload
+          ? (file.size > 2 ** 31 ? 'QUOTA_EXCEEDED' : null) : validateUploadFile(file)
         if (validationError) {
           registry.onErrorRef.current?.({
             filename: file.name,
@@ -109,7 +143,8 @@ export function useAttachmentUploads(options?: {
           progress: 0,
           previewUrl,
           detached: false,
-          sourceFileAvailable: mediaKindOf(file.type) === 'image',
+          sourceFileAvailable: !tempUpload && mediaKindOf(file.type) === 'image',
+          ...(tempUpload ? { temp: {} } : {}),
         }
         created.push(record)
         fresh.push(record)
@@ -123,7 +158,8 @@ export function useAttachmentUploads(options?: {
       for (const record of fresh) {
         const file = filesRef.current.get(record.localId)
         if (file) {
-          void runPipeline(record, file)
+          if (record.temp) void runTemp(record, file, false)
+          else void runPipeline(record, file)
         }
       }
       return created
@@ -135,6 +171,8 @@ export function useAttachmentUploads(options?: {
       previewUrlsRef,
       registry.onErrorRef,
       runPipeline,
+      runTemp,
+      tempUpload,
       updateUploads,
     ],
   )
@@ -209,7 +247,7 @@ export function useAttachmentUploads(options?: {
     uploads,
     addFiles,
     releaseUpload,
-    retryComplete,
+    retryComplete: retryUpload,
     markDetached,
     updateImageTier,
     loadImageInputSettings,

@@ -67,6 +67,7 @@ export interface ToolAttachment {
   sha256?: string | null
   /** 共享存储的持久资源 id（RESOURCE parts）；URL 仅在渲染时通过 storage service 解析。 */
   blobId?: string
+  tempReceiptId?: string
 }
 
 /** 由 ToolInvocation approval 投影得到的、未决/已决的 Tool 审批状态。 */

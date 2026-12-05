@@ -103,7 +103,7 @@ class HarnessTurnSubmissionServiceTest {
               assertEquals(1, authorizationLocks.get());
               return call.getArgument(0);
             });
-    when(acceptance.submitTurn(any(), any()))
+    when(acceptance.submitTurn(any(), any(), any()))
         .thenReturn(new TurnReceipt(UUID.randomUUID(), THREAD, 1, UUID.randomUUID()));
 
     service =
@@ -125,7 +125,7 @@ class HarnessTurnSubmissionServiceTest {
     assertEquals(1, receipt.commandSequence());
     verify(host).prepare(snapshot, null);
     assertEquals(2, authorizationLocks.get());
-    verify(acceptance).submitTurn(any(), any());
+    verify(acceptance).submitTurn(any(), any(), any());
   }
 
   @Test
@@ -139,7 +139,7 @@ class HarnessTurnSubmissionServiceTest {
 
     assertEquals("AGENT_CONTEXT_UNAVAILABLE", error.reason());
     assertEquals(1, authorizationLocks.get());
-    verify(acceptance, never()).submitTurn(any(), any());
+    verify(acceptance, never()).submitTurn(any(), any(), any());
   }
 
   @Test
@@ -151,7 +151,7 @@ class HarnessTurnSubmissionServiceTest {
     assertEquals(1, receipt.commandSequence());
     verify(probe).replayOrCheckHead(THREAD, KEY, HEAD);
     verifyNoInteractions(host);
-    verify(acceptance).submitTurn(any(), any());
+    verify(acceptance).submitTurn(any(), any(), any());
   }
 
   @Test
@@ -165,7 +165,7 @@ class HarnessTurnSubmissionServiceTest {
     assertEquals("TURN_SELECTION_CHANGED", error.reason());
     assertEquals(2, authorizationLocks.get());
     verify(host).prepare(snapshot, null);
-    verify(acceptance, never()).submitTurn(any(), any());
+    verify(acceptance, never()).submitTurn(any(), any(), any());
   }
 
   private static HarnessRuntimeRequestMapper.TurnSubmission submission() {
