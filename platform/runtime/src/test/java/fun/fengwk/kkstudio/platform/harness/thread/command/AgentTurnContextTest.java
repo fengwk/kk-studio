@@ -28,20 +28,12 @@ class AgentTurnContextTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                List.of(),
                 "instruction"));
     assertThrows(
         NullPointerException.class,
         () ->
             new AgentTurnContext(
-                agent(),
-                null,
-                environment,
-                List.of(),
-                List.of(),
-                List.of(),
-                List.of(),
-                "instruction"));
+                agent(), null, environment, List.of(), List.of(), List.of(), "instruction"));
     assertThrows(
         NullPointerException.class,
         () ->
@@ -52,24 +44,20 @@ class AgentTurnContextTest {
                 List.of(),
                 List.of(),
                 List.of(),
-                List.of(),
                 "instruction"));
 
-    List<LiveTurnPlan.PlannedSkill> skills = new ArrayList<>();
+    List<LiveTurnPlan.CandidateTool> candidateTools = new ArrayList<>();
     AgentTurnContext context =
         new AgentTurnContext(
             agent(),
             new AgentConfigDTO(),
             environment,
-            skills,
             new ArrayList<>(),
             new ArrayList<>(),
-            new ArrayList<>(),
+            candidateTools,
             "instruction");
-    skills.add(null);
-    assertThrows(UnsupportedOperationException.class, () -> context.skills().clear());
+    assertThrows(UnsupportedOperationException.class, () -> context.candidateTools().clear());
 
-    assertEquals(List.of(), context.skills());
     assertEquals(List.of(), context.subagentBindings());
     assertEquals(List.of(), context.toolBindings());
     assertEquals(List.of(), context.candidateTools());

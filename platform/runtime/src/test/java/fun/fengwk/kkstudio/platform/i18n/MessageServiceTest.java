@@ -109,8 +109,6 @@ class MessageServiceTest {
   void mapsResourceCodesToDisplayNamesPerLocale() {
     LocaleContextHolder.setLocale(Locale.US);
     assertEquals("system settings", messageService.resourceDisplayName("system_settings"));
-    assertEquals("MCP server", messageService.resourceDisplayName("mcp_server"));
-    assertEquals("skill package", messageService.resourceDisplayName("skill_package"));
     assertEquals("workspace", messageService.resourceDisplayName("workspace"));
     assertEquals("folder", messageService.resourceDisplayName("folder"));
     assertEquals("session", messageService.resourceDisplayName("session"));
@@ -124,8 +122,6 @@ class MessageServiceTest {
 
     LocaleContextHolder.setLocale(Locale.SIMPLIFIED_CHINESE);
     assertEquals("系统设置", messageService.resourceDisplayName("system_settings"));
-    assertEquals("MCP 服务", messageService.resourceDisplayName("mcp_server"));
-    assertEquals("技能包", messageService.resourceDisplayName("skill_package"));
     assertEquals("工作空间", messageService.resourceDisplayName("workspace"));
     assertEquals("文件夹", messageService.resourceDisplayName("folder"));
     assertEquals("会话", messageService.resourceDisplayName("session"));

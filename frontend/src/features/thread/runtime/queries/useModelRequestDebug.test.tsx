@@ -39,7 +39,7 @@ function sampleDebug(): HarnessModelRequestDebugDTO {
         name: 'helper',
         description: 'Isolated helper',
         tools: ['read'],
-        skills: [{ packageName: 'dev-tools', name: 'dev' }],
+        skills: ['dev'],
         subagents: [],
         configuration: { tools: ['read'] },
       },
@@ -261,7 +261,7 @@ describe('request source fences', () => {
     expect(result.current.debug).toBeNull()
   })
 
-  it.each(['agents', 'models', 'providers', 'tools', 'skills', 'mcp-servers', 'environments'])('refreshes %s only while enabled', async (root) => {
+  it.each(['agents', 'models', 'providers', 'tools', 'environments'])('refreshes %s only while enabled', async (root) => {
     const { client, wrapper } = setup()
     client.setQueryDefaults([root], { gcTime: Infinity })
     client.setQueryData([root, 'list'], {})

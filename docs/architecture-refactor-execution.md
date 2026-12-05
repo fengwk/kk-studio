@@ -77,7 +77,7 @@ G2a 的浏览器首发需要 F1/F2 可独立交付的基本表单、文本通路
 
 定向验证沿用[开发与测试入口](operations/development-and-testing.md#e2e)。开发期按行为选 PostgreSQL IT、Go 测试、Vitest、Chromium；Java 例如 `env JAVA_HOME="$JAVA_HOME_21" mvn -pl work -am -Dtest=DurableWorkStoreIntegrationTest -Dsurefire.failIfNoSpecifiedTests=false test`，只有目标测试实际执行才有效。集成期按[矩阵](../scripts/dev/verify/e2e/run.sh)分别跑免费 L1、双节点 `--distributed`、`--ui`、宿主 tools、Canvas、准许的真实 Provider/branch；分布式组合互斥时分开，不用 `--only` 代替前置开关。新场景先登记 case 和 `requires`，再更新运行文档。对全文档、[生成物](../scripts/dev/verify/generated-contracts/README.md)、[敏感数据](../scripts/dev/verify/repository/check-sensitive-data.mjs)和[版本](../scripts/dev/verify/repository/check-version-alignment.mjs)分别检查；不把 `dev` 镜像构建视作全量 CI。
 
-**旧路径删除判据**：淘汰 Workspace 管理路由/分配与默认值、旧放置表/seed、`SET_ENVIRONMENT`、`bash` 模型工具名、平台 Skill 归档/JGit/MCP 管理及对应设置页和导入类别、`load_skill`/`resource://skills`/`skill.install`、`harnessContributors()` 与插件的 Harness 编译依赖、旧 H2 隧道/`EnvironmentTunnel`、`/ws/events`、旧 Daemon 可执行入口和安装/示例命令。同步清除真实调用方、生成 Schema、协议 golden、权限规则和文档导航；保留仍有独立用途的 `process.exec`、语言服务器、用户的原生 shell/Skill、通用对象存储、Canvas 和四插件。不留双入口、开关回退旧实现、永不调用的适配器或旧版 V2 迁移；安装器遇不受支持的旧基线明确报错，不自动清空东西。
+**旧路径删除判据**：淘汰 Workspace 管理路由/分配与默认值、旧放置表/seed、`SET_ENVIRONMENT`、`bash` 模型工具名、平台 Skill 与平台 MCP 的代码、控制协议和数据库结构、`harnessContributors()` 与插件的 Harness 编译依赖、旧 H2 隧道/`EnvironmentTunnel`、`/ws/events`、旧 Daemon 可执行入口和安装/示例命令。同步清除真实调用方、生成 Schema、协议 golden、权限规则和文档导航；保留仍有独立用途的 `process.exec`、语言服务器、用户的原生 shell/Skill、通用对象存储、Canvas 和四插件。不留双入口、开关回退旧实现、永不调用的适配器或旧版 V2 迁移；安装器遇不受支持的旧基线明确报错，不自动清空东西。
 
 ## 发布顺序与失败处理
 

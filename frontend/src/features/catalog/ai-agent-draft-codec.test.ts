@@ -40,7 +40,7 @@ function draft(overrides: Partial<AgentDraft> = {}): AgentDraft {
     systemPrompt: ' prompt ',
     variant: 'quality',
     tools: [' read ', 'bash'],
-    skills: [{ packageName: 'core', name: 'dev' }],
+    skills: ['dev'],
     subagents: [' helper '],
     ...overrides,
   }
@@ -62,10 +62,10 @@ describe('ai-agent-draft-codec', () => {
     })
   })
 
-  it('normalizes tool names, skills, and capability names and rejects collisions in create payloads', () => {
+  it('normalizes tool and skill names and rejects duplicate values in create payloads', () => {
     expect(toEditableAgent(draft()).config).toMatchObject({
       tools: ['read', 'bash'],
-      skills: [{ packageName: 'core', name: 'dev' }],
+      skills: ['dev'],
       subagents: ['helper'],
     })
     expect(() => toEditableAgent(draft({ tools: ['read', 'read'] }))).toThrow(
@@ -78,8 +78,8 @@ describe('ai-agent-draft-codec', () => {
       toEditableAgent(
         draft({
           skills: [
-            { packageName: 'core', name: 'dev' },
-            { packageName: 'core', name: 'dev' },
+            'dev',
+            'dev',
           ],
         }),
       ),
@@ -94,7 +94,7 @@ describe('ai-agent-draft-codec', () => {
       execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
       config: {
         tools: [' read ', ''],
-        skills: [{ packageName: ' core ', name: ' dev ' }],
+        skills: [' dev '],
         subagents: [' writer ', ''],
       },
       version: '1',
@@ -110,7 +110,7 @@ describe('ai-agent-draft-codec', () => {
       model: 'model',
       variant: 'quality',
       tools: ['read'],
-      skills: [{ packageName: 'core', name: 'dev' }],
+      skills: ['dev'],
       subagents: ['writer'],
     })
 
@@ -130,7 +130,7 @@ describe('ai-agent-draft-codec', () => {
       execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
       config: {
         tools: ['read', 'bash'],
-        skills: [{ packageName: 'core', name: 'dev' }],
+        skills: ['dev'],
         subagents: ['helper'],
       },
     }
@@ -141,7 +141,7 @@ describe('ai-agent-draft-codec', () => {
       execution: { driver: 'builtin', settings: { modelName: 'model', variant: 'quality' } },
       config: {
         tools: ['read', 'bash'],
-        skills: [{ packageName: 'core', name: 'dev' }],
+        skills: ['dev'],
         subagents: ['helper'],
       },
     })
@@ -155,7 +155,7 @@ describe('ai-agent-draft-codec', () => {
       systemPrompt: null,
       config: {
         tools: ['read', 'bash'],
-        skills: [{ packageName: 'core', name: 'dev' }],
+        skills: ['dev'],
         subagents: ['helper'],
       },
     })
@@ -182,7 +182,7 @@ describe('ai-agent-draft-codec', () => {
     [{ name: ' ' }, /name/],
     [{ model: ' ' }, /model/],
     [{ tools: ['read', 'read'] }, /tools/],
-    [{ skills: [{ packageName: 'core', name: 'dev' }, { packageName: 'core', name: 'dev' }] }, /skills/],
+    [{ skills: ['dev', 'dev'] }, /skills/],
     [{ subagents: ['helper', 'helper'] }, /subagents/],
   ] as Array<[Partial<AgentDraft>, RegExp]>)(
     'rejects invalid complete bodies %#',
@@ -194,10 +194,10 @@ describe('ai-agent-draft-codec', () => {
     },
   )
 
-  it('writes the strict config shape with tools, skills, and subagents', () => {
+  it('writes skill names as strings in the config shape', () => {
     expect(toEditableAgent(draft()).config).toEqual({
       tools: ['read', 'bash'],
-      skills: [{ packageName: 'core', name: 'dev' }],
+      skills: ['dev'],
       subagents: ['helper'],
     })
   })

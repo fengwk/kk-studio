@@ -673,13 +673,6 @@ const webForbiddenImportPrefixes = [
   'fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry',
 ]
 
-/** 精确按文件放行 base4 已有的技能目录读模型；不为其它 controller 开通配。 */
-const webForbiddenImportAllowlist = new Map([
-  [
-    'fun/fengwk/kkstudio/web/controller/StudioSkillCatalogController.java',
-    ['fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry'],
-  ],
-])
 const webPluginImportPrefix = 'fun.fengwk.kkstudio.plugin.'
 const webControllerSourcePrefix = 'web/src/main/java/fun/fengwk/kkstudio/web/controller/'
 const webHarnessProcessorPrefix = 'fun.fengwk.kkstudio.harness.runtime.processor.'
@@ -723,8 +716,7 @@ function checkWebArchitecture() {
     }
     for (const prefix of webForbiddenImportPrefixes) {
       if (
-        imported.startsWith(prefix) &&
-        !(webForbiddenImportAllowlist.get(relativeFile) ?? []).includes(imported)
+        imported.startsWith(prefix)
       ) {
         addError(`${file}: web must not reference internal implementation (${imported})`)
       }
@@ -1059,8 +1051,8 @@ function checkTableOwnership() {
 }
 
 
-/** 内核只保留纯引擎：不引用 JGit，手动压缩控制不穿透到 processor 实现。 */
-function checkKernelBoundary() {
+/** 手动压缩控制不穿透到 processor 实现。 */
+function checkManualCompactionBoundary() {
   const manualCompaction =
     'harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/runtime/ManualCompactionControl.java'
   if (!existsSync(path.join(repositoryRoot, manualCompaction))) {
@@ -1071,13 +1063,6 @@ function checkKernelBoundary() {
       addError(
         `${manualCompaction}:${line}: ManualCompactionControl must not depend on processor internals`,
       )
-    }
-  }
-  for (const { file, imported, line } of javaImports(
-    path.join(repositoryRoot, 'harness/runtime/src/main/java'),
-  )) {
-    if (imported.startsWith('org.eclipse.jgit.')) {
-      addError(`${file}:${line}: Harness runtime must not import JGit (${imported})`)
     }
   }
 }
@@ -1134,33 +1119,6 @@ function checkProviderTypeSingleSource() {
     )
   ) {
     addError('missing harness/model ProviderType')
-  }
-}
-
-/** MCP client 只依赖 JDK、官方 SDK、Jackson 3、common 与日志注解。 */
-function checkMcpClientBoundary() {
-  const allowedPrefixes = [
-    'java.',
-    'javax.',
-    'io.modelcontextprotocol.',
-    'com.fasterxml.jackson.annotation.',
-    'tools.jackson.',
-    'fun.fengwk.kkstudio.common.',
-    'fun.fengwk.kkstudio.platform.catalog.mcp.client.',
-  ]
-  const clientRoot =
-    'platform/runtime/src/main/java/fun/fengwk/kkstudio/platform/catalog/mcp/client'
-  if (!existsSync(path.join(repositoryRoot, clientRoot))) {
-    addError(`missing MCP client package: ${clientRoot}`)
-    return
-  }
-  for (const { file, imported, line } of javaImports(path.join(repositoryRoot, clientRoot))) {
-    if (imported !== 'lombok.extern.slf4j.Slf4j' &&
-        !allowedPrefixes.some((prefix) => imported.startsWith(prefix))) {
-      addError(
-        `${file}:${line}: MCP client imports must stay on JDK, official SDK, Jackson 3, common and the logging annotation (${imported})`,
-      )
-    }
   }
 }
 
@@ -1641,10 +1599,9 @@ checkModuleBoundaries()
 checkWebArchitecture()
 checkHarnessPackageAccess()
 checkTableOwnership()
-checkKernelBoundary()
+checkManualCompactionBoundary()
 checkPackageRoots()
 checkProviderTypeSingleSource()
-checkMcpClientBoundary()
 checkHarnessCatalogBoundary()
 checkExecutionAdmissionBoundary()
 checkPlatformCompositionBoundary()

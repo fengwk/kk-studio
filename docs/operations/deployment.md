@@ -184,7 +184,7 @@ Dispatcher 与 admission 上限属于启动配置，subagent 预算由运行时 
 切换前保存当前版本的 Canvas 本地草稿、确认待处理操作的结果；数据库备份不包含浏览器本地状态。在隔离的备份副本上打开已有会话和画布，并用配置导入预检查核对模型缓存档位。持久数据无法读取或配置校验失败时，先解决再切换。
 
 目标 Schema 与现有数据库不匹配时，先停在部署前检查，由数据所有者决定是否按下文备份并从独立空库初始化。
-配置同步只恢复配置，不恢复会话、空间、画布或运行历史；上传渠道技能包也需另行备份。
+配置同步只恢复配置，不恢复会话、空间、画布或运行历史。
 
 模型调用要求上游返回对应协议的完整 usage；缺少整份 usage 或必需计数会以
 `INVALID_RESPONSE` 失败，不会按零用量继续。发布前必须逐个核对将在生产中使用的 Provider，
@@ -202,7 +202,7 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 1. 在运行中的部署“设置 → 同步”导出配置 YAML，另存 App/Daemon 镜像、运行配置与密钥文件、
    全库 dump 与 S3 业务对象；确认备份可恢复后保留原库。
 2. 在安全边界新建全新的空 PostgreSQL 17/UTF8 数据库，由唯一 Flyway owner 用当前发行物初始化当前 Schema。
-3. 部署 App 并指向新库。先上传发布另行备份的技能包，再预检并导入配置 YAML，核对预检结果、Provider 凭据、
+3. 部署 App 并指向新库。预检并导入配置 YAML，核对预检结果、Provider 凭据、
    Environment 注册令牌摘要与完整卡片配置（`note` 与 `daemonConfig`）。会话、空间、画布、运行历史与 Blob 引用保留在原库和备份中。
 4. 启动已安装的 Daemon 并验收重连；需要安装时通过 Environment 安装弹窗生成命令并在主机执行。
    运行中协议版本不一致时，准入端点返回 HTTP 426 + protobuf `UpgradeRequired`，Daemon 据此执行本机受管更新；
@@ -225,7 +225,7 @@ Flyway 校验失败时停止切换，保留原库与备份。结构调整走[空
 
 若目标是建立新的空数据面，按[共享数据库重建](development-and-testing.md#共享数据库重建)
 先在“设置 → 同步”导出配置，执行 reset 的 `--dry-run`，确认数据范围、备份与恢复方案，
-再批准停机和实际执行。初始化当前 Schema 后，先发布另行备份的上传技能包，再通过产品导入 YAML，恢复配置及文件随带的 Provider 凭据与注册令牌摘要。
+再批准停机和实际执行。初始化当前 Schema 后，通过产品导入 YAML，恢复配置及文件随带的 Provider 凭据与注册令牌摘要。
 会话、空间、画布、运行历史与 Blob 引用保留在冻结库/备份中，新的入口无法直接访问它们。
 Environment 注册令牌摘要可恢复，已安装的 Daemon 用原令牌重连；重连仍须验收，Plugin 认证和部署级配置需另行准备（如 OpenCLI 的独立 Plugin 普通配置与 `apiKey` 静态秘密，由独立 Plugin 管理）。结构调整仅允许通过配置导出备份后由数据所有者授权重建，严禁在已有部署或共享数据库上就地执行未授权改动。
 reset 不删除 S3 对象；这些对象仍受备份恢复策略保护，不能凭新库无引用就清理。
@@ -424,8 +424,8 @@ Canvas Function runtime 变量也只在启动期读取。
   backend/Daemon command 或报告。reliability 栈独立使用 `TEST_MINIMAX_BASE_URL`/`TEST_MINIMAX_API_KEY`。
 - 各测试栈的 registration token 是栈内隔离配置；`NVD_API_KEY` 只由供应链脚本写入临时
   mode `600` 的 Maven settings，二者都不进 command line、POM、image 或报告。
-- Plugin 凭据、Provider 密钥与 Skill 仓库令牌以明文保存在数据库中，需用数据库访问控制和加密备份保护。
-  日常 API 返回脱敏投影。管理员导出的配置携带 Provider 凭据、Git 技能包的仓库令牌原值和 Environment 注册令牌摘要；
+- Plugin 凭据与 Provider 密钥以明文保存在数据库中，需用数据库访问控制和加密备份保护。
+  日常 API 返回脱敏投影。管理员导出的配置携带 Provider 凭据和 Environment 注册令牌摘要；
   按秘密保管导出文件。Plugin 秘密在目标环境单独录入。
 - Plugin 资源端口只在需要时接受外部内容：会话资源下载以调用方的 Harness Thread 归属授权，
   远端媒体暂存只允许公网 HTTPS 目标（私网/保留/环回等地址一律拒绝，因此节点必须能对目标

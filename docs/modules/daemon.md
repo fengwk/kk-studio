@@ -8,7 +8,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 入口为 [`cmd/kk-studio-daemon`](../../daemon/cmd/kk-studio-daemon/main.go)。Daemon 支持 `--help`、`--version`、只读 `--check-config <绝对路径>`、长驻服务 `--config <绝对路径>`，可选 LSP 的 `--lsp-profiles` / `--install-lsp` / `--lsp-config`，以及本地恢复 `ide-recovery list|export|archive`（导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)）；未知或多余参数失败关闭。配置缓存包含 `{environmentId, version, daemonConfig}`，同目录 `daemon.token` 存放注册凭据。配置字段为 `studioUrl`、`bashExecutable`、`lsp` 与 `proxyUrl`；token 不写入配置 JSON，也不接受 token 命令行参数。配置读取会拒绝未知字段、重复 JSON 键和不符合约束的值。
 
-`daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、Temp 清单、技能文件与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
+`daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、Temp 清单与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
 
 ## 控制会话与运行时
 
@@ -18,13 +18,13 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 ### 能力装配与运行时调度
 
-`internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP、IDE 与技能包实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。
+`internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP 与 IDE 实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。
 
 Studio 是卡片配置的权威，本地 JSON 是最后接受配置的缓存。候选快照按版本串行校验和应用；有效候选会更新缓存与运行快照，失败时保留已生效配置并报告对应错误。代理或 LSP 配置变化不会改变已受理调用正在使用的资源代际。
 
 ## 能力与宿主资源
 
-Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`internal/lsp`](../../daemon/internal/lsp/) 与 [`internal/skill`](../../daemon/internal/skill/)。文件读写与编辑、查找与检索、命令执行及 LSP 查询均在 Daemon 侧执行。检索由 Go 实现，不依赖外部 ripgrep。文件写入与编辑在提交前先计算完整 review；review 超出传输预算时整次调用在写入前被拒绝，不会留下已改文件却无法送达审批内容的状态。命令执行在进入原生监管器或输出存储之前失败时报告未执行事实，已进入执行后的失败才声明副作用可能发生。能力 Schema 的源是 harness 的 Java classpath 资源，`internal/capability/schemas` 是生成副本；同步脚本比较去掉尾部空白后的文本，Java 一致性测试再按字节校验。完整模型可见说明见 [内置工具](builtin-tools.md)。
+Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/) 与 [`internal/lsp`](../../daemon/internal/lsp/)。文件读写与编辑、查找与检索、命令执行及 LSP 查询均在 Daemon 侧执行。检索由 Go 实现，不依赖外部 ripgrep。文件写入与编辑在提交前先计算完整 review；review 超出传输预算时整次调用在写入前被拒绝，不会留下已改文件却无法送达审批内容的状态。命令执行在进入原生监管器或输出存储之前失败时报告未执行事实，已进入执行后的失败才声明副作用可能发生。能力 Schema 的源是 harness 的 Java classpath 资源，`internal/capability/schemas` 是生成副本；同步脚本比较去掉尾部空白后的文本，Java 一致性测试再按字节校验。完整模型可见说明见 [内置工具](builtin-tools.md)。
 
 ### Agent 上下文
 
@@ -55,7 +55,7 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`int
 
 Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发布回执与继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
 
-二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。技能下载与更新由 [`internal/skill`](../../daemon/internal/skill/) 和 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
+二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。更新由 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
 
 ## 受管 IDE
 

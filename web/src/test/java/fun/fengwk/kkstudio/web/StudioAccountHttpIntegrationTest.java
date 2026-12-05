@@ -255,15 +255,7 @@ class StudioAccountHttpIntegrationTest extends WebPostgresTestSupport {
     var userCookie = MockCookie.parse("studio_session=" + userCookieValue);
     for (String route :
         new String[] {
-          "settings",
-          "config-sync",
-          "plugins",
-          "providers",
-          "mcp-servers",
-          "skill-packages",
-          "agents",
-          "models",
-          "environments"
+          "settings", "config-sync", "plugins", "providers", "agents", "models", "environments"
         }) {
       mvc.perform(get("/api/platform/" + route).cookie(userCookie))
           .andExpect(status().isForbidden())

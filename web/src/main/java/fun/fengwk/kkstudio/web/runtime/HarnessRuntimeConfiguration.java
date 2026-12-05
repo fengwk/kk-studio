@@ -28,7 +28,6 @@ import fun.fengwk.kkstudio.harness.spi.work.ProcessorLeaseConfig;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.PluginRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.server.EnvironmentDaemonServer;
@@ -137,11 +136,11 @@ public class HarnessRuntimeConfiguration {
         sessionBlobRefManager, storageBlobManager, storageUploadService, properties);
   }
 
-  /** Harness 工具目录：插件快照的 Contributor 工具加 MCP 动态工具，每次租用冻结为一份不可变目录。 */
+  /** Harness 工具目录：插件快照的 Contributor 工具，每次租用冻结为一份不可变目录。 */
   @Bean
   public RuntimeToolCatalogSource runtimeToolCatalogSource(
-      PluginCatalogRuntime pluginCatalogRuntime, McpToolCatalog mcpToolCatalog) {
-    return new PluginRuntimeToolCatalogSource(pluginCatalogRuntime, mcpToolCatalog);
+      PluginCatalogRuntime pluginCatalogRuntime) {
+    return new PluginRuntimeToolCatalogSource(pluginCatalogRuntime);
   }
 
   @Bean

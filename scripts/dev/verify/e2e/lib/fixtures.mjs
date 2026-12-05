@@ -527,14 +527,11 @@ export function agentConfigMatrix() {
       expectStatus: 400,
       expectCode: 'validation',
       messageIncludes: /duplicate|skill/i,
-      title: '全局 Skill 名称重复',
-      // skills 的 wire shape 是 (packageName, name) 引用列表；两个相同引用必须命中 duplicate 校验。
+      title: 'Agent Skills 名称重复',
+      // Agent config stores skill names directly and rejects duplicates.
       build: () => ({
         tools: [],
-        skills: [
-          { packageName: 'tools', name: 'dev' },
-          { packageName: 'tools', name: 'dev' },
-        ],
+        skills: ['dev', 'dev'],
         subagents: [],
       }),
     },

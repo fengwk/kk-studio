@@ -14,9 +14,8 @@ final class SystemSettingsValidation {
   private SystemSettingsValidation() {}
 
   /**
-   * 校验单条 permission path pattern：必须能被 runtime 的 {@link PermissionPathPattern}（JGit gitignore
-   * 语义）编译，且不得是 negation（{@code !} 前缀）、comment-only、空白或无效形态；转义后的 literal（{@code \!} / {@code
-   * \#}）放行，语义交给匹配器。 platform 不直接依赖 JGit，这里只委托公共 API。
+   * 校验单条 permission path pattern：必须能被 runtime 的 {@link PermissionPathPattern} 编译，且不得是 negation
+   * （{@code !} 前缀）、comment-only、空白或无效形态；转义后的 literal（{@code \!} / {@code \#}）放行，语义交给匹配器。
    */
   static void requireValidPattern(String pattern) {
     if (pattern == null) {

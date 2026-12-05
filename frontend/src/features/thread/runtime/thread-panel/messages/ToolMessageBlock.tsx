@@ -10,12 +10,10 @@ import {
   discloseText,
   COLLAPSED_MAX_CHARS,
   ERROR_COLLAPSED_LINES,
-  isMcpToolName,
   disclosureHint,
   toolPreviewLines,
 } from '@/features/thread/runtime/thread-panel/messages/disclosure-policy'
 import { formatToolCallSummary } from '@/features/thread/runtime/thread-panel/messages/tool-display'
-import { DisclosureHint } from '@/features/thread/runtime/thread-panel/messages/ToolDisclosureHint'
 import {
   bashOutput,
   joinTextContents,
@@ -28,7 +26,6 @@ import { buildToolMessageView } from '@/features/thread/runtime/thread-panel/mes
 import { useApprovalReviewVisibleElsewhere } from '@/features/thread/runtime/interactions/approval-review-context'
 import { parseTaskReceipt } from '@/features/thread/runtime/state/task-tool-parser'
 import { ThreadInspectionButton } from '@/features/thread/runtime/panes/ThreadInspectionButton'
-import { announceTranscriptReading } from '@/features/thread/runtime/thread-timeline/transcript-reading'
 import type { ToolDialogueMessage } from '@/features/thread/runtime/thread-timeline/thread-timeline-types'
 import type { ToolRendererProps } from '@/platform/extensions/types'
 import { useI18n } from '@/shared/i18n'
@@ -77,11 +74,10 @@ export function ToolMessageBlock({
 
   const normalizedName = view.toolName.trim().toLowerCase()
   const isBash = normalizedName === 'bash'
-  const isMcp = isMcpToolName(normalizedName)
   const isTask = normalizedName === 'task'
   const isAskUser = normalizedName === 'ask_user'
   const isMutation = normalizedName === 'write' || normalizedName === 'edit'
-  const showTextPreview = isBash || isMcp
+  const showTextPreview = isBash
   const taskReceipt = isTask ? parseTaskReceipt(view.resultMessage?.details) : null
   const bash = isBash
     ? bashOutput(joinTextContents(splitContents(view.contents).text), view.resultMessage?.details, view.hasError)
@@ -108,7 +104,7 @@ export function ToolMessageBlock({
     : view.contents)
     .filter((content) => content.type !== 'text' || content.text !== '')
   const split = splitContents(contents)
-  const text = bash?.text ?? (isMcp ? joinTextContents(split.text) : '')
+  const text = bash?.text ?? ''
   const bashWindow = isBash ? discloseText(text, previewLines, 'end') : null
   const showErrorBlock = errorText != null && !bashWindow?.text.includes(errorTrimmed)
   const errorWindow = showErrorBlock && errorText != null
@@ -118,7 +114,7 @@ export function ToolMessageBlock({
   const previewMaxChars = COLLAPSED_MAX_CHARS - Array.from(errorWindow?.text ?? '').length
   const textWindow = isBash
     ? (showErrorBlock ? discloseText(text, previewLines, 'end', previewMaxChars) : bashWindow)
-    : isMcp ? discloseText(text, previewLines, 'start', previewMaxChars) : null
+    : null
   // 同一调用已有可见审批卡时，冻结审查材料只在审批卡里出现一次：工具卡退化为
   // 名称 + 目标 + 等待审批。未加载的审批卡和只读视图不会让工具卡丢失 diff。
   const reviewShownInApprovalCard = isMutation
@@ -135,11 +131,6 @@ export function ToolMessageBlock({
     && (!bashVisible || textWindow?.hiddenLines !== 0 || textWindow.truncated)
   const taskPromptAvailable = isTask && Renderer != null && view.hasCallRecordBody
   const askRecordAvailable = isAskUser && view.hasCallRecordBody
-  const expandFromHint = (element: HTMLElement) => {
-    announceTranscriptReading(element, 'disclosure-hint')
-    setExpanded(true)
-  }
-
   const bodyContents = toolBodyContents(contents, {
     isTask,
     taskReceipt,
@@ -170,36 +161,6 @@ export function ToolMessageBlock({
       </div>,
     )
   }
-  if (isMcp) {
-    if (expanded) {
-      // 展开态按原始顺序渲染文本与附件，避免把 resource 全部挪到文本之后。
-      if (contents.length > 0) {
-        mainPreview.push(<ToolContentView key="full-preview" contents={contents} />)
-      }
-    } else if (textWindow != null) {
-      const textHint = (
-        <DisclosureHint
-          key="text-preview"
-          disclosure={textWindow}
-          edge="start"
-          onExpand={expandFromHint}
-          placement="after"
-        >
-          {textWindow.text !== '' ? (
-            <ToolOutputViewport bounded={false}>
-              <ResourceUriText text={textWindow.text} />
-            </ToolOutputViewport>
-          ) : null}
-        </DisclosureHint>
-      )
-      if (textWindow.text === '' && (textWindow.hiddenLines > 0 || textWindow.truncated)) {
-        // 只有实际隐藏的内容才保留提示，空输出不创建 preview 区域。
-        mainPreview.push(textHint)
-      } else if (textWindow.text !== '') {
-        mainPreview.push(<span key="text-preview" className="thread-tool-text-preview">{textHint}</span>)
-      }
-    }
-  }
   if (mutation != null && (mutation.preview != null || mutationHint != null)) {
     mainPreview.push(
       <div key="mutation-preview" className="thread-tool-short-preview">
@@ -227,8 +188,6 @@ export function ToolMessageBlock({
   const bashBody = isBash ? (bashDetails
     ? bash?.note ? [{ type: 'text' as const, text }, ...split.resources] : contents
     : split.resources) : []
-  const mcpDetails = isMcp && (split.resources.length > 0
-    || (textWindow != null && (textWindow.hiddenLines > 0 || textWindow.truncated)))
   const hasBody = bashBody.length > 0 || bash?.storedPath != null || mutationDetails || errorHidden
     || bodyContents.length > 0 || hasRendererBody || taskPromptAvailable || askRecordAvailable
   const body = expanded && hasBody ? (
@@ -293,7 +252,7 @@ export function ToolMessageBlock({
         tone="neutral"
         expanded={expanded}
         onExpandedChange={setExpanded}
-        hasDetails={!reviewShownInApprovalCard && (hasBody || mcpDetails)}
+        hasDetails={!reviewShownInApprovalCard && hasBody}
         error={reviewShownInApprovalCard ? undefined : error}
         preview={!reviewShownInApprovalCard && mainPreview.length > 0 ? <>{mainPreview}</> : undefined}
         body={reviewShownInApprovalCard ? undefined : body}

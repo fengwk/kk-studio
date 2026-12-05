@@ -33,17 +33,9 @@ export const settingsCatalog = {
     'en-US': 'Providers',
     'zh-CN': '提供商',
   },
-  'settings.sections.skillPackages': {
-    'en-US': 'Skill packages',
-    'zh-CN': '技能包',
-  },
   'settings.sections.environments': {
     'en-US': 'Environments',
     'zh-CN': '环境',
-  },
-  'settings.sections.mcpServers': {
-    'en-US': 'MCP servers',
-    'zh-CN': 'MCP 服务',
   },
   'settings.sections.users': {
     'en-US': 'Users',

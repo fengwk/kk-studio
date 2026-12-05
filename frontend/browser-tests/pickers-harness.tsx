@@ -9,32 +9,17 @@ import { emptyModelGroupDraft } from '@/features/catalog/ai-model-group-draft-co
 import { SettingsModelSelectionField } from '@/features/settings/SettingsModelSelectionField'
 import { setLocale } from '@/shared/i18n'
 import { FIXTURE_MODELS } from './model-browser-fixtures'
-import type { SkillPackageSummaryDTO, ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
+import type { ToolCatalogEntryDTO } from '@/shared/api/generated/contracts'
 
 setLocale('en-US')
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const tools: ToolCatalogEntryDTO[] = [
   { name: 'read', description: 'Read workspace files', provider: { kind: 'BUILTIN', id: 'builtin', name: 'Built-in' } },
-  { name: 'web_search', description: 'Search the web', provider: { kind: 'MCP', id: 'search', name: 'Search MCP' } },
+  { name: 'web_search', description: 'Search the web', provider: { kind: 'PLUGIN', id: 'search', name: 'Search plugin' } },
 ]
-const skills: SkillPackageSummaryDTO[] = [
-  {
-    packageName: 'engineering',
-    description: null,
-    packageVersion: 'fixture',
-    publishedAt: 0,
-    skills: [{ name: 'review', description: 'Review code changes' }],
-    source: 'GIT',
-    updateAvailable: false,
-    version: '1',
-    createdAt: 0,
-    updatedAt: 0,
-  },
-]
-
 export function PickerHarness() {
-  const [agent, setAgent] = useState({ ...emptyAgentDraft(), name: 'fixture-agent', model: 'main' })
+  const [agent, setAgent] = useState({ ...emptyAgentDraft(), name: 'fixture-agent', model: 'main', skills: ['host-review'] })
   const [group, setGroup] = useState(emptyModelGroupDraft())
   const [settingsModel, setSettingsModel] = useState({ modelName: 'main', variant: '' })
 
@@ -42,7 +27,7 @@ export function PickerHarness() {
     <main style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: 24, padding: 24 }}>
       <section className="settings-card" aria-label="Agent configuration fixture">
         <h2>Agent configuration</h2>
-        <AgentForm draft={agent} models={FIXTURE_MODELS} toolCatalog={tools} skills={skills} onChange={setAgent} />
+        <AgentForm draft={agent} models={FIXTURE_MODELS} toolCatalog={tools} onChange={setAgent} />
       </section>
       <section className="settings-card" aria-label="Compression model setting fixture">
         <h2>System settings · Compression model</h2>

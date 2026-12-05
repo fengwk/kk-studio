@@ -16,7 +16,7 @@ const HIDDEN: DisclosureQuota = { preview: 0, body: 0 }
 export function toolPreviewLines(toolName: string): number {
   const name = toolName.trim().toLowerCase()
   if (name === 'bash' || name === 'write' || name === 'edit') return 10
-  return isMcpToolName(name) ? 5 : 0
+  return 0
 }
 
 export const SYSTEM_MESSAGE_DISCLOSURE = HIDDEN
@@ -27,11 +27,6 @@ export const ERROR_COLLAPSED_LINES = 3
 export const HEADER_COLLAPSED_LINES = 2
 
 export type DisclosureEdge = 'start' | 'end'
-
-/** 后端 MCP 模型可见工具名固定为 `mcp_<server>_<tool>`。 */
-export function isMcpToolName(toolName: string): boolean {
-  return toolName.trim().toLowerCase().startsWith('mcp_')
-}
 
 export interface TextDisclosure {
   /** 收起视图应渲染的文本；-1 时是完整原文。 */

@@ -111,11 +111,25 @@ export function toUserFacingErrorMessage(error: unknown): string {
       match: /agent name already exists:?\s*(.*)$/i,
       key: 'ai.catalog.validation.duplicateAgent',
     },
+    {
+      match: /^agent config skills is required$/i,
+      key: 'ai.catalog.validation.agentSkillsRequired',
+    },
+    {
+      match: /^agent config skills must contain canonical names(?::|$)/i,
+      key: 'ai.catalog.validation.agentSkillNameInvalid',
+    },
+    {
+      match: /^agent config tools must not contain duplicates(?::|$)/i,
+      key: 'ai.catalog.validation.toolsConflict',
+    },
+    {
+      match: /^agent config skills must not contain duplicates(?::|$)/i,
+      key: 'ai.catalog.validation.skillsConflict',
+    },
     { match: /pricing|PerMillion|serviceTier|must not be negative|must be a number/i, key: 'ai.catalog.validation.pricing' },
     { match: /modelName|请选择 Model|Default Model/i, key: 'ai.catalog.validation.model' },
     { match: /baseUrl/i, key: 'ai.catalog.validation.baseUrl' },
-    { match: /tools.*重名|tools/i, key: 'ai.catalog.validation.toolsConflict' },
-    { match: /skills.*重名|skills/i, key: 'ai.catalog.validation.skillsConflict' },
   ]
 
   for (const rule of rules) {

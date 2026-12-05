@@ -20,7 +20,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfig
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelRequestDebugDTO;
 import fun.fengwk.kkstudio.platform.harness.dto.HarnessModelSelectionDTO;
-import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.thread.command.DatabaseTurnResolver;
 import fun.fengwk.kkstudio.platform.harness.thread.command.LiveTurnPlan;
 
@@ -125,7 +124,6 @@ public final class ModelRequestDebugService {
     ModelRequestSpec spec = planned.spec();
     dto.setSystemInstruction(spec.systemInstruction());
     dto.setTools(planned.candidateTools().stream().map(ModelRequestDebugService::tool).toList());
-    dto.setSkills(planned.skills().stream().map(ModelRequestDebugService::skill).toList());
     dto.setSubagents(spec.subagentBindings().stream().map(this::subagent).toList());
     ProviderCacheControl cache =
         ProviderCacheControl.session(spec.variant().promptCacheRetention(), sessionId.toString());
@@ -138,7 +136,6 @@ public final class ModelRequestDebugService {
       HarnessModelRequestDebugDTO dto, LiveTurnPlan.Rejected rejected) {
     dto.setSystemInstruction("");
     dto.setTools(List.of());
-    dto.setSkills(List.of());
     dto.setSubagents(List.of());
     dto.setCacheControl(null);
     dto.setPlanningError(rejected.errorCode());
@@ -151,15 +148,6 @@ public final class ModelRequestDebugService {
     dto.setInputSchema(JsonValues.readTree(tool.inputSchemaJson()));
     dto.setEnvironmentSupport(tool.environmentSupport());
     dto.setProvenance(tool.provenance());
-    return dto;
-  }
-
-  private static HarnessModelRequestDebugDTO.SkillDTO skill(LiveTurnPlan.PlannedSkill skill) {
-    HarnessModelRequestDebugDTO.SkillDTO dto = new HarnessModelRequestDebugDTO.SkillDTO();
-    dto.setPackageName(skill.packageName());
-    dto.setName(skill.name());
-    dto.setDescription(skill.description());
-    dto.setPromptXml(AgentPromptComposer.skillFragment(skill.promptEntry()));
     return dto;
   }
 

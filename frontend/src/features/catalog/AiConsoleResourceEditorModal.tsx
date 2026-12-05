@@ -22,7 +22,6 @@ import { useI18n } from '@/shared/i18n'
 import type {
   AgentDTO,
   ProviderDTO,
-  SkillPackageSummaryDTO,
   ToolCatalogEntryDTO,
 } from '@/shared/api/generated/contracts'
 import './ai-console-resource-editor.css'
@@ -80,7 +79,6 @@ function OpenResourceEditorModal({
   models,
   agents = [],
   toolCatalog = [],
-  skills = [],
   capabilityDirectories,
   providerDraft,
   modelDraft,
@@ -164,7 +162,6 @@ function OpenResourceEditorModal({
             models={models}
             agents={agents}
             toolCatalog={toolCatalog}
-            skills={skills}
             capabilityDirectories={capabilityDirectories}
             fieldErrors={fieldErrors}
             onChange={onAgentDraftChange}
@@ -235,8 +232,7 @@ type ResourceEditorModalProps = {
   models: ModelDTO[]
   agents?: AgentDTO[]
   toolCatalog?: ToolCatalogEntryDTO[]
-  skills?: SkillPackageSummaryDTO[]
-  capabilityDirectories?: Partial<Record<'tools' | 'skills' | 'subagents', CapabilityDirectory>>
+  capabilityDirectories?: Partial<Record<'tools' | 'subagents', CapabilityDirectory>>
   providerDraft: ProviderDraft
   modelDraft: ModelDraft
   modelGroupDraft: ModelGroupDraft

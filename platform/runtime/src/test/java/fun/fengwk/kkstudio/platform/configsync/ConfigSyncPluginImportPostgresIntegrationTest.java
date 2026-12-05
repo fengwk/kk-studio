@@ -28,12 +28,10 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.ProviderCreateDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerService;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelService;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderService;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillCatalogService;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentRepository;
 import fun.fengwk.kkstudio.platform.environment.EnvironmentService;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -193,8 +191,6 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
             mock(ProviderRepository.class),
             mock(ModelRepository.class),
             mock(ModelService.class),
-            mock(SkillCatalogService.class),
-            mock(McpServerService.class),
             definitionRepository,
             mock(AgentService.class),
             mock(EnvironmentRepository.class),
@@ -260,14 +256,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
     PluginConfigurationRow before = configurationRepository.find(STATIC_PLUGIN_ID).orElseThrow();
     ConfigSyncSnapshot snapshot =
         ConfigSyncFixtures.snapshotWithPlugins(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(before));
+            List.of(), List.of(), List.of(), List.of(), List.of(before));
     assertEquals(List.of(STATIC_PLUGIN_ID), applier.pluginCredentialResets(plan, snapshot));
     assertFalse(configurationService.wouldResetCredentials(before, VALUES_V1));
     DomainException error = assertThrows(DomainException.class, () -> applyInTransaction(plan));
@@ -281,7 +270,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
     new TransactionTemplate(transactionManager)
         .execute(
             status -> {
-              applier.apply(plan, List.of(), Set.of(STATIC_PLUGIN_ID));
+              applier.apply(plan, Set.of(STATIC_PLUGIN_ID));
               notifiedInsideTransaction.set(
                   dispatcherWakes.get() > dispatcherWakesBeforeImport
                       || catalogWakes.get() > catalogWakesBeforeImport);
@@ -313,7 +302,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
     new TransactionTemplate(transactionManager)
         .execute(
             status -> {
-              applier.apply(plan, List.of(), Set.of());
+              applier.apply(plan, Set.of());
               return null;
             });
   }
@@ -321,8 +310,7 @@ class ConfigSyncPluginImportPostgresIntegrationTest {
   private static ConfigSyncPlan plan(
       List<ConfigSyncParser.ProviderSpec> providers, List<ConfigSyncPlan.PluginImport> plugins) {
     return new ConfigSyncPlan(
-        providers, List.of(), List.of(), List.of(), List.of(), List.of(), plugins, null, List.of(),
-        List.of());
+        providers, List.of(), List.of(), List.of(), plugins, null, List.of(), List.of());
   }
 
   private static ConfigSyncParser.ProviderSpec providerSpec(String name) {

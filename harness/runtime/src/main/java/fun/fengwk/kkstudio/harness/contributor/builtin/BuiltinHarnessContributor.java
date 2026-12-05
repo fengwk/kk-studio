@@ -25,12 +25,11 @@ import java.util.Set;
 /**
  * 第一方内置功能包 Contributor。
  *
- * <p>集中注册 13 个内置工具：5 个文件工具、{@code bash}、3 个 LSP 宿主工具、{@code task} 与 {@code load_skill} 两个 internal
- * 工具（未配置 skill 时 {@code load_skill} 不注册），以及 {@code ask_user} 与 {@code compact}。{@code read} 与
- * {@code load_skill} 声明 {@link EnvironmentSupport#ROUTED}，{@code write}、{@code edit}、{@code
- * grep}、{@code find}、{@code bash} 与 LSP 工具声明 {@link EnvironmentSupport#REQUIRED}，{@code
- * task}、{@code ask_user} 与 {@code compact} 声明 {@link EnvironmentSupport#NONE}。{@code ask_user} 的等待由
- * Runtime 在 dispatch 前冻结，本 Contributor 只提供它的模型可见契约。
+ * <p>集中注册 12 个内置工具：5 个文件工具、{@code bash}、3 个 LSP 宿主工具、{@code task} internal 工具，以及 {@code ask_user} 与
+ * {@code compact}。{@code read} 声明 {@link EnvironmentSupport#ROUTED}，{@code write}、{@code
+ * edit}、{@code grep}、{@code find}、{@code bash} 与 LSP 工具声明 {@link
+ * EnvironmentSupport#REQUIRED}，{@code task}、{@code ask_user} 与 {@code compact} 声明 {@link
+ * EnvironmentSupport#NONE}。{@code ask_user} 的等待由 Runtime 在 dispatch 前冻结，本 Contributor 只提供它的模型可见契约。
  */
 public final class BuiltinHarnessContributor implements HarnessContributor {
 
@@ -46,12 +45,10 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
   private final List<Tool> fileTools;
   private final Tool taskTool;
-  private final Tool skillLoadTool;
 
-  public BuiltinHarnessContributor(List<Tool> fileTools, Tool taskTool, Tool skillLoadTool) {
+  public BuiltinHarnessContributor(List<Tool> fileTools, Tool taskTool) {
     this.fileTools = List.copyOf(Objects.requireNonNull(fileTools, "fileTools"));
     this.taskTool = Objects.requireNonNull(taskTool, "taskTool");
-    this.skillLoadTool = skillLoadTool;
     if (this.fileTools.size() != FILE_TOOL_NAMES.size()) {
       throw new IllegalArgumentException("fileTools must contain exactly " + FILE_TOOL_NAMES);
     }
@@ -73,11 +70,6 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
       throw new IllegalArgumentException(
           "taskTool descriptor name must be \"task\", got "
               + (taskDescriptor == null ? "null" : "\"" + taskDescriptor.name() + "\""));
-    }
-    if (skillLoadTool != null
-        && (skillLoadTool.descriptor() == null
-            || !"load_skill".equals(skillLoadTool.descriptor().name()))) {
-      throw new IllegalArgumentException("skillLoadTool descriptor name must be \"load_skill\"");
     }
   }
 
@@ -124,9 +116,6 @@ public final class BuiltinHarnessContributor implements HarnessContributor {
 
     // Internal server-side tools
     registrar.registerTool("runtime.task", taskTool, ToolVisibility.INTERNAL, 0);
-    if (skillLoadTool != null) {
-      registrar.registerTool("runtime.load-skill", skillLoadTool, ToolVisibility.INTERNAL, 0);
-    }
 
     // 人工输入工具：Runtime 在 dispatch 前按 provenance 把内置 ask_user 冻结为 WAITING_INPUT。
     registrar.registerTool("ask-user", new AskUserTool(), ToolVisibility.SELECTABLE, 0);

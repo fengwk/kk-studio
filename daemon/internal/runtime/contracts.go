@@ -103,7 +103,7 @@ type CapabilityContext struct {
 	ConfirmExecutionExit func()
 }
 
-// CapabilityExecutor is implemented by coding, LSP, IDE, and skill capability providers.
+// CapabilityExecutor is implemented by coding, LSP, and IDE capability providers.
 type CapabilityExecutor func(context.Context, CapabilityCall, CapabilityContext) (CapabilityResult, error)
 
 // CapabilityProvider exposes the capability map owned by a feature package.

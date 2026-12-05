@@ -36,24 +36,16 @@ function sampleDebug(overrides: Partial<ThreadModelRequestDebugData> = {}): Thre
         provenance: 'builtin:bash',
       },
     ],
-    skills: [
-      {
-        packageName: 'dev-tools',
-        name: 'dev',
-        description: 'dev workflow',
-        promptXml: '<skill name="dev">Run dev workflows</skill>',
-      },
-    ],
     subagents: [
       {
         name: 'helper',
         description: 'Isolated helper',
         tools: ['read', 'bash'],
-        skills: [{ packageName: 'dev-tools', name: 'dev' }],
+        skills: ['dev'],
         subagents: ['explorer'],
         configuration: {
           tools: ['read', 'bash'],
-          skills: [{ packageName: 'dev-tools', name: 'dev' }],
+          skills: ['dev'],
           subagents: ['explorer'],
         },
       },
@@ -127,11 +119,6 @@ describe('ThreadModelRequestDebug & Inspector', () => {
     const bashBadge = screen.getByTitle('需要环境 · REQUIRED')
     expect(bashBadge).toHaveTextContent('E')
 
-    // 技能区域
-    expect(screen.getByText(/技能 1/)).toBeInTheDocument()
-    expect(screen.getByText('dev')).toBeInTheDocument()
-    expect(screen.queryByText('· 本地')).not.toBeInTheDocument()
-
     // 元数据与缓存
     expect(screen.getByText('子 Agent：')).toBeInTheDocument()
     expect(screen.getByText('helper')).toBeInTheDocument()
@@ -153,8 +140,6 @@ describe('ThreadModelRequestDebug & Inspector', () => {
     expect(screen.getByText(/TOOLS 2 included/)).toBeInTheDocument()
     expect(screen.getByTitle('Routed per call · ROUTED')).toBeInTheDocument()
     expect(screen.getByTitle('Environment required · REQUIRED')).toBeInTheDocument()
-    expect(screen.getByText('SKILLS 1')).toBeInTheDocument()
-    expect(screen.queryByText('· local')).not.toBeInTheDocument()
     expect(screen.getByText('Subagents:')).toBeInTheDocument()
     expect(screen.getByText('Cache:')).toBeInTheDocument()
     expect(screen.getByText(/Short · SHORT/)).toBeInTheDocument()
@@ -201,29 +186,6 @@ describe('ThreadModelRequestDebug & Inspector', () => {
     expect(screen.queryByTestId('thread-debug-inspector')).not.toBeInTheDocument()
   })
 
-  it('opens skill inspector with descriptive metadata but no delivery or installation details (zh-CN)', async () => {
-    const user = userEvent.setup()
-    render(<DebugViewHarness />)
-
-    await user.click(screen.getByRole('button', { name: '技能 dev' }))
-
-    const inspector = screen.getByTestId('thread-debug-inspector')
-    expect(inspector).toHaveAttribute('aria-label', 'dev')
-    expect(screen.getByRole('heading', { level: 3, name: 'dev' })).toBeInTheDocument()
-    expect(screen.getByText('技能名称')).toBeInTheDocument()
-    expect(screen.getByText('包名')).toBeInTheDocument()
-    expect(screen.getByText('描述')).toBeInTheDocument()
-    expect(screen.queryByText('交付方式')).not.toBeInTheDocument()
-    expect(screen.queryByText('路径')).not.toBeInTheDocument()
-    expect(screen.getByText('dev-tools')).toBeInTheDocument()
-    expect(screen.queryByText(/SKILL\.md/)).not.toBeInTheDocument()
-    expect(screen.getByText('<skill name="dev">Run dev workflows</skill>')).toBeInTheDocument()
-
-    // 键盘 Escape 关闭
-    await user.keyboard('{Escape}')
-    expect(screen.queryByTestId('thread-debug-inspector')).not.toBeInTheDocument()
-  })
-
   describe('Request Snapshot rendering and inspector defense', () => {
     it('renders Request Snapshot button only when frozenInvocation exists', async () => {
       const user = userEvent.setup()
@@ -266,13 +228,12 @@ describe('ThreadModelRequestDebug & Inspector', () => {
     })
   })
 
-  it('maps cache retention NONE to localized no explicit cache control text and handles empty tools/skills/subagents', () => {
+  it('maps cache retention NONE to localized no explicit cache control text and handles empty tools/subagents', () => {
     render(
       <DebugViewHarness
         debug={sampleDebug({
           environmentName: null,
           tools: [],
-          skills: [],
           subagents: [],
           cacheControl: {
             retention: 'NONE',
@@ -282,13 +243,12 @@ describe('ThreadModelRequestDebug & Inspector', () => {
       />,
     )
     expect(screen.getByText('未选择环境')).toBeInTheDocument()
-    expect(screen.getByText('暂无技能')).toBeInTheDocument()
     expect(screen.getByText('无显式缓存控制')).toBeInTheDocument()
     expect(screen.queryByText('无缓存')).not.toBeInTheDocument()
   })
 
   describe('Subagents and Cache inspection', () => {
-    it('renders subagent chips as clickable buttons, opens subagent inspector with non-recursive tools, skill package/name, subagents and canonical configuration JSON', async () => {
+    it('renders subagent chips as clickable buttons, opens subagent inspector with non-recursive tools, skill names, subagents and canonical configuration JSON', async () => {
       const user = userEvent.setup()
       render(
         <DebugViewHarness
@@ -298,11 +258,11 @@ describe('ThreadModelRequestDebug & Inspector', () => {
                 name: 'Explorer',
                 description: 'Read-only exploration subagent',
                 tools: ['read', 'grep'],
-                skills: [{ packageName: 'core-pkg', name: 'dev' }],
+                skills: ['dev'],
                 subagents: ['searcher'],
                 configuration: {
                   tools: ['read', 'grep'],
-                  skills: [{ packageName: 'core-pkg', name: 'dev' }],
+                  skills: ['dev'],
                   subagents: ['searcher'],
                 },
               },
@@ -343,7 +303,7 @@ describe('ThreadModelRequestDebug & Inspector', () => {
       expect(toolsTags.querySelectorAll('button')).toHaveLength(0)
 
       const skillsTags = screen.getByTestId('subagent-skills-tags')
-      expect(skillsTags).toHaveTextContent('core-pkg/dev')
+      expect(skillsTags).toHaveTextContent('dev')
       expect(skillsTags.querySelectorAll('button')).toHaveLength(0)
 
       const subagentsTags = screen.getByTestId('subagent-subagents-tags')
@@ -352,7 +312,7 @@ describe('ThreadModelRequestDebug & Inspector', () => {
 
       const configJson = screen.getByTestId('subagent-configuration-json')
       expect(configJson.textContent).toContain('"tools": [')
-      expect(configJson.textContent).toContain('"packageName": "core-pkg"')
+      expect(configJson.textContent).toContain('"skills": [\n    "dev"\n  ]')
 
       // 按 Escape 关闭
       await user.keyboard('{Escape}')
@@ -434,7 +394,7 @@ describe('ThreadModelRequestDebug & Inspector', () => {
                 name: 'Explorer',
                 description: 'Exploring code',
                 tools: ['read'],
-                skills: [{ packageName: 'pkg', name: 'skill-a' }],
+                skills: ['skill-a'],
                 subagents: ['helper'],
                 configuration: { tools: ['read'] },
               },
@@ -460,7 +420,7 @@ describe('ThreadModelRequestDebug & Inspector', () => {
       expect(screen.getByText('Skills')).toBeInTheDocument()
       expect(screen.getByText('Subagents')).toBeInTheDocument()
       expect(screen.getByText('Configuration JSON:')).toBeInTheDocument()
-      expect(screen.getByTestId('subagent-skills-tags')).toHaveTextContent('pkg/skill-a')
+      expect(screen.getByTestId('subagent-skills-tags')).toHaveTextContent('skill-a')
 
       await user.keyboard('{Escape}')
 
@@ -566,27 +526,6 @@ describe('ThreadModelRequestDebug & Inspector', () => {
       expect(screen.getByText('UNKNOWN_SUPPORT')).toBeInTheDocument()
       expect(screen.getByText(/长期 · LONG/)).toBeInTheDocument()
       expect(screen.getByTitle('平台独立 · NONE')).toBeInTheDocument()
-    })
-
-    it('does not render prompt xml section when the skill did not enter the system prompt', () => {
-      render(
-        <ThreadDebugInspector
-          selection={{
-            type: 'skill',
-            skill: {
-              packageName: 'platform-pkg',
-              name: 'hidden-skill',
-              description: 'not installed',
-              promptXml: null,
-            },
-          }}
-          debug={sampleDebug()}
-          onClose={() => {}}
-        />,
-      )
-
-      expect(screen.getAllByText('hidden-skill').length).toBeGreaterThan(0)
-      expect(screen.queryByText('提示词 XML：')).not.toBeInTheDocument()
     })
 
     it('renders historical provider request preview with metadata and no authentication credentials', () => {

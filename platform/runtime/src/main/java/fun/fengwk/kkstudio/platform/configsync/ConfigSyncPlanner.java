@@ -3,7 +3,6 @@ package fun.fengwk.kkstudio.platform.configsync;
 import org.springframework.stereotype.Component;
 
 import fun.fengwk.kkstudio.common.error.DomainException;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
@@ -24,21 +23,19 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 导入计划：在事务外完成依赖判定与 MCP 发现；Git HEAD 和归档在计划之后、写事务之前准备。
+ * 导入计划：在事务外完成配置依赖判定。
  *
- * <p>文件条目的静态输入校验（缺必填、类型、有效值、未知字段与 settings 完整六节）已在 {@link ConfigSyncParser} 解析期完成；Planner 只负责与快照
- * 相关的判定：Environment token 冲突、修改 Skill 不可变 repositoryUrl、移除仍被引用的 Skill/MCP 工具都是硬错误；依赖缺失与外部准备失败才是条目级
- * skip。
+ * <p>文件条目的静态输入校验（缺必填、类型、有效值、未知字段与 settings 完整六节）已在 {@link ConfigSyncParser} 解析期完成；Planner
+ * 只负责与快照相关的依赖判定。
  *
  * <p>只做确定性决策，不写数据库；真正写入交给事务内 {@link ConfigSyncApplier}。
  *
- * <p>外部准备失败绝不降级为成功：MCP 发现失败时跳过该 Server 及其依赖 Agent，Git 失败时不使用最新 HEAD 兜底也不重试。文件内声明但
- * 被跳过（失败/不支持）的同名条目会被从可用依赖池中剔除，避免依赖借此绕过 skip；文件未声明的既有依赖仍可满足。
+ * <p>文件内声明但被跳过（不支持）的同名条目会被从可用依赖池中剔除，避免依赖借此绕过 skip；文件未声明的既有依赖仍可满足。
  *
  * <p>插件条目与其它类别同一规则：安装身份与普通值已在解析期校验，这里只判定其声明的 Agent 依赖是否由导入后将生效的 Agent 池满足，并记录该插件当时的配置修订作为导入事务内的 CAS
  * 坐标。
  *
- * <p>Model、Agent、Skill/MCP 的池判定各自下沉到同包协作者，本类只负责步骤次序与计划装配。
+ * <p>Model 与 Agent 的池判定各自下沉到同包协作者，本类只负责步骤次序与计划装配。
  */
 @Component
 public final class ConfigSyncPlanner {
@@ -49,14 +46,11 @@ public final class ConfigSyncPlanner {
   private final ConfigSyncSnapshotReader snapshotReader;
   private final RuntimeToolCatalogSource toolCatalogSource;
   private final ConfigSyncModelPlanning modelPlanning;
-  private final ConfigSyncSkillAndMcpPlanning skillAndMcpPlanning;
   private final ConfigSyncAgentPlanning agentPlanning = new ConfigSyncAgentPlanning();
   private final PluginAgentDependencies pluginAgentDependencies;
 
   public ConfigSyncPlanner(
       ConfigSyncSnapshotReader snapshotReader,
-      ConfigSyncMcpDiscovery mcpDiscovery,
-      McpServerRepository mcpServerRepository,
       RuntimeToolCatalogSource toolCatalogSource,
       ModelRuntimeConfigParser configParser,
       ModelGroupConfigCodec groupConfigCodec,
@@ -64,7 +58,6 @@ public final class ConfigSyncPlanner {
     this.snapshotReader = snapshotReader;
     this.toolCatalogSource = toolCatalogSource;
     this.modelPlanning = new ConfigSyncModelPlanning(configParser, groupConfigCodec);
-    this.skillAndMcpPlanning = new ConfigSyncSkillAndMcpPlanning(mcpDiscovery, mcpServerRepository);
     this.pluginAgentDependencies = pluginAgentDependencies;
   }
 
@@ -100,20 +93,12 @@ public final class ConfigSyncPlanner {
         modelPlanning.plan(document, snapshot, availableProviders, skipped, imported);
     // 模型池就绪后、外部准备前：Agent 显式 variant 必须由导入后将生效的 Model config 声明，GROUP 不得带 variant。
     ConfigSyncAgentPlanning.rejectUnknownModelVariants(document.agents(), models.available());
-    ConfigSyncSkillAndMcpPlanning.SkillPlan skills =
-        skillAndMcpPlanning.planSkillPackages(
-            document.skillPackages(), snapshot, skipped, imported);
-    ConfigSyncSkillAndMcpPlanning.McpPlan mcp =
-        skillAndMcpPlanning.planMcpServers(document.mcpServers(), snapshot, skipped, imported);
     List<ConfigSyncParser.EnvironmentSpec> environments = planEnvironments(document, imported);
     ConfigSyncAgentPlanning.AgentPlan agents =
         agentPlanning.plan(
             document.agents(),
             snapshot,
             models.available().keySet(),
-            skills.available(),
-            mcp.availableTools(),
-            mcp.knownToolNames(),
             toolCatalog,
             skipped,
             imported);
@@ -124,8 +109,6 @@ public final class ConfigSyncPlanner {
     return new ConfigSyncPlan(
         document.providers(),
         models.ordered(),
-        skills.imports(),
-        mcp.imports(),
         environments,
         agents.ordered(),
         pluginImports,

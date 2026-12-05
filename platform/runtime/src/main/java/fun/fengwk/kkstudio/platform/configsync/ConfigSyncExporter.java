@@ -8,15 +8,12 @@ import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.model.provider.ModelCallTimeoutPolicy;
 import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageGitSource;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.Environment;
@@ -34,8 +31,8 @@ import java.util.Set;
 /**
  * 把一次快照按引用选择导出为纯结构 YAML 文档。
  *
- * <p>只导出可编辑业务字段：不含 UUID、时间戳、乐观锁版本、连接/发现状态等运行态事实；凭据、registrationToken 与 MCP headers 按原值导出，{@code
- * ${VAR}} 不解析。插件只导出安装身份与普通值文本，其秘密一律不进入文件。
+ * <p>只导出可编辑业务字段：不含 UUID、时间戳、乐观锁版本等运行态事实；凭据与 registrationToken 按原值导出，{@code ${VAR}}
+ * 不解析。插件只导出安装身份与普通值文本，其秘密一律不进入文件。
  */
 @AllArgsConstructor
 @Component
@@ -77,16 +74,6 @@ public final class ConfigSyncExporter {
     }
     putIfNotEmpty(document, ConfigSyncKind.AGENTS, agents);
 
-    List<Object> skills = new ArrayList<>();
-    for (SkillPackage pkg : snapshot.skillPackages()) {
-      if (pkg.isGit()
-          && selected.contains(
-              ConfigSyncRefs.ref(ConfigSyncKind.SKILL_PACKAGES, pkg.packageName()))) {
-        skills.add(exportSkillPackage(pkg));
-      }
-    }
-    putIfNotEmpty(document, ConfigSyncKind.SKILL_PACKAGES, skills);
-
     List<Object> environments = new ArrayList<>();
     for (Environment env : snapshot.environments()) {
       if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.ENVIRONMENTS, env.getName()))) {
@@ -94,14 +81,6 @@ public final class ConfigSyncExporter {
       }
     }
     putIfNotEmpty(document, ConfigSyncKind.ENVIRONMENTS, environments);
-
-    List<Object> mcpServers = new ArrayList<>();
-    for (McpServer server : snapshot.mcpServers()) {
-      if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.MCP_SERVERS, server.name()))) {
-        mcpServers.add(exportMcpServer(server));
-      }
-    }
-    putIfNotEmpty(document, ConfigSyncKind.MCP_SERVERS, mcpServers);
 
     if (selected.contains(ConfigSyncRefs.ref(ConfigSyncKind.SETTINGS, "settings"))) {
       SystemSettingsSectionsDTO sections =
@@ -186,20 +165,6 @@ public final class ConfigSyncExporter {
     return map;
   }
 
-  private Map<String, Object> exportSkillPackage(SkillPackage pkg) {
-    Map<String, Object> map = new LinkedHashMap<>();
-    map.put("packageName", pkg.packageName());
-    putIfNotNull(map, "description", pkg.description());
-    SkillPackageGitSource gitSource = pkg.gitSource();
-    map.put("repositoryUrl", gitSource.repositoryUrl());
-    map.put("branch", gitSource.branch());
-    // 与 provider credential 一致：按既有“凭据原值导出”策略，令牌不隐式遗失。
-    if (gitSource.token() != null) {
-      map.put("token", gitSource.token());
-    }
-    return map;
-  }
-
   private Map<String, Object> exportEnvironment(Environment env) {
     Map<String, Object> map = new LinkedHashMap<>();
     map.put("name", env.getName());
@@ -207,18 +172,6 @@ public final class ConfigSyncExporter {
     map.put("daemonConfig", yaml.toMap(env.getDaemonConfig(), "daemonConfig"));
     // 只导出凭证摘要：导入后已安装的 Daemon 继续用原明文握手，导出文件本身不能冒充 Daemon。
     map.put("registrationTokenHash", env.getRegistrationTokenHash());
-    return map;
-  }
-
-  private Map<String, Object> exportMcpServer(McpServer server) {
-    Map<String, Object> map = new LinkedHashMap<>();
-    map.put("name", server.name());
-    map.put("url", server.url());
-    if (server.headers() != null && !server.headers().isEmpty()) {
-      map.put("headers", new LinkedHashMap<>(server.headers()));
-    }
-    map.put("enabled", server.enabled());
-    map.put("timeoutMillis", server.timeoutMillis());
     return map;
   }
 

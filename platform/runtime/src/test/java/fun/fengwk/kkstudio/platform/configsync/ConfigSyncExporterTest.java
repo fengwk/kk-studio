@@ -3,11 +3,8 @@ package fun.fengwk.kkstudio.platform.configsync;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agent;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.agentConfig;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.environment;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.mcpServer;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.mcpTool;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.model;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.provider;
-import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.skillPackage;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshot;
 import static fun.fengwk.kkstudio.platform.configsync.ConfigSyncFixtures.snapshotWithPlugins;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -21,7 +18,6 @@ import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncKind;
 import fun.fengwk.kkstudio.platform.configsync.dto.ConfigSyncRef;
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
@@ -49,18 +45,14 @@ class ConfigSyncExporterTest {
         List.of(provider("p")),
         List.of(model("p", "m")),
         List.of(agent("a", "m", agentConfig(List.of(), List.of(), List.of()))),
-        List.of(skillPackage("pkg", "s")),
-        List.of(environment("env")),
-        List.of(mcpServer("mcp", true)),
-        List.of(mcpTool("tool_x", "mcp")));
+        List.of(environment("env")));
   }
 
   @Test
   void exportIncludesProviderHttpRetryOverride() {
     Provider p =
         provider("p").toBuilder().configJson("{\"modelHttpRetryStatusCodes\":[408,429]}").build();
-    ConfigSyncSnapshot snapshot =
-        snapshot(List.of(p), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+    ConfigSyncSnapshot snapshot = snapshot(List.of(p), List.of(), List.of(), List.of());
 
     String yamlText =
         exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
@@ -73,15 +65,7 @@ class ConfigSyncExporterTest {
 
   @Test
   void exportOmitsAbsentProviderHttpRetryOverride() {
-    ConfigSyncSnapshot snapshot =
-        snapshot(
-            List.of(provider("p")),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of());
+    ConfigSyncSnapshot snapshot = snapshot(List.of(provider("p")), List.of(), List.of(), List.of());
 
     String yamlText =
         exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p")));
@@ -99,9 +83,7 @@ class ConfigSyncExporterTest {
         agent("a", "m", agentConfig(List.of(), List.of(), List.of())).toBuilder()
             .execution(BuiltinExecution.of(new ModelSelection("m", "default")))
             .build();
-    var snapshot =
-        snapshot(
-            List.of(), List.of(), List.of(configured), List.of(), List.of(), List.of(), List.of());
+    var snapshot = snapshot(List.of(), List.of(), List.of(configured), List.of());
     var document =
         yaml.parse(
             exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"))));
@@ -121,9 +103,7 @@ class ConfigSyncExporterTest {
             new ConfigSyncRef(ConfigSyncKind.PROVIDERS, "p"),
             new ConfigSyncRef(ConfigSyncKind.MODELS, "m"),
             new ConfigSyncRef(ConfigSyncKind.AGENTS, "a"),
-            new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg"),
             new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env"),
-            new ConfigSyncRef(ConfigSyncKind.MCP_SERVERS, "mcp"),
             new ConfigSyncRef(ConfigSyncKind.SETTINGS, "settings"));
 
     String yamlText = exporter.export(snapshot, refs);
@@ -149,67 +129,7 @@ class ConfigSyncExporterTest {
     assertFalse(environments.get(0).containsKey("id"));
     assertFalse(environments.get(0).containsKey("version"));
 
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> mcpServers = (List<Map<String, Object>>) document.get("mcpServers");
-    assertEquals(Boolean.TRUE, mcpServers.get(0).get("enabled"));
-    assertFalse(mcpServers.get(0).containsKey("discoveryStatus"));
-
     assertTrue(document.get("settings") instanceof Map<?, ?>);
-  }
-
-  @Test
-  void exportIncludesSkillAccessTokenVerbatim() {
-    SkillPackage pkg =
-        ConfigSyncFixtures.gitSkillPackage(
-            "pkg", "https://example.com/pkg.git", "main", "pkg-token", "s");
-    ConfigSyncSnapshot snapshot =
-        snapshot(List.of(), List.of(), List.of(), List.of(pkg), List.of(), List.of(), List.of());
-
-    String yamlText =
-        exporter.export(snapshot, List.of(new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "pkg")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> skillPackages =
-        (List<Map<String, Object>>) document.get("skillPackages");
-    assertEquals("pkg-token", skillPackages.get(0).get("token"));
-  }
-
-  @Test
-  void exportOmitsUploadSkillPackagesAndPinnedCommits() {
-    SkillPackage gitPkg =
-        ConfigSyncFixtures.gitSkillPackage(
-            "git-pkg", "https://example.com/git.git", "main", null, "s1");
-    SkillPackage uploadPkg = ConfigSyncFixtures.uploadSkillPackage("upload-pkg", "s2");
-    ConfigSyncSnapshot snapshot =
-        snapshot(
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(gitPkg, uploadPkg),
-            List.of(),
-            List.of(),
-            List.of());
-
-    String yamlText =
-        exporter.export(
-            snapshot,
-            List.of(
-                new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "git-pkg"),
-                new ConfigSyncRef(ConfigSyncKind.SKILL_PACKAGES, "upload-pkg")));
-    Map<String, Object> document = yaml.parse(yamlText);
-
-    @SuppressWarnings("unchecked")
-    List<Map<String, Object>> skillPackages =
-        (List<Map<String, Object>>) document.get("skillPackages");
-    assertEquals(1, skillPackages.size());
-    Map<String, Object> exported = skillPackages.get(0);
-    assertEquals("git-pkg", exported.get("packageName"));
-    assertEquals("https://example.com/git.git", exported.get("repositoryUrl"));
-    assertEquals("main", exported.get("branch"));
-    assertFalse(exported.containsKey("currentCommit"));
-    assertFalse(exported.containsKey("headCommit"));
-    assertFalse(exported.containsKey("packageVersion"));
   }
 
   @Test
@@ -232,14 +152,7 @@ class ConfigSyncExporterTest {
         ConfigSyncFixtures.model("p", "m", ConfigSyncFixtures.modelConfigWithInputLimit(500));
     Model withoutInput = ConfigSyncFixtures.model("p", "plain");
     ConfigSyncSnapshot snapshot =
-        snapshot(
-            List.of(),
-            List.of(withInput, withoutInput),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of(),
-            List.of());
+        snapshot(List.of(), List.of(withInput, withoutInput), List.of(), List.of());
 
     String yamlText =
         exporter.export(
@@ -273,8 +186,7 @@ class ConfigSyncExporterTest {
     var env = environment("env");
     env.setNote(spec.note());
     env.setDaemonConfig(spec.daemonConfig());
-    var state =
-        snapshot(List.of(), List.of(), List.of(), List.of(), List.of(env), List.of(), List.of());
+    var state = snapshot(List.of(), List.of(), List.of(), List.of(env));
     String exported =
         exporter.export(state, List.of(new ConfigSyncRef(ConfigSyncKind.ENVIRONMENTS, "env")));
     var imported = parser.parse(exported).environments().get(0);
@@ -293,9 +205,6 @@ class ConfigSyncExporterTest {
     String values = "{\"promptAgentName\":\"h3-agent\"}";
     ConfigSyncSnapshot pluginSnapshot =
         snapshotWithPlugins(
-            List.of(),
-            List.of(),
-            List.of(),
             List.of(),
             List.of(),
             List.of(),
@@ -323,9 +232,6 @@ class ConfigSyncExporterTest {
     ConfigSyncSnapshot pluginSnapshot =
         snapshotWithPlugins(
             List.of(provider("p")),
-            List.of(),
-            List.of(),
-            List.of(),
             List.of(),
             List.of(),
             List.of(),

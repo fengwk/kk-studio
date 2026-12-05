@@ -1470,7 +1470,7 @@ registerCase({
   level: 'L4',
   title: 'Environment GET capability 投影与 canonical 路由名称',
   requires: ['tools'],
-  docs: 'Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 12 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 3 项是 fs.edit.preview/fs.write.preview/skill.install）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
+  docs: 'Environment 在有限预算内收敛到 READY（重连窗口允许短暂 CONNECTING）；Environment UUID id 是 canonical 路由身份，name 是 display name，ready 是统一可用性标记；卡片投影完整 daemonConfig，并投影 12 项 capability（9 项模型可见，find 映射到 fs.find-files；其余 3 项是 fs.edit.preview、fs.write.preview 与 agent.context）与宿主事实 userName/homeDirectory，且不公开产品目录、raw READY metadata、工具或凭据',
   async run(ctx) {
     // 控制连接可能在重连窗口短暂显示 CONNECTING；在有限预算内等待权威 READY，再断言能力投影。
     let match = (await listEnvironments(ctx)).find(
@@ -1504,11 +1504,9 @@ registerCase({
       'lsp.workspace-symbols',
       'lsp.java-decompile',
     ]
-    // 内部能力是 catalog 的一部分但不注册为模型工具，因此同样出现在 canonical 投影里。
-    const expectedIds = [...modelCapabilityIds]
-    expectedIds.splice(3, 0, 'fs.edit.preview')
-    expectedIds.splice(4, 0, 'fs.write.preview')
-    expectedIds.push('skill.install')
+    // 内部预览与宿主上下文能力也包含在 canonical 投影中。
+    const expectedIds = [...modelCapabilityIds, 'agent.context']
+    expectedIds.splice(3, 0, 'fs.edit.preview', 'fs.write.preview')
     const expectedCapabilities = expectedIds.map((id) => ({
       id,
     }))
@@ -1520,7 +1518,6 @@ registerCase({
       safeDiagnosticJson({ expectedCapabilities, actualCapabilities }),
     )
     assert(!ids.includes('fs.list-directory'), safeDiagnosticJson(actualCapabilities))
-    assert(!ids.some((id) => id.startsWith('skill.source.')), safeDiagnosticJson(actualCapabilities))
     // Environment 只投影公开字段；nullable 字段按 NON_NULL 规则可省略，凭据绝不属于读取结果。
     const optionalFields = [
       'note', 'lastSeenAt', 'operatingSystem', 'timeZone', 'userName',

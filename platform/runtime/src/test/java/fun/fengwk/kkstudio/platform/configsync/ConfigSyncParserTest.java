@@ -198,7 +198,7 @@ class ConfigSyncParserTest {
 
   @Test
   void everyConfigurationIdentityIsNonBlankAndUnpadded() {
-    // 各类身份在解析期校验，不能把错误推迟到依赖判断、Git/MCP 准备或数据库写入。
+    // 各类身份在解析期校验，不能把错误推迟到依赖判定或数据库写入。
     List<?> cases =
         (List<?>)
             new ConfigSyncYaml()
@@ -351,16 +351,6 @@ class ConfigSyncParserTest {
   }
 
   @Test
-  void invalidRepositoryUrlIsAHardError() {
-    String yaml =
-        "skillPackages:\n"
-            + "  - packageName: skill\n"
-            + "    repositoryUrl: not-a-valid-url\n"
-            + "    branch: main\n";
-    assertThrows(DomainException.class, () -> parser.parse(yaml));
-  }
-
-  @Test
   void missingRequiredFieldIsAHardError() {
     assertThrows(
         DomainException.class, () -> parser.parse("providers:\n  - providerType: openai\n"));
@@ -429,9 +419,9 @@ class ConfigSyncParserTest {
     assertThrows(DomainException.class, () -> parser.parse("providers:\n  - 1\n"));
   }
 
-  /** 意图：每个类别的条目级未声明顶层字段都整体 skip（不静默丢弃字段继续导入）。 */
+  /** 意图：每个支持类别的条目级未声明字段都整体 skip（不静默丢弃字段继续导入）。 */
   @Test
-  void unknownEntryFieldsSkipEachCategory() {
+  void unknownEntryFieldsSkipSupportedCategories() {
     ConfigSyncParser.ParsedDocument model =
         parser.parse(
             "providers:\n"
@@ -456,15 +446,6 @@ class ConfigSyncParserTest {
                 + "    bogus: 1\n");
     assertTrue(agent.agents().isEmpty());
 
-    ConfigSyncParser.ParsedDocument skill =
-        parser.parse(
-            "skillPackages:\n"
-                + "  - packageName: pkg\n"
-                + "    repositoryUrl: https://example.com/pkg.git\n"
-                + "    branch: main\n"
-                + "    bogus: 1\n");
-    assertTrue(skill.skillPackages().isEmpty());
-
     ConfigSyncParser.ParsedDocument environment =
         parser.parse(
             "environments:\n"
@@ -477,14 +458,6 @@ class ConfigSyncParserTest {
                 + "      proxyUrl: null\n"
                 + "    bogus: 1\n");
     assertTrue(environment.environments().isEmpty());
-
-    ConfigSyncParser.ParsedDocument mcp =
-        parser.parse(
-            "mcpServers:\n"
-                + "  - name: mcp\n"
-                + "    url: https://mcp.example.com/mcp\n"
-                + "    bogus: 1\n");
-    assertTrue(mcp.mcpServers().isEmpty());
   }
 
   /** Agent 条目不再识别旧 model/variant 字段：它们与其它未知字段同规则，整条 skip 并报告字段名。 */
@@ -507,23 +480,6 @@ class ConfigSyncParserTest {
     assertTrue(parsed.skipped().get(0).getReason().contains("unsupported field"));
   }
 
-  @Test
-  void currentCommitInSkillPackageIsSkippedAsUnknownField() {
-    ConfigSyncParser.ParsedDocument skill =
-        parser.parse(
-            "skillPackages:\n"
-                + "  - packageName: pkg\n"
-                + "    repositoryUrl: https://example.com/pkg.git\n"
-                + "    branch: main\n"
-                + "    currentCommit: "
-                + "a".repeat(40)
-                + "\n");
-    assertTrue(skill.skillPackages().isEmpty());
-    assertEquals(1, skill.skipped().size());
-    assertEquals(ConfigSyncKind.SKILL_PACKAGES, skill.skipped().get(0).getKind());
-    assertTrue(skill.skipped().get(0).getReason().contains("currentCommit"));
-  }
-
   /** 未知嵌套 config 字段不能掩盖当前必填字段缺失：只有 obsolete、缺 limit/abilities/pricing/variants 必须硬拒绝。 */
   @Test
   void unknownNestedConfigWithMissingMandatoryFieldsIsRejected() {
@@ -539,7 +495,7 @@ class ConfigSyncParserTest {
     assertThrows(DomainException.class, () -> parser.parse(yaml));
   }
 
-  /** 未知条目字段不能掩盖 known 非法值/缺必填：环境空 token、MCP 非法 url、model 空 modelId 都必须硬拒绝。 */
+  /** 未知条目字段不能掩盖 known 非法值/缺必填：环境空 token 与 model 空 modelId 都必须硬拒绝。 */
   @Test
   void unknownEntryFieldWithKnownInvalidValueIsRejected() {
     assertThrows(
@@ -555,9 +511,6 @@ class ConfigSyncParserTest {
                     + "      lsp: null\n"
                     + "      proxyUrl: null\n"
                     + "    bogus: 1\n"));
-    assertThrows(
-        DomainException.class,
-        () -> parser.parse("mcpServers:\n  - name: mcp\n    url: not-a-url\n    bogus: 1\n"));
     assertThrows(
         DomainException.class,
         () ->
@@ -633,64 +586,23 @@ class ConfigSyncParserTest {
     assertEquals(1000L, document.providers().get(0).properties().getModelCallTimeoutMillis());
   }
 
+  /** Skills are portable names and are accepted without any catalog lookup. */
   @Test
-  void optBooleanRejectsNonBooleanValue() {
-    assertThrows(
-        DomainException.class,
-        () ->
-            parser.parse(
-                "mcpServers:\n  - name: mcp\n    url: https://mcp.example.com/mcp\n    enabled: 1\n"));
-  }
-
-  /** 意图：optStringMap 只接受字符串键值并保留显式 null；非 map 或非字符串值必须拒绝。 */
-  @Test
-  void optStringMapValidatesShapeAndAllowsNullValues() {
+  void agentSkillNamesAreParsedWithoutCatalogExistenceChecks() {
     ConfigSyncParser.ParsedDocument document =
         parser.parse(
-            "mcpServers:\n"
-                + "  - name: mcp\n"
-                + "    url: https://mcp.example.com/mcp\n"
-                + "    headers:\n"
-                + "      Authorization: Bearer t\n"
-                + "      X-Null: null\n");
-    Map<String, String> headers = document.mcpServers().get(0).config().headers();
-    assertEquals("Bearer t", headers.get("Authorization"));
-    // null header 值在规范化阶段归一化为空串。
-    assertEquals("", headers.get("X-Null"));
+            "agents:\n"
+                + "  - name: a\n"
+                + "    execution: {driver: builtin, settings: {modelName: m, variant: null}}\n"
+                + "    config:\n"
+                + "      tools: []\n"
+                + "      skills: [missing-skill, another-name]\n"
+                + "      subagents: []\n");
 
-    assertThrows(
-        DomainException.class,
-        () ->
-            parser.parse(
-                "mcpServers:\n  - name: mcp\n    url: https://mcp.example.com/mcp\n    headers: 5\n"));
-    assertThrows(
-        DomainException.class,
-        () ->
-            parser.parse(
-                "mcpServers:\n"
-                    + "  - name: mcp\n"
-                    + "    url: https://mcp.example.com/mcp\n"
-                    + "    headers:\n"
-                    + "      Authorization: 5\n"));
-    assertThrows(
-        DomainException.class,
-        () ->
-            parser.parse(
-                "mcpServers:\n"
-                    + "  - name: mcp\n"
-                    + "    url: https://mcp.example.com/mcp\n"
-                    + "    headers:\n"
-                    + "      Authorization: ${KK_STUDIO_DB_PASSWORD}\n"));
-    ConfigSyncParser.ParsedDocument namespacedEnv =
-        parser.parse(
-            "mcpServers:\n"
-                + "  - name: mcp\n"
-                + "    url: https://mcp.example.com/mcp\n"
-                + "    headers:\n"
-                + "      Authorization: ${KK_STUDIO_MCP_GITHUB_TOKEN}\n");
     assertEquals(
-        "${KK_STUDIO_MCP_GITHUB_TOKEN}",
-        namespacedEnv.mcpServers().get(0).config().headers().get("Authorization"));
+        List.of("missing-skill", "another-name"),
+        document.agents().getFirst().properties().getConfig().getSkills());
+    assertTrue(document.skipped().isEmpty());
   }
 
   /** 已安装插件的普通值按插件自身 schema 归一化；wire 只承载 pluginId 与 valuesJson。 */

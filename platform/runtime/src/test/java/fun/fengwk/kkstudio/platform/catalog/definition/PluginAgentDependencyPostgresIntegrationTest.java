@@ -28,8 +28,6 @@ import fun.fengwk.kkstudio.harness.builtin.driver.BuiltinExecution;
 import fun.fengwk.kkstudio.harness.contributor.api.HarnessCatalog;
 import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageRepository;
 import fun.fengwk.kkstudio.platform.catalog.support.AgentEditableSupport;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.harness.persistence.postgresql.PostgresSchemaSupport;
@@ -141,12 +139,7 @@ class PluginAgentDependencyPostgresIntegrationTest {
 
     configurationService = configurationServiceWith(pluginAgentDependencies);
 
-    AgentReferenceResolver resolver =
-        new AgentReferenceResolver(
-            definitionRepository,
-            mock(SkillPackageRepository.class),
-            mock(McpServerRepository.class),
-            TestRuntimeToolCatalogSource.of(HarnessCatalog.from(List.of())));
+    AgentReferenceResolver resolver = new AgentReferenceResolver(definitionRepository);
     definitionService =
         new AgentService(
             definitionRepository,

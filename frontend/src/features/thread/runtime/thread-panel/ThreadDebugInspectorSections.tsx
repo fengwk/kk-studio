@@ -3,7 +3,6 @@ import { Code, Mono } from '@/shared/ui/data/Mono'
 import { Badge } from '@/shared/ui/data/Badge'
 import type {
   ThreadModelRequestDebugData,
-  ThreadModelRequestDebugSkill,
   ThreadModelRequestDebugSubagent,
   ThreadModelRequestDebugTool,
   ThreadProviderRequestPreviewData,
@@ -43,29 +42,6 @@ export function ToolSection({ tool }: { tool: ThreadModelRequestDebugTool }) {
   )
 }
 
-export function SkillSection({ skill }: { skill: ThreadModelRequestDebugSkill }) {
-  const { t } = useI18n()
-  return (
-    <div className="thread-debug-inspector-body">
-      <KeyValue>
-        <KeyValueRow label={t('ai.runtime.debug.inspector.skillName')}><Mono>{skill.name}</Mono></KeyValueRow>
-        <KeyValueRow label={t('ai.runtime.debug.inspector.package')}><Mono>{skill.packageName}</Mono></KeyValueRow>
-        <KeyValueRow label={t('ai.runtime.debug.inspector.description')}>{skill.description}</KeyValueRow>
-      </KeyValue>
-      {skill.promptXml !== null && (
-        <div className="thread-debug-payload-section">
-          <span className="thread-debug-payload-title">
-            {t('ai.runtime.debug.inspector.promptXml')}
-          </span>
-          <Code className="thread-event-detail-payload" tabIndex={0}>
-            {skill.promptXml}
-          </Code>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function SubagentSection({ subagent }: { subagent: ThreadModelRequestDebugSubagent }) {
   const { t } = useI18n()
   return (
@@ -87,12 +63,9 @@ export function SubagentSection({ subagent }: { subagent: ThreadModelRequestDebu
         <KeyValueRow label={t('ai.runtime.debug.inspector.subagentSkills')}>
             {(subagent.skills?.length ?? 0) > 0 ? (
               <div className="thread-debug-rail" data-testid="subagent-skills-tags">
-                {subagent.skills.map((skill) => {
-                  const skillRef = `${skill.packageName}/${skill.name}`
-                    return (
-                    <Mono key={skillRef} className="thread-debug-tag">{skillRef}</Mono>
-                  )
-                })}
+                {subagent.skills.map((skill) => (
+                  <Mono key={skill} className="thread-debug-tag">{skill}</Mono>
+                ))}
               </div>
             ) : (
               '—'

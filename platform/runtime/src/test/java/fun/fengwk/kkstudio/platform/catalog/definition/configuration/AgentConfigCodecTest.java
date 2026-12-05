@@ -7,7 +7,6 @@ import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -16,20 +15,19 @@ class AgentConfigCodecTest {
 
   private final AgentConfigCodec codec = new AgentConfigCodec(JsonMapper.builder().build());
 
-  /** 测试意图：验证完整配置（含全局 Skill 引用）能够正确往返编解码并保持元素顺序。 */
+  /** 测试意图：验证配置中的技能名称能够往返编解码并保持元素顺序。 */
   @Test
   void roundTripsCompleteConfigAndPreservesOrder() {
     AgentConfigDTO config = config();
     config.setTools(List.of("read"));
-    config.setSkills(List.of(skillRef("tools", "dev"), skillRef("ops-tools", "ops")));
+    config.setSkills(List.of("dev", "ops"));
     config.setSubagents(List.of("reviewer"));
 
     String encoded = codec.encode(config);
     AgentConfigDTO decoded = codec.decode(encoded);
 
     assertEquals(List.of("read"), decoded.getTools());
-    assertEquals(
-        List.of(skillRef("tools", "dev"), skillRef("ops-tools", "ops")), decoded.getSkills());
+    assertEquals(List.of("dev", "ops"), decoded.getSkills());
     assertEquals(List.of("reviewer"), decoded.getSubagents());
   }
 
@@ -59,58 +57,54 @@ class AgentConfigCodecTest {
   @Test
   void rejectsNullElementsInSkills() {
     AgentConfigDTO config = config();
-    List<SkillRefDTO> skillsWithNull = new ArrayList<>();
-    skillsWithNull.add(skillRef("tools", "dev"));
+    List<String> skillsWithNull = new ArrayList<>();
+    skillsWithNull.add("dev");
     skillsWithNull.add(null);
     config.setSkills(skillsWithNull);
     assertThrows(IllegalArgumentException.class, () -> codec.encode(config));
   }
 
-  /** 测试意图：验证 Skill 名称与包名必须是规范短名，拒绝空白、首尾空格、超长以及包含非法分隔符或控制字符的名称。 */
+  /** 测试意图：验证 Skill 名称必须是规范短名，拒绝空白、超长以及包含非法分隔符的名称。 */
   @Test
   void rejectsInvalidCanonicalShortNames() {
     AgentConfigDTO blankName = config();
-    blankName.setSkills(List.of(skillRef("tools", " ")));
+    blankName.setSkills(List.of(" "));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(blankName));
 
     AgentConfigDTO padded = config();
-    padded.setSkills(List.of(skillRef("tools", " dev ")));
+    padded.setSkills(List.of(" dev "));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(padded));
 
     AgentConfigDTO slash = config();
-    slash.setSkills(List.of(skillRef("tools", "my/skill")));
+    slash.setSkills(List.of("my/skill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(slash));
 
     AgentConfigDTO colon = config();
-    colon.setSkills(List.of(skillRef("tools", "my:skill")));
+    colon.setSkills(List.of("my:skill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(colon));
 
     AgentConfigDTO at = config();
-    at.setSkills(List.of(skillRef("tools", "my@skill")));
+    at.setSkills(List.of("my@skill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(at));
 
     AgentConfigDTO backslash = config();
-    backslash.setSkills(List.of(skillRef("tools", "my\\skill")));
+    backslash.setSkills(List.of("my\\skill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(backslash));
 
     AgentConfigDTO control = config();
-    control.setSkills(List.of(skillRef("tools", "my\nskill")));
+    control.setSkills(List.of("my\nskill"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(control));
 
     AgentConfigDTO tooLong = config();
-    tooLong.setSkills(List.of(skillRef("tools", "a".repeat(129))));
+    tooLong.setSkills(List.of("a".repeat(65)));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(tooLong));
-
-    AgentConfigDTO invalidPkg = config();
-    invalidPkg.setSkills(List.of(skillRef("my/pkg", "dev")));
-    assertThrows(IllegalArgumentException.class, () -> codec.encode(invalidPkg));
   }
 
-  /** 测试意图：验证全局 Skill 引用严格拒绝重复。 */
+  /** 测试意图：验证 Skill 名称严格拒绝重复。 */
   @Test
   void rejectsDuplicateSkillIdentities() {
     AgentConfigDTO duplicate = config();
-    duplicate.setSkills(List.of(skillRef("tools", "dev"), skillRef("tools", "dev")));
+    duplicate.setSkills(List.of("dev", "dev"));
     assertThrows(IllegalArgumentException.class, () -> codec.encode(duplicate));
   }
 
@@ -135,12 +129,12 @@ class AgentConfigCodecTest {
     }
   }
 
-  /** 技能引用必须是合法对象结构，拒绝字符串或非法的结构。 */
+  /** Skill entries are string names, not catalog references. */
   @Test
-  void rejectsMalformedSkillReferences() {
+  void rejectsObjectSkillEntries() {
     assertThrows(
         IllegalStateException.class,
-        () -> codec.decode("{\"tools\":[],\"skills\":[\"dev\"],\"subagents\":[]}"));
+        () -> codec.decode("{\"tools\":[],\"skills\":[{\"name\":\"dev\"}],\"subagents\":[]}"));
   }
 
   /** 持久化 JSON 的已知顶层字段必须禁止重复，避免重复键的解析结果依赖 Jackson 行为。 */
@@ -183,12 +177,5 @@ class AgentConfigCodecTest {
     config.setSkills(List.of());
     config.setSubagents(List.of());
     return config;
-  }
-
-  private static SkillRefDTO skillRef(String packageName, String name) {
-    SkillRefDTO ref = new SkillRefDTO();
-    ref.setPackageName(packageName);
-    ref.setName(name);
-    return ref;
   }
 }

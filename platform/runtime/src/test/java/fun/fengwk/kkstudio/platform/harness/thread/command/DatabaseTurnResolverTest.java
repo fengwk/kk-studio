@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -106,12 +105,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfig
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupConfigDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ModelGroupMemberDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpDiscoveryStatus;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServer;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpServerRepository;
-import fun.fengwk.kkstudio.platform.catalog.mcp.McpTool;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.model.Model;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelGroupConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.model.ModelKind;
@@ -121,12 +114,7 @@ import fun.fengwk.kkstudio.platform.catalog.model.ModelRuntimeConfigParser.Parse
 import fun.fengwk.kkstudio.platform.catalog.provider.Provider;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderConfigurationCodec;
 import fun.fengwk.kkstudio.platform.catalog.provider.ProviderRepository;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillManifestEntry;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageGitSource;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageRepository;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
-import fun.fengwk.kkstudio.platform.catalog.tool.SelectableTool;
 import fun.fengwk.kkstudio.platform.catalog.tool.TestRuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
 import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
@@ -143,12 +131,10 @@ import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.tool.BuiltinFileToolsTestSupport;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobContentService;
 import fun.fengwk.kkstudio.platform.storage.service.StorageBlobManager;
-import fun.fengwk.kkstudio.platform.storage.service.model.StorageBlob;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -189,22 +175,6 @@ class DatabaseTurnResolverTest {
 
   private static final String ENV_B_NAME = "env-b";
   private static final String ENV_MISSING_NAME = "env-missing";
-
-  /** 测试用全局目录 Package 的权威 currentCommit。 */
-  private static final String CURRENT_COMMIT = "0123456789abcdef0123456789abcdef01234567";
-
-  /** 测试用全局目录 Package 的权威工件 SHA-256 与 Blob ID。 */
-  private static final String ARTIFACT_SHA256 = "a".repeat(64);
-
-  private static final UUID ARTIFACT_BLOB_ID =
-      UUID.fromString("00000000-0000-0000-0000-000000000001");
-
-  /** 测试用全局目录 Skill 名称与描述对。 */
-  private static SkillName skillName(String name, String description) {
-    return new SkillName(name, description);
-  }
-
-  private record SkillName(String name, String description) {}
 
   @Test
   void resolvesExactBranchModelReferencesWithoutFallback() {
@@ -516,7 +486,6 @@ class DatabaseTurnResolverTest {
     Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
     fixture.readyEnvironment(
         ENV_A,
-        List.of(),
         new DaemonHostInfo(
             DaemonOperatingSystem.LINUX,
             "America/Los_Angeles",
@@ -558,7 +527,7 @@ class DatabaseTurnResolverTest {
             "/tmp/kk-studio",
             "amd64");
     Fixture readyFixture = new Fixture(List.of("read"), List.of(), List.of());
-    readyFixture.readyEnvironment(ENV_A, List.of(), environmentInfo);
+    readyFixture.readyEnvironment(ENV_A, environmentInfo);
     String ready = instructionText(readyFixture.resolved(readyFixture.path(settings("default"))));
     Fixture staleFixture = new Fixture(List.of("read"), List.of(), List.of());
     staleFixture.staleEnvironment(ENV_A, environmentInfo);
@@ -573,7 +542,7 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void declaresRequiredToolsAndPreservesOptionalAndSkillsWhenBranchHasNoEnvironment() {
+  void declaresRequiredAndOptionalToolsWhenBranchHasNoEnvironment() {
     // 未选择 Environment 的 branch：REQUIRED bash 仍声明给模型，调用时由工具返回 needs-Environment 结果。
     Fixture fixture = new Fixture(List.of("bash", "read"), List.of(), List.of());
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(unboundSettings("default")));
@@ -588,19 +557,6 @@ class DatabaseTurnResolverTest {
         EnvironmentSupport.ROUTED, requestSpec.toolBindings().getLast().environmentSupport());
     assertNull(requestSpec.toolBindings().getLast().environmentId());
     assertNull(requestSpec.toolBindings().getFirst().environmentName());
-
-    // Platform Skill 与 Environment 解耦：未选择 Environment 仍可解析 skill 并注入 read。
-    Fixture skillsFixture = new Fixture(List.of(), List.of("dev"), List.of());
-    ModelRequestSpec skillSpec =
-        skillsFixture.resolved(skillsFixture.path(unboundSettings("default")));
-    assertTrue(skillSpec.systemInstruction().contains("<available_skills>"));
-    assertFalse(skillSpec.systemInstruction().contains("<path>"));
-    assertEquals(
-        List.of("read", "load_skill"),
-        skillSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
-    assertEquals(
-        EnvironmentSupport.ROUTED, skillSpec.toolBindings().getFirst().environmentSupport());
-    assertNull(skillSpec.toolBindings().getFirst().environmentId());
   }
 
   @Test
@@ -695,25 +651,24 @@ class DatabaseTurnResolverTest {
    */
   @Test
   void explicitDraftSettingsReuseTheSharedPlannerWithoutTouchingThePath() {
-    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
+    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("host-defined-name"), List.of());
+    fixture.readyEnvironment(ENV_A);
     EntryPath path = fixture.path(unboundSettings("default"));
 
-    // draft 未选环境：REQUIRED bash、OPTIONAL read 与 Agent skill 均进入模型工具面。
+    // Configured skill names are host-owned and do not expand the Platform tool surface.
     LiveTurnPlan.Planned unbound = fixture.plannedWithSettings(path, unboundSettings("default"));
     assertEquals(
-        List.of("bash", "read", "load_skill"),
+        List.of("bash", "read"),
         unbound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
     assertTrue(
         unbound.spec().toolBindings().stream()
             .allMatch(binding -> binding.environmentId() == null));
-    assertEquals(
-        List.of("dev"), unbound.skills().stream().map(LiveTurnPlan.PlannedSkill::name).toList());
+    assertFalse(unbound.spec().systemInstruction().contains("host-defined-name"));
 
     // draft 选择环境：同一次 planner 立即把 bash 送入模型工具面并绑定解析出的路由身份。
     LiveTurnPlan.Planned bound = fixture.plannedWithSettings(path, settings("default"));
     assertEquals(
-        List.of("bash", "read", "load_skill"),
+        List.of("bash", "read"),
         bound.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
     assertEquals(ENV_A, bound.spec().toolBindings().getFirst().environmentId());
 
@@ -729,39 +684,6 @@ class DatabaseTurnResolverTest {
 
     // 规划只读：path 的 base settings 与最初完全一致，Draft 绝不写回 EntryPath。
     assertEquals(unboundSettings("default"), path.baseSettings());
-  }
-
-  @Test
-  void skillsRequireTheSelectedBranchEnvironmentNameToExist() {
-    // name 无法解析时 skills 与工具同样确定性拒绝规划。
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    assertEquals(
-        "environment not found: " + ENV_MISSING_NAME,
-        fixture
-            .rejected(
-                fixture.path(
-                    new BranchSettings(
-                        "assistant",
-                        BuiltinExecution.of(new ModelSelection("model", "default")),
-                        ENV_MISSING_NAME)))
-            .error()
-            .message());
-  }
-
-  /** 测试意图：技能提示只依赖 Agent 配置和全局目录，不受 Daemon 在线或安装状态影响。 */
-  @Test
-  void skillFactsRemainPlannedFromGlobalCatalogWhenDaemonIsOfflineButPromptOmitsThem() {
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-
-    fixture.publishEnvironment(ENV_A);
-    when(fixture.environmentRegistry.find(ENV_A)).thenReturn(Optional.empty());
-
-    EntryPath path = fixture.path(settings("default"));
-    LiveTurnPlan.Planned planned = fixture.planned(path);
-    assertEquals("dev", planned.skills().getFirst().name());
-    assertTrue(planned.spec().systemInstruction().contains("<available_skills>"));
-    assertTrue(planned.spec().systemInstruction().contains("<name>dev</name>"));
-    assertFalse(instructionText(planned.spec()).contains("<os>linux</os>"));
   }
 
   /** 测试意图：环境块只取自选中的 Environment 与连接行保留的宿主 metadata；无连接行时不伪造 user/home/OS/note。 */
@@ -803,22 +725,19 @@ class DatabaseTurnResolverTest {
   @Test
   void routesByExactEnvironmentIdAndNeverFallsBack() {
     // 两个独立不可变 name；branch 只认 settings 中那一个 name，绝不回看更旧 settings 或 fallback。
-    Fixture fixture = new Fixture(List.of("bash"), List.of("dev-b"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev-a"));
-    fixture.readyEnvironment(ENV_B, List.of("dev-b"));
+    Fixture fixture = new Fixture(List.of("bash"), List.of(), List.of());
+    fixture.readyEnvironment(ENV_A);
+    fixture.readyEnvironment(ENV_B);
     BranchSettings settings =
         new BranchSettings(
             "assistant", BuiltinExecution.of(new ModelSelection("model", "default")), ENV_B_NAME);
 
     ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings));
 
-    assertEquals(
-        List.of("bash", "read", "load_skill"),
-        requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
+    assertEquals(List.of("bash"), toolNames(requestSpec.toolBindings()));
     List<EnvironmentId> boundRoutes =
         requestSpec.toolBindings().stream().map(ToolBinding::environmentId).toList();
-    assertEquals(ENV_B, boundRoutes.get(0));
-    assertEquals(ENV_B, boundRoutes.get(1));
+    assertEquals(List.of(ENV_B), boundRoutes);
     assertFalse(requestSpec.systemInstruction().contains("<path>"));
   }
 
@@ -847,65 +766,7 @@ class DatabaseTurnResolverTest {
   }
 
   @Test
-  void derivesReadToolFromLatestAgentSkills() {
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-
-    assertEquals(
-        List.of("read", "load_skill"),
-        requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
-    assertFalse(requestSpec.systemInstruction().contains("<path>"));
-  }
-
-  @Test
-  void bindsSkillsExactlyFromSelectedEnvironment() {
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-
-    assertEquals(
-        List.of("read", "load_skill"),
-        requestSpec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList());
-    assertEquals(
-        EnvironmentSupport.ROUTED, requestSpec.toolBindings().getFirst().environmentSupport());
-    assertEquals(ENV_A, requestSpec.toolBindings().getFirst().environmentId());
-    assertEquals(ENV_A_NAME, requestSpec.toolBindings().getFirst().environmentName());
-    assertFalse(requestSpec.systemInstruction().contains("<path>"));
-
-    // 全局目录缺少该 Package：不静默丢弃，typed 拒绝；缺失形态统一为同一条不含目录内部细节的消息。
-    fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of());
-    fixture.missingGlobalSkills();
-    assertEquals(
-        "agent skill not found in the global catalog: test-package/dev",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-  }
-
-  @Test
-  void rejectsMissingReadToolDescriptor() {
-    // Catalog 完全没有 read：工具绑定阶段即拒绝，绝不自动补装。
-    Fixture fixture =
-        new Fixture(
-            List.of(),
-            List.of("dev"),
-            List.of(),
-            Set.of(),
-            ProviderType.OPENAI,
-            ProviderType.OPENAI,
-            PromptCacheRetention.NONE,
-            true,
-            skillLoadOnlyCatalog());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
-    assertEquals(
-        "tool not found: read",
-        fixture.rejected(fixture.path(settings("default"))).error().message());
-  }
-
-  @Test
-  void ignoresStaleReadToolWhenLatestAgentHasNoSkills() {
+  void agentWithNoToolsDoesNotReceiveImplicitTools() {
     Fixture fixture =
         new Fixture(
             List.of(),
@@ -1061,8 +922,8 @@ class DatabaseTurnResolverTest {
 
   @Test
   void projectsSemanticMessagesInRootToHeadOrderIgnoringBoundariesAndErrors() {
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
+    Fixture fixture = new Fixture(List.of("read"), List.of(), List.of());
+    fixture.readyEnvironment(ENV_A);
     BranchSettings settings = settings("default");
 
     EntryPath path = multiTurnPath(settings);
@@ -1075,13 +936,11 @@ class DatabaseTurnResolverTest {
     int harnessAt = instruction.indexOf("[harness]");
     int pathsAt = instruction.indexOf("[paths]");
     int environmentAt = instruction.indexOf("[environment]");
-    int skillsAt = instruction.indexOf("[skills]");
     assertTrue(environmentAt > "agent system prompt".length(), instruction);
     assertTrue(harnessAt > environmentAt, instruction);
     assertTrue(pathsAt > harnessAt, instruction);
-    assertTrue(skillsAt > pathsAt, instruction);
+    assertFalse(instruction.contains("[skills]"), instruction);
     assertTrue(instruction.contains("</current_environment>\n\n[harness]"), instruction);
-    assertTrue(instruction.contains("<name>dev</name>"), instruction);
     assertFalse(instruction.contains("<path>"), instruction);
 
     List<ProviderMessage> messages = materialized(path, requestSpec);
@@ -1114,216 +973,14 @@ class DatabaseTurnResolverTest {
     assertFalse(projected.contains("provider exploded"));
   }
 
-  @Test
-  void resolvesDynamicMcpTool() {
-    // 动态 MCP 工具应通过 RuntimeToolCatalog 正常解析到冻结的 tool bindings。
-    McpServerRepository repo = mock(McpServerRepository.class);
-    McpToolCatalog mcpCatalog = new McpToolCatalog(repo);
-
-    McpServer server =
-        McpServer.builder()
-            .name("srv")
-            .discoveryStatus(McpDiscoveryStatus.AVAILABLE)
-            .enabled(true)
-            .version(1L)
-            .url("http://localhost:8080/mcp")
-            .headers(Map.of())
-            .timeoutMillis(5000L)
-            .build();
-
-    McpTool mcpTool =
-        McpTool.builder()
-            .name("mcp_srv_echo")
-            .serverName("srv")
-            .sourceName("echo")
-            .description("echo tool")
-            .inputSchemaJson(
-                "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":true}")
-            .build();
-
-    when(repo.getTool("mcp_srv_echo")).thenReturn(Optional.of(mcpTool));
-    when(repo.getByName("srv")).thenReturn(Optional.of(server));
-    when(repo.listAllServers()).thenReturn(List.of(server));
-    when(repo.listTools("srv")).thenReturn(List.of(mcpTool));
-
-    HarnessCatalog catalog = HarnessCatalog.from(List.of());
-
-    RuntimeToolCatalogSource toolCatalogSource =
-        TestRuntimeToolCatalogSource.of(catalog, mcpCatalog);
-
-    Fixture fixture =
-        new Fixture(
-            List.of("mcp_srv_echo"),
-            List.of(),
-            List.of(),
-            Set.of(),
-            ProviderType.OPENAI,
-            ProviderType.OPENAI,
-            PromptCacheRetention.NONE,
-            true,
-            catalog,
-            toolCatalogSource);
-
-    EntryPath path = fixture.path(settings("default"));
-    ModelRequestSpec spec = fixture.resolved(path);
-
-    // 验证 MCP 工具已成功解析为唯一 ToolBinding。
-    assertEquals(1, spec.toolBindings().size());
-    assertEquals(
-        List.of("mcp_srv_echo"),
-        spec.toolBindings().stream().map(b -> b.descriptor().name()).toList());
-    ToolBinding toolBinding = spec.toolBindings().get(0);
-    assertEquals("mcp_srv_echo", toolBinding.definition().descriptor().name());
-  }
-
-  @Test
-  void plansPersistedMcpToolsOfUnavailableServersAndIsolatesOnlyThatServer() {
-    // 意图：MCP 持久化定义与 server 可用性解耦。server 被禁用或未验证时，其已持久化工具仍必须
-    // 规划为冻结 ToolBinding（而不是 PLANNING_FAILED / tool-not-found）；可用性只留到调用期 fail closed。
-    // 同一 Agent 的兄弟工具（同一不可用 server 下的另一个工具，以及静态工具 read）不受影响。
-    HarnessCatalog staticCatalog =
-        HarnessCatalog.from(List.of(defaultBuiltinContributor(), defaultBusinessContributor()));
-
-    for (McpDiscoveryStatus status : McpDiscoveryStatus.values()) {
-      for (boolean enabled : List.of(true, false)) {
-        McpServer unavailableServer = mcpServer(status, enabled);
-        McpTool echo = mcpTool("mcp_srv_echo", "echo");
-        McpTool sibling = mcpTool("mcp_srv_sibling", "sibling");
-
-        McpServerRepository repo = mock(McpServerRepository.class);
-        when(repo.getByName("srv")).thenReturn(Optional.of(unavailableServer));
-        when(repo.getTool("mcp_srv_echo")).thenReturn(Optional.of(echo));
-        when(repo.getTool("mcp_srv_sibling")).thenReturn(Optional.of(sibling));
-        when(repo.listAllServers()).thenReturn(List.of(unavailableServer));
-        when(repo.listTools("srv")).thenReturn(List.of(echo, sibling));
-
-        McpToolCatalog mcpCatalog = new McpToolCatalog(repo);
-        RuntimeToolCatalogSource toolCatalogSource =
-            TestRuntimeToolCatalogSource.of(staticCatalog, mcpCatalog);
-
-        // 可选面（UI/配置选择）仍严格按 enabled + AVAILABLE 收窄：该 server 不满足时两个工具都不可见，
-        // 但它们依然在下面的 planning 中被解析并冻结。
-        boolean selectable = enabled && status == McpDiscoveryStatus.AVAILABLE;
-        assertEquals(
-            selectable ? List.of("mcp_srv_echo", "mcp_srv_sibling") : List.of(),
-            mcpCatalog.selectableTools().stream().map(SelectableTool::name).toList(),
-            "status=" + status + " enabled=" + enabled);
-
-        Fixture fixture =
-            new Fixture(
-                List.of("mcp_srv_echo", "read", "mcp_srv_sibling"),
-                List.of(),
-                List.of(),
-                Set.of(),
-                ProviderType.OPENAI,
-                ProviderType.OPENAI,
-                PromptCacheRetention.NONE,
-                true,
-                staticCatalog,
-                toolCatalogSource);
-        fixture.readyEnvironment(ENV_A);
-
-        ModelRequestSpec spec = fixture.resolved(fixture.path(settings("default")));
-
-        assertEquals(
-            List.of("mcp_srv_echo", "read", "mcp_srv_sibling"),
-            spec.toolBindings().stream().map(binding -> binding.descriptor().name()).toList(),
-            "status=" + status + " enabled=" + enabled);
-        ToolBinding echoBinding = spec.toolBindings().get(0);
-        assertEquals(
-            McpToolCatalog.CONTRIBUTOR_ID.value(), echoBinding.contributor().contributorId());
-        assertEquals("mcp-srv-echo", echoBinding.contributor().localName());
-        assertEquals(5000L, echoBinding.definition().descriptor().defaultTimeout().toMillis());
-        ToolBinding siblingBinding = spec.toolBindings().get(2);
-        assertEquals("mcp-srv-sibling", siblingBinding.contributor().localName());
-      }
-    }
-
-    // 反例边界：工具行真正不存在时 planning 仍必须 fail closed，绝不因可用性与定义解耦而合成任何定义。
-    McpServerRepository emptyRepo = mock(McpServerRepository.class);
-    when(emptyRepo.getTool("mcp_srv_echo")).thenReturn(Optional.empty());
-    RuntimeToolCatalogSource missingToolSource =
-        TestRuntimeToolCatalogSource.of(staticCatalog, new McpToolCatalog(emptyRepo));
-    Fixture missingToolFixture =
-        new Fixture(
-            List.of("mcp_srv_echo"),
-            List.of(),
-            List.of(),
-            Set.of(),
-            ProviderType.OPENAI,
-            ProviderType.OPENAI,
-            PromptCacheRetention.NONE,
-            true,
-            staticCatalog,
-            missingToolSource);
-    missingToolFixture.readyEnvironment(ENV_A);
-    assertEquals(
-        "tool not found: mcp_srv_echo",
-        missingToolFixture
-            .rejected(missingToolFixture.path(settings("default")))
-            .error()
-            .message());
-  }
-
-  private static McpServer mcpServer(McpDiscoveryStatus status, boolean enabled) {
-    McpServer server =
-        McpServer.builder()
-            .name("srv")
-            .discoveryStatus(status)
-            .enabled(enabled)
-            .version(1L)
-            .url("http://localhost:8080/mcp")
-            .headers(Map.of())
-            .timeoutMillis(5000L)
-            .build();
-    return server;
-  }
-
-  private static McpTool mcpTool(String name, String sourceName) {
-    McpTool tool =
-        McpTool.builder()
-            .name(name)
-            .serverName("srv")
-            .sourceName(sourceName)
-            .description(sourceName + " tool")
-            .inputSchemaJson(
-                "{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":true}")
-            .build();
-    return tool;
-  }
-
-  @Test
-  void escapesXmlInAvailableSkillsSection() {
-    Fixture fixture = new Fixture(List.of(), List.of("a&b<c>"), List.of());
-    fixture.readyEnvironmentWithSkills(ENV_A, List.of(skillName("a&b<c>", "d&e")));
-
-    ModelRequestSpec requestSpec = fixture.resolved(fixture.path(settings("default")));
-
-    String system = instructionText(requestSpec);
-    assertTrue(system.contains("<name>a&amp;b&lt;c&gt;</name>"));
-    assertTrue(system.contains("<description>d&amp;e</description>"));
-    assertFalse(system.contains("<path>"), system);
-  }
-
-  /** 测试意图：技能按 Agent 配置顺序进入提示，且不依赖 Environment 安装状态。 */
-  @Test
-  void skillPromptDoesNotDependOnEnvironmentInstallation() {
-    Fixture fixture = new Fixture(List.of(), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
-    String instruction = instructionText(fixture.resolved(fixture.path(settings("default"))));
-    assertTrue(instruction.contains("<name>dev</name>"), instruction);
-    assertTrue(instruction.contains("<description>dev description</description>"), instruction);
-    assertFalse(instruction.contains("<path>"), instruction);
-  }
-
   /**
    * 测试意图：Debug 预览与正式 Turn 消费同一次规划——同一 path 上预览 spec 与 resolve 的 spec 完全相等，且预览的 SENT 候选 就是 spec 中冻结的
    * toolBindings（名称与顺序一致），所以两侧的规划逻辑不可能漂移。
    */
   @Test
   void previewPlanAndRuntimeResolutionShareTheExactSpec() {
-    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("dev"), List.of());
-    fixture.readyEnvironment(ENV_A, List.of("dev"));
+    Fixture fixture = new Fixture(List.of("bash", "read"), List.of("host-skill-name"), List.of());
+    fixture.readyEnvironment(ENV_A);
     EntryPath path = fixture.path(settings("default"));
 
     LiveTurnPlan.Planned planned = fixture.planned(path);
@@ -1333,6 +990,7 @@ class DatabaseTurnResolverTest {
         planned.spec().toolBindings().stream().map(binding -> binding.descriptor().name()).toList(),
         planned.candidateTools().stream().map(LiveTurnPlan.CandidateTool::name).toList());
     assertTrue(planned.contextWindow() > 0);
+    assertFalse(planned.spec().systemInstruction().contains("host-skill-name"));
   }
 
   /**
@@ -1391,35 +1049,6 @@ class DatabaseTurnResolverTest {
     LiveTurnPlan.CandidateTool optionalTool = candidates.getLast();
     assertEquals(EnvironmentSupport.ROUTED, optionalTool.environmentSupport());
     assertEquals("builtin:read", optionalTool.provenance());
-  }
-
-  /** 测试意图：技能提示结构仅投影配置顺序中的名称与描述，不暴露归档、安装路径或交付状态。 */
-  @Test
-  void previewPlanProjectsCatalogSkillPromptFacts() {
-    String observedHead = "abcdef0123456789abcdef0123456789abcdef01";
-
-    Fixture platformOnly = new Fixture(List.of(), List.of("dev"), List.of());
-    platformOnly.observedHeadCommit(observedHead);
-    LiveTurnPlan.Planned platformPlan =
-        platformOnly.planned(platformOnly.path(unboundSettings("default")));
-    LiveTurnPlan.PlannedSkill platformSkill = platformPlan.skills().getFirst();
-
-    assertEquals("test-package", platformSkill.packageName());
-    assertEquals("dev", platformSkill.name());
-    assertEquals("dev description", platformSkill.description());
-    assertEquals(CURRENT_COMMIT, platformSkill.packageVersion());
-    assertEquals(observedHead, platformSkill.headCommit());
-    String platformXml = AgentPromptComposer.skillFragment(platformSkill.promptEntry());
-    assertFalse(platformXml.contains("<path>"), platformXml);
-    assertTrue(platformPlan.spec().systemInstruction().contains(platformXml));
-
-    Fixture alreadyInstalled = new Fixture(List.of(), List.of("dev"), List.of());
-    alreadyInstalled.readyEnvironment(ENV_A, List.of("dev"));
-    LiveTurnPlan.Planned localPlan =
-        alreadyInstalled.planned(alreadyInstalled.path(settings("default")));
-    LiveTurnPlan.PlannedSkill localSkill = localPlan.skills().getFirst();
-    assertEquals(CURRENT_COMMIT, localSkill.packageVersion());
-    assertEquals(platformSkill.promptEntry(), localSkill.promptEntry());
   }
 
   /**
@@ -2466,23 +2095,7 @@ class DatabaseTurnResolverTest {
     Tool dummyTask = mock(Tool.class);
     when(dummyTask.descriptor()).thenReturn(hostDescriptor("task"));
     when(dummyTask.requirements()).thenReturn(ToolRequirements.none());
-    Tool dummySkillLoad = mock(Tool.class);
-    when(dummySkillLoad.descriptor()).thenReturn(hostDescriptor("load_skill"));
-    when(dummySkillLoad.requirements()).thenReturn(ToolRequirements.none());
-    return new BuiltinHarnessContributor(
-        BuiltinFileToolsTestSupport.fileTools(), dummyTask, dummySkillLoad);
-  }
-
-  static HarnessCatalog skillLoadOnlyCatalog() {
-    Tool skillLoad = mock(Tool.class);
-    when(skillLoad.descriptor()).thenReturn(hostDescriptor("load_skill"));
-    when(skillLoad.requirements()).thenReturn(ToolRequirements.none());
-    HarnessContributor skillContributor =
-        HarnessContributor.of(
-            new ContributorDescriptor(new ContributorId("skill-load"), "Skill load", "1", Set.of()),
-            registrar ->
-                registrar.registerTool("load-skill", skillLoad, ToolVisibility.INTERNAL, 0));
-    return HarnessCatalog.from(List.of(skillContributor));
+    return new BuiltinHarnessContributor(BuiltinFileToolsTestSupport.fileTools(), dummyTask);
   }
 
   /** 业务 contributor 替身：一个可显式选择、无需环境的工具。 */
@@ -2875,11 +2488,6 @@ class DatabaseTurnResolverTest {
     private final ModelGroupConfigCodec groupConfigCodec = mock(ModelGroupConfigCodec.class);
     private final EnvironmentRegistry environmentRegistry = mock(EnvironmentRegistry.class);
     private final EnvironmentRepository environmentRepository = mock(EnvironmentRepository.class);
-    private final SkillPackageRepository skillPackageRepository =
-        mock(SkillPackageRepository.class);
-    private final StorageBlobManager blobManager = mock(StorageBlobManager.class);
-    private final Map<String, Map<String, String>> packages = new LinkedHashMap<>();
-    private String observedHeadCommit;
     private ModelSelection compactionModel;
     private Agent agent;
     private final AgentConfigDTO agentConfig = new AgentConfigDTO();
@@ -2996,58 +2604,10 @@ class DatabaseTurnResolverTest {
               .build();
       when(models.getByName("model")).thenReturn(model);
 
-      List<SkillRefDTO> skillRefs = new ArrayList<>();
-      for (String skill : skills) {
-        SkillRefDTO ref = new SkillRefDTO();
-        ref.setPackageName("test-package");
-        ref.setName(skill);
-        skillRefs.add(ref);
-        packages
-            .computeIfAbsent("test-package", k -> new LinkedHashMap<>())
-            .put(skill, skill + " description");
-      }
       agentConfig.setTools(List.copyOf(tools));
-      agentConfig.setSkills(skillRefs);
+      agentConfig.setSkills(List.copyOf(skills));
       agentConfig.setSubagents(List.of());
       when(agentConfigCodec.decode("agent-config")).thenReturn(agentConfig);
-
-      StorageBlob defaultBlob = new StorageBlob();
-      defaultBlob.setId(ARTIFACT_BLOB_ID);
-      defaultBlob.setSha256(ARTIFACT_SHA256);
-      when(blobManager.getBlob(any(UUID.class))).thenReturn(defaultBlob);
-
-      when(skillPackageRepository.getPackage(anyString()))
-          .thenAnswer(
-              invocation -> {
-                String pkgName = invocation.getArgument(0);
-                Map<String, String> entries = packages.get(pkgName);
-                if (entries == null) {
-                  return null;
-                }
-                SkillPackageGitSource gitSource =
-                    observedHeadCommit != null
-                        ? new SkillPackageGitSource(
-                            "https://example.com/" + pkgName + ".git",
-                            "main",
-                            null,
-                            observedHeadCommit,
-                            NOW,
-                            null)
-                        : null;
-                return new SkillPackage(
-                    pkgName,
-                    "description",
-                    CURRENT_COMMIT,
-                    ARTIFACT_BLOB_ID,
-                    entries.entrySet().stream()
-                        .map(e -> new SkillManifestEntry(e.getKey(), e.getValue()))
-                        .toList(),
-                    NOW,
-                    1L,
-                    NOW,
-                    NOW,
-                    gitSource);
-              });
 
       modelSupportsTools(true);
       modelSupportsReasoning(true);
@@ -3093,8 +2653,7 @@ class DatabaseTurnResolverTest {
                           || descriptor.name().equals("edit")
                           || descriptor.name().equals("grep")
                           || descriptor.name().equals("find")
-                          || descriptor.name().startsWith("lsp_")
-                          || descriptor.name().startsWith("mcp_")) {
+                          || descriptor.name().startsWith("lsp_")) {
                         continue;
                       }
                       Tool tool = mock(Tool.class);
@@ -3125,7 +2684,6 @@ class DatabaseTurnResolverTest {
               toolCatalogSource,
               environmentRegistry,
               environmentRepository,
-              skillPackageRepository,
               new AgentPromptComposer(() -> subagentConfig));
 
       resolver =
@@ -3236,14 +2794,6 @@ class DatabaseTurnResolverTest {
       when(modelConfigParser.parse("model-config")).thenThrow(error);
     }
 
-    private void missingGlobalSkills() {
-      packages.clear();
-    }
-
-    private void missingArtifactBlob() {
-      when(blobManager.getBlob(any(UUID.class))).thenReturn(null);
-    }
-
     private void modelSupportsTools(boolean tools) {
       ParsedAgentModelConfig parsed = parsedModel();
       when(modelConfigParser.parse("model-config"))
@@ -3339,10 +2889,6 @@ class DatabaseTurnResolverTest {
       return rootPath(settings);
     }
 
-    private void observedHeadCommit(String commit) {
-      this.observedHeadCommit = commit;
-    }
-
     private LiveTurnPlan planLive(EntryPath path) {
       return resolver.planLive(THREAD_ID, SESSION_ID, path);
     }
@@ -3433,13 +2979,8 @@ class DatabaseTurnResolverTest {
     }
 
     private void readyEnvironment(EnvironmentId environmentId) {
-      readyEnvironment(environmentId, List.of());
-    }
-
-    private void readyEnvironment(EnvironmentId environmentId, List<String> skills) {
       readyEnvironment(
           environmentId,
-          skills,
           new DaemonHostInfo(
               DaemonOperatingSystem.LINUX,
               "UTC",
@@ -3449,50 +2990,16 @@ class DatabaseTurnResolverTest {
               "amd64"));
     }
 
-    private void readyEnvironment(
-        EnvironmentId environmentId, List<String> skills, DaemonHostInfo environmentInfo) {
-      publishGlobalSkills(skills);
-      readyEnvironmentWithSkills(environmentId, environmentInfo, NOW);
-    }
-
-    private void readyEnvironmentWithSkills(
-        EnvironmentId environmentId, List<SkillName> skills, DaemonHostInfo environmentInfo) {
-      publishGlobalSkills(skills);
-      readyEnvironmentWithSkills(environmentId, environmentInfo, NOW);
-    }
-
-    private void readyEnvironmentWithSkills(EnvironmentId environmentId, List<SkillName> skills) {
-      readyEnvironmentWithSkills(
-          environmentId,
-          skills,
-          new DaemonHostInfo(
-              DaemonOperatingSystem.LINUX,
-              "UTC",
-              "dev-user",
-              "/home/dev",
-              "/tmp/kk-studio",
-              "amd64"));
-    }
-
-    /** 只注册该 Environment 的路由身份，不涉及任何 Skill 事实（Skill 只来自全局目录）。 */
-    private void publishEnvironment(EnvironmentId environmentId) {
-      readyEnvironmentWithSkills(
-          environmentId,
-          new DaemonHostInfo(
-              DaemonOperatingSystem.LINUX,
-              "UTC",
-              "dev-user",
-              "/home/dev",
-              "/tmp/kk-studio",
-              "amd64"),
-          NOW);
+    private void readyEnvironment(EnvironmentId environmentId, DaemonHostInfo environmentInfo) {
+      readyEnvironmentWithMetadata(environmentId, environmentInfo, NOW);
     }
 
     private void staleEnvironment(EnvironmentId environmentId, DaemonHostInfo environmentInfo) {
-      readyEnvironmentWithSkills(environmentId, environmentInfo, NOW.minus(Duration.ofSeconds(61)));
+      readyEnvironmentWithMetadata(
+          environmentId, environmentInfo, NOW.minus(Duration.ofSeconds(61)));
     }
 
-    private void readyEnvironmentWithSkills(
+    private void readyEnvironmentWithMetadata(
         EnvironmentId environmentId, DaemonHostInfo environmentInfo, Instant lastSeenAt) {
       EnvironmentConnection env =
           new EnvironmentConnection(
@@ -3505,24 +3012,6 @@ class DatabaseTurnResolverTest {
               lastSeenAt,
               lastSeenAt.plusSeconds(60));
       when(environmentRegistry.find(environmentId)).thenReturn(Optional.of(env));
-    }
-
-    /** 只发布名称的全局目录条目，描述固定为 {@code <name> description}。 */
-    private void publishGlobalSkills(List<String> names) {
-      for (String name : names) {
-        packages
-            .computeIfAbsent("test-package", k -> new LinkedHashMap<>())
-            .put(name, name + " description");
-      }
-    }
-
-    /** 发布带精确描述的全局目录条目（XML 转义等断言依赖描述原文）。 */
-    private void publishGlobalSkills(Iterable<SkillName> skills) {
-      for (SkillName skill : skills) {
-        packages
-            .computeIfAbsent("test-package", k -> new LinkedHashMap<>())
-            .put(skill.name(), skill.description());
-      }
     }
   }
 }

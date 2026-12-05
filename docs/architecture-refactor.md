@@ -126,24 +126,24 @@ flowchart TD
 
 | 模块 | 职责 | 相对现状的变化 |
 | --- | --- | --- |
-| [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口；删除 `resource://skills` URI |
+| [common](../common/pom.xml) | 领域错误、严格 JSON、URI、`ResourceRef`、`ResultContent`、`InputSchema`、`WorkState`；`NotificationBus` 接口 | 新增 `NotificationBus` 接口 |
 | mux/（新） | `MuxChannel`、`MuxStream`、`MuxTransport` 接口与帧编解码、流控、`NoiseTransport`、跨语言 golden 夹具 | 新增；Go 与 TypeScript 各有一份同协议实现 |
 | [work](../work/pom.xml) | 独占 `durable_work` 队列读写、租约和有界调度；claim 仅保留必需的只读环境路由关联 | 唤醒改为通过 `NotificationBus` 发布 |
 | [schema](../schema/pom.xml) | 唯一 V1 基线（设计目标 48 张表）、seed、契约探针 | 重写 |
-| [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 删除 `skill.install`；新增 `agent.context` 能力（§6.2） |
+| [harness/environment](../harness/environment/pom.xml) | `EnvironmentId`、宿主能力目录、`EnvironmentCapabilityTransport` | 新增 `agent.context` 能力（§6.2） |
 | [harness/model](../harness/model/pom.xml) | 四种模型协议、SSE、用量与定价 | 不变 |
 | [harness/runtime](../harness/runtime/pom.xml) | 内核状态机、命令与查询、Driver 注册、Work 处理器 | 见 §6.1 |
 | [harness/agent-builtin](../harness/agent-builtin/pom.xml) | `BuiltinAgentDriver` | 适配多 Driver 存储与受限 `DriverCommit` |
 | harness/agent-local/（新） | `LocalAgentDriver`、私有存储端口、宿主执行网关端口、`LOCAL_TURN` Work | 新增 |
 | [platform/plugin-api](../platform/plugin-api/pom.xml) | 插件 SPI：身份、配置、按 User 隔离的凭据、资源、`PluginTool` 与产品贡献 | 删除 `harnessContributors()`；插件工具改为 `PluginTool` 贡献，不再依赖 harness-runtime |
 | [platform/daemon-server](../platform/daemon-server/pom.xml) | Daemon 接入：`MuxChannel` 端点、控制协议、中转、IDE 与 LocalAgent 的 Daemon 侧调用 | 删除 HTTP/2-over-WebSocket 与 `EnvironmentTunnel` |
-| [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录（Provider/Model/Agent）、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 | 删除平台 MCP 与 Skill 归档、JGit；资产改为按 User 所有 |
+| [platform/runtime](../platform/runtime/pom.xml) | 账号、个人目录（Provider/Model/Agent）、Environment、插件宿主、Storage、通知、集群、Harness 存储与 Driver 适配、配置同步、系统设置 | 资产按 User 所有 |
 | apps/chat-space/（新，取代 [apps/workspace](../apps/workspace/pom.xml)） | ChatSpace、成员、共享、目录与排序、会话放置、定时任务；实现平台定义的窄查询和使用资格锁定端口 | 重写 |
 | [apps/canvas](../apps/canvas/pom.xml) | Canvas 图谱、命令、Function Run | Function Run 记录 Actor，使用 Actor 自己的 Plugin |
 | [apps/ide](../apps/ide/pom.xml) | IDE 视图、快照、同源网关 | 网关到 Daemon 改用 `MuxStream(ide)` |
 | [plugins](../plugins/pom.xml) | comfyui、media、opencli 提供 Canvas 函数；minimax-mavis 提供 `PluginTool` | 不再依赖 harness-runtime |
 | [web](../web/pom.xml) | 组合根、HTTP 边界、`/ws/client` 与 `/ws/daemon` 端点 | `/ws/events` 并入 `/ws/client` |
-| [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件 | 见 §7；复用 [internal/native](../daemon/internal/native/)、[internal/ide](../daemon/internal/ide/)、[internal/runtime/journal.go](../daemon/internal/runtime/journal.go)；删除 `h2xconnect` 与 ZIP Skill 安装器 |
+| [daemon](../daemon/README.md) → `kk-cli` | 宿主唯一 Go 可执行文件 | 见 §7；复用 [internal/native](../daemon/internal/native/)、[internal/ide](../daemon/internal/ide/)、[internal/runtime/journal.go](../daemon/internal/runtime/journal.go)；删除 `h2xconnect` |
 
 Catalog 在同一物理事务内通过所属领域的窄仓储操作目录与冷却，不强转 Harness 事务类型，不解释产品外键名。Work 客户端在调用方事务中通过 `work` API 登记或删除调度项，不直接写队列表。IDE 只依赖平台的视图与使用授权，不依赖 ChatSpace 实现；`mux` 不解释角色或业务命令。
 
@@ -295,7 +295,6 @@ studio_user（Actor + 各资源所有者）
 5. **Driver Work 可声明环境亲和**：[WorkTargetType.java](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/work/WorkTargetType.java) 的 `driver(...)` 增加 `environmentAffinity` 参数。
 6. **收窄 Driver 回调**：[AgentDriver.java](../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/spi/driver/AgentDriver.java) 的事务回调只拿到窄 `DriverCommit`（追加 Entry、登记工具调用/提问、提交退出证据等）与仅操作自身私表的端口；私有接口不继承公共事务，不旁路写 Entry。内核独占 head、Work、Join、Stop/exit 的公共提交规则，私有与公共写入同一数据库事务；实时事件不替代持久 Entry。
 7. **MESSAGE 载荷**：用户消息可记录 `injectedContext`（Local 的 `<system-reminder>`），助手消息可含 `NativeToolCall`（工具名、输入、输出、状态、退出码、文件变更），表示原生 CLI 自己执行的工具，不对应 `harness_tool_invocation`。两者的可见部分按 §4.3 投影，原始注入与调试记录不进入普通响应。
-8. **删除** `load_skill` 工具与 `resource://skills` 读取。
 
 ### 6.2 BuiltinAgent
 
@@ -307,7 +306,7 @@ studio_user（Actor + 各资源所有者）
 | `system_prompt` | 角色提示词 |
 | `default_model_id`、`variant` | 引用所有者的 Model 或 ModelGroup |
 | `tools` | 从内置工具选择：`read`、`edit`、`write`、`shell`、`grep`、`find`、`lsp_goto_definition`、`lsp_workspace_symbols`、`lsp_java_decompile`、`task`、`ask_user`。`shell` 使用宿主 `process.exec`，默认传会话的绝对 `cwd` 作为实际启动目录，不使用 Daemon 启动目录；宿主 `workdir` 保持绝对路径契约 |
-| `skills` | 选择的技能名列表；空列表表示不使用技能 |
+| `skills` | 技能名称字符串列表；空列表表示不使用技能 |
 | Subagent | 所有者的其他 Agent（`agent_subagent` 表），可以是 BuiltinAgent 或 LocalAgent |
 
 技能与规则文件：
@@ -491,7 +490,7 @@ Plugin：插件以 `PluginTool`（名称、说明、输入 Schema、执行函数
 
 ### 7.7 配置同步与 Studio 出站
 
-Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、Agent、Environment 与 Plugin 普通配置；导入在本人范围解析引用为目标 UUID，执行与交互配置相同的校验。只接受新格式，不迁移旧 Skill/平台 MCP 类别，不复制他人共享授权、Daemon 绑定身份（包括 token 摘要）或 Studio 密钥。Provider、MCP、Plugin 凭据不进入配置文件；需凭据的目标在安全入口重新配置，系统设置仍由管理员单独管理。
+Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、Agent、Environment 与 Plugin 普通配置；导入在本人范围解析引用为目标 UUID，执行与交互配置相同的校验。只接受新格式，不复制他人共享授权、Daemon 绑定身份（包括 token 摘要）或 Studio 密钥。Provider、MCP、Plugin 凭据不进入配置文件；需凭据的目标在安全入口重新配置，系统设置仍由管理员单独管理。
 
 开放普通用户配置前，由部署者为 **Studio 发出的连接**统一执行出站策略：Provider 探测和模型调用、服务端 Plugin 的校验和运行都以实际目的地及重定向为准；个人凭据只发往其获准的目标。部署可用网络隔离或统一地址策略，管理员可明确放行可信自托管内网 Provider/ComfyUI；个人配置和导入不能扩大边界。Daemon 自己访问宿主 MCP 使用其部署信任边界，不替代 Studio 的策略。
 
@@ -529,7 +528,7 @@ Config Sync 按当前用户导入、导出本人 Provider、Model/ModelGroup、A
 | `streamType` | 所在连接 | 用途 | 载荷 |
 | --- | --- | --- | --- |
 | `events` | Client ↔ Studio | 订阅、快照、增量、`ide-use` | 现有 JSON 事件帧 |
-| `control` | Daemon ↔ Studio | 注册后的心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 | `control.proto` 目标 v5：探测能力、START/ATTACH（含状态对账）、ABORT、ANSWER、已验证的 STEER/COMPACT/原生命令控制；每条交互绑定目标 turn 与幂等请求；移除 Skill ZIP 票据与 `skill.install` |
+| `control` | Daemon ↔ Studio | 注册后的心跳、配置、能力调用、IDE 控制、更新、Local 回合控制 | `control.proto` 目标 v5：探测能力、START/ATTACH（含状态对账）、ABORT、ANSWER、已验证的 STEER/COMPACT/原生命令控制；每条交互绑定目标 turn 与幂等请求 |
 | `agent-turn` | Daemon ↔ Studio | 单个 Local 回合的事件流 | 回合、stream epoch、journal cursor 与运行时事件；独立的终态/退出回执 |
 | `ide` | Daemon ↔ Studio | 一次 IDE HTTP 请求或 WebSocket 会话 | `OPEN` 带已授权视图、binding epoch；适配现有 HTTP 方法/路径/头与双向流，返回真实响应码和响应头（含 Range/206），明确 WS 升级成功/拒绝、半关和断开，不把传输 ACK 当成 HTTP/WS 成功 |
 | `relay` | 任一 Studio 连接 | 承载端到端的内层 MuxChannel | 内层密文字节流 |
@@ -589,7 +588,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 
 | 变化 | 表 |
 | --- | --- |
-| 删除（4） | `skill_package`、`skill_package_git_source`、`mcp_server`、`mcp_tool` |
+| 删除（4） | 平台 Skill 及其 Git 来源、平台 MCP 服务及其工具表 |
 | 重写替换（6 → 6） | `workspace` → `chat_space`；`workspace_member` → `chat_space_member`；`workspace_folder` → `chat_space_group`；`workspace_resource` → `chat_space_item`；`workspace_schedule` → `chat_space_schedule`；`workspace_schedule_run` → `chat_space_schedule_run` |
 | 新增（6） | `chat_space_environment`、`chat_space_agent`、`model_group_member`、`agent_subagent`、`local_thread_binding`、`local_turn_execution` |
 | 沿用表名 | 其余表按 §9.3 与相应运行契约调整；`harness_entry` 使用新载荷编码 |
@@ -614,7 +613,7 @@ Daemon 段使用 Noise 不会把浏览器源变成安全上下文。局域网工
 | `system_setting` | 新增 `mux_static_key`（不经设置 API 读写）；新增设置项 `mux.stunUrls`：默认 Cloudflare 公共 STUN，空列表表示不使用公网 STUN；只在建立或重建 WebRTC 连接时读取，不打断健康连接 |
 | `plugin_*` | 加入 `owner_user_id`，主键扩展为 `(owner_user_id, plugin_id)`（认证尝试同理） |
 | `harness_thread_command` | 新增 `submitted_by`，记录命令意图、目标身份与接受回执；命令类型删除 `SET_ENVIRONMENT` |
-| `storage_upload` 与 `storage_blob` | 按类型区分 Temp 回执与正式 Blob 上传；Temp 绑定上传者、目标范围、受管条目标识和期限，无 `blob_id`，在发送接受事务消费。正式上传只有经内容校验或当前有效持有证明才进 READY。Blob 保持按摘要/大小去重，删除 Skill `archive_index`，不增加 Blob 全局 owner |
+| `storage_upload` 与 `storage_blob` | 按类型区分 Temp 回执与正式 Blob 上传；Temp 绑定上传者、目标范围、受管条目标识和期限，无 `blob_id`，在发送接受事务消费。正式上传只有经内容校验或当前有效持有证明才进 READY。Blob 保持按摘要/大小去重，不存储 ZIP 归档索引，不增加 Blob 全局 owner |
 | `storage_image_model_view` | 保留为实际持有的正式模型图片资源记录；派生键仅支持 `720P`、`1080P`，`ORIGINAL` 复用原件；Temp 宿主 `read` 不通过此表自动归档 |
 | `canvas_function_run` | `actor_user_id` 非空并引用 `studio_user`，从已接受的操作确定 |
 | `chat_space` | `id`、`title`、`default_for_user_id`（唯一，引用 `studio_user`）、`archived_at`、`version`、`tree_version`；默认空间不能归档 |
@@ -660,7 +659,7 @@ erDiagram
 
 - **契约冻结**：撤权竞争与失通知收敛、1A 的执行身份/重挂/真实退出、1B 的 IK 确认注册与三端有界互操作均须以隔离验证举证。相关 P0、原型及对应约束探针通过后才冻结 V1/公开协议、进入生产实现路径；V1 用空库 DDL 和 seed 验证。code-server 分支构建、受管视图回归与各平台实际归档的 `bundledNode` 单独验收，不用开发 Node 代替。
 - **2a 独立硬门槛**：必须同时证明跨用户不能靠去重命中取得持有权、真实提交同字节仍物理去重。它不后移到 Temp/Plugin 全量交付；若已有不互信用户共用部署，独立安排修复。各后续切片只在必要能力已接通后验收，例如双 Driver 交接前先有可见投影和最小 Temp/附件能力。
-- **单线切换与发布**：各入口接通即退役对应旧 Workspace/默认选择、旧工具与 Skill/MCP 平台入口、旧 H2 隧道和 `/ws/events` 的生产接线，同步 POM、表归属、V1/seed、生成契约、真实前端、安装更新、E2E inventory 与文档；不发布半套基线。全功能联调完成后才发布 code-server 新 tag，核验发行归档、包内 Node 和 SHA256 后再更新 Daemon manifest。随后按仓库版本与 CI 规则发布对应 Daemon，并核验 Release 资产与 SHA256。
+- **单线切换与发布**：各入口接通即退役对应旧 Workspace/默认选择、平台 Skill/MCP 入口、旧 H2 隧道和 `/ws/events` 的生产接线，同步 POM、表归属、V1/seed、生成契约、真实前端、安装更新、E2E inventory 与文档；不发布半套基线。全功能联调完成后才发布 code-server 新 tag，核验发行归档、包内 Node 和 SHA256 后再更新 Daemon manifest。随后按仓库版本与 CI 规则发布对应 Daemon，并核验 Release 资产与 SHA256。
 
 ## 11. 风险与限制
 

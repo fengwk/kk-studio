@@ -53,8 +53,6 @@ const (
 	MessageType_IDE_RESULT                MessageType = 22
 	MessageType_IDE_LEASE                 MessageType = 23
 	MessageType_ERROR                     MessageType = 24
-	MessageType_RESOURCE_DOWNLOAD_REQUEST MessageType = 25
-	MessageType_RESOURCE_DOWNLOAD_TICKET  MessageType = 26
 	MessageType_ENVIRONMENT_CONFIG        MessageType = 27
 	MessageType_EXECUTION_EXIT_ACK        MessageType = 28
 )
@@ -87,8 +85,6 @@ var (
 		22: "IDE_RESULT",
 		23: "IDE_LEASE",
 		24: "ERROR",
-		25: "RESOURCE_DOWNLOAD_REQUEST",
-		26: "RESOURCE_DOWNLOAD_TICKET",
 		27: "ENVIRONMENT_CONFIG",
 		28: "EXECUTION_EXIT_ACK",
 	}
@@ -118,8 +114,6 @@ var (
 		"IDE_RESULT":                22,
 		"IDE_LEASE":                 23,
 		"ERROR":                     24,
-		"RESOURCE_DOWNLOAD_REQUEST": 25,
-		"RESOURCE_DOWNLOAD_TICKET":  26,
 		"ENVIRONMENT_CONFIG":        27,
 		"EXECUTION_EXIT_ACK":        28,
 	}
@@ -605,8 +599,6 @@ type Envelope struct {
 	//	*Envelope_IdeResult
 	//	*Envelope_IdeLease
 	//	*Envelope_Error
-	//	*Envelope_ResourceDownloadRequest
-	//	*Envelope_ResourceDownloadTicket
 	//	*Envelope_EnvironmentConfig
 	//	*Envelope_ExecutionExitAck
 	Payload       isEnvelope_Payload `protobuf_oneof:"payload"`
@@ -888,24 +880,6 @@ func (x *Envelope) GetError() *Error {
 	return nil
 }
 
-func (x *Envelope) GetResourceDownloadRequest() *ResourceDownloadRequest {
-	if x != nil {
-		if x, ok := x.Payload.(*Envelope_ResourceDownloadRequest); ok {
-			return x.ResourceDownloadRequest
-		}
-	}
-	return nil
-}
-
-func (x *Envelope) GetResourceDownloadTicket() *ResourceDownloadTicket {
-	if x != nil {
-		if x, ok := x.Payload.(*Envelope_ResourceDownloadTicket); ok {
-			return x.ResourceDownloadTicket
-		}
-	}
-	return nil
-}
-
 func (x *Envelope) GetEnvironmentConfig() *EnvironmentConfig {
 	if x != nil {
 		if x, ok := x.Payload.(*Envelope_EnvironmentConfig); ok {
@@ -1024,14 +998,6 @@ type Envelope_Error struct {
 	Error *Error `protobuf:"bytes,27,opt,name=error,proto3,oneof"`
 }
 
-type Envelope_ResourceDownloadRequest struct {
-	ResourceDownloadRequest *ResourceDownloadRequest `protobuf:"bytes,28,opt,name=resource_download_request,json=resourceDownloadRequest,proto3,oneof"`
-}
-
-type Envelope_ResourceDownloadTicket struct {
-	ResourceDownloadTicket *ResourceDownloadTicket `protobuf:"bytes,29,opt,name=resource_download_ticket,json=resourceDownloadTicket,proto3,oneof"`
-}
-
 type Envelope_EnvironmentConfig struct {
 	EnvironmentConfig *EnvironmentConfig `protobuf:"bytes,30,opt,name=environment_config,json=environmentConfig,proto3,oneof"`
 }
@@ -1087,10 +1053,6 @@ func (*Envelope_IdeResult) isEnvelope_Payload() {}
 func (*Envelope_IdeLease) isEnvelope_Payload() {}
 
 func (*Envelope_Error) isEnvelope_Payload() {}
-
-func (*Envelope_ResourceDownloadRequest) isEnvelope_Payload() {}
-
-func (*Envelope_ResourceDownloadTicket) isEnvelope_Payload() {}
 
 func (*Envelope_EnvironmentConfig) isEnvelope_Payload() {}
 
@@ -3107,196 +3069,6 @@ func (x *PresignedPut) GetExpiresAtEpochMs() int64 {
 	return 0
 }
 
-type PresignedGet struct {
-	state            protoimpl.MessageState `protogen:"open.v1"`
-	Method           *string                `protobuf:"bytes,1,opt,name=method,proto3,oneof" json:"method,omitempty"`
-	Url              *string                `protobuf:"bytes,2,opt,name=url,proto3,oneof" json:"url,omitempty"`
-	ExpiresAtEpochMs *int64                 `protobuf:"varint,3,opt,name=expires_at_epoch_ms,json=expiresAtEpochMs,proto3,oneof" json:"expires_at_epoch_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
-}
-
-func (x *PresignedGet) Reset() {
-	*x = PresignedGet{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *PresignedGet) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*PresignedGet) ProtoMessage() {}
-
-func (x *PresignedGet) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use PresignedGet.ProtoReflect.Descriptor instead.
-func (*PresignedGet) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{37}
-}
-
-func (x *PresignedGet) GetMethod() string {
-	if x != nil && x.Method != nil {
-		return *x.Method
-	}
-	return ""
-}
-
-func (x *PresignedGet) GetUrl() string {
-	if x != nil && x.Url != nil {
-		return *x.Url
-	}
-	return ""
-}
-
-func (x *PresignedGet) GetExpiresAtEpochMs() int64 {
-	if x != nil && x.ExpiresAtEpochMs != nil {
-		return *x.ExpiresAtEpochMs
-	}
-	return 0
-}
-
-// Daemon 凭 invocationId 与 transferId 申请资源下载；允许的归档由服务端 invocation 冻结记录决定。
-type ResourceDownloadRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TransferId    *string                `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3,oneof" json:"transfer_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResourceDownloadRequest) Reset() {
-	*x = ResourceDownloadRequest{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResourceDownloadRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResourceDownloadRequest) ProtoMessage() {}
-
-func (x *ResourceDownloadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResourceDownloadRequest.ProtoReflect.Descriptor instead.
-func (*ResourceDownloadRequest) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{38}
-}
-
-func (x *ResourceDownloadRequest) GetTransferId() string {
-	if x != nil && x.TransferId != nil {
-		return *x.TransferId
-	}
-	return ""
-}
-
-// 服务端签发的下载票据：READY 携带预签名 GET 事实；FAILED 只携带去敏说明。
-type ResourceDownloadTicket struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TransferId    *string                `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3,oneof" json:"transfer_id,omitempty"`
-	State         TicketState            `protobuf:"varint,2,opt,name=state,proto3,enum=kkstudio.environment.control.TicketState" json:"state,omitempty"`
-	PresignedGet  *PresignedGet          `protobuf:"bytes,3,opt,name=presigned_get,json=presignedGet,proto3" json:"presigned_get,omitempty"`
-	Size          *int64                 `protobuf:"varint,4,opt,name=size,proto3,oneof" json:"size,omitempty"`
-	Sha256        *string                `protobuf:"bytes,5,opt,name=sha256,proto3,oneof" json:"sha256,omitempty"`
-	Message       *string                `protobuf:"bytes,6,opt,name=message,proto3,oneof" json:"message,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ResourceDownloadTicket) Reset() {
-	*x = ResourceDownloadTicket{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ResourceDownloadTicket) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ResourceDownloadTicket) ProtoMessage() {}
-
-func (x *ResourceDownloadTicket) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ResourceDownloadTicket.ProtoReflect.Descriptor instead.
-func (*ResourceDownloadTicket) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{39}
-}
-
-func (x *ResourceDownloadTicket) GetTransferId() string {
-	if x != nil && x.TransferId != nil {
-		return *x.TransferId
-	}
-	return ""
-}
-
-func (x *ResourceDownloadTicket) GetState() TicketState {
-	if x != nil {
-		return x.State
-	}
-	return TicketState_TICKET_STATE_UNSPECIFIED
-}
-
-func (x *ResourceDownloadTicket) GetPresignedGet() *PresignedGet {
-	if x != nil {
-		return x.PresignedGet
-	}
-	return nil
-}
-
-func (x *ResourceDownloadTicket) GetSize() int64 {
-	if x != nil && x.Size != nil {
-		return *x.Size
-	}
-	return 0
-}
-
-func (x *ResourceDownloadTicket) GetSha256() string {
-	if x != nil && x.Sha256 != nil {
-		return *x.Sha256
-	}
-	return ""
-}
-
-func (x *ResourceDownloadTicket) GetMessage() string {
-	if x != nil && x.Message != nil {
-		return *x.Message
-	}
-	return ""
-}
-
 type ResourceUploadCommit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TransferId    *string                `protobuf:"bytes,1,opt,name=transfer_id,json=transferId,proto3,oneof" json:"transfer_id,omitempty"`
@@ -3307,7 +3079,7 @@ type ResourceUploadCommit struct {
 
 func (x *ResourceUploadCommit) Reset() {
 	*x = ResourceUploadCommit{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3319,7 +3091,7 @@ func (x *ResourceUploadCommit) String() string {
 func (*ResourceUploadCommit) ProtoMessage() {}
 
 func (x *ResourceUploadCommit) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3332,7 +3104,7 @@ func (x *ResourceUploadCommit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceUploadCommit.ProtoReflect.Descriptor instead.
 func (*ResourceUploadCommit) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{40}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ResourceUploadCommit) GetTransferId() string {
@@ -3359,7 +3131,7 @@ type TemporaryResourcePolicy struct {
 
 func (x *TemporaryResourcePolicy) Reset() {
 	*x = TemporaryResourcePolicy{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3371,7 +3143,7 @@ func (x *TemporaryResourcePolicy) String() string {
 func (*TemporaryResourcePolicy) ProtoMessage() {}
 
 func (x *TemporaryResourcePolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3384,7 +3156,7 @@ func (x *TemporaryResourcePolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemporaryResourcePolicy.ProtoReflect.Descriptor instead.
 func (*TemporaryResourcePolicy) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{41}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *TemporaryResourcePolicy) GetTemporaryResourceTtlSeconds() int64 {
@@ -3411,7 +3183,7 @@ type Update struct {
 
 func (x *Update) Reset() {
 	*x = Update{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3423,7 +3195,7 @@ func (x *Update) String() string {
 func (*Update) ProtoMessage() {}
 
 func (x *Update) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3436,7 +3208,7 @@ func (x *Update) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Update.ProtoReflect.Descriptor instead.
 func (*Update) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{42}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Update) GetOperationId() string {
@@ -3464,7 +3236,7 @@ type UpdateResult struct {
 
 func (x *UpdateResult) Reset() {
 	*x = UpdateResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3476,7 +3248,7 @@ func (x *UpdateResult) String() string {
 func (*UpdateResult) ProtoMessage() {}
 
 func (x *UpdateResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3489,7 +3261,7 @@ func (x *UpdateResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResult.ProtoReflect.Descriptor instead.
 func (*UpdateResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{43}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *UpdateResult) GetOperationId() string {
@@ -3537,7 +3309,7 @@ type IdeCommand struct {
 
 func (x *IdeCommand) Reset() {
 	*x = IdeCommand{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3549,7 +3321,7 @@ func (x *IdeCommand) String() string {
 func (*IdeCommand) ProtoMessage() {}
 
 func (x *IdeCommand) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3562,7 +3334,7 @@ func (x *IdeCommand) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeCommand.ProtoReflect.Descriptor instead.
 func (*IdeCommand) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{44}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *IdeCommand) GetAction() IdeAction {
@@ -3685,7 +3457,7 @@ type IdeResult struct {
 
 func (x *IdeResult) Reset() {
 	*x = IdeResult{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3697,7 +3469,7 @@ func (x *IdeResult) String() string {
 func (*IdeResult) ProtoMessage() {}
 
 func (x *IdeResult) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3710,7 +3482,7 @@ func (x *IdeResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeResult.ProtoReflect.Descriptor instead.
 func (*IdeResult) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{45}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *IdeResult) GetOk() bool {
@@ -3823,7 +3595,7 @@ type IdeViewSummary struct {
 
 func (x *IdeViewSummary) Reset() {
 	*x = IdeViewSummary{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3835,7 +3607,7 @@ func (x *IdeViewSummary) String() string {
 func (*IdeViewSummary) ProtoMessage() {}
 
 func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3848,7 +3620,7 @@ func (x *IdeViewSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeViewSummary.ProtoReflect.Descriptor instead.
 func (*IdeViewSummary) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{46}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *IdeViewSummary) GetViewId() string {
@@ -3931,7 +3703,7 @@ type IdeLease struct {
 
 func (x *IdeLease) Reset() {
 	*x = IdeLease{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3943,7 +3715,7 @@ func (x *IdeLease) String() string {
 func (*IdeLease) ProtoMessage() {}
 
 func (x *IdeLease) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3956,7 +3728,7 @@ func (x *IdeLease) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeLease.ProtoReflect.Descriptor instead.
 func (*IdeLease) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{47}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *IdeLease) GetRound() int64 {
@@ -3984,7 +3756,7 @@ type IdeLeaseBinding struct {
 
 func (x *IdeLeaseBinding) Reset() {
 	*x = IdeLeaseBinding{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3996,7 +3768,7 @@ func (x *IdeLeaseBinding) String() string {
 func (*IdeLeaseBinding) ProtoMessage() {}
 
 func (x *IdeLeaseBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4009,7 +3781,7 @@ func (x *IdeLeaseBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IdeLeaseBinding.ProtoReflect.Descriptor instead.
 func (*IdeLeaseBinding) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{48}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *IdeLeaseBinding) GetViewId() string {
@@ -4042,7 +3814,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4054,7 +3826,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49]
+	mi := &file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4067,7 +3839,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{49}
+	return file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *Error) GetMessage() string {
@@ -4081,7 +3853,7 @@ var File_platform_daemon_server_src_main_protocol_control_proto protoreflect.Fil
 
 const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
-	"6platform/daemon-server/src/main/protocol/control.proto\x12\x1ckkstudio.environment.control\"\xea\x13\n" +
+	"6platform/daemon-server/src/main/protocol/control.proto\x12\x1ckkstudio.environment.control\"\xc4\x12\n" +
 	"\bEnvelope\x12L\n" +
 	"\fmessage_type\x18\x01 \x01(\x0e2).kkstudio.environment.control.MessageTypeR\vmessageType\x12*\n" +
 	"\x0eenvironment_id\x18\x02 \x01(\tH\x01R\renvironmentId\x88\x01\x01\x12(\n" +
@@ -4112,14 +3884,12 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"ide_result\x18\x19 \x01(\v2'.kkstudio.environment.control.IdeResultH\x00R\tideResult\x12E\n" +
 	"\tide_lease\x18\x1a \x01(\v2&.kkstudio.environment.control.IdeLeaseH\x00R\bideLease\x12;\n" +
-	"\x05error\x18\x1b \x01(\v2#.kkstudio.environment.control.ErrorH\x00R\x05error\x12s\n" +
-	"\x19resource_download_request\x18\x1c \x01(\v25.kkstudio.environment.control.ResourceDownloadRequestH\x00R\x17resourceDownloadRequest\x12p\n" +
-	"\x18resource_download_ticket\x18\x1d \x01(\v24.kkstudio.environment.control.ResourceDownloadTicketH\x00R\x16resourceDownloadTicket\x12`\n" +
+	"\x05error\x18\x1b \x01(\v2#.kkstudio.environment.control.ErrorH\x00R\x05error\x12`\n" +
 	"\x12environment_config\x18\x1e \x01(\v2/.kkstudio.environment.control.EnvironmentConfigH\x00R\x11environmentConfig\x12^\n" +
 	"\x12execution_exit_ack\x18\x1f \x01(\v2..kkstudio.environment.control.ExecutionExitAckH\x00R\x10executionExitAckB\t\n" +
 	"\apayloadB\x11\n" +
 	"\x0f_environment_idB\x10\n" +
-	"\x0e_invocation_id\"{\n" +
+	"\x0e_invocation_idJ\x04\b\x1c\x10\x1dJ\x04\b\x1d\x10\x1eR\x19resource_download_requestR\x18resource_download_ticket\"{\n" +
 	"\x0fUpgradeRequired\x12*\n" +
 	"\x0etarget_version\x18\x01 \x01(\tH\x00R\rtargetVersion\x88\x01\x01B\x11\n" +
 	"\x0f_target_versionJ\x04\b\x02\x10\x03J\x04\b\x03\x10\x04R\fartifact_urlR\x0fartifact_sha256\"\x9f\x01\n" +
@@ -4319,31 +4089,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\t\n" +
 	"\a_methodB\x06\n" +
 	"\x04_urlB\x16\n" +
-	"\x14_expires_at_epoch_ms\"\xa1\x01\n" +
-	"\fPresignedGet\x12\x1b\n" +
-	"\x06method\x18\x01 \x01(\tH\x00R\x06method\x88\x01\x01\x12\x15\n" +
-	"\x03url\x18\x02 \x01(\tH\x01R\x03url\x88\x01\x01\x122\n" +
-	"\x13expires_at_epoch_ms\x18\x03 \x01(\x03H\x02R\x10expiresAtEpochMs\x88\x01\x01B\t\n" +
-	"\a_methodB\x06\n" +
-	"\x04_urlB\x16\n" +
-	"\x14_expires_at_epoch_ms\"O\n" +
-	"\x17ResourceDownloadRequest\x12$\n" +
-	"\vtransfer_id\x18\x01 \x01(\tH\x00R\n" +
-	"transferId\x88\x01\x01B\x0e\n" +
-	"\f_transfer_id\"\xd5\x02\n" +
-	"\x16ResourceDownloadTicket\x12$\n" +
-	"\vtransfer_id\x18\x01 \x01(\tH\x00R\n" +
-	"transferId\x88\x01\x01\x12?\n" +
-	"\x05state\x18\x02 \x01(\x0e2).kkstudio.environment.control.TicketStateR\x05state\x12O\n" +
-	"\rpresigned_get\x18\x03 \x01(\v2*.kkstudio.environment.control.PresignedGetR\fpresignedGet\x12\x17\n" +
-	"\x04size\x18\x04 \x01(\x03H\x01R\x04size\x88\x01\x01\x12\x1b\n" +
-	"\x06sha256\x18\x05 \x01(\tH\x02R\x06sha256\x88\x01\x01\x12\x1d\n" +
-	"\amessage\x18\x06 \x01(\tH\x03R\amessage\x88\x01\x01B\x0e\n" +
-	"\f_transfer_idB\a\n" +
-	"\x05_sizeB\t\n" +
-	"\a_sha256B\n" +
-	"\n" +
-	"\b_message\"|\n" +
+	"\x14_expires_at_epoch_ms\"|\n" +
 	"\x14ResourceUploadCommit\x12$\n" +
 	"\vtransfer_id\x18\x01 \x01(\tH\x00R\n" +
 	"transferId\x88\x01\x01\x12 \n" +
@@ -4470,7 +4216,7 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\x05Error\x12\x1d\n" +
 	"\amessage\x18\x01 \x01(\tH\x00R\amessage\x88\x01\x01B\n" +
 	"\n" +
-	"\b_message*\xb9\x04\n" +
+	"\b_message*\xbd\x04\n" +
 	"\vMessageType\x12\x1c\n" +
 	"\x18MESSAGE_TYPE_UNSPECIFIED\x10\x00\x12\f\n" +
 	"\bSETTINGS\x10\x01\x12\t\n" +
@@ -4502,11 +4248,9 @@ const file_platform_daemon_server_src_main_protocol_control_proto_rawDesc = "" +
 	"\n" +
 	"IDE_RESULT\x10\x16\x12\r\n" +
 	"\tIDE_LEASE\x10\x17\x12\t\n" +
-	"\x05ERROR\x10\x18\x12\x1d\n" +
-	"\x19RESOURCE_DOWNLOAD_REQUEST\x10\x19\x12\x1c\n" +
-	"\x18RESOURCE_DOWNLOAD_TICKET\x10\x1a\x12\x16\n" +
+	"\x05ERROR\x10\x18\x12\x16\n" +
 	"\x12ENVIRONMENT_CONFIG\x10\x1b\x12\x16\n" +
-	"\x12EXECUTION_EXIT_ACK\x10\x1c*U\n" +
+	"\x12EXECUTION_EXIT_ACK\x10\x1c\"\x04\b\x19\x10\x19\"\x04\b\x1a\x10\x1a*\x19RESOURCE_DOWNLOAD_REQUEST*\x18RESOURCE_DOWNLOAD_TICKET*U\n" +
 	"\x0eImageInputTier\x12 \n" +
 	"\x1cIMAGE_INPUT_TIER_UNSPECIFIED\x10\x00\x12\b\n" +
 	"\x04P720\x10\x01\x12\t\n" +
@@ -4568,7 +4312,7 @@ func file_platform_daemon_server_src_main_protocol_control_proto_rawDescGZIP() [
 }
 
 var file_platform_daemon_server_src_main_protocol_control_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 51)
+var file_platform_daemon_server_src_main_protocol_control_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(MessageType)(0),                // 0: kkstudio.environment.control.MessageType
 	(ImageInputTier)(0),             // 1: kkstudio.environment.control.ImageInputTier
@@ -4616,20 +4360,17 @@ var file_platform_daemon_server_src_main_protocol_control_proto_goTypes = []any{
 	(*ResourceUploadRequest)(nil),   // 43: kkstudio.environment.control.ResourceUploadRequest
 	(*ResourceUploadTicket)(nil),    // 44: kkstudio.environment.control.ResourceUploadTicket
 	(*PresignedPut)(nil),            // 45: kkstudio.environment.control.PresignedPut
-	(*PresignedGet)(nil),            // 46: kkstudio.environment.control.PresignedGet
-	(*ResourceDownloadRequest)(nil), // 47: kkstudio.environment.control.ResourceDownloadRequest
-	(*ResourceDownloadTicket)(nil),  // 48: kkstudio.environment.control.ResourceDownloadTicket
-	(*ResourceUploadCommit)(nil),    // 49: kkstudio.environment.control.ResourceUploadCommit
-	(*TemporaryResourcePolicy)(nil), // 50: kkstudio.environment.control.TemporaryResourcePolicy
-	(*Update)(nil),                  // 51: kkstudio.environment.control.Update
-	(*UpdateResult)(nil),            // 52: kkstudio.environment.control.UpdateResult
-	(*IdeCommand)(nil),              // 53: kkstudio.environment.control.IdeCommand
-	(*IdeResult)(nil),               // 54: kkstudio.environment.control.IdeResult
-	(*IdeViewSummary)(nil),          // 55: kkstudio.environment.control.IdeViewSummary
-	(*IdeLease)(nil),                // 56: kkstudio.environment.control.IdeLease
-	(*IdeLeaseBinding)(nil),         // 57: kkstudio.environment.control.IdeLeaseBinding
-	(*Error)(nil),                   // 58: kkstudio.environment.control.Error
-	nil,                             // 59: kkstudio.environment.control.PresignedPut.HeadersEntry
+	(*ResourceUploadCommit)(nil),    // 46: kkstudio.environment.control.ResourceUploadCommit
+	(*TemporaryResourcePolicy)(nil), // 47: kkstudio.environment.control.TemporaryResourcePolicy
+	(*Update)(nil),                  // 48: kkstudio.environment.control.Update
+	(*UpdateResult)(nil),            // 49: kkstudio.environment.control.UpdateResult
+	(*IdeCommand)(nil),              // 50: kkstudio.environment.control.IdeCommand
+	(*IdeResult)(nil),               // 51: kkstudio.environment.control.IdeResult
+	(*IdeViewSummary)(nil),          // 52: kkstudio.environment.control.IdeViewSummary
+	(*IdeLease)(nil),                // 53: kkstudio.environment.control.IdeLease
+	(*IdeLeaseBinding)(nil),         // 54: kkstudio.environment.control.IdeLeaseBinding
+	(*Error)(nil),                   // 55: kkstudio.environment.control.Error
+	nil,                             // 56: kkstudio.environment.control.PresignedPut.HeadersEntry
 }
 var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int32{
 	0,  // 0: kkstudio.environment.control.Envelope.message_type:type_name -> kkstudio.environment.control.MessageType
@@ -4649,56 +4390,52 @@ var file_platform_daemon_server_src_main_protocol_control_proto_depIdxs = []int3
 	41, // 14: kkstudio.environment.control.Envelope.execution_exited:type_name -> kkstudio.environment.control.ExecutionExited
 	43, // 15: kkstudio.environment.control.Envelope.resource_upload_request:type_name -> kkstudio.environment.control.ResourceUploadRequest
 	44, // 16: kkstudio.environment.control.Envelope.resource_upload_ticket:type_name -> kkstudio.environment.control.ResourceUploadTicket
-	49, // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
-	50, // 18: kkstudio.environment.control.Envelope.temporary_resource_policy:type_name -> kkstudio.environment.control.TemporaryResourcePolicy
-	51, // 19: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
-	52, // 20: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
-	53, // 21: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
-	54, // 22: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
-	56, // 23: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
-	58, // 24: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
-	47, // 25: kkstudio.environment.control.Envelope.resource_download_request:type_name -> kkstudio.environment.control.ResourceDownloadRequest
-	48, // 26: kkstudio.environment.control.Envelope.resource_download_ticket:type_name -> kkstudio.environment.control.ResourceDownloadTicket
-	13, // 27: kkstudio.environment.control.Envelope.environment_config:type_name -> kkstudio.environment.control.EnvironmentConfig
-	42, // 28: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
-	12, // 29: kkstudio.environment.control.Settings.resource_budgets:type_name -> kkstudio.environment.control.ResourceBudgets
-	14, // 30: kkstudio.environment.control.EnvironmentConfig.config:type_name -> kkstudio.environment.control.DaemonConfiguration
-	15, // 31: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
-	16, // 32: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
-	18, // 33: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
-	21, // 34: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	2,  // 35: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
-	3,  // 36: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
-	21, // 37: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	21, // 38: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
-	22, // 39: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
-	25, // 40: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
-	23, // 41: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
-	24, // 42: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
-	27, // 43: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
-	1,  // 44: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
-	31, // 45: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
-	31, // 46: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
-	32, // 47: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
-	33, // 48: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
-	34, // 49: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
-	35, // 50: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
-	4,  // 51: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
-	45, // 52: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
-	59, // 53: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
-	4,  // 54: kkstudio.environment.control.ResourceDownloadTicket.state:type_name -> kkstudio.environment.control.TicketState
-	46, // 55: kkstudio.environment.control.ResourceDownloadTicket.presigned_get:type_name -> kkstudio.environment.control.PresignedGet
-	5,  // 56: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
-	6,  // 57: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
-	7,  // 58: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
-	55, // 59: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
-	8,  // 60: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
-	57, // 61: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
-	62, // [62:62] is the sub-list for method output_type
-	62, // [62:62] is the sub-list for method input_type
-	62, // [62:62] is the sub-list for extension type_name
-	62, // [62:62] is the sub-list for extension extendee
-	0,  // [0:62] is the sub-list for field type_name
+	46, // 17: kkstudio.environment.control.Envelope.resource_upload_commit:type_name -> kkstudio.environment.control.ResourceUploadCommit
+	47, // 18: kkstudio.environment.control.Envelope.temporary_resource_policy:type_name -> kkstudio.environment.control.TemporaryResourcePolicy
+	48, // 19: kkstudio.environment.control.Envelope.update:type_name -> kkstudio.environment.control.Update
+	49, // 20: kkstudio.environment.control.Envelope.update_result:type_name -> kkstudio.environment.control.UpdateResult
+	50, // 21: kkstudio.environment.control.Envelope.ide_command:type_name -> kkstudio.environment.control.IdeCommand
+	51, // 22: kkstudio.environment.control.Envelope.ide_result:type_name -> kkstudio.environment.control.IdeResult
+	53, // 23: kkstudio.environment.control.Envelope.ide_lease:type_name -> kkstudio.environment.control.IdeLease
+	55, // 24: kkstudio.environment.control.Envelope.error:type_name -> kkstudio.environment.control.Error
+	13, // 25: kkstudio.environment.control.Envelope.environment_config:type_name -> kkstudio.environment.control.EnvironmentConfig
+	42, // 26: kkstudio.environment.control.Envelope.execution_exit_ack:type_name -> kkstudio.environment.control.ExecutionExitAck
+	12, // 27: kkstudio.environment.control.Settings.resource_budgets:type_name -> kkstudio.environment.control.ResourceBudgets
+	14, // 28: kkstudio.environment.control.EnvironmentConfig.config:type_name -> kkstudio.environment.control.DaemonConfiguration
+	15, // 29: kkstudio.environment.control.DaemonConfiguration.lsp:type_name -> kkstudio.environment.control.LspConfiguration
+	16, // 30: kkstudio.environment.control.LspConfiguration.servers:type_name -> kkstudio.environment.control.LspServer
+	18, // 31: kkstudio.environment.control.Ready.host_info:type_name -> kkstudio.environment.control.HostInfo
+	21, // 32: kkstudio.environment.control.Ready.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	2,  // 33: kkstudio.environment.control.HostInfo.operating_system:type_name -> kkstudio.environment.control.OperatingSystem
+	3,  // 34: kkstudio.environment.control.HostInfo.architecture:type_name -> kkstudio.environment.control.Architecture
+	21, // 35: kkstudio.environment.control.Heartbeat.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	21, // 36: kkstudio.environment.control.RuntimeStatus.runtime_status:type_name -> kkstudio.environment.control.RuntimeSnapshot
+	22, // 37: kkstudio.environment.control.RuntimeSnapshot.status:type_name -> kkstudio.environment.control.RuntimeBody
+	25, // 38: kkstudio.environment.control.RuntimeBody.update:type_name -> kkstudio.environment.control.UpdateProgress
+	23, // 39: kkstudio.environment.control.RuntimeBody.configuration:type_name -> kkstudio.environment.control.ConfigurationStatus
+	24, // 40: kkstudio.environment.control.ConfigurationStatus.error:type_name -> kkstudio.environment.control.ConfigurationError
+	27, // 41: kkstudio.environment.control.Invoke.expected_file:type_name -> kkstudio.environment.control.ExpectedFile
+	1,  // 42: kkstudio.environment.control.Invoke.image_input_tier:type_name -> kkstudio.environment.control.ImageInputTier
+	31, // 43: kkstudio.environment.control.Progress.result:type_name -> kkstudio.environment.control.CapabilityResult
+	31, // 44: kkstudio.environment.control.Completed.result:type_name -> kkstudio.environment.control.CapabilityResult
+	32, // 45: kkstudio.environment.control.CapabilityResult.contents:type_name -> kkstudio.environment.control.Content
+	33, // 46: kkstudio.environment.control.Content.text:type_name -> kkstudio.environment.control.TextContent
+	34, // 47: kkstudio.environment.control.Content.json:type_name -> kkstudio.environment.control.JsonContent
+	35, // 48: kkstudio.environment.control.Content.resource:type_name -> kkstudio.environment.control.ResourceContent
+	4,  // 49: kkstudio.environment.control.ResourceUploadTicket.state:type_name -> kkstudio.environment.control.TicketState
+	45, // 50: kkstudio.environment.control.ResourceUploadTicket.presigned_put:type_name -> kkstudio.environment.control.PresignedPut
+	56, // 51: kkstudio.environment.control.PresignedPut.headers:type_name -> kkstudio.environment.control.PresignedPut.HeadersEntry
+	5,  // 52: kkstudio.environment.control.UpdateResult.phase:type_name -> kkstudio.environment.control.UpdatePhase
+	6,  // 53: kkstudio.environment.control.IdeCommand.action:type_name -> kkstudio.environment.control.IdeAction
+	7,  // 54: kkstudio.environment.control.IdeCommand.mode:type_name -> kkstudio.environment.control.IdeOpenMode
+	52, // 55: kkstudio.environment.control.IdeResult.views:type_name -> kkstudio.environment.control.IdeViewSummary
+	8,  // 56: kkstudio.environment.control.IdeViewSummary.state:type_name -> kkstudio.environment.control.IdeViewState
+	54, // 57: kkstudio.environment.control.IdeLease.bindings:type_name -> kkstudio.environment.control.IdeLeaseBinding
+	58, // [58:58] is the sub-list for method output_type
+	58, // [58:58] is the sub-list for method input_type
+	58, // [58:58] is the sub-list for extension type_name
+	58, // [58:58] is the sub-list for extension extendee
+	0,  // [0:58] is the sub-list for field type_name
 }
 
 func init() { file_platform_daemon_server_src_main_protocol_control_proto_init() }
@@ -4731,8 +4468,6 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 		(*Envelope_IdeResult)(nil),
 		(*Envelope_IdeLease)(nil),
 		(*Envelope_Error)(nil),
-		(*Envelope_ResourceDownloadRequest)(nil),
-		(*Envelope_ResourceDownloadTicket)(nil),
 		(*Envelope_EnvironmentConfig)(nil),
 		(*Envelope_ExecutionExitAck)(nil),
 	}
@@ -4777,16 +4512,13 @@ func file_platform_daemon_server_src_main_protocol_control_proto_init() {
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[44].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[45].OneofWrappers = []any{}
 	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[46].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[47].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[48].OneofWrappers = []any{}
-	file_platform_daemon_server_src_main_protocol_control_proto_msgTypes[49].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc), len(file_platform_daemon_server_src_main_protocol_control_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   51,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -8,10 +8,8 @@ import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SubagentBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ContributorBinding;
 import fun.fengwk.kkstudio.harness.api.tool.ToolBinding;
-import fun.fengwk.kkstudio.harness.contributor.api.ConfiguredSkill;
 import fun.fengwk.kkstudio.harness.contributor.api.EnvironmentSupport;
 import fun.fengwk.kkstudio.harness.contributor.api.ToolContribution;
-import fun.fengwk.kkstudio.harness.contributor.builtin.environment.FileTool;
 import fun.fengwk.kkstudio.harness.contributor.builtin.subagent.TaskTool;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
@@ -19,10 +17,6 @@ import fun.fengwk.kkstudio.platform.catalog.definition.Agent;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentRepository;
 import fun.fengwk.kkstudio.platform.catalog.definition.configuration.AgentConfigCodec;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentConfigDTO;
-import fun.fengwk.kkstudio.platform.catalog.dto.SkillRefDTO;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillManifestEntry;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackage;
-import fun.fengwk.kkstudio.platform.catalog.skill.SkillPackageRepository;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalog;
 import fun.fengwk.kkstudio.platform.catalog.tool.RuntimeToolCatalogSource;
 import fun.fengwk.kkstudio.platform.daemon.DaemonHostInfo;
@@ -34,7 +28,6 @@ import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptComposer;
 import fun.fengwk.kkstudio.platform.harness.task.AgentPromptInput;
 import fun.fengwk.kkstudio.platform.harness.task.CurrentEnvironmentContext;
-import fun.fengwk.kkstudio.platform.harness.task.SkillPromptEntry;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -58,7 +51,6 @@ public final class DatabaseAgentTurnContextResolver {
   private final RuntimeToolCatalogSource toolCatalogSource;
   private final EnvironmentRegistry environmentRegistry;
   private final EnvironmentRepository environmentRepository;
-  private final SkillPackageRepository skillPackageRepository;
   private final AgentPromptComposer promptComposer;
   private final SchemaJsonCodec schemaCodec;
 
@@ -68,7 +60,6 @@ public final class DatabaseAgentTurnContextResolver {
       RuntimeToolCatalogSource toolCatalogSource,
       EnvironmentRegistry environmentRegistry,
       EnvironmentRepository environmentRepository,
-      SkillPackageRepository skillPackageRepository,
       AgentPromptComposer promptComposer) {
     this.agentRepository = Objects.requireNonNull(agentRepository, "agentRepository");
     this.agentConfigCodec = Objects.requireNonNull(agentConfigCodec, "agentConfigCodec");
@@ -76,8 +67,6 @@ public final class DatabaseAgentTurnContextResolver {
     this.environmentRegistry = Objects.requireNonNull(environmentRegistry, "environmentRegistry");
     this.environmentRepository =
         Objects.requireNonNull(environmentRepository, "environmentRepository");
-    this.skillPackageRepository =
-        Objects.requireNonNull(skillPackageRepository, "skillPackageRepository");
     this.promptComposer = Objects.requireNonNull(promptComposer, "promptComposer");
     this.schemaCodec = new SchemaJsonCodec();
   }
@@ -101,26 +90,23 @@ public final class DatabaseAgentTurnContextResolver {
     CurrentEnvironmentContext currentEnvironment = currentEnvironment(selectedEnvironment);
     // 路由身份与 prompt 上下文同源于选中的 Environment，绝不各自回退。
     EnvironmentId environmentId = currentEnvironment.environmentId();
-    List<LiveTurnPlan.PlannedSkill> skills = resolveSkills(agentConfig.getSkills());
     List<SubagentBinding> subagentBindings = resolveSubagents(agentConfig.getSubagents());
 
     try (RuntimeToolCatalogSource.Lease lease = toolCatalogSource.acquire()) {
       List<String> toolNames = resolveToolNames(lease.catalog(), agentConfig);
       PlannedTools tools =
-          resolveTools(lease.catalog(), environmentId, selectedEnvironment, toolNames, skills);
+          resolveTools(lease.catalog(), environmentId, selectedEnvironment, toolNames);
       Map<String, String> systemSections =
           systemSections(
               agent.systemPrompt(),
               currentEnvironment,
               tools.bindings().stream().map(binding -> binding.descriptor().name()).toList(),
-              promptSkills(environmentId, skills),
               subagentBindings);
       String systemInstruction = String.join("\n\n", systemSections.values());
       return new AgentTurnContext(
           agent,
           agentConfig,
           currentEnvironment,
-          skills,
           subagentBindings,
           tools.bindings(),
           tools.candidates(),
@@ -174,10 +160,6 @@ public final class DatabaseAgentTurnContextResolver {
         throw rejection("duplicate agent tool name: " + toolName);
       }
     }
-    if (!config.getSkills().isEmpty()) {
-      toolNames.add(FileTool.READ_NAME);
-      toolNames.add("load_skill");
-    }
     if (!config.getSubagents().isEmpty()) {
       // task 只由非空 subagents allowlist 声明：递归深度是调用期 gate，绝不动态裁剪工具面。
       toolNames.add(TaskTool.NAME);
@@ -197,8 +179,7 @@ public final class DatabaseAgentTurnContextResolver {
       RuntimeToolCatalog catalog,
       EnvironmentId environmentId,
       Environment selectedEnvironment,
-      List<String> toolNames,
-      List<LiveTurnPlan.PlannedSkill> skills) {
+      List<String> toolNames) {
     List<ToolBinding> bindings = new ArrayList<>(toolNames.size());
     List<LiveTurnPlan.CandidateTool> candidates = new ArrayList<>(toolNames.size());
     String environmentName = selectedEnvironment == null ? null : selectedEnvironment.getName();
@@ -223,15 +204,7 @@ public final class DatabaseAgentTurnContextResolver {
               contributor,
               environmentSupport,
               boundEnvironmentId,
-              boundEnvironmentName,
-              "load_skill".equals(toolName)
-                  ? skills.stream()
-                      .map(
-                          skill ->
-                              new ConfiguredSkill(
-                                  skill.name(), skill.packageName(), skill.packageVersion()))
-                      .toList()
-                  : List.of()));
+              boundEnvironmentName));
       candidates.add(candidateTool(contribution, inputSchemaJson));
     }
     return new PlannedTools(List.copyOf(bindings), List.copyOf(candidates));
@@ -245,57 +218,6 @@ public final class DatabaseAgentTurnContextResolver {
         inputSchemaJson,
         contribution.requirements().environmentSupport(),
         contribution.id().toString());
-  }
-
-  /**
-   * Agent skills 只从最新 Agent config 读取，并按全局 Skill 目录解析为冻结事实。
-   *
-   * <p>通过 {@link SkillPackageRepository#getPackage(String)} 读取 Platform 权威事实，按 (packageName, name)
-   * 精确匹配；缺失或名称不存在时确定性拒绝。Skills 与 Environment 无关，未选择环境的 branch 同样可以规划。
-   *
-   * <p>技能系统提示只包含名称与描述，不依赖 Environment 的安装状态。
-   */
-  private List<LiveTurnPlan.PlannedSkill> resolveSkills(List<SkillRefDTO> skillRefs) {
-    if (skillRefs == null || skillRefs.isEmpty()) {
-      return List.of();
-    }
-    List<LiveTurnPlan.PlannedSkill> skills = new ArrayList<>(skillRefs.size());
-    for (SkillRefDTO ref : skillRefs) {
-      if (ref == null || ref.getPackageName() == null || ref.getName() == null) {
-        throw rejection("invalid agent skill reference");
-      }
-      SkillPackage pkg = skillPackageRepository.getPackage(ref.getPackageName());
-      if (pkg == null) {
-        throw rejection(
-            "agent skill not found in the global catalog: "
-                + ref.getPackageName()
-                + "/"
-                + ref.getName());
-      }
-      SkillManifestEntry entry = pkg.findSkill(ref.getName());
-      if (entry == null) {
-        throw rejection(
-            "agent skill not found in the global catalog: "
-                + ref.getPackageName()
-                + "/"
-                + ref.getName());
-      }
-      String headCommit = pkg.gitSource() == null ? null : pkg.gitSource().headCommit();
-      skills.add(
-          new LiveTurnPlan.PlannedSkill(
-              pkg.packageName(),
-              entry.name(),
-              entry.description(),
-              pkg.packageVersion(),
-              headCommit));
-    }
-    return List.copyOf(skills);
-  }
-
-  /** 技能按 Agent 配置顺序进入系统提示，不依赖 Environment 安装状态。 */
-  private static List<SkillPromptEntry> promptSkills(
-      EnvironmentId environmentId, List<LiveTurnPlan.PlannedSkill> skills) {
-    return skills.stream().map(LiveTurnPlan.PlannedSkill::promptEntry).toList();
   }
 
   /**
@@ -335,17 +257,15 @@ public final class DatabaseAgentTurnContextResolver {
     return List.copyOf(bindings);
   }
 
-  /** 本轮请求唯一的系统指令由 Agent 正文、Environment、工具、Skills 与 Subagents 组合，不写入会话消息。 */
+  /** 本轮请求唯一的系统指令由 Agent 正文、Environment、工具与 Subagents 组合，不写入会话消息。 */
   private Map<String, String> systemSections(
       String systemPrompt,
       CurrentEnvironmentContext currentEnvironment,
       List<String> toolNames,
-      List<SkillPromptEntry> skills,
       List<SubagentBinding> subagentBindings) {
     Map<String, String> sections =
         promptComposer.composeSections(
-            new AgentPromptInput(
-                systemPrompt, currentEnvironment, toolNames, skills, subagentBindings));
+            new AgentPromptInput(systemPrompt, currentEnvironment, toolNames, subagentBindings));
     if (sections.isEmpty()) {
       throw rejection("system instruction must not be blank");
     }

@@ -16,17 +16,6 @@ import type {
   ProviderCreateDTO,
   ProviderDTO,
   ProviderUpdateDTO,
-  SkillArchiveDownloadDTO,
-  SkillPackageCheckDTO,
-  SkillPackageDetailDTO,
-  SkillPackageEditDTO,
-  SkillPackageFileDTO,
-  SkillPackageCreateDTO,
-  SkillPackagePublishDTO,
-  SkillPackageStagingCreateDTO,
-  SkillPackageStagingDTO,
-  SkillPackageStagingPublishDTO,
-  SkillPackageSummaryDTO,
   ToolCatalogEntryDTO,
   ApiRoutes,
 } from '@/shared/api/generated/contracts'
@@ -117,72 +106,6 @@ function createAgentService(catalogRequest: CatalogRequester = request) {
       catalogRequest('DELETE /api/platform/agents/{name}', {
         path: { name },
         query: { expectedVersion },
-      }),
-
-    // --- Global Skills & Skill Packages ---
-
-    listSkillPackages: (): Promise<SkillPackageSummaryDTO[]> =>
-      request('GET /api/platform/skill-packages', {}),
-
-    getSkillPackage: (name: string): Promise<SkillPackageDetailDTO> =>
-      request('GET /api/platform/skill-packages/{name}', { path: { name } }),
-
-    getSkillPackageArchiveUrl: (name: string): Promise<SkillArchiveDownloadDTO> =>
-      request('POST /api/platform/skill-packages/{name}/archive-url', { path: { name } }),
-
-    listSkillPackageFiles: (name: string): Promise<SkillPackageFileDTO[]> =>
-      request('GET /api/platform/skill-packages/{name}/files', { path: { name } }),
-
-    createSkillPackage: (data: SkillPackageCreateDTO): Promise<SkillPackageDetailDTO> =>
-      request('POST /api/platform/skill-packages', { body: data }, { timeoutMs: 0 }),
-
-    editSkillPackage: (name: string, data: SkillPackageEditDTO): Promise<SkillPackageDetailDTO> =>
-      request('PUT /api/platform/skill-packages/{name}', { path: { name }, body: data }),
-
-    checkSkillPackage: (
-      name: string,
-      data: SkillPackageCheckDTO,
-    ): Promise<SkillPackageDetailDTO> =>
-      request(
-        'POST /api/platform/skill-packages/{name}/check',
-        { path: { name }, body: data },
-        { timeoutMs: 0 },
-      ),
-
-    publishSkillPackage: (
-      name: string,
-      data: SkillPackagePublishDTO,
-    ): Promise<SkillPackageDetailDTO> =>
-      request(
-        'POST /api/platform/skill-packages/{name}/publish',
-        { path: { name }, body: data },
-        { timeoutMs: 0 },
-      ),
-
-    deleteSkillPackage: (name: string, expectedVersion: string): Promise<void> =>
-      request('DELETE /api/platform/skill-packages/{name}', {
-        path: { name },
-        query: { expectedVersion },
-      }),
-
-    createSkillPackageStaging: (
-      data: SkillPackageStagingCreateDTO,
-    ): Promise<SkillPackageStagingDTO> =>
-      request('POST /api/platform/skill-package-stagings', { body: data }, { timeoutMs: 0 }),
-
-    publishSkillPackageStaging: (
-      stagingId: string,
-      data: SkillPackageStagingPublishDTO,
-    ): Promise<SkillPackageDetailDTO> =>
-      request(
-        'POST /api/platform/skill-package-stagings/{stagingId}/publish',
-        { path: { stagingId }, body: data },
-        { timeoutMs: 0 },
-      ),
-
-    cancelSkillPackageStaging: (stagingId: string): Promise<void> =>
-      request('DELETE /api/platform/skill-package-stagings/{stagingId}', {
-        path: { stagingId },
       }),
 
   }

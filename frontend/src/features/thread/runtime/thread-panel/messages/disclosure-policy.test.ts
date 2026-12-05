@@ -3,7 +3,6 @@ import {
   COLLAPSED_MAX_CHARS,
   disclosureHint,
   discloseText,
-  isMcpToolName,
   toolPreviewLines,
 } from '@/features/thread/runtime/thread-panel/messages/disclosure-policy'
 
@@ -12,11 +11,8 @@ describe('tool preview quota', () => {
     expect(toolPreviewLines(tool)).toBe(10)
   })
 
-  it('recognizes every mcp_ prefixed tool and hides all other tools', () => {
-    expect(isMcpToolName('mcp_github_list_issues')).toBe(true)
-    expect(isMcpToolName('  MCP__filesystem__read  ')).toBe(true)
-    expect(isMcpToolName('read')).toBe(false)
-    expect(toolPreviewLines('mcp_github_list_issues')).toBe(5)
+  it('hides unrecognized tools', () => {
+    expect(toolPreviewLines('custom_tool')).toBe(0)
     expect(toolPreviewLines('read')).toBe(0)
   })
 })

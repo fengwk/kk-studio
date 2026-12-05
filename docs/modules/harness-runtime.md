@@ -381,7 +381,7 @@ ToolOutcome execute(ToolExecutionRequest request, Consumer<ToolResult> progress)
 environmentSupport       NONE / ROUTED / REQUIRED
 ```
 
-`ROUTED` 用于逐调用路由的 `read` 与 `load_skill`：`read` 的 `resource://` URI 保持无环境亲和、由平台读取器直接处理，本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`；`load_skill` 未绑定环境时由平台直读归档，绑定了 Environment 且命中冻结技能名时同样冻结 `requiredEnvironmentId` 以便向该 Daemon 安装技能。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
+`ROUTED` 用于逐调用路由的 `read`：`resource://` URI 保持无环境亲和、由平台读取器直接处理，本地路径在绑定了 Environment 时冻结 `requiredEnvironmentId`。`REQUIRED` 表示只能在环境上执行（`write`、`edit`、`grep`、`find`、`bash` 与 LSP 工具），绑定了 Environment 时固定携带 `requiredEnvironmentId`；未选择环境时仍声明给模型并冻结无环境的 binding，调用以确定性的 needs-Environment 未执行结果结束。
 
 `REQUIRED` 工具始终进入模型工具面；有 Environment 时执行经 [`BoundEnvironment`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/contributor/api/BoundEnvironment.java) 阻塞调用一个能力，发送确定性由异常类型表达（Busy/Unavailable 确定未执行，SendUncertain 可能已被接受）。
 
@@ -398,7 +398,6 @@ environmentSupport       NONE / ROUTED / REQUIRED
 | `bash` | Environment（REQUIRED） | SELECTABLE | `process.exec`，NON_IDEMPOTENT |
 | `lsp_goto_definition` / `lsp_workspace_symbols` / `lsp_java_decompile` | Environment | SELECTABLE | 对应 `lsp.*` 能力，READ_ONLY |
 | `task` | 无 | INTERNAL | 委派 Subagent 任务，NON_IDEMPOTENT |
-| `load_skill` | 无 | INTERNAL | 读取已配置 skill 的完整说明；未配置 skill 时不注册 |
 | `ask_user` | 无 | SELECTABLE | 冻结问卷并等待人工回答 |
 | `compact` | 无 | INTERNAL | 请求在批次结束后整理上下文，只返回排队回执 |
 
@@ -410,10 +409,7 @@ environmentSupport       NONE / ROUTED / REQUIRED
 
 [`PromptRenderer`](../../harness/runtime/src/main/java/fun/fengwk/kkstudio/harness/prompt/PromptRenderer.java) 从 classpath 读取 UTF-8 Markdown，以 JMustache 编译并缓存模板；变量或条件缺失时失败。双花括号默认执行 XML 转义，三花括号显式插入原文，插入的值不会再次执行。工具 JSON schema 作为资源原样读取，不作为模板执行。Harness 的模板按 system、tools、messages、compaction 分目录；Platform 的消息资源由各模块持有。Agent 用户正文不作为模板执行。
 
-System prompt 的具名段落按名称自然排序：`[agent]` → `[environment]` → `[harness]` → `[paths]` → `[skills]` → `[subagents]`，段间空一行。段落以名称和正文判断变化，JSON 对象的键顺序不属于上下文语义；内存规划、持久化读回与请求重建使用同一渲染顺序。文案只存在于 Markdown 模板中，Platform 的 composer 只准备视图数据：`[agent]` 在 Agent 正文非空时出现；`[harness]` 始终出现；`[paths]`、`[environment]` 与其中的绝对路径、平台资源和宿主字段说明按本轮实际注入的工具生成；未选 Environment 时仍说明 `REQUIRED` 操作不会执行，且 `read` 仍可读取 `resource://` URI。`[skills]` 与 `[subagents]` 分别只在有可注入技能或已配置子 Agent 时出现。Prompt 不含日期或上层产品上下文，任务内容只进入任务消息。
-
-
-`[skills]` 按 Agent 配置顺序列出技能名称与描述，不包含文件路径、交付方式、摘要或 Environment 安装状态。
+System prompt 的具名段落按名称自然排序：`[agent]` → `[environment]` → `[harness]` → `[paths]` → `[subagents]`，段间空一行。段落以名称和正文判断变化，JSON 对象的键顺序不属于上下文语义；内存规划、持久化读回与请求重建使用同一渲染顺序。文案只存在于 Markdown 模板中，Platform 的 composer 只准备视图数据：`[agent]` 在 Agent 正文非空时出现；`[harness]` 始终出现；`[paths]`、`[environment]` 与其中的绝对路径、平台资源和宿主字段说明按本轮实际注入的工具生成；未选 Environment 时仍说明 `REQUIRED` 操作不会执行，且 `read` 仍可读取 `resource://` URI。`[subagents]` 只在已配置子 Agent 时出现。Prompt 不含日期或上层产品上下文，任务内容只进入任务消息。
 
 ## 严格 JSON 契约
 

@@ -352,9 +352,9 @@ git diff --check
 ```
 
 [scripts/dev/verify/repository/check.mjs](../../scripts/dev/verify/repository/check.mjs) 负责固定文档布局、Markdown 链接、H1、源码
-路径和旧词守卫，并统一执行架构边界：平台业务包、apps 与 plugins 只可使用公开的 Harness 包，`spi.store` 与
+路径，并统一执行架构边界：平台业务包、apps 与 plugins 只可使用公开的 Harness 包，`spi.store` 与
 Builtin 存储端口只对平台引擎适配包和组合根开放；Java 源码 SQL 中的表名按唯一前缀映射校验归属；平台组合根、
-MCP 客户端、执行准入、无 Redis 与无 LangChain4j 等约束也在同一入口维护。规则的拒绝与放行由
+执行准入、无 Redis 与无 LangChain4j 等约束也在同一入口维护。规则的拒绝与放行由
 [repository tests](../../scripts/dev/verify/repository/tests/) 统一覆盖。
 [check-sensitive-data.mjs](../../scripts/dev/verify/repository/check-sensitive-data.mjs) 扫描
 tracked 文件与非 ignored 未跟踪文件，覆盖高置信密钥、Webhook、个人绝对路径和已知私有环境标识；
@@ -831,14 +831,12 @@ Environment Daemon 不属于服务端 App 容器。需要在某台主机上执�
 插件秘密（如 OpenCLI 的 `apiKey`）与受保护私有身份（如 `instanceId`）永不导出，只能在统一的 Plugin Secret API
 或登录流程里录入。
 
-可导出 Provider、Model、Agent、Skill Package（仅限 Git 渠道）、Environment、MCP 服务、插件普通配置与系统设置。
-上传渠道的技能包不在导出清单中，不能单独选择，归档需另行备份。引用已发布上传包的 Agent 仍可导出，YAML 保留技能引用。
-这些上传包是目标环境的外部前置条件：导入前先在目标环境上传发布同名技能包，并确保包含 Agent 引用的技能；否则预检会将相关 Agent 列为跳过。
+可导出 Provider、Model、Agent、Environment、插件普通配置与系统设置。
 配置同步 YAML 使用 YAML 数字，与 HTTP 中 64 位整数的字符串表示分别处理。
 Environment 条目必须带完整卡片配置 `daemonConfig`，与可空 `note`、`name`、`registrationTokenHash` 并列嵌套；
 `daemonConfig` 缺失或不是对象时整份拒绝，不会清空已保存的卡片配置；文件省略 `note` 即清空备注。
 条目出现 `installConfig` 或 `operatingSystem` 同样整份拒绝，不降级为条目级跳过，也不回显提交值。
-导出 Agent 时自动加入 Model、Provider、引用的 Git 技能包、MCP 服务和 Subagent；源环境中真正缺失的依赖会阻止导出。
+导出 Agent 时自动加入 Model、Provider 和 Subagent；源环境中真正缺失的依赖会阻止导出。
 Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插件在代码里声明的所需 Agent 补齐依赖。
 系统持有身份的 Agent 只满足依赖，不作为条目导出。
 系统设置是有界的六节核心设置，不引用任何模型或提示词 Agent。
@@ -850,28 +848,25 @@ Model 包含 Provider；插件条目只带 `pluginId` 与普通值，并按插�
 没有可导入项时不提供执行按钮。不支持的条目及依赖它们的配置不会被悄悄改写。
 
 YAML 结构、类型、有效值错误或当前必填字段缺失会直接拒绝整份文件，不进入导入计划；应根据错误提示修改文件后重新检查。预检发现的可跳过项（如未知条目字段、未知系统设置字段或未知顶层类别）会在确认页列出原因，用户可取消或选择“仅导入可用配置”；条目的已知字段仍先按写入路径校验。
-条目名称须非空且没有首尾空白，重复名称不会依次覆盖；注册令牌摘要被不同 Environment 占用、
-同名 Skill Package 更换仓库地址、移除仍被引用的 Skill 或 MCP 工具也会整份拒绝。
+条目名称须非空且没有首尾空白，重复名称不会依次覆盖；注册令牌摘要被不同 Environment 占用会整份拒绝。
 文件未包含的类别保持原样，但包含系统设置时必须提供当前完整设置结构，不能只提供局部字段。
 系统设置的 HTTP 写入携带未知字段一律 400；配置同步文件里的未知设置字段会被移除并作为跳过项列出，
 其余完整六节在用户明确选择“仅导入可用配置”时照常导入，而不是整份文件或整个 settings 条目被拒绝。
 插件（如 ComfyUI 与 OpenCLI）的普通配置只有插件 Schema 一个来源，普通值随 plugins 条目导入导出，
 `apiKey` 等秘密与受保护身份走 Plugin Secret API 或登录流程。
 Provider 凭据按文件恢复；文件中的 Provider 没有凭据时，同名目标的旧凭据也会清空。
-Skill Package 私有仓库令牌遵循同一策略：导出携带原值，导入按文件恢复，省略凭据时清空同名目标的旧值。
 
 确认后按名称新增或更新，不删除文件外的配置。预览不锁定配置，实际执行重新检查；
 导入期间应避免并发编辑，同名配置按文件覆盖。未授权部分导入时，执行发现跳过项也会拒绝。
-配置导入具备全文件原子性（包含 Git 技能包）：Git 远端网络拉取与归档准备在写事务前执行，发布在同一数据库事务内完成；写入失败时整体回滚，不产生部分导入。准备阶段生成的暂存归档尽力清理，未清理的暂存对象由存储过期机制回收。设置页的未保存草稿不会被自动覆盖，可在导入结果中明确重新加载。
+配置导入具备全文件原子性；写入失败时整体回滚，不产生部分导入。设置页的未保存草稿不会被自动覆盖，可在导入结果中明确重新加载。
 Backend 的 `backendNetwork` 设置参与同步，导入后 Backend 新发起的 HTTP 请求使用新路由，正在执行的请求不受影响；Daemon 代理属于各卡片的 `daemonConfig.proxyUrl`，不经系统设置下发。
 
-Git 渠道的 Skill Package 导出保存包名、描述、仓库地址、分支与可选令牌。导入执行时重新解析分支当前 HEAD 并构建归档，目标节点须能访问仓库；分支变化会改变导入内容，拉取或构建失败会中止导入。检查与执行都会重新发现 MCP 工具，外部服务状态变化可能使实际结果与预览不同；发现失败时报告并跳过该 MCP 服务及依赖它的导入条目，不覆盖已经保存的配置。`${VAR}` 形式的 header 保持原值，目标部署仍须提供所需变量。
 Environment 保留注册令牌摘要与完整卡片配置，同名更新保持其身份；新库生成新的 UUID，已安装 Daemon 可用原令牌重新连接。
 导入会深度校验 `daemonConfig`，已知非法设置不会被条目级跳过；同名更新以文件为准覆盖备注与配置，
 令牌摘要、备注与 `daemonConfig` 在同一次原子更新中生效。
 
 配置文件不保存 Workspace、成员分配、定时任务、Session、Thread、Canvas、执行历史、Blob 引用，
-连接租约和发现快照，也不包含部署级数据库/S3 参数或 Plugin 秘密。
+连接租约，也不包含部署级数据库/S3 参数或 Plugin 秘密。
 需要完整恢复时使用全库备份及匹配的对象存储备份，而不是配置 YAML。
 
 数据库脚本只有 [scripts/ops/reset-database.sh](../../scripts/ops/reset-database.sh)：
@@ -957,8 +952,7 @@ dump 之后、冻结之前提交的写入。冻结后的 `<db>_pre_<UTCstamp>` �
 [`V1__schema.sql`](../../schema/src/main/resources/db/migration/V1__schema.sql)。这一步不属于维护
 脚本。随后仅向维护人员开放产品入口，Worker 保持停止。
 
-4. 在目标环境先上传发布另行备份的技能包，再在“设置 → 同步”[预检并导入 YAML](#配置导入与导出)。
-   确认目标环境可以访问 Git 仓库和 MCP 服务；Git 技能包在导入时重新解析分支 HEAD。导入后检查条目结果、
+4. 在目标环境通过“设置 → 同步”[预检并导入 YAML](#配置导入与导出)。导入后检查条目结果、
    Backend 代理、各 Environment 的 `daemonConfig.proxyUrl` 和 Plugin 认证，再恢复 Worker、Daemon 和对外访问。
 
 5. 检查 App 健康、配置、Daemon 重连、关键业务和既有 bucket。

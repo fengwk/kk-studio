@@ -274,11 +274,7 @@ const FULL_AGENT: AgentDTO = {
   execution: { driver: 'builtin', settings: { modelName: 'gpt-4o-extended', variant: 'variant-alpha-primary' } },
   config: {
     tools: ['read', 'grep', 'bash', 'edit'],
-    skills: [
-      { packageName: 'core', name: 'dev' },
-      { packageName: 'core', name: 'review' },
-      { packageName: 'core', name: 'test' },
-    ],
+    skills: ['dev', 'review', 'test'],
     subagents: ['explorer', 'helper', 'reviewer'],
   },
   version: '1',

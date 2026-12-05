@@ -2,7 +2,6 @@ import { useEffect, useRef, type KeyboardEvent, type Ref, type RefObject } from 
 import { ArrowLeft, X } from 'lucide-react'
 import type {
   ThreadModelRequestDebugData,
-  ThreadModelRequestDebugSkill,
   ThreadModelRequestDebugSubagent,
   ThreadModelRequestDebugTool,
   ThreadProviderRequestPreviewData,
@@ -11,7 +10,6 @@ import {
   CacheSection,
   PreviewSection,
   RequestSection,
-  SkillSection,
   SubagentSection,
   ToolSection,
 } from '@/features/thread/runtime/thread-panel/ThreadDebugInspectorSections'
@@ -21,7 +19,6 @@ import { IconButton } from '@/shared/ui/controls/IconButton'
 
 export type DebugInspectorSelection =
   | { type: 'tool'; tool: ThreadModelRequestDebugTool }
-  | { type: 'skill'; skill: ThreadModelRequestDebugSkill }
   | { type: 'subagent'; subagent: ThreadModelRequestDebugSubagent }
   | { type: 'cache' }
   | { type: 'request' }
@@ -63,8 +60,6 @@ export function ThreadDebugInspector({
   let title = t('ai.runtime.debug.inspectorTitle')
   if (selection.type === 'tool') {
     title = selection.tool.name
-  } else if (selection.type === 'skill') {
-    title = selection.skill.name
   } else if (selection.type === 'subagent') {
     title = selection.subagent.name
   } else if (selection.type === 'cache') {
@@ -122,7 +117,6 @@ export function ThreadDebugInspector({
       )}
 
       {selection.type === 'tool' && <ToolSection tool={selection.tool} />}
-      {selection.type === 'skill' && <SkillSection skill={selection.skill} />}
       {selection.type === 'subagent' && <SubagentSection subagent={selection.subagent} />}
       {selection.type === 'cache' && <CacheSection debug={debug} />}
       {selection.type === 'request' && <RequestSection debug={debug} />}

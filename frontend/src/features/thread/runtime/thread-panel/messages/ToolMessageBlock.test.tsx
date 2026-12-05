@@ -203,7 +203,7 @@ describe('ToolMessageBlock shell', () => {
         message={message({
           phase: 'result',
           status: 'done',
-          toolName: 'mcp__filesystem__search',
+          toolName: 'custom_tool',
           rendererKey: undefined,
           arguments: `{"query":"${longValue}"}`,
           contents: [text('no matches')],
@@ -264,8 +264,8 @@ describe('ToolMessageBlock shell', () => {
       <ToolMessageBlock
         message={message({
           phase: 'call',
-          toolName: 'mcp__server__tool',
-          rendererKey: 'mcp__server__tool',
+          toolName: 'custom_tool',
+          rendererKey: 'custom_tool',
           arguments: JSON.stringify(values),
         })}
       />,
@@ -376,7 +376,8 @@ describe('ToolMessageBlock shell', () => {
   })
 })
 
-describe.each(['bash', 'mcp__server__tool'])('ToolMessageBlock empty regions: %s', (toolName) => {
+describe('ToolMessageBlock empty regions: bash', () => {
+  const toolName = 'bash'
   it.each([
     ['preparing', { phase: 'call', status: 'streaming' }],
     ['queued', { phase: 'call', invocationStatus: 'READY' }],
@@ -387,28 +388,6 @@ describe.each(['bash', 'mcp__server__tool'])('ToolMessageBlock empty regions: %s
       toolName, rendererKey: toolName, ...overrides,
     })} />)
 
-    expect(container.querySelector('.thread-disclosure-preview')).toBeNull()
-    expect(container.querySelector('.thread-disclosure-body')).toBeNull()
-    expect(container.querySelector('.thread-tool-pre')).toBeNull()
-  })
-
-  it('adds the preview only when partial output arrives and removes it for an empty final result', () => {
-    const call = message({
-      phase: 'call', status: 'streaming', invocationStatus: 'RUNNING',
-      toolName, rendererKey: toolName,
-    })
-    const { container, rerender } = render(<ToolMessageBlock message={call} />)
-    expect(container.querySelector('.thread-disclosure-preview')).toBeNull()
-
-    const output = 'first\n\nlast\n'
-    rerender(<ToolMessageBlock message={{ ...call, partialContents: [text(output)] }} />)
-    expect(container.querySelector('.thread-disclosure-preview')).not.toBeNull()
-    expect(container.querySelector('.thread-tool-output')?.textContent).toBe('first\n\nlast')
-
-    rerender(<ToolMessageBlock
-      message={{ ...call, partialContents: [text(output)] }}
-      result={message({ toolName, rendererKey: toolName, contents: [text('')] })}
-    />)
     expect(container.querySelector('.thread-disclosure-preview')).toBeNull()
     expect(container.querySelector('.thread-disclosure-body')).toBeNull()
     expect(container.querySelector('.thread-tool-pre')).toBeNull()
@@ -558,7 +537,7 @@ describe('ToolMessageBlock failures', () => {
   it('shows only the error state for a bodiless error result without raw text', () => {
     const { container } = render(
       <ToolMessageBlock
-        message={message({ status: 'error', toolName: 'mcp__server__tool', rendererKey: 'x' })}
+        message={message({ status: 'error', toolName: 'custom_tool', rendererKey: 'x' })}
       />,
     )
 
@@ -1134,48 +1113,6 @@ describe('ToolMessageBlock per-tool bodies', () => {
     expect(screen.queryByRole('button', { name: /上方还有/ })).not.toBeInTheDocument()
   })
 
-  it('collapses MCP results to five lines and applies the 1500-character cap', async () => {
-    const user = userEvent.setup()
-    const lines = Array.from({ length: 8 }, (_, index) => `issue-${index + 1}`).join('\n')
-    const { container, unmount } = render(
-      <ToolMessageBlock
-        message={message({
-          phase: 'result',
-          toolName: 'mcp_github_list_issues',
-          rendererKey: 'mcp_github_list_issues',
-          arguments: '{"state":"open"}',
-          contents: [text(lines)],
-        })}
-      />,
-    )
-    expect(container.querySelector('.thread-tool-output')?.textContent)
-      .toBe(Array.from({ length: 5 }, (_, index) => `issue-${index + 1}`).join('\n'))
-    expect(screen.getByRole('button', { name: '… 下方还有 3 行' })).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '… 下方还有 3 行' }))
-    expect(container.querySelector('.thread-tool-output')).toHaveTextContent('issue-8')
-
-    unmount()
-
-    // 单行超长内容由 1500 code point 上限截断。
-    const longLine = `start-${'x'.repeat(1_800)}`
-    const long = render(
-      <ToolMessageBlock
-        message={message({
-          phase: 'result',
-          toolName: 'mcp_github_get_issue',
-          rendererKey: 'mcp_github_get_issue',
-          arguments: '{"number":118}',
-          contents: [text(longLine)],
-        })}
-      />,
-    )
-    const truncated = long.container.querySelector('.thread-tool-output')?.textContent ?? ''
-    expect(Array.from(truncated)).toHaveLength(1_500)
-    expect(truncated.startsWith('start-xxx')).toBe(true)
-    expect(screen.getByRole('button', { name: '… 已截断' })).toBeInTheDocument()
-  })
-
   it('keeps a write preview at the last ten lines when the review settles', async () => {
     const user = userEvent.setup()
     const content = Array.from({ length: 40 }, (_, index) => `line-${index + 1}`).join('\n')
@@ -1712,43 +1649,6 @@ describe('ToolMessageBlock resources and approvals', () => {
     expect(details.querySelector('.thread-tool-output')).toBeNull()
   })
 
-  it('preserves interleaved text and resource order in the expanded MCP preview', async () => {
-    const user = userEvent.setup()
-    const { container } = render(
-      <ToolMessageBlock
-        message={message({
-          toolName: 'mcp_server_fetch',
-          rendererKey: 'mcp_server_fetch',
-          contents: [
-            text('before resource'),
-            resource({
-              type: 'file',
-              name: 'a.txt',
-              mime: 'text/plain',
-              data: 'https://example.test/a.txt',
-            }),
-            text('after resource'),
-          ],
-        })}
-      />,
-    )
-
-    // MCP 收起时只有前 5 行的文本流，附件不提前展示。
-    expect(container.querySelector('.thread-tool-output')?.textContent)
-      .toBe('before resource\nafter resource')
-    expect(screen.queryByText('https://example.test/a.txt')).not.toBeInTheDocument()
-
-    await user.click(expandButton()!)
-    const sequence = Array.from(
-      container.querySelectorAll('.thread-disclosure-preview > .thread-tool-contents > *'),
-    ).map((element) => element.textContent ?? '')
-    expect(sequence).toHaveLength(3)
-    expect(sequence[0]).toContain('before resource')
-    expect(sequence[1]).toContain('a.txt')
-    expect(sequence[1]).toContain('https://example.test/a.txt')
-    expect(sequence[2]).toContain('after resource')
-  })
-
   it('renders inline data media but never auto-requests remote resources', async () => {
     const user = userEvent.setup()
     render(
@@ -1993,19 +1893,6 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
     expect(screen.getAllByText(/Command exited with code 2/)).toHaveLength(1)
   })
 
-  it('shares the collapsed 1500-character budget between the error and normal preview', async () => {
-    const user = userEvent.setup()
-    const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'mcp_server_tool', status: 'error', errorMessage: 'E'.repeat(1000),
-      contents: [text('x'.repeat(2000))],
-    })} />)
-    const error = container.querySelector('.thread-disclosure-error-text')!.textContent!
-    const preview = container.querySelector('.thread-tool-output')!.textContent!
-    expect(Array.from(error + preview)).toHaveLength(1500)
-    await user.click(expandButton()!)
-    expect(container.querySelector('.thread-tool-output')!.textContent).toHaveLength(2000)
-  })
-
   it('does not call a truncated write preview an empty file when the error used its budget', () => {
     // 错误已占满预算时隐藏写入内容并保留展开提示，不能伪称写入的是空文件。
     const { container } = render(<ToolMessageBlock message={message({
@@ -2020,7 +1907,7 @@ describe('ToolMessageBlock integrated disclosure boundaries', () => {
   it('deduplicates multi-part failure text without discarding its attachment', async () => {
     const user = userEvent.setup()
     const { container } = render(<ToolMessageBlock message={message({
-      toolName: 'mcp_server_tool', status: 'error', errorMessage: 'first\nsecond',
+      toolName: 'custom_tool', status: 'error', errorMessage: 'first\nsecond',
       contents: [text('first'), resource({ name: 'trace.txt', data: 'https://example.test/trace.txt' }), text('second')],
     })} />)
     await user.click(expandButton()!)

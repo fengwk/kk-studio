@@ -96,30 +96,6 @@ public class AgentRepository {
         .single();
   }
 
-  /** 是否有任何 Agent 的 {@code config.skills} 引用该全局 Skill。 */
-  public boolean existsReferencingSkill(String packageName, String skillName) {
-    return jdbcClient
-        .sql(
-            """
-            select exists (
-                select 1
-                from agent,
-                     lateral jsonb_array_elements(
-                         case when jsonb_typeof(config -> 'skills') = 'array'
-                              then config -> 'skills'
-                              else '[]'::jsonb
-                         end
-                     ) as skill
-                where skill ->> 'packageName' = :packageName
-                  and skill ->> 'name' = :skillName
-            )
-            """)
-        .param("packageName", packageName)
-        .param("skillName", skillName)
-        .query(Boolean.class)
-        .single();
-  }
-
   public boolean create(Agent agent) {
     return jdbcClient
             .sql(INSERT_SQL)

@@ -441,7 +441,7 @@ class SystemSettingsCodecTest {
   void acceptsExactWildcardAndValidToolNamesAtDtoBoundary() {
     // DTO 允许精确 wildcard 与合法模型可见工具名（含大小写混合，与 ToolDescriptor.isValidName 完全一致）。
     SystemSettingsSectionsDTO sections = codec.toSections(SystemSettingsTestFixture.DEFAULT);
-    for (String key : List.of("*", "read", "mcp_server_echo", "Write")) {
+    for (String key : List.of("*", "read", "example_tool", "Write")) {
       SystemSettingsToolDTO.PermissionRuleDTO rule = new SystemSettingsToolDTO.PermissionRuleDTO();
       rule.setPattern("*");
       rule.setAction("ask");

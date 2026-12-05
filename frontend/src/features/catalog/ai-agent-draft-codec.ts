@@ -8,7 +8,6 @@ import type {
   AgentDTO,
   AgentUpdateDTO,
   ModelDTO,
-  SkillRefDTO,
 } from '@/shared/api/generated/contracts'
 
 function normalizeNames(items: string[] | null | undefined): string[] {
@@ -20,7 +19,7 @@ function normalizeNames(items: string[] | null | undefined): string[] {
 
 function normalizeCapabilityValues(
   items: string[] | null | undefined,
-  kind: 'tools' | 'subagents',
+  kind: 'tools' | 'skills' | 'subagents',
 ): string[] {
   const values = normalizeNames(items)
   const seen = new Set<string>()
@@ -42,42 +41,10 @@ function normalizeCapabilityValues(
   return values
 }
 
-function normalizeSkills(items: SkillRefDTO[] | null | undefined): SkillRefDTO[] {
-  if (!items?.length) {
-    return []
-  }
-  const result: SkillRefDTO[] = []
-  const seen = new Set<string>()
-  const duplicates = new Set<string>()
-  for (const item of items) {
-    const packageName = item.packageName?.trim()
-    const name = item.name?.trim()
-    if (!packageName || !name) {
-      continue
-    }
-    const key = `${packageName}:${name}`
-    const displayName = `${packageName} / ${name}`
-    if (seen.has(key)) {
-      duplicates.add(displayName)
-    }
-    seen.add(key)
-    result.push({ packageName, name })
-  }
-  if (duplicates.size > 0) {
-    throw new Error(
-      translate('ai.catalog.validation.capabilityDuplicate', {
-        kind: 'skills',
-        names: [...duplicates].join(', '),
-      }),
-    )
-  }
-  return result
-}
-
 function toConfig(draft: AgentDraft): AgentConfigDTO {
   return {
     tools: normalizeCapabilityValues(draft.tools, 'tools'),
-    skills: normalizeSkills(draft.skills),
+    skills: normalizeCapabilityValues(draft.skills, 'skills'),
     subagents: normalizeCapabilityValues(draft.subagents, 'subagents'),
   }
 }
@@ -107,10 +74,7 @@ export function toAgentDraft(agent: AgentDTO): AgentDraft {
     model: selection?.modelName ?? '',
     variant: selection?.variant?.trim() || '',
     tools: normalizeNames(config.tools),
-    skills: (config.skills || []).map((s) => ({
-      packageName: s.packageName.trim(),
-      name: s.name.trim(),
-    })),
+    skills: normalizeNames(config.skills),
     subagents: normalizeNames(config.subagents),
   }
 }

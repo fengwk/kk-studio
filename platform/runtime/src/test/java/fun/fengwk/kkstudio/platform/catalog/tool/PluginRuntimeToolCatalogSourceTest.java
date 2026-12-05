@@ -1,15 +1,12 @@
 package fun.fengwk.kkstudio.platform.catalog.tool;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -33,7 +30,6 @@ import fun.fengwk.kkstudio.harness.tool.ToolSideEffect;
 import fun.fengwk.kkstudio.harness.tool.ToolVisibility;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.ToolProviderKind;
-import fun.fengwk.kkstudio.platform.catalog.mcp.runtime.McpToolCatalog;
 import fun.fengwk.kkstudio.platform.plugin.PluginConfig;
 import fun.fengwk.kkstudio.platform.plugin.PluginDescriptor;
 import fun.fengwk.kkstudio.platform.plugin.PluginInstance;
@@ -43,9 +39,7 @@ import fun.fengwk.kkstudio.platform.pluginhost.catalog.PluginCatalogSnapshot;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 
 /**
  * {@link PluginRuntimeToolCatalogSource} 的生产实现自动化测试。
@@ -55,7 +49,7 @@ import java.util.UUID;
  * <ul>
  *   <li>租用当前快照；
  *   <li>严格 require 各 mismatch reason（NOT_FOUND, DEFINITION, CONTRIBUTOR, REQUIREMENTS）；
- *   <li>冻结 MCP 单次读取（无 live fallback，同名冲突 fail-closed）；
+ *   <li>冻结 Harness 工具（含内部工具的规划索引与选择面）；
  *   <li>冻结失败关闭已取 runtime lease 且 cleanup suppressed；
  *   <li>close 幂等及关闭后操作拒绝。
  * </ul>
@@ -68,13 +62,7 @@ class PluginRuntimeToolCatalogSourceTest {
   private static final ContributorId HOST_CONTRIBUTOR_ID = new ContributorId("app.host.tools");
   private static final ContributorId BUILTIN_CONTRIBUTOR_ID = new ContributorId("builtin.system");
 
-  private static final UUID ENV_UUID_1 = UUID.fromString("22222222-2222-2222-2222-222222222222");
-  private static final UUID ENV_UUID_2 = UUID.fromString("33333333-3333-3333-3333-333333333333");
-
   private PluginCatalogRuntime runtime;
-  private McpToolCatalog mcpCatalog;
-  private McpToolCatalog.Snapshot mcpSnapshot;
-
   private PluginCatalogRuntime.Lease currentRuntimeLease;
   private PluginCatalogSnapshot currentSnapshot;
   private HarnessCatalog currentHarnessCatalog;
@@ -85,12 +73,6 @@ class PluginRuntimeToolCatalogSourceTest {
   @BeforeEach
   void setUp() {
     runtime = mock(PluginCatalogRuntime.class);
-    mcpCatalog = mock(McpToolCatalog.class);
-    mcpSnapshot = mock(McpToolCatalog.Snapshot.class);
-    when(mcpCatalog.readSnapshot()).thenReturn(mcpSnapshot);
-    when(mcpSnapshot.plannableTools()).thenReturn(List.of());
-    when(mcpSnapshot.selectableTools()).thenReturn(List.of());
-
     currentRuntimeLease = mock(PluginCatalogRuntime.Lease.class);
     currentSnapshot = mock(PluginCatalogSnapshot.class);
     currentHarnessCatalog = mock(HarnessCatalog.class);
@@ -146,7 +128,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void acquire_returnsLeaseOverTheCurrentSnapshot() {
     // 意图：验证 acquire 租用当前快照，暴露其 Harness 目录与冻结工具目录
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
@@ -162,41 +144,18 @@ class PluginRuntimeToolCatalogSourceTest {
     when(runtime.acquire())
         .thenThrow(new IllegalStateException("plugin catalog runtime is closed"));
 
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     IllegalStateException ex = assertThrows(IllegalStateException.class, source::acquire);
     assertEquals("plugin catalog runtime is closed", ex.getMessage());
   }
 
   // =========================================================================
-  // 3. 冻结 MCP 单次读取 (无 live fallback)
+  // 3. 冻结 Harness 目录
   // =========================================================================
 
   @Test
-  void freezeMcp_readsSnapshotExactlyOnceWithoutLiveFallback() {
-    // 意图：验证租用构建时 MCP 仅执行单次 readSnapshot 冻结全部事实，后续无论调用多少次 catalog 方法都不二次读库
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
-
-    RuntimeToolCatalogSource.Lease lease = source.acquire();
-
-    verify(mcpCatalog, times(1)).readSnapshot();
-
-    RuntimeToolCatalog catalog = lease.catalog();
-    catalog.selectableTools();
-    catalog.selectableTools();
-    catalog.findTool("echo-tool");
-    catalog.findTool("calc-tool");
-    catalog.findTool("non-existent");
-
-    verify(mcpCatalog, times(1)).readSnapshot();
-    verify(mcpCatalog, never()).selectableTools();
-    verify(mcpCatalog, never()).findTool(any());
-  }
-
-  @Test
-  void freezeMcp_aggregatesToolsAndSelectableToolsAcrossBothCatalogs() {
-    // 意图：验证冻结目录正确合并 Harness 与 MCP 的全部 plannable/internal 工具到 findTool，且 selectableTools 仅包含双方的
-    // selectable 工具
+  void freezeHarnessIndexesInternalToolsButOnlyExposesSelectableTools() {
     ToolContribution internalHarness =
         createContribution(
             BUILTIN_CONTRIBUTOR_ID,
@@ -205,96 +164,18 @@ class PluginRuntimeToolCatalogSourceTest {
             "Internal harness tool",
             ToolVisibility.INTERNAL,
             ToolRequirements.none());
-
     when(currentHarnessCatalog.tools()).thenReturn(List.of(hostTool, internalHarness));
     when(currentHarnessCatalog.selectableTools()).thenReturn(List.of(hostTool));
 
-    ToolContribution mcpSelectable =
-        createContribution(
-            McpToolCatalog.CONTRIBUTOR_ID,
-            "mcp-selectable",
-            "mcp-selectable",
-            "MCP selectable tool",
-            ToolVisibility.SELECTABLE,
-            ToolRequirements.none());
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
+    RuntimeToolCatalog catalog = source.acquire().catalog();
 
-    ToolContribution mcpPlannableOnly =
-        createContribution(
-            McpToolCatalog.CONTRIBUTOR_ID,
-            "mcp-plannable",
-            "mcp-plannable",
-            "MCP plannable only tool",
-            ToolVisibility.INTERNAL,
-            ToolRequirements.none());
-
-    when(mcpSnapshot.plannableTools()).thenReturn(List.of(mcpSelectable, mcpPlannableOnly));
-    when(mcpSnapshot.selectableTools())
-        .thenReturn(List.of(new SelectableTool(mcpSelectable, McpToolCatalog.provider("github"))));
-
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
-    RuntimeToolCatalogSource.Lease lease = source.acquire();
-    RuntimeToolCatalog catalog = lease.catalog();
-
-    List<SelectableTool> selectables = catalog.selectableTools();
-    assertEquals(2, selectables.size());
-    assertTrue(selectables.stream().anyMatch(s -> s.contribution() == hostTool));
-    assertTrue(selectables.stream().anyMatch(s -> s.contribution() == mcpSelectable));
-    // 选择面上的 MCP 工具带 MCP provider，宿主 Harness 工具带快照冻结的 APP provider。
     assertEquals(
-        new ToolProviderDTO(ToolProviderKind.APP, "app.host.tools", "Host Tools"),
-        selectables.stream()
-            .filter(s -> s.contribution() == hostTool)
-            .findFirst()
-            .orElseThrow()
-            .provider());
-    assertEquals(
-        McpToolCatalog.provider("github"),
-        selectables.stream()
-            .filter(s -> s.contribution() == mcpSelectable)
-            .findFirst()
-            .orElseThrow()
-            .provider());
-    assertFalse(selectables.stream().anyMatch(s -> s.contribution() == internalHarness));
-    assertFalse(selectables.stream().anyMatch(s -> s.contribution() == mcpPlannableOnly));
-
-    Optional<ToolContribution> foundHost = catalog.findTool("echo-tool");
-    assertTrue(foundHost.isPresent());
-    assertSame(hostTool, foundHost.get());
-
-    Optional<ToolContribution> foundInternal = catalog.findTool("harness-internal");
-    assertTrue(foundInternal.isPresent());
-    assertSame(internalHarness, foundInternal.get());
-
-    Optional<ToolContribution> foundMcpSelectable = catalog.findTool("mcp-selectable");
-    assertTrue(foundMcpSelectable.isPresent());
-    assertSame(mcpSelectable, foundMcpSelectable.get());
-
-    Optional<ToolContribution> foundMcpPlannable = catalog.findTool("mcp-plannable");
-    assertTrue(foundMcpPlannable.isPresent());
-    assertSame(mcpPlannableOnly, foundMcpPlannable.get());
-
-    Optional<ToolContribution> notFound = catalog.findTool("non-existent");
-    assertTrue(notFound.isEmpty());
-  }
-
-  @Test
-  void freezeMcp_duplicateToolNameAcrossCatalogs_failsClosed() {
-    // 意图：验证当 Harness 工具与 MCP 工具同名时，冻结过程 fail-closed 抛出 IllegalStateException
-    ToolContribution duplicateMcpTool =
-        createContribution(
-            McpToolCatalog.CONTRIBUTOR_ID,
-            "echo-tool",
-            "echo-tool",
-            "Duplicate echo tool from MCP",
-            ToolVisibility.SELECTABLE,
-            ToolRequirements.none());
-
-    when(mcpSnapshot.plannableTools()).thenReturn(List.of(duplicateMcpTool));
-
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
-
-    IllegalStateException ex = assertThrows(IllegalStateException.class, source::acquire);
-    assertTrue(ex.getMessage().contains("duplicate tool name across catalogs: echo-tool"));
+        List.of(hostTool),
+        catalog.selectableTools().stream().map(SelectableTool::contribution).toList());
+    assertSame(hostTool, catalog.findTool("echo-tool").orElseThrow());
+    assertSame(internalHarness, catalog.findTool("harness-internal").orElseThrow());
+    assertTrue(catalog.findTool("non-existent").isEmpty());
   }
 
   // =========================================================================
@@ -304,17 +185,9 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void openFailure_closesAcquiredSnapshotLease() {
     // 意图：验证构建冻结目录失败时，已从 runtime 取得的 snapshotLease 被安全关闭，不泄漏快照引用
-    ToolContribution duplicateMcpTool =
-        createContribution(
-            McpToolCatalog.CONTRIBUTOR_ID,
-            "echo-tool",
-            "echo-tool",
-            "Duplicate tool",
-            ToolVisibility.SELECTABLE,
-            ToolRequirements.none());
-    when(mcpSnapshot.plannableTools()).thenReturn(List.of(duplicateMcpTool));
+    when(currentSnapshot.providers()).thenReturn(Map.of());
 
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     assertThrows(IllegalStateException.class, source::acquire);
     verify(currentRuntimeLease, times(1)).close();
@@ -323,24 +196,16 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void openFailure_whenLeaseCloseThrows_suppressesCleanupExceptionAndPreservesPrimary() {
     // 意图：验证构建冻结目录失败且 snapshotLease.close 也抛出异常时，清理异常以 suppressed 附加，主异常原样传播
-    ToolContribution duplicateMcpTool =
-        createContribution(
-            McpToolCatalog.CONTRIBUTOR_ID,
-            "echo-tool",
-            "echo-tool",
-            "Duplicate tool",
-            ToolVisibility.SELECTABLE,
-            ToolRequirements.none());
-    when(mcpSnapshot.plannableTools()).thenReturn(List.of(duplicateMcpTool));
+    when(currentSnapshot.providers()).thenReturn(Map.of());
 
     RuntimeException cleanupException = new RuntimeException("lease close cleanup failed");
     doThrow(cleanupException).when(currentRuntimeLease).close();
 
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     IllegalStateException primary = assertThrows(IllegalStateException.class, source::acquire);
 
-    assertTrue(primary.getMessage().contains("duplicate tool name across catalogs: echo-tool"));
+    assertTrue(primary.getMessage().contains("contributor has no provider: app.host.tools"));
     Throwable[] suppressed = primary.getSuppressed();
     assertEquals(1, suppressed.length);
     assertSame(cleanupException, suppressed[0]);
@@ -349,12 +214,12 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void openFailure_whenFatalErrorOccurs_suppressesCleanupException() {
     // 意图：验证在抛出 Error 等致命错误时，snapshotLease 同样被关闭，且 cleanup 异常被正确附加
-    when(mcpCatalog.readSnapshot()).thenThrow(new AssertionError("fatal catalog read error"));
+    when(currentSnapshot.providers()).thenThrow(new AssertionError("fatal catalog read error"));
 
     RuntimeException cleanupException = new RuntimeException("cleanup failure");
     doThrow(cleanupException).when(currentRuntimeLease).close();
 
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     AssertionError fatal = assertThrows(AssertionError.class, source::acquire);
 
@@ -368,10 +233,10 @@ class PluginRuntimeToolCatalogSourceTest {
   void openFailure_whenFatalErrorOccursAndLeaseCloseThrowsSameError_doesNotSelfSuppress() {
     // 冻结与关闭共享同一 Error：仍传播原实例，不附加自身。
     AssertionError fatal = new AssertionError("fatal catalog read error");
-    when(mcpCatalog.readSnapshot()).thenThrow(fatal);
+    when(currentSnapshot.providers()).thenThrow(fatal);
     doThrow(fatal).when(currentRuntimeLease).close();
 
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
 
     AssertionError thrown = assertThrows(AssertionError.class, source::acquire);
 
@@ -387,7 +252,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_success_forHostTool() {
     // 意图：验证当 binding 的各项要素与宿主工具完全一致时成功返回对应 ToolContribution
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
@@ -405,7 +270,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_success_forBuiltinTool() {
     // 意图：验证内置工具同样按冻结定义通过 require 校验
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
@@ -423,7 +288,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_mismatch_toolNotFound_failsWithNotFoundReason() {
     // 意图：验证 binding 请求的工具在冻结目录中不存在时拒绝并报告 NOT_FOUND mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     AgentToolDefinition missingDefinition =
@@ -448,7 +313,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_mismatch_definition_failsWithDefinitionReason() {
     // 意图：验证工具名存在但其 AgentToolDefinition 漂移时拒绝并报告 DEFINITION mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     AgentToolDefinition driftedDefinition =
@@ -473,7 +338,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_mismatch_contributorId_failsWithContributorReason() {
     // 意图：验证 contributorId 不一致时拒绝并报告 CONTRIBUTOR mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
@@ -493,7 +358,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_mismatch_localName_failsWithContributorReason() {
     // 意图：验证 contributor localName 不一致时拒绝并报告 CONTRIBUTOR mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     ToolBinding binding =
@@ -513,7 +378,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_mismatch_environmentSupport_failsWithRequirementsReason() {
     // 意图：验证 binding environmentSupport 与目录 requirements 不一致时拒绝并报告 REQUIREMENTS mismatch
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     // 目录中的 hostTool 的 requirements 是 NONE，而 binding 声明 OPTIONAL
@@ -536,7 +401,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void require_rejectsNullBinding() {
     // 意图：验证 require 拒绝 null binding 并抛出 NullPointerException
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     assertThrows(NullPointerException.class, () -> lease.require(null));
@@ -549,7 +414,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void close_isIdempotent() {
     // 意图：验证 Lease.close() 多次调用幂等，底层 runtime snapshotLease.close() 仅被调用恰好一次
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     lease.close();
@@ -562,7 +427,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void closedLease_rejectsAllOperations() {
     // 意图：验证租用关闭后，所有方法均确定性抛出 IllegalStateException("runtime tool catalog lease is closed")
-    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime, mcpCatalog);
+    PluginRuntimeToolCatalogSource source = new PluginRuntimeToolCatalogSource(runtime);
     RuntimeToolCatalogSource.Lease lease = source.acquire();
 
     lease.close();
@@ -593,10 +458,7 @@ class PluginRuntimeToolCatalogSourceTest {
   @Test
   void constructor_rejectsNullArguments() {
     // 意图：验证 PluginRuntimeToolCatalogSource 构造器拒绝 null 依赖
-    assertThrows(
-        NullPointerException.class, () -> new PluginRuntimeToolCatalogSource(null, mcpCatalog));
-    assertThrows(
-        NullPointerException.class, () -> new PluginRuntimeToolCatalogSource(runtime, null));
+    assertThrows(NullPointerException.class, () -> new PluginRuntimeToolCatalogSource(null));
   }
 
   // =========================================================================

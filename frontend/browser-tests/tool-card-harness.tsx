@@ -119,7 +119,7 @@ function bashResult(id: string, lines: number): ToolDialogueMessage {
 }
 
 /**
- * 未知/MCP 工具：Header 只做紧凑 JSON，没有二次正文可展开。
+ * 未知工具：Header 只做紧凑 JSON，没有二次正文可展开。
  * `rawArguments` 为不完整（流式）参数时原样呈现，换行不会被吞掉。
  */
 function unknownTool(
@@ -139,8 +139,8 @@ function unknownTool(
     contents: withBody ? [{ type: 'text', text: 'no matches' }] : [],
     ...(streaming ? { partialContents: [] } : {}),
     toolCallId: id,
-    toolName: 'mcp__filesystem__search_files',
-    rendererKey: 'mcp__filesystem__search_files',
+    toolName: 'custom_filesystem_search',
+    rendererKey: 'custom_filesystem_search',
     arguments: rawArguments,
   }
 }
@@ -451,7 +451,7 @@ const toolCardHarness = {
     })
   },
   /**
-   * 未知/MCP 工具：超长紧凑 JSON。第一张没有二次正文（不可展开），第二张有正文
+   * 未知工具：超长紧凑 JSON。第一张没有二次正文（不可展开），第二张有正文
    * （可展开，箭头固定在右侧留白里），第三张是带真实换行的流式原始参数。
    */
   unknownLong(chars = 4000) {
@@ -459,9 +459,9 @@ const toolCardHarness = {
     publish({
       messages: [
         ...filler(2),
-        unknownTool('call-mcp-long', JSON.stringify({ query: longValue, limit: chars }), 'done'),
+        unknownTool('call-custom-long', JSON.stringify({ query: longValue, limit: chars }), 'done'),
         unknownTool(
-          'call-mcp-body',
+          'call-custom-body',
           `{"patch":"line one\nline two\n${'y'.repeat(1200)}`,
           'done',
           true,
