@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.plugin.comfyui;
 
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;

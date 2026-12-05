@@ -138,7 +138,7 @@ public final class PluginCatalogRuntime implements AutoCloseable {
               new PluginRegistry(List.of(plugin)),
               Map.of(pluginId, desired),
               (definition, config) -> contexts.create(ownerUserId, definition, config),
-              List.of(),
+              null,
               productCatalog);
     } catch (IllegalStateException failure) {
       throw DomainException.unavailable(

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -162,6 +163,9 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
       Clock clock,
       ChatSpaceAccess chatSpaceAccess) {
     promptTasks = mock(PluginPromptTasks.class);
+    @SuppressWarnings("unchecked")
+    ObjectProvider<PluginPromptTasks> promptTaskProvider = mock(ObjectProvider.class);
+    when(promptTaskProvider.getIfAvailable()).thenReturn(promptTasks);
     return new CanvasFunctionRunTransactions(
         canvasStore,
         resourceRepository,
@@ -175,7 +179,7 @@ abstract class CanvasFunctionRuntimeTestSupport extends PostgresCanvasInfraTestS
         blobAccess.access(),
         clock,
         chatSpaceAccess,
-        promptTasks);
+        promptTaskProvider);
   }
 
   private static ChatSpaceAccess chatSpaceAccess() {

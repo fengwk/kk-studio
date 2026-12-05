@@ -135,7 +135,8 @@ final class StopControl {
             if (identity == null) {
               identity = closedLocalAwaitingExit(tx, target);
             }
-            // A descendant can hold the revoked delegation while the root records only its own grant.
+            // A descendant can hold the revoked delegation while the root records only its own
+            // grant.
             boolean affected =
                 (identity != null && revoked.test(identity))
                     || root.tree().candidates().stream()

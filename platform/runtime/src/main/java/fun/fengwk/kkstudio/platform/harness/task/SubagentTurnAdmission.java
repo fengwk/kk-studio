@@ -29,7 +29,7 @@ public class SubagentTurnAdmission {
   public SubagentTurnAdmission(
       HarnessTurnAuthorization authorization,
       @Lazy SessionInitialSettings agents,
-      BuiltinHostPreparation host,
+      @Lazy BuiltinHostPreparation host,
       JdbcClient jdbc,
       PlatformTransactionManager transactions) {
     this.authorization = authorization;

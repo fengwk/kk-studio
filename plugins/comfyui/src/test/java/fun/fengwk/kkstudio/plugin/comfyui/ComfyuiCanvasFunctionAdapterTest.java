@@ -231,7 +231,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertThrows(
         CanvasFunctionUnknownException.class,
         () -> adapter.submit(new RecordingContext(), crashed));
-    verify(promptTasks, times(1)).submit(anyString(), anyString(), any());
+    verify(promptTasks, times(1)).submit(any(), any(), anyString(), any());
   }
 
   @Test
@@ -313,7 +313,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                     List.of(imageReference(RESOURCE), imageReference(SECOND_RESOURCE)))));
 
     verify(promptResources).discard(new PluginPromptResources.StagedResource(UPLOAD_ID, BLOB_ID));
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 关闭原流失败发生在句柄已产生之后：该句柄必须已被登记清理，绝不留给耐久过期兜底。 */
@@ -338,7 +338,7 @@ class ComfyuiCanvasFunctionAdapterTest {
         () -> adapter.submit(context, run("QUEUED", Map.of(), List.of(imageReference(RESOURCE)))));
 
     verify(promptResources).discard(handle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 后续准备失败必须清理每一个已登记句柄：前面成功的引用不能因为后面的引用失败而泄漏。 */
@@ -371,7 +371,7 @@ class ComfyuiCanvasFunctionAdapterTest {
 
     verify(promptResources).discard(firstHandle);
     verify(promptResources).discard(secondHandle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 主失败是 Error 时身份必须原样保留：清理抛出的 Error 只作为 suppressed 附加，剩余句柄仍然继续清理。 */
@@ -407,7 +407,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertArrayEquals(new Throwable[] {cleanupError}, propagated.getSuppressed());
     verify(promptResources).discard(firstHandle);
     verify(promptResources).discard(secondHandle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   /** 清理期的 RuntimeException 只按去敏类型日志：它绝不进入主失败的传播链，主失败消息原样保留。 */
@@ -438,7 +438,7 @@ class ComfyuiCanvasFunctionAdapterTest {
     assertEquals("second source unavailable", propagated.getMessage());
     assertEquals(0, propagated.getSuppressed().length);
     verify(promptResources).discard(handle);
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
   }
 
   private static CanvasFunctionResourceStream stream() {
@@ -458,7 +458,7 @@ class ComfyuiCanvasFunctionAdapterTest {
                         ComfyuiCanvasFunctionAdapter.PROMPT_SUBMITTING,
                         H3AdapterState.empty().withSeed(1L).encode())));
     assertFalse(prompt.getMessage().isBlank());
-    verify(promptTasks, never()).submit(anyString(), anyString(), any());
+    verify(promptTasks, never()).submit(any(), any(), anyString(), any());
 
     CanvasFunctionUnknownException comfyError =
         assertThrows(

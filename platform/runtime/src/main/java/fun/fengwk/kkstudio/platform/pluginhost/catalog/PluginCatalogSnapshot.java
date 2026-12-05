@@ -65,7 +65,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
    *
    * @param configurations 必须覆盖全部已安装 pluginId
    * @param contexts 按插件及解析后的配置提供 scoped {@link PluginContext}
-   * @param builtins 宿主 Harness contributors；插件配置快照传空列表，不装配宿主工具目录
+   * @param builtins 宿主 Harness contributors；{@code null} 表示插件配置快照，不装配宿主工具目录
    * @param productCatalog 由产品模块提供的目录投影：输入是本次已配置好的快照，输出是该产品唯一冻结的目录视图
    * @throws IllegalStateException 配置缺失、configure 失败或任一目录（含产品目录）校验失败时（只带 stage 与 pluginId）
    */
@@ -79,7 +79,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
     List<ConfiguredPlugin> configured = new ArrayList<>();
     Map<String, List<PluginTool>> toolsByPlugin = new LinkedHashMap<>();
     Map<ContributorId, ToolProviderDTO> providers = new LinkedHashMap<>();
-    for (HarnessContributor builtin : builtins) {
+    for (HarnessContributor builtin : builtins == null ? List.<HarnessContributor>of() : builtins) {
       ContributorDescriptor descriptor = builtin.descriptor();
       ToolProviderKind kind =
           BuiltinHarnessContributor.ID.equals(descriptor.id())
@@ -122,7 +122,7 @@ public final class PluginCatalogSnapshot implements AutoCloseable {
       stage = "catalog";
       activeId = null;
       HostToolCatalog hostToolCatalog =
-          builtins.isEmpty() ? null : new HostToolCatalog(HarnessCatalog.from(builtins), providers);
+          builtins == null ? null : new HostToolCatalog(HarnessCatalog.from(builtins), providers);
       PluginCatalogSnapshot candidate =
           new PluginCatalogSnapshot(List.copyOf(configured), hostToolCatalog, toolsByPlugin);
       candidate.productCatalog =

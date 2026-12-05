@@ -30,6 +30,7 @@ import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
 import fun.fengwk.kkstudio.harness.api.SpawnRequest;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.ThreadCommandType;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
@@ -379,16 +380,19 @@ class PromptTaskAcceptancePostgresIntegrationTest extends WebPostgresTestSupport
    * 的权威 codec 读回。
    */
   private List<AgentMessageContent> durablePromptContents(UUID taskId) {
-    String payloadJson =
-        jdbc.queryForObject(
-            "select payload::text from harness_thread_command where thread_id = ?",
-            String.class,
+    Map<String, Object> row =
+        jdbc.queryForMap(
+            "select command_type, payload::text as payload from harness_thread_command where thread_id = ?",
             taskId);
-    CustomMessageCommandPayload payload =
+    var payload =
         assertInstanceOf(
-            CustomMessageCommandPayload.class,
+            UserMessageCommandPayload.class,
             new ThreadCommandPayloadJsonCodec()
-                .decode(ThreadCommandType.CUSTOM_MESSAGE, payloadJson));
+                .decode(
+                    ThreadCommandType.valueOf((String) row.get("command_type")),
+                    (String) row.get("payload")));
+    assertEquals(actorUserId, payload.identity().actorId());
+    assertNull(payload.identity().placement());
     return payload.message().contents();
   }
 
