@@ -2,6 +2,9 @@ import type {
   DaemonConfigDTO,
   DaemonLspConfiguration,
   DaemonLspServerConfiguration,
+  DaemonMcpServerConfiguration,
+  McpSecretUpdateDTO,
+  SecretUpdate,
 } from '@/shared/api/generated/contracts'
 
 /**
@@ -25,7 +28,7 @@ function fail(field: string): never {
 // Java Character.isISOControl (C0 + C1) plus the JSON/JS line separators.
 // eslint-disable-next-line no-control-regex
 const controls = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
-const configFields = ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl']
+const configFields = ['studioUrl', 'bashExecutable', 'lsp', 'proxyUrl', 'builtinAgentsMdPath', 'localAgent', 'mcpServers']
 const serverFields = ['command', 'extensions', 'rootMarkers', 'firstMatchMarkers']
 const serverIdPattern = /^[A-Za-z0-9_.-]+$/
 const canonicalDecimal = /^(0|[1-9]\d*)$/
@@ -244,17 +247,84 @@ function lspConfiguration(value: unknown): DaemonLspConfiguration | null {
   return { servers }
 }
 
+function mcpConfiguration(value: unknown): DaemonConfigDTO['mcpServers'] {
+  if (value == null) return null
+  const path = 'daemonConfig.mcpServers'
+  if (!isPlainObject(value)) fail(path)
+  const servers: Record<string, DaemonMcpServerConfiguration> = Object.create(null)
+  for (const [id, node] of Object.entries(value)) {
+    if (!serverIdPattern.test(id) || !isPlainObject(node) || hasUnknownField(node, ['type', 'command', 'args', 'url'])) fail(path)
+    if (node.type === 'stdio' && node.url == null) {
+      servers[id] = { type: 'stdio', command: nonblankText(node.command, path), args: stringList(node.args, path, false, 'plain') }
+    } else if (node.type === 'http' && node.command == null && node.args == null) {
+      const url = nonblankText(node.url, path)
+      const authority = /^https?:\/\/([^/]+)(?:\/|$)/i.exec(url)?.[1]
+      if (!authority || /[?#\\\s]/.test(url)) fail(path)
+      parseAuthority(authority, path)
+      servers[id] = { type: 'http', url }
+    } else fail(path)
+  }
+  return servers
+}
+
+export type McpSecretDraft = {
+  id: number
+  server: string
+  kind: 'env' | 'headers'
+  key: string
+  value: string
+  clear: boolean
+}
+
+/** Ordinary config never carries secret values; only explicit SET/CLEAR rows are sent. */
+export function mcpSecretPatch(rows: McpSecretDraft[], servers: DaemonConfigDTO['mcpServers']): Record<string, McpSecretUpdateDTO> | undefined {
+  if (!rows.length) return undefined
+  const patch: Record<string, McpSecretUpdateDTO> = Object.create(null)
+  for (const { server, kind, key, value, clear } of rows) {
+    const path = 'mcpSecretPatch'
+    const id = server.trim()
+    const name = key.trim()
+    if (!servers || !Object.hasOwn(servers, id) || !name || name.length > 256 || controls.test(name) || (!clear && !value.trim())) fail(path)
+    const entry = patch[id] ??= {}
+    const secrets: Record<string, SecretUpdate> = (entry[kind] ??= Object.create(null))
+    if (Object.hasOwn(secrets, name)) fail(path)
+    secrets[name] = clear ? { operation: 'CLEAR' } : { operation: 'SET', value }
+  }
+  return patch
+}
+
+/** Compare public MCP settings by ID; unchanged servers keep their write-only credentials. */
+export function changesExistingMcpServer(previous: DaemonConfigDTO['mcpServers'], next: DaemonConfigDTO['mcpServers']): boolean {
+  return Object.entries(previous ?? {}).some(([id, old]) => {
+    const current = next && Object.hasOwn(next, id) ? next[id] : undefined
+    return current?.type !== old.type || (current?.command ?? null) !== (old.command ?? null)
+      || (current?.url ?? null) !== (old.url ?? null)
+      || JSON.stringify(current?.args ?? []) !== JSON.stringify(old.args ?? [])
+  })
+}
+
 /**
  * 返回与后端相同的完整 canonical 配置：origin 收敛、空白代理为直连、
  * extensions 小写、markers 去空白、可选数组补空。
  */
 export function validateDaemonConfig(config: DaemonConfigDTO): DaemonConfigDTO {
   if (!isPlainObject(config) || hasUnknownField(config, configFields)) fail('daemonConfig')
+  const agentsPath = config.builtinAgentsMdPath
+  if (agentsPath != null && (controls.test(agentsPath) || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(agentsPath))) {
+    fail('daemonConfig.builtinAgentsMdPath')
+  }
+  const limit = config.localAgent?.maxConcurrentSessions
+  if (config.localAgent != null && (limit === undefined || !Number.isInteger(limit) || limit < 1 || limit > 2147483647)) {
+    fail('daemonConfig.localAgent')
+  }
   return {
     studioUrl: origin(config.studioUrl),
     bashExecutable: bashExecutable(config.bashExecutable),
     lsp: lspConfiguration(config.lsp),
     proxyUrl: proxy(config.proxyUrl),
+    ...(agentsPath !== undefined && { builtinAgentsMdPath: agentsPath }),
+    ...(config.localAgent !== undefined && { localAgent: config.localAgent }),
+    ...(config.mcpServers !== undefined && { mcpServers: mcpConfiguration(config.mcpServers) }),
   }
 }
 

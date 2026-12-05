@@ -3,6 +3,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { environmentService } from '@/features/environment/environment-service'
 import {
   EnvironmentConfigValidationError,
+  changesExistingMcpServer,
+  mcpSecretPatch,
+  type McpSecretDraft,
   validateDaemonConfig,
   validateEnvironmentName,
   validateEnvironmentNote,
@@ -16,11 +19,12 @@ import { FieldLabel } from '@/shared/ui/controls/FieldLabel'
 import { HelpHint } from '@/shared/ui/controls/HelpHint'
 import { TextArea } from '@/shared/ui/controls/TextArea'
 import { TextInput } from '@/shared/ui/controls/TextInput'
+import { ConfirmActionModal } from '@/shared/ui/overlays/ConfirmActionModal'
+import { EnvironmentMcpFields } from './EnvironmentMcpFields'
 import { Dialog } from '@/shared/ui/overlays/Dialog'
 import { useI18n, type InterpolationValues, type TranslationKey } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
-import type { DaemonLspConfiguration } from '@/shared/api/generated/contracts'
-import type { EnvironmentDTO } from '@/shared/api/generated/contracts'
+import type { DaemonConfigDTO, DaemonLspConfiguration, EnvironmentDTO } from '@/shared/api/generated/contracts'
 import './environment-config.css'
 
 type Translate = (key: TranslationKey, values?: InterpolationValues) => string
@@ -41,6 +45,10 @@ function fieldMessage(t: Translate, field: string): string {
   if (field === 'daemonConfig.studioUrl') return t('ai.environment.form.invalidStudioUrl')
   if (field === 'daemonConfig.bashExecutable') return t('ai.environment.form.invalidBash')
   if (field === 'daemonConfig.proxyUrl') return t('ai.environment.form.invalidProxy')
+  if (field === 'daemonConfig.builtinAgentsMdPath') return t('ai.environment.form.invalidAgentsPath')
+  if (field === 'daemonConfig.localAgent') return t('ai.environment.form.invalidConcurrency')
+  if (field === 'daemonConfig.mcpServers') return t('ai.environment.mcp.invalidServers')
+  if (field === 'mcpSecretPatch') return t('ai.environment.mcp.invalidSecrets')
   if (field.startsWith('daemonConfig.lsp')) return t('ai.environment.form.invalidLsp')
   return t('ai.environment.form.invalidField', { field })
 }
@@ -84,7 +92,13 @@ export function EnvironmentConfigModal({
       ? JSON.stringify(environment.daemonConfig.lsp.servers, null, 2)
       : '',
   )
-  const [version, setVersion] = useState(environment?.version ?? '')
+  const [builtinAgentsMdPath, setBuiltinAgentsMdPath] = useState(environment?.daemonConfig.builtinAgentsMdPath ?? '')
+  const [concurrency, setConcurrency] = useState(environment?.daemonConfig.localAgent?.maxConcurrentSessions.toString() ?? '')
+  const [mcpServers, setMcpServers] = useState(() => environment?.daemonConfig.mcpServers
+    ? JSON.stringify(environment.daemonConfig.mcpServers, null, 2) : '')
+  const [secretRows, setSecretRows] = useState<McpSecretDraft[]>([])
+  const [baseline, setBaseline] = useState(environment)
+  const [confirmMcpChange, setConfirmMcpChange] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [errorField, setErrorField] = useState<string | null>(null)
   const [conflict, setConflict] = useState<ConflictPresentation | null>(null)
@@ -100,11 +114,22 @@ export function EnvironmentConfigModal({
       }
       lsp = { servers: parsed as DaemonLspConfiguration['servers'] }
     }
+    let publicMcpConfig: DaemonConfigDTO['mcpServers']
+    if (mcpServers.trim()) {
+      try {
+        publicMcpConfig = JSON.parse(mcpServers) as DaemonConfigDTO['mcpServers']
+      } catch {
+        throw new EnvironmentConfigValidationError('daemonConfig.mcpServers')
+      }
+    } else if (baseline?.daemonConfig.mcpServers != null) publicMcpConfig = null
     return validateDaemonConfig({
       studioUrl: studioUrl.trim(),
       bashExecutable: optionalText(bashExecutable),
       lsp,
       proxyUrl: proxyUrl.trim() ? proxyUrl.trim() : null,
+      builtinAgentsMdPath: builtinAgentsMdPath.trim() || (baseline?.daemonConfig.builtinAgentsMdPath != null ? null : undefined),
+      localAgent: concurrency.trim() ? { maxConcurrentSessions: Number(concurrency) } : baseline?.daemonConfig.localAgent != null ? null : undefined,
+      mcpServers: publicMcpConfig,
     })
   }
 
@@ -112,20 +137,12 @@ export function EnvironmentConfigModal({
     mutationFn: async () => {
       const canonicalNote = validateEnvironmentNote(note)
       const daemonConfig = readDaemonConfig()
-      if (environment) {
-        return environmentService.updateEnvironment(environment.id, {
-          expectedVersion: version,
-          note: canonicalNote,
-          // Keep newer configuration fields that this editor does not expose.
-          daemonConfig: { ...environment.daemonConfig, ...daemonConfig },
-        })
+      const patch = mcpSecretPatch(secretRows, daemonConfig.mcpServers)
+      const data = { note: canonicalNote, daemonConfig, ...(patch && { mcpSecretPatch: patch }) }
+      if (baseline) {
+        return environmentService.updateEnvironment(baseline.id, { ...data, expectedVersion: baseline.version })
       }
-      const created = await environmentService.createEnvironment({
-        name: validateEnvironmentName(name.trim()),
-        note: canonicalNote,
-        daemonConfig,
-      })
-      return created
+      return environmentService.createEnvironment({ ...data, name: validateEnvironmentName(name.trim()) })
     },
     onSuccess: (card) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.environments.all })
@@ -150,12 +167,12 @@ export function EnvironmentConfigModal({
     },
   })
 
-  /** CAS 冲突刷新只更新期望版本，绝不替换用户草稿。 */
+  /** 刷新比较基线，不替换用户草稿。 */
   async function refreshVersion() {
     if (!environment) return
     try {
       const fresh = await environmentService.getEnvironment(environment.id)
-      setVersion(fresh.version)
+      setBaseline(fresh)
       setConflict(null)
     } catch (err) {
       setConflict(null)
@@ -168,6 +185,21 @@ export function EnvironmentConfigModal({
     if (saveMutation.isPending) return
     setError(null)
     setErrorField(null)
+    if (baseline) {
+      try {
+        const next = readDaemonConfig().mcpServers
+        mcpSecretPatch(secretRows, next)
+        if (secretRows.some((row) => row.clear) || changesExistingMcpServer(baseline.daemonConfig.mcpServers, next)) {
+          setConfirmMcpChange(true)
+          return
+        }
+      } catch (err) {
+        if (!(err instanceof EnvironmentConfigValidationError)) throw err
+        setErrorField(err.field)
+        setError(fieldMessage(t, err.field))
+        return
+      }
+    }
     saveMutation.mutate()
   }
 
@@ -303,6 +335,18 @@ export function EnvironmentConfigModal({
             />
           </div>
 
+          <label className="form-group">
+            <FieldLabel>{t('ai.environment.form.agentsPath')}</FieldLabel>
+            <TextInput value={builtinAgentsMdPath} placeholder="~/.agents/AGENTS.md" onChange={(event) => setBuiltinAgentsMdPath(event.target.value)}
+              invalid={errorField === 'daemonConfig.builtinAgentsMdPath'} />
+          </label>
+          <label className="form-group">
+            <FieldLabel>{t('ai.environment.form.localConcurrency')}</FieldLabel>
+            <TextInput type="number" min={1} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
+              invalid={errorField === 'daemonConfig.localAgent'} />
+          </label>
+          <EnvironmentMcpFields servers={mcpServers} onServersChange={setMcpServers} secrets={secretRows} onSecretsChange={setSecretRows} editing={editing} />
+
           {error ? (
             <p className="field-error" role="alert">
               {error}
@@ -318,6 +362,21 @@ export function EnvironmentConfigModal({
           </Button>
         </div>
       </form>
+      <ConfirmActionModal
+        modal={confirmMcpChange ? {
+          title: t('ai.environment.mcp.confirmTitle'),
+          description: t('ai.environment.mcp.confirmDescription'),
+          confirmLabel: t('ai.environment.form.save'),
+          tone: 'danger',
+          onConfirm: () => {
+            setConfirmMcpChange(false)
+            saveMutation.mutate()
+          },
+        } : null}
+        className="modal-touch-target"
+        pending={saveMutation.isPending}
+        onClose={() => setConfirmMcpChange(false)}
+      />
       <ConflictPresenter
         className="modal-touch-target"
         conflict={conflict}

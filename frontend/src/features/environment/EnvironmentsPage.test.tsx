@@ -1004,7 +1004,7 @@ describe('EnvironmentsPage', () => {
       environment({ id: 'env-1', name: 'to-delete', version: '1' }),
     ])
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
-      new Error('delete failed due to locked resources'),
+      new ApiError('conflict', 409, 'in_use', undefined, undefined, 'Archive the environment before deletion.'),
     )
     renderPage()
 
@@ -1014,10 +1014,10 @@ describe('EnvironmentsPage', () => {
     const confirmBtn = within(modal).getByRole('button', { name: '删除环境' })
     await user.click(confirmBtn)
 
-    // 非 409 失败在弹窗内展示
-    expect(await within(modal).findByRole('alert')).toHaveTextContent('delete failed due to locked resources')
+    // 引用冲突说明留在删除确认框，不提示刷新过期版本。
+    expect(await within(modal).findByRole('alert')).toHaveTextContent('Archive the environment before deletion.')
 
-    // 409 冲突切换到 ConflictPresenter
+    // 只有版本冲突需要刷新。
     vi.mocked(environmentService.deleteEnvironment).mockRejectedValueOnce(
       new ApiError('版本冲突', 409, 'version_conflict', undefined, undefined, 'Already deleted or modified'),
     )
