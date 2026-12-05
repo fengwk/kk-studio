@@ -175,11 +175,11 @@ func TestExecRejectsOpenSelfReportedScope(t *testing.T) {
 	}
 }
 
-func waitExecReceipt(t *testing.T, ctx context.Context, target *execTarget, grant execGrant) {
+func waitExecReceipt(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) {
 	t.Helper()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
-	for target.status(execKey{grant.executionID, grant.operationID}).GetState() == protocol.ExecOutcome_RUNNING {
+	for target.status(execKey{grant.executionID, grant.turnID, grant.operationID}).GetState() == protocol.ExecOutcome_RUNNING {
 		select {
 		case <-ctx.Done():
 			t.Fatal("no exit receipt")
@@ -195,7 +195,7 @@ func assertTerminated(t *testing.T, result *protocol.ExecOutcome, err error) {
 	}
 }
 
-func execFixture(t *testing.T) (context.Context, *execTarget, execGrant) {
+func execFixture(t *testing.T) (context.Context, *ExecTarget, execGrant) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	t.Cleanup(cancel)
@@ -210,11 +210,11 @@ func execFixture(t *testing.T) (context.Context, *execTarget, execGrant) {
 			t.Error(err)
 		}
 	})
-	grant := execGrant{executionID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir(), startBefore: time.Now().Add(15 * time.Second)}
-	return ctx, newExecTarget(processes), grant
+	grant := execGrant{executionID: uuid.New(), turnID: uuid.New(), operationID: uuid.New(), workdir: t.TempDir(), startBefore: time.Now().Add(15 * time.Second)}
+	return ctx, NewExecTarget(processes), grant
 }
 
-func execTestSession(t *testing.T, ctx context.Context, target *execTarget, grant execGrant) *mux.Session {
+func execTestSession(t *testing.T, ctx context.Context, target *ExecTarget, grant execGrant) *mux.Session {
 	t.Helper()
 	a, b := net.Pipe()
 	done := make(chan error, 1)

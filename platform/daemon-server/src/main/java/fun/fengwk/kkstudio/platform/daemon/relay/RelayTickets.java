@@ -47,6 +47,27 @@ public final class RelayTickets {
 
   public record Issued(String ticket, String ticketRef, Daemon target) {}
 
+  /** Execution metadata authorized by Studio and carried only with an EXEC grant. */
+  public record ExecScope(
+      UUID executionId,
+      UUID turnId,
+      UUID operationId,
+      String workdir,
+      boolean statusOnly,
+      long startBefore) {
+    public ExecScope {
+      Objects.requireNonNull(executionId);
+      Objects.requireNonNull(turnId);
+      Objects.requireNonNull(operationId);
+      Objects.requireNonNull(workdir);
+      if (statusOnly
+          ? !workdir.isEmpty() || startBefore != 0
+          : workdir.isBlank() || startBefore <= 0) {
+        throw new IllegalArgumentException("Invalid exec grant mode");
+      }
+    }
+  }
+
   /** Browser file intent, frozen into the one-use grant after Studio has authorized it. */
   public record FileIntent(
       UUID operationId, String cwd, UUID sessionId, String createRequestHash, UUID receiptId) {
@@ -73,7 +94,8 @@ public final class RelayTickets {
       Daemon target,
       Operation operation,
       long expiresAt,
-      FileIntent file) {}
+      FileIntent file,
+      ExecScope execScope) {}
 
   /**
    * Called only after resolving the authenticated user or execution and checking use eligibility.
@@ -86,10 +108,41 @@ public final class RelayTickets {
       Daemon target,
       Operation operation,
       FileIntent file) {
+    if (operation != Operation.FILE) {
+      throw new IllegalArgumentException("EXEC relay grants require an explicit execution scope");
+    }
+    return issueScoped(source, userId, spaceId, sourceKey, target, operation, file, null);
+  }
+
+  /** Issues an EXEC ticket only with Studio-authorized execution metadata. */
+  public synchronized Issued issueExec(
+      DaemonSource source,
+      UUID userId,
+      UUID spaceId,
+      String sourceKey,
+      Daemon target,
+      ExecScope execScope) {
+    Objects.requireNonNull(execScope, "execScope");
+    return issueScoped(source, userId, spaceId, sourceKey, target, Operation.EXEC, null, execScope);
+  }
+
+  private Issued issueScoped(
+      Source source,
+      UUID userId,
+      UUID spaceId,
+      String sourceKey,
+      Daemon target,
+      Operation operation,
+      FileIntent file,
+      ExecScope execScope) {
     requireKey(sourceKey);
     Objects.requireNonNull(target);
     Objects.requireNonNull(userId);
     Objects.requireNonNull(operation);
+    if ((operation == Operation.EXEC) != (execScope != null)
+        || (operation == Operation.EXEC && file != null)) {
+      throw new IllegalArgumentException("Relay operation scope mismatch");
+    }
     switch (source) {
       case BrowserSource browser -> {
         if (!browser.userId().equals(userId)
@@ -102,7 +155,10 @@ public final class RelayTickets {
       case DaemonSource daemon -> {
         if (file != null
             || !daemon.daemon().publicKey().equals(sourceKey)
-            || daemon.daemon().environmentId().equals(target.environmentId())) {
+            || daemon.daemon().environmentId().equals(target.environmentId())
+            || (operation == Operation.EXEC
+                && (daemon.executionId() == null
+                    || !daemon.executionId().equals(execScope.executionId())))) {
           throw new IllegalArgumentException("Invalid daemon relay grant");
         }
       }
@@ -126,7 +182,8 @@ public final class RelayTickets {
             target,
             operation,
             now + TTL.toMillis(),
-            file));
+            file,
+            execScope));
     return new Issued(ENCODER.encodeToString(secret), reference, target);
   }
 

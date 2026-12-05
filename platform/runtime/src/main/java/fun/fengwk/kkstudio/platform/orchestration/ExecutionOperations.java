@@ -27,6 +27,17 @@ public class ExecutionOperations implements ExecutionCallHandler {
     default ExecutionResult execute(Execution execution, List<String> args, String operationId) {
       return execute(execution, args);
     }
+
+    default ExecutionResult execute(
+        Execution execution, UUID executionId, List<String> args, String invocationId) {
+      return execute(execution, args, invocationId);
+    }
+
+    /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
+    default ExecutionResult receipt(
+        EnvironmentId source, UUID sourceExecutionId, List<String> args) {
+      return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    }
   }
 
   private final ExecutionLookup executions;
@@ -50,20 +61,38 @@ public class ExecutionOperations implements ExecutionCallHandler {
 
   @Override
   public ExecutionResult handle(EnvironmentId source, String operationId, ExecutionCall call) {
+    var operation = operations.get(call.getOperation());
+    if (operation == null) {
+      return failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+    }
     var identity = call.getExecution();
+    UUID executionId;
+    UUID turnId;
+    try {
+      executionId = UUID.fromString(identity.getExecutionId());
+      turnId = UUID.fromString(identity.getTurnId());
+    } catch (IllegalArgumentException invalidIdentity) {
+      return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
+    }
+    var args = call.getArgsList();
+    if ("env.exec".equals(call.getOperation()) && isReceipt(args)) {
+      return operation.receipt(source, executionId, args);
+    }
     var execution =
         executions
-            .find(UUID.fromString(identity.getExecutionId()))
-            .filter(active -> active.turnId().equals(UUID.fromString(identity.getTurnId())))
+            .find(executionId)
+            .filter(active -> active.turnId().equals(turnId))
             .filter(active -> source.value().equals(active.environment()))
             .orElse(null);
     if (execution == null) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    var operation = operations.get(call.getOperation());
-    return operation == null
-        ? failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
-        : operation.execute(execution, call.getArgsList(), operationId);
+    return operation.execute(execution, executionId, args, operationId);
+  }
+
+  private static boolean isReceipt(List<String> args) {
+    return args.size() == 2
+        && ("exit".equals(args.getFirst()) || "not-started".equals(args.getFirst()));
   }
 
   public static ExecutionResult failure(ExecutionErrorCode code) {

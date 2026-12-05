@@ -19,7 +19,7 @@ Studio 是代理、Bash 与 LSP 配置的唯一来源；这些设置不是 Daemo
 发行资源与 `kk-cli` 位于同一个运行时发行目录；code-server 位于 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Standalone service installer 以已绑定卡片 UUID 管理发行版与 OS 服务。LSP 安装 helper 与 `ide-recovery list|export|archive` 保持 `kk-cli` 顶层 helper 命名空间，IDE 草稿导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)。
 
 执行期命令包括 `space inspect`、`session history|export`、`env list|cp|exec`、`mcp list|call` 和
-`plugin list|call`。命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
+`plugin list|call`。常规执行期命令通过 `POST /v1/call` 向 `KK_IPC_ADDR` 指定的本机回环地址发送 `{operation, args}`，
 以 `KK_EXECUTION_HANDLE` 作为 bearer。Daemon 在本机校验句柄和允许的操作；`mcp` 在本机执行，`plugin` 等转发操作经当前 READY `control` 流发送执行 ID、回合 ID、操作和参数，不转发 bearer。每次请求单独关联结果，断线不重放。`env list` 输出 `{"environments":[...]}`，条目包含 ID、名称、所有者 ID 和在线状态；未注册的操作返回暂不可用。失败时 CLI 输出简短诊断并以非零码退出。
 
 Builtin `shell` 的 `process.exec` 调用携带 Studio 提供的执行身份时，[`executionipc`](../../daemon/internal/executionipc/)
@@ -53,12 +53,14 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 
 #### `exec` 流契约
 
-[`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)可独立验证；当前生产 relay 尚未接入该处理器。线协议定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
+`kk-cli env exec --env <Environment UUID> --workdir <绝对目录> -- <cmd...>` 通过本机 `POST /v1/exec` 校验执行句柄。源 Daemon 向 Studio 申请仅允许 `exec` 的票据，再经认证的点对点连接执行；CLI 分别输出 stdout/stderr 并以目标退出码退出。不确定结果显示原 `operationId`，不自动重跑命令。CLI 不读取 stdin；`exec` 线协议及本机 IPC 支持有限的可选 stdin 字节。
+
+[`exec` 流编解码器](../../daemon/internal/transport/exec_wire.go)与[受管进程实现](../../daemon/internal/transport/exec_target.go)使用同一线协议。定义在 [`control.proto`](../../platform/daemon-server/src/main/protocol/control.proto)，不占用控制流的 `Envelope` 编号。Go 和 Java 使用[同一组 wire 样例](../../platform/daemon-server/src/main/protocol/golden/exec/wire.hex)。
 
 - 内层流类型为 `exec`、优先级为 2。OPEN 是至多 8 KiB 的 `ExecOpen`，包含 `operationId` 和 `start` 或 `status`。`start` 携带绝对工作目录、原样 argv、可选的有限字节 stdin；目标不拼接 shell 命令或传递执行句柄。ACK 无负载，只表示接受流，不证明进程已经启动。
-- 目标用票据方提供的执行 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
+- 目标用 Studio 票据绑定的执行 ID、回合 ID、操作 ID 和请求种类隔离启动与查询，启动还校验票据绑定的工作目录与固定准入截止时间。OPEN 本身不携带执行授权；`status` 流不能启动进程或续租。
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
-- 回执按执行 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
+- 回执按执行 ID、回合 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
 
 连接同一 Studio 节点的点对点端点可优先使用 WebRTC DataChannel；跨 Studio 节点走签名单跳中转。本机承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。Studio 先按同一张票据受理外层 `relay`，在建连时读取 `mux.stunUrls`，并在已认证 `control` 流上交换含 ICE 候选的 SDP；空列表不配置公网 STUN。直连未建立时使用已受理的 `relay` 承载，不重新签发票据。选定承载后才开始内层 Noise Mux，`AUTH` 只提交一次。直连期间空闲的外层流保留授权复核；外层撤权或断开即关闭内层，已经受理的业务流按原操作 ID 对账，不自动重放。
 

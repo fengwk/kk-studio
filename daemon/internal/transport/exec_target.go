@@ -32,31 +32,31 @@ const (
 // The authority must keep startBefore fixed for the same operation across tickets.
 // A query grant has no startBefore and must never admit a start.
 type execGrant struct {
-	executionID, operationID, workdir string
-	statusOnly                        bool
-	startBefore                       time.Time
+	executionID, turnID, operationID, workdir string
+	statusOnly                                bool
+	startBefore                               time.Time
 }
 
-type execKey struct{ executionID, operationID string }
+type execKey struct{ executionID, turnID, operationID string }
 
 type execReceipt struct {
 	retainUntil time.Time
 	result      *protocol.ExecOutcome // nil while the scope is running
 }
 
-// execTarget must be shared across relay sessions for one Daemon instance.
-type execTarget struct {
+// ExecTarget must be shared across relay sessions for one Daemon instance.
+type ExecTarget struct {
 	processes        native.Supervisor
 	lease, hardLimit time.Duration
 	mu               sync.Mutex
 	receipts         map[execKey]execReceipt
 }
 
-func newExecTarget(processes native.Supervisor) *execTarget {
-	return &execTarget{processes: processes, lease: execLease, hardLimit: execHardLimit, receipts: make(map[execKey]execReceipt)}
+func NewExecTarget(processes native.Supervisor) *ExecTarget {
+	return &ExecTarget{processes: processes, lease: execLease, hardLimit: execHardLimit, receipts: make(map[execKey]execReceipt)}
 }
 
-func (t *execTarget) serve(ctx context.Context, stream *mux.Stream, grant execGrant) {
+func (t *ExecTarget) serve(ctx context.Context, stream *mux.Stream, grant execGrant) {
 	stop := context.AfterFunc(ctx, func() { _ = stream.Reset(mux.Cancel) })
 	defer stop()
 	params := stream.Params()
@@ -66,12 +66,12 @@ func (t *execTarget) serve(ctx context.Context, stream *mux.Stream, grant execGr
 		_ = stream.Reset(mux.RefusedStream)
 		return
 	}
-	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID ||
+	if !uuid.Canonical(grant.executionID) || !uuid.Canonical(grant.turnID) || !uuid.Canonical(grant.operationID) || open.OperationId != grant.operationID ||
 		grant.statusOnly != (open.GetStatus() != nil) {
 		_ = stream.Reset(mux.Unauthorized)
 		return
 	}
-	key := execKey{grant.executionID, grant.operationID}
+	key := execKey{grant.executionID, grant.turnID, grant.operationID}
 	switch request := open.Request.(type) {
 	case *protocol.ExecOpen_Status:
 		if request.Status == nil || len(request.Status.ProtoReflect().GetUnknown()) != 0 {
@@ -102,7 +102,7 @@ func validExecStart(start *protocol.ExecStart) bool {
 	return true
 }
 
-func (t *execTarget) reserve(key execKey, startBefore time.Time) bool {
+func (t *ExecTarget) reserve(key execKey, startBefore time.Time) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := time.Now()
@@ -121,7 +121,7 @@ func (t *execTarget) reserve(key execKey, startBefore time.Time) bool {
 	return true
 }
 
-func (t *execTarget) record(key execKey, result *protocol.ExecOutcome) {
+func (t *ExecTarget) record(key execKey, result *protocol.ExecOutcome) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	receipt := t.receipts[key]
@@ -129,7 +129,7 @@ func (t *execTarget) record(key execKey, result *protocol.ExecOutcome) {
 	t.receipts[key] = receipt
 }
 
-func (t *execTarget) status(key execKey) *protocol.ExecOutcome {
+func (t *ExecTarget) status(key execKey) *protocol.ExecOutcome {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	receipt, ok := t.receipts[key]
@@ -142,7 +142,7 @@ func (t *execTarget) status(key execKey) *protocol.ExecOutcome {
 	return receipt.result
 }
 
-func (t *execTarget) serveStatus(stream *mux.Stream, key execKey) {
+func (t *ExecTarget) serveStatus(stream *mux.Stream, key execKey) {
 	_ = execWriteBounded(stream, func() error {
 		if err := stream.Accept(nil); err != nil {
 			return err
@@ -156,7 +156,7 @@ func (t *execTarget) serveStatus(stream *mux.Stream, key execKey) {
 	})
 }
 
-func (t *execTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart, startBefore time.Time) {
+func (t *ExecTarget) serveStart(stream *mux.Stream, key execKey, start *protocol.ExecStart, startBefore time.Time) {
 	run, cancel := context.WithTimeout(stream.Context(), t.hardLimit)
 	defer cancel()
 	ack, stopAck := context.WithDeadline(run, minTime(startBefore, time.Now().Add(execWriteLimit)))
@@ -224,7 +224,7 @@ func watchExecLease(ctx context.Context, cancel context.CancelFunc, stream *mux.
 	}
 }
 
-func (t *execTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart) *protocol.ExecOutcome {
+func (t *ExecTarget) run(ctx context.Context, cancel context.CancelFunc, stream *mux.Stream, start *protocol.ExecStart) *protocol.ExecOutcome {
 	unknown := &protocol.ExecOutcome{State: protocol.ExecOutcome_UNKNOWN}
 	if ctx.Err() != nil {
 		unknown.ExitConfirmed = true

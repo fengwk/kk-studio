@@ -127,6 +127,44 @@ class ExecutionOperationsTest {
   }
 
   @Test
+  void envExecReceiptUsesAuthenticatedSourceWithoutActiveExecutionLookup() {
+    var observed = new AtomicReference<String>();
+    var receiptOperations =
+        new ExecutionOperations(
+            executionId -> {
+              throw new AssertionError("receipt must not require active execution lookup");
+            },
+            List.of(
+                new ExecutionOperations.Operation() {
+                  @Override
+                  public String name() {
+                    return "env.exec";
+                  }
+
+                  @Override
+                  public ExecutionResult execute(
+                      ExecutionLookup.Execution execution, List<String> args) {
+                    throw new AssertionError("receipt must use the receipt handler");
+                  }
+
+                  @Override
+                  public ExecutionResult receipt(
+                      EnvironmentId source, UUID sourceExecutionId, List<String> args) {
+                    observed.set(source.value() + ":" + sourceExecutionId + ":" + args.getFirst());
+                    return ExecutionOperations.success(json, Map.of("confirmed", true));
+                  }
+                }));
+
+    var result =
+        receiptOperations.handle(
+            EnvironmentId.parse(ENVIRONMENT.toString()),
+            call(TURN, ENVIRONMENT.toString(), "env.exec", "exit", UUID.randomUUID().toString()));
+
+    assertTrue(result.hasResultJson());
+    assertEquals(ENVIRONMENT + ":" + EXECUTION + ":exit", observed.get());
+  }
+
+  @Test
   void actorLosingVisibilityOnTheNextLookupIsDenied() {
     when(access.visiblePlacement(ACTOR, ItemKind.SESSION, SESSION))
         .thenReturn(Optional.of(new Placement(SPACE, ENVIRONMENT, CWD)), Optional.empty());

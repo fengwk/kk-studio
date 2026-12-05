@@ -3,6 +3,7 @@ package executionipc
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,11 +12,13 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"time"
 )
 
 const (
 	callPath    = "/v1/call"
+	execPath    = "/v1/exec"
 	maxRequest  = 1 << 20
 	maxResponse = 4 << 20
 )
@@ -36,13 +39,30 @@ type Request struct {
 // Its context is canceled on disconnect or revocation. ErrUnavailable indicates an unwired operation.
 type Handler func(context.Context, Identity, Request) (json.RawMessage, error)
 
+// ExecRequest describes a command to execute in an authorized environment.
+type ExecRequest struct {
+	Target  string   `json:"target"`
+	Workdir string   `json:"workdir"`
+	Argv    []string `json:"argv"`
+	Stdin   []byte   `json:"stdin,omitempty"`
+}
+
+// ExecResult reports the command operation and its real process exit code.
+type ExecResult struct {
+	OperationID string  `json:"operationId"`
+	ExitCode    *uint32 `json:"exitCode"`
+}
+
+// ExecHandler streams stdout and stderr while executing an authorized command.
+type ExecHandler func(context.Context, Identity, ExecRequest, io.Writer, io.Writer) (ExecResult, error)
+
 type Server struct {
 	address string
 	http    *http.Server
 }
 
 // Listen starts a server on an OS-assigned IPv4 loopback port. Close it at Daemon shutdown.
-func Listen(registry *Registry, handler Handler) (*Server, error) {
+func Listen(registry *Registry, handler Handler, execHandlers ...ExecHandler) (*Server, error) {
 	if registry == nil {
 		return nil, errors.New("an execution registry is required")
 	}
@@ -50,8 +70,12 @@ func Listen(registry *Registry, handler Handler) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	var execHandler ExecHandler
+	if len(execHandlers) > 0 {
+		execHandler = execHandlers[0]
+	}
 	srv := &http.Server{
-		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { dispatch(registry, handler, w, r) }),
+		Handler:           http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { dispatch(registry, handler, execHandler, w, r) }),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		MaxHeaderBytes:    8 << 10,
@@ -65,7 +89,115 @@ func Listen(registry *Registry, handler Handler) (*Server, error) {
 func (s *Server) Addr() string { return s.address }
 func (s *Server) Close() error { return s.http.Close() }
 
-func dispatch(registry *Registry, handler Handler, w http.ResponseWriter, r *http.Request) {
+func dispatchExec(registry *Registry, handler ExecHandler, w http.ResponseWriter, r *http.Request) {
+	headers := r.Header.Values("Authorization")
+	if len(headers) != 1 {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	handle, ok := strings.CutPrefix(headers[0], "Bearer ")
+	if !ok || !validHandle(handle) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	grant := registry.lookup(handle)
+	if grant == nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	defer r.Body.Close()
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
+	decoder.DisallowUnknownFields()
+	var request ExecRequest
+	if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF || request.Target == "" || request.Workdir == "" || len(request.Argv) == 0 || request.Argv[0] == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if grant.ctx.Err() != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if _, allowed := grant.allowed[EnvExec]; !allowed {
+		w.WriteHeader(http.StatusForbidden)
+		return
+	}
+	if handler == nil {
+		w.WriteHeader(http.StatusNotImplemented)
+		return
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	stop := context.AfterFunc(grant.ctx, cancel)
+	defer stop()
+	defer cancel()
+	if grant.ctx.Err() != nil {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	response := http.NewResponseController(w)
+	var writeMu sync.Mutex
+	writeFrame := func(frame execFrame) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		if err := response.SetWriteDeadline(time.Now().Add(10 * time.Second)); err != nil {
+			return err
+		}
+		defer response.SetWriteDeadline(time.Time{})
+		if err := json.NewEncoder(w).Encode(frame); err != nil {
+			return err
+		}
+		return response.Flush()
+	}
+	stream := func(name string) io.Writer {
+		return execStreamWriter{write: func(data []byte) error {
+			return writeFrame(execFrame{Type: name, Data: base64.RawStdEncoding.EncodeToString(data)})
+		}}
+	}
+	result, err := handler(ctx, grant.identity, request, stream("stdout"), stream("stderr"))
+	frame := execFrame{Type: "done", OperationID: result.OperationID, ExitCode: result.ExitCode}
+	if err != nil || result.ExitCode == nil || ctx.Err() != nil || grant.ctx.Err() != nil {
+		frame.ExitCode = nil
+		frame.Diagnostic = "command outcome is unknown"
+		if result.OperationID == "" {
+			switch {
+			case errors.Is(err, ErrForbidden):
+				frame.Diagnostic = ErrForbidden.Error()
+			case errors.Is(err, ErrInvalidArguments):
+				frame.Diagnostic = ErrInvalidArguments.Error()
+			case errors.Is(err, ErrUnavailable):
+				frame.Diagnostic = ErrUnavailable.Error()
+			}
+		}
+	}
+	_ = writeFrame(frame)
+}
+
+type execStreamWriter struct {
+	write func([]byte) error
+}
+
+func (w execStreamWriter) Write(data []byte) (int, error) {
+	written := 0
+	for len(data) > 0 {
+		n := len(data)
+		if n > 32*1024 {
+			n = 32 * 1024
+		}
+		if err := w.write(data[:n]); err != nil {
+			return written, err
+		}
+		written += n
+		data = data[n:]
+	}
+	return written, nil
+}
+
+func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w http.ResponseWriter, r *http.Request) {
+	if r.URL.RequestURI() == execPath && r.Method == http.MethodPost {
+		dispatchExec(registry, execHandler, w, r)
+		return
+	}
 	if r.URL.RequestURI() != callPath || r.Method != http.MethodPost {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -89,7 +221,7 @@ func dispatch(registry *Registry, handler Handler, w http.ResponseWriter, r *htt
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
 	decoder.DisallowUnknownFields()
 	var request Request
-	if err := decoder.Decode(&request); err != nil || !request.Operation.valid() || decoder.Decode(new(any)) != io.EOF {
+	if err := decoder.Decode(&request); err != nil || !request.Operation.valid() || request.Operation == EnvExec || decoder.Decode(new(any)) != io.EOF {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -169,6 +301,95 @@ func Call(ctx context.Context, addr, handle string, request Request) (json.RawMe
 	default:
 		return nil, errors.New("local execution request failed")
 	}
+}
+
+// CallExec streams an authorized execution's output to the supplied writers.
+func CallExec(ctx context.Context, addr, handle string, request ExecRequest, stdout, stderr io.Writer) (ExecResult, error) {
+	if !validHandle(handle) || !validAddress(addr) {
+		return ExecResult{}, ErrExecutionRequired
+	}
+	if request.Target == "" || request.Workdir == "" || len(request.Argv) == 0 || request.Argv[0] == "" {
+		return ExecResult{}, ErrInvalidArguments
+	}
+	body, err := json.Marshal(request)
+	if err != nil || len(body) > maxRequest {
+		return ExecResult{}, errors.New("invalid local execution request")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+execPath, bytes.NewReader(body))
+	if err != nil {
+		return ExecResult{}, errors.New("invalid local execution endpoint")
+	}
+	req.Header.Set("Authorization", "Bearer "+handle)
+	req.Header.Set("Content-Type", "application/json")
+	response, err := ipcClient.Do(req)
+	if err != nil {
+		return ExecResult{}, errors.New("could not reach the local Agent execution; run this command inside an active Agent execution")
+	}
+	defer response.Body.Close()
+	switch response.StatusCode {
+	case http.StatusUnauthorized:
+		return ExecResult{}, ErrExecutionRequired
+	case http.StatusForbidden:
+		return ExecResult{}, ErrForbidden
+	case http.StatusBadRequest:
+		return ExecResult{}, ErrInvalidArguments
+	case http.StatusNotImplemented:
+		return ExecResult{}, ErrUnavailable
+	case http.StatusOK:
+	default:
+		return ExecResult{}, errors.New("local execution request failed")
+	}
+	decoder := json.NewDecoder(response.Body)
+	var result ExecResult
+	finished := false
+	for {
+		var frame execFrame
+		if err := decoder.Decode(&frame); err == io.EOF {
+			break
+		} else if err != nil {
+			return ExecResult{}, errors.New("invalid local execution response")
+		}
+		if finished {
+			return ExecResult{}, errors.New("invalid local execution response")
+		}
+		if frame.Type == "stdout" || frame.Type == "stderr" {
+			data, err := base64.RawStdEncoding.DecodeString(frame.Data)
+			if err != nil {
+				return ExecResult{}, errors.New("invalid local execution response")
+			}
+			writer := stdout
+			if frame.Type == "stderr" {
+				writer = stderr
+			}
+			if writer == nil {
+				writer = io.Discard
+			}
+			if _, err := writer.Write(data); err != nil {
+				return ExecResult{}, err
+			}
+			continue
+		}
+		if frame.Type != "done" || finished {
+			return ExecResult{}, errors.New("invalid local execution response")
+		}
+		result = ExecResult{OperationID: frame.OperationID, ExitCode: frame.ExitCode}
+		finished = true
+		if frame.Diagnostic != "" {
+			return result, errors.New(frame.Diagnostic)
+		}
+	}
+	if !finished {
+		return ExecResult{}, errors.New("local execution ended without a result")
+	}
+	return result, nil
+}
+
+type execFrame struct {
+	Type        string  `json:"type"`
+	Data        string  `json:"data,omitempty"`
+	OperationID string  `json:"operationId"`
+	ExitCode    *uint32 `json:"exitCode,omitempty"`
+	Diagnostic  string  `json:"diagnostic,omitempty"`
 }
 
 var ipcClient = &http.Client{
