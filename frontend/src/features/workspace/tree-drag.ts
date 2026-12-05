@@ -5,7 +5,7 @@ const MOVE_TOLERANCE = 8
 const SCROLL_EDGE = 40
 
 type DropActions = {
-  resolve: (sourceId: string, targetId: string, relativeY: number) => TreeDrop | undefined
+  resolve: (sourceId: string, targetId: string | null, relativeY: number) => TreeDrop | undefined
   move: (sourceId: string, drop: TreeDrop) => void
 }
 
@@ -39,11 +39,14 @@ export function bindTreeDrag(tree: HTMLElement, { resolve, move }: DropActions):
   }
 
   function findDrop({ clientX, clientY }: Point) {
-    const row = rowAt(document.elementFromPoint(clientX, clientY))
+    const target = document.elementFromPoint(clientX, clientY)
+    const row = rowAt(target)
+    const root = target?.closest<HTMLElement>('[data-tree-root-drop]')
     const id = sourceId(), targetId = row?.dataset.treeRow
     const rect = row?.getBoundingClientRect()
-    const drop = id && targetId && rect?.height ? resolve(id, targetId, (clientY - rect.top) / rect.height) : undefined
-    mark(drop ? row : undefined, drop?.position)
+    const drop = id && targetId && rect?.height ? resolve(id, targetId, (clientY - rect.top) / rect.height)
+      : id && root && tree.contains(root) ? resolve(id, null, 0.5) : undefined
+    mark(drop ? row ?? root ?? undefined : undefined, drop?.position)
     return drop
   }
 
@@ -51,6 +54,7 @@ export function bindTreeDrag(tree: HTMLElement, { resolve, move }: DropActions):
     clearTimeout(hold)
     if (frame !== undefined) cancelAnimationFrame(frame)
     if (source) delete source.dataset.treeDragging
+    delete tree.dataset.treeDragging
     mark()
     source = touch = frame = point = hold = undefined
   }
@@ -94,6 +98,7 @@ export function bindTreeDrag(tree: HTMLElement, { resolve, move }: DropActions):
     }
     source = row
     row.dataset.treeDragging = ''
+    tree.dataset.treeDragging = ''
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('text/plain', row.dataset.treeRow)
   }, options)
@@ -123,6 +128,7 @@ export function bindTreeDrag(tree: HTMLElement, { resolve, move }: DropActions):
       if (!tree.contains(row) || !row.hasAttribute('data-tree-movable')) { reset(); return }
       source = row
       row.dataset.treeDragging = ''
+      tree.dataset.treeDragging = ''
     }, HOLD_MS)
   }, { ...options, passive: true })
   tree.addEventListener('touchmove', event => {

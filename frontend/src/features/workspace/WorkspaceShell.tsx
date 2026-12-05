@@ -16,6 +16,8 @@ import { workspaceKeys } from './queries'
 import { indexRows, type TreeDrop, type TreeRow } from './resource-tree'
 import { adaptChatSpaceTree } from './chat-space-tree'
 import { SpaceMenu } from './SpaceMenu'
+import { SpaceMembersDialog } from './SpaceMembersDialog'
+import { SpaceEnvironments } from './SpaceEnvironments'
 import { useWorkspaceRealtime } from './useWorkspaceRealtime'
 import { useWorkspacePanes, type OpenTarget } from './useWorkspacePanes'
 import { DEFAULT_SIDEBAR_WIDTH, WorkspaceSidebar, type SidebarTab } from './WorkspaceSidebar'
@@ -42,6 +44,8 @@ export type WorkspaceShellProps = {
   selectSpace: (id: string) => void
   goToSettings: () => void
   onAccessLost?: () => void
+  openCreateSpace?: () => void
+  refreshSpaces?: () => Promise<void>
   verifyingAccess?: boolean
   renderers: Partial<PaneRenderers>
   account: (unsent: boolean) => ReactNode
@@ -57,7 +61,15 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
   const { onAccessLost } = props
   const reject = useCallback(() => { setDenied(true); onAccessLost?.() }, [onAccessLost])
   useWorkspaceRealtime(props.space.id, reject)
-  const tree = useQuery({ ...workspaceTreeQuery(useQueryClient(), props.space.id), enabled: !denied })
+  const query = useQueryClient()
+  const { id, treeVersion } = props.space
+  const tree = useQuery({ ...workspaceTreeQuery(query, id), enabled: !denied })
+  useEffect(() => {
+    const loaded = query.getQueryData<ChatSpaceTreeDTO>(workspaceKeys.tree(id))
+    if (loaded && BigInt(loaded.treeVersion) < BigInt(treeVersion)) {
+      void query.invalidateQueries({ queryKey: workspaceKeys.tree(id), exact: true })
+    }
+  }, [id, query, treeVersion])
   const notFound = isNotFoundError(tree.error)
   useEffect(() => { if (notFound) reject() }, [notFound, reject])
   if (denied || notFound || !tree.data) {
@@ -86,10 +98,10 @@ function isNarrowViewport() {
 }
 
 function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings, renderers, account, environments: Environments,
-  closeView, wrapPanes, link }: WorkspaceShellProps & { tree: ChatSpaceTreeDTO }) {
+  closeView, wrapPanes, link, openCreateSpace, refreshSpaces, onAccessLost }: WorkspaceShellProps & { tree: ChatSpaceTreeDTO }) {
   const { t } = useI18n()
   const query = useQueryClient()
-  const roots = useMemo(() => adaptChatSpaceTree(tree), [tree])
+  const roots = useMemo(() => adaptChatSpaceTree(tree, t('workspace.session')), [t, tree])
   const index = useMemo(() => indexRows(roots), [roots])
   const key = `workspace-sidebar:${JSON.stringify([userId, space.id])}`
   const [stored] = useState(() => loadSidebar(key))
@@ -97,6 +109,7 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
   const [collapsed, setCollapsed] = useState(false)
   const [tab, setTab] = useState<SidebarTab>('directory')
   const [drawer, setDrawer] = useState(false)
+  const [members, setMembers] = useState(false)
   const [selectedId, setSelectedId] = useState('')
   const [lastDirectoryId, setLastDirectoryId] = useState<string | undefined>(undefined)
   const [reveal, setReveal] = useState<{ id: string; token: number } | null>(null)
@@ -319,7 +332,8 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
       tab={tab} onTabChange={setTab}
       storage={{ key, initialWidth: stored.width, expanded }}
       drawer={{ open: drawer, close: closeDrawer, closeRef: drawerClose }}
-      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} />}
+      spaceMenu={<SpaceMenu current={space} spaces={spaces} select={selectSpace} create={openCreateSpace}
+        members={refreshSpaces && (() => setMembers(true))} />}
       inbox={null}
       needsAttention={[...index.values()].some(row => row.kind === 'thread' && row.thread.state === 'NEEDS_YOU')}
       panels={{
@@ -332,17 +346,20 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
             return result.id
           }}
           rename={async (row, name) => { await write<unknown>(() => renameTreeRow(space.id, row, name, tree.treeVersion)) }} remove={remove} move={move} />,
+        environments: <SpaceEnvironments spaceId={space.id} userId={userId} />,
         status: null,
         schedules: null,
       }}
-      enabledTabs={['directory']}
-      environments={Environments && <Environments open={open} />}
+      enabledTabs={['directory', 'environments']}
+      environments={Environments && tab === 'directory' && <Environments open={open} />}
       account={() => account(panes.hasUnsentContent)} goToSettings={goToSettings} />
     <main className="workspace-main" inert={drawer || undefined}>
       {wrapPanes(<PaneLayout {...panes.layoutProps} activeHeaderLeading={!fullscreen && <div className="workspace-mobile-bar">
         <IconButton ref={narrowTrigger} className="workspace-touch" label={t('workspace.expandSidebar')} onClick={() => setDrawer(true)}><PanelLeftOpen /></IconButton>
       </div>} />, panes.removeView)}
     </main>
+    {members && refreshSpaces && <SpaceMembersDialog space={space} userId={userId} refreshSpaces={refreshSpaces}
+      onLeft={() => onAccessLost?.()} close={() => setMembers(false)} />}
     {panes.confirmation}
     {notice && <Dialog title={notice.title} onClose={() => setNotice(undefined)}>
       {notice.detail && <p className="modal-body">{notice.detail}</p>}
@@ -362,6 +379,9 @@ function WorkspaceBody({ userId, space, spaces, tree, selectSpace, goToSettings,
             if (cause instanceof ApiError && (cause.reason ?? cause.code) === 'RESOURCE_IN_USE') {
               setDeletion(undefined)
               setNotice({ title: t('workspace.inUse'), detail: apiErrorDetail(cause) })
+            } else if (isVersionConflict(cause)) {
+              setDeletion(undefined)
+              report(error.message)
             } else setDeletion({ ...deletion, error: error.message })
           })
       },
