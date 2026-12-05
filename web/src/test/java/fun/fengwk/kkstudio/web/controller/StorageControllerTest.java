@@ -165,8 +165,9 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         .andExpect(jsonPath("$.code").value("not_found"));
   }
 
+  /** A matching hash permits a READY reservation only with the caller's READY upload proof. */
   @Test
-  public void reserveHitReturnsReadyWithoutPresignedPut() throws Exception {
+  public void reserveWithOwnedReadyProofReturnsReadyWithoutPresignedPut() throws Exception {
     byte[] content = "dedup".getBytes(StandardCharsets.UTF_8);
     String firstUploadId =
         reserveUpload("a.bin", "application/octet-stream", content.length, sha256Hex(content));
@@ -178,13 +179,26 @@ public class StorageControllerTest extends WebPostgresTestSupport {
         .perform(post("/api/platform/storage/uploads/" + firstUploadId + "/complete"))
         .andExpect(status().isOk());
 
+    ObjectNode request =
+        (ObjectNode)
+            objectMapper.readTree(
+                reserveBody(
+                    "b.bin", "application/octet-stream", content.length, sha256Hex(content)));
     mockMvc
         .perform(
             post("/api/platform/storage/uploads")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    reserveBody(
-                        "b.bin", "application/octet-stream", content.length, sha256Hex(content))))
+                .content(objectMapper.writeValueAsString(request)))
+        .andExpect(status().isCreated())
+        .andExpect(jsonPath("$.type").value("PENDING"))
+        .andExpect(jsonPath("$.presignedPut.method").value("PUT"));
+
+    request.put("reuseUploadId", firstUploadId);
+    mockMvc
+        .perform(
+            post("/api/platform/storage/uploads")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.type").value("READY"))
         .andExpect(jsonPath("$.blobId").isString())
