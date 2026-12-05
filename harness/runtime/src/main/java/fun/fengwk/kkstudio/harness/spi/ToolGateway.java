@@ -81,7 +81,8 @@ public interface ToolGateway {
       UUID rootSessionId,
       UUID assistantEntryId,
       TurnMediaCapabilities mediaCapabilities,
-      UUID turnId) {
+      UUID turnId,
+      UUID turnStartEntryId) {
 
     public ExecutionScope {
       Objects.requireNonNull(threadId, "threadId");
@@ -90,6 +91,7 @@ public interface ToolGateway {
       Objects.requireNonNull(rootSessionId, "rootSessionId");
       Objects.requireNonNull(assistantEntryId, "assistantEntryId");
       mediaCapabilities = Objects.requireNonNull(mediaCapabilities, "mediaCapabilities");
+      Objects.requireNonNull(turnStartEntryId, "turnStartEntryId");
     }
   }
 

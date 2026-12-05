@@ -672,14 +672,29 @@ public final class HarnessRuntime {
    * 精确匹配，并在同一事务内推进 Thread version 与已收敛的 Join 结算。重复放弃或已被真实证据确认的同一事实是安全 replay，不因旧 expectedVersion
    * 失败；执行不属于目标 Thread、Thread 仍 RUNNABLE 或版本过期均拒绝。Thread 深删后不存在可放弃事实。
    */
-  public ThreadSnapshot abandonExecution(UUID threadId, UUID executionId, long expectedVersion) {
+  public void abandonExecution(
+      UUID threadId,
+      UUID executionId,
+      UUID actorId,
+      ExecutionExitAbandonment.Target authorized,
+      long expectedVersion) {
     Objects.requireNonNull(threadId, "threadId");
     Objects.requireNonNull(executionId, "executionId");
     if (expectedVersion < 0) {
       throw DomainException.validation("expectedVersion", "expectedVersion must not be negative");
     }
-    exitAbandonment.abandon(threadId, executionId, expectedVersion);
-    return getThreadSnapshot(threadId);
+    exitAbandonment.abandon(
+        threadId,
+        executionId,
+        Objects.requireNonNull(actorId, "actorId"),
+        authorized,
+        expectedVersion);
+  }
+
+  /** Pre-read before taking product locks; the mutation rechecks the same bound turn. */
+  public Optional<ExecutionExitAbandonment.Target> findExecutionAbandonmentTarget(
+      UUID threadId, UUID executionId) {
+    return exitAbandonment.findTarget(threadId, executionId);
   }
 
   /**

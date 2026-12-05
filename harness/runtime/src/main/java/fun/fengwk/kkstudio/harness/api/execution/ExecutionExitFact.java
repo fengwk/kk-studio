@@ -15,6 +15,7 @@ import java.util.UUID;
 public record ExecutionExitFact(
     UUID executionId,
     UUID threadId,
+    UUID turnStartEntryId,
     UUID invocationId,
     int attempt,
     UUID ownerLeaseToken,
@@ -25,6 +26,36 @@ public record ExecutionExitFact(
     Instant registeredAt,
     Instant confirmedAt,
     Instant abandonedAt) {
+
+  /** Convenience constructor for trusted synthetic or unattributed facts. */
+  public ExecutionExitFact(
+      UUID executionId,
+      UUID threadId,
+      UUID invocationId,
+      int attempt,
+      UUID ownerLeaseToken,
+      ExecutionExitKind kind,
+      UUID parentExecutionId,
+      EnvironmentId environmentId,
+      ExecutionExitState state,
+      Instant registeredAt,
+      Instant confirmedAt,
+      Instant abandonedAt) {
+    this(
+        executionId,
+        threadId,
+        null,
+        invocationId,
+        attempt,
+        ownerLeaseToken,
+        kind,
+        parentExecutionId,
+        environmentId,
+        state,
+        registeredAt,
+        confirmedAt,
+        abandonedAt);
+  }
 
   public ExecutionExitFact {
     executionId = Objects.requireNonNull(executionId, "executionId");
@@ -94,6 +125,7 @@ public record ExecutionExitFact(
     return other != null
         && executionId.equals(other.executionId)
         && threadId.equals(other.threadId)
+        && Objects.equals(turnStartEntryId, other.turnStartEntryId)
         && invocationId.equals(other.invocationId)
         && attempt == other.attempt
         && ownerLeaseToken.equals(other.ownerLeaseToken)
@@ -113,7 +145,8 @@ public record ExecutionExitFact(
         || !parent.threadId().equals(threadId)
         || !parent.invocationId().equals(invocationId)
         || parent.attempt() != attempt
-        || !parent.ownerLeaseToken().equals(ownerLeaseToken)) {
+        || !parent.ownerLeaseToken().equals(ownerLeaseToken)
+        || !Objects.equals(parent.turnStartEntryId(), turnStartEntryId)) {
       throw new IllegalArgumentException(
           "remote execution parent must be the same generation's TOOL or DRIVER execution");
     }
@@ -137,6 +170,7 @@ public record ExecutionExitFact(
     return new ExecutionExitFact(
         executionId,
         threadId,
+        turnStartEntryId,
         invocationId,
         attempt,
         ownerLeaseToken,
@@ -171,6 +205,7 @@ public record ExecutionExitFact(
     return new ExecutionExitFact(
         executionId,
         threadId,
+        turnStartEntryId,
         invocationId,
         attempt,
         ownerLeaseToken,

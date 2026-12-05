@@ -216,6 +216,7 @@ final class PostgresqlHarnessRows {
           new ExecutionExitFact(
               uuid(resultSet, "execution_id"),
               uuid(resultSet, "thread_id"),
+              nullableUuid(resultSet, "turn_start_entry_id"),
               uuid(resultSet, "invocation_id"),
               resultSet.getInt("attempt"),
               resultSet.getObject("owner_lease_token", UUID.class),

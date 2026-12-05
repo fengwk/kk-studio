@@ -177,7 +177,8 @@ final class ToolPrepare {
         rootSessionId,
         tool.assistantEntryId(),
         start.capabilities().mediaCapabilities(),
-        start.identity() == null ? null : start.identity().turnId());
+        start.identity() == null ? null : start.identity().turnId(),
+        tool.turnStartEntryId());
   }
 
   /** 消费者媒体能力的唯一来源是该调用 TURN_START 冻结的能力快照；绝不读取 live 模型或 Driver 私有状态。 */

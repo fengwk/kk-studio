@@ -134,6 +134,7 @@ class ExecutionTreeLockRegressionTest {
             event -> {},
             claim,
             openTurn.threadId(),
+            openTurn.turnStartEntryId(),
             1,
             false,
             List.of(),
@@ -246,6 +247,7 @@ class ExecutionTreeLockRegressionTest {
             event -> {},
             claim,
             openTurn.threadId(),
+            openTurn.turnStartEntryId(),
             1,
             false,
             List.of(),
@@ -306,6 +308,7 @@ class ExecutionTreeLockRegressionTest {
             claim,
             fixture.baseline.threadId(),
             1,
+            fixture.baseline.turnStartEntryId(),
             fixture.request,
             new ToolProcessorConfig(
                 ToolProcessorTestSupport.LEASE_CONFIG_PROVIDER,

@@ -28,9 +28,11 @@ import fun.fengwk.kkstudio.harness.api.TurnStopCommand;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.thread.CompactThreadCommand;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitAbandonment.Target;
 import fun.fengwk.kkstudio.platformtest.harness.HarnessRuntimeTestFixtures;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /** Thread 人工写端点：abandon、compact、yolo、stop 与执行根守卫。 */
@@ -39,7 +41,9 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
   /** 意图：放弃执行确认严格解析字符串版本并返回最新快照，不限制目标必须为执行根。 */
   @Test
   void abandonExecutionMapsVersionAndReturnsSnapshotForChildThread() throws Exception {
-    when(runtime.abandonExecution(id(7), id(9), 4L))
+    var target = new Target(id(1), id(8), activeTurn);
+    when(runtime.findExecutionAbandonmentTarget(id(7), id(9))).thenReturn(Optional.of(target));
+    when(runtime.getThreadSnapshot(id(7)))
         .thenReturn(HarnessRuntimeTestFixtures.idleSnapshot(id(7)));
 
     mockMvc
@@ -51,9 +55,26 @@ class HarnessThreadControllerMutationTest extends HarnessThreadControllerTestSup
         .andExpect(jsonPath("$.thread.threadId").value(idText(7)))
         .andExpect(jsonPath("$.version").value("3"));
 
-    var order = inOrder(visibility, runtime);
-    order.verify(visibility).lockThread(PRINCIPAL, id(7));
-    order.verify(runtime).abandonExecution(id(7), id(9), 4L);
+    var order = inOrder(turnAuthorization, runtime);
+    order.verify(runtime).findExecutionAbandonmentTarget(id(7), id(9));
+    order.verify(turnAuthorization).lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    order.verify(runtime).abandonExecution(id(7), id(9), PRINCIPAL.userId(), target, 4L);
+  }
+
+  @Test
+  void revokedOriginalActorCannotAbandonEvenWithVisibleThread() throws Exception {
+    var target = new Target(id(1), id(8), activeTurn);
+    when(runtime.findExecutionAbandonmentTarget(id(7), id(9))).thenReturn(Optional.of(target));
+    doThrow(DomainException.conflict("TURN_AUTHORIZATION_CHANGED", "revoked"))
+        .when(turnAuthorization)
+        .lockActive(PRINCIPAL.userId(), id(1), activeTurn);
+    mockMvc
+        .perform(
+            post("/api/harness/threads/" + idText(7) + "/executions/" + idText(9) + "/abandon")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"expectedVersion\":\"4\"}"))
+        .andExpect(status().isConflict());
+    verify(runtime, never()).abandonExecution(id(7), id(9), PRINCIPAL.userId(), target, 4L);
   }
 
   /** 撤权后人工控制不得查询执行根、写入或回读。 */
