@@ -205,6 +205,18 @@ Windows 安装器与受管更新的源码契约由上述 Node 测试覆盖；它
 
 Java 与 Go 使用共享控制协议 golden fixture 验证 UPDATE 编码；命令只包含操作 ID 和目标版本。
 
+### Mux 跨端互操作
+
+```bash
+npm --prefix frontend ci
+export JAVA_HOME=/usr/local/opt/jdk21  # 或本机 JDK 21 路径
+./scripts/dev/verify/mux-interop.sh
+```
+
+脚本临时构建 Go 对端，通过进程标准输入和输出分别连接 Java 与浏览器使用的 TypeScript Mux 实现，无需启动服务。
+两组测试覆盖明文、Noise 双角色与认证、双向开流、大载荷流控、半关闭及 `RST` / `GOAWAY`；还验证慢消费者和 `relay` 内嵌 Noise 会话。
+单独运行 Java 或前端测试且未设置 `MUX_INTEROP_PEER` 时，仅跳过需要 Go 对端的用例，仍校验共享确定性向量。
+
 ## Java 质量检查
 
 ### Spotless

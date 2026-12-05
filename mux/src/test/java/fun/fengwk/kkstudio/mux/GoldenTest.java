@@ -158,6 +158,52 @@ class GoldenTest {
   }
 
   @Test
+  void noiseIkMatchesGoGeneratedMuxProfileVector() throws Exception {
+    JsonNode vector = fixture("noise-kk-profile.json");
+    PrivateKey initiatorStatic = privateKey(vector.path("initiator_static_private").asText());
+    PrivateKey initiatorEphemeral = privateKey(vector.path("initiator_ephemeral_private").asText());
+    PrivateKey responderStatic = privateKey(vector.path("responder_static_private").asText());
+    PrivateKey responderEphemeral = privateKey(vector.path("responder_ephemeral_private").asText());
+    byte[] responderPublic = hex(vector.path("responder_static_public").asText());
+    assertArrayEquals(responderPublic, MuxSession.noisePublicKey(responderStatic));
+
+    NoiseIk initiator =
+        new NoiseIk(
+            true,
+            initiatorStatic,
+            initiatorEphemeral,
+            responderPublic,
+            hex(vector.path("prologue").asText()));
+    NoiseIk responder =
+        new NoiseIk(
+            false,
+            responderStatic,
+            responderEphemeral,
+            null,
+            hex(vector.path("prologue").asText()));
+    JsonNode messages = vector.path("handshake_messages");
+    byte[] first = hex(messages.get(0).asText());
+    assertArrayEquals(first, initiator.write(new byte[0]));
+    assertArrayEquals(new byte[0], responder.read(first));
+    byte[] second = hex(messages.get(1).asText());
+    assertArrayEquals(second, responder.write(new byte[0]));
+    assertArrayEquals(new byte[0], initiator.read(second));
+
+    NoiseIk.Result initiatorKeys = initiator.split();
+    NoiseIk.Result responderKeys = responder.split();
+    assertArrayEquals(hex(vector.path("handshake_hash").asText()), initiatorKeys.hash());
+    assertArrayEquals(initiatorKeys.hash(), responderKeys.hash());
+    JsonNode frames = vector.path("frames");
+    for (int i = 0; i < frames.size(); i++) {
+      JsonNode item = frames.get(i);
+      byte[] plaintext = hex(item.path("plaintext").asText());
+      byte[] ciphertext = hex(item.path("ciphertext").asText());
+      assertArrayEquals(ciphertext, initiatorKeys.sender().encrypt(plaintext));
+      assertArrayEquals(plaintext, responderKeys.receiver().decrypt(ciphertext));
+    }
+  }
+
+  @Test
   void noiseAuthenticationAndLowOrderPeerKeysAreRejected() throws Exception {
     byte[] key = new byte[32];
     NoiseIk.CipherState sender = new NoiseIk.CipherState(key.clone());
