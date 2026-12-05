@@ -402,7 +402,7 @@ test('keeps the iframe Document across split, swap, fullscreen, narrow hiding, a
   await check()
 })
 
-test('keeps the iframe Document and unsaved input through tab hiding and membership recheck', async ({ page }) => {
+test('blocks editor input during membership recheck without reloading the iframe', { tag: '@workspace-pane' }, async ({ page }) => {
   const space = { id: '10000000-0000-4000-8000-000000000001', title: 'IDE workspace', version: '1', defaultYoloEnabled: false }
   const mock = await mockIde(page)
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'u-harness', username: 'tester', role: 'USER', profile: {} } }))
@@ -420,6 +420,7 @@ test('keeps the iframe Document and unsaved input through tab hiding and members
   const frame = page.getByTestId('ide-iframe')
   const editor = frame.contentFrame().getByRole('textbox', { name: 'Editor' })
   await editor.fill('unsaved across tabs')
+  await expect(editor).toBeFocused()
   const check = await stableHost(page)
   // Drive visibility deterministically; headless Chromium tabs need not background one another.
   const setVisibility = (visibility: DocumentVisibilityState) => page.evaluate(value => {
@@ -435,11 +436,18 @@ test('keeps the iframe Document and unsaved input through tab hiding and members
   await setVisibility('visible')
   await membershipRead
   await expect(frame).toBeHidden()
+  await expect(frame).toHaveAttribute('inert', '')
+  await expect(frame).not.toBeFocused()
+  await page.keyboard.type(' blocked input')
   await check()
   verifyMembership()
 
   await expect(editor).toHaveValue('unsaved across tabs')
   await expect(frame).toBeVisible()
+  await expect(frame).not.toHaveAttribute('inert')
+  await editor.press('End')
+  await page.keyboard.type(' still editable')
+  await expect(editor).toHaveValue('unsaved across tabs still editable')
   await check()
   expect(mock.opens.map(open => open.action)).toEqual(['create'])
 })
