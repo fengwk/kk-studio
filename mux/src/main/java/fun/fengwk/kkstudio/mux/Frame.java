@@ -10,6 +10,7 @@ public record Frame(Type type, int flags, int priority, int streamId, byte[] pay
   public static final int HEADER_SIZE = 12;
   public static final int MAX_DATA = 16384;
   static final byte[] EMPTY = new byte[0];
+  static final int MAX_NAME = 32;
 
   /** Declaration order is the wire type code. */
   public enum Type {
@@ -107,15 +108,19 @@ public record Frame(Type type, int flags, int priority, int streamId, byte[] pay
 
   private static boolean validName(byte[] payload) {
     int length = payload.length == 0 ? 0 : Byte.toUnsignedInt(payload[0]);
-    if (length == 0 || length >= payload.length) {
+    if (length == 0 || length > MAX_NAME || length >= payload.length) {
       return false;
     }
     for (int i = 1; i <= length; i++) {
-      if (payload[i] < 0x21 || payload[i] > 0x7e) {
+      if (!isNameCharacter(payload[i])) {
         return false;
       }
     }
     return true;
+  }
+
+  static boolean isNameCharacter(int c) {
+    return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
   }
 
   private boolean validReason(int offset) {

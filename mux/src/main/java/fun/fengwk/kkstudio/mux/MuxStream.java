@@ -8,19 +8,20 @@ import java.util.Objects;
 /** A logical full-duplex stream; there may be one application reader and one writer. */
 public final class MuxStream implements MuxTransport {
   final MuxSession session;
-  final int id;
+  volatile int id;
   final boolean local;
   final int priority;
   final String name;
   final byte[] params;
   byte[] acknowledgment;
+  boolean ackDispatched;
   boolean localFin;
   boolean finSent;
   boolean remoteFin;
   IOException failure;
   int sendWindow = MuxSession.STREAM_WINDOW;
   int receiveWindow = MuxSession.STREAM_WINDOW;
-  Frame pending;
+  byte[] pending;
   private byte[] buffer;
   private int head;
   private int size;
@@ -34,7 +35,7 @@ public final class MuxStream implements MuxTransport {
     this.params = params;
   }
 
-  /** Unsigned stream identifier, represented as a long. */
+  /** Unsigned stream identifier, or zero while a local OPEN is still queued for writing. */
   public long id() {
     return Integer.toUnsignedLong(id);
   }

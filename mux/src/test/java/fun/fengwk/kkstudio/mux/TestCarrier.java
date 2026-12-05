@@ -41,6 +41,10 @@ final class TestCarrier implements MuxTransport {
     }
   }
 
+  void setReadTimeout(int milliseconds) throws IOException {
+    socket.setSoTimeout(milliseconds);
+  }
+
   @Override
   public InputStream input() {
     return input;

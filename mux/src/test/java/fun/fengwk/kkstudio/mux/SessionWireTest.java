@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Timeout.ThreadMode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.security.KeyPairGenerator;
 import java.util.concurrent.CountDownLatch;
@@ -25,33 +26,49 @@ import java.util.function.LongSupplier;
 class SessionWireTest {
 
   @Test
-  void rejectsWrongParityNonIncreasingAndSkippedUnknownIds() throws Exception {
+  void rejectsWrongParityDuplicatesSkippedAndUnopenedIds() throws Exception {
     assertProtocolFailure(peer -> peer.send(open(2)), MuxException.PROTOCOL_ERROR);
-    assertProtocolFailure(
-        peer -> {
-          peer.send(open(3));
-          peer.send(open(1));
-        },
-        MuxException.PROTOCOL_ERROR);
-    assertProtocolFailure(
-        peer -> {
-          peer.send(open(1));
-          peer.send(open(5));
-          peer.send(new Frame(DATA, 0, 1, 3, new byte[] {1}));
-        },
-        MuxException.PROTOCOL_ERROR);
+    assertProtocolFailure(peer -> peer.send(open(3)), MuxException.PROTOCOL_ERROR);
+    for (Frame invalid : new Frame[] {open(1), open(5), Frame.control(FIN, 3, new byte[0])}) {
+      assertProtocolFailure(
+          peer -> {
+            peer.send(open(1));
+            peer.send(invalid);
+          },
+          MuxException.PROTOCOL_ERROR);
+    }
   }
 
   @Test
-  void rejectsInvalidPerStreamTransition() throws Exception {
+  void rejectsDataAndDuplicateFinAfterPeerFinOnActiveStream() throws Exception {
+    Frame fin = Frame.control(FIN, 1, new byte[0]);
+    for (Frame invalid : new Frame[] {fin, new Frame(DATA, 0, 1, 1, new byte[] {7})}) {
+      assertProtocolFailure(
+          peer -> {
+            peer.send(open(1));
+            peer.send(fin);
+            peer.send(invalid);
+          },
+          MuxException.PROTOCOL_ERROR);
+    }
+  }
+
+  @Test
+  void rejectsWrongDirectionAndDuplicateOpenAck() throws Exception {
+    assertProtocolFailure(
+        peer -> {
+          peer.send(open(1));
+          peer.send(Frame.control(OPEN_ACK, 1, new byte[0]));
+        },
+        MuxException.PROTOCOL_ERROR);
     withPeer(
         (session, peer) -> {
-          peer.send(open(1));
-          MuxStream stream = session.accept();
-          stream.acknowledge(new byte[0]);
-          assertEquals(OPEN_ACK, peer.read().type());
-          peer.send(Frame.control(FIN, 1, new byte[0]));
-          peer.send(new Frame(DATA, 0, 1, 1, new byte[] {7}));
+          MuxStream stream = session.open("x", 1, new byte[0]);
+          Frame request = peer.read();
+          Frame ack = Frame.control(OPEN_ACK, request.streamId(), new byte[0]);
+          peer.send(ack);
+          stream.awaitAcknowledgment();
+          peer.send(ack);
           assertGoAway(peer, MuxException.PROTOCOL_ERROR);
         });
   }
@@ -96,6 +113,7 @@ class SessionWireTest {
           stream.acknowledge(new byte[0]);
           assertEquals(OPEN_ACK, peer.read().type());
           peer.send(Frame.control(RST, 1, reason(MuxException.CANCEL)));
+          peer.send(Frame.control(FIN, 1, new byte[0])); // Closed streams ignore non-DATA.
           peer.send(new Frame(DATA, 0, 1, 1, new byte[] {1, 2, 3}));
           Frame update = peer.read();
           assertEquals(WINDOW_UPDATE, update.type());
@@ -129,14 +147,21 @@ class SessionWireTest {
 
   @Test
   void rejectsConnectionAndStreamWindowUpdateOverflow() throws Exception {
+    withPeer(
+        (session, peer) -> {
+          peer.send(open(1));
+          for (int id : new int[] {0, 1}) {
+            int initial = id == 0 ? MuxSession.CONNECTION_WINDOW : MuxSession.STREAM_WINDOW;
+            peer.send(windowUpdate(id, Integer.MAX_VALUE - initial));
+          }
+          peer.send(open(3));
+          assertEquals(1, session.accept().id());
+          assertEquals(3, session.accept().id()); // Both windows reached the exact legal maximum.
+          peer.send(windowUpdate(1, 1));
+          assertGoAway(peer, MuxException.FLOW_CONTROL_ERROR);
+        });
     assertProtocolFailure(
         peer -> peer.send(windowUpdate(0, Integer.MAX_VALUE)), MuxException.FLOW_CONTROL_ERROR);
-    assertProtocolFailure(
-        peer -> {
-          peer.send(open(1));
-          peer.send(windowUpdate(1, Integer.MAX_VALUE));
-        },
-        MuxException.FLOW_CONTROL_ERROR);
   }
 
   @Test
@@ -170,6 +195,26 @@ class SessionWireTest {
           assertNull(Records.read(peer.carrier.input()));
           assertEquals(
               MuxException.TIMEOUT, assertThrows(MuxException.class, session::accept).code());
+        },
+        now::get);
+  }
+
+  @Test
+  void inboundFrameRestartsIdlePeriodWithoutAnOutboundResponse() throws Exception {
+    AtomicLong now = new AtomicLong();
+    withPeer(
+        (session, peer) -> {
+          now.set(TimeUnit.SECONDS.toNanos(10));
+          peer.send(open(1));
+          assertEquals(1, session.accept().id()); // OPEN was read, but no ACK has been sent.
+          now.set(TimeUnit.SECONDS.toNanos(15));
+          session.tick();
+          peer.carrier.setReadTimeout(200);
+          assertThrows(SocketTimeoutException.class, peer::read);
+          peer.carrier.setReadTimeout(5000);
+          now.set(TimeUnit.SECONDS.toNanos(25));
+          session.tick();
+          assertEquals(PING, peer.read().type());
         },
         now::get);
   }
@@ -375,18 +420,18 @@ class SessionWireTest {
     void run(RawPeer peer) throws Exception;
   }
 
-  private static final class RawPeer implements AutoCloseable {
+  static final class RawPeer implements AutoCloseable {
     private final TestCarrier carrier;
 
-    private RawPeer(TestCarrier carrier) {
+    RawPeer(TestCarrier carrier) {
       this.carrier = carrier;
     }
 
-    private void send(Frame frame) throws IOException {
+    void send(Frame frame) throws IOException {
       Records.write(carrier.output(), frame.encode());
     }
 
-    private Frame read() throws IOException {
+    Frame read() throws IOException {
       return Frame.decode(Records.read(carrier.input()));
     }
 
@@ -396,29 +441,29 @@ class SessionWireTest {
     }
   }
 
-  private static final class GateTransport implements MuxTransport {
+  static final class GateTransport implements MuxTransport {
     private final MuxTransport delegate;
     private volatile CountDownLatch entered = new CountDownLatch(0);
     private volatile CountDownLatch release = new CountDownLatch(0);
     private volatile boolean block;
 
-    private GateTransport(MuxTransport delegate) {
+    GateTransport(MuxTransport delegate) {
       this.delegate = delegate;
     }
 
-    private void blockNextWrite() {
+    void blockNextWrite() {
       entered = new CountDownLatch(1);
       release = new CountDownLatch(1);
       block = true;
     }
 
-    private void awaitBlocked() throws InterruptedException {
+    void awaitBlocked() throws InterruptedException {
       if (!entered.await(3, TimeUnit.SECONDS)) {
         throw new AssertionError("Writer did not reach gate");
       }
     }
 
-    private void release() {
+    void release() {
       block = false;
       release.countDown();
     }

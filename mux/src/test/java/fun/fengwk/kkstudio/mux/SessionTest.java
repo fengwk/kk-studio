@@ -26,11 +26,11 @@ class SessionTest {
         MuxSession server = MuxSession.plaintext(pipe[1], false)) {
       assertArrayEquals(EMPTY, client.awaitReady());
       MuxStream outgoing = client.open("events", 1, bytes("params"));
-      assertEquals(1, outgoing.id());
       outgoing.output().write(200);
       outgoing.output().close();
       outgoing.output().close();
       MuxStream incoming = server.accept();
+      assertEquals(1, outgoing.id());
       assertEquals("events", incoming.name());
       assertArrayEquals(bytes("params"), incoming.parameters());
       assertThrows(IllegalStateException.class, () -> incoming.output().write(1));
@@ -43,13 +43,14 @@ class SessionTest {
       assertArrayEquals(bytes("reply"), outgoing.input().readAllBytes());
 
       MuxStream reverse = server.open("control", 0, EMPTY);
-      assertEquals(2, reverse.id());
       MuxStream other = client.accept();
+      assertEquals(2, reverse.id());
       other.reset(UNSUPPORTED_STREAM_TYPE, "unsupported");
       MuxException refused = assertThrows(MuxException.class, reverse::awaitAcknowledgment);
       assertEquals(UNSUPPORTED_STREAM_TYPE, refused.code());
       assertEquals("unsupported", refused.getMessage());
-      assertEquals(3, client.open("events", 1, EMPTY).id());
+      client.open("events", 1, EMPTY);
+      assertEquals(3, server.accept().id());
     }
   }
 
