@@ -125,8 +125,8 @@ class RelayBridgeCrossLanguageTest {
   }
 
   @Test
-  void productionBrowserOpenRelayExchangesFileBytesWithGoThroughJavaStudioBridge(
-      @TempDir Path tempDir) throws Exception {
+  void browserTempFileStreamsThroughJavaBridgeToGoWithFixtureAuthorization(@TempDir Path tempDir)
+      throws Exception {
     Path repository = repositoryRoot();
     Path daemonDirectory = repository.resolve("daemon");
     Path frontendDirectory = repository.resolve("frontend");

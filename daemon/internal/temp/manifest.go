@@ -48,6 +48,20 @@ func (m *Manager) load() error {
 		if e.ID != id || !filepath.IsAbs(e.CWD) || filepath.Clean(e.CWD) != e.CWD || !validName(e.Name) || !m.validReceipt(e) {
 			return fmt.Errorf("temp: invalid manifest record %s", id)
 		}
+		if e.Upload != nil {
+			if !e.Upload.valid() || m.uploads[e.Upload.Key] != nil ||
+				(e.Receipt != nil && (e.Receipt.Size != e.Upload.Size || e.Receipt.SHA256 != e.Upload.SHA256)) {
+				return fmt.Errorf("temp: invalid upload manifest record %s", id)
+			}
+			m.uploads[e.Upload.Key] = e
+		}
+		if e.Removed {
+			if !e.Published || e.Upload == nil {
+				return fmt.Errorf("temp: invalid removed manifest record %s", id)
+			}
+			m.entries[id] = e
+			continue
+		}
 		if e.Published {
 			e.charge = e.Receipt.Size
 		} else {
@@ -166,6 +180,17 @@ func (m *Manager) remove(e *entry) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	if e.Published && e.Upload != nil {
+		e.Removed = true
+		if err := m.save(e); err != nil {
+			e.Removed = false
+			return err
+		}
+		delete(m.byPath, m.path(e))
+		m.used -= e.charge
+		e.charge = 0
+		return nil
+	}
 	return m.forget(e)
 }
 
@@ -174,6 +199,9 @@ func (m *Manager) forget(e *entry) error {
 		return err
 	}
 	delete(m.entries, e.ID)
+	if e.Upload != nil {
+		delete(m.uploads, e.Upload.Key)
+	}
 	delete(m.byPath, m.path(e))
 	m.used -= e.charge
 	return nil

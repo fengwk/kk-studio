@@ -69,7 +69,7 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 	}
 	w.sealed = true
 	if size != w.size {
-		return Receipt{}, errors.New("temp: staged size mismatch")
+		return Receipt{}, ErrUploadSize
 	}
 	if err := w.file.Sync(); err != nil {
 		return Receipt{}, err
@@ -80,10 +80,18 @@ func (w *Writer) Publish(size int64, digest [sha256.Size]byte) (Receipt, error) 
 		return Receipt{}, err
 	}
 	if n != size {
-		return Receipt{}, errors.New("temp: staged size mismatch")
+		return Receipt{}, ErrUploadSize
 	}
 	if [sha256.Size]byte(hash.Sum(nil)) != digest {
-		return Receipt{}, errors.New("temp: staged SHA-256 mismatch")
+		return Receipt{}, ErrUploadDigest
+	}
+	if upload := w.entry.Upload; upload != nil {
+		if size != upload.Size || fmt.Sprintf("%x", digest) != upload.SHA256 {
+			return Receipt{}, ErrUploadConflict
+		}
+		if err := validateMedia(w.file, size, upload.MediaType); err != nil {
+			return Receipt{}, err
+		}
 	}
 	staged, err := w.file.Stat()
 	if err != nil {

@@ -111,6 +111,10 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 }
 
 func serveRelayOpen(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string) {
+	serveRelay(ctx, stream, localKey, environmentID, instanceID, generation, echoRelayFile)
+}
+
+func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream)) {
 	var request relayRequest
 	params := stream.Params()
 	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
@@ -158,7 +162,7 @@ func serveRelayOpen(ctx context.Context, stream *mux.Stream, localKey noise.DHKe
 			return
 		}
 		if request.Operation == "FILE" && innerStream.Type() == "file" {
-			go echoRelayFile(ctx, innerStream)
+			go serveFile(ctx, innerStream)
 		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" {
 			// T3 supplies the exec application protocol. No commands are run by this transport.
 			_ = innerStream.Reset(mux.UnsupportedStreamType)
