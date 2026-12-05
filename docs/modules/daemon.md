@@ -83,7 +83,13 @@ Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发
 
 ### LocalAgent
 
-[`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史。逻辑终态使回合句柄失效；只有原生监管层能独立确认进程范围退出。
+[`LocalRuntimeHost`](../../daemon/internal/localagent/) 为每个回合启动一个单独监管的 Node 24 [bridge](../../daemon/localagent-bridge/README.md)。bridge 通过 OAR 按原生会话 ID 恢复历史，不会在恢复失败时改开新会话。Daemon 为受管回合签发临时 IPC 句柄。逻辑终态使句柄失效；只有原生监管层能独立确认进程范围退出。中断被接受、Daemon 失联和重启都不构成退出证明。
+
+Studio 在当前 READY owner 节点使用 `EnvironmentLocalTurnClients`。`control` 上传冻结计划与原始启动授权，用同一执行身份对账，重连不更新原授权。Daemon 先持久接受再开进程；已接受的同一计划只返回状态。无记录只在原实例、原路由且授权仍在五分钟启动窗口时证明未启动。`ATTACH` 对账先于订阅；发生换代、记录超期或无法确认时，不重发原输入。
+
+Studio 打开 `agent-turn` 流时传回合、执行、epoch 和已提交 cursor。连接断开不停止原进程；同源、连续的正文才可补发。客户端读到事件不产生 ACK；调用方提交 Entry 与 cursor 后显式确认。Daemon 收到 ACK 才推进确认游标。逻辑终态和带确认标志的退出回执是独立事件；正文缺口时状态回执仍可对账，缺口本身不能作为游标或退出证据。
+
+卡片数据目录的 `local-turns/<turnId>.json` 是 owner-only、逐回合原子写入的 journal。最多保留 128 条记录，单轮事件正文最多 1 MiB，已 ACK 正文先回收，超预算裁剪最旧正文并显式报告缺口；单记录硬上限 4 MiB。活跃回合不按时间删除，非活跃记录保留 24 小时；悬而未决的旧记录过期不代表退出。并发上限默认 4，可由控制配置快照 `localAgent.maxConcurrentSessions` 指定（1–128）。
 
 macOS 的原生 helper 每 200 ms 通过 sysctl 对受管根采样，以 PID 与启动时间登记已观察的后代，包括改变 session 或进程组的进程。回收需确认原 session（含其进程组）和所有已登记后代均已退出。如果脱离原 session 的后代在首次被采样前已脱离受管进程树（例如在两次采样之间完成双重 fork），helper 可能无法观察到它，退出回执不覆盖这类进程。Linux 使用 subreaper 收养，Windows 使用 Job Object。
 

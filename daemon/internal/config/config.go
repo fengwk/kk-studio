@@ -11,10 +11,11 @@ type DaemonConfig struct {
 	BashExecutable        *string
 	BashExecutableSetting *string
 	// LoginEnvironmentDigest tracks the runtime sample without retaining it in the configuration.
-	LoginEnvironmentDigest [32]byte
-	LSP                    []LSPServerConfig
-	ProxyURL               *string
-	DistributionDir        string
+	LoginEnvironmentDigest          [32]byte
+	LSP                             []LSPServerConfig
+	ProxyURL                        *string
+	DistributionDir                 string
+	LocalAgentMaxConcurrentSessions int
 }
 
 // LSPServerConfig contains one configured language server and its discovery rules.

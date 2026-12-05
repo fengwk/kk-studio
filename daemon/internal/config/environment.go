@@ -80,6 +80,14 @@ func BuildEnvironmentConfig(base DaemonConfig, version int64, input *protocol.Da
 	if err != nil {
 		return DaemonConfig{}, err
 	}
+	localLimit := 4
+	if local := input.GetLocalAgent(); local != nil && local.MaxConcurrentSessions != nil {
+		if local.GetMaxConcurrentSessions() < 1 || local.GetMaxConcurrentSessions() > 128 {
+			return DaemonConfig{}, &EnvironmentConfigError{Code: "VALIDATION_FAILED", Field: "localAgent.maxConcurrentSessions"}
+		}
+		localLimit = int(local.GetMaxConcurrentSessions())
+	}
+	base.LocalAgentMaxConcurrentSessions = localLimit
 	base.ConfigVersion = version
 	base.StudioURL = studio
 	base.GatewayURL = gatewayURL(studio)
