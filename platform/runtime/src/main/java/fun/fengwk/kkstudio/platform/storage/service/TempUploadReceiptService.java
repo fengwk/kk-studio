@@ -70,9 +70,10 @@ public class TempUploadReceiptService {
   /** Checks Studio authorization only; the host must still grant a read lease for this entry. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Reference authorizeRead(UUID actorId, UUID chatSpaceId, UUID receiptId) {
+    var active = receipts.findActive(receiptId);
     Registration receipt =
-        receipts
-            .findActive(receiptId)
+        active
+            .or(() -> receipts.find(receiptId))
             .orElseThrow(TempUploadReceiptService::unavailable)
             .registration();
     Binding binding = receipt.binding();
@@ -80,6 +81,9 @@ public class TempUploadReceiptService {
         || !access.getObject().canUseEnv(actorId, binding.environmentId(), binding.chatSpaceId())) {
       throw DomainException.forbidden(
           "TEMP_RECEIPT_READ_FORBIDDEN", "Temp entry is not accessible in this space");
+    }
+    if (active.isEmpty()) {
+      throw DomainException.notFoundReason("TEMP_RECEIPT_EXPIRED", "Temp receipt has expired");
     }
     return receipt.reference();
   }

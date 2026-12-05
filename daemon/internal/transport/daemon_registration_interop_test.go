@@ -18,6 +18,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	runtimeapi "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"github.com/flynn/noise"
 	"google.golang.org/protobuf/proto"
 )
@@ -34,8 +35,16 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
+	var manager *temp.Manager
+	if mode == "temp" {
+		var err error
+		manager, err = temp.Open(t.TempDir(), os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	connection, err := Dial(ctx, DialConfig{
 		Applied: config.DaemonConfig{
 			EnvironmentID: os.Getenv("DAEMON_REGISTRATION_ENVIRONMENT_ID"),
@@ -44,6 +53,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 		InstanceID:      os.Getenv("DAEMON_REGISTRATION_INSTANCE_ID"),
 		Token:           os.Getenv("DAEMON_REGISTRATION_TOKEN"),
 		StudioPublicKey: os.Getenv("DAEMON_REGISTRATION_STUDIO_KEY"),
+		Temp:            manager,
 	})
 	if mode == "reject" {
 		if err == nil {

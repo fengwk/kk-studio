@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,7 +13,6 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthenticationException;
 import fun.fengwk.kkstudio.platform.cluster.HmacClusterInternalAuthentication;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 
 import java.time.Clock;
@@ -54,7 +54,7 @@ class ClusterRelayControllerTest {
     remoteAuthentication =
         new HmacClusterInternalAuthentication(
             SECRET, REMOTE_NODE, clock, Duration.ofSeconds(30), 1024);
-    controller = new ClusterRelayController(localAuthentication, new RelayConnections());
+    controller = new ClusterRelayController(localAuthentication, mock(RelayTarget.class));
   }
 
   @Test

@@ -28,7 +28,8 @@ import java.util.concurrent.TimeoutException;
 /** Opens one authenticated WebSocket hop to the READY owner and exposes it as a byte transport. */
 @Component
 public final class RelayNodeClient {
-  private static final int MAX_PARAMETERS = 2048;
+  // Base64URL plus the route path remains below the cluster authentication path limit.
+  static final int MAX_PARAMETERS = 5376;
   private static final int MAX_RECEIVE_BYTES = 16 * 1024;
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
   private static final Duration WRITE_TIMEOUT = Duration.ofSeconds(10);
@@ -54,7 +55,7 @@ public final class RelayNodeClient {
       throw new IllegalArgumentException("A local owner route cannot be relayed");
     }
     if (params.length > MAX_PARAMETERS) {
-      throw new IllegalArgumentException("Relay parameters exceed 2 KiB");
+      throw new IllegalArgumentException("Relay parameters exceed the metadata limit");
     }
     String path = requestPath(target, params);
     URI endpoint = endpoint(route.internalUrl(), path);

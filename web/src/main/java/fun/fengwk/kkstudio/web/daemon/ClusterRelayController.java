@@ -15,7 +15,6 @@ import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthentication;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalAuthenticationException;
 import fun.fengwk.kkstudio.platform.cluster.ClusterInternalRequests;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 
 import java.io.IOException;
@@ -36,17 +35,16 @@ import java.util.concurrent.TimeoutException;
 /** Authenticated one-hop relay ingress; it never looks up or forwards to a remote daemon. */
 @Controller
 public final class ClusterRelayController {
-  private static final int MAX_PARAMETERS = 2048;
   private static final int MAX_BINARY_MESSAGE_SIZE = 16 * 1024;
   private static final long ACK_TIMEOUT_SECONDS = 10;
 
   private final ClusterInternalAuthentication authentication;
-  private final RelayConnections connections;
+  private final RelayTarget destination;
 
   public ClusterRelayController(
-      ClusterInternalAuthentication authentication, RelayConnections connections) {
+      ClusterInternalAuthentication authentication, RelayTarget destination) {
     this.authentication = Objects.requireNonNull(authentication, "authentication");
-    this.connections = Objects.requireNonNull(connections, "connections");
+    this.destination = Objects.requireNonNull(destination, "destination");
   }
 
   @GetMapping("/internal/relay/{environmentId}/{generation}/{instanceId}/{publicKey}")
@@ -88,38 +86,38 @@ public final class ClusterRelayController {
       return;
     }
 
-    // RelayConnections is deliberately local-only: this endpoint never redirects or forwards.
-    MuxStream stream = connections.open(target, parameters);
-    if (stream == null) {
-      notOwner(response);
-      return;
-    }
+    // Target admission is local-only and rechecks signed file authorization.
+    RelayTarget.Opened opened = null;
+    boolean upgraded = false;
     try {
-      awaitAcknowledgment(stream);
-    } catch (IOException failure) {
-      close(stream);
+      opened = destination.open(target, parameters);
+      if (opened == null) {
+        notOwner(response);
+        return;
+      }
+      awaitAcknowledgment(opened.stream());
+      JettyWebSocketServerContainer container =
+          JettyWebSocketServerContainer.getContainer(request.getServletContext());
+      if (container == null) {
+        container = JettyWebSocketServerContainer.ensureContainer(request.getServletContext());
+      }
+      MuxTransport acknowledged = opened;
+      upgraded =
+          container.upgrade(
+              (upgradeRequest, upgradeResponse) -> new RelaySocket(acknowledged),
+              request,
+              response);
+      if (!upgraded && !response.isCommitted()) {
+        response.sendError(HttpServletResponse.SC_BAD_REQUEST, "WebSocket upgrade failed");
+      }
+    } catch (IOException rejected) {
       if (!response.isCommitted()) {
         response.sendError(
             HttpServletResponse.SC_BAD_GATEWAY, "Local relay stream was not accepted");
       }
-      return;
-    }
-
-    JettyWebSocketServerContainer container =
-        JettyWebSocketServerContainer.getContainer(request.getServletContext());
-    if (container == null) {
-      container = JettyWebSocketServerContainer.ensureContainer(request.getServletContext());
-    }
-    MuxStream acknowledgedStream = stream;
-    boolean upgraded =
-        container.upgrade(
-            (upgradeRequest, upgradeResponse) -> new RelaySocket(acknowledgedStream),
-            request,
-            response);
-    if (!upgraded) {
-      close(stream);
-      if (!response.isCommitted()) {
-        response.sendError(HttpServletResponse.SC_BAD_REQUEST, "WebSocket upgrade failed");
+    } finally {
+      if (!upgraded && opened != null) {
+        RelayBridge.close(opened);
       }
     }
   }
@@ -162,7 +160,8 @@ public final class ClusterRelayController {
     }
     String encoded = rawQuery.substring("metadata=".length());
     byte[] decoded = Base64.getUrlDecoder().decode(encoded);
-    if (decoded.length > MAX_PARAMETERS || !RelayTickets.encode(decoded).equals(encoded)) {
+    if (decoded.length > RelayNodeClient.MAX_PARAMETERS
+        || !RelayTickets.encode(decoded).equals(encoded)) {
       throw new IllegalArgumentException("Invalid relay metadata");
     }
     return decoded;
@@ -178,23 +177,15 @@ public final class ClusterRelayController {
             .anyMatch("upgrade"::equalsIgnoreCase);
   }
 
-  private static void close(MuxStream stream) {
-    try {
-      stream.close();
-    } catch (IOException alreadyClosed) {
-      // A failed upgrade or peer reset can race stream termination.
-    }
-  }
-
   /** Public for Jetty's listener method-handle dispatch. */
   public static final class RelaySocket implements Session.Listener {
-    private final MuxStream stream;
+    private final MuxTransport stream;
     private Session socket;
     private ByteBuffer pending;
     private boolean closed;
     private CompletableFuture<Void> writing;
 
-    public RelaySocket(MuxStream stream) {
+    public RelaySocket(MuxTransport stream) {
       this.stream = stream;
     }
 

@@ -47,6 +47,23 @@ public final class RelayTickets {
 
   public record Issued(String ticket, String ticketRef, Daemon target) {}
 
+  /** Browser file intent, frozen into the one-use grant after Studio has authorized it. */
+  public record FileIntent(
+      UUID operationId, String cwd, UUID sessionId, String createRequestHash, UUID receiptId) {
+    public FileIntent {
+      if (receiptId != null) {
+        if (operationId != null || cwd != null || sessionId != null || createRequestHash != null) {
+          throw new IllegalArgumentException("Read authorization must only name a receipt");
+        }
+      } else if (operationId == null
+          || cwd == null
+          || (sessionId == null) == (createRequestHash == null)) {
+        throw new IllegalArgumentException(
+            "Upload authorization requires an operation and placement");
+      }
+    }
+  }
+
   public record Grant(
       String ticketRef,
       Source source,
@@ -55,7 +72,8 @@ public final class RelayTickets {
       String sourceKey,
       Daemon target,
       Operation operation,
-      long expiresAt) {}
+      long expiresAt,
+      FileIntent file) {}
 
   /**
    * Called only after resolving the authenticated user or execution and checking use eligibility.
@@ -66,19 +84,24 @@ public final class RelayTickets {
       UUID spaceId,
       String sourceKey,
       Daemon target,
-      Operation operation) {
+      Operation operation,
+      FileIntent file) {
     requireKey(sourceKey);
     Objects.requireNonNull(target);
     Objects.requireNonNull(userId);
     Objects.requireNonNull(operation);
     switch (source) {
       case BrowserSource browser -> {
-        if (!browser.userId().equals(userId) || operation != Operation.FILE) {
+        if (!browser.userId().equals(userId)
+            || operation != Operation.FILE
+            || file == null
+            || spaceId == null) {
           throw new IllegalArgumentException("Invalid browser relay grant");
         }
       }
       case DaemonSource daemon -> {
-        if (!daemon.daemon().publicKey().equals(sourceKey)
+        if (file != null
+            || !daemon.daemon().publicKey().equals(sourceKey)
             || daemon.daemon().environmentId().equals(target.environmentId())) {
           throw new IllegalArgumentException("Invalid daemon relay grant");
         }
@@ -102,7 +125,8 @@ public final class RelayTickets {
             sourceKey,
             target,
             operation,
-            now + TTL.toMillis()));
+            now + TTL.toMillis(),
+            file));
     return new Issued(ENCODER.encodeToString(secret), reference, target);
   }
 

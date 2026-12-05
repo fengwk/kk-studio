@@ -3,10 +3,12 @@ package fun.fengwk.kkstudio.platform.cluster;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
@@ -26,23 +28,44 @@ public final class RelayGrants {
   private final ChatSpaceAccess access;
   private final ExecutionLookup executions;
   private final RelayTickets tickets;
+  private final TempRelayAuthorization temp;
 
   public RelayGrants(
-      JdbcClient jdbc, ChatSpaceAccess access, ExecutionLookup executions, Clock clock) {
+      JdbcClient jdbc,
+      ChatSpaceAccess access,
+      ExecutionLookup executions,
+      Clock clock,
+      TempRelayAuthorization temp) {
     this.jdbc = jdbc;
     this.access = access;
     this.executions = executions;
     this.tickets = new RelayTickets(clock);
+    this.temp = temp;
   }
 
-  public Issued issueBrowser(BrowserSource source, UUID space, UUID target, String key) {
-    if (!access.canUseEnv(source.userId(), target, space)) {
-      return null;
+  public Issued issueBrowser(
+      BrowserSource source, UUID space, UUID target, String key, FileIntent file) {
+    if (file.receiptId() != null) {
+      target = temp.authorizeRead(source.userId(), space, file.receiptId()).environmentId();
+    } else if (!access.canUseEnv(source.userId(), target, space)) {
+      throw DomainException.forbidden(
+          "TEMP_RELAY_DENIED", "Temp relay is not allowed for this target");
     }
     Daemon peer = readyDaemon(target);
-    return peer == null
-        ? null
-        : tickets.issue(source, source.userId(), space, key, peer, Operation.FILE);
+    if (peer == null) {
+      throw DomainException.unavailable("ENVIRONMENT_OFFLINE", "Target Environment is offline");
+    }
+    if (file.receiptId() == null) {
+      temp.authorizeUpload(
+          source.userId(),
+          space,
+          peer,
+          file.cwd(),
+          file.sessionId(),
+          file.createRequestHash(),
+          file.operationId());
+    }
+    return tickets.issue(source, source.userId(), space, key, peer, Operation.FILE, file);
   }
 
   /**
@@ -67,7 +90,8 @@ public final class RelayGrants {
             execution.space(),
             source.publicKey(),
             target,
-            operation);
+            operation,
+            null);
   }
 
   public Grant reserve(String reference, UUID target, Source source) {
@@ -90,7 +114,28 @@ public final class RelayGrants {
               .isPresent()
           && isCurrent(daemon.daemon());
     }
-    return true;
+    try {
+      FileIntent file = grant.file();
+      if (file == null) {
+        return false;
+      }
+      if (file.receiptId() != null) {
+        // Target owner rechecks the receipt on OPEN. An active host read lease is
+        // not revoked merely by expiry while its carrier remains authorized.
+        return true;
+      }
+      temp.authorizeUpload(
+          grant.userId(),
+          grant.spaceId(),
+          grant.target(),
+          file.cwd(),
+          file.sessionId(),
+          file.createRequestHash(),
+          file.operationId());
+      return true;
+    } catch (DomainException denied) {
+      return false;
+    }
   }
 
   public boolean isCurrent(Daemon daemon) {

@@ -9,9 +9,9 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"io"
-	"mime"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 
 	_ "golang.org/x/image/webp"
@@ -32,10 +32,12 @@ type Upload struct {
 	Size                   int64
 }
 
+// Use the same media token alphabet as the authenticated control report.
+var uploadMediaType = regexp.MustCompile(`^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$`)
+
 func (u Upload) valid() bool {
-	media, params, err := mime.ParseMediaType(u.MediaType)
 	return validHex(u.Key) && validHex(u.SHA256) && u.Size >= 0 && len(u.MediaType) <= 128 &&
-		err == nil && media == u.MediaType && len(params) == 0 && strings.Contains(media, "/")
+		uploadMediaType.MatchString(u.MediaType)
 }
 
 func validHex(s string) bool {

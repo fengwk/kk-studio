@@ -1,10 +1,12 @@
 // @vitest-environment node
 
-import { createConnection } from 'node:net'
-import { expect, it } from 'vitest'
-import { openRelay, relayPublicKey } from './relay'
-import { MuxSession } from './session'
-import { queryTempUpload, readTempFile, uploadTempFile } from './tempFile'
+import { createRequire } from 'node:module'
+import { writeFileSync } from 'node:fs'
+import { expect, it, vi } from 'vitest'
+import { createApplicationEventMuxChannel } from '@/shared/app-events/channel'
+import { ApplicationEventManager } from '@/shared/app-events/manager'
+import type { MuxSession } from './session'
+import { queryTempUpload, readTempFile, uploadTempFile, type TempFileIntent } from './tempFile'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -12,84 +14,105 @@ function required(name: string): string {
   return value
 }
 
-it.skipIf(process.env.KK_RELAY_STUDIO_INTEROP !== '1')(
-  'streams managed Temp through the opaque Java relay with fixture grants and receipt reporter',
-  async () => {
-    const [host, portText] = required('KK_RELAY_STUDIO_SOURCE_ADDR').split(':')
-    const socket = createConnection({ host, port: Number(portText) })
-    let outer: MuxSession | undefined
-    let inner: MuxSession | undefined
+it.skipIf(!process.env.KK_TEMP_INTEROP_PHASE)('uses production /ws/client Temp tickets and reads', async () => {
+  const origin = required('KK_TEMP_INTEROP_ORIGIN')
+  const cookie = required('KK_TEMP_INTEROP_COOKIE')
+  // jsdom's WebSocket dependency supplies a Node carrier with an explicit test Cookie and Origin.
+  const require = createRequire(import.meta.url)
+  const { WebSocket: Socket } = createRequire(require.resolve('jsdom'))('undici') as {
+    WebSocket: new (url: string, options: object) => WebSocket
+  }
+  const manager = new ApplicationEventManager({
+    url: origin.replace('http:', 'ws:') + '/ws/client',
+    channelFactory: (url, handlers) => createApplicationEventMuxChannel(url, handlers,
+      address => new Socket(address, { headers: { Origin: origin, Cookie: cookie } })),
+  })
+  let unsub = () => {}
+  const connected = new Promise<void>(resolve => {
+    unsub = manager.subscribeIdentity(identity => { if (identity != null) resolve() })
+  })
+  const chatSpaceId = required('KK_TEMP_INTEROP_SPACE')
+  const environmentId = required('KK_TEMP_INTEROP_ENV')
+  const cwd = required('KK_TEMP_INTEROP_CWD')
+  const sessionId = required('KK_TEMP_INTEROP_SESSION')
+  const operationId = '77777777-7777-4777-8777-777777777777'
+  const upload = { mode: 'upload', chatSpaceId, environmentId, cwd, sessionId, operationId } as const
+  async function relay<T>(intent: TempFileIntent, run: (session: MuxSession) => Promise<T>): Promise<T> {
+    const session = await manager.openRelay(intent)
     try {
-      await new Promise<void>((resolve, reject) => {
-        socket.once('connect', resolve)
-        socket.once('error', reject)
-      })
-      // Test-only registration metadata lets Java bind this browser key into its Go OPEN fixture.
-      socket.write(`${relayPublicKey}\n`)
-
-      outer = new MuxSession({
-        send(record) {
-          return new Promise<void>((resolve, reject) => {
-            socket.write(record, error => error ? reject(error) : resolve())
-          })
-        },
-        close() {
-          socket.destroy()
-        },
-      }, { profile: 'plaintext', initiator: true })
-      socket.on('data', bytes => outer?.receive(new Uint8Array(bytes)))
-      socket.on('error', () => outer?.close())
-      const session = await openRelay(outer, {
-        ticket: required('KK_RELAY_STUDIO_TICKET'),
-        ticketRef: required('KK_RELAY_STUDIO_TICKET_REF'),
-        target: {
-          environmentId: required('KK_RELAY_STUDIO_TARGET_ENVIRONMENT_ID'),
-          instanceId: required('KK_RELAY_STUDIO_TARGET_INSTANCE_ID'),
-          generation: required('KK_RELAY_STUDIO_TARGET_GENERATION'),
-          publicKey: required('KK_RELAY_STUDIO_TARGET_PUBLIC_KEY'),
-        },
-      })
-      inner = session
-      const operation = '77777777-7777-4777-8777-777777777777'
-      const expectedReceipt = '66666666-6666-4666-8666-666666666666'
-      const encoder = new TextEncoder()
-      const decoder = new TextDecoder()
-      const openInvalidUpload = (size: number) => session.openStream('file', encoder.encode(JSON.stringify({
-        mode: 'upload', operationId: operation, name: 'invalid.txt', mediaType: 'text/plain', size,
+      return await run(session)
+    } finally {
+      session.close()
+    }
+  }
+  // Only document lifecycle events are stubbed; use Node byte arrays, File and a real socket.
+  vi.stubGlobal('window', Object.assign(new EventTarget(), { setTimeout, clearTimeout }))
+  vi.stubGlobal('document', new EventTarget())
+  try {
+    manager.connect()
+    await connected
+    const phase = required('KK_TEMP_INTEROP_PHASE')
+    if (phase !== 'online') {
+      const read = { mode: 'read', chatSpaceId, receiptId: required('KK_TEMP_INTEROP_RECEIPT') } as const
+      if (phase === 'removed') {
+        await expect(relay(read, session => readTempFile(session, () => {
+          throw new Error('removed entry must not return bytes')
+        }))).rejects.toMatchObject({ status: 'REMOVED' })
+      } else {
+        await expect(manager.openRelay(read)).rejects.toMatchObject({ status: phase === 'offline' ? 'OFFLINE' : 'EXPIRED' })
+      }
+      return
+    }
+    const otherSession = required('KK_TEMP_INTEROP_OTHER_SESSION')
+    const otherSpace = required('KK_TEMP_INTEROP_OTHER_SPACE')
+    await expect(manager.openRelay({ ...upload, sessionId: otherSession })).rejects.toMatchObject({ status: 'DENIED' })
+    await expect(manager.openRelay({ ...upload, chatSpaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
+    await expect(manager.openRelay({ ...upload, cwd: cwd + '-mismatch' })).rejects.toMatchObject({ status: 'DENIED' })
+    const encoder = new TextEncoder()
+    const decoder = new TextDecoder()
+    const newSession = { mode: 'upload', chatSpaceId, environmentId, cwd, operationId, createRequestHash: '2a'.repeat(32) } as const
+    await expect(relay(newSession, inner => queryTempUpload(inner, operationId)))
+      .rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
+    await relay(upload, async inner => {
+      const invalidUpload = (size: number) => inner.openStream('file', encoder.encode(JSON.stringify({
+        mode: 'upload', operationId, name: 'invalid.txt', mediaType: 'text/plain', size,
         sha256: '00'.repeat(32),
       })), 2)
-      const quota = openInvalidUpload(2 ** 31 + 1)
+      const quota = invalidUpload(2 ** 31 + 1)
       expect(JSON.parse(decoder.decode(await quota.accepted))).toEqual({ status: 'QUOTA_EXCEEDED' })
       await quota.closeWrite()
       for await (const chunk of quota) expect(chunk).toHaveLength(0)
-      const invalid = openInvalidUpload(3)
+      const invalid = invalidUpload(3)
       expect(JSON.parse(decoder.decode(await invalid.accepted))).toEqual({ status: 'SEND' })
       await invalid.write(encoder.encode('abc'))
       await invalid.closeWrite()
       const rejected: Buffer[] = []
       for await (const chunk of invalid) rejected.push(Buffer.from(chunk))
       expect(JSON.parse(Buffer.concat(rejected).toString('utf8'))).toEqual({ status: 'DIGEST_MISMATCH' })
-      await expect(queryTempUpload(session, operation)).rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
+    })
+    await expect(relay(upload, inner => queryTempUpload(inner, operationId)))
+      .rejects.toMatchObject({ status: 'NOT_PUBLISHED' })
 
-      const payload = encoder.encode('studio-typescript-go-temp\n'.repeat(16_384))
-      const file = new File([payload], 'attachment.txt', { type: 'text/plain' })
-      const progress: number[] = []
-      expect(await uploadTempFile(session, operation, file, sent => progress.push(sent))).toBe(expectedReceipt)
-      expect(progress[0]).toBe(0)
-      expect(progress.length).toBeGreaterThan(2)
-      expect(progress.at(-1)).toBe(payload.length)
-      expect(await queryTempUpload(session, operation)).toBe(expectedReceipt)
-      expect(await uploadTempFile(session, operation, file, () => {
-        throw new Error('replay should not send bytes')
-      })).toBe(expectedReceipt)
-      const chunks: Buffer[] = []
-      await readTempFile(session, chunk => { chunks.push(Buffer.from(chunk)) })
-      expect(Buffer.concat(chunks)).toEqual(Buffer.from(payload))
-    } finally {
-      inner?.close()
-      outer?.close()
-      socket.destroy()
-    }
-  },
-  30_000,
-)
+    const payload = encoder.encode('studio-typescript-go-temp\n'.repeat(16_384))
+    const file = new File([payload], 'attachment.txt', { type: 'text/plain' })
+    const progress: number[] = []
+    const receipt = await relay(upload, inner => uploadTempFile(inner, operationId, file, sent => progress.push(sent)))
+    expect(progress[0]).toBe(0)
+    expect(progress.length).toBeGreaterThan(2)
+    expect(progress.at(-1)).toBe(payload.length)
+    expect(await relay(upload, inner => queryTempUpload(inner, operationId))).toBe(receipt)
+    expect(await relay(upload, inner => uploadTempFile(inner, operationId, file, () => {
+      throw new Error('replay should not send bytes')
+    }))).toBe(receipt)
+    const read = { mode: 'read', chatSpaceId, receiptId: receipt } as const
+    await expect(manager.openRelay({ ...read, chatSpaceId: otherSpace })).rejects.toMatchObject({ status: 'DENIED' })
+    const chunks: Buffer[] = []
+    await relay(read, inner => readTempFile(inner, chunk => { chunks.push(Buffer.from(chunk)) }))
+    expect(Buffer.concat(chunks)).toEqual(Buffer.from(payload))
+    writeFileSync(required('KK_TEMP_INTEROP_RECEIPT_FILE'), receipt)
+  } finally {
+    unsub()
+    manager.disconnect()
+    vi.unstubAllGlobals()
+  }
+}, 25_000)

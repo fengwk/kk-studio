@@ -96,7 +96,11 @@ class RelayGrantsTest {
   private static RelayGrants grants(
       JdbcClient jdbc, ChatSpaceAccess access, ExecutionLookup lookup) {
     return new RelayGrants(
-        jdbc, access, lookup, Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC));
+        jdbc,
+        access,
+        lookup,
+        Clock.fixed(Instant.parse("2026-08-30T10:00:00Z"), ZoneOffset.UTC),
+        mock(TempRelayAuthorization.class));
   }
 
   private static JdbcClient jdbcFor(Daemon source, Daemon target) {

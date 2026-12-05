@@ -14,7 +14,6 @@ import org.mockito.ArgumentCaptor;
 import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.cluster.TempRelayAuthorization.Publication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceAccess;
 import fun.fengwk.kkstudio.platform.orchestration.ChatSpaceRelations.ItemKind;
@@ -38,7 +37,6 @@ class TempRelayAuthorizationTest {
   private final UUID session = UUID.randomUUID();
   private final UUID environment = UUID.randomUUID();
   private final UUID operation = UUID.randomUUID();
-  private final BrowserSource browser = new BrowserSource(user, UUID.randomUUID());
   private final Daemon daemon =
       new Daemon(
           environment, UUID.randomUUID(), UUID.randomUUID(), RelayTickets.encode(new byte[32]));
@@ -55,17 +53,17 @@ class TempRelayAuthorizationTest {
         .thenReturn(Optional.of(new Placement(UUID.randomUUID(), environment, CWD)));
     assertThrows(
         DomainException.class,
-        () -> authorization.authorizeUpload(browser, space, daemon, CWD, session, null, operation));
+        () -> authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation));
     when(access.visiblePlacement(user, ItemKind.SESSION, session))
         .thenReturn(Optional.of(new Placement(space, environment, "/different")));
     assertThrows(
         DomainException.class,
-        () -> authorization.authorizeUpload(browser, space, daemon, CWD, session, null, operation));
+        () -> authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation));
     assertThrows(
         DomainException.class,
         () ->
             authorization.authorizeUpload(
-                browser, UUID.randomUUID(), daemon, CWD, null, SHA256, operation));
+                user, UUID.randomUUID(), daemon, CWD, null, SHA256, operation));
     verifyNoInteractions(receipts);
   }
 
@@ -76,19 +74,18 @@ class TempRelayAuthorizationTest {
     when(access.canUseEnv(user, environment, space)).thenReturn(true);
     when(access.visiblePlacement(user, ItemKind.SESSION, session))
         .thenReturn(Optional.of(new Placement(space, environment, CWD)));
-    var grant =
-        authorization.authorizeUpload(browser, space, daemon, CWD, session, null, operation);
+    var grant = authorization.authorizeUpload(user, space, daemon, CWD, session, null, operation);
     var reconnected =
         new Daemon(environment, daemon.instanceId(), UUID.randomUUID(), daemon.publicKey());
     assertEquals(
         grant.operationKey(),
         authorization
-            .authorizeUpload(browser, space, reconnected, CWD, session, null, operation)
+            .authorizeUpload(user, space, reconnected, CWD, session, null, operation)
             .operationKey());
     assertNotEquals(
         grant.operationKey(),
         authorization
-            .authorizeUpload(browser, space, daemon, CWD, null, SHA256, operation)
+            .authorizeUpload(user, space, daemon, CWD, null, SHA256, operation)
             .operationKey());
     UUID entry = UUID.randomUUID();
     String path = ".kk-studio/temp/" + environment + "/" + entry + "/file.txt";
@@ -131,7 +128,7 @@ class TempRelayAuthorizationTest {
   @Test
   void delegatesReadToS2UsingTheAuthenticatedActorAndRequestedSpace() {
     UUID receiptId = UUID.randomUUID();
-    authorization.authorizeRead(browser, space, receiptId);
+    authorization.authorizeRead(user, space, receiptId);
     verify(receipts).authorizeRead(user, space, receiptId);
   }
 }

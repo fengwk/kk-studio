@@ -36,7 +36,11 @@ IPC 不隔离同一操作系统账号下的进程，句柄不随 Daemon 重启�
 
 ### 点对点中转
 
-READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实例、路由代次和公钥，再在流内响应端到端 Noise IK。首个加密 `AUTH` 必须提交 32 字节秘密，并与 Studio 给出的引用及握手对端公钥匹配；过期或已消费的许可会被拒绝。内层 `file` 流以优先级 2 打开，空参数回显探针不访问宿主文件系统；未获准的流不受理。`ControlConnection.OpenRelay` 使用已签发的票据发起同样的内层连接。
+READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实例、路由代次和公钥，再在流内响应端到端 Noise IK。首个加密 `AUTH` 必须提交 32 字节秘密，并与 Studio 给出的引用及握手对端公钥匹配；过期或已消费的许可会被拒绝。内层 `file` 流以优先级 2 打开。可信的上传 cwd、操作键与读取条目 ID 只从 Studio 外层连接接收；内层不能指定宿主路径或自行扩大操作范围。`ControlConnection.OpenRelay` 使用已签发的票据发起同样的内层连接。
+
+`file` 的 UTF-8 JSON OPEN 不超过 2 KiB。`upload` 传 `operationId`、`name`、`size`、`sha256` 和 `mediaType`；ACK `SEND` 后写原始字节并 FIN。`status` 只传 `operationId`；查询已发布操作或重放匹配的上传时收到 `RESULT` ACK，直接 FIN，不再传文件。Daemon 以优先级 0 的 `control` 发送 `TEMP_PUBLICATION`（oneof 50，含请求 ID、票据引用、操作 ID 和实际发布事实）；只在 `TEMP_PUBLICATION_RESULT`（51）带回执 ID 后，才在 `file` 的 DATA 返回 `{status:"COMPLETE",receiptId}` 并 FIN。若中断或报告未成功，可用同一操作重新签票查询，宿主不重复发布。
+
+`read` 不接受额外 OPEN 参数，`READ` ACK 提供实际发布的大小与摘要，DATA 直接承载受租约保护的文件字节。缺失或清理过的条目返回 `REMOVED`，超过期限的条目返回 `EXPIRED`；有租约的读取不因 Temp 清理中断。上传与读取共享命令输出所用的单一 Temp Manager 和配额。
 
 ### 能力装配与运行时调度
 

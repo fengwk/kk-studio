@@ -83,6 +83,8 @@ public final class ControlProtocolValidator {
           MessageType.IDE_RESULT,
           MessageType.IDE_LEASE,
           MessageType.ENVIRONMENT_CONFIG,
+          MessageType.TEMP_PUBLICATION,
+          MessageType.TEMP_PUBLICATION_RESULT,
           MessageType.ERROR);
 
   private static final Set<MessageType> INVOCATION =
@@ -116,7 +118,9 @@ public final class ControlProtocolValidator {
           MessageType.UPDATE,
           MessageType.UPDATE_RESULT,
           MessageType.IDE_LEASE,
-          MessageType.ENVIRONMENT_CONFIG);
+          MessageType.ENVIRONMENT_CONFIG,
+          MessageType.TEMP_PUBLICATION,
+          MessageType.TEMP_PUBLICATION_RESULT);
 
   private ControlProtocolValidator() {}
 
@@ -157,6 +161,7 @@ public final class ControlProtocolValidator {
           RESOURCE_UPLOAD_COMMIT,
           TEMPORARY_RESOURCE_POLICY -> ControlProtocolTransferChecks.validatePayload(
           envelope, messageType);
+      case TEMP_PUBLICATION, TEMP_PUBLICATION_RESULT -> TempPublicationChecks.validate(envelope);
       case UPDATE, UPDATE_RESULT -> validateUpdatePayload(envelope, messageType);
       case IDE_COMMAND, IDE_RESULT, IDE_LEASE -> ControlProtocolIdeChecks.validatePayload(
           envelope, messageType);

@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,17 +13,14 @@ import (
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
-	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
 // TestRelayCrossLanguageFileProbe is launched as a standalone test binary by the
 // Java relay integration test. The Go source uses OpenRelay while the target uses
 // serveRelay; Java Studio sits between their two plaintext outer Mux sessions.
-// Target-only mode runs the Temp wire contract with synthetic trusted grants.
 func TestRelayCrossLanguageFileProbe(t *testing.T) {
 	sourceAddress := os.Getenv("KK_RELAY_SOURCE_ADDR")
-	targetOnly := os.Getenv("KK_RELAY_TARGET_ONLY") == "1"
-	if sourceAddress == "" && !targetOnly {
+	if sourceAddress == "" {
 		t.Skip("launched only by RelayBridgeCrossLanguageTest")
 	}
 
@@ -40,10 +36,6 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 	}
 	defer listener.Close()
 
-	serveFile := echoRelayFile
-	if targetOnly {
-		serveFile = tempRelayFixture(t, environmentID)
-	}
 	targetDone := make(chan error, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -63,7 +55,7 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 			targetDone <- acceptErr
 			return
 		}
-		serveRelay(ctx, stream, targetKey, environmentID, instanceID, generation, serveFile)
+		serveRelay(ctx, stream, targetKey, environmentID, instanceID, generation, echoRelayFile)
 		targetDone <- nil
 	}()
 
@@ -76,17 +68,6 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 		base64.RawURLEncoding.EncodeToString(targetKey.Public),
 		base64.RawURLEncoding.EncodeToString(sourceKey.Public),
 		environmentID, instanceID, generation)
-	if targetOnly {
-		select {
-		case err := <-targetDone:
-			if err != nil {
-				t.Fatalf("target relay handler failed: %v", err)
-			}
-		case <-ctx.Done():
-			t.Fatal("timed out waiting for target relay handler")
-		}
-		return
-	}
 
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", sourceAddress)
 	if err != nil {
@@ -147,33 +128,5 @@ func TestRelayCrossLanguageFileProbe(t *testing.T) {
 		}
 	case <-ctx.Done():
 		t.Fatal("timed out waiting for target relay handler")
-	}
-}
-
-func tempRelayFixture(t *testing.T, environmentID string) func(context.Context, *mux.Stream) {
-	t.Helper()
-	manager, err := temp.Open(t.TempDir(), environmentID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	grant := tempFileGrant{cwd: t.TempDir(), operationID: "77777777-7777-4777-8777-777777777777",
-		key: fmt.Sprintf("%x", sha256.Sum256([]byte("browser relay interop scope")))}
-	return func(ctx context.Context, stream *mux.Stream) {
-		var open tempFileOpen
-		if decodeTempFileOpen(stream.Params(), &open) && open.Mode == "read" {
-			publication, _, _, err := manager.LookupUpload(grant.key)
-			if err != nil {
-				_ = stream.Reset(mux.Unauthorized)
-				return
-			}
-			serveTempFile(ctx, stream, manager, tempFileGrant{entryID: publication.EntryID}, nil)
-			return
-		}
-		serveTempFile(ctx, stream, manager, grant, func(_ context.Context, publication temp.Receipt, _, _ string) (string, error) {
-			if publication.Size == 0 {
-				return "", errors.New("interop fixture expects a non-empty attachment")
-			}
-			return "66666666-6666-4666-8666-666666666666", nil
-		})
 	}
 }

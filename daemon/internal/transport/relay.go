@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"sync"
 	"time"
 
@@ -40,6 +39,7 @@ type relayRequest struct {
 	Target    relayTarget `json:"target"`
 	Operation string      `json:"operation"`
 	ExpiresAt int64       `json:"expiresAt"`
+	File      *relayFile  `json:"file"`
 }
 
 type relayTarget struct {
@@ -110,11 +110,7 @@ func (c *ControlConnection) OpenRelay(ctx context.Context, ticket RelayTicket, o
 	return inner, nil
 }
 
-func serveRelayOpen(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string) {
-	serveRelay(ctx, stream, localKey, environmentID, instanceID, generation, echoRelayFile)
-}
-
-func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream)) {
+func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, environmentID, instanceID, generation string, serveFile func(context.Context, *mux.Stream, relayRequest)) {
 	var request relayRequest
 	params := stream.Params()
 	if stream.Type() != "relay" || stream.Priority() != relayPriority || len(params) == 0 || len(params) > 16*1024 ||
@@ -156,13 +152,15 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 		return
 	}
 	defer inner.Close()
+	innerCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	for {
 		innerStream, err := inner.AcceptStream(ctx)
 		if err != nil {
 			return
 		}
 		if request.Operation == "FILE" && innerStream.Type() == "file" {
-			go serveFile(ctx, innerStream)
+			go serveFile(innerCtx, innerStream, request)
 		} else if request.Operation == "EXEC" && innerStream.Type() == "exec" {
 			// T3 supplies the exec application protocol. No commands are run by this transport.
 			_ = innerStream.Reset(mux.UnsupportedStreamType)
@@ -170,24 +168,6 @@ func serveRelay(ctx context.Context, stream *mux.Stream, localKey noise.DHKey, e
 			_ = innerStream.Reset(mux.Unauthorized)
 		}
 	}
-}
-
-func echoRelayFile(ctx context.Context, stream *mux.Stream) {
-	stop := context.AfterFunc(ctx, func() { _ = stream.Close() })
-	defer stop()
-	if stream.Priority() != 2 || len(stream.Params()) != 0 || stream.Accept(nil) != nil {
-		_ = stream.Reset(mux.RefusedStream)
-		return
-	}
-	if _, err := io.Copy(stream, stream); err != nil {
-		_ = stream.Reset(mux.InternalError)
-		return
-	}
-	if err := stream.CloseWrite(); err != nil {
-		_ = stream.Reset(mux.InternalError)
-		return
-	}
-	_, _ = io.Copy(io.Discard, stream)
 }
 
 func validTicketRef(ref string) bool {

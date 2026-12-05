@@ -69,7 +69,9 @@ Java long 游标保持字符串，版本比较使用长度与字典序，保留�
 [`platform/mux`](../../frontend/src/platform/mux) 实现 [Mux 线协议](mux.md)的明文与 Noise profile。
 `muxOverWebSocket` 接管已打开的二进制 WebSocket；任意有序字节承载也可直接对接 `MuxSession`。
 
-应用事件管理器的 `openRelay(environmentId, chatSpaceId?)` 在当前物理连接上申请一次性文件许可，再用同一连接的 `relay` 流发起内层 Noise IK。标签页 X25519 私钥只保存在内存；只向 Studio 发送公钥，票据秘密只作为内层首个加密 `AUTH` 的载荷。返回的内层 Mux 由调用方关闭；断线不会自动重放申请或文件操作。
+应用事件管理器的 `openRelay(intent)` 在当前物理连接上申请一次性 Temp 许可，再用同一连接的 `relay` 流发起内层 Noise IK。上传 intent 固定 Environment、cwd、空间、会话放置和 `operationId`；读取 intent 只携带空间和回执 ID。标签页 X25519 私钥只保存在内存；只向 Studio 发送公钥，票据秘密只作为内层首个加密 `AUTH` 的载荷。返回的内层 Mux 由调用方关闭；断线不会自动重放。
+
+[`tempFile.ts`](../../frontend/src/platform/mux/tempFile.ts) 在内层会话上传实际文件原字节、查询同一操作或按读取票据流式写入调用方提供的 sink。上传对 `File` 增量计算 SHA-256，分块等待 Mux 写入并报告进度，收到 Studio 登记回执才算成功。连接中断后，用相同上传 intent 重新签票，再按原 `operationId` 查结果。读取校验整体大小和摘要后才允许提交输出；票据及宿主状态通过 `TempFileError.status` 返回。
 调用方等待 `session.ready`、用 `openStream` 开流；`onStream` 负责受理或拒绝入站流，业务载荷由调用方解释。
 流支持异步迭代读取、写入、半关闭和重置。Noise 的认证由调用方验证，密码原语不依赖安全上下文。
 

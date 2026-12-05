@@ -67,7 +67,8 @@ class RelayRouterTest {
             SOURCE_KEY,
             target,
             Operation.FILE,
-            Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1));
+            Clock.systemUTC().millis() + TimeUnit.MINUTES.toMillis(1),
+            null);
 
     RelayGrants grants = mock(RelayGrants.class);
     when(grants.reserve(eq(TICKET_REF), eq(ENVIRONMENT), eq(source))).thenReturn(grant);
@@ -92,7 +93,8 @@ class RelayRouterTest {
                 mock(RelayNodeClient.class),
                 callbacks,
                 Clock.systemUTC(),
-                timers);
+                timers,
+                new RelayTarget(connections, grants, null, Clock.systemUTC()));
         String openJson =
             "{\"ticketRef\":\""
                 + TICKET_REF

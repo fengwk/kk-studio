@@ -15,14 +15,15 @@ import fun.fengwk.kkstudio.mux.MuxTransport;
 import fun.fengwk.kkstudio.platform.cluster.ClusterNodeRegistry;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
+import fun.fengwk.kkstudio.platform.daemon.protocol.TempPublication;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayBridge;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayConnections;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.BrowserSource;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Daemon;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.DaemonSource;
+import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.FileIntent;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Grant;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
-import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Operation;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Source;
 
 import java.io.IOException;
@@ -43,6 +44,7 @@ public final class RelayRouter {
   private static final long REVIEW_NANOS = TimeUnit.SECONDS.toNanos(15);
   private final RelayGrants grants;
   private final RelayConnections connections;
+  private final RelayTarget destination;
   private final ClusterNodeRegistry nodes;
   private final RelayNodeClient remote;
   private final ScheduledExecutorService timers;
@@ -70,9 +72,11 @@ public final class RelayRouter {
       RelayNodeClient remote,
       NotificationBus bus,
       Clock clock,
-      @Qualifier("relayTimers") ScheduledExecutorService timers) {
+      @Qualifier("relayTimers") ScheduledExecutorService timers,
+      RelayTarget destination) {
     this.grants = grants;
     this.connections = connections;
+    this.destination = destination;
     this.nodes = nodes;
     this.remote = remote;
     this.clock = clock;
@@ -81,8 +85,13 @@ public final class RelayRouter {
     bus.subscribe("environment_archived", ignored -> reviewActive(), this::reviewActive);
   }
 
-  public Issued issueBrowser(BrowserSource source, UUID space, UUID target, String key) {
-    return grants.issueBrowser(source, space, target, key);
+  public Issued issueBrowser(
+      BrowserSource source, UUID space, UUID target, String key, FileIntent file) {
+    return grants.issueBrowser(source, space, target, key, file);
+  }
+
+  UUID registerTemp(Daemon authenticated, TempPublication report) {
+    return destination.register(authenticated, report);
   }
 
   public void serveDaemon(Daemon source, MuxStream stream) {
@@ -134,34 +143,34 @@ public final class RelayRouter {
 
   private record Open(String ticketRef, UUID targetEnvironmentId) {}
 
-  private record TargetOpen(
-      String ticketRef, String sourceKey, Daemon target, Operation operation, long expiresAt) {}
-
   private MuxTransport openPeer(Grant grant, Active activeRelay) throws IOException {
     Daemon target = grant.target();
     byte[] params =
         JSON.writeValueAsBytes(
-            new TargetOpen(
+            new RelayTarget.Open(
                 grant.ticketRef(),
                 grant.sourceKey(),
                 target,
                 grant.operation(),
-                grant.expiresAt()));
+                grant.expiresAt(),
+                grant.userId(),
+                grant.spaceId(),
+                grant.file()));
     var environment = new EnvironmentId(target.environmentId());
     ClusterOwnerRoute route = nodes.route(environment).orElse(null);
     for (int attempt = 0; attempt < 2 && route != null; attempt++) {
       if (route.local()) {
-        MuxStream stream = connections.open(target, params);
-        if (stream != null) {
-          if (!activeRelay.attach(stream)) {
+        RelayTarget.Opened opened = destination.open(target, params);
+        if (opened != null) {
+          if (!activeRelay.attach(opened)) {
             return null;
           }
-          var timeout = timers.schedule(() -> RelayBridge.close(stream), 10, TimeUnit.SECONDS);
+          var timeout = timers.schedule(() -> RelayBridge.close(opened), 10, TimeUnit.SECONDS);
           try {
-            if (stream.awaitAcknowledgment().length != 0) {
+            if (opened.stream().awaitAcknowledgment().length != 0) {
               throw new IOException("Unexpected relay acknowledgement");
             }
-            return stream;
+            return opened;
           } finally {
             timeout.cancel(false);
           }

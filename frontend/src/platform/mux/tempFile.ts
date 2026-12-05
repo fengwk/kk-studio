@@ -14,6 +14,15 @@ export class TempFileError extends Error {
   }
 }
 
+/** A ticket request binds an upload (or status query) to one placement, or a read to a receipt. */
+export type TempFileIntent = { chatSpaceId: string } & (
+  | { mode: 'read'; receiptId: string }
+  | ({ mode: 'upload'; environmentId: string; cwd: string; operationId: string } & (
+      | { sessionId: string; createRequestHash?: never }
+      | { createRequestHash: string; sessionId?: never }
+    ))
+)
+
 type Progress = (sent: number, total: number) => void
 
 type Reply = { status: string; receiptId?: string; size?: number; sha256?: string }

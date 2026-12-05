@@ -80,6 +80,8 @@ describe('ApplicationEventManager', () => {
     vi.restoreAllMocks()
   })
 
+  const intent = { mode: 'upload', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A, cwd: '/repo', operationId: CLAIM_A, sessionId: DAEMON_A } as const
+
   it('requests and opens a relay ticket on the active application event channel', async () => {
     const harness = new FakeApplicationEventChannelHarness()
     const relaySession = { close: vi.fn() } as unknown as MuxSession
@@ -95,10 +97,10 @@ describe('ApplicationEventManager', () => {
     manager.connect()
     const channel = harness.openLatest()
     connectLatest(channel)
-    const pending = manager.openRelay(ENVIRONMENT_A, VIEW_A)
+    const pending = manager.openRelay(intent)
     const [request] = channel.sentMessages()
     expect(request).toMatchObject({
-      type: 'relay-ticket', environmentId: ENVIRONMENT_A, chatSpaceId: VIEW_A,
+      type: 'relay-ticket', ...intent,
       publicKey: relayPublicKey,
     })
     if (request.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
@@ -116,14 +118,14 @@ describe('ApplicationEventManager', () => {
     const { manager, harness } = setup()
     const channel = harness.openLatest()
     connectLatest(channel)
-    const denied = manager.openRelay(ENVIRONMENT_A)
+    const denied = manager.openRelay(intent)
     const request = channel.sentMessages().at(-1)
     if (request?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
-    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId })
-    await expect(denied).rejects.toThrow('relay ticket was denied')
+    channel.emitServer({ type: 'relay-ticket-result', requestId: request.requestId, status: 'OFFLINE' })
+    await expect(denied).rejects.toMatchObject({ status: 'OFFLINE' })
     expect(channel.sentMessages()).toHaveLength(1)
 
-    const mismatched = manager.openRelay(ENVIRONMENT_A)
+    const mismatched = manager.openRelay(intent)
     const mismatchRequest = channel.sentMessages().at(-1)
     if (mismatchRequest?.type !== 'relay-ticket') throw new Error('expected a relay ticket request')
     channel.emitServer({
@@ -135,7 +137,7 @@ describe('ApplicationEventManager', () => {
     })
     await expect(mismatched).rejects.toThrow('relay ticket target did not match the request')
 
-    const disconnected = manager.openRelay(ENVIRONMENT_A)
+    const disconnected = manager.openRelay(intent)
     manager.disconnect()
     await expect(disconnected).rejects.toThrow('application event connection closed')
     expect(channel.sentMessages()).toHaveLength(3)
@@ -146,7 +148,7 @@ describe('ApplicationEventManager', () => {
     const { manager, harness } = setup()
     const channel = harness.openLatest()
     connectLatest(channel)
-    const pending = manager.openRelay(ENVIRONMENT_A)
+    const pending = manager.openRelay(intent)
     const rejected = expect(pending).rejects.toThrow('relay ticket request timed out')
     await vi.advanceTimersByTimeAsync(15_000)
     await rejected

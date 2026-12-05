@@ -178,6 +178,18 @@ func TestRelayTicketReplayIsRejected(t *testing.T) {
 	}
 }
 
+func echoRelayFile(_ context.Context, stream *mux.Stream, _ relayRequest) {
+	if stream.Priority() != 2 || len(stream.Params()) != 0 || stream.Accept(nil) != nil {
+		_ = stream.Reset(mux.RefusedStream)
+		return
+	}
+	if _, err := io.Copy(stream, stream); err != nil {
+		_ = stream.Reset(mux.InternalError)
+		return
+	}
+	_ = stream.CloseWrite()
+}
+
 func relayTestKey(t *testing.T) noise.DHKey {
 	t.Helper()
 	key, err := noise.DH25519.GenerateKeypair(rand.Reader)
@@ -228,6 +240,6 @@ func relayTestOuter(t *testing.T, ctx context.Context, left, right net.Conn) (*m
 func acceptRelayForTest(ctx context.Context, studio *mux.Session, key noise.DHKey, request relayRequest) {
 	stream, err := studio.AcceptStream(ctx)
 	if err == nil {
-		serveRelayOpen(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation)
+		serveRelay(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation, echoRelayFile)
 	}
 }
