@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { buildThreadTimeline } from '@/features/thread/runtime/thread-timeline/thread-timeline-builder'
 import { UserMessageBlock } from '@/features/thread/runtime/thread-panel/messages/UserMessageBlock'
@@ -105,15 +105,34 @@ describe('UserMessageBlock ordered contents', () => {
     const receiptId = '77777777-7777-4777-8777-777777777777'
     const openRelay = vi.fn().mockRejectedValue(new TempFileError('EXPIRED'))
     const events = { openRelay } as unknown as ApplicationEventManager
-    render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events }}>
+    render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive: async () => null }}>
       <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'draft.png', relativePath: '.kk-studio/temp/a/draft.png' }])} />
     </TempAttachmentContext.Provider>)
     const download = screen.getByRole('button', { name: /draft\.png/ })
     fireEvent.click(download)
-    expect(openRelay).toHaveBeenCalledWith({ mode: 'read', receiptId, chatSpaceId: 'space' })
+    await waitFor(() => expect(openRelay).toHaveBeenCalledWith({ mode: 'read', receiptId, chatSpaceId: 'space' }))
     expect(await screen.findByText('资源不可用')).toBeInTheDocument()
     expect(download).toBeDisabled()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
+  })
+
+  it('downloads archived history through the Session and never opens a host relay', async () => {
+    const receiptId = '77777777-7777-4777-8777-777777777777'
+    const openRelay = vi.fn()
+    const events = { openRelay } as unknown as ApplicationEventManager
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const readArchive = vi.fn().mockResolvedValue(new Blob(['saved']))
+    try {
+      render(<TempAttachmentContext.Provider value={{ chatSpaceId: 'space', events, archive: vi.fn(), readArchive }}>
+        <UserMessageBlock message={message([{ type: 'temp_file', receiptId, name: 'saved.txt', relativePath: '.kk-studio/temp/a/saved.txt' }])} />
+      </TempAttachmentContext.Provider>)
+      fireEvent.click(screen.getByRole('button', { name: /saved\.txt/ }))
+      await waitFor(() => expect(click).toHaveBeenCalledOnce())
+      expect(readArchive).toHaveBeenCalledWith(receiptId, expect.any(AbortSignal))
+      expect(openRelay).not.toHaveBeenCalled()
+    } finally {
+      click.mockRestore()
+    }
   })
 
   // 无资源的纯文本展示模型无需构造内容数组，空文本不制造空块。

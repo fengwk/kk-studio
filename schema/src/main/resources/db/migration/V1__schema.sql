@@ -934,6 +934,16 @@ comment on column session_blob_ref.created_at is '引用创建时间（timestamp
 
 comment on index idx_session_blob_ref_blob is '按 blob 反向枚举持有它的 Session（深删除与对账）';
 
+-- A saved Temp attachment survives expiration of its upload receipt, but not its Blob hold.
+create table session_temp_archive (
+    session_id  uuid not null,
+    receipt_id  uuid not null,
+    blob_id     uuid not null,
+    primary key (session_id, receipt_id),
+    foreign key (session_id, blob_id) references session_blob_ref (session_id, blob_id) on delete cascade
+);
+create index idx_session_temp_archive_ref on session_temp_archive (session_id, blob_id);
+
 -- 3. Personal catalog and plugin storage
 
 create table provider (

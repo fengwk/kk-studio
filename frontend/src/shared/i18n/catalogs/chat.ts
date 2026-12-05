@@ -811,6 +811,14 @@ export const chatCatalog = {
     'en-US': 'Download {{name}}',
     'zh-CN': '下载 {{name}}',
   },
+  'ai.runtime.message.saveResource': {
+    'en-US': 'Save to session',
+    'zh-CN': '保存到会话',
+  },
+  'ai.runtime.message.resourceSaved': {
+    'en-US': 'Saved to session',
+    'zh-CN': '已保存到会话',
+  },
   'ai.runtime.message.resourceUnavailable': {
     'en-US': 'Resource unavailable',
     'zh-CN': '资源不可用',

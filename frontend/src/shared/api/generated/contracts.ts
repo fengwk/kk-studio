@@ -2744,6 +2744,11 @@ export interface SystemSettingsUpdateDTO {
   expectedVersion: string
 }
 
+/** Java：fun.fengwk.kkstudio.web.daemon.TempAttachmentArchiveController.ArchiveStatus */
+export interface TempAttachmentArchiveControllerArchiveStatus {
+  blobId?: string | null
+}
+
 /** Java：fun.fengwk.kkstudio.harness.api.command.ThreadCommandState */
 export type ThreadCommandState =
   | 'QUEUED'
@@ -3157,6 +3162,15 @@ export interface ApiRoutes {
     path: { spaceId: string }
     response: ChatSpaceMemberDTO[]
   }
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': {
+    path: { blobId: string; sessionId: string; spaceId: string }
+    response: Blob
+    responseType: 'blob'
+  }
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
+    path: { receiptId: string; sessionId: string; spaceId: string }
+    response: TempAttachmentArchiveControllerArchiveStatus
+  }
   'GET /api/chat-spaces/{spaceId}/tree': {
     path: { spaceId: string }
     response: ChatSpaceTreeDTO
@@ -3401,6 +3415,10 @@ export interface ApiRoutes {
     path: { spaceId: string }
     body: ChatSpaceGroupCreateDTO
     response: ChatSpaceGroupCreatedDTO
+  }
+  'POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive': {
+    path: { receiptId: string; sessionId: string; spaceId: string }
+    response: TempAttachmentArchiveControllerArchiveStatus
   }
   'POST /api/daemon/bind': {
     response: EnvironmentBindResponseDTO
@@ -3683,6 +3701,7 @@ export interface ApiRoutes {
 }
 
 export const API_RESPONSE_TYPES: Partial<Record<keyof ApiRoutes, 'text' | 'blob'>> = {
+  'GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download': 'blob',
   'GET /api/harness/sessions/{sessionId}/resources/{resourceId}': 'blob',
   'GET /api/platform/environments/{environmentId}/install-script': 'text',
   'GET /api/platform/environments/{environmentId}/uninstall-script': 'text',

@@ -1,5 +1,6 @@
 package fun.fengwk.kkstudio.web.daemon;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -9,15 +10,25 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
+import tools.jackson.databind.ObjectMapper;
 
 import fun.fengwk.kkstudio.platform.environment.RegistrationTokens;
 import fun.fengwk.kkstudio.platform.settings.StudioNoiseKeys;
 import fun.fengwk.kkstudio.web.WebAccountTestFixture;
 import fun.fengwk.kkstudio.web.WebPostgresTestSupport;
+import fun.fengwk.kkstudio.web.storage.WebStorageS3TestConfiguration;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.UUID;
@@ -26,10 +37,20 @@ import java.util.function.BooleanSupplier;
 
 /** The browser and Daemon use production WebSockets; the Temp row is committed by real S2. */
 @EnabledIfEnvironmentVariable(named = "KK_TEMP_INTEROP", matches = "1")
+@Import(WebStorageS3TestConfiguration.class)
+@TestPropertySource(
+    properties = {
+      "kk-studio.storage.s3.endpoint=http://minio.example.local:9000",
+      "kk-studio.storage.s3.region=us-east-1",
+      "kk-studio.storage.s3.bucket=test-bucket",
+      "kk-studio.storage.s3.access-key=local-test-access-key",
+      "kk-studio.storage.s3.secret-key=local-test-secret-key"
+    })
 class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
   @LocalServerPort private int port;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private StudioNoiseKeys noise;
+  @Autowired private ObjectMapper json;
 
   @Test
   void transfersAndReconcilesTempThroughProductionEndpoints(@TempDir Path files) throws Exception {
@@ -121,7 +142,41 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
               .resolve(receipt.toString());
       assertTrue(Files.isRegularFile(entry.resolve("attachment.txt")));
       assertFalse(Files.exists(entry.resolve("attachment.txt.part")));
-      Files.delete(entry.resolve("attachment.txt"));
+      Path attachment = entry.resolve("attachment.txt");
+      byte[] original = Files.readAllBytes(attachment);
+      String sessionPath = "/api/chat-spaces/" + space + "/sessions/" + session;
+      String archivePath = sessionPath + "/temp-attachments/" + receipt + "/archive";
+      String cookie = browser.get("KK_TEMP_INTEROP_COOKIE");
+      UUID blob;
+      try (var http = HttpClient.newHttpClient()) {
+        assertEquals(403, request(http, origin, cookie, "POST", archivePath).statusCode());
+        // This test isolates the archive path from send admission, which owns this update.
+        jdbc.update(
+            "update storage_upload set consumed_at = statement_timestamp() where id = ?", receipt);
+        byte[] changed = original.clone();
+        changed[0] ^= 1;
+        Files.write(attachment, changed);
+        assertEquals(409, request(http, origin, cookie, "POST", archivePath).statusCode());
+        assertEquals(
+            0,
+            jdbc.queryForObject(
+                "select count(*) from session_blob_ref where session_id = ?",
+                Integer.class,
+                session));
+        Files.write(attachment, original);
+        var saved = request(http, origin, cookie, "POST", archivePath);
+        assertEquals(
+            200, saved.statusCode(), () -> new String(saved.body(), StandardCharsets.UTF_8));
+        blob = UUID.fromString(json.readTree(saved.body()).get("blobId").asString());
+        assertEquals(
+            1,
+            jdbc.queryForObject(
+                "select count(*) from session_blob_ref where session_id = ? and blob_id = ?",
+                Integer.class,
+                session,
+                blob));
+      }
+      Files.delete(attachment);
       runBrowser(root, files, browser, "removed", receipt.toString());
       Files.writeString(release, "release");
       assertTrue(managed.process().waitFor(10, TimeUnit.SECONDS));
@@ -129,10 +184,46 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       await(() -> !isReady(environment), "wait for daemon to go offline");
       runBrowser(root, files, browser, "offline", receipt.toString());
       jdbc.update(
-          "update storage_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute' where id = ?",
+          "update storage_upload set created_at = statement_timestamp() - interval '2 minutes', expires_at = statement_timestamp() - interval '1 minute', consumed_at = statement_timestamp() - interval '90 seconds' where id = ?",
           receipt);
       runBrowser(root, files, browser, "expired", receipt.toString());
+      jdbc.update("delete from storage_upload where id = ?", receipt);
+      try (var http = HttpClient.newHttpClient()) {
+        var download =
+            request(http, origin, cookie, "GET", sessionPath + "/blobs/" + blob + "/download");
+        assertEquals(200, download.statusCode());
+        assertArrayEquals(original, download.body());
+        var wrongSession =
+            request(
+                http,
+                origin,
+                cookie,
+                "GET",
+                "/api/chat-spaces/"
+                    + otherSpace
+                    + "/sessions/"
+                    + otherSession
+                    + "/blobs/"
+                    + blob
+                    + "/download");
+        assertEquals(404, wrongSession.statusCode());
+        var replay = request(http, origin, cookie, "POST", archivePath);
+        assertEquals(200, replay.statusCode());
+        assertEquals(blob.toString(), json.readTree(replay.body()).get("blobId").asString());
+      }
     }
+  }
+
+  private static HttpResponse<byte[]> request(
+      HttpClient http, String origin, String cookie, String method, String path) throws Exception {
+    var input =
+        HttpRequest.newBuilder(URI.create(origin + path))
+            .timeout(Duration.ofSeconds(20))
+            .header("Cookie", cookie)
+            .header("Origin", origin)
+            .method(method, HttpRequest.BodyPublishers.noBody())
+            .build();
+    return http.send(input, HttpResponse.BodyHandlers.ofByteArray());
   }
 
   private boolean isReady(UUID environment) {

@@ -27,13 +27,14 @@ import { bindTempAttachmentUpload } from '@/features/thread/composer/temp-attach
 import { hasMessageContent } from '@/features/thread/composer/composer-parts'
 import type { PaneRendererProps } from '@/features/workspace/pane-target'
 import { workspaceKeys } from '@/features/workspace/queries'
-import { isNotFoundError, request } from '@/shared/api/client'
+import { ApiError, isNotFoundError, request } from '@/shared/api/client'
 import { getBuiltinModelSelection } from '@/shared/api/contracts/ai-runtime'
 import type { EnvironmentSummaryDTO, WorkspaceFolderDTO, WorkspaceTreeDTO } from '@/shared/api/generated/contracts'
 import { useApplicationEvents } from '@/shared/app-events'
 import { ConflictPresenter } from '@/shared/conflict/ConflictPresenter'
 import { useI18n } from '@/shared/i18n'
 import { queryKeys } from '@/shared/lib/query-keys'
+import { TempFileError } from '@/platform/mux/tempFile'
 import { Button } from '@/shared/ui/controls/Button'
 import { Select } from '@/shared/ui/controls/Select'
 import { hasActiveUiOverlay, isExternalFocusedElement, usePaneFocusIntentGuard } from './pane-focus-guard'
@@ -45,16 +46,33 @@ type Props = PaneRendererProps<{ kind: 'thread'; threadId: string }>
 const emptyEnvironments: EnvironmentSummaryDTO[] = []
 
 export function ThreadPaneRenderer(props: Props) {
-  const events = useApplicationEvents()
-  const chatSpaceId = props.space.id
-  const access = useMemo(() => ({ events, chatSpaceId }), [events, chatSpaceId])
-  return <TempAttachmentContext.Provider value={access}>
-    <LoadedPane key={`${chatSpaceId}:${props.target.threadId}`} {...props} />
-  </TempAttachmentContext.Provider>
+  return <LoadedPane key={`${props.space.id}:${props.target.threadId}`} {...props} />
 }
 
 function LoadedPane(props: Props) {
   const projection = useThreadProjection(props.target.threadId)
+  const events = useApplicationEvents()
+  const chatSpaceId = props.space.id
+  const sessionId = projection.sessionId
+  const access = useMemo(() => sessionId ? {
+    events, chatSpaceId,
+    async archive(receiptId: string, signal: AbortSignal) {
+      try {
+        await request('POST /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
+          { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal, timeoutMs: 240_000 })
+      } catch (error) {
+        if (error instanceof ApiError && error.reason === 'ENVIRONMENT_OFFLINE') throw new TempFileError('OFFLINE')
+        if (isNotFoundError(error)) throw new TempFileError('UNAVAILABLE')
+        throw error
+      }
+    },
+    async readArchive(receiptId: string, signal: AbortSignal) {
+      const { blobId } = await request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/temp-attachments/{receiptId}/archive',
+        { path: { spaceId: chatSpaceId, sessionId, receiptId } }, { signal })
+      return blobId ? request('GET /api/chat-spaces/{spaceId}/sessions/{sessionId}/blobs/{blobId}/download',
+        { path: { spaceId: chatSpaceId, sessionId, blobId } }, { signal }) : null
+    },
+  } : null, [events, chatSpaceId, sessionId])
   const rootRef = useRef<HTMLDivElement>(null)
   const environments = useQuery({
     queryKey: queryKeys.environments.summaries,
@@ -79,10 +97,11 @@ function LoadedPane(props: Props) {
     }
   }, [focusIntent?.token, onConsumeFocusIntent, projection.isRoot, unavailable])
 
-  if (editableRoot) {
-    return <RootPane {...props} projection={projection} environments={environments} rootRef={rootRef} />
-  }
-  return <ReadOnlyPane projection={projection} environments={environments} onUnsentChange={props.onUnsentChange} />
+  return <TempAttachmentContext.Provider value={access}>
+    {editableRoot
+      ? <RootPane {...props} projection={projection} environments={environments} rootRef={rootRef} />
+      : <ReadOnlyPane projection={projection} environments={environments} onUnsentChange={props.onUnsentChange} />}
+  </TempAttachmentContext.Provider>
 }
 
 function ReadOnlyPane({ projection, environments, onUnsentChange }: {

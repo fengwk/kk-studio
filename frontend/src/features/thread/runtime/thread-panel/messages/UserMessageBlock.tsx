@@ -13,7 +13,7 @@ export function UserMessageBlock({ message }: { message: TextDialogueMessage }) 
         ) : (
           <div className="thread-user-attachments" key={index}>
             {content.attachment.tempReceiptId
-              ? <TempAttachmentChip name={content.attachment.name} receiptId={content.attachment.tempReceiptId} />
+              ? <TempAttachmentChip key={content.attachment.tempReceiptId} name={content.attachment.name} receiptId={content.attachment.tempReceiptId} />
               : <ResourceAttachmentChip attachment={content.attachment} />}
           </div>
         ),
