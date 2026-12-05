@@ -1,6 +1,6 @@
 import {
   decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType,
-  FRAME_HEADER_SIZE, MAX_DATA_PAYLOAD_SIZE, MAX_RECORD_BODY_SIZE, RecordDecoder,
+  FRAME_HEADER_SIZE, isOpenName, MAX_DATA_PAYLOAD_SIZE, MAX_RECORD_BODY_SIZE, RecordDecoder, utf8Decoder,
 } from './frame'
 import type { Frame } from './frame'
 import { NoiseHandshake } from './noise'
@@ -11,7 +11,7 @@ const CONNECTION_WINDOW = 1_048_576
 const MAX_WINDOW = 0x7fff_ffff
 const NOISE_TAG_SIZE = 16
 const MAX_STREAM_ID = 0xffff_ffff
-const MAX_PEER_STREAMS = 128
+const MAX_STREAMS_PER_SIDE = 128
 const MAX_CONTROL = 1024
 const NEGOTIATION_TIMEOUT = 10_000
 const PING_INTERVAL = 15_000
@@ -19,7 +19,6 @@ const RECEIVE_TIMEOUT = 45_000
 const DRAIN_TIMEOUT = 30_000
 const EMPTY = new Uint8Array()
 const encoder = new TextEncoder()
-const decoder = new TextDecoder('utf-8', { ignoreBOM: true })
 
 export interface MuxTransport {
   /** Send one record. Do not resolve until another record can be submitted. */
@@ -58,6 +57,7 @@ export type MuxSessionOptions = Profile & {
 }
 
 export interface MuxStream extends AsyncIterable<Uint8Array> {
+  /** Zero until a local OPEN is submitted to the carrier. */
   readonly id: number
   readonly type: string
   readonly priority: number
@@ -76,7 +76,7 @@ export interface MuxIncomingStream extends MuxStream {
 }
 
 export class MuxError extends Error {
-  constructor(readonly code: ErrorCode, message: string) {
+  constructor(readonly code: number, message: string) {
     super(message)
     this.name = 'MuxError'
   }
@@ -127,6 +127,7 @@ class Stream implements MuxIncomingStream {
   finishing?: ReturnType<typeof deferred<void>>
   sendWindow = STREAM_WINDOW
   receiveWindow = STREAM_WINDOW
+  acceptQueued = false
   acknowledged = false
   sentFin = false
   receivedFin = false
@@ -136,7 +137,7 @@ class Stream implements MuxIncomingStream {
   private readers: ReturnType<typeof deferred<Uint8Array | undefined>>[] = []
 
   constructor(
-    readonly id: number,
+    public id: number,
     readonly type: string,
     readonly params: Uint8Array,
     readonly priority: number,
@@ -234,7 +235,10 @@ class Stream implements MuxIncomingStream {
   }
 }
 
-type Outbound = { bytes: Uint8Array; beforeSend?: () => void } | { frame: Frame; beforeSend?: () => void }
+type Outbound =
+  | { bytes: Uint8Array }
+  | { frame: Frame; beforeSend?: () => void }
+  | { open: Stream; payload: Uint8Array }
 type Phase = 'handshake' | 'auth' | 'ready' | 'closing' | 'closed'
 
 export class MuxSession {
@@ -250,10 +254,10 @@ export class MuxSession {
   private readonly authenticate?: Authenticate
   private authPayload?: Uint8Array
   private peerKey?: Uint8Array
-  private readonly control: Outbound[] = []
+  private control: Outbound[] = []
   private readonly credits = new Map<number, Frame>()
   private readonly streams = new Map<number, Stream>()
-  private readonly peerIdRanges: Array<{ first: number; last: number }> = []
+  private readonly pendingOpens = new Set<Stream>()
   private readonly lastScheduled = [0, 0, 0]
   private phase: Phase
   private handshake?: NoiseHandshake
@@ -268,11 +272,12 @@ export class MuxSession {
   private lastPeerId = 0
   private lastAccepted = 0
   private peerStreams = 0
-  private nextId: number
+  private localStreams = 0
+  private pingQueued = false
   private lastLocalId = 0
   private sendWindow = CONNECTION_WINDOW
   private receiveWindow = CONNECTION_WINDOW
-  private peerGoAway?: number
+  private peerGoAway?: { lastId: number; error: MuxError }
   private localGoAway?: MuxError
   private terminal?: MuxError
   private pumping = false
@@ -283,7 +288,6 @@ export class MuxSession {
     this.onStream = options.onStream
     this.clock = options.clock ?? systemClock
     this.lastReceived = this.lastSent = this.clock.now()
-    this.nextId = options.initiator ? 1 : 2
     if (options.profile === 'noise') {
       this.phase = 'handshake'
       this.phaseDeadline = this.clock.now() + NEGOTIATION_TIMEOUT
@@ -307,27 +311,28 @@ export class MuxSession {
     if (this.phase !== 'ready' || this.localGoAway || this.peerGoAway !== undefined) {
       throw new MuxError(ErrorCode.REFUSED_STREAM, 'Session is not accepting new streams')
     }
-    if (this.nextId > MAX_STREAM_ID) {
+    if (this.localStreams >= MAX_STREAMS_PER_SIDE) {
+      throw new MuxError(ErrorCode.TOO_MANY_STREAMS, 'Local stream limit reached')
+    }
+    if (this.nextStreamId(true) > MAX_STREAM_ID) {
       this.goAway(ErrorCode.NO_ERROR, 'Stream IDs exhausted')
       throw new MuxError(ErrorCode.REFUSED_STREAM, 'Stream IDs exhausted')
     }
-    if (!/^[\x20-\x7e]{1,255}$/.test(type)) throw new TypeError('Invalid stream type')
+    if (!isOpenName(type)) throw new TypeError('Invalid stream type')
     const payload = new Uint8Array(1 + type.length + params.length)
     payload[0] = type.length
     payload.set(encoder.encode(type), 1)
     payload.set(params, 1 + type.length)
-    const open = frame(FrameType.OPEN, this.nextId, payload, priority)
-    this.validateOutgoing(open)
-    const stream = this.makeStream(open.streamId, type, params, priority, true)
-    this.nextId += 2
-    this.enqueue({ frame: open, beforeSend: () => { this.lastLocalId = open.streamId } })
+    this.validateOutgoing(frame(FrameType.OPEN, this.nextStreamId(true), payload, priority))
+    const stream = this.makeStream(0, type, params, priority, true)
+    this.enqueue({ open: stream, payload })
     return stream
   }
 
   /** Feed bytes in carrier order, irrespective of carrier message boundaries. */
   receive(chunk: Uint8Array): void {
     if (this.phase === 'closed' || this.phase === 'closing') return
-    if (this.negotiationExpired()) return
+    if (this.expired()) return
     try {
       for (const record of this.records.push(chunk)) {
         if (this.phase === 'handshake') {
@@ -353,7 +358,8 @@ export class MuxSession {
 
   /** Report a disconnection or close the transport immediately. */
   close(): void {
-    this.finish(this.terminal ?? this.localGoAway ?? new MuxError(ErrorCode.STREAM_CLOSED, 'Transport closed'))
+    this.finish(this.terminal ?? this.peerGoAway?.error ?? this.localGoAway ??
+      new MuxError(ErrorCode.STREAM_CLOSED, 'Transport closed'))
   }
 
   goAway(code = ErrorCode.NO_ERROR, reason = ''): void {
@@ -367,6 +373,7 @@ export class MuxSession {
     }
     this.localGoAway = error
     this.drainDeadline = this.clock.now() + DRAIN_TIMEOUT
+    this.refusePendingOpens()
     this.enqueue({ frame: message })
     for (const stream of this.streams.values()) {
       if (!stream.local && !stream.acknowledged) this.resetStream(stream, ErrorCode.REFUSED_STREAM, '')
@@ -404,7 +411,7 @@ export class MuxSession {
       void Promise.resolve().then(() => {
         if (this.phase === 'auth') return authenticate(message.payload, peerKey)
       }).then(ack => {
-        if (this.phase !== 'auth' || this.negotiationExpired()) return
+        if (this.phase !== 'auth' || this.expired()) return
         if (ack == null) {
           this.abort(new MuxError(ErrorCode.UNAUTHORIZED, 'Authentication rejected'))
           return
@@ -413,7 +420,9 @@ export class MuxSession {
         this.validateOutgoing(reply)
         this.enqueue({ frame: reply, beforeSend: () => this.markReady(EMPTY) })
       }).catch(() => {
-        if (this.phase === 'auth') this.abort(new MuxError(ErrorCode.UNAUTHORIZED, 'Authentication failed'))
+        if (this.phase === 'auth' && !this.expired()) {
+          this.abort(new MuxError(ErrorCode.UNAUTHORIZED, 'Authentication failed'))
+        }
       })
     } else {
       throw new MuxError(ErrorCode.PROTOCOL_ERROR, 'Unexpected frame before authentication')
@@ -454,10 +463,10 @@ export class MuxSession {
       this.wake()
       return
     }
-    const stream = this.streams.get(streamId)
-    if (!this.wasOpened(streamId)) {
+    if (streamId > (this.isLocal(streamId) ? this.lastLocalId : this.lastPeerId)) {
       throw new MuxError(ErrorCode.PROTOCOL_ERROR, 'Frame for an unopened stream')
     }
+    const stream = this.streams.get(streamId)
     if (type === FrameType.DATA) {
       this.receiveData(message, stream)
     } else if (stream) {
@@ -476,7 +485,7 @@ export class MuxSession {
           this.releaseIfFinished(stream)
           break
         case FrameType.RST:
-          this.drop(stream, new MuxError(uint32(payload), decoder.decode(payload.subarray(4))))
+          this.drop(stream, new MuxError(uint32(payload), utf8Decoder.decode(payload.subarray(4))))
           break
         case FrameType.WINDOW_UPDATE:
           stream.sendWindow = this.increaseWindow(stream.sendWindow, uint32(payload))
@@ -489,26 +498,26 @@ export class MuxSession {
   private receiveGoAway(payload: Uint8Array): void {
     const lastId = uint32(payload)
     if ((lastId !== 0 && (!this.isLocal(lastId) || lastId > this.lastLocalId)) ||
-        (this.peerGoAway !== undefined && lastId > this.peerGoAway)) {
+        (this.peerGoAway && lastId > this.peerGoAway.lastId)) {
       throw new MuxError(ErrorCode.PROTOCOL_ERROR, 'Invalid GOAWAY stream ID')
     }
+    const error = new MuxError(uint32(payload, 4), utf8Decoder.decode(payload.subarray(8)))
     if (this.phase === 'auth') {
-      this.finish(new MuxError(uint32(payload, 4), decoder.decode(payload.subarray(8))))
+      this.finish(error)
       return
     }
-    this.peerGoAway = lastId
+    this.peerGoAway = { lastId, error }
+    this.refusePendingOpens()
     for (const stream of this.streams.values()) {
       if (stream.local && stream.id > lastId) {
         this.drop(stream, new MuxError(ErrorCode.REFUSED_STREAM, 'Stream was not processed before GOAWAY'))
       }
     }
-    // Do not send queued OPENs outside the peer's cutoff.
-    for (let i = this.control.length - 1; i >= 0; i--) {
-      const entry = this.control[i]
-      if ('frame' in entry && this.isLocal(entry.frame.streamId) && entry.frame.streamId > lastId) {
-        this.control.splice(i, 1)
-        this.credits.delete(entry.frame.streamId)
-      }
+  }
+
+  private refusePendingOpens(): void {
+    for (const stream of this.pendingOpens) {
+      this.drop(stream, new MuxError(ErrorCode.REFUSED_STREAM, 'Stream was not opened before GOAWAY'))
     }
   }
 
@@ -516,39 +525,26 @@ export class MuxSession {
     return id % 2 === (this.initiator ? 1 : 0)
   }
 
-  private wasOpened(id: number): boolean {
-    if (this.isLocal(id)) return id <= this.lastLocalId
-    // A peer may skip IDs. Keep ranges so the common sequential case uses constant space.
-    let left = 0
-    let right = this.peerIdRanges.length
-    while (left < right) {
-      const middle = Math.floor((left + right) / 2)
-      const range = this.peerIdRanges[middle]
-      if (id < range.first) right = middle
-      else if (id > range.last) left = middle + 1
-      else return true
-    }
-    return false
+  private nextStreamId(local: boolean): number {
+    const last = local ? this.lastLocalId : this.lastPeerId
+    return last ? last + 2 : local === this.initiator ? 1 : 2
   }
 
   private receiveOpen(message: Frame): void {
     const { streamId, payload, priority } = message
-    if (this.isLocal(streamId) || streamId <= this.lastPeerId) {
+    if (streamId !== this.nextStreamId(false)) {
       throw new MuxError(ErrorCode.PROTOCOL_ERROR, 'Invalid peer stream ID')
     }
     this.lastPeerId = streamId
-    const range = this.peerIdRanges.at(-1)
-    if (range && streamId === range.last + 2) range.last = streamId
-    else this.peerIdRanges.push({ first: streamId, last: streamId })
     const listener = this.onStream
-    if (this.localGoAway || this.peerStreams >= MAX_PEER_STREAMS || !listener) {
-      const code = this.localGoAway ? ErrorCode.REFUSED_STREAM : this.peerStreams >= MAX_PEER_STREAMS
+    if (this.localGoAway || this.peerStreams >= MAX_STREAMS_PER_SIDE || !listener) {
+      const code = this.localGoAway ? ErrorCode.REFUSED_STREAM : this.peerStreams >= MAX_STREAMS_PER_SIDE
         ? ErrorCode.TOO_MANY_STREAMS : ErrorCode.UNSUPPORTED_STREAM_TYPE
       this.enqueue({ frame: frame(FrameType.RST, streamId, fields([code])) })
       return
     }
     const nameEnd = payload[0] + 1
-    const stream = this.makeStream(streamId, decoder.decode(payload.subarray(1, nameEnd)),
+    const stream = this.makeStream(streamId, utf8Decoder.decode(payload.subarray(1, nameEnd)),
       payload.slice(nameEnd), priority, false)
     try {
       void Promise.resolve(listener(stream)).catch(() => stream.reset(ErrorCode.INTERNAL_ERROR))
@@ -578,33 +574,51 @@ export class MuxSession {
       consumed: (stream, size) => { if (this.streams.has(stream.id)) this.credit(stream.id, size) },
       wake: () => this.wake(),
     })
-    this.streams.set(id, stream)
-    if (!local) this.peerStreams++
+    if (local) {
+      this.pendingOpens.add(stream)
+      this.localStreams++
+    } else {
+      this.streams.set(id, stream)
+      this.peerStreams++
+    }
     return stream
   }
 
   private acceptStream(stream: Stream, params: Uint8Array): void {
-    if (stream.local || stream.acknowledged || !this.streams.has(stream.id)) {
+    if (stream.local || stream.acceptQueued || !this.streams.has(stream.id)) {
       throw new MuxError(ErrorCode.STREAM_CLOSED, 'Cannot accept stream')
     }
     const ack = frame(FrameType.OPEN_ACK, stream.id, params.slice())
     this.validateOutgoing(ack)
-    this.lastAccepted = Math.max(this.lastAccepted, stream.id)
-    this.enqueue({ frame: ack })
-    if (this.streams.has(stream.id)) stream.acknowledge(ack.payload.slice())
+    stream.acceptQueued = true
+    this.enqueue({ frame: ack, beforeSend: () => {
+      this.lastAccepted = Math.max(this.lastAccepted, stream.id)
+      stream.acknowledge(ack.payload.slice())
+    } })
   }
 
   private resetStream(stream: Stream, code: ErrorCode, reason: string): void {
+    if (!stream.id) {
+      this.drop(stream, new MuxError(code, reason))
+      return
+    }
     if (!this.streams.has(stream.id)) return
     const reset = frame(FrameType.RST, stream.id, fields([code], encoder.encode(reason)))
     this.validateOutgoing(reset)
-    this.enqueue({ frame: reset })
     this.drop(stream, new MuxError(code, reason))
+    this.enqueue({ frame: reset })
   }
 
   private drop(stream: Stream, error?: MuxError): void {
-    if (!this.streams.delete(stream.id)) return
-    if (!stream.local) this.peerStreams--
+    if (!(stream.id ? this.streams.delete(stream.id) : this.pendingOpens.delete(stream))) return
+    if (error) {
+      // Do not send an OPEN, ACK or window credit for a stream cancelled before submission.
+      this.control = this.control.filter(entry => 'open' in entry ? entry.open !== stream :
+        !('frame' in entry && stream.id !== 0 && entry.frame.streamId === stream.id))
+      if (stream.id) this.credits.delete(stream.id)
+    }
+    if (stream.local) this.localStreams--
+    else this.peerStreams--
     if (error) stream.fail(error)
     this.wake()
   }
@@ -664,11 +678,35 @@ export class MuxSession {
           this.sendTerminal()
           break
         }
+        if (this.expired()) break
         const control = this.control.shift()
         if (control) {
-          const bytes = 'frame' in control ? this.record(control.frame) : control.bytes
-          control.beforeSend?.()
-          await this.send(bytes)
+          if ('open' in control) {
+            const { open, payload } = control
+            const id = this.nextStreamId(true)
+            if (id > MAX_STREAM_ID) {
+              this.goAway(ErrorCode.NO_ERROR, 'Stream IDs exhausted')
+              continue
+            }
+            const bytes = this.record(frame(FrameType.OPEN, id, payload, open.priority))
+            this.pendingOpens.delete(open)
+            open.id = this.lastLocalId = id
+            this.streams.set(id, open)
+            await this.send(bytes)
+          } else if ('bytes' in control) {
+            await this.send(control.bytes)
+          } else if (control.frame.type === FrameType.PING && control.frame.flags === 0) {
+            // Suppress a queued keepalive if the carrier became active before it could leave.
+            this.pingQueued = false
+            const send = this.clock.now() >= this.idleDeadline()
+              ? this.send(this.record(control.frame)) : undefined
+            this.armTimer()
+            await send
+          } else {
+            const bytes = this.record(control.frame)
+            control.beforeSend?.()
+            await this.send(bytes)
+          }
           continue
         }
         if (this.phase !== 'ready') break
@@ -681,10 +719,12 @@ export class MuxSession {
           }
         }
         if (ending) {
-          await this.send(this.record(frame(FrameType.FIN, ending.id)))
-          ending.sentFin = true
-          ending.finishing!.resolve()
-          this.releaseIfFinished(ending)
+          const stream = ending
+          await this.send(this.record(frame(FrameType.FIN, stream.id)), () => {
+            stream.sentFin = true
+            stream.finishing!.resolve()
+            this.releaseIfFinished(stream)
+          })
           continue
         }
         const stream = this.chooseData()
@@ -736,11 +776,13 @@ export class MuxSession {
     return encodeRecord(this.noise ? this.noise.encrypt(bytes) : bytes)
   }
 
-  private async send(bytes: Uint8Array): Promise<void> {
+  private async send(bytes: Uint8Array, submitted?: () => void): Promise<void> {
     this.lastSent = this.clock.now()
     this.sending = true
     try {
-      await this.transport.send(bytes)
+      const drain = this.transport.send(bytes)
+      submitted?.()
+      await drain
     } finally {
       this.sending = false
     }
@@ -752,12 +794,13 @@ export class MuxSession {
 
   private abort(error: MuxError): void {
     if (this.phase === 'closed' || this.phase === 'closing') return
-    if (this.phase === 'handshake' || (this.sending && error.code === ErrorCode.TIMEOUT)) {
+    if (this.phase === 'handshake') {
       this.finish(error)
       return
     }
     this.phase = 'closing'
     this.terminal = error
+    for (const stream of this.pendingOpens) this.drop(stream, error)
     for (const stream of this.streams.values()) this.drop(stream, error)
     if (this.sending) {
       // Preserve carrier order, but an already stalled send must not keep the session alive forever.
@@ -787,12 +830,12 @@ export class MuxSession {
     this.stopTimer?.()
     this.control.length = 0
     this.credits.clear()
-    this.peerIdRanges.length = 0
     this.handshake = undefined
     this.noise = undefined
     this.authPayload = undefined
     this.peerKey = undefined
     this.readyState.reject(error)
+    for (const stream of this.pendingOpens) this.drop(stream, error)
     for (const stream of this.streams.values()) this.drop(stream, error)
     this.closedState.resolve(error)
     this.transport.close()
@@ -803,38 +846,42 @@ export class MuxSession {
     if (this.phase === 'closed' || this.phase === 'closing') return
     const deadline = this.phase === 'ready'
       ? Math.min(this.drainDeadline, this.lastReceived + RECEIVE_TIMEOUT,
-        Math.max(this.lastReceived, this.lastSent) + PING_INTERVAL)
+        this.pingQueued ? Infinity : this.idleDeadline())
       : this.phaseDeadline
     this.stopTimer = this.clock.schedule(Math.max(0, deadline - this.clock.now()), () => this.tick())
   }
 
-  private negotiationExpired(): boolean {
-    if ((this.phase === 'handshake' || this.phase === 'auth') && this.clock.now() >= this.phaseDeadline) {
-      this.abort(new MuxError(ErrorCode.TIMEOUT, `Mux ${this.phase} timeout`))
+  private idleDeadline(): number {
+    return Math.max(this.lastReceived, this.lastSent) + PING_INTERVAL
+  }
+
+  private expired(): boolean {
+    const now = this.clock.now()
+    if ((this.phase === 'handshake' || this.phase === 'auth') && now >= this.phaseDeadline) {
+      this.finish(new MuxError(ErrorCode.TIMEOUT, `Mux ${this.phase} timeout`))
       return true
+    }
+    if (this.phase === 'ready') {
+      if (now >= this.lastReceived + RECEIVE_TIMEOUT) {
+        this.finish(new MuxError(ErrorCode.TIMEOUT, 'Mux receive timeout'))
+        return true
+      }
+      if (now >= this.drainDeadline) {
+        this.finish(this.localGoAway!)
+        return true
+      }
     }
     return false
   }
 
   private tick(): void {
+    if (this.expired()) return
     const now = this.clock.now()
-    if (this.phase === 'ready') {
-      if (now >= this.drainDeadline) {
-        this.finish(this.localGoAway!)
-        return
-      }
-      if (now >= this.lastReceived + RECEIVE_TIMEOUT) {
-        this.abort(new MuxError(ErrorCode.TIMEOUT, 'Mux receive timeout'))
-        return
-      }
-      if (now >= Math.max(this.lastReceived, this.lastSent) + PING_INTERVAL) {
-        this.lastSent = now
-        const ping = new Uint8Array(8)
-        new DataView(ping.buffer).setBigUint64(0, BigInt(Math.floor(now)))
-        this.enqueue({ frame: frame(FrameType.PING, 0, ping) })
-      }
-    } else if (this.negotiationExpired()) {
-      return
+    if (this.phase === 'ready' && !this.pingQueued && now >= this.idleDeadline()) {
+      this.pingQueued = true
+      const ping = new Uint8Array(8)
+      new DataView(ping.buffer).setBigUint64(0, BigInt(Math.floor(now)))
+      this.enqueue({ frame: frame(FrameType.PING, 0, ping) })
     }
     this.armTimer()
   }

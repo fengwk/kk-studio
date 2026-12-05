@@ -59,7 +59,11 @@ const validFrameTypes = new Set<number>([
   FrameType.AUTH,
   FrameType.AUTH_ACK,
 ])
-const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
+export const utf8Decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
+
+export function isOpenName(name: string): boolean {
+  return name.length >= 1 && name.length <= 32 && !/[^a-z0-9-]/.test(name)
+}
 
 function protocolError(message: string): never {
   throw new MuxProtocolError(message)
@@ -120,14 +124,9 @@ function validateFrame(frame: Frame): void {
         protocolError('OPEN requires a non-zero streamId and a name')
       }
       const nameLength = payload[0]
-      if (nameLength === undefined || nameLength < 1 || nameLength > 255 || nameLength > payload.byteLength - 1) {
-        protocolError('OPEN name length is invalid')
-      }
-      for (let index = 1; index <= nameLength; index += 1) {
-        const byte = payload[index]
-        if (byte === undefined || byte < 0x20 || byte > 0x7e) {
-          protocolError('OPEN name must contain visible ASCII characters')
-        }
+      if (nameLength > 32 || nameLength > payload.byteLength - 1 ||
+          !isOpenName(String.fromCharCode(...payload.subarray(1, nameLength + 1)))) {
+        protocolError('Invalid OPEN name')
       }
       break
     }

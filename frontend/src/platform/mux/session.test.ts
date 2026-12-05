@@ -36,7 +36,10 @@ const empty = bytes()
 const open = (id: number): Frame => ({ type: FrameType.OPEN, flags: 0, priority: 1, streamId: id, payload: bytes(1, 120) })
 const record = (message: Frame) => encodeRecord(encodeFrame(message))
 const fromRecord = (value: Uint8Array) => decodeFrame(value.subarray(2))
-const increment = 0x7fff_ffff
+const maxWindow = 0x7fff_ffff
+const control = (type: FrameType, id: number, payload = empty): Frame => ({
+  type, streamId: id, flags: 0, priority: 0, payload,
+})
 const uint32 = (value: number) => bytes(value >>> 24, value >>> 16, value >>> 8, value)
 const codeAt = (payload: Uint8Array, index: number) => new DataView(payload.buffer, payload.byteOffset).getUint32(index)
 const sessions: MuxSession[] = []
@@ -72,8 +75,10 @@ it('assigns odd and even IDs and accepts optimistic DATA only after the stream i
   const first = client.session.openStream('events', bytes(5), 2)
   const second = client.session.openStream('other')
   const reverse = server.session.openStream('back')
-  expect([first.id, second.id, reverse.id, server.session.openStream('next').id]).toEqual([1, 3, 2, 4])
+  const fourth = server.session.openStream('next')
+  expect([first.id, second.id, reverse.id, fourth.id]).toEqual([0, 0, 0, 0])
   await first.write(bytes(7))
+  expect([first.id, second.id, reverse.id, fourth.id]).toEqual([1, 3, 2, 4])
   expect(client.frames().map(({ type }) => type)).toEqual([
     FrameType.OPEN, FrameType.OPEN, FrameType.OPEN_ACK, FrameType.OPEN_ACK, FrameType.DATA,
   ])
@@ -93,14 +98,46 @@ it('assigns odd and even IDs and accepts optimistic DATA only after the stream i
 })
 
 it.each([
-  [open(2)],
-  [open(3), open(1)],
-  [open(3), { ...open(1), type: FrameType.FIN, priority: 0, payload: empty }],
-])('treats wrong parity, decreasing OPENs, and frames for skipped IDs as protocol errors', async (...messages) => {
+  { scenario: 'wrong parity', messages: [open(2)] },
+  { scenario: 'skipped initial ID', messages: [open(3)] },
+  { scenario: 'skipped next ID', messages: [open(1), open(5)] },
+  { scenario: 'reused ID', messages: [open(1), open(3), open(1)] },
+  { scenario: 'future peer stream', messages: [open(1), control(FrameType.FIN, 3)] },
+  { scenario: 'future local stream', messages: [open(1), control(FrameType.OPEN_ACK, 2)] },
+])('rejects $scenario as PROTOCOL_ERROR', async ({ messages }) => {
   const peer = endpoint({ profile: 'plaintext', initiator: false })
   messages.forEach(message => peer.session.receive(record(message)))
   expect(await peer.session.closed).toMatchObject({ code: ErrorCode.PROTOCOL_ERROR })
   expect(peer.frames()).toMatchObject([{ type: FrameType.GOAWAY }])
+})
+
+it('allocates IDs on submission and skips a cancelled queued OPEN without creating a gap', async () => {
+  let release!: () => void
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  const peer = endpoint({ profile: 'plaintext', initiator: true }, () => blocked)
+  const first = peer.session.openStream('first')
+  await finishMicrotasks()
+  const cancelled = peer.session.openStream('cancelled')
+  const next = peer.session.openStream('next')
+  expect([first.id, cancelled.id, next.id]).toEqual([1, 0, 0])
+  cancelled.reset()
+  await expect(cancelled.accepted).rejects.toMatchObject({ code: ErrorCode.CANCEL })
+  release()
+  await next.write(bytes(7))
+  expect(next.id).toBe(3)
+  expect(peer.frames().map(f => [f.type, f.streamId])).toEqual([
+    [FrameType.OPEN, 1], [FrameType.OPEN, 3], [FrameType.DATA, 3],
+  ])
+})
+
+it('rejects invalid outgoing OPEN names without allocating a stream ID', async () => {
+  const peer = endpoint({ profile: 'plaintext', initiator: true })
+  for (const name of ['', 'a b', 'A', 'é', 'file\n', 'a'.repeat(33)]) {
+    expect(() => peer.session.openStream(name)).toThrow(TypeError)
+  }
+  const stream = peer.session.openStream('0-a'.padEnd(32, '-'))
+  await stream.write(bytes(7))
+  expect(peer.frames()[0]).toMatchObject({ type: FrameType.OPEN, streamId: 1 })
 })
 
 it('preserves DATA before FIN, permits replies after a peer FIN, and unblocks pending I/O on RST', async () => {
@@ -127,17 +164,70 @@ it('preserves DATA before FIN, permits replies after a peer FIN, and unblocks pe
   await rejected
 })
 
-it('limits peer streams to 128 and releases slots on close', async () => {
+it('limits local streams to 128 including queued OPENs, and reuses slots but not IDs', async () => {
+  const sender = endpoint({ profile: 'plaintext', initiator: false })
+  const queued = Array.from({ length: 128 }, () => sender.session.openStream('events'))
+  const overflow = expect.objectContaining({ code: ErrorCode.TOO_MANY_STREAMS })
+  expect(() => sender.session.openStream('events')).toThrow(overflow)
+  queued[0].reset()
+  const replacement = sender.session.openStream('events')
+  await replacement.write(bytes(1))
+  expect(sender.frames()[0].streamId).toBe(2)
+  expect(replacement.id).toBe(256)
+  expect(() => sender.session.openStream('events')).toThrow(overflow)
+  sender.session.receive(record(control(FrameType.RST, 2, uint32(ErrorCode.CANCEL))))
+  const next = sender.session.openStream('events')
+  await next.write(bytes(1))
+  expect(next.id).toBe(258)
+})
+
+it('refuses a peer exceeding its separate 128-stream limit and releases its slots on RST', async () => {
   const incoming: MuxIncomingStream[] = []
-  const { client, server } = pair(stream => { stream.accept(); incoming.push(stream) })
-  const admitted = Array.from({ length: 128 }, () => client.session.openStream('events'))
-  await Promise.all(admitted.map(stream => stream.accepted))
-  await expect(client.session.openStream('events').accepted).rejects.toMatchObject({ code: ErrorCode.TOO_MANY_STREAMS })
-  incoming[0].reset()
+  const server = endpoint({ profile: 'plaintext', initiator: false, onStream: stream => { incoming.push(stream) } })
+  for (let id = 1; id <= 257; id += 2) server.session.receive(record(open(id)))
   await finishMicrotasks()
-  await client.session.openStream('events').accepted
-  expect(incoming).toHaveLength(129)
+  expect(server.frames()).toMatchObject([{ type: FrameType.RST, streamId: 257, payload: uint32(ErrorCode.TOO_MANY_STREAMS) }])
+  expect(incoming).toHaveLength(128)
+  server.session.receive(record(control(FrameType.RST, 1, uint32(ErrorCode.CANCEL))))
+  server.session.receive(record(open(259)))
+  expect(incoming.at(-1)?.id).toBe(259)
   expect(server.close).not.toHaveBeenCalled()
+})
+
+it.each([FrameType.FIN, FrameType.DATA])('rejects frame %i after the active peer direction sent FIN', async type => {
+  const peer = endpoint({ profile: 'plaintext', initiator: false, onStream: stream => stream.accept() })
+  peer.session.receive(record(open(1)))
+  peer.session.receive(record(control(FrameType.FIN, 1)))
+  peer.session.receive(record(type === FrameType.DATA ? { ...open(1), type, payload: bytes(1) } : control(type, 1)))
+  expect(await peer.session.closed).toMatchObject({ code: ErrorCode.PROTOCOL_ERROR })
+})
+
+it('rejects an OPEN_ACK for a peer-originated stream or a second OPEN_ACK for a local stream', async () => {
+  const peer = endpoint({ profile: 'plaintext', initiator: false, onStream: stream => stream.accept() })
+  peer.session.receive(record(open(1)))
+  peer.session.receive(record(control(FrameType.OPEN_ACK, 1)))
+  expect(await peer.session.closed).toMatchObject({ code: ErrorCode.PROTOCOL_ERROR })
+
+  const opener = endpoint({ profile: 'plaintext', initiator: true })
+  const local = opener.session.openStream('events')
+  await local.write(bytes(1))
+  const ack = record(control(FrameType.OPEN_ACK, 1))
+  opener.session.receive(ack)
+  await local.accepted
+  opener.session.receive(ack)
+  expect(await opener.session.closed).toMatchObject({ code: ErrorCode.PROTOCOL_ERROR })
+})
+
+it('ignores control frames for closed streams and still returns connection credit for discarded DATA', async () => {
+  const peer = endpoint({ profile: 'plaintext', initiator: false, onStream: stream => stream.reset() })
+  peer.session.receive(record(open(1)))
+  peer.session.receive(record(open(3)))
+  peer.session.receive(record(control(FrameType.OPEN_ACK, 1)))
+  peer.session.receive(record(control(FrameType.FIN, 3)))
+  peer.session.receive(record({ ...open(1), type: FrameType.DATA, payload: bytes(1) }))
+  await finishMicrotasks()
+  expect(peer.frames().slice(2)).toMatchObject([{ type: FrameType.WINDOW_UPDATE, streamId: 0, payload: uint32(1) }])
+  expect(peer.close).not.toHaveBeenCalled()
 })
 
 it('replenishes the active stream only when read, and lets a fast stream bypass the slow one', async () => {
@@ -169,11 +259,20 @@ it('gates aggregate outbound DATA on the connection window, regardless of stream
   expect(dataBytes()).toBe(1_310_720)
 })
 
-it.each([0, 1])('detects peer WINDOW_UPDATE overflow for target %i', async streamId => {
-  const peer = endpoint({ profile: 'plaintext', initiator: false, onStream: stream => stream.accept() })
-  peer.session.receive(record(open(1)))
-  peer.session.receive(record({ ...open(streamId), type: FrameType.WINDOW_UPDATE, priority: 0, payload: uint32(increment) }))
-  expect(await peer.session.closed).toMatchObject({ code: ErrorCode.FLOW_CONTROL_ERROR })
+it.each([[0, 1_048_576], [1, 262_144]])('caps current available window for target %i', async (streamId, initial) => {
+  let stream!: MuxIncomingStream
+  const receiver = endpoint({ profile: 'plaintext', initiator: false, onStream: incoming => {
+    stream = incoming
+    incoming.accept()
+  } })
+  receiver.session.receive(record(open(1)))
+  const update = (amount: number) => receiver.session.receive(record(control(FrameType.WINDOW_UPDATE, streamId, uint32(amount))))
+  await stream.write(bytes(8))
+  update(maxWindow - initial + 1)
+  expect(receiver.close).not.toHaveBeenCalled()
+  update(1)
+  expect(await receiver.session.closed).toMatchObject({ code: ErrorCode.FLOW_CONTROL_ERROR })
+  expect(codeAt(receiver.frames().at(-1)!.payload, 4)).toBe(ErrorCode.FLOW_CONTROL_ERROR)
 })
 
 it.each([false, true])('enforces receive windows before advertised credit, discard=%s', async discard => {
@@ -212,7 +311,8 @@ it('sends control before DATA on carrier drain, then schedules priorities and ro
 
 it('closes instead of growing the control queue while the carrier is stalled', async () => {
   const sender = endpoint({ profile: 'plaintext', initiator: true })
-  for (let i = 0; i < 1025; i++) sender.session.openStream('events')
+  const ping = record(control(FrameType.PING, 0, new Uint8Array(8)))
+  for (let i = 0; i < 1025; i++) sender.session.receive(ping)
   expect(await sender.session.closed).toMatchObject({ code: ErrorCode.INTERNAL_ERROR })
   expect(sender.sent).toHaveLength(0)
 })
@@ -230,6 +330,7 @@ it('pings at 15 seconds idle and closes after 45 seconds without a received fram
   expect(peer.close).not.toHaveBeenCalled()
   clock.advance(1)
   expect(await peer.session.closed).toMatchObject({ code: ErrorCode.TIMEOUT })
+  expect(peer.frames().every(f => f.type === FrameType.PING)).toBe(true)
 })
 
 it('GOAWAY refuses streams past its last accepted ID, lets earlier streams drain, and caps the drain at 30s', async () => {
@@ -242,6 +343,8 @@ it('GOAWAY refuses streams past its last accepted ID, lets earlier streams drain
   server.session.goAway()
   await expect(refused.accepted).rejects.toMatchObject({ code: ErrorCode.REFUSED_STREAM })
   expect(codeAt(server.frames().find(f => f.type === FrameType.GOAWAY)!.payload, 0)).toBe(1)
+  expect(server.frames().find(f => f.type === FrameType.RST && f.streamId === 3)?.payload)
+    .toEqual(uint32(ErrorCode.REFUSED_STREAM))
   expect(() => client.session.openStream('new')).toThrow()
   expect(() => server.session.openStream('new')).toThrow()
   await accepted.write(bytes(3))
@@ -249,6 +352,61 @@ it('GOAWAY refuses streams past its last accepted ID, lets earlier streams drain
   expect(server.close).not.toHaveBeenCalled()
   clock.advance(1)
   expect(await server.session.closed).toMatchObject({ code: ErrorCode.NO_ERROR })
+})
+
+it('counts only submitted OPEN_ACKs in GOAWAY and refuses later OPENs', async () => {
+  let release!: () => void
+  const blocked = new Promise<void>(resolve => { release = resolve })
+  const onStream = vi.fn((stream: MuxIncomingStream) => stream.accept())
+  const server = endpoint({ profile: 'plaintext', initiator: false, onStream }, () => blocked)
+  server.session.receive(record(open(1)))
+  await finishMicrotasks()
+  expect(server.frames()).toMatchObject([{ type: FrameType.OPEN_ACK, streamId: 1 }])
+  server.session.receive(record(open(3)))
+  const unacknowledged = onStream.mock.calls[1][0]
+  server.session.goAway()
+  await expect(unacknowledged.accepted).rejects.toMatchObject({ code: ErrorCode.REFUSED_STREAM })
+  release()
+  await finishMicrotasks()
+  server.session.receive(record(open(5)))
+  await finishMicrotasks()
+  expect(onStream).toHaveBeenCalledTimes(2)
+  expect(server.frames().slice(1)).toMatchObject([
+    { type: FrameType.GOAWAY, payload: bytes(...uint32(1), ...uint32(ErrorCode.NO_ERROR)) },
+    { type: FrameType.RST, streamId: 3, payload: uint32(ErrorCode.REFUSED_STREAM) },
+    { type: FrameType.RST, streamId: 5, payload: uint32(ErrorCode.REFUSED_STREAM) },
+  ])
+})
+
+it('reports unknown RST and GOAWAY codes unchanged with their UTF-8 reason', async () => {
+  const peer = endpoint({ profile: 'plaintext', initiator: true })
+  const stream = peer.session.openStream('events')
+  await stream.write(bytes(1))
+  const code = 0xfedc_ba98
+  const reason = '\uFEFF结束'
+  const payload = bytes(...uint32(code), ...new TextEncoder().encode(reason))
+  peer.session.receive(record(control(FrameType.RST, 1, payload)))
+  await expect(stream.accepted).rejects.toMatchObject({ code, message: reason })
+  peer.session.receive(record(control(FrameType.GOAWAY, 0, bytes(...uint32(0), ...payload))))
+  peer.session.close()
+  expect(await peer.session.closed).toMatchObject({ code, message: reason })
+})
+
+it('resets its 15-second PING deadline on inbound and outbound activity', async () => {
+  const clock = new Clock()
+  const peer = endpoint({ profile: 'plaintext', initiator: true, clock })
+  clock.advance(10_000)
+  peer.session.receive(record({ ...control(FrameType.PING, 0, new Uint8Array(8)), flags: 1 }))
+  clock.advance(14_999)
+  await finishMicrotasks()
+  expect(peer.sent).toHaveLength(0)
+  await peer.session.openStream('events').write(bytes(1))
+  clock.advance(14_999)
+  await finishMicrotasks()
+  expect(peer.frames().map(f => f.type)).toEqual([FrameType.OPEN, FrameType.DATA])
+  clock.advance(1)
+  await finishMicrotasks()
+  expect(peer.frames().at(-1)).toMatchObject({ type: FrameType.PING, flags: 0 })
 })
 
 const initiatorKey = new Uint8Array(32).fill(1)
@@ -322,6 +480,7 @@ it('sends UNAUTHORIZED for a rejected AUTH and expires a stalled authentication 
   const silent = endpoint({ ...noiseClient, clock })
   await finishMicrotasks()
   expect(pendingAuth).toHaveBeenCalledOnce()
+  const counts = [stalled.sent.length, stalledClient.sent.length, silent.sent.length]
   clock.advance(9_999)
   expect(stalled.close).not.toHaveBeenCalled()
   expect(silent.close).not.toHaveBeenCalled()
@@ -329,4 +488,5 @@ it('sends UNAUTHORIZED for a rejected AUTH and expires a stalled authentication 
   await expect(stalled.session.ready).rejects.toMatchObject({ code: ErrorCode.TIMEOUT })
   await expect(stalledClient.session.ready).rejects.toMatchObject({ code: ErrorCode.TIMEOUT })
   await expect(silent.session.ready).rejects.toMatchObject({ code: ErrorCode.TIMEOUT })
+  expect([stalled.sent.length, stalledClient.sent.length, silent.sent.length]).toEqual(counts)
 })
