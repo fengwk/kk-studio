@@ -13,13 +13,16 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.catalog.definition.AgentService;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentCreateDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentDTO;
+import fun.fengwk.kkstudio.platform.catalog.dto.AgentRestoreRequestDTO;
 import fun.fengwk.kkstudio.platform.catalog.dto.AgentUpdateDTO;
 
 import java.util.List;
+import java.util.UUID;
 
 /** Owner-scoped Agent catalog HTTP contract. */
 @AllArgsConstructor
@@ -63,5 +66,16 @@ public class AgentController {
       @PathVariable("name") String name,
       @RequestParam("expectedVersion") long expectedVersion) {
     agentService.archiveAgent(principal.userId(), name, expectedVersion);
+  }
+
+  @PostMapping("/{agentId}/restore")
+  public AgentDTO restoreAgent(
+      StudioPrincipal principal,
+      @PathVariable("agentId") UUID agentId,
+      @RequestBody AgentRestoreRequestDTO request) {
+    if (request.getVersion() == null) {
+      throw DomainException.validation("agent", "version is required");
+    }
+    return agentService.restoreAgent(principal.userId(), agentId, request.getVersion());
   }
 }

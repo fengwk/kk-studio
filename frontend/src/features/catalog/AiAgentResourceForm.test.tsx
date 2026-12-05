@@ -27,7 +27,7 @@ const agent = {
   id: agentId, name: 'helper', description: null, driver: 'builtin', systemPrompt: null,
   defaultModelId: null, variant: null, tools: [], skills: [], subagentIds: [], runtime: null,
   model: null, effort: null, nativeAgent: null, launchArgs: [], archived: false,
-  version: '1', createdAt: 0, updatedAt: 0,
+  sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0,
 }
 
 const tool: ToolCatalogEntryDTO = {

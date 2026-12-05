@@ -55,6 +55,16 @@ function fieldMessage(t: Translate, field: string): string {
 
 const optionalText = (value: string): string | null => (value.trim() ? value : null)
 
+/** Status is returned for display only and must never enter the editable public MCP JSON. */
+function editableMcpServersJson(servers: DaemonConfigDTO['mcpServers']): string {
+  if (!servers) return ''
+  const publicServers = Object.fromEntries(Object.entries(servers).map(([id, server]) => [
+    id,
+    Object.fromEntries(Object.entries(server).filter(([key]) => key !== 'secretConfigured')),
+  ]))
+  return JSON.stringify(publicServers, null, 2)
+}
+
 export interface EnvironmentConfigModalProps {
   /** 缺省为创建；提供时编辑该卡片，name 不可改。 */
   environment?: EnvironmentDTO
@@ -94,8 +104,7 @@ export function EnvironmentConfigModal({
   )
   const [builtinAgentsMdPath, setBuiltinAgentsMdPath] = useState(environment?.daemonConfig.builtinAgentsMdPath ?? '')
   const [concurrency, setConcurrency] = useState(environment?.daemonConfig.localAgent?.maxConcurrentSessions.toString() ?? '')
-  const [mcpServers, setMcpServers] = useState(() => environment?.daemonConfig.mcpServers
-    ? JSON.stringify(environment.daemonConfig.mcpServers, null, 2) : '')
+  const [mcpServers, setMcpServers] = useState(() => editableMcpServersJson(environment?.daemonConfig.mcpServers))
   const [secretRows, setSecretRows] = useState<McpSecretDraft[]>([])
   const [baseline, setBaseline] = useState(environment)
   const [confirmMcpChange, setConfirmMcpChange] = useState(false)
@@ -345,7 +354,8 @@ export function EnvironmentConfigModal({
             <TextInput type="number" min={1} step={1} value={concurrency} placeholder="4" onChange={(event) => setConcurrency(event.target.value)}
               invalid={errorField === 'daemonConfig.localAgent'} />
           </label>
-          <EnvironmentMcpFields servers={mcpServers} onServersChange={setMcpServers} secrets={secretRows} onSecretsChange={setSecretRows} editing={editing} />
+          <EnvironmentMcpFields servers={mcpServers} onServersChange={setMcpServers} secrets={secretRows} onSecretsChange={setSecretRows} editing={editing}
+            configuredServers={baseline?.daemonConfig.mcpServers} />
 
           {error ? (
             <p className="field-error" role="alert">

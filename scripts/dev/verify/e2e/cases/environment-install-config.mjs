@@ -82,6 +82,33 @@ registerCase({
   },
 })
 
+registerCase({
+  id: 'environment.mcp_secret_status',
+  level: 'L1',
+  title: '个人 Environment MCP 凭据状态',
+  docs: 'Environment GET 返回 MCP 秘密键的已配置布尔值，不返回凭据值；不连接 MCP server',
+  async run(ctx) {
+    const base = '/api/platform/environments'
+    const secret = cid()
+    const { json: created } = await ctx.call('POST', base, {
+      name: `e2e-mcp-${cid().slice(0, 8)}`,
+      daemonConfig: daemonConfigFixture({
+        mcpServers: { remote: { type: 'http', url: 'https://mcp.example.test/mcp' } },
+      }),
+      mcpSecretPatch: { remote: { headers: { Authorization: { operation: 'SET', value: secret } } } },
+    })
+    const path = `${base}/${encodeURIComponent(created.id)}`
+    try {
+      const { json: detail } = await ctx.call('GET', path)
+      const server = detail.daemonConfig?.mcpServers?.remote
+      assert(server?.secretConfigured?.['headers.Authorization'] === true, 'saved header must be configured')
+      assert(server?.headers == null && !JSON.stringify(detail).includes(secret), 'MCP secret values must not be returned')
+    } finally {
+      await ctx.call('DELETE', `${path}?expectedVersion=${encodeURIComponent(created.version)}`)
+    }
+  },
+})
+
 function headerValue(headers, name) {
   if (!headers) return undefined
   if (typeof headers.get === 'function') return headers.get(name)

@@ -156,7 +156,7 @@ describe('catalog utils', () => {
         name: 'assistant', description: 'desc', driver: 'builtin', systemPrompt: 'prompt',
         defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
         tools: ['search'], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
-        nativeAgent: null, launchArgs: [], archived: false,
+        nativeAgent: null, launchArgs: [], archived: false, sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
     ).toMatchObject({
@@ -307,7 +307,7 @@ describe('catalog utils', () => {
         name: 'assistant', description: 'Cloud agent', driver: 'builtin', systemPrompt: null,
         defaultModelId: '00000000-0000-4000-8000-000000000001', variant: 'default',
         tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
-        nativeAgent: null, launchArgs: [], archived: false,
+        nativeAgent: null, launchArgs: [], archived: false, sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       },
     ]
@@ -414,7 +414,7 @@ describe('catalog utils', () => {
         name: 'fallback-agent', description: null, driver: 'builtin', systemPrompt: null,
         defaultModelId: '00000000-0000-4000-8000-000000000003', variant: 'default',
         tools: [], skills: [], subagentIds: [], runtime: null, model: null, effort: null,
-        nativeAgent: null, launchArgs: [], archived: false,
+        nativeAgent: null, launchArgs: [], archived: false, sharedSpaceCount: 0,
         version: '1', createdAt: 1781920800, updatedAt: 1781920800,
       }),
     ).toMatchObject({

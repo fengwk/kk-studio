@@ -8,8 +8,7 @@ test('sync tab exposes only the import and export actions', async ({ page }) => 
   await expect(page.getByRole('button', { name: '导入' })).toBeVisible()
   const exportButton = page.getByRole('button', { name: '导出' })
   await expect(exportButton).toBeEnabled()
-  // 凭据提醒只在导出弹窗内，页签正文保持简短。
-  await expect(page.getByText('文件含密钥，请妥善保管。')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存' })).toHaveCount(0)
 })
 
 test('export modal groups agents/models/providers together and defaults to the full selection', async ({
@@ -20,7 +19,7 @@ test('export modal groups agents/models/providers together and defaults to the f
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
   await expect(dialog.getByText('Agent、模型与提供商')).toBeVisible()
-  await expect(dialog.getByText('文件含密钥，请妥善保管。')).toBeVisible()
+  await expect(dialog.getByText('文件含密钥，请妥善保管。')).toHaveCount(0)
   // 5 个有库存的种类开关 + 8 个条目：不存在额外凭据开关。
   await expect(dialog.getByRole('checkbox')).toHaveCount(13)
   await expect(dialog.getByRole('checkbox', { name: /凭据|credential/i })).toHaveCount(0)
@@ -32,7 +31,7 @@ test('export modal groups agents/models/providers together and defaults to the f
     '提供商: openai',
     '提供商: anthropic',
     '环境: dev-env',
-    '设置: settings',
+    '插件配置: offline-alpha',
   ]) {
     await expect(dialog.getByRole('checkbox', { name: label, exact: true })).toBeChecked()
   }
@@ -81,7 +80,7 @@ test('export sends only directly selected roots while the UI shows the full scop
   await page.getByRole('button', { name: '导出' }).click()
   const dialog = page.getByRole('dialog', { name: '导出配置' })
 
-  for (const kind of ['Agent', '模型', '提供商', '环境', '设置']) {
+  for (const kind of ['Agent', '模型', '提供商', '环境', '插件配置']) {
     await checkableTarget(dialog.getByRole('checkbox', { name: kind, exact: true })).click()
   }
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Agent: reviewer', exact: true })).click()
@@ -111,7 +110,11 @@ test('import prechecks the file and requires explicit partial confirmation', asy
   await expect(dialog.getByText('导入前请确认以下变更计划。')).toBeVisible()
   await expect(dialog.getByText('文件：kk-studio-config.yaml')).toBeVisible()
   await expect(dialog.getByText('将新增')).toBeVisible()
-  await expect(dialog.getByText('将覆盖')).toBeVisible()
+  await expect(dialog.getByText('同名冲突')).toBeVisible()
+  const keepExisting = dialog.getByRole('checkbox', { name: /保留这些冲突项/ })
+  await expect(dialog.getByRole('button', { name: '仅导入可用配置' })).toBeDisabled()
+  await checkableTarget(keepExisting).click()
+  await expect(dialog.getByRole('button', { name: '仅导入可用配置' })).toBeEnabled()
   await expect(dialog.getByText('将跳过')).toBeVisible()
   await expect(dialog.getByText('Agent: broken — unsupported tool')).toBeVisible()
   await expect(dialog.getByRole('button', { name: '确认导入' })).toHaveCount(0)
@@ -123,10 +126,14 @@ test('import prechecks the file and requires explicit partial confirmation', asy
   // YAML 内容提交给后端，但绝不渲染到页面。
   expect(await page.evaluate(() => window.__syncImportYaml)).toBe('providers: []\n')
   expect(await page.evaluate(() => window.__syncImportAllowPartial)).toBe(true)
+  expect(await page.evaluate(() => window.__syncImportKeepExisting)).toBe(true)
+  expect(await page.evaluate(() => window.__syncImportConflicts)).toEqual([
+    { kind: 'models', name: 'openai/gpt-4o' },
+  ])
   await expect(dialog.getByText('providers: []')).toHaveCount(0)
 })
 
-test('import requires consent before clearing listed local plugin credentials at 360px', async ({ page }) => {
+test('import shows credentials that must be configured without treating them as local resets at 360px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto(HARNESS)
   await page.locator('#preview-mode').selectOption('credential')
@@ -137,26 +144,21 @@ test('import requires consent before clearing listed local plugin credentials at
   })
 
   const dialog = page.getByRole('dialog', { name: '导入配置' })
-  await expect(dialog.getByText('将清除本机凭据的插件')).toBeVisible()
-  await expect(dialog.getByText('offline-alpha', { exact: true })).toBeVisible()
-  await expect(dialog.getByText('offline-beta', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('待配置凭据')).toBeVisible()
+  const credentialSection = dialog.getByRole('heading', { name: '待配置凭据' }).locator('..')
+  await expect(credentialSection.getByText('插件配置: offline-alpha')).toBeVisible()
+  await expect(credentialSection.getByText('插件配置: offline-beta')).toBeVisible()
   const confirm = dialog.getByRole('button', { name: '仅导入可用配置' })
-  const consent = dialog.getByRole('checkbox', { name: '我确认清除上述插件的本机凭据' })
-  await expect(consent).not.toBeChecked()
-  await expect(confirm).toBeDisabled()
+  await expect(confirm).toBeEnabled()
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   expect(await page.evaluate(() => window.__syncImportYaml)).toBeUndefined()
 
-  await consent.locator('..').click()
-  await expect(confirm).toBeEnabled()
   await confirm.click()
   await expect(dialog.getByText('已导入')).toBeVisible()
+  await expect(dialog.getByText('待配置凭据')).toBeVisible()
   expect(await page.evaluate(() => window.__syncImportYaml)).toBe('providers: []\n')
   expect(await page.evaluate(() => window.__syncImportAllowPartial)).toBe(true)
-  expect(await page.evaluate(() => window.__syncImportCredentialResets)).toEqual([
-    'offline-alpha',
-    'offline-beta',
-  ])
+  expect(await page.evaluate(() => window.__syncImportConflicts)).toEqual([])
 })
 
 test('import confirms a fully importable plan without partial authorization', async ({ page }) => {
@@ -223,24 +225,6 @@ test('import dialog closes on Escape from the preview', async ({ page }) => {
   expect(await page.evaluate(() => window.__syncImportYaml)).toBeUndefined()
 })
 
-test('import keeps an unsaved settings draft visible with an explicit reload affordance', async ({
-  page,
-}) => {
-  await page.goto(HARNESS)
-  await page.getByRole('button', { name: 'Dirty draft: false' }).click()
-  await page.getByRole('button', { name: 'Dirty draft: true' }).waitFor()
-  await page.locator('.settings-sync-file-input').setInputFiles({
-    name: 'kk.yaml',
-    mimeType: 'application/yaml',
-    buffer: Buffer.from('providers: []\n'),
-  })
-  const dialog = page.getByRole('dialog', { name: '导入配置' })
-  await dialog.getByRole('button', { name: '仅导入可用配置' }).click()
-
-  await expect(dialog.getByText('设置中有未保存的更改，将保持原样。')).toBeVisible()
-  await expect(dialog.getByRole('button', { name: '重新加载设置' })).toBeVisible()
-})
-
 for (const width of [1100, 360]) {
   test(`sync import dialog stays within the viewport at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 640 })
@@ -291,10 +275,10 @@ test('renders the English copy consistently when the locale switches', async ({ 
   await expect(page.getByRole('button', { name: 'Import' })).toBeVisible()
   await page.getByRole('button', { name: 'Export' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export configuration' })
-  await expect(dialog.getByText('Keep this file secure. It contains credentials.')).toBeVisible()
+  await expect(dialog.getByText('Keep this file secure. It contains credentials.')).toHaveCount(0)
   await expect(dialog.getByText('Agents, Models & Providers')).toBeVisible()
   await checkableTarget(dialog.getByRole('checkbox', { name: 'Models: openai/gpt-4o', exact: true })).click()
-  await expect(dialog.getByText('Auto-added')).toBeVisible()
+  await expect(dialog.getByText('Auto-added').first()).toBeVisible()
 })
 
 test('renders the English import preview, partial confirmation and result', async ({ page }) => {
@@ -313,7 +297,9 @@ test('renders the English import preview, partial confirmation and result', asyn
   await expect(dialog.getByText('Review the planned changes before importing.')).toBeVisible()
   await expect(dialog.getByText('File: kk.yaml')).toBeVisible()
   await expect(dialog.getByText('Will be added')).toBeVisible()
-  await expect(dialog.getByText('Will be overwritten')).toBeVisible()
+  await expect(dialog.getByText('Name conflicts')).toBeVisible()
+  const keepExisting = dialog.getByRole('checkbox', { name: /Keep existing items/ })
+  await keepExisting.locator('..').click()
   await expect(dialog.getByText('Will be skipped')).toBeVisible()
   await expect(dialog.getByText('Agents: broken — unsupported tool')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Import available only' })).toBeVisible()
@@ -331,6 +317,6 @@ test('renders the English import preview, partial confirmation and result', asyn
     buffer: Buffer.from('providers: []\n'),
   })
   dialog = page.getByRole('dialog', { name: 'Import configuration' })
-  await expect(dialog.getByText('Will be overwritten')).toBeVisible()
+  await expect(dialog.getByText('Will be added')).toBeVisible()
   await expect(dialog.getByRole('button', { name: 'Confirm import' })).toBeVisible()
 })

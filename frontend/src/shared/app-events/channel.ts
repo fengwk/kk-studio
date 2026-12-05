@@ -46,6 +46,8 @@ export function createApplicationEventMuxChannel(
   let writing = false
   let queuedBytes = 0
   const writes: Uint8Array[] = []
+  const answers = new Map<string, (sdp: string) => void>()
+  const lifetime = new AbortController()
 
   const notifyClose = (code: number) => {
     if (closeNotified) return
@@ -56,6 +58,7 @@ export function createApplicationEventMuxChannel(
   const close = () => {
     if (closed) return
     closed = true
+    lifetime.abort()
     writes.length = 0
     session?.close()
     if (socket.readyState !== WebSocket.CLOSED) {
@@ -153,7 +156,8 @@ export function createApplicationEventMuxChannel(
               protocolError()
               return
             }
-            handlers.onMessage(message)
+            if (message.type === 'relay-rtc-answer') answers.get(message.ticketRef)?.(message.answer)
+            else handlers.onMessage(message)
             headerBytes = 0
             messageLength = null
             messageBytes = 0
@@ -174,6 +178,7 @@ export function createApplicationEventMuxChannel(
 
   socket.onclose = (event) => {
     closed = true
+    lifetime.abort()
     writes.length = 0
     session?.close()
     notifyClose(event.code)
@@ -197,10 +202,26 @@ export function createApplicationEventMuxChannel(
     }
   }
 
-  return {
+  const channel: ApplicationEventChannel = {
     openRelay(issued) {
       if (closed || session == null) return Promise.reject(new Error('application event connection is not open'))
-      return openRelay(session, issued)
+      return openRelay(session, issued, (ticketRef, offer, deadline) => new Promise<string>((resolve, reject) => {
+        const signal = AbortSignal.any([deadline, lifetime.signal])
+        signal.throwIfAborted()
+        if (answers.has(ticketRef)) throw new Error('RTC offer already in progress')
+        if (encoder.encode(offer).byteLength > 16384) throw new Error('RTC offer too large')
+        const cleanup = () => {
+          answers.delete(ticketRef)
+          signal.removeEventListener('abort', onAbort)
+        }
+        const onAbort = () => { cleanup(); reject(signal.reason) }
+        signal.addEventListener('abort', onAbort)
+        answers.set(ticketRef, (answer) => { cleanup(); resolve(answer) })
+        if (!channel.send({ type: 'relay-rtc-offer', ticketRef, offer })) {
+          cleanup()
+          reject(new Error('RTC signaling channel closed'))
+        }
+      }))
     },
     send(message) {
       if (!opened || closed || stream == null) return false
@@ -222,4 +243,5 @@ export function createApplicationEventMuxChannel(
     },
     close,
   }
+  return channel
 }

@@ -52,7 +52,7 @@ async function mockServer(page: Page, initial: typeof admin | null = admin) {
     if (path === '/api/platform/agents') {
       if (req.method() === 'GET') return route.fulfill({ json: agents })
       const body = req.postDataJSON() as AgentCreateDTO
-      const agent: AgentDTO = { ...body, id: '00000000-0000-4000-8000-000000000002', archived: false, version: '1', createdAt: 0, updatedAt: 0 }
+      const agent: AgentDTO = { ...body, id: '00000000-0000-4000-8000-000000000002', archived: false, sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0 }
       agents.push(agent)
       return route.fulfill({ json: agent })
     }

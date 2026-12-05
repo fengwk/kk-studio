@@ -240,6 +240,6 @@ func relayTestOuter(t *testing.T, ctx context.Context, left, right net.Conn) (*m
 func acceptRelayForTest(ctx context.Context, studio *mux.Session, key noise.DHKey, request relayRequest) {
 	stream, err := studio.AcceptStream(ctx)
 	if err == nil {
-		serveRelay(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation, echoRelayFile)
+		serveRelay(ctx, stream, key, request.Target.EnvironmentID, request.Target.InstanceID, request.Target.Generation, echoRelayFile, nil)
 	}
 }

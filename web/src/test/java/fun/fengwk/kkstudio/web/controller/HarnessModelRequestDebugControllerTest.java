@@ -33,7 +33,8 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
   @Test
   void modelRequestDebugReturnsStructuredPreviewWithoutTouchingRuntime() throws Exception {
     ModelSelection draftModel = new ModelSelection("draft-model", "draft-variant");
-    when(modelRequestDebugService.getModelRequestDebug(id(1), draftModel, "env-c"))
+    when(modelRequestDebugService.getModelRequestDebug(
+            PRINCIPAL.userId(), id(1), draftModel, "env-c"))
         .thenReturn(sampleDebug());
 
     mockMvc
@@ -72,7 +73,8 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         HarnessModelRequestDebugDTO.FrozenInvocationDTO.FrozenKind.FROZEN_INVOCATION);
     frozenInvocation.setRequestJson("{\"model\":\"wire-model\"}");
     frozen.setFrozenInvocation(frozenInvocation);
-    when(modelRequestDebugService.getModelRequestDebug(id(1), draftModel, "env-c"))
+    when(modelRequestDebugService.getModelRequestDebug(
+            PRINCIPAL.userId(), id(1), draftModel, "env-c"))
         .thenReturn(frozen);
 
     mockMvc
@@ -86,7 +88,8 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
         .andExpect(jsonPath("$.frozenInvocation.kind").value("FROZEN_INVOCATION"))
         .andExpect(jsonPath("$.frozenInvocation.requestJson").value("{\"model\":\"wire-model\"}"));
 
-    verify(modelRequestDebugService, times(2)).getModelRequestDebug(id(1), draftModel, "env-c");
+    verify(modelRequestDebugService, times(2))
+        .getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, "env-c");
     // Debug 是纯查询：Controller 不得调用任何 Runtime 控制面方法。
     verifyNoInteractions(runtime);
   }
@@ -95,7 +98,7 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
   @Test
   void modelRequestDebugForwardsMissingEnvironmentAsNull() throws Exception {
     ModelSelection draftModel = new ModelSelection("model", "default");
-    when(modelRequestDebugService.getModelRequestDebug(id(1), draftModel, null))
+    when(modelRequestDebugService.getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, null))
         .thenReturn(sampleDebug());
 
     mockMvc
@@ -105,7 +108,8 @@ class HarnessModelRequestDebugControllerTest extends HarnessThreadControllerTest
                 .content("{\"model\":{\"modelName\":\"model\"," + "\"variant\":\"default\"}}"))
         .andExpect(status().isOk());
 
-    verify(modelRequestDebugService).getModelRequestDebug(id(1), draftModel, null);
+    verify(modelRequestDebugService)
+        .getModelRequestDebug(PRINCIPAL.userId(), id(1), draftModel, null);
     verifyNoInteractions(runtime);
   }
 
