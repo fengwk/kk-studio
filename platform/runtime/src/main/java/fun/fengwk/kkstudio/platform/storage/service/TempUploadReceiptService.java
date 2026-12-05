@@ -103,8 +103,10 @@ public class TempUploadReceiptService {
    */
   @Transactional(propagation = Propagation.MANDATORY, isolation = Isolation.READ_COMMITTED)
   public void lockArchiveSource(UUID sessionId, UUID receiptId) {
+    // SELECT's deadline predicate may have been sampled before waiting for the row lock.
+    receipts.lockActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable);
     requireArchivedSource(
-        receipts.lockActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable),
+        receipts.findActive(receiptId).orElseThrow(TempUploadReceiptService::unavailable),
         sessionId);
   }
 

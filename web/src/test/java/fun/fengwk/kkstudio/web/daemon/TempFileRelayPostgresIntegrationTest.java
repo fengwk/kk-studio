@@ -156,6 +156,9 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       String cookie = browser.get("KK_TEMP_INTEROP_COOKIE");
       UUID blob;
       try (var http = HttpClient.newHttpClient()) {
+        var pending = request(http, origin, cookie, "GET", archivePath);
+        assertEquals(200, pending.statusCode());
+        assertFalse(json.readTree(pending.body()).hasNonNull("blobId"));
         assertEquals(403, request(http, origin, cookie, "POST", archivePath).statusCode());
         // This test isolates the archive path from send admission, which owns this update.
         jdbc.update(
@@ -196,6 +199,9 @@ class TempFileRelayPostgresIntegrationTest extends WebPostgresTestSupport {
       runBrowser(root, files, browser, "expired", receipt.toString());
       jdbc.update("delete from storage_upload where id = ?", receipt);
       try (var http = HttpClient.newHttpClient()) {
+        var archived = request(http, origin, cookie, "GET", archivePath);
+        assertEquals(200, archived.statusCode());
+        assertEquals(blob.toString(), json.readTree(archived.body()).get("blobId").asString());
         var download =
             request(http, origin, cookie, "GET", sessionPath + "/blobs/" + blob + "/download");
         assertEquals(200, download.statusCode());
