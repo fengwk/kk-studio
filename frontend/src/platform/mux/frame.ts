@@ -43,7 +43,7 @@ export class MuxProtocolError extends Error {
 }
 
 export const FRAME_HEADER_SIZE = 12
-const RECORD_HEADER_SIZE = 2
+export const RECORD_HEADER_SIZE = 2
 export const MAX_RECORD_BODY_SIZE = 0xffff
 export const MAX_DATA_PAYLOAD_SIZE = 16_384
 const MAX_REASON_SIZE = 256

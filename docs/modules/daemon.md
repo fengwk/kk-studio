@@ -60,6 +60,8 @@ READY 后，Daemon 接受 Studio 打开的 `relay`，先验证本次注册的实
 - DATA 的每条消息是四字节无符号大端长度（不含长度字段）加 `ExecPacket`，正文至多 8224 字节。启动流中源每 2 秒发 `renew`；目标可分别发送至多 8 KiB 的 stdout / stderr，再发一个 `outcome` 和 FIN。租约为 5 秒，硬截止为 5 分钟，失联、FIN 或逾期后不再续租。目标尝试终止受管范围；无法证明退出时不编造退出码。查询方 ACK 后发 FIN，不发送 DATA；目标返回一个 `outcome` 和 FIN。
 - 回执按执行 ID 和 `operationId` 存在当前 Daemon 实例内存，不包含输出。状态是 `RUNNING`、带真实退出码的 `EXITED` 或 `UNKNOWN`；`exitConfirmed` 单独标识受管范围已证实退出或未启动。回执至少保留至准入截止加硬截止、清理预算和 5 分钟保留窗，重启或超过保留期返回未知。切线只查原操作，不重发启动。
 
+WebRTC DataChannel 承载适配器位于 [`internal/transport/webrtc.go`](../../daemon/internal/transport/webrtc.go)，使用纯 Go 的 Pion 传输可靠有序的二进制记录。适配器只建立承载，不签发或消费票据；内层 Noise Mux 负责认证。本机 Go↔Go 和 Chromium↔Go 的 `file` 回显探针可验证这个边界；当前 Studio 生产路径仍经 `relay`。
+
 ### 能力装配与运行时调度
 
 `internal/runtime` 负责会话、能力调用、取消与终态对账；Transport 提供连接和资源端口，coding、LSP 与 IDE 实现各自的能力。配置更新只有在候选配置验证及资源准备成功后才发布为有效快照，旧资源代际继续服务已经接受的调用，直至调用结束。

@@ -1,6 +1,6 @@
 import {
   decodeFrame, encodeFrame, encodeRecord, ErrorCode, FrameType,
-  FRAME_HEADER_SIZE, isOpenName, MAX_DATA_PAYLOAD_SIZE, MAX_RECORD_BODY_SIZE, RecordDecoder, utf8Decoder,
+  FRAME_HEADER_SIZE, isOpenName, MAX_DATA_PAYLOAD_SIZE, MAX_RECORD_BODY_SIZE, RECORD_HEADER_SIZE, RecordDecoder, utf8Decoder,
 } from './frame'
 import type { Frame } from './frame'
 import { NoiseHandshake } from './noise'
@@ -21,6 +21,8 @@ const EMPTY = new Uint8Array()
 const encoder = new TextEncoder()
 
 export interface MuxTransport {
+  /** Carrier send limit in bytes, including the record length prefix. */
+  readonly maxRecordSize?: number
   /** Send one record. Do not resolve until another record can be submitted. */
   send(record: Uint8Array): void | Promise<void>
   close(): void
@@ -250,6 +252,8 @@ export class MuxSession {
   private readonly records = new RecordDecoder()
   private readonly clock: MuxClock
   private readonly initiator: boolean
+  private readonly maxDataPayload: number
+  private readonly maxFramePayload: number
   private readonly onStream: MuxSessionOptions['onStream']
   private readonly authenticate?: Authenticate
   private authPayload?: Uint8Array
@@ -285,6 +289,12 @@ export class MuxSession {
 
   constructor(private readonly transport: MuxTransport, options: MuxSessionOptions) {
     this.initiator = options.initiator
+    const recordLimit = Math.min(MAX_RECORD_BODY_SIZE + RECORD_HEADER_SIZE, transport.maxRecordSize ?? Infinity)
+    this.maxFramePayload = recordLimit - RECORD_HEADER_SIZE - FRAME_HEADER_SIZE - (options.profile === 'noise' ? NOISE_TAG_SIZE : 0)
+    this.maxDataPayload = Math.min(MAX_DATA_PAYLOAD_SIZE, this.maxFramePayload)
+    if (!Number.isSafeInteger(recordLimit) || this.maxDataPayload < 1 || (options.profile === 'noise' && recordLimit < 98)) {
+      throw new RangeError('Carrier record limit is too small for Mux')
+    }
     this.onStream = options.onStream
     this.clock = options.clock ?? systemClock
     this.lastReceived = this.lastSent = this.clock.now()
@@ -649,9 +659,8 @@ export class MuxSession {
   }
 
   private validateOutgoing(message: Frame): void {
-    if ((this.noise || this.handshake) &&
-        message.payload.length > MAX_RECORD_BODY_SIZE - FRAME_HEADER_SIZE - NOISE_TAG_SIZE) {
-      throw new RangeError('Frame exceeds Noise record limit')
+    if (message.payload.length > this.maxFramePayload) {
+      throw new RangeError('Frame exceeds carrier record limit')
     }
     encodeFrame(message)
   }
@@ -730,7 +739,7 @@ export class MuxSession {
         const stream = this.chooseData()
         if (!stream) break
         const write = stream.writes[0]
-        const size = Math.min(MAX_DATA_PAYLOAD_SIZE, this.sendWindow, stream.sendWindow, write.bytes.length - write.offset)
+        const size = Math.min(this.maxDataPayload, this.sendWindow, stream.sendWindow, write.bytes.length - write.offset)
         this.sendWindow -= size
         stream.sendWindow -= size
         const bytes = write.bytes.subarray(write.offset, write.offset + size)

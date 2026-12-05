@@ -17,7 +17,7 @@ record = length(u16, 大端) | body(length 字节)，1 ≤ length ≤ 65535
 | 浏览器 ↔ Studio（`/ws/client`），明文 profile | 恰好一个 Mux 帧 |
 | Daemon ↔ Studio（`/ws/daemon`）、点对点内层连接，Noise profile | 握手消息，或恰好一个 Mux 帧加密后的密文 |
 
-发送方在 WebSocket 与 DataChannel 上每条承载消息只放一条完整记录。接收方必须把承载当字节流解析：记录可能被拆开或合并到达，`relay` 流中继的内层字节可以在任意位置切片。一条记录只承载一个帧，帧不跨记录、记录不合并多个帧。
+发送方在 WebSocket 与 DataChannel 上每条承载消息只放一条完整记录。接收方必须把承载当字节流解析：记录可能被拆开或合并到达，`relay` 流中继的内层字节可以在任意位置切片。一条记录只承载一个帧，帧不跨记录、记录不合并多个帧。DataChannel 使用可靠、有序的二进制消息；发送上限取 SCTP 协商允许的消息大小与 65,537 字节的较小值，含长度前缀。应用流的字节内容不依赖 DATA 切片大小。
 
 ## Noise profile
 
