@@ -334,6 +334,38 @@ npm --prefix frontend run build:browser
 
 改动前端如果影响 API 契约、首发顺序或 usage 语义，需要同步更新 [E2E](#e2e) 矩阵 case 与分类说明。
 
+### 非安全源验证
+
+在 Linux x86_64 上从仓库根目录运行 [L1 探针](../../scripts/dev/verify/l1-lan-probe/run.sh)：
+
+```bash
+scripts/dev/verify/l1-lan-probe/run.sh
+```
+
+需要本机 Docker、Node/npm、已缓存 Daemon 依赖的 Go，以及已安装的 Playwright Chromium Headless Shell（可用 `L1_CHROMIUM` 指定可执行文件）。
+`L1_IMAGE` 可指定本机已有的 Linux 镜像，需能运行 Chromium，并带 Node、Bash、curl 和 iproute2；默认使用 `my-cc-env/dev:latest`，不会拉镜像。
+探针只下载并校验运行时 manifest 里的 `linux-amd64` code-server 发行包，以及所需的 npm 依赖。浏览器与服务在同一个临时 Docker 内部网桥容器，
+仅使用合成数据，不发布宿主端口。`localhost` 只在 Chromium 的解析规则中指向同一个网桥 IP，服务不另开监听；两个 IDE 工作区和浏览器上下文相互独立。
+每次运行的 `reports/l1-lan-probe/<运行名>/` 包含 `results.json`、IDE 截图/控制台、发行包校验、监听地址和清理记录。
+
+Chromium `151.0.7922.34`、code-server `4.146.0-kk.1` 的实测结果：
+
+| 能力 | 网桥 IP HTTP（非安全源） | `http://localhost` |
+| --- | --- | --- |
+| `isSecureContext` | `false` | `true` |
+| WebSocket、双标签、BroadcastChannel | 可用；收到固定回包和跨标签回复 | 可用 |
+| `crypto.randomUUID` / `crypto.subtle` | 不可用；`randomUUID is not a function` / `undefined (reading 'digest')` | 可用 |
+| Web Locks / Service Worker | 不可用；`undefined (reading 'request')` / `undefined (reading 'register')` | 成功持锁 / 注册并激活 |
+| SHA-256、HTTP 上传、Temp 原子发布 | Noble 纯 JS 摘要与服务端回执一致；最终原件匹配且无 `.part` | Web Crypto 摘要与 Noble、服务端回执一致；同样完成发布 |
+| 读时缩图 | 720P、1080P、ORIGINAL 分别为 1280×720、1920×1080、2560×1440；原件摘要不变 | 同左 |
+| RTC DataChannel | `getStats()` 选中 `prflx/udp → host/udp`，状态 `succeeded`，收到上传回执 | 同左 |
+| IDE 加载、打开/编辑/保存、搜索、集成终端 | 可用；校验了磁盘文件、搜索命中和终端输出 | 可用 |
+| IDE Markdown 扩展 Webview | 不可用；控制台：`'crypto.subtle' is not available so webviews will not work` | 可用；预览 iframe 渲染了合成正文 |
+| IDE 刷新恢复 | 观察到自动恢复，但不稳定；另一次控制台报 `SyntaxError`，刷新后 Explorer 未出现目标文件，磁盘保存内容仍在 | 观察到自动恢复，但不稳定；未自动恢复时也观察到手动重新打开并读回已保存内容 |
+
+刷新时的编辑器自动恢复与文件是否已保存是不同的行为；两组均出现过工作台 JSON 解析错误，原因未确定。
+RTC 结论只覆盖同一隔离容器内、无 STUN/TURN 的路径。未测真实局域网多设备、可信 HTTPS、其他浏览器、生产 IDE 网关/Mux 或冻结标签后的 epoch 裁决。
+
 ## Compose、静态资源与文档门禁
 
 ```bash
