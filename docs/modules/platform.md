@@ -290,6 +290,10 @@ Daemon 从当前 READY 会话发送 `EXECUTION_CALL`（40），Studio 以同一�
 `ExecutionOperations` 比对源 Environment 和回合 ID 后按操作名分发。操作通过 `ExecutionOperations.Operation` Spring Bean 注册，
 `env.list` 仅列出当前 Actor 自有或共享到当前空间的可用 Environment，在线状态由 READY 租约判定。
 
+`env.exec` 对不同的目标 Environment 复核同一资格，并按目标 READY 的操作系统验证绝对工作目录。Studio 在签发启动票据前，以 `operationId` 在发起 Tool 的同一执行代次下登记一个目标 `REMOTE` 事实。票据绑定执行 ID、回合 ID、操作 ID 和 `exec`，启动与仅查询两种许可不可互换。命令、输入和输出走[点对点 exec 流](daemon.md#exec-流契约)，不经 Studio 控制消息转发。
+
+切线后仍有执行资格的源只申请查询票据，不重发启动。源 Daemon 仅在取得退出证据时确认该账本事实；证据提交允许晚于执行结束，但不能签发新票据。无退出证据的事实保持未确认，发起执行的物理退出结算仍需等待或显式放弃。
+
 ## 待处理交互
 
 `GET /api/harness/interactions` 合并三类待处理事项：`INPUT`、`APPROVAL` 与只读

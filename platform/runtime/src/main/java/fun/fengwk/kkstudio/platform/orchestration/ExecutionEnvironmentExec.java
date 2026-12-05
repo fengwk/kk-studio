@@ -3,23 +3,15 @@ package fun.fengwk.kkstudio.platform.orchestration;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitFact;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
-import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitState;
-import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
-import fun.fengwk.kkstudio.harness.api.tool.ToolInvocationStatus;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
-import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
-import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
-import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
 import fun.fengwk.kkstudio.platform.cluster.RelayGrants;
-import fun.fengwk.kkstudio.platform.daemon.DaemonOperatingSystem;
 import fun.fengwk.kkstudio.platform.daemon.DaemonWorkdirSyntax;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.ExecScope;
 import fun.fengwk.kkstudio.platform.daemon.relay.RelayTickets.Issued;
+import fun.fengwk.kkstudio.platform.environment.registry.EnvironmentRegistry;
+import fun.fengwk.kkstudio.platform.harness.store.PostgresqlEnvExecLedger;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
 import java.time.Clock;
@@ -30,23 +22,26 @@ import java.util.UUID;
 /** Authorizes remote Environment exec operations and records their lifecycle in the exit ledger. */
 @Component
 final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
-  private final HarnessStore store;
+  private final PostgresqlEnvExecLedger ledger;
   private final RelayGrants grants;
   private final ObjectMapper json;
   private final ChatSpaceAccess access;
   private final Clock clock;
+  private final EnvironmentRegistry registry;
 
   ExecutionEnvironmentExec(
-      HarnessStore store,
+      PostgresqlEnvExecLedger ledger,
       RelayGrants grants,
       ObjectMapper json,
       ChatSpaceAccess access,
-      Clock clock) {
-    this.store = store;
+      Clock clock,
+      EnvironmentRegistry registry) {
+    this.ledger = ledger;
     this.grants = grants;
     this.json = json;
     this.access = access;
     this.clock = clock;
+    this.registry = registry;
   }
 
   @Override
@@ -82,11 +77,11 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     if (operationId == null) {
       return invalid();
     }
-    ExecutionExitState state =
+    boolean confirmed =
         "exit".equals(args.getFirst())
-            ? ExecutionExitState.REMOTE_ACKNOWLEDGED
-            : ExecutionExitState.NOT_STARTED;
-    return confirmReceipt(source, sourceExecutionId, operationId, state)
+            ? ledger.confirmExit(source.value(), sourceExecutionId, operationId)
+            : ledger.confirmNotStarted(source.value(), sourceExecutionId, operationId);
+    return confirmed
         ? ExecutionOperations.success(json, Map.of("confirmed", true))
         : ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
   }
@@ -98,16 +93,25 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     UUID operationId = parseId(args.get(1));
     UUID targetId = parseId(args.get(2));
     String workdir = args.get(3);
-    if (operationId == null || targetId == null || !absoluteWorkdir(workdir)) {
+    if (operationId == null || targetId == null) {
       return invalid();
     }
     if (targetId.equals(execution.environment())
         || !access.canUseEnv(execution.actor(), targetId, execution.space())) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    ExecutionExitFact sourceFact =
-        registerOperation(executionId, execution.environment(), operationId, targetId);
-    if (sourceFact == null) {
+    var target = registry.find(EnvironmentId.of(targetId)).orElse(null);
+    if (target == null || !target.isReady(clock.instant(), null)) {
+      return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
+    }
+    try {
+      // Do not rewrite the input: OPEN must match the exact workdir on the ticket.
+      DaemonWorkdirSyntax.requireAbsolute(
+          workdir, target.readyMetadata().hostInfo().operatingSystem());
+    } catch (IllegalArgumentException invalid) {
+      return invalid();
+    }
+    if (!ledger.registerOperation(executionId, execution.environment(), operationId, targetId)) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
     ExecScope scope =
@@ -115,11 +119,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
             executionId, execution.turnId(), operationId, workdir, false, clock.millis() + 25_000L);
     Issued issued = grants.issueDaemon(executionId, targetId, scope);
     if (issued == null) {
-      confirmReceipt(
-          EnvironmentId.of(execution.environment()),
-          executionId,
-          operationId,
-          ExecutionExitState.NOT_STARTED);
+      ledger.confirmNotStarted(execution.environment(), executionId, operationId);
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE);
     }
     return ExecutionOperations.success(json, ticketResult(issued));
@@ -135,14 +135,7 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
       return invalid();
     }
     boolean registered =
-        store.readSnapshot(
-            tx ->
-                tx.exits()
-                    .find(operationId)
-                    .filter(
-                        fact ->
-                            validSibling(tx, fact, executionId, execution.environment(), targetId))
-                    .isPresent());
+        ledger.isRegistered(operationId, executionId, execution.environment(), targetId);
     if (!registered) {
       return ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
@@ -151,167 +144,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     return issued == null
         ? ExecutionOperations.failure(ExecutionErrorCode.EXECUTION_UNAVAILABLE)
         : ExecutionOperations.success(json, ticketResult(issued));
-  }
-
-  private ExecutionExitFact registerOperation(
-      UUID sourceExecutionId, UUID sourceEnvironment, UUID operationId, UUID targetEnvironment) {
-    return store.transaction(
-        tx -> {
-          ExecutionExitFact sourceFact = tx.exits().find(sourceExecutionId).orElse(null);
-          if (sourceFact == null
-              || sourceFact.kind() != ExecutionExitKind.REMOTE
-              || !sourceEnvironment.equals(value(sourceFact.environmentId()))) {
-            return null;
-          }
-          var thread = tx.threads().lock(sourceFact.threadId()).orElse(null);
-          if (thread == null || thread.executionControl().isStopped()) {
-            return null;
-          }
-          var invocationSnapshot = tx.tools().find(sourceFact.invocationId()).orElse(null);
-          if (invocationSnapshot == null) {
-            return null;
-          }
-          var siblings = tx.tools().lockByAssistantEntry(invocationSnapshot.assistantEntryId());
-          var invocation =
-              siblings.stream()
-                  .filter(candidate -> candidate.id().equals(sourceFact.invocationId()))
-                  .findFirst()
-                  .orElse(null);
-          var work =
-              tx.work()
-                  .lock(new WorkTarget(WorkTargetType.TOOL, sourceFact.invocationId()))
-                  .orElse(null);
-          if (invocation == null
-              || invocation.status() != ToolInvocationStatus.RUNNING
-              || invocation.attempt() != sourceFact.attempt()
-              || !invocation.threadId().equals(sourceFact.threadId())
-              || !"shell".equals(invocation.call().toolName())
-              || !sourceEnvironment.equals(value(invocation.requiredEnvironmentId()))
-              || work == null
-              || !work.isOwnedBy(sourceFact.ownerLeaseToken(), tx.now())) {
-            return null;
-          }
-          EntryCurrentState current = tx.entries().loadCurrent(thread.headEntryId());
-          if (current
-              .openTurnStart()
-              .filter(entry -> entry.id().equals(invocation.turnStartEntryId()))
-              .isEmpty()) {
-            return null;
-          }
-          ExecutionExitFact parent = tx.exits().find(sourceFact.parentExecutionId()).orElse(null);
-          if (sourceFact.kind() != ExecutionExitKind.REMOTE
-              || sourceFact.state() != ExecutionExitState.UNCONFIRMED
-              || parent == null
-              || parent.kind() != ExecutionExitKind.TOOL
-              || parent.state() != ExecutionExitState.UNCONFIRMED) {
-            return null;
-          }
-          try {
-            sourceFact.requireRemoteParent(parent);
-          } catch (IllegalArgumentException invalidParent) {
-            return null;
-          }
-          if (targetEnvironment.equals(sourceEnvironment)) {
-            return null;
-          }
-          if (tx.exits().find(operationId).isPresent()) {
-            return null;
-          }
-          return ExecutionExitLedger.register(
-              tx,
-              operationId,
-              sourceFact.threadId(),
-              sourceFact.invocationId(),
-              sourceFact.attempt(),
-              sourceFact.ownerLeaseToken(),
-              ExecutionExitKind.REMOTE,
-              sourceFact.parentExecutionId(),
-              EnvironmentId.of(targetEnvironment));
-        });
-  }
-
-  private boolean confirmReceipt(
-      EnvironmentId sourceEnvironment,
-      UUID sourceExecutionId,
-      UUID operationId,
-      ExecutionExitState state) {
-    UUID threadId =
-        store.readSnapshot(
-            tx -> {
-              ExecutionExitFact source = tx.exits().find(sourceExecutionId).orElse(null);
-              ExecutionExitFact operation = tx.exits().find(operationId).orElse(null);
-              if (!validReceipt(tx, source, operation, sourceEnvironment.value())) {
-                return null;
-              }
-              return source.threadId();
-            });
-    if (threadId == null) {
-      return false;
-    }
-    return store.transaction(
-        tx -> {
-          ExecutionExitLedger.lockAncestorChain(tx, threadId);
-          ExecutionExitFact currentSource = tx.exits().find(sourceExecutionId).orElse(null);
-          ExecutionExitFact currentOperation = tx.exits().find(operationId).orElse(null);
-          if (!validReceipt(tx, currentSource, currentOperation, sourceEnvironment.value())) {
-            return false;
-          }
-          var confirmation =
-              ExecutionExitLedger.confirm(tx, currentOperation, state, tx.now()).orElse(null);
-          if (confirmation == null) {
-            return false;
-          }
-          ExecutionExitLedger.advanceAfterConfirmation(tx, threadId, confirmation);
-          return true;
-        });
-  }
-
-  private static boolean validSibling(
-      HarnessStore.Transaction tx,
-      ExecutionExitFact operation,
-      UUID sourceExecutionId,
-      UUID sourceEnvironment,
-      UUID targetEnvironment) {
-    ExecutionExitFact source = tx.exits().find(sourceExecutionId).orElse(null);
-    return validReceipt(tx, source, operation, sourceEnvironment)
-        && targetEnvironment.equals(value(operation.environmentId()));
-  }
-
-  private static boolean validReceipt(
-      HarnessStore.Transaction tx,
-      ExecutionExitFact source,
-      ExecutionExitFact operation,
-      UUID sourceEnvironment) {
-    if (source == null
-        || operation == null
-        || source.kind() != ExecutionExitKind.REMOTE
-        || operation.kind() != ExecutionExitKind.REMOTE
-        || !sourceEnvironment.equals(value(source.environmentId()))
-        || source.executionId().equals(operation.executionId())
-        || !source.threadId().equals(operation.threadId())
-        || !source.invocationId().equals(operation.invocationId())
-        || source.attempt() != operation.attempt()
-        || !source.ownerLeaseToken().equals(operation.ownerLeaseToken())
-        || !source.parentExecutionId().equals(operation.parentExecutionId())
-        || sourceEnvironment.equals(value(operation.environmentId()))) {
-      return false;
-    }
-    ExecutionExitFact parent = tx.exits().find(source.parentExecutionId()).orElse(null);
-    var invocation = tx.tools().find(source.invocationId()).orElse(null);
-    if (parent == null
-        || parent.kind() != ExecutionExitKind.TOOL
-        || invocation == null
-        || !"shell".equals(invocation.call().toolName())
-        || !sourceEnvironment.equals(value(invocation.requiredEnvironmentId()))) {
-      return false;
-    }
-    try {
-      source.requireRemoteParent(parent);
-      operation.requireRemoteParent(parent);
-      return true;
-    } catch (IllegalArgumentException invalidParent) {
-      return false;
-    }
   }
 
   private static Map<String, String> ticketResult(Issued issued) {
@@ -324,13 +156,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
         "targetPublicKey", issued.target().publicKey());
   }
 
-  private static boolean absoluteWorkdir(String workdir) {
-    return workdir != null
-        && workdir.length() <= DaemonWorkdirSyntax.MAX_LENGTH
-        && (DaemonWorkdirSyntax.isAbsolutePath(workdir, DaemonOperatingSystem.LINUX)
-            || DaemonWorkdirSyntax.isAbsolutePath(workdir, DaemonOperatingSystem.WINDOWS));
-  }
-
   private static UUID parseId(String text) {
     try {
       UUID id = UUID.fromString(text);
@@ -338,10 +163,6 @@ final class ExecutionEnvironmentExec implements ExecutionOperations.Operation {
     } catch (IllegalArgumentException | NullPointerException invalid) {
       return null;
     }
-  }
-
-  private static UUID value(EnvironmentId id) {
-    return id == null ? null : id.value();
   }
 
   private static ExecutionResult invalid() {

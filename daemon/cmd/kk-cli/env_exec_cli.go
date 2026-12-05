@@ -21,7 +21,7 @@ func (e *remoteExitError) Error() string {
 
 func runEnvExec(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	separator := slices.Index(args, "--")
-	if separator < 0 || separator+1 >= len(args) {
+	if separator < 0 || separator+1 >= len(args) || args[separator+1] == "" {
 		return errors.New("usage: kk-cli env exec --env <env> --workdir <dir> -- <cmd...>")
 	}
 	flags := quietFlags()

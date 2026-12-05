@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/fengwk/kk-studio/daemon/internal/mux"
@@ -16,6 +17,11 @@ import (
 func ValidateExecStart(operationID string, start *protocol.ExecStart) error {
 	if start == nil || len(start.Argv) == 0 || start.Argv[0] == "" || !uuid.Canonical(operationID) {
 		return errExecWire
+	}
+	for _, arg := range start.Argv {
+		if strings.IndexByte(arg, 0) >= 0 {
+			return errExecWire
+		}
 	}
 	open := &protocol.ExecOpen{OperationId: operationID, Request: &protocol.ExecOpen_Start{Start: start}}
 	if proto.Size(open) > execMaxOpen {

@@ -237,6 +237,18 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
           "an inaccessible target must never report a remote execution exit");
 
       long remoteCountBeforeInactive = remoteFactCount(seed);
+      CapabilityOutcome invalidWorkdir =
+          invokeProcessExec(
+              fixtureSource.id(),
+              binary,
+              sourceWorkdir,
+              fixtureTarget.id(),
+              Path.of("relative"),
+              seed,
+              "exit 0");
+      invalidWorkdir.assertCapabilityFailure();
+      assertTrue(invalidWorkdir.text().contains("invalid execution command arguments"));
+      assertEquals(remoteCountBeforeInactive, remoteFactCount(seed));
       store.transaction(
           tx -> {
             var thread = tx.threads().lock(seed.threadId()).orElseThrow();
@@ -511,7 +523,7 @@ class EnvironmentExecProcessIntegrationTest extends WebPostgresTestSupport {
                             + " env exec --env "
                             + target.value()
                             + " --workdir "
-                            + shellQuote(workdir.toAbsolutePath().toString())
+                            + shellQuote(workdir.toString())
                             + " -- sh -c "
                             + shellQuote(command),
                         "workdir",

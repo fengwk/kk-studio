@@ -121,12 +121,15 @@ public final class RelayGrants {
       return false;
     }
     if (grant.source() instanceof DaemonSource daemon) {
-      return executions
+      ExecScope scope = grant.execScope();
+      return scope != null
+          && executions
               .find(daemon.executionId())
               .filter(
                   active ->
                       active.actor().equals(grant.userId())
                           && active.space().equals(grant.spaceId())
+                          && active.turnId().equals(scope.turnId())
                           && active.environment().equals(daemon.daemon().environmentId()))
               .isPresent()
           && isCurrent(daemon.daemon());
