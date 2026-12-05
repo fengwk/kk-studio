@@ -1,4 +1,5 @@
-import { Archive } from 'lucide-react'
+import { Archive, ArchiveRestore } from 'lucide-react'
+import { Button } from '@/shared/ui/controls/Button'
 import { ResourceCardLayout, type ResourceCardRow } from '@/features/catalog/AiResourceCardLayout'
 import { formatModelLabel } from '@/features/catalog/model-labels'
 import { translate, useI18n } from '@/shared/i18n'
@@ -22,18 +23,23 @@ export function AgentResourceCard({
   onEdit,
   onDelete,
   deletePending,
+  onRestore,
+  restorePending,
 }: {
   agent: AgentDTO
   models?: ModelDTO[]
   onEdit: () => void
   onDelete: () => void
   deletePending: boolean
+  onRestore?: () => void
+  restorePending?: boolean
 }) {
   const { t } = useI18n()
   const model = models.find((item) => item.id === agent.defaultModelId)
   const rows: ResourceCardRow[] = [
     [t('ai.catalog.form.agentDriver'), agent.driver],
     [t('ai.catalog.card.effectiveModel'), formatEffectiveModel(model, agent.defaultModelId ?? '', agent.variant ?? null)],
+    [t('ai.catalog.card.sharedSpaces'), String(agent.sharedSpaceCount)],
   ]
   if (agent.runtime) rows.push([t('ai.catalog.form.agentRuntime'), agent.runtime])
   if (agent.model) rows.push([t('ai.catalog.form.agentModel'), agent.model])
@@ -48,6 +54,13 @@ export function AgentResourceCard({
       subtitle={agent.description || agent.systemPrompt || agent.name}
       badge={agent.archived ? t('ai.catalog.card.agentArchived') : undefined}
       rows={rows}
+      extraAction={agent.archived && onRestore && (
+        <Button variant="secondary" size="compact" disabled={restorePending}
+          aria-label={`${t('ai.catalog.action.restore')} ${agent.name}`} onClick={onRestore}>
+          <ArchiveRestore aria-hidden="true" />
+          {t('ai.catalog.action.restore')}
+        </Button>
+      )}
       onEdit={agent.archived ? undefined : onEdit}
       onDelete={agent.archived ? undefined : onDelete}
       deletePending={deletePending}

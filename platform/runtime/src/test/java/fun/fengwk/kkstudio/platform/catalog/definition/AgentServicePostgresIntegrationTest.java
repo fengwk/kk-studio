@@ -151,6 +151,31 @@ class AgentServicePostgresIntegrationTest {
     service.deleteAgent(owner, "shared", edited.getVersion() + 1);
   }
 
+  /** The archived row still participates in ownership and version checks. */
+  @Test
+  void restoresOnlyOwnedAgentAtCurrentVersion() {
+    var agent = service.createAgent(owner, local("restore-me", "pi", null, List.of()));
+    service.archiveAgent(owner, "restore-me", agent.getVersion());
+
+    DomainException stale =
+        assertThrows(DomainException.class, () -> service.restoreAgent(owner, agent.getId(), 0));
+    assertThat(stale.expectedVersion()).isEqualTo(0L);
+    assertThat(stale.actualVersion()).isEqualTo(1L);
+    assertThrows(
+        DomainException.class,
+        () -> service.restoreAgent(otherOwner, agent.getId(), agent.getVersion() + 1));
+
+    var restored = service.restoreAgent(owner, agent.getId(), agent.getVersion() + 1);
+    assertThat(restored.isArchived()).isFalse();
+    assertThat(restored.getVersion()).isEqualTo(2L);
+    assertThat(restored.getSharedSpaceCount()).isZero();
+    assertThat(repository.getById(owner, agent.getId()).archived()).isFalse();
+    assertThat(repository.getById(otherOwner, agent.getId())).isNull();
+    assertThrows(
+        DomainException.class,
+        () -> service.restoreAgent(owner, agent.getId(), restored.getVersion()));
+  }
+
   @Test
   void hardDeleteReportsInboundSubagentUseAsResourceConflict() {
     var target = service.createAgent(owner, local("target", "pi", null, List.of()));

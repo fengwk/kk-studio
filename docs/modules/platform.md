@@ -377,7 +377,7 @@ TTL 缓存价和其他有效倍率，并提示统计费用可能低于实际账�
 非法价格与倍率仍拒绝整份候选价格；`region` 规则不支持。价格不支持的候选仍可填入其他模型信息，
 并保留已有价格，不用零价覆盖。
 
-Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。
+Builtin Agent 写入时按所有者锁定并验证默认模型、可选 Variant 与子 Agent；引用 Model Group 时无组级 Variant。Local Agent 保存运行时和可选启动参数，不包含 Builtin 指令或委派。归档的 Agent 不再进入选择或共享投影。本人可用 `POST /api/platform/agents/{agentId}/restore` 提交当前 `version` 恢复，返回更新后的 Agent；版本过期或名称冲突时拒绝，不恢复归档时删除的共享关系。本人目录的 `sharedSpaceCount` 只计入自己仍是成员的活跃空间，不返回空间身份。
 
 ## 命令接受、产品归属与派发
 
@@ -547,7 +547,7 @@ HOME、临时目录），断线保留最后已接受的 metadata；`daemonVersio
 
 每张卡片的可编辑属性是 `note` 与 `daemonConfig`。除了 Studio 地址、Bash、LSP 和代理，配置还包括
 `builtinAgentsMdPath`、`mcpServers` 及 `localAgent.maxConcurrentSessions`（默认 4）。MCP 的环境变量和请求头通过
-`mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，不进入普通读取、导出或诊断。
+`mcpSecretPatch` 的 `SecretUpdate`（`KEEP` / `SET` / `CLEAR`）写入，秘密值不进入普通读取、导出或诊断。本人设置响应在每个 MCP server 的 `secretConfigured` 中按 `env.<name>` 或 `headers.<name>` 返回布尔状态；清除的键不保留，导出不带状态。
 `environment.daemon_config` 是配置权威，`version` 既是 CAS 版本也是配置快照版本；
 每次显式 `PUT` 推进版本并发出 `environment_changed`。`EnvironmentConfigSource` 只暴露
 `{version, config}` 窄端口，owner 节点据此向 Daemon 下发完整快照并把配置应用状态投影到

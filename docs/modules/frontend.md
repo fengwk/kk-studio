@@ -392,7 +392,7 @@ assistantMetadata 缺失或为 null 的人工 ASSISTANT 消息不计用量；显
 Catalog 与 Environment 管理页只读取当前用户的资产。工作区草稿没有可用 Agent 时，提供个人 Agent 设置入口。Provider 卡片只展示凭据是否配置；编辑不回填密钥，可显式替换或清除。删除受引用的资源时，确认框显示服务端的冲突说明。
 新建 Model 时可从已保存的 Provider 拉取上游模型 ID 作为 Model ID 候选，Name 默认跟随 Model ID，
 上游失败时就地展示状态与原因。
-Agent 表单根据 Driver 展开不同选项。Builtin 配置系统提示词、默认模型及变体、工具、技能名与自己的子 Agent；Local 配置宿主运行时及其支持的选项。Local 启动参数按行编辑为数组，不经过 shell；pi 不接受启动参数，只有 Claude 支持原生 Agent。归档需要确认，已归档卡片保留状态但不可编辑。
+Agent 表单根据 Driver 展开不同选项。Builtin 配置系统提示词、默认模型及变体、工具、技能名与自己的子 Agent；Local 配置宿主运行时及其支持的选项。Local 启动参数按行编辑为数组，不经过 shell；pi 不接受启动参数，只有 Claude 支持原生 Agent。Agent 卡片显示已共享的可见空间数。归档需要确认；已归档卡片可以恢复，恢复后可重新编辑和选择，但不会还原原来的共享关系。
 Model 目录在同一列表中区分 `MODEL` 与 `GROUP`，名称在本人范围内唯一；Group 表单按顺序维护
 Fill First 成员，并编辑 `fallbackStatusCodes`（HTTP 400–599，可为空）与 `cooldownSeconds`
 （非负，0 表示仅本次降级）。每个成员单独选择变体；单模型表单可调整变体顺序，并编辑 `modelId`、limit、abilities 与结构化
@@ -414,7 +414,7 @@ Environment 列表卡片摘要显示连接状态、当前或上次 Daemon 版本
 能力键是完整标识符，按整键换行。事件级别、类型和说明按当前语言显示，原始协议码留在 `title` 提示。
 事件区在读取中显示加载状态，失败时可就地重试，仅在读取成功且无记录时显示空态。列表首载失败在内容区重试，
 后台列表刷新失败时保留卡片，在工具栏提示并重试；单卡运行快照读取失败不会把缓存中的配置或进度当成当前结果。
-创建/编辑复用同一表单，可编辑备注、Studio 地址、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除，不随配置回显。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
+创建/编辑复用同一表单，可编辑备注、Studio 地址、Bash、LSP、代理、宿主全局规则文件路径（AGENTS.md）、本地会话并发上限和 MCP 服务器。普通配置提交为 `daemonConfig`；MCP 凭据只通过 `mcpSecretPatch` 设置或清除。设置面板显示各秘密键的已配置状态，不回显值，也不把状态写回配置。修改或移除已有 MCP 服务器、清除凭据均需确认。已安装的 Daemon 热应用已保存的配置，保存并不代表已连接。
 安装弹窗选择目标 OS。签发后一次性绑定码只在弹窗显示，倒计时结束自动隐藏。复制的 `kk-cli daemon bind --studio <origin> --env <uuid>` 命令不含绑定码，按宿主提示输入；请通过可信 HTTPS 或本机连接绑定。安装和卸载命令均不传递注册凭据。删除遇到引用冲突时，确认框显示服务端说明。
 配置状态由服务端卡片版本与当前 owner 运行快照派生，展示“已应用 / 待应用 / 待连接 / 应用失败 / 未知”，
 应用失败时附稳定的 `error.code` 与可空 `field`；配置状态与连接 READY 无关，READY 不代表最新配置已应用。

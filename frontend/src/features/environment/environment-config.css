@@ -54,6 +54,37 @@
   margin-top: var(--space-2);
 }
 
+.environment-config-modal .env-mcp-status {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.environment-config-modal .env-mcp-status h3,
+.environment-config-modal .env-mcp-status ul {
+  margin: 0;
+}
+
+.environment-config-modal .env-mcp-status h3 {
+  font-size: var(--font-size-sm);
+}
+
+.environment-config-modal .env-mcp-status ul {
+  display: grid;
+  gap: var(--space-1);
+  padding: 0;
+  list-style: none;
+}
+
+.environment-config-modal .env-mcp-status li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
 .environment-config-modal .env-mcp-secret {
   display: grid;
   gap: var(--space-2);

@@ -31,7 +31,7 @@ const READY_AGENTS: AgentDTO[] = [
   {
     id: 'agent-default', name: 'default-agent', description: null, driver: 'builtin',
     tools: [], skills: [], subagentIds: [], launchArgs: [], archived: false,
-    version: '1', createdAt: 0, updatedAt: 0, defaultModelId: 'model-gpt-test', variant: 'high',
+    sharedSpaceCount: 0, version: '1', createdAt: 0, updatedAt: 0, defaultModelId: 'model-gpt-test', variant: 'high',
   },
 ]
 

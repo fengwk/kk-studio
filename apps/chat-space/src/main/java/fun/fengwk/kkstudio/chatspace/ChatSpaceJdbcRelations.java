@@ -52,6 +52,19 @@ class ChatSpaceJdbcRelations implements ChatSpaceRelations {
   }
 
   @Override
+  public int visibleSharedAgentCount(UUID userId, UUID agentId) {
+    return jdbc.sql(
+            "select count(distinct s.id)::int from chat_space_agent a"
+                + " join chat_space s on s.id = a.chat_space_id and s.archived_at is null"
+                + " join chat_space_member m on m.chat_space_id = s.id and m.user_id = :user"
+                + " where a.agent_id = :agent and a.shared_by_user_id = :user")
+        .param("user", userId)
+        .param("agent", agentId)
+        .query(Integer.class)
+        .single();
+  }
+
+  @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean lockShare(UUID spaceId, AssetKind kind, UUID assetId, UUID ownerId) {
     return share(spaceId, kind, assetId, ownerId, " for share");
