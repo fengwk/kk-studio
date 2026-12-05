@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, sleep } from '../lib/http.mjs'
+import { assert, assertDecimalVersion, assertExactFields, captureHttpError, expectHttpError, loginStudio, sleep } from '../lib/http.mjs'
 import {
   assertDistributedContext,
   ENV_A_ID,
   ENV_B_ID,
   ENV_C_ID,
   queryDistributedEnvironmentOwners,
+  readDistributedReadyLease,
 } from '../lib/distributed.mjs'
+import { runRelayProbe } from '../lib/relay-probe.mjs'
 import { createDurationTimer } from '../lib/time.mjs'
 import { baseModelConfig, daemonConfigFixture, environmentCreateBody } from '../lib/fixtures.mjs'
 import { createCaseAdder } from '../lib/registry.mjs'
@@ -15,6 +17,86 @@ export const cases = []
 const registerCase = createCaseAdder(cases)
 
 const ENV_C_NAME = 'distributed-c'
+
+async function relayThrough(node, environmentId, hooks) {
+  const port = node === 'a' ? process.env.DISTRIBUTED_HTTPS_A_PORT ?? 18482
+    : process.env.DISTRIBUTED_HTTPS_B_PORT ?? 18483
+  const baseUrl = `https://127.0.0.1:${port}`
+  return runRelayProbe({ baseUrl, environmentId, cookie: await loginStudio(baseUrl), ...hooks })
+}
+
+registerCase({
+  id: 'distributed-trusted-relay',
+  title: 'Trusted cross-node FILE relay',
+  level: 'L5',
+  requires: ['distributed'],
+  docs: '核验目标租约属于节点 B；经节点 A 的受信 WSS /ws/client 签票并执行内层 Noise FILE 回显。',
+  async run(ctx) {
+    assertDistributedContext(ctx)
+    const a = readDistributedReadyLease(ENV_A_ID)
+    const b = readDistributedReadyLease(ENV_B_ID)
+    assert(a && b && a.owner !== b.owner, 'expected distinct READY owners for daemon-a and daemon-b')
+    const relay = await relayThrough('a', ENV_B_ID)
+    assert(relay.targetGeneration === b.generation, 'FILE echo must use the current node B generation')
+    ctx.writeArtifact('relay.json', JSON.stringify(relay, null, 2))
+  },
+})
+
+registerCase({
+  id: 'distributed-lease-generation-failover',
+  title: 'Daemon lease takeover and stale relay rejection',
+  level: 'L5',
+  requires: ['distributed'],
+  docs: '节点 A 停机后核验 Daemon C 在 B 以新代次 READY；旧票据不能 OPEN、已受理的 FILE 不继续，显式新签票验证恢复后的跨节点回显。',
+  async run(ctx) {
+    assertDistributedContext(ctx)
+    await ensureDistributedCRouteOwner(ctx, 'a')
+    const old = readDistributedReadyLease(ENV_C_ID)
+    const a = readDistributedReadyLease(ENV_A_ID)
+    const b = readDistributedReadyLease(ENV_B_ID)
+    assert(old && a && b && old.owner === a.owner && a.owner !== b.owner, 'Daemon C must start on node A')
+
+    const pending = Promise.withResolvers()
+    const accepted = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    const hold = (barrier) => async (target) => {
+      assert(target.generation === old.generation, 'expected a ticket for the old generation')
+      barrier.resolve(performance.now())
+      await release.promise
+    }
+    const startProbe = (barrier, hooks) => relayThrough('b', ENV_C_ID, hooks).then(
+      (result) => ({ result }),
+      (error) => { barrier.reject(error); return { error } },
+    )
+    const unopened = startProbe(pending, { beforeRelay: hold(pending) })
+    const inFlight = startProbe(accepted, { beforeFileWrite: hold(accepted) })
+    let stopped = false
+    try {
+      const [pendingAt] = await Promise.all([pending.promise, accepted.promise])
+      stopped = true
+      ctx.runDistributedCommand('stop-app-a')
+      await waitForEnvironmentReady(ctx.callNode, 'b', ENV_C_ID)
+      const moved = readDistributedReadyLease(ENV_C_ID)
+      assert(moved?.owner === b.owner && moved.generation !== old.generation, 'Daemon C did not take a fresh READY lease on B')
+      release.resolve()
+      const [stale, interrupted] = await Promise.all([unopened, inFlight])
+      // A timeout alone must not pass this check: tickets are only valid for 30 seconds.
+      assert(performance.now() - pendingAt < 25_000, 'takeover test exceeded the live ticket window')
+      assert(stale.error?.code === 7, 'old-generation ticket must be rejected with UNAUTHORIZED before OPEN_ACK')
+      assert(interrupted.error && !interrupted.error.message.startsWith('timed out'), 'accepted FILE must terminate, not complete on the new route')
+
+      ctx.runDistributedCommand('start-app-a')
+      stopped = false
+      const relay = await relayThrough('a', ENV_C_ID)
+      assert(relay.targetGeneration === moved.generation, 'new ticket must use the takeover generation on B')
+      ctx.writeArtifact('failover.json', JSON.stringify({ old, moved, staleOpenCode: stale.error.code, relay }, null, 2))
+    } finally {
+      release.resolve()
+      await Promise.all([unopened, inFlight])
+      if (stopped) ctx.runDistributedCommand('start-app-a')
+    }
+  },
+})
 
 async function createDistributedSession(ctx, suffix, agentName, message) {
   const workspaceId = await ctx.createSpace(`e2e-dist-${suffix}`)

@@ -101,42 +101,58 @@ test('test intent: the topology validator is E2E implementation code invoked by 
   assert.ok(RUN_SCRIPT.includes('validate-distributed.mjs'))
 })
 
-test('test intent: DB fault injection never touches a daemon network', () => {
-  assert.ok(RUN_SCRIPT.includes('docker network disconnect "$NODE_A_DB_NETWORK" "$APP_A_CONTAINER"'))
-  assert.ok(RUN_SCRIPT.includes('docker network connect "$NODE_A_DB_NETWORK" "$APP_A_CONTAINER"'))
-  assert.ok(RUN_SCRIPT.includes('NODE_A_DB_NETWORK=kk-studio-distributed_node-a-db'))
-  assert.ok(RUN_SCRIPT.includes('APP_A_CONTAINER=kk-studio-distributed-app-a-1'))
-  for (const line of RUN_SCRIPT.split('\n')) {
-    if (line.includes('docker network disconnect') || line.includes('docker network connect')) {
-      assert.ok(!line.includes('daemon'), line)
-    }
-  }
+test('test intent: distributed lifecycle uses shared TLS and binding helpers in the required order', () => {
+  assert.ok(RUN_SCRIPT.includes('PROJECT_NAME=z0-distributed-stack'))
+  assert.ok(RUN_SCRIPT.includes('stack_check_local_docker'))
+  assert.ok(RUN_SCRIPT.includes('stack_create_tls'))
+  assert.ok(RUN_SCRIPT.includes('cleanup_failed_up'))
+  assert.ok(RUN_SCRIPT.includes('stack_bind_environment'))
+  assert.ok(RUN_SCRIPT.includes('compose up --detach --no-build app-a app-b daemon-ingress'))
+  assert.ok(RUN_SCRIPT.includes('compose up --no-build workspace-init'))
+  assert.ok(RUN_SCRIPT.includes('daemon-a https://daemon-ingress:8441'))
+  assert.ok(RUN_SCRIPT.includes('daemon-b https://daemon-ingress:8442'))
+  assert.ok(RUN_SCRIPT.includes('daemon-c https://daemon-ingress:8443'))
+  assert.ok(RUN_SCRIPT.includes('compose up --detach --no-build daemon-a daemon-b daemon-c'))
+  assert.ok(RUN_SCRIPT.includes('tls-ca'))
+  assert.ok(RUN_SCRIPT.includes('stack_down true'))
+  assert.ok(!RUN_SCRIPT.includes('CARD_ROOT'))
+  assert.ok(!E2E_ENTRY.includes('CARD_ROOT'))
 })
 
-test('test intent: repeated fault helpers are state-guarded and idempotent', () => {
+test('test intent: the project identity, MinIO reuse, and dynamic fault-injection targets are stable', () => {
+  assert.ok(COMPOSE.startsWith('name: z0-distributed-stack\n'))
+  assert.match(COMPOSE, /minio-init:\n[\s\S]*?pull_policy: missing/)
+  assert.ok(RUN_SCRIPT.includes('compose ps -q app-a'))
+  assert.ok(RUN_SCRIPT.includes('label=com.docker.compose.network=node-a-db'))
+  assert.ok(!RUN_SCRIPT.includes('kk-studio-distributed_node-a-db'))
+  assert.ok(!RUN_SCRIPT.includes('kk-studio-distributed-app-a-1'))
   assert.ok(RUN_SCRIPT.includes('already disconnected'))
   assert.ok(RUN_SCRIPT.includes('already connected'))
 })
 
-test('test intent: both apps share one PostgreSQL database and MinIO bucket', () => {
+test('test intent: apps share the database and storage and use separate internal TLS listeners', () => {
   assert.ok(COMPOSE.includes('KK_STUDIO_DB_URL: jdbc:postgresql://postgres:5432/kk_studio_distributed'))
   assert.ok(COMPOSE.includes('KK_STUDIO_STORAGE_S3_BUCKET: kk-studio-distributed'))
+  assert.ok(COMPOSE.includes('"https://daemon-ingress:8444"'))
+  assert.ok(COMPOSE.includes('"https://daemon-ingress:8445"'))
+  assert.ok(COMPOSE.includes('127.0.0.1:${DISTRIBUTED_HTTPS_A_PORT:-18482}:8446'))
+  assert.ok(COMPOSE.includes('127.0.0.1:${DISTRIBUTED_HTTPS_B_PORT:-18483}:8447'))
+  assert.ok(COMPOSE.includes('JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/tls/truststore.p12'))
   assert.ok(!COMPOSE.includes('app-b-db'))
 })
 
-test('test intent: workspace and card roots remain private and distinct per daemon', () => {
+test('test intent: each daemon has only its private workspace and mounted CA trust', () => {
   for (const suffix of ['a', 'b', 'c']) {
-    assert.ok(COMPOSE.includes(`daemon-workspace-${suffix}:/workspace-${suffix}`))
-    assert.ok(COMPOSE.includes(`DISTRIBUTED_CARD_ROOT_${suffix.toUpperCase()}`))
-    assert.ok(COMPOSE.includes(`target: /workspace/.kk-studio/environments`))
+    assert.ok(COMPOSE.includes(`daemon-workspace-${suffix}:/workspace`))
+    assert.ok(COMPOSE.includes(':/tls/ca.crt:ro'))
   }
   assert.ok(COMPOSE.includes('chmod 700 /workspace-a/.kk-studio /workspace-b/.kk-studio /workspace-c/.kk-studio'))
   assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
-  assert.ok(RUN_SCRIPT.includes('validate_card_roots'))
-  assert.ok(RUN_SCRIPT.includes('three distinct card-root directories'))
+  assert.ok(!COMPOSE.includes('CARD_ROOT'))
+  assert.ok(!COMPOSE.includes('/workspace/.kk-studio/environments'))
 })
 
-test('test intent: six L5 distributed cases are registered in the matrix', () => {
+test('test intent: distributed L5 cases are registered in the matrix', () => {
   const casesFile = path.join(E2E_ROOT, 'cases/distributed.mjs')
   assert.ok(existsSync(casesFile))
   const content = readFileSync(casesFile, 'utf8')
@@ -148,16 +164,23 @@ test('test intent: six L5 distributed cases are registered in the matrix', () =>
     'distributed.crash_failover',
     'distributed.daemon_restart_unknown',
   ]) {
-    assert.ok(content.includes(id), id)
+    const idOffset = content.indexOf(id)
+    assert.ok(idOffset >= 0, id)
+    const start = content.lastIndexOf('registerCase({', idOffset)
+    const end = content.indexOf('\n})', start)
+    assert.ok(start >= 0 && end > idOffset, `${id} must be a registered matrix case`)
+    const registration = content.slice(start, end)
+    assert.ok(registration.includes("level: 'L5'"), `${id} must require L5`)
+    assert.ok(registration.includes("requires: ['distributed']"), `${id} must require distributed`)
   }
-  assert.ok(content.includes("level: 'L5'"))
-  assert.ok(content.includes("requires: ['distributed']"))
 })
 
-test('test intent: daemon identities are fixed UUIDs and use native card roots, not legacy credentials', () => {
-  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_A_ID:-33333333-3333-3333-3333-333333333333'))
-  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_B_ID:-44444444-4444-4444-4444-444444444444'))
-  assert.ok(COMPOSE.includes('DISTRIBUTED_ENV_C_ID:-55555555-5555-5555-5555-555555555555'))
+test('test intent: daemons bind named native environments without legacy credentials', () => {
+  for (const suffix of ['A', 'B', 'C']) {
+    assert.ok(COMPOSE.includes(`DISTRIBUTED_ENV_${suffix}_NAME:-distributed-${suffix.toLowerCase()}`))
+  }
+  assert.ok(COMPOSE.includes('${DISTRIBUTED_DAEMON_UID:-10001}:${DISTRIBUTED_DAEMON_GID:-10001}'))
+  assert.ok(!COMPOSE.includes('DISTRIBUTED_ENV_A_ID'))
   assert.ok(!COMPOSE.includes('REGISTRATION_TOKEN'))
   assert.ok(!COMPOSE.includes('KK_STUDIO_DAEMON_STUDIO_URL'))
   assert.ok(!RUN_SCRIPT.includes('REGISTRATION_TOKEN'))
@@ -181,13 +204,13 @@ function topology(overrides = {}) {
     networks: Object.fromEntries(networks.map((network) => [network, {}])),
     ...extra,
   })
-  const shared = {
-    environment: {
-      KK_STUDIO_DB_URL: 'jdbc:postgresql://postgres:5432/kk_studio_distributed',
-      KK_STUDIO_STORAGE_S3_BUCKET: 'kk-studio-distributed',
-    },
-  }
-  const port = (published) => ({ ports: [{ published }] })
+  const appEnvironment = (port) => ({
+    KK_STUDIO_DB_URL: 'jdbc:postgresql://postgres:5432/kk_studio_distributed',
+    KK_STUDIO_STORAGE_S3_BUCKET: 'kk-studio-distributed',
+    JAVA_TOOL_OPTIONS: '-Djavax.net.ssl.trustStore=/tls/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit',
+    SPRING_APPLICATION_JSON: JSON.stringify({ 'kk-studio': { cluster: { 'internal-url': `https://daemon-ingress:${port}`, secret: 'distributed-cluster-test-only' } } }),
+  })
+  const port = (published, host_ip = '127.0.0.1') => ({ ports: [{ published, host_ip }] })
   return {
     networks: Object.fromEntries(
       ['node-a-db', 'node-b-db', 'daemon-a', 'daemon-b', 'daemon-c', 'app-ingress-a', 'app-ingress-b'].map((name) => [name, {}]),
@@ -198,12 +221,12 @@ function topology(overrides = {}) {
       'http-mock': service(['node-a-db', 'node-b-db'], port(18090)),
       'minio-init': service(['node-a-db']),
       'workspace-init': service(['daemon-a']),
-      'app-a': service(['node-a-db', 'daemon-a', 'app-ingress-a'], { ...port(18082), ...shared }),
-      'app-b': service(['node-b-db', 'daemon-b', 'app-ingress-b'], { ...port(18083), ...shared }),
-      'daemon-a': service(['daemon-a']),
-      'daemon-b': service(['daemon-b']),
-      'daemon-ingress': service(['daemon-a', 'daemon-b', 'daemon-c']),
-      'daemon-c': service(['daemon-c']),
+      'app-a': service(['node-a-db', 'daemon-a', 'app-ingress-a'], { ...port(18082), environment: appEnvironment(8444) }),
+      'app-b': service(['node-b-db', 'daemon-b', 'app-ingress-b'], { ...port(18083), environment: appEnvironment(8445) }),
+      'daemon-a': service(['daemon-a'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-a', target: '/workspace' }] }),
+      'daemon-b': service(['daemon-b'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-b', target: '/workspace' }] }),
+      'daemon-ingress': service(['app-ingress-a', 'app-ingress-b', 'daemon-a', 'daemon-b', 'daemon-c'], { ports: [{ published: 18482, host_ip: '127.0.0.1' }, { published: 18483, host_ip: '127.0.0.1' }], volumes: [{ type: 'bind', target: '/tls/server.crt', read_only: true }, { type: 'bind', target: '/tls/server.key', read_only: true }] }),
+      'daemon-c': service(['daemon-c'], { volumes: [{ type: 'bind', target: '/tls/ca.crt', read_only: true }, { type: 'volume', source: 'daemon-workspace-c', target: '/workspace' }] }),
       ...overrides,
     },
   }

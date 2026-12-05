@@ -284,79 +284,51 @@ fake Function 与工作区的应用契约检查。一次运行的通过范围以
 
 ### [`deploy/distributed`](../../deploy/distributed)：双节点零 App-to-App 网络栈
 
-`kk-studio-distributed` project 是免费 mock 拓扑：App 镜像复用
+Compose project `z0-distributed-stack` 是免费 mock 拓扑：默认不调用 Provider 或读取宿主 Provider 凭据；App 镜像复用
 [deploy/local/Dockerfile](../../deploy/local/Dockerfile)，Daemon 镜像复用
-[deploy/reliability/daemon.Dockerfile](../../deploy/reliability/daemon.Dockerfile)，HTTP mock 直接
-挂载 [`deploy/test/mock`](../../deploy/test/mock)。
+[deploy/reliability/daemon.Dockerfile](../../deploy/reliability/daemon.Dockerfile)，HTTP mock 直接挂载
+[`deploy/test/mock`](../../deploy/test/mock)。栈在自身内部生成临时 CA 与 TLS 证书，Daemon、TLS ingress 和 App 使用同一信任链；不需要在启动前准备外部 HTTPS 入口或卡片根。
 
 ```bash
 ./scripts/dev/verify/e2e/distributed.sh up [--skip-build]
 ./scripts/dev/verify/e2e/distributed.sh status
 ./scripts/dev/verify/e2e/distributed.sh verify       # 静态拓扑校验，不启动容器
+./scripts/dev/verify/e2e/distributed.sh tls-ca       # 查看本次栈的临时 CA
 ./scripts/dev/verify/e2e/distributed.sh down --volumes
 ```
 
-`node-a-db`、`node-b-db`、`daemon-a`、`daemon-b`、`daemon-c` 都是 `internal: true`，没有任何网络同时包含 App-A 与 App-B；宿主只经 `app-ingress-a`/`app-ingress-b` 发布 loopback 端口（默认 app-a `18082`、app-b `18083`，PostgreSQL `15433`、MinIO `19001`、mock `18090`）。受控中转服务 `daemon-ingress` 同时接入 `daemon-a`、`daemon-b` 与 `daemon-c`，只接受经 DNS 校验源地址来自 `daemon-c` 的 L4 TCP 连接，并按 `app-a` -> `app-b` 顺序故障重试，不连通两个 App。两个 App 共享同一 PostgreSQL database 与 MinIO bucket。
+运行前安装前端依赖（包括 browser relay 所需的链接包），并为 TLS truststore 设置 JDK 21：
 
-首次运行先启动 App 与依赖，并为对应 App 配置从宿主和 Daemon 网络均可访问的受信 HTTPS 入口；该入口不由 Compose 提供。Environment 所有者签发绑定码后，为三张卡片分别建立三个私有卡片根，每个根只含对应 UUID 的卡片。Daemon 使用卡片里的 HTTPS origin 建立控制连接；若验证 C 的故障接管，C 的 HTTPS 入口须覆盖两台 App。
-
-```text
-DISTRIBUTED_CARD_ROOT_A=/absolute/private/card-store-a
-DISTRIBUTED_CARD_ROOT_B=/absolute/private/card-store-b
-DISTRIBUTED_CARD_ROOT_C=/absolute/private/card-store-c
-DISTRIBUTED_ENV_A_ID=33333333-3333-3333-3333-333333333333
-DISTRIBUTED_ENV_B_ID=44444444-4444-4444-4444-444444444444
-DISTRIBUTED_ENV_C_ID=55555555-5555-5555-5555-555555555555
-DISTRIBUTED_ENV_A_NAME=distributed-a
-DISTRIBUTED_ENV_B_NAME=distributed-b
-DISTRIBUTED_ENV_C_NAME=distributed-c
-DISTRIBUTED_APP_A_PORT=18082
-DISTRIBUTED_APP_B_PORT=18083
+```bash
+npm --prefix frontend ci
+export JAVA_HOME=/usr/local/opt/jdk21
 ```
 
-卡片根及其父目录都须仅当前用户可访问。对每张卡片执行：
+`node-a-db`、`node-b-db`、`daemon-a`、`daemon-b`、`daemon-c` 都是 `internal: true`，没有任何网络同时包含 App-A 与 App-B。App 的普通 HTTP API 只绑定 loopback（默认 app-a `18082`、app-b `18083`；PostgreSQL `15433`、MinIO `19001`、mock `18090`）；独立 TLS ingress 也只绑定 loopback，HTTPS 默认端口为 `18482` 与 `18483`。`daemon-ingress` 在隔离网络间转发 HTTPS，不建立 App-A 到 App-B 的通用网络路径。两个 App 共享同一 PostgreSQL database 与 MinIO bucket；Daemon 的卡片与工作区位于各自独立的 named volume，应用退出确认目录也使用 named volume。
 
-```sh
-kk-cli daemon bind --studio https://studio.example.com --env <environment-uuid> --card-root <absolute-card-root>
-```
+启动器先启动两个 App 与 TLS ingress 并等待 health，再初始化私有 workspace。共享绑定助手通过 App 查找已有的 `distributed-a`、`distributed-b`、`distributed-c` 环境，为各自签发一次性绑定码，并通过标准输入交给容器内真实 `kk-cli daemon bind`；绑定码不作为命令参数或环境变量传递，也不打印 REST 响应或绑定码。A 经 app-a 的 `https://daemon-ingress:8441` 绑定，B 经 app-b 的 `https://daemon-ingress:8442` 绑定，C 经 app-a 的 `https://daemon-ingress:8443` 绑定。随后启动三个 Daemon 并等待环境 READY。`--skip-build` 跳过 App/Daemon 镜像构建；MinIO client 镜像仅在本机缺失时构建。`down --volumes` 同时清除本栈临时 TLS 文件。
 
-`distributed.sh up` 先校验三份卡片根、UUID、名称与 HTTPS trust anchor，再校验 Compose 配置；随后构建所需镜像、启动依赖和 App，等待两个 App health 后等待 A/B/C 三张卡片 READY。`--skip-build` 只跳过 App/Daemon 镜像构建，不跳过卡片校验或就绪检查。
+两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、`SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`。受控故障注入命令包括 `disconnect-db-a` / `reconnect-db-a`、`stop-app-a` / `stop-app-b`、`start-app-a` / `start-app-b`、`kill-app-a` / `kill-app-b` 与 `restart-daemon-c`。内部节点路由通过独立的 TLS 监听端口转发签名请求，不发布到宿主机；租约代次用于区分接管前后的路由。
 
-两节点配置 `KK_STUDIO_HARNESS_RUNTIME_DRAIN_TIMEOUT=10s`、`KK_STUDIO_HARNESS_DISPATCHER_LEASE_DURATION=10s`、
-`SPRING_LIFECYCLE_TIMEOUT_PER_SHUTDOWN_PHASE=100s` 与 `stop_grace_period: 120s`，支持在优雅停止时主动排空在途工具并释放路由租约。
-distributed.sh 提供受控命令集：`disconnect-db-a` / `reconnect-db-a` 注入 DB 网络断开；
-`stop-app-a` / `stop-app-b`、`start-app-a` / `start-app-b`、`kill-app-a` / `kill-app-b` 与
-`restart-daemon-c` 编排滚动发布排空与故障接管。
-[`scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh) 的 `--distributed` 通过该入口启停栈
-并在退出时清理。
+[`scripts/dev/verify/e2e/run.sh`](../../scripts/dev/verify/e2e/run.sh) 的 `--distributed` 通过该入口启停栈，并在退出时执行 `down --volumes` 清理。手工运行结束后也使用 `down --volumes` 删除数据库、MinIO、Daemon workspace 与应用卷，并清除栈临时 TLS 文件。
 
 ### [`deploy/reliability`](../../deploy/reliability)：App + Environment Daemon
 
-`kk-studio-reliability` project 运行 `e2e` profile 的 App 与容器内 Daemon，用于 Environment 工具隔离、S3 和显式可靠性矩阵。`reliability` network 是 `internal: true`，App 另加入 `app-ingress` 发布 loopback API（默认 `RELIABILITY_APP_PORT=18091`，MinIO `RELIABILITY_MINIO_PORT=19002`）。
+`kk-studio-reliability` project 运行 `e2e` profile 的 App 与容器内 Daemon，用于 Environment 工具隔离、S3 和显式可靠性矩阵。可靠性网络是 `internal: true`；App 的 HTTP API 默认通过 loopback `RELIABILITY_APP_PORT=18091` 暴露，TLS ingress 默认通过 loopback `RELIABILITY_INGRESS_PORT=18443` 暴露，MinIO 使用 `RELIABILITY_MINIO_PORT=19002`。Daemon 使用栈内临时 CA 与 TLS ingress，不需要宿主预先配置受信 HTTPS 入口或提供预绑定卡片。
 
 ```bash
-./scripts/dev/verify/reliability/stack.sh up
+export JAVA_HOME=/usr/local/opt/jdk21
+./scripts/dev/verify/reliability/stack.sh up [--skip-build] [--sync-minimax]
 ./scripts/dev/verify/reliability/stack.sh status
 ./scripts/dev/verify/reliability/stack.sh inspect
 ./scripts/dev/verify/reliability/stack.sh logs postgres app workspace-init daemon
+./scripts/dev/verify/reliability/stack.sh tls-ca
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 ```
 
-Daemon 不发布宿主端口，按卡片中的 Studio HTTPS origin 连接 App。首次运行先启动 App 与依赖；还需在宿主和 `reliability` 网络配置可达的受信 HTTPS 入口，Compose 不提供此入口。
+`stack.sh up` 在容器内准备 named `/workspace` volume，通过真实 `kk-cli daemon bind` 绑定 Studio 中的 Environment，再启动 Daemon 并等待 App health 与 Environment READY。绑定码通过 stdin 交给 CLI，不作为命令参数或环境变量传递，不打印 REST 响应或绑定码。默认不读取或同步 Provider 凭据；只有显式给出 `--sync-minimax` 且提供 `TEST_MINIMAX_*` 凭据时才同步 MiniMax。`--skip-build` 跳过 App/Daemon 镜像构建。`down --volumes` 删除该 Compose project 的数据卷并清理临时 TLS 文件，完成整个隔离栈的清理；不用于清理其它项目。
 
-可靠性栈要求操作者预先以 `kk-cli daemon bind` 准备一张卡片，并在启动前传入 `RELIABILITY_CARD_ROOT`。它必须是私有、绝对路径的 native card root，父目录同样 owner-private；目录中仅放所需 UUID 卡片。卡片须绑定到可从宿主与容器访问的受信 HTTPS Studio origin。可靠性网络内部的 `http://app:8080` 是普通 HTTP，不能作为绑定信任通道；栈不接受 token 或配置 envelope 环境变量。
-
-```text
-RELIABILITY_CARD_ROOT=/absolute/private/card-store
-RELIABILITY_ENVIRONMENT_ID=22222222-2222-2222-2222-222222222222
-RELIABILITY_ENV_NAME=docker-reliability
-RELIABILITY_APP_PORT=18091
-RELIABILITY_MINIO_PORT=19002
-```
-
-`stack.sh up` 先验证卡片 root、身份与 HTTPS origin 和展开后的 Compose 挂载，再构建并启动依赖、App 与 Daemon；等待 App health、Environment READY 后才同步可选的宿主 MiniMax 测试凭据。容器使用同一 `kk-cli daemon start <UUID> --card-root <...>` 入口。
-
-`inspect` 检查栈声明的隔离、服务状态、已绑定卡片挂载与 Environment READY。它要求 `RELIABILITY_CARD_ROOT` 已通过校验，并确认容器只有可写的 named `/workspace` volume 和一个可写的 bind mount：来源须与已校验的 host card root 完全一致，目标为 `/workspace/.kk-studio/environments`；不匹配、缺少或不可写时检查失败。它不是对所有容器内运行时行为、所有 OS 服务集成或完整生产链路的验收。可靠性栈的用例与定向 smoke 只覆盖各自明示范围。
+`inspect` 检查栈声明的隔离、服务状态、named workspace volume 与 Environment READY。它不是对所有容器内运行时行为、所有 OS 服务集成或完整生产链路的验收。可靠性栈的用例与定向 smoke 只覆盖各自明示范围。
 
 向 Daemon named volume 写入跨仓基线是独立的显式操作，必须给出 clean Git worktree：
 
@@ -385,7 +357,7 @@ PI_BASE_ANCHOR=/path/to/pi-base \
 | test | ports/build/mock | `CANVAS_TEST_*` |
 | test | S3/media/fake runtime | `KK_STUDIO_STORAGE_S3_*`、`KK_STUDIO_STORAGE_MEDIA_*`、`KK_STUDIO_CANVAS_FUNCTION_FAKE_ENABLED`（仅测试栈使用；生产部署不得设置） |
 | distributed | node identity/ports | `DISTRIBUTED_*` |
-| reliability | stack identity | `RELIABILITY_APP_PORT`、`RELIABILITY_MINIO_PORT`、`RELIABILITY_ENV_NAME` |
+| reliability | stack identity/ports | `RELIABILITY_APP_PORT`、`RELIABILITY_INGRESS_PORT`、`RELIABILITY_MINIO_PORT`、`RELIABILITY_ENV_NAME` |
 | supply-chain | reports/images/cache/network | `SUPPLY_CHAIN_REPORT_ROOT`、`SUPPLY_CHAIN_APP_IMAGE`、`SUPPLY_CHAIN_DAEMON_IMAGE`、`SUPPLY_CHAIN_MAVEN_BUILD_OPTS`、`SUPPLY_CHAIN_TRIVY_CACHE_VOLUME`、`SUPPLY_CHAIN_TRIVY_NETWORK`、`TRIVY_SKIP_DB_UPDATE` |
 | 显式真实模式 E2E（`--real` / `--real-model <idSuffix>`） | 仅宿主 credential 同步；`--real` 默认使用全部四组，指定模型时只使用对应 pair | `TEST_GOOGLE_*`、`TEST_OPENAI_RESPONSES_*`、`TEST_ANTHROPIC_*`、`TEST_OPENAI_*` |
 | reliability Agent 矩阵 | 仅宿主 credential 同步 | `TEST_MINIMAX_BASE_URL`、`TEST_MINIMAX_API_KEY` |
@@ -469,7 +441,7 @@ COMPOSE_PROFILES=app docker compose -p kk-studio-canvas-test -f deploy/test/comp
 ./scripts/dev/verify/reliability/stack.sh down --volumes
 
 # 确认宿主端口
-ss -ltnp | grep -E ':8080|:5432|:9000|:15432|:15433|:18082|:18083|:18088|:18089|:18090|:19000|:19001|:19002|:18091' || true
+ss -ltnp | grep -E ':8080|:5432|:9000|:15432|:15433|:18082|:18083|:18088|:18089|:18090|:18443|:18482|:18483|:19000|:19001|:19002|:18091' || true
 ```
 
 `down` 保留 named volume，`down -v` / `--volumes` 删除它并让下次启动重新执行 Flyway 与
