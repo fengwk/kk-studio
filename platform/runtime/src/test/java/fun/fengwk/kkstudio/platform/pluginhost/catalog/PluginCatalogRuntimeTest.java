@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -75,23 +75,23 @@ class PluginCatalogRuntimeTest {
             this::productCatalog);
   }
 
-  /** 启动为已安装 Plugin 写入默认配置，并只按已安装 Plugin 的当前配置构建首个快照。 */
+  /** 安装插件不产生全局配置或实例，启动只装配宿主目录。 */
   @Test
-  void constructorSeedsDefaultsAndBuildsFromInstalledPluginsOnly() {
-    verify(repository).insertIfMissing(PLUGIN_ID, "{}");
+  void constructorDoesNotReadOrSeedPluginConfigurations() {
     try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
-      assertEquals(Map.of(PLUGIN_ID, 1L), lease.snapshot().revisions());
+      assertEquals(Map.of(), lease.snapshot().revisions());
       assertEquals(
-          List.of("product.run"),
-          lease.snapshot().productCatalog(FakeProductCatalog.class).functionNames());
+          List.of(), lease.snapshot().productCatalog(FakeProductCatalog.class).functionNames());
     }
-    assertEquals(1, plugin.instances.size());
+    verifyNoInteractions(repository);
+    assertEquals(0, plugin.instances.size());
     assertNull(runtime.applicationError());
   }
 
   /** 修订未变时不重新 configure。 */
   @Test
   void refreshWithUnchangedRevisionsDoesNotConfigure() {
+    runtime.refresh();
     runtime.refresh();
 
     assertEquals(1, plugin.instances.size());
@@ -100,6 +100,7 @@ class PluginCatalogRuntimeTest {
   /** 修订变化时发布新快照；被替换的快照在最后一个租用释放后才关闭，租用关闭幂等。 */
   @Test
   void refreshPublishesAndRetiresTheOldSnapshotAfterTheLastLease() {
+    runtime.refresh();
     PluginCatalogRuntime.Lease held = runtime.acquire();
     PluginCatalogSnapshot old = held.snapshot();
     stored(2L);
@@ -119,6 +120,7 @@ class PluginCatalogRuntimeTest {
   /** 构建或回读失败时保留旧快照并暴露固定错误；随后成功同步清空错误。 */
   @Test
   void refreshFailureKeepsTheOldSnapshotUntilTheNextSuccessfulSync() {
+    runtime.refresh();
     PluginCatalogSnapshot before;
     try (PluginCatalogRuntime.Lease lease = runtime.acquire()) {
       before = lease.snapshot();
@@ -148,6 +150,7 @@ class PluginCatalogRuntimeTest {
   /** 产品目录校验失败在发布前拒绝：候选实例回收，旧租用和后续租用仍指向旧快照。 */
   @Test
   void productCatalogValidationFailureDiscardsCandidateWithoutRetiringCurrentSnapshot() {
+    runtime.refresh();
     PluginCatalogRuntime.Lease held = runtime.acquire();
     PluginCatalogSnapshot old = held.snapshot();
     productCatalogRejects.set(true);
@@ -175,6 +178,7 @@ class PluginCatalogRuntimeTest {
   /** 关闭停止授予新租用，关闭幂等；关闭后的刷新只回收候选，不发布。 */
   @Test
   void closeStopsNewLeasesAndDiscardsLaterCandidates() {
+    runtime.refresh();
     PluginCatalogRuntime.Lease held = runtime.acquire();
     runtime.close();
     runtime.close();

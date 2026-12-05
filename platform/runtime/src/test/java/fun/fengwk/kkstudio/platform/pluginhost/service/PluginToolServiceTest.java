@@ -114,16 +114,19 @@ class PluginToolServiceTest {
             .map(plugin -> new PluginConfigurationRow(plugin.descriptor().pluginId(), 1L, "{}"))
             .toList();
     when(repository.findAll()).thenReturn(configurations);
-    return new PluginCatalogRuntime(
-        new PluginRegistry(installed),
-        repository,
-        (plugin, config) ->
-            new PluginContext(
-                mock(PluginCredentialAccess.class),
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty()),
-        List.of(),
-        snapshot -> snapshot);
+    var runtime =
+        new PluginCatalogRuntime(
+            new PluginRegistry(installed),
+            repository,
+            (plugin, config) ->
+                new PluginContext(
+                    mock(PluginCredentialAccess.class),
+                    Optional.empty(),
+                    Optional.empty(),
+                    Optional.empty()),
+            List.of(),
+            snapshot -> snapshot);
+    runtime.refresh();
+    return runtime;
   }
 }
