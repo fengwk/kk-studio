@@ -175,8 +175,8 @@ func buildDaemonForTest(t *testing.T) string {
 }
 
 // waitForDaemonLock waits until the daemon holds its directory lock, then checks the lock is busy.
-// The daemon creates its temporary-output root only after it acquires the lock, so the wait watches
-// that directory: probing the lock itself could take it first and make the daemon's startup fail.
+// The daemon opens its Temp manifest only after it acquires the lock. Watching
+// the manifest directory avoids racing the daemon for the lock during startup.
 // An early exit consumes done, so it marks the process as exited for the caller's cleanup.
 func waitForDaemonLock(t *testing.T, dataDir string, done <-chan error, stderr *bytes.Buffer, exited *bool) {
 	t.Helper()
@@ -184,14 +184,14 @@ func waitForDaemonLock(t *testing.T, dataDir string, done <-chan error, stderr *
 	defer deadline.Stop()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	outputRoot := filepath.Join(dataDir, "tmp", "workspaces")
+	manifest := filepath.Join(dataDir, "temp-manifest")
 	for {
-		_, err := os.Stat(outputRoot)
+		_, err := os.Stat(manifest)
 		if err == nil {
 			break
 		}
 		if !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("inspect daemon output root: %v", err)
+			t.Fatalf("inspect Temp manifest directory: %v", err)
 		}
 		select {
 		case err := <-done:

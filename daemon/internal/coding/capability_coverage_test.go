@@ -37,7 +37,7 @@ func TestFormatMiBUsesEnoughPrecisionToDistinguishLimit(t *testing.T) {
 }
 
 func TestProcessCapabilityRejectsMalformedArguments(t *testing.T) {
-	result, err := processCapability(context.Background(), runtime.CapabilityCall{InvocationID: "invalid-json", Arguments: []byte("{")}, runtime.CapabilityContext{})
+	result, err := Provider{}.processCapability(context.Background(), runtime.CapabilityCall{InvocationID: "invalid-json", Arguments: []byte("{")}, runtime.CapabilityContext{})
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "invalid arguments") {
 		t.Fatalf("result=%#v err=%v", result, err)
 	}
@@ -51,12 +51,12 @@ func TestReadCapabilityListsDirectoryAndRejectsMissingPath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "z-file"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	listed, err := readCapability(context.Background(), capabilityCall(t, "list", map[string]string{"path": root}), runtime.CapabilityContext{})
+	listed, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "list", map[string]string{"path": root}), runtime.CapabilityContext{})
 	wantListing := "path: " + filepath.ToSlash(resolvedTestPath(t, root)) + "\nkind: directory\n\na-dir/\nz-file"
 	if err != nil || listed.Error || listed.Contents[0].Text != wantListing {
 		t.Fatalf("directory listing=%#v err=%v want=%q", listed, err, wantListing)
 	}
-	missing, err := readCapability(context.Background(), capabilityCall(t, "missing", map[string]string{"path": filepath.Join(root, "missing")}), runtime.CapabilityContext{})
+	missing, err := Provider{}.readCapability(context.Background(), capabilityCall(t, "missing", map[string]string{"path": filepath.Join(root, "missing")}), runtime.CapabilityContext{})
 	if err != nil || !missing.Error || !strings.Contains(string(missing.Details), `"code":"NOT_FOUND"`) {
 		t.Fatalf("missing result=%#v err=%v", missing, err)
 	}
@@ -84,8 +84,8 @@ func TestSearchCapabilitiesRejectLimitsAndReturnEmptyMessages(t *testing.T) {
 		args map[string]any
 		want string
 	}{
-		{"find-empty", findCapability, map[string]any{"path": root, "glob": "*.missing"}, "No files matched the glob"},
-		{"grep-empty", grepCapability, map[string]any{"path": root, "pattern": "missing", "literal": true}, "No matches found"},
+		{"find-empty", Provider{}.findCapability, map[string]any{"path": root, "glob": "*.missing"}, "No files matched the glob"},
+		{"grep-empty", Provider{}.grepCapability, map[string]any{"path": root, "pattern": "missing", "literal": true}, "No matches found"},
 	} {
 		result, err := executor.call(context.Background(), capabilityCall(t, executor.name, executor.args), runtime.CapabilityContext{})
 		if err != nil || result.Error || result.Contents[0].Text != executor.want {
@@ -97,8 +97,8 @@ func TestSearchCapabilitiesRejectLimitsAndReturnEmptyMessages(t *testing.T) {
 		call func(context.Context, runtime.CapabilityCall, runtime.CapabilityContext) (runtime.CapabilityResult, error)
 		key  string
 	}{
-		{"find", findCapability, "glob"},
-		{"grep", grepCapability, "pattern"},
+		{"find", Provider{}.findCapability, "glob"},
+		{"grep", Provider{}.grepCapability, "pattern"},
 	} {
 		result, err := executor.call(context.Background(), capabilityCall(t, executor.name, map[string]any{"path": root, executor.key: "x", "limit": maxSearchLimit + 1}), runtime.CapabilityContext{})
 		if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "limit must be between 1 and 100000") {
@@ -167,7 +167,11 @@ func TestExecuteProcessRejectsPreflightFailures(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			call := runtime.CapabilityCall{InvocationID: test.name}
-			result, err := ExecuteProcess(test.ctx, call, test.capability, test.command, test.workdir)
+			provider := testProvider(t)
+			if test.name == "missing-output-directory" {
+				provider = Provider{}
+			}
+			result, err := provider.executeProcess(test.ctx, call, test.capability, test.command, test.workdir)
 			if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, test.want) {
 				t.Fatalf("result=%#v err=%v", result, err)
 			}
@@ -178,23 +182,14 @@ func TestExecuteProcessRejectsPreflightFailures(t *testing.T) {
 	confirmed := 0
 	call := runtime.CapabilityCall{InvocationID: "cancel-before-start", TimeoutMillis: 50}
 	capability := runtime.CapabilityContext{ConfirmExecutionExit: func() { confirmed++ }}
-	result, err := ExecuteProcess(cancelled, call, capability, "true", workdir)
+	result, err := testProvider(t).executeProcess(cancelled, call, capability, "true", workdir)
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "Operation cancelled") || confirmed != 1 {
 		t.Fatalf("cancelled result=%#v confirmed=%d err=%v", result, confirmed, err)
 	}
 	deadline, cancelDeadline := context.WithDeadline(context.Background(), time.Unix(1, 0))
 	defer cancelDeadline()
-	result, err = ExecuteProcess(deadline, call, capability, "true", workdir)
+	result, err = testProvider(t).executeProcess(deadline, call, capability, "true", workdir)
 	if err != nil || !result.Error || !strings.Contains(result.Contents[0].Text, "Command timed out after 50 ms") || confirmed != 2 {
 		t.Fatalf("deadline result=%#v confirmed=%d err=%v", result, confirmed, err)
-	}
-}
-
-func TestOutputNameValidationEdges(t *testing.T) {
-	if got := sanitizeOutputName(""); got != "output" {
-		t.Fatalf("empty name=%q", got)
-	}
-	if got := sanitizeOutputName(strings.Repeat("a", 100)); len(got) != 64 {
-		t.Fatalf("name length=%d name=%q", len(got), got)
 	}
 }

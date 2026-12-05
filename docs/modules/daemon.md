@@ -8,7 +8,7 @@ Daemon 源码位于 [`daemon/`](../../daemon/)，由 Go 1.27.4 构建为独立�
 
 入口为 [`cmd/kk-studio-daemon`](../../daemon/cmd/kk-studio-daemon/main.go)。Daemon 支持 `--help`、`--version`、只读 `--check-config <绝对路径>`、长驻服务 `--config <绝对路径>`，可选 LSP 的 `--lsp-profiles` / `--install-lsp` / `--lsp-config`，以及本地恢复 `ide-recovery list|export|archive`（导出与离线归档仅支持 Linux/macOS，见[本地 IDE 草稿恢复](../operations/environment-daemon.md#本地-ide-草稿恢复)）；未知或多余参数失败关闭。配置缓存包含 `{environmentId, version, daemonConfig}`，同目录 `daemon.token` 存放注册凭据。配置字段为 `studioUrl`、`bashExecutable`、`lsp` 与 `proxyUrl`；token 不写入配置 JSON，也不接受 token 命令行参数。配置读取会拒绝未知字段、重复 JSON 键和不符合约束的值。
 
-`daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、受控临时输出、技能文件与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
+`daemon.json` 的父目录是运行数据目录。发行资源与 Daemon 可执行文件位于同一个发行目录，code-server 位于其中的 `runtime/code-server/`，IDE 扩展位于 `ide-extension/`。Daemon 在启动时取得数据目录锁，避免同一 Environment 被多个进程同时运行；安装锁由独立安装 helper 管理。目录锁覆盖整个 Daemon 生命周期：退出时先收敛受管原生进程，最后释放目录锁。POSIX 下私有目录与敏感文件分别采用属主权限。运行数据包含配置和 token、锁、IDE 数据、Temp 清单、技能文件与最近一次更新诊断；实际布局由发行版定义，参见 [安装与运行](../operations/environment-daemon.md)。
 
 ## 控制会话与运行时
 
@@ -36,7 +36,11 @@ Go 能力实现位于 [`internal/coding`](../../daemon/internal/coding/)、[`int
 
 子进程由 [`internal/native`](../../daemon/internal/native/) 的平台监管器管理。POSIX 使用独立 session 与受控 helper 收敛进程范围；Windows 使用 Job Object。工作目录不是文件系统沙箱：进程以 Daemon 运行用户的操作系统权限访问文件。宿主必须提供 Bash 及需要的语言服务器。
 
-命令与检索的较大输出写入受控本地临时存储，结果只带有界预览和文件信息；临时资源按配置策略清理。二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。技能下载与更新由 [`internal/skill`](../../daemon/internal/skill/) 和 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
+命令与检索的较大输出写入宿主 [Temp](../../daemon/internal/temp/)，结果保留有界预览和 `details.textOutput.path`，可用 `read` 分页或 `grep` 检索。文件位于 `<cwd>/.kk-studio/temp/<environmentId>/<entryId>/`，命令使用其工作目录，检索使用搜索目录（单个文件则使用其所在目录）。首次创建 `.kk-studio/temp` 时独占创建内容为 `*` 的 `.gitignore`，不改已有文件；工作目录不可写时无法保存完整输出，结果仍提供预览。
+
+Temp 在 Environment 数据目录保存清单，使 Daemon 重启后能查询发布回执与继续清理。每张 Environment 跨工作目录合计 2 GiB，包含在途预留和 `.part` 中的字节。写入先预留，再校验实际大小和 SHA-256，以不覆盖的方式原子发布；回执记录条目 ID、相对路径、大小、摘要与发布和到期时刻。条目发布 72 小时后不再接受新读取租约。Daemon 启动时及每 30 分钟独立清理，不扫描工作目录；配额不足时，先清理过期条目，再按发布时间从早到晚回收。活跃写入、读取租约和执行持有不会被回收；没有可回收空间则拒绝写入。
+
+二进制资源通过 [`internal/transport`](../../daemon/internal/transport/) 申请服务端票据并直接传输，不经控制消息承载字节。技能下载与更新由 [`internal/skill`](../../daemon/internal/skill/) 和 [`internal/update`](../../daemon/internal/update/) 负责。受管在线更新会临时暂停监管：先停止受管原生进程并拒绝新启动。若停止受管进程失败、安装器未能准备就绪，或安装器报告失败且 Daemon 仍在运行，则恢复监管；成功交接后保持暂停。监管器关闭（`Close`）后不可恢复。
 
 ## 受管 IDE
 

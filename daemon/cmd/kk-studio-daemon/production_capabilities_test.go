@@ -17,6 +17,7 @@ import (
 	"github.com/fengwk/kk-studio/daemon/internal/native"
 	"github.com/fengwk/kk-studio/daemon/internal/protocol"
 	daemonruntime "github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -272,7 +273,11 @@ func newProductionRuntimeUnderTest(t *testing.T) *productionRuntimeUnderTest {
 	if bash != "" {
 		applied.BashExecutable = &bash
 	}
-	capabilities := productionCapabilities(facade, func() config.DaemonConfig { return applied }, networks, &runtimeResourceControl{})
+	temporaryResources, err := temp.Open(dataDir, e2eEnvironmentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	capabilities := productionCapabilities(facade, func() config.DaemonConfig { return applied }, networks, &runtimeResourceControl{}, temporaryResources)
 	declarations, err := capability.Declare(capabilities)
 	if err != nil {
 		t.Fatal(err)

@@ -1,13 +1,16 @@
 package coding
 
 import (
-	"errors"
+	"crypto/sha256"
 	"fmt"
-	"io"
+	"hash"
+	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/fengwk/kk-studio/daemon/internal/runtime"
+	"github.com/fengwk/kk-studio/daemon/internal/temp"
 )
 
 const (
@@ -18,40 +21,27 @@ const (
 	defaultCaptureBudget = 1 << 30
 )
 
-type outputFile interface {
-	io.Writer
-	Sync() error
-	Close() error
-}
-
-// OutputSpool bounds retained process output, spills complete captures and keeps a bounded preview.
-type OutputSpool struct {
+// outputCapture owns the Studio preview and streams non-inline text into Temp.
+type outputCapture struct {
 	mu                                   sync.Mutex
-	store                                *TextOutputStore
-	callID                               string
+	temp                                 *temp.Manager
+	cwd, callID                          string
 	budget                               int64
 	memory                               []byte
-	file                                 outputFile
-	staging                              string
+	file                                 *temp.Writer
+	digest                               hash.Hash
 	captured, total, lineBreaks          int64
 	last                                 byte
 	hasBytes, spilled, truncated, failed bool
 	head, tail                           []byte
 }
 
-// NewOutputSpool creates a process output collector with protocol limits.
-func NewOutputSpool(store *TextOutputStore, callID string, captureBudget int64) (*OutputSpool, error) {
-	if store == nil {
-		return nil, errors.New("output store is required")
-	}
-	if captureBudget <= 0 {
-		return nil, errors.New("capture budget must be positive")
-	}
-	return &OutputSpool{store: store, callID: callID, budget: captureBudget}, nil
+func newOutputCapture(manager *temp.Manager, cwd, callID string) *outputCapture {
+	return &outputCapture{temp: manager, cwd: cwd, callID: callID, budget: defaultCaptureBudget}
 }
 
 // Write captures output while keeping bounded head and tail previews.
-func (s *OutputSpool) Write(data []byte) {
+func (s *outputCapture) Write(data []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(data) == 0 {
@@ -70,11 +60,11 @@ func (s *OutputSpool) Write(data []byte) {
 			return
 		}
 	}
-	_ = s.writeCaptured(data)
+	s.writeCaptured(data)
 }
 
 // observe counts the bytes and line breaks of data and extends the bounded previews.
-func (s *OutputSpool) observe(data []byte) {
+func (s *outputCapture) observe(data []byte) {
 	for _, b := range data {
 		if b == '\r' {
 			s.lineBreaks++
@@ -90,25 +80,21 @@ func (s *OutputSpool) observe(data []byte) {
 }
 
 // spill moves the captured output into a staging file and reports whether capture continues.
-func (s *OutputSpool) spill() bool {
+func (s *outputCapture) spill() bool {
 	s.spilled = true
-	file, path, err := s.store.CreateStagingFile(s.callID)
+	file, err := s.temp.Reserve(s.cwd, "output.log", 0)
 	if err != nil {
-		s.failed = true
+		s.fail(err)
 		s.memory = nil
 		return false
 	}
-	s.file, s.staging = file, path
-	if err = s.writeCaptured(s.memory); err != nil {
-		s.fail()
-		s.memory = nil
-		return false
-	}
+	s.file, s.digest = file, sha256.New()
+	s.writeCaptured(s.memory)
 	s.memory = nil
-	return true
+	return !s.failed
 }
 
-func (s *OutputSpool) totalLines() int64 {
+func (s *outputCapture) totalLines() int64 {
 	if !s.hasBytes {
 		return 0
 	}
@@ -119,10 +105,14 @@ func (s *OutputSpool) totalLines() int64 {
 }
 
 // IsCaptureTruncated reports whether capture stopped at the configured byte budget.
-func (s *OutputSpool) IsCaptureTruncated() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.truncated }
+func (s *outputCapture) IsCaptureTruncated() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.truncated
+}
 
 // CaptureTruncatedTailPreview returns the bounded valid-UTF-8 tail used for a live snapshot.
-func (s *OutputSpool) CaptureTruncatedTailPreview() string {
+func (s *outputCapture) CaptureTruncatedTailPreview() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	start := utf8Prefix(s.tail)
@@ -131,7 +121,7 @@ func (s *OutputSpool) CaptureTruncatedTailPreview() string {
 }
 
 // Finish finalizes the captured output and returns an inline result or bounded preview.
-func (s *OutputSpool) Finish(failed bool, note string) runtime.CapabilityResult {
+func (s *outputCapture) Finish(failed bool, note string) runtime.CapabilityResult {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.spilled {
@@ -157,88 +147,59 @@ func (s *OutputSpool) Finish(failed bool, note string) runtime.CapabilityResult 
 	return runtime.CapabilityResult{CallID: s.callID, Error: failed, Details: mustJSON(map[string]any{"textOutput": textOutput}), Contents: []runtime.ResultContent{{Type: "text", Text: text, Size: s.total}}}
 }
 
-// publish syncs and closes the staging file and renames it to its final name, or fails the
-// capture. It reports the published path, or "" when the output stays unpublished.
-func (s *OutputSpool) publish() string {
-	published := ""
-	if s.file != nil && !s.failed {
-		if err := s.file.Sync(); err != nil {
-			s.fail()
-		} else if err = s.file.Close(); err != nil {
-			s.file = nil
-			s.fail()
-		} else {
-			s.file = nil
-			if target, err := s.store.Publish(s.staging); err == nil {
-				published = target
-				s.staging = ""
-			} else {
-				s.fail()
-			}
-		}
+func (s *outputCapture) publish() string {
+	if s.file == nil || s.failed {
+		return ""
 	}
-	if published == "" {
-		s.fail()
+	receipt, err := s.file.Publish(s.captured, [sha256.Size]byte(s.digest.Sum(nil)))
+	if err != nil {
+		s.fail(err)
+		return ""
 	}
-	return published
+	return filepath.Join(s.cwd, receipt.RelativePath)
 }
 
-// Close removes unpublished staging files and releases their leases.
-func (s *OutputSpool) Close() error {
+func (s *outputCapture) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.file != nil {
-		_ = s.file.Close()
-		s.file = nil
-	}
-	if s.staging != "" {
-		err := s.store.DeleteStaging(s.staging)
-		s.staging = ""
-		return err
-	}
-	return nil
+	s.closeWriter()
 }
 
-func (s *OutputSpool) writeCaptured(data []byte) error {
-	remaining := s.budget - s.captured
-	if remaining <= 0 {
-		s.truncated = true
-		return nil
+func (s *outputCapture) writeCaptured(data []byte) {
+	accepted := int(min(int64(len(data)), s.budget-s.captured))
+	if accepted > 0 {
+		if err := s.file.Grow(int64(accepted)); err != nil {
+			s.fail(err)
+			return
+		}
+		n, err := s.file.Write(data[:accepted])
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		_, _ = s.digest.Write(data[:n])
+		s.captured += int64(n)
 	}
-	accepted := len(data)
-	if int64(accepted) > remaining {
-		accepted = int(remaining)
-	}
-	if s.file == nil {
-		return errors.New("output staging file is not open")
-	}
-	if err := writeAll(s.file, data[:accepted]); err != nil {
-		s.failed = true
-		_ = s.file.Close()
-		s.file = nil
-		return err
-	}
-	s.captured += int64(accepted)
-	if accepted < len(data) {
-		s.truncated = true
-	}
-	return nil
+	s.truncated = accepted < len(data)
 }
 
-func (s *OutputSpool) fail() {
+func (s *outputCapture) fail(err error) {
 	s.failed = true
+	slog.Warn("Temporary output could not be captured", "error", err)
+	s.closeWriter()
+}
+
+func (s *outputCapture) closeWriter() {
 	if s.file != nil {
-		_ = s.file.Close()
+		if err := s.file.Close(); err != nil {
+			slog.Warn("Temporary output staging cleanup failed", "error", err)
+		}
 		s.file = nil
-	}
-	if s.staging != "" {
-		_ = s.store.DeleteStaging(s.staging)
-		s.staging = ""
 	}
 }
 
 // preview renders the bounded head and tail around one omission notice and the storage footer.
-func (s *OutputSpool) preview(published string) string {
+func (s *outputCapture) preview(published string) string {
 	headEnd := alignUTF8(s.head, len(s.head))
 	tailStart := utf8Prefix(s.tail)
 	tailEnd := alignUTF8(s.tail, len(s.tail))
@@ -284,7 +245,7 @@ func endWithLineBreak(text string) string {
 }
 
 // withBudgetStop reports the local capture budget when capture stopped at it.
-func (s *OutputSpool) withBudgetStop(footer string) string {
+func (s *outputCapture) withBudgetStop(footer string) string {
 	if s.truncated {
 		footer += fmt.Sprintf(" Capture stopped at the local %d-byte daemon budget; the command itself ran to completion and its exit code is meaningful.", s.budget)
 	}
@@ -347,20 +308,4 @@ func utf8Prefix(data []byte) int {
 		index++
 	}
 	return index
-}
-
-func writeAll(w io.Writer, data []byte) error {
-	for len(data) > 0 {
-		n, err := w.Write(data)
-		if n > 0 {
-			data = data[n:]
-		}
-		if err != nil {
-			return err
-		}
-		if n == 0 {
-			return errors.New("file write made no progress")
-		}
-	}
-	return nil
 }

@@ -218,7 +218,7 @@ func TestGrepDecodesAndListsRejectedFiles(t *testing.T) {
 	for index := range paths {
 		paths[index] = fmt.Sprintf("/repo/%02d", index)
 	}
-	summary := formatSearchResult(runtime.CapabilityCall{InvocationID: "rejected"}, t.TempDir(), search.SearchOutcome{Rejected: paths, RejectedCount: len(paths)}, 10, "No matches found", "matches")
+	summary := Provider{}.formatSearchResult(runtime.CapabilityCall{InvocationID: "rejected"}, t.TempDir(), search.SearchOutcome{Rejected: paths, RejectedCount: len(paths)}, 10, "No matches found", "matches")
 	if text := summary.Contents[0].Text; !strings.HasPrefix(text, "No matches found\n[Search incomplete; not searched because the declared text encoding cannot be used: /repo/00") || !strings.Contains(text, "… and 2 more") {
 		t.Fatalf("text=%q", text)
 	}
