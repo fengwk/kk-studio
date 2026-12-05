@@ -167,7 +167,7 @@ final class TurnCommitter {
   private static long nextWatermark(TurnPlan plan, ThreadState thread) {
     if (plan.reason() == TurnStartReason.INPUT
         || plan.reason() == TurnStartReason.COMPACTION_BRANCH_INPUT) {
-      return plan.cutoffSequence();
+      return Math.max(thread.inputThroughSequence(), plan.cutoffSequence());
     }
     return thread.inputThroughSequence();
   }
@@ -245,7 +245,8 @@ final class TurnCommitter {
             executed == null || selectedExecution == null || executed.equals(selectedExecution)
                 ? null
                 : executed,
-            accepted == null ? null : accepted.capabilities()),
+            accepted == null ? null : accepted.capabilities(),
+            start.identity()),
         entry.createdAt());
   }
 }

@@ -10,6 +10,8 @@ import fun.fengwk.kkstudio.common.error.DomainException;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsCommand;
 import fun.fengwk.kkstudio.harness.api.AcceptCommandsTarget;
 import fun.fengwk.kkstudio.harness.api.AcceptedCommands;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
 import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
 import fun.fengwk.kkstudio.harness.api.command.SetExecutionCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
@@ -68,7 +70,7 @@ public class HarnessCommandAcceptanceOrchestrator {
     }
     return requireRuntime()
         .acceptCommands(
-            command,
+            command.withSubmitter(userId),
             (session, commands, copiedEntries, branchSettings) ->
                 prepareUserContents(userId, session.id(), commands, branchSettings));
   }
@@ -89,7 +91,21 @@ public class HarnessCommandAcceptanceOrchestrator {
     AcceptancePreflight preflight =
         (session, commands, copiedEntries, branchSettings) ->
             prepareUserContents(userId, session.id(), commands, branchSettings);
-    return runtime.acceptCommands(command, preflight);
+    return runtime.acceptCommands(command.withSubmitter(userId), preflight);
+  }
+
+  /**
+   * Joins the platform authorization transaction; placement, assets and image limits are resolved
+   * first.
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public TurnReceipt submitTurn(TurnCommand command, Integer protocolMaxImages) {
+    return requireRuntime()
+        .submitTurn(
+            command,
+            (session, commands, copiedEntries, branchSettings) ->
+                contentPreparer.prepare(
+                    command.actorId(), session.id(), commands, protocolMaxImages));
   }
 
   /**

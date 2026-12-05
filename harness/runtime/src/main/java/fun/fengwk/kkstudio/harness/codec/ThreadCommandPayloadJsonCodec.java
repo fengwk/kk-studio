@@ -15,6 +15,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.hash.Sha256;
 import fun.fengwk.kkstudio.common.id.Uuids;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.command.CommandValueValidation;
 import fun.fengwk.kkstudio.harness.api.command.CustomMessageCommandPayload;
 import fun.fengwk.kkstudio.harness.api.command.NotificationCommandPayload;
@@ -136,13 +137,21 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static ObjectNode encodeNode(ThreadCommandPayload payload, boolean requestForm) {
     return switch (payload) {
-      case UserMessageCommandPayload value -> NODES
-          .objectNode()
-          .set(
-              "message",
-              requestForm
-                  ? MESSAGE_CODEC.encodeRequestNode(value.message())
-                  : MESSAGE_CODEC.encodeNode(value.message()));
+      case UserMessageCommandPayload value -> {
+        ObjectNode node = NODES.objectNode();
+        node.set(
+            "message",
+            requestForm
+                ? MESSAGE_CODEC.encodeRequestNode(value.message())
+                : MESSAGE_CODEC.encodeNode(value.message()));
+        if (!requestForm && value.identity() != null) {
+          node.set("identity", MAPPER.valueToTree(value.identity()));
+          if (value.appendToTurnId() != null) {
+            node.put("appendToTurnId", value.appendToTurnId().toString());
+          }
+        }
+        yield node;
+      }
         // CUSTOM_MESSAGE 永远使用 durable message 形态：request hash 同样基于 durable 形态，
         // attachment / media 内容在 durable codec 中确定性拒绝。
       case CustomMessageCommandPayload value -> NODES
@@ -176,8 +185,11 @@ public final class ThreadCommandPayloadJsonCodec {
 
   private static UserMessageCommandPayload decodeUserMessage(JsonNode value) {
     ObjectNode node = object(value, "USER_MESSAGE");
-    requireFields(node, USER_MESSAGE_FIELDS, "USER_MESSAGE");
-    return new UserMessageCommandPayload(MESSAGE_CODEC.decodeNode(node.get("message")));
+    requireFields(node, USER_MESSAGE_FIELDS, Set.of("identity", "appendToTurnId"), "USER_MESSAGE");
+    return new UserMessageCommandPayload(
+        MESSAGE_CODEC.decodeNode(node.get("message")),
+        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null,
+        node.has("appendToTurnId") ? requiredUuid(node, "appendToTurnId", "USER_MESSAGE") : null);
   }
 
   private static CustomMessageCommandPayload decodeCustomMessage(JsonNode value) {

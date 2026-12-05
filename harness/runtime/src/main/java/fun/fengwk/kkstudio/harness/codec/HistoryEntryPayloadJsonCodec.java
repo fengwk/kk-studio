@@ -14,6 +14,7 @@ import tools.jackson.databind.node.ObjectNode;
 
 import fun.fengwk.kkstudio.common.json.JsonCodecSupport;
 import fun.fengwk.kkstudio.common.json.StrictJson;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.entry.ModelSelection;
 import fun.fengwk.kkstudio.harness.api.entry.TurnEndOutcome;
 import fun.fengwk.kkstudio.harness.api.entry.TurnStartReason;
@@ -250,6 +251,9 @@ public final class HistoryEntryPayloadJsonCodec {
       node.set(
           "capabilities", HistoryTurnStartJsonCodec.encodeTurnCapabilities(value.capabilities()));
     }
+    if (value.identity() != null) {
+      node.set("identity", MAPPER.valueToTree(value.identity()));
+    }
     return node;
   }
 
@@ -472,7 +476,7 @@ public final class HistoryEntryPayloadJsonCodec {
 
   private static TurnStartPayload decodeTurnStart(JsonNode value) {
     ObjectNode node = object(value, "TURN_START");
-    JsonCodecSupport.requireFields(node, TURN_START_FIELDS, "TURN_START");
+    JsonCodecSupport.requireFields(node, TURN_START_FIELDS, Set.of("identity"), "TURN_START");
     return new TurnStartPayload(
         readEnum(
             TurnStartReason.class, HistoryValueCodecs.text(node, "reason"), "TURN_START.reason"),
@@ -487,7 +491,8 @@ public final class HistoryEntryPayloadJsonCodec {
                 node.get("executedSelection"), "TURN_START.executedSelection"),
         node.get("capabilities").isNull()
             ? null
-            : HistoryTurnStartJsonCodec.decodeTurnCapabilities(node.get("capabilities")));
+            : HistoryTurnStartJsonCodec.decodeTurnCapabilities(node.get("capabilities")),
+        node.has("identity") ? MAPPER.treeToValue(node.get("identity"), TurnIdentity.class) : null);
   }
 
   private static MessagePayload decodeMessage(JsonNode value) {

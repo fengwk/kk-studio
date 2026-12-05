@@ -25,7 +25,32 @@ public record ThreadCommand(
     UUID appliedEntryId,
     UUID stopRequestId,
     Instant cancelledAt,
-    Instant createdAt) {
+    Instant createdAt,
+    UUID submittedBy) {
+
+  /** Constructs a command without a user submitter, such as a Join notification. */
+  public ThreadCommand(
+      UUID threadId,
+      long sequence,
+      ThreadCommandPayload payload,
+      UUID idempotencyKey,
+      String requestHash,
+      UUID appliedEntryId,
+      UUID stopRequestId,
+      Instant cancelledAt,
+      Instant createdAt) {
+    this(
+        threadId,
+        sequence,
+        payload,
+        idempotencyKey,
+        requestHash,
+        appliedEntryId,
+        stopRequestId,
+        cancelledAt,
+        createdAt,
+        null);
+  }
 
   public ThreadCommand {
     Objects.requireNonNull(threadId, "threadId");
@@ -87,7 +112,8 @@ public record ThreadCommand(
         appliedEntryId,
         null,
         null,
-        createdAt);
+        createdAt,
+        submittedBy);
   }
 
   /**
@@ -109,6 +135,7 @@ public record ThreadCommand(
         null,
         stopRequestId,
         cancelledAt,
-        createdAt);
+        createdAt,
+        submittedBy);
   }
 }

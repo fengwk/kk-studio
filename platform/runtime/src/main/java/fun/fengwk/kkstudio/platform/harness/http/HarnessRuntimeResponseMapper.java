@@ -160,7 +160,9 @@ public final class HarnessRuntimeResponseMapper {
     dto.setSessionId(entry.sessionId().toString());
     dto.setParentEntryId(entry.parentEntryId() == null ? null : entry.parentEntryId().toString());
     dto.setEntryType(entry.payload().type());
-    dto.setPayload(ENTRY_PAYLOADS.encodeNode(entry.payload()));
+    var payload = ENTRY_PAYLOADS.encodeNode(entry.payload());
+    payload.remove("identity");
+    dto.setPayload(payload);
     dto.setCreatedAt(entry.createdAt());
     dto.setUsageCost(usageCost);
     return dto;
@@ -174,7 +176,10 @@ public final class HarnessRuntimeResponseMapper {
     dto.setType(command.type());
     dto.setState(command.state());
     dto.setIdempotencyKey(command.idempotencyKey().toString());
-    dto.setPayload(COMMAND_PAYLOADS.encodeNode(command.payload()));
+    var payload = COMMAND_PAYLOADS.encodeNode(command.payload());
+    payload.remove("identity");
+    payload.remove("appendToTurnId");
+    dto.setPayload(payload);
     dto.setCancelledAt(command.cancelledAt());
     dto.setCreatedAt(command.createdAt());
     return dto;
@@ -445,7 +450,10 @@ public final class HarnessRuntimeResponseMapper {
     inputDto.setSequence(input.sequence());
     inputDto.setIdempotencyKey(input.idempotencyKey().toString());
     inputDto.setType(input.payload().type());
-    inputDto.setPayload(COMMAND_PAYLOADS.encodeNode(input.payload()));
+    var payload = COMMAND_PAYLOADS.encodeNode(input.payload());
+    payload.remove("identity");
+    payload.remove("appendToTurnId");
+    inputDto.setPayload(payload);
     return inputDto;
   }
 

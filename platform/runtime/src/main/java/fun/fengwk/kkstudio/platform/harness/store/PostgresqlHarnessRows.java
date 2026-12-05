@@ -144,7 +144,8 @@ final class PostgresqlHarnessRows {
             nullableUuid(resultSet, "applied_entry_id"),
             nullableUuid(resultSet, "stop_request_id"),
             nullableInstant(resultSet, "cancelled_at"),
-            instant(resultSet, "created_at"));
+            instant(resultSet, "created_at"),
+            nullableUuid(resultSet, "submitted_by"));
       };
 
   static final RowMapper<ThreadJoin> JOIN =

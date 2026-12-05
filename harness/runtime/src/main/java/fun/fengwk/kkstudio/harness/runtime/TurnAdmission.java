@@ -1,0 +1,223 @@
+package fun.fengwk.kkstudio.harness.runtime;
+
+import fun.fengwk.kkstudio.common.error.DomainException;
+import fun.fengwk.kkstudio.common.hash.Sha256;
+import fun.fengwk.kkstudio.harness.api.HarnessConflictReason;
+import fun.fengwk.kkstudio.harness.api.TurnCommand;
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
+import fun.fengwk.kkstudio.harness.api.TurnReceipt;
+import fun.fengwk.kkstudio.harness.api.command.NewThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.ThreadCommand;
+import fun.fengwk.kkstudio.harness.api.command.UserMessageCommandPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
+import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
+import fun.fengwk.kkstudio.harness.codec.ThreadCommandPayloadJsonCodec;
+import fun.fengwk.kkstudio.harness.model.HarnessJson;
+import fun.fengwk.kkstudio.harness.runtime.driver.DriverRegistry;
+import fun.fengwk.kkstudio.harness.runtime.execution.ExecutionExitLedger;
+import fun.fengwk.kkstudio.harness.spi.AcceptancePreflight;
+import fun.fengwk.kkstudio.harness.spi.store.HarnessStore;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
+import fun.fengwk.kkstudio.harness.spi.work.WorkTargetType;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Admission, identity and replay for explicit user turns. Platform authorization precedes this
+ * lock.
+ */
+final class TurnAdmission {
+
+  private TurnAdmission() {}
+
+  static TurnReceipt submit(
+      HarnessStore.Transaction tx,
+      TurnCommand command,
+      AcceptancePreflight preflight,
+      DriverRegistry drivers) {
+    var locked = ThreadTreeLocking.lockTreeAndAncestors(tx, command.threadId(), false, null);
+    ThreadState root = locked.threads.get(command.threadId());
+    if (root == null) {
+      throw DomainException.notFound("thread", "thread does not exist");
+    }
+    if (!root.id().equals(root.rootThreadId())) {
+      throw DomainException.validation("threadId", "turn input requires the execution root");
+    }
+    var input = new UserMessageCommandPayload(command.message());
+    String digest = requestDigest(command, input);
+    var existing = tx.commands().findByIdempotencyKey(root.id(), command.idempotencyKey());
+    if (existing.isPresent()) {
+      var saved = existing.get();
+      if (!Objects.equals(saved.submittedBy(), command.actorId())
+          || !saved.requestHash().equals(digest)
+          || !(saved.payload() instanceof UserMessageCommandPayload message)
+          || message.identity() == null) {
+        throw conflict(
+            HarnessConflictReason.IDEMPOTENCY_KEY_REUSED,
+            "key does not match the accepted request");
+      }
+      return receipt(root, saved, message);
+    }
+
+    var state = tx.entries().loadCurrent(root.headEntryId());
+    var queued = tx.commands().listQueued(root.id());
+    TurnIdentity identity;
+    UUID appendTo = null;
+    boolean clearYolo = false;
+    var now = tx.now();
+    if (command instanceof TurnCommand.Start start) {
+      if (!start.expectedHeadEntryId().equals(root.headEntryId())) {
+        throw conflict(HarnessConflictReason.TURN_HEAD_CHANGED, "thread head no longer matches");
+      }
+      if (!queued.isEmpty()
+          || busyAtHead(root, state)
+          || tx.joins().countIncompleteChildren(root.id()) > 0
+          || tx.joins().hasIncompleteOwnerChild(root.id())
+          || tx.threads().listByRoot(root.id()).stream()
+              .anyMatch(thread -> ExecutionExitLedger.hasUnconfirmed(tx, thread.id()))) {
+        throw conflict(HarnessConflictReason.TURN_BUSY, "execution root is busy");
+      }
+      if (start.agent().settings().execution() != null) {
+        drivers.validate(start.agent().settings().execution());
+      }
+      identity =
+          new TurnIdentity(
+              tx.nextId(),
+              start.actorId(),
+              start.agent(),
+              start.placement(),
+              start.authorizationSource(),
+              root.headEntryId());
+      clearYolo =
+          root.yoloEnabled()
+              && !start
+                  .actorId()
+                  .equals(tx.commands().findLatestTurnSubmitter(root.id()).orElse(null));
+    } else {
+      var append = (TurnCommand.Append) command;
+      TurnIdentity active = current(root, state, queued);
+      if (active == null
+          || !active.turnId().equals(append.turnId())
+          || !active.actorId().equals(append.actorId())) {
+        throw conflict(
+            HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
+      }
+      appendTo = active.turnId();
+      identity =
+          new TurnIdentity(
+              tx.nextId(),
+              active.actorId(),
+              active.agent(),
+              active.placement(),
+              active.authorizationSource(),
+              root.headEntryId());
+    }
+    var session = tx.sessions().find(root.sessionId()).orElseThrow();
+    var request = List.of(new NewThreadCommand(input, command.idempotencyKey(), digest));
+    var prepared = preflight.prepare(session, request, List.of(), identity.agent().settings());
+    AcceptCommandsValidation.requirePreflightShape(request, prepared);
+    var durable =
+        new UserMessageCommandPayload(
+            ((UserMessageCommandPayload) prepared.getFirst().payload()).message(),
+            identity,
+            appendTo);
+    var accepted =
+        new ThreadCommand(
+            root.id(),
+            root.nextCommandSequence(),
+            durable,
+            command.idempotencyKey(),
+            digest,
+            null,
+            null,
+            null,
+            now,
+            identity.actorId());
+    tx.commands().insert(List.of(accepted));
+    tx.threads().update(root.acceptTurnInput(clearYolo, now));
+    tx.work().request(new WorkTarget(WorkTargetType.THREAD, root.id()));
+    return receipt(root, accepted, durable);
+  }
+
+  private static boolean busyAtHead(ThreadState root, EntryCurrentState state) {
+    return state.openTurnStart().isPresent()
+        || (!root.executionControl().isStopped()
+            && state.headIgnoringTrailingControlEntries().payload() instanceof TurnEndPayload end
+            && end.continueModel()
+            && ownedStart(root, state.referencedTurnStartEntry()) != null);
+  }
+
+  private static TurnStartPayload ownedStart(ThreadState root, Entry entry) {
+    return entry != null
+            && entry.payload() instanceof TurnStartPayload start
+            && start.ownerThreadId().equals(root.id())
+        ? start
+        : null;
+  }
+
+  static TurnIdentity current(HarnessStore.Transaction tx, ThreadState root) {
+    return current(
+        root, tx.entries().loadCurrent(root.headEntryId()), tx.commands().listQueued(root.id()));
+  }
+
+  static void requireActor(
+      HarnessStore.Transaction tx, ThreadState root, UUID turnId, UUID actorId) {
+    TurnIdentity active = current(tx, root);
+    if (active == null || !active.turnId().equals(turnId) || !active.actorId().equals(actorId)) {
+      throw conflict(
+          HarnessConflictReason.TURN_TARGET_INACTIVE, "turn is not active for this actor");
+    }
+  }
+
+  private static TurnIdentity current(
+      ThreadState root, EntryCurrentState state, List<ThreadCommand> queued) {
+    if (root.executionControl().isStopped()) {
+      return null;
+    }
+    if (busyAtHead(root, state)) {
+      TurnStartPayload start =
+          ownedStart(root, state.openTurnStart().orElse(state.referencedTurnStartEntry()));
+      return start == null ? null : start.identity();
+    }
+    for (ThreadCommand command : queued) {
+      if (command.payload() instanceof UserMessageCommandPayload message
+          && message.identity() != null) {
+        return message.identity();
+      }
+    }
+    return null;
+  }
+
+  private static TurnReceipt receipt(
+      ThreadState root, ThreadCommand command, UserMessageCommandPayload message) {
+    UUID turnId =
+        message.appendToTurnId() == null ? message.identity().turnId() : message.appendToTurnId();
+    return new TurnReceipt(root.sessionId(), root.id(), command.sequence(), turnId);
+  }
+
+  private static String requestDigest(TurnCommand command, UserMessageCommandPayload input) {
+    var scope = HarnessJson.STRICT_DECIMAL.createArrayNode();
+    switch (command) {
+      case TurnCommand.Start start -> {
+        scope
+            .add("START_TURN")
+            .add(start.expectedHeadEntryId().toString())
+            .add(start.agentId().toString());
+        scope.add(HarnessJson.STRICT_DECIMAL.valueToTree(start.modelOverride()));
+      }
+      case TurnCommand.Append append -> scope.add("APPEND_TO_TURN").add(append.turnId().toString());
+    }
+    scope.add(ThreadCommandPayloadJsonCodec.requestHash(input));
+    return Sha256.hex(scope.toString().getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static DomainException conflict(HarnessConflictReason reason, String message) {
+    return DomainException.conflict(reason.name(), message);
+  }
+}
