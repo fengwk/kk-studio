@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionCall;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionErrorCode;
 import fun.fengwk.kkstudio.platform.daemon.protocol.ExecutionResult;
+import fun.fengwk.kkstudio.platform.daemon.protocol.PluginTransfer;
 import fun.fengwk.kkstudio.platform.daemon.server.ExecutionCallHandler;
 import fun.fengwk.kkstudio.platform.orchestration.ExecutionLookup.Execution;
 
@@ -14,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /** One admission boundary for execution-scoped CLI operations. Handlers receive trusted scope. */
 @Component
@@ -31,6 +33,22 @@ public class ExecutionOperations implements ExecutionCallHandler {
     default ExecutionResult execute(
         Execution execution, UUID executionId, List<String> args, String invocationId) {
       return execute(execution, args, invocationId);
+    }
+
+    /**
+     * Full dispatch entry. Plugin file transfers are rejected unless the operation overrides this;
+     * other operations continue with the execution-scoped overload.
+     */
+    default ExecutionResult execute(
+        Execution execution,
+        List<String> args,
+        String operationId,
+        UUID executionId,
+        PluginTransfer transfer,
+        BooleanSupplier authorized) {
+      return transfer == null
+          ? execute(execution, executionId, args, operationId)
+          : failure(ExecutionErrorCode.EXECUTION_INVALID_ARGUMENTS);
     }
 
     /** Handles only receipt messages from an authenticated source daemon, without active lookup. */
@@ -87,7 +105,13 @@ public class ExecutionOperations implements ExecutionCallHandler {
     if (execution == null) {
       return failure(ExecutionErrorCode.EXECUTION_FORBIDDEN);
     }
-    return operation.execute(execution, executionId, args, operationId);
+    return operation.execute(
+        execution,
+        args,
+        operationId,
+        executionId,
+        call.hasPluginTransfer() ? call.getPluginTransfer() : null,
+        () -> executions.find(executionId).filter(execution::equals).isPresent());
   }
 
   private static boolean isReceipt(List<String> args) {

@@ -80,7 +80,12 @@ public final class StoragePluginResourceGateway implements PluginResourceGateway
   @Override
   public ResourceRef stageRemoteMedia(
       URI remoteUri, PluginMediaFamily family, String name, Runnable beforeRequest) {
-    return staging.stage(remoteUri, family, name, beforeRequest);
+    ResourceRef resource = staging.stage(remoteUri, family, name, beforeRequest);
+    UUID uploadId = resource.blobUploadId();
+    if (uploadId != null) {
+      PluginResourceScope.recordStagedOutput(uploadId);
+    }
+    return resource;
   }
 
   private static Path resolveTempDirectory(String configured) {

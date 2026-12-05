@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,10 @@ var (
 type Request struct {
 	Operation Operation `json:"operation"`
 	Args      []string  `json:"args"`
+	// Files contains explicit local file references keyed by argument name. The daemon
+	// opens these paths only after resolving the registered tool schema; paths are never
+	// included in an execution-control message.
+	Files map[string]string `json:"files,omitempty"`
 }
 
 // Handler receives only the authorized identity and operation, never the bearer.
@@ -221,7 +226,7 @@ func dispatch(registry *Registry, handler Handler, execHandler ExecHandler, w ht
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest))
 	decoder.DisallowUnknownFields()
 	var request Request
-	if err := decoder.Decode(&request); err != nil || !request.Operation.valid() || request.Operation == EnvExec || decoder.Decode(new(any)) != io.EOF {
+	if err := decoder.Decode(&request); err != nil || !request.Operation.valid() || request.Operation == EnvExec || decoder.Decode(new(any)) != io.EOF || !validFiles(request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -399,6 +404,21 @@ var ipcClient = &http.Client{
 		MaxResponseHeaderBytes: 8 << 10,
 	},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func validFiles(request Request) bool {
+	if len(request.Files) == 0 {
+		return true
+	}
+	if request.Operation != PluginCall || len(request.Files) > 64 {
+		return false
+	}
+	for key, path := range request.Files {
+		if key == "" || len(key) > 256 || !filepath.IsAbs(path) || len(path) > 4096 {
+			return false
+		}
+	}
+	return true
 }
 
 func validAddress(value string) bool {
