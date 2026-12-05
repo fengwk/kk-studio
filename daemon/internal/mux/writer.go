@@ -12,6 +12,9 @@ func (s *Session) writeLoop() {
 	defer s.mu.Unlock()
 	for s.err == nil {
 		f, request := s.nextFrame()
+		if s.err != nil {
+			return
+		}
 		if f == nil {
 			if s.sentGoAway && len(s.streams) == 0 {
 				s.finish(io.EOF)
@@ -38,8 +41,18 @@ func (s *Session) writeLoop() {
 			return
 		}
 		s.lastSend = s.clock.Now()
-		if f.Type == Ping && f.Flags == 0 {
-			s.pingPending = false
+		switch f.Type {
+		case OpenAck:
+			s.lastAccepted = max(s.lastAccepted, f.StreamID)
+		case Fin:
+			if st := s.streams[f.StreamID]; st != nil {
+				st.finSent = true
+				st.maybeRetire()
+			}
+		case Ping:
+			if f.Flags == 0 {
+				s.pingPending = false
+			}
 		}
 		if request != nil {
 			request.written = len(f.Payload)
@@ -53,8 +66,42 @@ func (s *Session) writeLoop() {
 // queued DATA. A DATA writer requeues at the tail for each subsequent frame.
 func (s *Session) nextFrame() (*Frame, *dataWrite) {
 	for front := s.controls.Front(); front != nil; front = s.controls.Front() {
-		f := s.controls.Remove(front).(*Frame)
-		if f.Type == WindowUpdate {
+		pending := s.controls.Remove(front).(*control)
+		f, st := &pending.Frame, pending.stream
+		if st != nil {
+			st.queued = nil
+		}
+		switch f.Type {
+		case Open:
+			if err := pending.ctx.Err(); err != nil {
+				s.retire(st, err)
+				continue
+			}
+			id := nextStreamID(s.lastLocal, s.initiator)
+			if id == 0 {
+				s.retire(st, &Error{RefusedStream, "stream IDs exhausted"})
+				s.startDrain(NoError)
+				continue
+			}
+			st.id, f.StreamID, s.lastLocal = id, id, id
+			s.streams[id] = st
+			s.wake()
+		case OpenAck:
+			st.accepted = true
+			s.wake()
+		case GoAway:
+			// The writer has completed every earlier ACK at this point.
+			binary.BigEndian.PutUint32(f.Payload, s.lastAccepted)
+		case Fin:
+			if s.streams[f.StreamID] == nil {
+				continue
+			}
+		case Ping:
+			if f.Flags == 0 && s.clock.Now().Before(s.pingAt()) {
+				s.pingPending = false
+				continue
+			}
+		case WindowUpdate:
 			delete(s.updates, f.StreamID)
 			inc := int64(binary.BigEndian.Uint32(f.Payload))
 			if f.StreamID == 0 {
@@ -118,10 +165,9 @@ func (s *Session) keepalive() {
 				return
 			}
 			next = earlier(next, recvDeadline)
-			pingAt := later(later(s.lastSend, s.lastRecv), s.lastPing).Add(pingInterval)
+			pingAt := s.pingAt()
 			if !s.pingPending && !now.Before(pingAt) {
 				s.pingPending = true
-				s.lastPing = now
 				s.enqueue(Frame{Type: Ping, Payload: binary.BigEndian.AppendUint64(nil, uint64(now.UnixNano()))})
 				pingAt = now.Add(pingInterval)
 			}
@@ -142,6 +188,10 @@ func (s *Session) keepalive() {
 		}
 		stop()
 	}
+}
+
+func (s *Session) pingAt() time.Time {
+	return later(s.lastSend, s.lastRecv).Add(pingInterval)
 }
 
 func earlier(a, b time.Time) time.Time {

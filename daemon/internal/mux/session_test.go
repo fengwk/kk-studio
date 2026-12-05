@@ -66,12 +66,7 @@ func TestSessionStreamLifecycle(t *testing.T) {
 		t.Fatalf("reply after local FIN = %q, %v", reply, err)
 	}
 	for _, s := range []*Session{client, server} {
-		s.mu.Lock()
-		active := len(s.streams)
-		s.mu.Unlock()
-		if active != 0 {
-			t.Fatalf("retained %d active streams after both FINs", active)
-		}
+		waitForNoStreams(t, ctx, s)
 	}
 }
 
@@ -101,106 +96,88 @@ func TestSessionRefusesOptimisticData(t *testing.T) {
 	}
 }
 
-func TestSessionStreamNumberingAndSkippedIDs(t *testing.T) {
-	t.Run("parity and increasing local IDs", func(t *testing.T) {
+func TestSessionStreamNumberingAndSequentialPeerIDs(t *testing.T) {
+	t.Run("local IDs use the first value, parity, and increments of two", func(t *testing.T) {
 		client, server := pairedSessions(t)
 		ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
 		defer cancel()
-		for i, want := range []uint32{1, 3} {
-			st, err := client.OpenStream(ctx, "test", nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if st.ID() != want {
-				t.Fatalf("initiator stream %d ID = %d, want %d", i, st.ID(), want)
-			}
-			peer, err := server.AcceptStream(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if peer.ID() != want {
-				t.Fatalf("accepted initiator stream ID = %d, want %d", peer.ID(), want)
-			}
-			if err := peer.Accept(nil); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := st.WaitOpen(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := st.Reset(Cancel); err != nil {
-				t.Fatal(err)
-			}
-		}
-		for i, want := range []uint32{2, 4} {
-			st, err := server.OpenStream(ctx, "test", nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if st.ID() != want {
-				t.Fatalf("responder stream %d ID = %d, want %d", i, st.ID(), want)
-			}
-			peer, err := client.AcceptStream(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if peer.ID() != want {
-				t.Fatalf("accepted responder stream ID = %d, want %d", peer.ID(), want)
-			}
-			if err := peer.Accept(nil); err != nil {
-				t.Fatal(err)
-			}
-			if _, err := st.WaitOpen(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err := st.Reset(Cancel); err != nil {
-				t.Fatal(err)
-			}
-		}
-	})
-
-	t.Run("peer may skip IDs but skipped IDs stay unopened", func(t *testing.T) {
-		s, raw := rawPeerSession(t, false)
-		if err := raw.write(openFrame(1)); err != nil {
-			t.Fatal(err)
-		}
-		if err := raw.write(openFrame(5)); err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
-		defer cancel()
-		for _, id := range []uint32{1, 5} {
-			st, err := s.AcceptStream(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if st.ID() != id {
-				t.Fatalf("accepted ID = %d, want %d", st.ID(), id)
-			}
-		}
-		if err := raw.write(Frame{Type: Fin, StreamID: 3}); err != nil {
-			t.Fatal(err)
-		}
-		if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
-			t.Fatalf("GOAWAY after frame for skipped ID = %#v, %v; want PROTOCOL_ERROR", f, err)
-		}
-	})
-
-	for _, tc := range []struct {
-		name string
-		ids  []uint32
-	}{
-		{name: "wrong parity", ids: []uint32{2}},
-		{name: "not increasing", ids: []uint32{3, 1}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, raw := rawPeerSession(t, false)
-			for _, id := range tc.ids {
-				if err := raw.write(openFrame(id)); err != nil {
+		for _, tc := range []struct {
+			opener, peer *Session
+			want         []uint32
+			name         string
+		}{
+			{client, server, []uint32{1, 3}, "initiator"},
+			{server, client, []uint32{2, 4}, "responder"},
+		} {
+			for i, want := range tc.want {
+				st, err := tc.opener.OpenStream(ctx, "test", nil, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if st.ID() != want {
+					t.Fatalf("%s stream %d ID = %d, want %d", tc.name, i, st.ID(), want)
+				}
+				peer, err := tc.peer.AcceptStream(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if peer.ID() != want {
+					t.Fatalf("accepted %s stream ID = %d, want %d", tc.name, peer.ID(), want)
+				}
+				if err := peer.Accept(nil); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := st.WaitOpen(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := st.Reset(Cancel); err != nil {
 					t.Fatal(err)
 				}
 			}
+		}
+	})
+
+	for _, direction := range []struct {
+		name      string
+		initiator bool
+		ids       [][]uint32
+	}{
+		{name: "peer initiator", initiator: false, ids: [][]uint32{{3}, {2}, {1, 5}}},
+		{name: "peer responder", initiator: true, ids: [][]uint32{{4}, {1}, {2, 6}}},
+	} {
+		for _, tc := range []struct {
+			name string
+			ids  []uint32
+		}{{"invalid first ID", direction.ids[0]}, {"wrong parity", direction.ids[1]}, {"skipped increment", direction.ids[2]}} {
+			t.Run(direction.name+"/"+tc.name, func(t *testing.T) {
+				_, raw := rawPeerSession(t, direction.initiator)
+				for _, id := range tc.ids {
+					if err := raw.write(openFrame(id)); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
+					t.Fatalf("GOAWAY for invalid OPEN sequence = %#v, %v; want PROTOCOL_ERROR", f, err)
+				}
+			})
+		}
+	}
+
+	for _, initiator := range []bool{false, true} {
+		t.Run(map[bool]string{false: "peer initiator", true: "peer responder"}[initiator]+"/future frame", func(t *testing.T) {
+			_, raw := rawPeerSession(t, initiator)
+			first := uint32(1)
+			if initiator {
+				first = 2
+			}
+			if err := raw.write(openFrame(first)); err != nil {
+				t.Fatal(err)
+			}
+			if err := raw.write(Frame{Type: Fin, StreamID: first + 4}); err != nil {
+				t.Fatal(err)
+			}
 			if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
-				t.Fatalf("GOAWAY for invalid OPEN sequence = %#v, %v; want PROTOCOL_ERROR", f, err)
+				t.Fatalf("GOAWAY for future stream frame = %#v, %v; want PROTOCOL_ERROR", f, err)
 			}
 		})
 	}
@@ -208,7 +185,7 @@ func TestSessionStreamNumberingAndSkippedIDs(t *testing.T) {
 
 func TestSessionPeerStreamLimit(t *testing.T) {
 	s, raw := rawPeerSession(t, false)
-	for i := uint32(1); i <= maxPeerStreams+1; i++ {
+	for i := uint32(1); i <= maxStreams+1; i++ {
 		if err := raw.write(openFrame(i*2 - 1)); err != nil {
 			t.Fatalf("send OPEN %d: %v", i, err)
 		}
@@ -217,18 +194,18 @@ func TestSessionPeerStreamLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Type != Rst || f.StreamID != 2*uint32(maxPeerStreams+1)-1 || Code(binary.BigEndian.Uint32(f.Payload)) != TooManyStreams {
-		t.Fatalf("limit response = %#v, want RST(TOO_MANY_STREAMS) for stream %d", f, 2*uint32(maxPeerStreams+1)-1)
+	if f.Type != Rst || f.StreamID != 2*uint32(maxStreams+1)-1 || Code(binary.BigEndian.Uint32(f.Payload)) != TooManyStreams {
+		t.Fatalf("limit response = %#v, want RST(TOO_MANY_STREAMS) for stream %d", f, 2*uint32(maxStreams+1)-1)
 	}
 	s.mu.Lock()
 	peerCount := s.peerCount
 	s.mu.Unlock()
-	if peerCount != maxPeerStreams {
-		t.Fatalf("active peer stream count = %d, want %d", peerCount, maxPeerStreams)
+	if peerCount != maxStreams {
+		t.Fatalf("active peer stream count = %d, want %d", peerCount, maxStreams)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
 	defer cancel()
-	for i := uint32(1); i <= maxPeerStreams; i++ {
+	for i := uint32(1); i <= maxStreams; i++ {
 		st, err := s.AcceptStream(ctx)
 		if err != nil {
 			t.Fatalf("accept stream %d: %v", i, err)
@@ -277,6 +254,13 @@ func TestSessionGoAwayUsesLastAcceptedPeerStream(t *testing.T) {
 	if f.Type != Rst || f.StreamID != 3 || Code(binary.BigEndian.Uint32(f.Payload)) != RefusedStream {
 		t.Fatalf("unaccepted stream drain response = %#v, want REFUSED_STREAM for 3", f)
 	}
+	if err := raw.write(openFrame(5)); err != nil {
+		t.Fatal(err)
+	}
+	f, err = raw.read()
+	if err != nil || f.Type != Rst || f.StreamID != 5 || Code(binary.BigEndian.Uint32(f.Payload)) != RefusedStream {
+		t.Fatalf("OPEN after GOAWAY response = %#v, %v; want REFUSED_STREAM for 5", f, err)
+	}
 }
 
 // A GOAWAY cutoff rejects only outgoing streams above the last accepted ID.
@@ -288,19 +272,21 @@ func TestSessionReceivesGoAwayCutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if f, err := raw.read(); err != nil || f.Type != Open || f.StreamID != accepted.ID() {
+		t.Fatalf("peer OPEN = %#v, %v; want OPEN for %d", f, err, accepted.ID())
+	}
 	refused, err := s.OpenStream(ctx, "test", nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, st := range []*Stream{accepted, refused} {
-		if f, err := raw.read(); err != nil || f.Type != Open || f.StreamID != st.ID() {
-			t.Fatalf("peer OPEN = %#v, %v; want OPEN for %d", f, err, st.ID())
-		}
+	if f, err := raw.read(); err != nil || f.Type != Open || f.StreamID != refused.ID() {
+		t.Fatalf("peer OPEN = %#v, %v; want OPEN for %d", f, err, refused.ID())
 	}
 	if err := raw.write(Frame{Type: OpenAck, StreamID: accepted.ID()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := raw.write(goAwayFrame(accepted.ID(), FlowControlError)); err != nil {
+	unknownGoAwayCode := Code(0xfedcba98)
+	if err := raw.write(goAwayFrame(accepted.ID(), unknownGoAwayCode)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := refused.WaitOpen(ctx); !protocolErrorCode(err, RefusedStream) {
@@ -321,12 +307,115 @@ func TestSessionReceivesGoAwayCutoff(t *testing.T) {
 	}
 	select {
 	case <-s.Done():
-		if !protocolErrorCode(s.Err(), FlowControlError) {
-			t.Fatalf("session error = %v, want peer's FLOW_CONTROL_ERROR", s.Err())
+		if !protocolErrorCode(s.Err(), unknownGoAwayCode) {
+			t.Fatalf("session error = %v, want preserved unknown code %d", s.Err(), unknownGoAwayCode)
 		}
 	case <-ctx.Done():
 		t.Fatal("session did not observe carrier closure")
 	}
+}
+
+func TestSessionRejectsDataOrFinAfterPeerFin(t *testing.T) {
+	for _, frame := range []Frame{
+		{Type: Data, StreamID: 1, Payload: []byte("late")},
+		{Type: Fin, StreamID: 1},
+	} {
+		name := "DATA"
+		if frame.Type == Fin {
+			name = "FIN"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, raw := rawPeerSession(t, false)
+			if err := raw.write(openFrame(1)); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+			defer cancel()
+			stream, err := s.AcceptStream(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			accepted := make(chan error, 1)
+			go func() { accepted <- stream.Accept(nil) }()
+			if f, err := raw.read(); err != nil || f.Type != OpenAck || f.StreamID != 1 {
+				t.Fatalf("OPEN_ACK = %#v, %v; want ACK for stream 1", f, err)
+			}
+			if err := <-accepted; err != nil {
+				t.Fatal(err)
+			}
+			if err := raw.write(Frame{Type: Fin, StreamID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			if err := raw.write(frame); err != nil {
+				t.Fatal(err)
+			}
+			if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
+				t.Fatalf("GOAWAY after %s following FIN = %#v, %v; want PROTOCOL_ERROR", name, f, err)
+			}
+		})
+	}
+}
+
+func TestSessionPreservesUnknownResetCode(t *testing.T) {
+	s, raw := rawPeerSession(t, false)
+	ctx, cancel := context.WithTimeout(context.Background(), sessionTestTimeout)
+	defer cancel()
+	if err := raw.write(openFrame(1)); err != nil {
+		t.Fatal(err)
+	}
+	stream, err := s.AcceptStream(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan error, 1)
+	go func() { accepted <- stream.Accept(nil) }()
+	if _, err := raw.read(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-accepted; err != nil {
+		t.Fatal(err)
+	}
+	unknownCode := Code(0x87654321)
+	if err := raw.write(Frame{Type: Rst, StreamID: 1, Payload: encodeUint32(uint32(unknownCode))}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stream.Read(make([]byte, 1)); !protocolErrorCode(err, unknownCode) {
+		t.Fatalf("stream error = %v, want preserved unknown code %d", err, unknownCode)
+	}
+}
+
+func TestSessionRejectsWrongDirectionAndDuplicateOpenAck(t *testing.T) {
+	t.Run("wrong direction", func(t *testing.T) {
+		_, raw := rawPeerSession(t, false)
+		if err := raw.write(openFrame(1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := raw.write(Frame{Type: OpenAck, StreamID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
+			t.Fatalf("GOAWAY for wrong-direction OPEN_ACK = %#v, %v; want PROTOCOL_ERROR", f, err)
+		}
+	})
+
+	t.Run("duplicate", func(t *testing.T) {
+		s, raw := rawPeerSession(t, true)
+		st, err := s.OpenStream(context.Background(), "test", nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if f, err := raw.read(); err != nil || f.Type != Open || f.StreamID != st.ID() {
+			t.Fatalf("OPEN = %#v, %v; want OPEN for %d", f, err, st.ID())
+		}
+		for range 2 {
+			if err := raw.write(Frame{Type: OpenAck, StreamID: st.ID()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if f, err := raw.read(); err != nil || f.Type != GoAway || Code(binary.BigEndian.Uint32(f.Payload[4:8])) != ProtocolError {
+			t.Fatalf("GOAWAY for duplicate OPEN_ACK = %#v, %v; want PROTOCOL_ERROR", f, err)
+		}
+	})
 }
 
 func TestWebSocketCarrierReadsFragmentedAndCoalescedRecords(t *testing.T) {
@@ -393,6 +482,17 @@ func TestWebSocketCarrierReadsFragmentedAndCoalescedRecords(t *testing.T) {
 	defer cancel()
 	if typ, msg, err := serverConn.Read(ctx); err != nil || typ != websocket.MessageBinary || string(msg) != string(record1) {
 		t.Fatalf("outbound message = %d, %x, %v; want one binary record", typ, msg, err)
+	}
+}
+
+func waitForNoStreams(t *testing.T, ctx context.Context, s *Session) {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for len(s.streams) != 0 {
+		if err := s.wait(ctx); err != nil {
+			t.Fatalf("waiting for stream retirement: %v", err)
+		}
 	}
 }
 

@@ -18,7 +18,13 @@ func flowTestSession() *Session {
 }
 
 func flowTestStream(s *Session, id uint32, priority uint8, local bool) *Stream {
-	return s.addStream(id, local, "flow-test", nil, priority)
+	if !local {
+		return s.addPeerStream(id, "flow-test", nil, priority)
+	}
+	st := newStream(s, id, true, "flow-test", nil, priority)
+	s.streams[id] = st
+	s.localCount++
+	return st
 }
 
 func flowTestQueue(s *Session, st *Stream, data []byte) *dataWrite {
@@ -156,9 +162,20 @@ func TestFlowSendWindowOverflow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s := flowTestSession()
 			st := flowTestStream(s, tc.id, 1, true)
-			s.connSend, st.send = maxWindow, maxWindow
+			s.connSend, st.send = maxWindow-1, maxWindow-1
+			update := Frame{Type: WindowUpdate, StreamID: tc.id, Payload: encodeUint32(1)}
+			if err := s.receive(update); err != nil {
+				t.Fatalf("increment to exactly maxWindow: %v", err)
+			}
+			window := st.send
+			if tc.id == 0 {
+				window = s.connSend
+			}
+			if window != maxWindow {
+				t.Fatalf("window = %d, want %d", window, maxWindow)
+			}
 			beforeConn, beforeStream := s.connSend, st.send
-			err := s.receive(Frame{Type: WindowUpdate, StreamID: tc.id, Payload: encodeUint32(1)})
+			err := s.receive(update)
 			if !flowTestErrorCode(err, FlowControlError) {
 				t.Fatalf("overflow error = %v, want FLOW_CONTROL_ERROR", err)
 			}

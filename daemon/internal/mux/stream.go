@@ -12,7 +12,7 @@ import (
 // Close or Reset interrupts both, including operations blocked by flow control.
 type Stream struct {
 	s        *Session
-	id       uint32
+	id       uint32 // assigned before the Stream is returned to the application
 	local    bool
 	name     string
 	params   []byte
@@ -20,13 +20,13 @@ type Stream struct {
 	writeMu  sync.Mutex
 
 	// The session mutex protects all fields below.
-	incoming, ready                      *list.Element
-	pending                              *dataWrite
-	buffer                               bytes.Buffer
-	send, recv                           int64
-	accepted, localFin, peerFin, retired bool
-	ack                                  []byte
-	err                                  error
+	incoming, ready, queued                       *list.Element
+	pending                                       *dataWrite
+	buffer                                        bytes.Buffer
+	send, recv                                    int64
+	accepted, localFin, finSent, peerFin, retired bool
+	ack                                           []byte
+	err                                           error
 }
 
 var _ io.ReadWriteCloser = (*Stream)(nil)
@@ -42,7 +42,7 @@ func (st *Stream) Type() string    { return st.name }
 func (st *Stream) Params() []byte  { return append([]byte(nil), st.params...) }
 func (st *Stream) Priority() uint8 { return st.priority }
 
-// Accept admits an incoming stream and sends opaque OPEN_ACK parameters.
+// Accept admits an incoming stream and waits for OPEN_ACK dispatch.
 func (st *Stream) Accept(params []byte) error {
 	s := st.s
 	s.mu.Lock()
@@ -50,7 +50,7 @@ func (st *Stream) Accept(params []byte) error {
 	if st.err != nil {
 		return st.err
 	}
-	if st.local || st.accepted || st.retired {
+	if st.local || st.accepted || st.retired || st.queued != nil {
 		return protocolError("stream is not pending admission")
 	}
 	if err := s.active(); err != nil {
@@ -61,12 +61,14 @@ func (st *Stream) Accept(params []byte) error {
 		return err
 	}
 	f.Payload = append([]byte(nil), params...)
-	if !s.enqueue(f) {
+	st.queued = s.queue(&control{Frame: f, stream: st})
+	if st.queued == nil {
 		return s.err
 	}
-	st.accepted = true
-	s.lastAccepted = max(s.lastAccepted, st.id)
-	return nil
+	for !st.accepted && st.err == nil {
+		_ = s.wait(context.Background())
+	}
+	return st.err
 }
 
 // WaitOpen waits for an outgoing stream's OPEN_ACK and returns its parameters.
@@ -176,7 +178,6 @@ func (st *Stream) CloseWrite() error {
 		return s.err
 	}
 	st.localFin = true
-	st.maybeRetire()
 	return nil
 }
 
@@ -198,7 +199,7 @@ func (st *Stream) Close() error { return st.Reset(Cancel) }
 func (st *Stream) discard() { st.buffer = bytes.Buffer{} }
 
 func (st *Stream) maybeRetire() {
-	if st.localFin && st.peerFin {
+	if st.finSent && st.peerFin {
 		st.s.retire(st, nil)
 	}
 }

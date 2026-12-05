@@ -12,6 +12,7 @@ const (
 	frameHeaderSize = 12
 	maxRecordSize   = 1<<16 - 1
 	maxDataPayload  = 16384
+	maxOpenNameSize = 32
 	maxReasonSize   = 256
 )
 
@@ -98,12 +99,12 @@ func validateFrame(f Frame) error {
 			return protocolError("invalid OPEN frame")
 		}
 		n := int(f.Payload[0])
-		if n == 0 || len(f.Payload) < n+1 {
+		if n == 0 || n > maxOpenNameSize || len(f.Payload) < n+1 {
 			return protocolError("invalid OPEN name length")
 		}
 		for _, b := range f.Payload[1 : n+1] {
-			if b < 0x20 || b > 0x7e {
-				return protocolError("OPEN name is not visible ASCII")
+			if !((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '-') {
+				return protocolError("invalid OPEN name")
 			}
 		}
 	case OpenAck:

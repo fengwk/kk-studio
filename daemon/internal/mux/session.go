@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
-	"sort"
 	"sync"
 	"time"
 )
@@ -15,7 +14,7 @@ const (
 	initialStreamWindow = 262144
 	initialConnWindow   = 1048576
 	maxWindow           = 1<<31 - 1
-	maxPeerStreams      = 128
+	maxStreams          = 128
 	maxControls         = 1024
 	pingInterval        = 15 * time.Second
 	idleTimeout         = 45 * time.Second
@@ -32,14 +31,14 @@ type Session struct {
 	initiator           bool
 	peerStatic, authAck []byte
 
-	mu                           sync.Mutex
-	done                         chan struct{}
-	changed                      chan struct{}
-	deadlineChanged              chan struct{}
-	err, fatal                   error
-	stoppingAt                   time.Time
-	lastRecv, lastSend, lastPing time.Time
-	pingPending                  bool
+	mu                 sync.Mutex
+	done               chan struct{}
+	changed            chan struct{}
+	deadlineChanged    chan struct{}
+	err, fatal         error
+	stoppingAt         time.Time
+	lastRecv, lastSend time.Time
+	pingPending        bool
 
 	streams                           map[uint32]*Stream
 	incoming                          list.List
@@ -48,14 +47,17 @@ type Session struct {
 	updates                           map[uint32]*Frame
 	connSend, connRecv                int64
 	lastLocal, lastPeer, lastAccepted uint32
-	peerCount                         int
-	peerGaps                          []idGap
+	localCount, peerCount             int
 	sentGoAway, receivedGoAway        bool
 	peerCutoff                        uint32
 	peerGoAwayError                   *Error
 }
 
-type idGap struct{ first, last uint32 }
+type control struct {
+	Frame
+	stream *Stream         // OPEN or OPEN_ACK awaiting dispatch
+	ctx    context.Context // OPEN cancellation before dispatch
+}
 
 func newSession(w wire, clock Clock, initiator bool, peer, ack []byte) *Session {
 	now := clock.Now()
@@ -107,14 +109,15 @@ func (s *Session) GoAway(code Code) error {
 	return s.err
 }
 
-// OpenStream enqueues an OPEN and returns without waiting for OPEN_ACK, so the
-// caller can write optimistic DATA. WaitOpen reports the admission decision.
-// ctx bounds enqueueing only; reset the stream to abandon an enqueued OPEN.
+// OpenStream waits for the writer to assign an ID and dispatch OPEN, not for
+// OPEN_ACK, so the caller can write optimistic DATA. Canceling ctx before
+// dispatch withdraws the OPEN without consuming an ID. WaitOpen reports the
+// admission decision.
 func (s *Session) OpenStream(ctx context.Context, name string, params []byte, priority uint8) (*Stream, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if len(name) == 0 || len(name) > 255 || len(params) > maxRecordSize-frameHeaderSize-1-len(name) {
+	if len(name) == 0 || len(name) > maxOpenNameSize || len(params) > maxRecordSize-frameHeaderSize-1-len(name) {
 		return nil, protocolError("invalid OPEN name or params size")
 	}
 	s.mu.Lock()
@@ -125,27 +128,37 @@ func (s *Session) OpenStream(ctx context.Context, name string, params []byte, pr
 	if s.sentGoAway || s.receivedGoAway {
 		return nil, &Error{RefusedStream, "session is draining"}
 	}
-	if s.lastLocal > ^uint32(0)-2 {
+	if nextStreamID(s.lastLocal, s.initiator) == 0 {
 		s.startDrain(NoError)
 		return nil, &Error{RefusedStream, "stream IDs exhausted"}
 	}
-	id := s.lastLocal + 2
-	if s.lastLocal == 0 && s.initiator {
-		id = 1
+	if s.localCount >= maxStreams {
+		return nil, &Error{TooManyStreams, "local stream limit reached"}
 	}
 	payload := make([]byte, 1+len(name)+len(params))
 	payload[0] = byte(len(name))
 	copy(payload[1:], name)
 	copy(payload[1+len(name):], params)
-	f := Frame{Type: Open, StreamID: id, Priority: priority, Payload: payload}
+	// Use a valid placeholder solely to validate the frame before dispatch.
+	f := Frame{Type: Open, StreamID: 1, Priority: priority, Payload: payload}
 	if err := s.wire.check(f); err != nil {
 		return nil, err
 	}
-	if !s.enqueue(f) {
+	st := newStream(s, 0, true, name, nil, priority)
+	st.queued = s.queue(&control{Frame: f, stream: st, ctx: ctx})
+	if st.queued == nil {
 		return nil, s.err
 	}
-	s.lastLocal = id
-	return s.addStream(id, true, name, nil, priority), nil
+	s.localCount++
+	for st.id == 0 && st.err == nil {
+		if err := s.wait(ctx); err != nil && st.id == 0 && st.err == nil {
+			s.retire(st, err)
+		}
+	}
+	if st.id == 0 {
+		return nil, st.err
+	}
+	return st, nil
 }
 
 // AcceptStream dequeues an incoming OPEN for the application to validate.
@@ -225,6 +238,7 @@ func (s *Session) finish(err error) {
 		return
 	}
 	s.err = err
+	s.cancelQueuedOpens(err)
 	for _, st := range s.streams {
 		s.retire(st, err)
 	}
@@ -234,14 +248,26 @@ func (s *Session) finish(err error) {
 	s.wake()
 }
 
-func (s *Session) enqueue(f Frame) bool {
+func (s *Session) enqueue(f Frame) bool { return s.queue(&control{Frame: f}) != nil }
+
+func (s *Session) queue(c *control) *list.Element {
 	if s.controls.Len() == maxControls {
 		s.finish(&Error{InternalError, "control queue full"})
-		return false
+		return nil
 	}
-	s.controls.PushBack(&f)
+	e := s.controls.PushBack(c)
 	s.wake()
-	return true
+	return e
+}
+
+func (s *Session) cancelQueuedOpens(err error) {
+	for e := s.controls.Front(); e != nil; {
+		next := e.Next()
+		if pending := e.Value.(*control); pending.Type == Open {
+			s.retire(pending.stream, err)
+		}
+		e = next
+	}
 }
 
 func (s *Session) credit(id uint32, n int) bool {
@@ -250,11 +276,11 @@ func (s *Session) credit(id uint32, n int) bool {
 		binary.BigEndian.PutUint32(b, binary.BigEndian.Uint32(b)+uint32(n))
 		return true
 	}
-	f := Frame{Type: WindowUpdate, StreamID: id, Payload: encodeUint32(uint32(n))}
-	if !s.enqueue(f) {
+	c := &control{Frame: Frame{Type: WindowUpdate, StreamID: id, Payload: encodeUint32(uint32(n))}}
+	if s.queue(c) == nil {
 		return false
 	}
-	s.updates[id] = s.controls.Back().Value.(*Frame)
+	s.updates[id] = &c.Frame
 	return true
 }
 
@@ -263,8 +289,9 @@ func (s *Session) startDrain(code Code) {
 		return
 	}
 	s.sentGoAway = true
+	s.cancelQueuedOpens(&Error{RefusedStream, "session is draining"})
 	s.setStopTime(s.clock.Now().Add(drainTimeout))
-	if !s.enqueue(goAwayFrame(s.lastAccepted, code)) {
+	if !s.enqueue(goAwayFrame(0, code)) {
 		return
 	}
 	for _, st := range s.streams {
@@ -282,29 +309,38 @@ func (s *Session) failProtocol(err *Error) {
 		return
 	}
 	s.fatal = err
+	s.cancelQueuedOpens(err)
 	for _, st := range s.streams {
 		s.retire(st, err)
 	}
 	s.controls.Init()
 	clear(s.updates)
 	s.setStopTime(s.clock.Now().Add(drainTimeout))
-	s.enqueue(goAwayFrame(s.lastAccepted, err.Code))
+	s.enqueue(goAwayFrame(0, err.Code))
 }
 
-func (s *Session) addStream(id uint32, local bool, name string, params []byte, priority uint8) *Stream {
-	st := &Stream{s: s, id: id, local: local, name: name, params: params, priority: priority,
+func newStream(s *Session, id uint32, local bool, name string, params []byte, priority uint8) *Stream {
+	return &Stream{s: s, id: id, local: local, name: name, params: params, priority: priority,
 		send: initialStreamWindow, recv: initialStreamWindow}
+}
+
+func (s *Session) addPeerStream(id uint32, name string, params []byte, priority uint8) *Stream {
+	st := newStream(s, id, false, name, params, priority)
 	s.streams[id] = st
-	if !local {
-		s.peerCount++
-	}
+	s.peerCount++
 	return st
 }
 
 func (s *Session) retire(st *Stream, err error) {
 	delete(s.streams, st.id)
-	if !st.local {
+	if st.local {
+		s.localCount--
+	} else {
 		s.peerCount--
+	}
+	if st.queued != nil {
+		s.controls.Remove(st.queued)
+		st.queued = nil
 	}
 	if st.incoming != nil {
 		s.incoming.Remove(st.incoming)
@@ -335,15 +371,21 @@ func goAwayFrame(id uint32, code Code) Frame {
 
 func (s *Session) localID(id uint32) bool { return (id&1 != 0) == s.initiator }
 
+func nextStreamID(last uint32, odd bool) uint32 {
+	if last > ^uint32(0)-2 {
+		return 0
+	}
+	if last == 0 && odd {
+		return 1
+	}
+	return last + 2
+}
+
 func (s *Session) knownID(id uint32) bool {
 	if s.localID(id) {
 		return id <= s.lastLocal
 	}
-	if id > s.lastPeer {
-		return false
-	}
-	i := sort.Search(len(s.peerGaps), func(i int) bool { return s.peerGaps[i].last >= id })
-	return i == len(s.peerGaps) || id < s.peerGaps[i].first
+	return id <= s.lastPeer
 }
 
 func (s *Session) readLoop() {
@@ -396,15 +438,15 @@ func (s *Session) receive(f Frame) error {
 		return protocolError("frame for unopened stream")
 	}
 	if f.Type == Data {
+		if st != nil && (st.peerFin || (st.local && !st.accepted) || st.priority != f.Priority) {
+			return protocolError("invalid DATA stream state or priority")
+		}
 		n := int64(len(f.Payload))
 		if n > s.connRecv {
 			return &Error{FlowControlError, "connection receive window exceeded"}
 		}
 		s.connRecv -= n
 		if st != nil {
-			if st.peerFin || (st.local && !st.accepted) || st.priority != f.Priority {
-				return protocolError("invalid DATA stream state or priority")
-			}
 			if n > st.recv {
 				return &Error{FlowControlError, "stream receive window exceeded"}
 			}
@@ -453,21 +495,11 @@ func (s *Session) addSendCredit(window *int64, p []byte) error {
 
 func (s *Session) receiveOpen(f Frame) error {
 	id := f.StreamID
-	if s.localID(id) || id <= s.lastPeer {
+	if s.localID(id) || id != nextStreamID(s.lastPeer, !s.initiator) {
 		return protocolError("invalid OPEN stream ID")
 	}
-	next := uint32(2)
-	if !s.initiator {
-		next = 1
-	}
-	if s.lastPeer != 0 {
-		next = s.lastPeer + 2
-	}
-	if id > next {
-		s.peerGaps = append(s.peerGaps, idGap{next, id - 2})
-	}
 	s.lastPeer = id
-	if s.sentGoAway || s.peerCount >= maxPeerStreams {
+	if s.sentGoAway || s.peerCount >= maxStreams {
 		code := TooManyStreams
 		if s.sentGoAway {
 			code = RefusedStream
@@ -476,7 +508,7 @@ func (s *Session) receiveOpen(f Frame) error {
 		return nil
 	}
 	n := 1 + int(f.Payload[0])
-	st := s.addStream(id, false, string(f.Payload[1:n]), f.Payload[n:], f.Priority)
+	st := s.addPeerStream(id, string(f.Payload[1:n]), f.Payload[n:], f.Priority)
 	st.incoming = s.incoming.PushBack(st)
 	s.wake()
 	return nil
@@ -488,6 +520,7 @@ func (s *Session) receiveGoAway(f Frame) error {
 		return protocolError("invalid GOAWAY stream ID")
 	}
 	s.receivedGoAway, s.peerCutoff = true, id
+	s.cancelQueuedOpens(&Error{RefusedStream, "peer is draining"})
 	if problem := decodeError(f.Payload[4:]); problem.Code != NoError {
 		s.peerGoAwayError = problem
 	}

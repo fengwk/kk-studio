@@ -136,8 +136,16 @@ func TestProfileKeepaliveUses15And45Seconds(t *testing.T) {
 		t.Fatalf("frame after 15 seconds = %+v, want PING", f)
 	}
 
+	waitProfileSend(t, s, clock.Now())
 	clock.waitTimerAt(t, time.Unix(100, 0).Add(30*time.Second))
 	clock.advance(15 * time.Second)
+	// Consume the second idle PING so only a new frame could arrive at 45s.
+	_ = remote.SetReadDeadline(time.Now().Add(time.Second))
+	f, err = readProfileFrame(remote)
+	if err != nil || f.Type != Ping || f.Flags != 0 {
+		t.Fatalf("frame after 30 seconds = %+v, %v; want PING", f, err)
+	}
+	waitProfileSend(t, s, clock.Now())
 	clock.waitTimerAt(t, time.Unix(100, 0).Add(idleTimeout))
 	clock.advance(15 * time.Second)
 	select {
@@ -149,6 +157,188 @@ func TestProfileKeepaliveUses15And45Seconds(t *testing.T) {
 	if !errors.As(s.Err(), &protocolErr) || protocolErr.Code != Timeout {
 		t.Fatalf("session error = %v, want TIMEOUT", s.Err())
 	}
+	expectProfileCarrierClosed(t, remote)
+}
+
+func TestProfileKeepaliveResetsAfterFrameActivity(t *testing.T) {
+	clock := newProfileClock()
+	local, remote := net.Pipe()
+	s := newSession(wire{conn: local}, clock, true, nil, nil)
+	defer s.Close()
+	defer remote.Close()
+
+	clock.waitTimer(t, pingInterval)
+	clock.advance(14 * time.Second)
+	if err := (wire{conn: remote}).write(Frame{Type: Ping, Payload: []byte("activity")}); err != nil {
+		t.Fatal(err)
+	}
+	_ = remote.SetReadDeadline(time.Now().Add(time.Second))
+	f, err := readProfileFrame(remote)
+	if err != nil || f.Type != Ping || f.Flags != 1 {
+		t.Fatalf("response to activity frame = %+v, %v; want PING response", f, err)
+	}
+
+	// net.Pipe's reader can return before the session records write completion.
+	waitProfileSend(t, s, clock.Now())
+	clock.advance(time.Second)
+	deadline := time.Unix(100, 0).Add(29 * time.Second)
+	clock.waitTimerAt(t, deadline)
+	s.mu.Lock()
+	pending := s.pingPending
+	s.mu.Unlock()
+	if pending {
+		t.Fatal("keepalive PING dispatched after only 1 second of inactivity")
+	}
+	clock.advance(14 * time.Second)
+	_ = remote.SetReadDeadline(time.Now().Add(time.Second))
+	f, err = readProfileFrame(remote)
+	if err != nil || f.Type != Ping || f.Flags != 0 {
+		t.Fatalf("frame after 15 seconds of inactivity = %+v, %v; want PING", f, err)
+	}
+}
+
+func waitProfileSend(t *testing.T, s *Session, at time.Time) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		sent := s.lastSend.Equal(at)
+		s.mu.Unlock()
+		if sent {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("lastSend was not updated after carrier write")
+}
+
+func TestProfileQueuedPingIsDroppedAfterRecentFrameActivity(t *testing.T) {
+	clock := newProfileClock()
+	local, remote := net.Pipe()
+	carrier := &profileBlockedWriteConn{Conn: local, writeEntered: make(chan struct{}), releaseWrite: make(chan struct{})}
+	s := newSession(wire{conn: carrier}, clock, true, nil, nil)
+	defer s.Close()
+	defer remote.Close()
+	defer func() {
+		select {
+		case <-carrier.releaseWrite:
+		default:
+			close(carrier.releaseWrite)
+		}
+	}()
+
+	if err := (wire{conn: remote}).write(Frame{Type: Ping, Payload: []byte("first!!!")}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-carrier.writeEntered:
+	case <-time.After(time.Second):
+		t.Fatal("first PING response did not enter carrier write")
+	}
+	clock.waitTimer(t, pingInterval)
+	clock.advance(pingInterval)
+	waitProfilePendingPing(t, s, 0)
+
+	inputResult := make(chan error, 1)
+	go func() { inputResult <- (wire{conn: remote}).write(Frame{Type: Ping, Payload: []byte("second!!")}) }()
+	select {
+	case err := <-inputResult:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("recent inbound PING was not read")
+	}
+	waitProfilePendingPing(t, s, 1)
+	close(carrier.releaseWrite)
+
+	_ = remote.SetReadDeadline(time.Now().Add(time.Second))
+	for i := 0; i < 2; i++ {
+		f, err := readProfileFrame(remote)
+		if err != nil || f.Type != Ping || f.Flags != 1 {
+			t.Fatalf("outbound frame %d after recent activity = %+v, %v; want PING response, not keepalive PING", i+1, f, err)
+		}
+	}
+}
+
+func TestProfileNoiseHandshakeFailureClosesCarrier(t *testing.T) {
+	local, remote := net.Pipe()
+	key := profileNoiseKey(t, 0x17)
+	result := make(chan error, 1)
+	go func() {
+		_, err := Accept(context.Background(), local, Config{Noise: &NoiseConfig{StaticKey: key}})
+		result <- err
+	}()
+	writeResult := make(chan error, 1)
+	go func() { writeResult <- writeRecord(remote, []byte{1}) }()
+
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("Accept succeeded with an invalid handshake record")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("invalid handshake did not fail")
+	}
+	select {
+	case <-writeResult:
+	case <-time.After(time.Second):
+		t.Fatal("handshake record write did not finish")
+	}
+	expectProfileCarrierClosed(t, remote)
+	_ = remote.Close()
+}
+
+func TestProfileNoiseDecryptionFailureClosesCarrier(t *testing.T) {
+	local, remote := net.Pipe()
+	initiatorKey, responderKey := profileNoiseKey(t, 0x27), profileNoiseKey(t, 0x37)
+	type handshakeResult struct {
+		send, recv *noise.CipherState
+		err        error
+	}
+	responder := make(chan handshakeResult, 1)
+	go func() {
+		send, recv, _, err := noiseHandshake(local, false, NoiseConfig{StaticKey: responderKey})
+		responder <- handshakeResult{send: send, recv: recv, err: err}
+	}()
+	clientSend, _, _, err := noiseHandshake(remote, true, NoiseConfig{StaticKey: initiatorKey, PeerStatic: responderKey.Public})
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverHS := <-responder
+	if serverHS.err != nil {
+		t.Fatal(serverHS.err)
+	}
+	s := newSession(wire{conn: local, recv: serverHS.recv}, newProfileClock(), false, nil, nil)
+	defer s.Close()
+	defer remote.Close()
+
+	plain, err := EncodeFrame(Frame{Type: Ping, Payload: []byte("tampered")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, err := clientSend.Encrypt(nil, nil, plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext[len(ciphertext)-1] ^= 1
+	writeResult := make(chan error, 1)
+	go func() { writeResult <- writeRecord(remote, ciphertext) }()
+	select {
+	case <-s.Done():
+	case <-time.After(time.Second):
+		t.Fatal("session did not close after Noise decryption failure")
+	}
+	select {
+	case <-writeResult:
+	case <-time.After(time.Second):
+		t.Fatal("tampered record write did not finish")
+	}
+	var protocolErr *Error
+	if errors.As(s.Err(), &protocolErr) {
+		t.Fatalf("Noise decryption failure became protocol error %v", protocolErr)
+	}
+	expectProfileCarrierClosed(t, remote)
 }
 
 func TestProfileNoiseHandshakeAndAuthenticationDeadlines(t *testing.T) {
@@ -172,6 +362,7 @@ func TestProfileNoiseHandshakeAndAuthenticationDeadlines(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("handshake did not time out")
 		}
+		expectProfileCarrierClosed(t, remote)
 		_ = remote.Close()
 	})
 
@@ -204,6 +395,7 @@ func TestProfileNoiseHandshakeAndAuthenticationDeadlines(t *testing.T) {
 		case <-time.After(time.Second):
 			t.Fatal("authentication did not time out")
 		}
+		expectProfileCarrierClosed(t, remote)
 	})
 }
 
@@ -389,6 +581,53 @@ func readProfileFrame(r io.Reader) (Frame, error) {
 		return Frame{}, err
 	}
 	return DecodeFrame(body)
+}
+
+type profileBlockedWriteConn struct {
+	net.Conn
+	writeEntered chan struct{}
+	releaseWrite chan struct{}
+	writeOnce    sync.Once
+}
+
+func (c *profileBlockedWriteConn) Write(p []byte) (int, error) {
+	c.writeOnce.Do(func() {
+		close(c.writeEntered)
+		<-c.releaseWrite
+	})
+	return c.Conn.Write(p)
+}
+
+func waitProfilePendingPing(t *testing.T, s *Session, flags uint8) {
+	t.Helper()
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		s.mu.Lock()
+		found := false
+		for item := s.controls.Front(); item != nil; item = item.Next() {
+			f := item.Value.(*control)
+			if f.Type == Ping && f.Flags == flags {
+				found = true
+				break
+			}
+		}
+		s.mu.Unlock()
+		if found {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("queued PING with flags %d was not found", flags)
+}
+
+func expectProfileCarrierClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	var b [1]byte
+	n, err := conn.Read(b[:])
+	if n != 0 || err != io.EOF {
+		t.Fatalf("carrier read after failure = (%d, %v), want direct EOF without GOAWAY", n, err)
+	}
 }
 
 func profilePayload(n int) []byte {
