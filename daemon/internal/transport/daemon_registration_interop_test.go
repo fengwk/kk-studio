@@ -75,7 +75,7 @@ func TestDaemonRegistrationInteropPeer(t *testing.T) {
 	facts := &protocol.HostInfo{
 		OperatingSystem: protocol.OperatingSystem_LINUX, Architecture: protocol.Architecture_AMD64,
 		TimeZone: proto.String("UTC"), UserName: proto.String("fixture"),
-		HomeDirectory: proto.String("/home/fixture"), TempDirectory: proto.String("/tmp"),
+		HomeDirectory: proto.String("/var/empty"), TempDirectory: proto.String("/tmp"),
 	}
 	if err := connection.Send(ctx, &protocol.Envelope{
 		MessageType: protocol.MessageType_READY, EnvironmentId: initial.EnvironmentId,
