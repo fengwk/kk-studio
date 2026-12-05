@@ -3,12 +3,15 @@ package fun.fengwk.kkstudio.harness.runtime.history;
 import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
+import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionStart;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
 import fun.fengwk.kkstudio.harness.api.history.AssistantAbortedPayload;
 import fun.fengwk.kkstudio.harness.api.history.AssistantError;
 import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
+import fun.fengwk.kkstudio.harness.api.history.Entry;
+import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.EntryPayload;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.ModelAttemptFailurePayload;
@@ -32,12 +35,96 @@ import fun.fengwk.kkstudio.harness.model.HarnessJson;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 /** Disclosure policy for the Harness ledger. Callers must authorize access to the source first. */
 public final class VisibleHistory {
   private static final HistoryEntryPayloadJsonCodec CODEC = new HistoryEntryPayloadJsonCodec();
 
   private VisibleHistory() {}
+
+  /**
+   * An authenticated viewer may inspect diagnostic facts only for their own frozen configuration.
+   */
+  public static boolean ownsOpenTurnConfiguration(EntryPath path, UUID viewerId) {
+    TurnIdentity identity = openIdentity(path);
+    return identity != null && identity.agent().ownerId().equals(viewerId);
+  }
+
+  /**
+   * Internal model input: only the uninterrupted compatible suffix may carry private replay data.
+   * SYSTEM belongs to its immediate child TURN_START, not to the preceding turn. A model group can
+   * change Providers without a new TURN_START, so it always rebuilds from shared semantics and the
+   * current request spec.
+   */
+  public static EntryPath forExecution(EntryPath path, boolean modelGroup) {
+    TurnIdentity current = openIdentity(path);
+    if (current == null) {
+      // Identity-less requests are internal; the platform resolver cannot admit one. Do not
+      // inherit frozen platform history into such a request.
+      if (path.entries().stream()
+          .noneMatch(
+              entry ->
+                  entry.payload() instanceof TurnStartPayload start && start.identity() != null)) {
+        return path;
+      }
+    }
+    List<Entry> entries = path.entries();
+    int sharedThrough = 0;
+    boolean incompatible = false;
+    for (int i = 1; i < entries.size(); i++) {
+      if (entries.get(i).payload() instanceof TurnStartPayload start) {
+        incompatible = !sameExecution(current, start.identity());
+      }
+      if (incompatible && !(entries.get(i).payload() instanceof SystemPayload)) {
+        sharedThrough = i;
+      }
+    }
+    List<Entry> projected = new ArrayList<>(entries.size());
+    projected.add(path.root());
+    boolean hasBaseline = false;
+    for (int i = 1; i < entries.size(); i++) {
+      Entry entry = entries.get(i);
+      EntryPayload payload = entry.payload();
+      if (payload instanceof SystemPayload system) {
+        if (modelGroup
+            || i <= sharedThrough
+            || i + 1 >= entries.size()
+            || !(entries.get(i + 1).payload() instanceof TurnStartPayload start)
+            || !sameExecution(current, start.identity())
+            || (!system.baseline() && !hasBaseline)) {
+          continue;
+        }
+        hasBaseline = true;
+      } else if (modelGroup || i <= sharedThrough) {
+        if (payload instanceof MessagePayload message) {
+          payload = sharedMessage(message);
+        } else if (payload instanceof AssistantAbortedPayload) {
+          payload = sharedPayload(payload);
+        }
+      }
+      projected.add(
+          new Entry(
+              entry.id(), entry.sessionId(), projected.getLast().id(), payload, entry.createdAt()));
+    }
+    return projected.equals(entries) ? path : new EntryPath(projected);
+  }
+
+  private static TurnIdentity openIdentity(EntryPath path) {
+    return path.openTurnStart()
+        .map(entry -> ((TurnStartPayload) entry.payload()).identity())
+        .orElse(null);
+  }
+
+  private static boolean sameExecution(TurnIdentity current, TurnIdentity source) {
+    return current != null
+        && source != null
+        && current.actorId().equals(source.actorId())
+        && current.agent().equals(source.agent())
+        && Objects.equals(current.placement(), source.placement())
+        && current.authorizationSource().equals(source.authorizationSource());
+  }
 
   /** Public wire projection preserves entry coordinates, even for private control nodes. */
   public static ObjectNode publicPayload(EntryPayload source) {
