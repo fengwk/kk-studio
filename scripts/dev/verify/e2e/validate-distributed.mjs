@@ -7,13 +7,12 @@
  *
  * - postgres / minio / http-mock join both isolated node-a-db and node-b-db
  *   networks;
- * - app-a only joins node-a-db + daemon-a + app-ingress-a, app-b only joins
- *   node-b-db + daemon-b + app-ingress-b; each daemon joins only its own network;
- * - no network contains both app-a and app-b, so the two apps have no DNS or IP
- *   path to each other;
- * - the host publishes only the two app ports plus the disposable test
- *   dependency ports;
- * - both apps point at the same distributed PostgreSQL database and MinIO bucket.
+ * - app-a and app-b join separate node DB / daemon / app-ingress networks;
+ *   daemon-ingress is the only bridge between the TLS ingress and daemon networks;
+ * - no network contains both apps, so they have no direct DNS or IP path to each other;
+ * - the host publishes only test dependencies, app ports, and loopback TLS ingress ports;
+ * - both apps share PostgreSQL, MinIO, and the cluster TLS configuration;
+ * - daemon workspaces and CA trust are private; no card-root bypass is mounted.
  *
  * Usage:
  *     scripts/dev/verify/e2e/validate-distributed.mjs --compose-file deploy/distributed/compose.yaml
@@ -34,9 +33,9 @@ const EXPECTED_SERVICE_NETWORKS = {
   'app-b': ['node-b-db', 'daemon-b', 'app-ingress-b'],
   'daemon-a': ['daemon-a'],
   'daemon-b': ['daemon-b'],
-  // daemon-ingress 是唯一同时接入 daemon-a 与 daemon-b 的受控转发服务，
-  // 内部受限仅接受来自 daemon-c 的入站连接，不构成 App-to-App 路径。
-  'daemon-ingress': ['daemon-a', 'daemon-b', 'daemon-c'],
+  // daemon-ingress 是连接两侧 TLS ingress 与 daemon 网络的唯一受控转发服务；
+  // app-a / app-b 仍不共享任何网络。
+  'daemon-ingress': ['app-ingress-a', 'app-ingress-b', 'daemon-a', 'daemon-b', 'daemon-c'],
   'daemon-c': ['daemon-c'],
 }
 const EXPECTED_NETWORKS = [
@@ -54,10 +53,12 @@ const EXPECTED_HOST_PORTS = {
   'http-mock': ['18090'],
   'app-a': ['18082'],
   'app-b': ['18083'],
+  'daemon-ingress': ['18482', '18483'],
 }
 const SHARED_APP_ENVIRONMENT = {
   KK_STUDIO_DB_URL: 'jdbc:postgresql://postgres:5432/kk_studio_distributed',
   KK_STUDIO_STORAGE_S3_BUCKET: 'kk-studio-distributed',
+  JAVA_TOOL_OPTIONS: '-Djavax.net.ssl.trustStore=/tls/truststore.p12 -Djavax.net.ssl.trustStorePassword=changeit',
 }
 
 /** A topology invariant does not hold. */
@@ -134,6 +135,39 @@ export function validate(config) {
       if (environment[variable] !== expected) {
         throw new TopologyError(`${service} ${variable} must be the shared ${expected}`)
       }
+    }
+  }
+
+  const ingress = services['daemon-ingress']
+  const ingressMounts = ingress.volumes || []
+  for (const target of ['/tls/server.crt', '/tls/server.key']) {
+    if (!ingressMounts.some((mount) => mount.type === 'bind' && mount.target === target && mount.read_only)) {
+      throw new TopologyError(`daemon-ingress must mount read-only TLS material at ${target}`)
+    }
+  }
+  const ingressPorts = ingress.ports || []
+  if (ingressPorts.some((port) => port.host_ip !== '127.0.0.1')) {
+    throw new TopologyError('daemon-ingress host ports must bind to loopback')
+  }
+  for (const [service, port] of [['app-a', '8444'], ['app-b', '8445']]) {
+    const environment = services[service].environment || {}
+    const spring = environment.SPRING_APPLICATION_JSON || ''
+    if (!spring.includes(`https://daemon-ingress:${port}`)) {
+      throw new TopologyError(`${service} must use its dedicated TLS daemon-ingress listener ${port}`)
+    }
+  }
+
+  for (const [service, suffix] of [['daemon-a', 'a'], ['daemon-b', 'b'], ['daemon-c', 'c']]) {
+    const daemon = services[service]
+    const mounts = daemon.volumes || []
+    const correctMounts = mounts.length === 2 && mounts.some(
+      (mount) => mount.type === 'volume' && mount.source === `daemon-workspace-${suffix}` && mount.target === '/workspace',
+    ) && mounts.some((mount) => mount.type === 'bind' && mount.target === '/tls/ca.crt' && mount.read_only)
+    if (!correctMounts) {
+      throw new TopologyError(`${service} must mount only its private workspace and read-only CA trust`)
+    }
+    if (Object.keys(daemon.environment || {}).some((key) => key.includes('CARD_ROOT'))) {
+      throw new TopologyError(`${service} must not use a card-root bypass`)
     }
   }
 }

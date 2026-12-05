@@ -1,15 +1,14 @@
 #!/bin/bash
-# Start the Environment card provisioned for the reliability stack.
+# Start the Environment bound by the reliability stack.
 set -euo pipefail
 
 export PATH=/usr/local/bin:/usr/bin:/bin
 
 dist="${KK_STUDIO_DAEMON_DIST:-/opt/kk-studio/daemon}"
-card_root="${KK_STUDIO_DAEMON_CARD_ROOT:-/workspace/.kk-studio/environments}"
-environment_id="${KK_STUDIO_DAEMON_ENVIRONMENT_ID:-22222222-2222-2222-2222-222222222222}"
+environment_name="${KK_STUDIO_DAEMON_ENVIRONMENT_NAME:-}"
 
-if [[ ! "$environment_id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
-  echo "ERROR: KK_STUDIO_DAEMON_ENVIRONMENT_ID must be a canonical Environment UUID." >&2
+if [[ -z "$environment_name" ]]; then
+  echo "ERROR: KK_STUDIO_DAEMON_ENVIRONMENT_NAME must be set." >&2
   exit 1
 fi
 if [[ ! -x "$dist/kk-cli" ]]; then
@@ -17,12 +16,5 @@ if [[ ! -x "$dist/kk-cli" ]]; then
   exit 1
 fi
 
-case "$card_root" in
-  /*) ;;
-  *) echo "ERROR: kk-cli card root must be absolute." >&2; exit 1 ;;
-esac
-# NewStoreAt verifies this parent and the mounted card root are private and user-owned.
-card_parent=$(dirname "$card_root")
-(umask 077 && mkdir -p "$card_parent")
-chmod 700 "$card_parent"
-exec "$dist/kk-cli" daemon start "$environment_id" --card-root "$card_root"
+# The named workspace is provisioned with a private .kk-studio directory by workspace-init.
+exec "$dist/kk-cli" daemon start "$environment_name" --card-root /workspace/.kk-studio/environments

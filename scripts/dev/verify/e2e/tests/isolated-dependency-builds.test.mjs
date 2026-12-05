@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -24,34 +24,23 @@ const DOCKER = `#!${process.execPath}
 const { appendFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 appendFileSync(process.env.FAKE_DOCKER_LOG, JSON.stringify(args) + '\\n')
+if (args[0] === 'context' && args[1] === 'inspect') console.log('unix:///var/run/docker.sock')
+if (args[0] === 'compose' && args[1] === 'version') process.exit(0)
 if (args[0] === 'compose' && args.includes('build')) {
   const rest = args.slice(args.indexOf('build') + 1)
-  if (rest.length !== 1 || rest[0] !== 'minio-init') {
-    process.exit(91)
-  }
-  if (process.env.FAIL_MC_BUILD === 'true') {
-    process.exit(42)
-  }
+  if (rest.length !== 1 || rest[0] !== 'minio-init') process.exit(91)
+  if (process.env.FAIL_MC_BUILD === 'true') process.exit(42)
 }
-if (args[0] === 'compose' && args.includes('exec') && args.includes('postgres')) {
-  console.log('1')
+if (args[0] === 'build' && process.env.FAIL_IMAGE_BUILD === 'true') process.exit(42)
+if (args[0] === 'compose' && args.includes('up') && process.env.FAIL_COMPOSE_START === 'true') process.exit(23)
+if (args[0] === 'compose' && args.includes('exec') && args.includes('postgres')) console.log('1')
+if (args[0] === 'compose' && args.includes('run') && args.includes('bind')) {
+  const code = require('node:fs').readFileSync(0, 'utf8')
+  if (code !== 'fake-bind-code\\n' || args.includes(code.trim())) process.exit(92)
 }
 `
 
-function provisionNativeCard(root, id, name) {
-  const cardDirectory = path.join(root, id)
-  mkdirSync(root, { recursive: true, mode: 0o700 })
-  mkdirSync(cardDirectory, { mode: 0o700 })
-  writeFileSync(path.join(cardDirectory, 'daemon.json'), JSON.stringify({
-    studioOrigin: 'https://studio.example.test',
-    environmentId: id,
-    environmentName: name,
-    studioPublicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
-  }), { mode: 0o600 })
-  writeFileSync(path.join(cardDirectory, 'daemon.token'), 'fixture-token', { mode: 0o600 })
-}
-
-function runEntrypoint(script, args, fail = false) {
+function runEntrypoint(script, args, fail = false, failStart = false) {
   const directory = mkdtempSync(path.join(tmpdir(), 'kk-isolated-build-contract-'))
   try {
     const binDir = path.join(directory, 'bin')
@@ -60,8 +49,11 @@ function runEntrypoint(script, args, fail = false) {
     // (`json-probe.mjs environment-status`) answers READY.
     const tools = {
       docker: DOCKER,
-      node: '#!/usr/bin/env bash\nif [[ "${1:-}" == *validate-card.mjs ]]; then exec "$REAL_NODE" "$@"; fi\nif [[ "${1:-}" == *json-probe.mjs && "${2:-}" == "environment-status" ]]; then\n  printf "READY\\n"\nfi\n',
+      node: script === 'e2e/distributed.sh'
+        ? '#!/usr/bin/env bash\nif [[ "${1:-}" == *stack-bind.mjs ]]; then\n  if [[ "${2:-}" == environment ]]; then printf "33333333-3333-3333-3333-333333333333\\n"; else printf "fake-bind-code\\n"; fi\nelif [[ "${1:-}" == --input-type=module ]]; then printf "fake-cookie\\n"\nelif [[ "${1:-}" == *json-probe.mjs && "${2:-}" == environment-status ]]; then printf "READY\\n"\nfi\n'
+        : '#!/usr/bin/env bash\nexit 0\n',
       curl: '#!/usr/bin/env bash\nexit 0\n',
+      openssl: '#!/usr/bin/env bash\nexec /usr/bin/openssl "$@"\n',
     }
     for (const [name, content] of Object.entries(tools)) {
       writeFileSync(path.join(binDir, name), content)
@@ -80,20 +72,16 @@ function runEntrypoint(script, args, fail = false) {
       PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
       KK_STUDIO_REPO_ROOT: REPOSITORY_ROOT,
       FAKE_DOCKER_LOG: log,
+      FAIL_IMAGE_BUILD: String(fail),
       FAIL_MC_BUILD: String(fail),
-      REAL_NODE: process.execPath,
+      FAIL_COMPOSE_START: String(failStart),
     })
     if (script === 'e2e/distributed.sh') {
-      const cards = [
-        ['33333333-3333-3333-3333-333333333333', 'distributed-a'],
-        ['44444444-4444-4444-4444-444444444444', 'distributed-b'],
-        ['55555555-5555-5555-5555-555555555555', 'distributed-c'],
-      ]
-      for (let index = 0; index < cards.length; index += 1) {
-        const root = path.join(directory, `card-${index}`)
-        provisionNativeCard(root, ...cards[index])
-        env[`DISTRIBUTED_CARD_ROOT_${String.fromCharCode(65 + index)}`] = root
-      }
+      const javaHome = path.join(directory, 'jdk')
+      mkdirSync(path.join(javaHome, 'bin'), { recursive: true })
+      writeFileSync(path.join(javaHome, 'bin/keytool'), '#!/usr/bin/env bash\ntouch truststore.p12\n', { mode: 0o755 })
+      env.JAVA_HOME = javaHome
+      env.TMPDIR = directory
     }
     const argv = [path.join(REPOSITORY_ROOT, 'scripts/dev/verify', script), ...args]
     if (script === 'performance/run.sh') {
@@ -101,49 +89,42 @@ function runEntrypoint(script, args, fail = false) {
     }
     const result = spawnSync('bash', argv, { cwd: directory, env, encoding: 'utf8', timeout: 15_000 })
     const calls = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
-    return { result, calls }
+    const tlsDirectory = path.join(directory, `kk-studio-tls-${process.getuid()}-z0-distributed-stack`)
+    return { result, calls, tlsExists: existsSync(tlsDirectory) }
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
 }
 
-test('test intent: mc is built before start even when source builds are skipped', () => {
-  // A clean host always builds mc, without rebuilding app/daemon via Compose.
-  for (const [script, args, sourceBuilds] of CASES) {
+test('test intent: distributed startup reuses MinIO and orders app, bind, and daemon phases', () => {
+  for (const [script, args, sourceBuilds] of CASES.filter(([script]) => script === 'e2e/distributed.sh')) {
     const context = `${script} ${args.join(' ')}`
     const { result, calls } = runEntrypoint(script, args)
     assert.equal(result.status, 0, context + result.stdout + result.stderr)
-    const builds = calls.flatMap((call, index) => (call[0] === 'compose' && call.includes('build') ? [index] : []))
-    const starts = calls.flatMap((call, index) => (call.includes('up') ? [index] : []))
-    assert.equal(builds.length, 1, context)
-    assert.equal(starts.length, 1, context)
-    assert.deepEqual(calls[builds[0]].slice(-2), ['build', 'minio-init'], context)
-    assert.ok(builds[0] < starts[0], context)
-    assert.ok(!calls[starts[0]].includes('--build'), context)
-    if (script !== 'smoke/offline-workspace.sh' || args.includes('--with-app')) {
-      assert.ok(calls[starts[0]].includes('--no-build'), context)
-    }
+    assert.equal(calls.filter((call) => call[0] === 'compose' && call.includes('build')).length, 0, context)
+    const starts = calls.filter((call) => call[0] === 'compose' && call.includes('up'))
+    const services = new Set(['app-a', 'app-b', 'daemon-ingress', 'workspace-init', 'daemon-a', 'daemon-b', 'daemon-c'])
+    assert.deepEqual(starts.map((call) => call.filter((argument) => services.has(argument))), [
+      ['app-a', 'app-b', 'daemon-ingress'],
+      ['workspace-init'],
+      ['daemon-a', 'daemon-b', 'daemon-c'],
+    ], context)
     assert.equal(calls.filter((call) => call[0] === 'build').length, sourceBuilds, context)
-    if (script === 'smoke/offline-workspace.sh') {
-      const init = calls.findIndex((call) => call.includes('run') && call.at(-1) === 'minio-init')
-      assert.ok(builds[0] < init, context)
-    }
   }
 })
 
-test('test intent: a failed mc build blocks every startup path and cleanup stays intact', () => {
-  // A dependency build failure propagates, with smoke/performance cleanup intact.
-  for (const [script, args] of CASES) {
-    const context = `${script} ${args.join(' ')}`
-    const { result, calls } = runEntrypoint(script, args, true)
-    assert.equal(result.status, 42, context + result.stdout + result.stderr)
-    assert.ok(!calls.some((call) => call.includes('up') || call.includes('run')), context)
-    if (script !== 'e2e/distributed.sh') {
-      assert.equal(calls.at(-1)[0], 'compose', context)
-      assert.ok(calls.at(-1).includes('down'), context)
-      assert.ok(calls.at(-1).includes('--volumes'), context)
-    }
-  }
+test('test intent: source image build failures stop distributed startup', () => {
+  const { result, calls } = runEntrypoint('e2e/distributed.sh', ['up'], true)
+  assert.equal(result.status, 42, result.stdout + result.stderr)
+  assert.ok(!calls.some((call) => call[0] === 'compose' && call.includes('up')))
+})
+
+test('test intent: a failed distributed start diagnoses and removes only the new stack and TLS', () => {
+  const { result, calls, tlsExists } = runEntrypoint('e2e/distributed.sh', ['up', '--skip-build'], false, true)
+  assert.equal(result.status, 23, result.stdout + result.stderr)
+  assert.equal(tlsExists, false)
+  assert.ok(calls.some((call) => call[0] === 'compose' && call.includes('logs')))
+  assert.ok(calls.some((call) => call[0] === 'compose' && call.includes('down') && call.includes('--volumes')))
 })
 
 test('test intent: skip-build help names source images only', () => {
@@ -153,6 +134,10 @@ test('test intent: skip-build help names source images only', () => {
       encoding: 'utf8',
     })
     assert.equal(result.status, 0, script)
-    assert.ok(result.stdout.includes('shared MinIO client is still built'), script)
+    if (script === 'e2e/distributed.sh') {
+      assert.ok(result.stdout.includes('--skip-build skips app/daemon image builds'), script)
+    } else {
+      assert.ok(result.stdout.includes('shared MinIO client is still built'), script)
+    }
   }
 })

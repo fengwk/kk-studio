@@ -6,7 +6,7 @@
  *   stack-probe.mjs environment-ready NAME     exit 0 only when the environment is READY and ready=true
  *   stack-probe.mjs environment-status NAME    print "environment=<n> status=<s> ready=<r>"
  *   stack-probe.mjs workspace-volume           print the named volume mounted at /workspace
- *   stack-probe.mjs daemon-mount               verify the daemon has exactly one writable /workspace volume
+ *   stack-probe.mjs daemon-mount               verify its named workspace and read-only CA mount
  *   stack-probe.mjs compose-status             print one "service= state= health=" line per container
  */
 
@@ -43,11 +43,8 @@ const commands = {
   },
   'daemon-mount'() {
     const mounts = container().Mounts ?? []
-    if (process.env.RELIABILITY_CARD_ROOT_VALIDATED !== 'true' || !process.env.RELIABILITY_CARD_ROOT) {
-      throw new ProbeError('reliability native card root was not validated before inspecting mounts')
-    }
     if (mounts.length !== 2) {
-      throw new ProbeError(`daemon expected one workspace volume and one validated card bind, found ${mounts.length} mounts`)
+      throw new ProbeError(`daemon expected one named workspace and one CA bind, found ${mounts.length} mounts`)
     }
     const workspace = mounts.find((mount) => mount.Destination === '/workspace')
     if (!workspace || workspace.Type !== 'volume' || !workspace.Name) {
@@ -56,18 +53,22 @@ const commands = {
     if (workspace.RW !== true) {
       throw new ProbeError('daemon workspace volume is not writable')
     }
-    const card = mounts.find((mount) => mount.Type === 'bind')
+    const ca = mounts.find((mount) => mount.Type === 'bind')
+    const expectedCa = process.env.STACK_TLS_DIR
+      ? `${process.env.STACK_TLS_DIR}/ca.crt`
+      : undefined
     if (
-      !card
-      || card.Source !== process.env.RELIABILITY_CARD_ROOT
-      || card.Destination !== '/workspace/.kk-studio/environments'
+      !ca
+      || !expectedCa
+      || ca.Source !== expectedCa
+      || ca.Destination !== '/run/kk-studio-ca/ca.crt'
     ) {
-      throw new ProbeError('daemon card bind does not match the validated native card root and target')
+      throw new ProbeError('daemon CA bind does not match the generated trust file')
     }
-    if (card.RW !== true) {
-      throw new ProbeError('daemon native card bind must be writable for its per-card lock')
+    if (ca.RW !== false) {
+      throw new ProbeError('daemon CA bind must be read-only')
     }
-    console.log('daemon_mount=volume:/workspace bind:/workspace/.kk-studio/environments writable=true')
+    console.log('daemon_mount=volume:/workspace ca:/run/kk-studio-ca/ca.crt readonly=true')
   },
   'compose-status'() {
     const raw = input.trim()
