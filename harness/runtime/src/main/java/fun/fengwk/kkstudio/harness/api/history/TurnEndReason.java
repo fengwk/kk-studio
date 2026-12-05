@@ -4,6 +4,8 @@ package fun.fengwk.kkstudio.harness.api.history;
 public enum TurnEndReason {
   /** 用户显式 Stop。 */
   USER_STOP,
+  /** 因执行所依赖的访问资格被撤销而停止。 */
+  ACCESS_REVOKED,
   /** history normalization 截断。 */
   HISTORY_CUT,
   /** branch-local 取消（如 Stop 后无安全内容时的取消 barrier）。 */

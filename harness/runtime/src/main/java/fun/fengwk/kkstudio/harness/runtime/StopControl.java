@@ -11,6 +11,7 @@ import fun.fengwk.kkstudio.harness.api.execution.ExecutionExitKind;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.history.TurnStartPayload;
 import fun.fengwk.kkstudio.harness.api.thread.StopCommand;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadExecutionControl;
@@ -162,7 +163,8 @@ final class StopControl {
                       root.command(),
                       locked.get(rootId),
                       byRoot.get(rootId),
-                      identities.get(rootId));
+                      identities.get(rootId),
+                      TurnEndReason.ACCESS_REVOKED);
               store.afterCommit(() -> afterCommit.accept(commit));
             }
           }
@@ -200,7 +202,7 @@ final class StopControl {
         actorId == null ? null : stopIdentity(tx, lockedTarget, turnId, actorId);
     List<StopTreeCollector.Candidate> toStop = requireUnusedStopIdentities(tx, tree, lockedThreads);
     List<ThreadStopContext> contexts = lockStopRows(tx, toStop);
-    return converge(tx, command, lockedTarget, contexts, targetIdentity);
+    return converge(tx, command, lockedTarget, contexts, targetIdentity, TurnEndReason.USER_STOP);
   }
 
   private static TurnIdentity stopIdentity(
@@ -419,7 +421,8 @@ final class StopControl {
       StopCommand command,
       ThreadState lockedTarget,
       List<ThreadStopContext> contexts,
-      TurnIdentity targetIdentity) {
+      TurnIdentity targetIdentity,
+      TurnEndReason reason) {
     Set<UUID> driverExecutionIds = new LinkedHashSet<>();
     Set<UUID> toolExecutionIds = new LinkedHashSet<>();
     List<StoppedThreadReceipt> receipts = new ArrayList<>();
@@ -434,7 +437,8 @@ final class StopControl {
               original,
               committedTerminals,
               now,
-              original.thread().id().equals(command.threadId()) ? targetIdentity : null);
+              original.thread().id().equals(command.threadId()) ? targetIdentity : null,
+              reason);
       driverExecutionIds.addAll(node.driverExecutionIds());
       toolExecutionIds.addAll(node.toolExecutionIds());
       stoppedStates.add(node.thread());

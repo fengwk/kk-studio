@@ -9,6 +9,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.MessagePayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
@@ -82,7 +83,8 @@ final class StopNodeConverger {
       ThreadStopContext original,
       List<Materialized> committedTerminals,
       Instant now,
-      TurnIdentity targetIdentity) {
+      TurnIdentity targetIdentity,
+      TurnEndReason reason) {
     MaterializedNode materialized = materializedFacts(tx, original, committedTerminals);
     NodeFacts facts = materialized.facts();
     List<ThreadCommand> cancelledCommands =
@@ -94,7 +96,7 @@ final class StopNodeConverger {
     // Tool 结果与子行必须先收敛，Driver 才能删除其私有 parent；Thread head 仍保持原样供 Driver 校验。
     UUID toolOutcomeHead =
         facts.context() instanceof ThreadContext.ToolActive active
-            ? StopTurnWrites.settleTools(tx, facts.path(), active, now)
+            ? StopTurnWrites.settleTools(tx, facts.path(), active, now, reason)
             : null;
     // 沿用物化前解析出的 Driver，避免同一 Stop 内两次解析出不同实现。
     AgentDriver driver = materialized.driver();
@@ -106,7 +108,8 @@ final class StopNodeConverger {
             facts.path(),
             facts.driverState(),
             DriverCommits.of(tx, driver.id(), facts.thread().id()),
-            original.stopRequestId());
+            original.stopRequestId(),
+            reason);
 
     StopTurnWrites.NodeStop node =
         writeNodeStop(
@@ -117,7 +120,8 @@ final class StopNodeConverger {
             toolOutcomeHead,
             original.stopRequestId(),
             now,
-            targetIdentity);
+            targetIdentity,
+            reason);
     ThreadState stoppedThread =
         StopTurnWrites.isForeignOpenTurn(facts.path(), facts.thread().id())
             ? node.thread()
@@ -236,18 +240,19 @@ final class StopNodeConverger {
       UUID toolOutcomeHead,
       UUID stopRequestId,
       Instant now,
-      TurnIdentity targetIdentity) {
+      TurnIdentity targetIdentity,
+      TurnEndReason reason) {
     ThreadState thread = facts.thread();
     EntryPath path = facts.path();
     return switch (facts.context()) {
       case ThreadContext.IdleOrHistorical ignored -> StopTurnWrites.stopIdle(
-          tx, thread, path, queuedNotifications, stopRequestId, now, targetIdentity);
+          tx, thread, path, queuedNotifications, stopRequestId, now, targetIdentity, reason);
       case ThreadContext.ContinuationDue ignored -> StopTurnWrites.stopContinuation(
-          tx, thread, path, stopRequestId, now, targetIdentity);
+          tx, thread, path, stopRequestId, now, targetIdentity, reason);
       case ThreadContext.GenerationActive ignored -> StopTurnWrites.stopGeneration(
-          tx, thread, path, driverStop, stopRequestId, now);
+          tx, thread, path, driverStop, stopRequestId, now, reason);
       case ThreadContext.ToolActive ignored -> StopTurnWrites.stopTools(
-          tx, thread, path, toolOutcomeHead, stopRequestId, now);
+          tx, thread, path, toolOutcomeHead, stopRequestId, now, reason);
       case ThreadContext.GenerationTerminalPending ignored -> throw new IllegalStateException(
           "terminal generation context escaped the Stop guard");
       case ThreadContext.ToolTerminalPending ignored -> throw new IllegalStateException(

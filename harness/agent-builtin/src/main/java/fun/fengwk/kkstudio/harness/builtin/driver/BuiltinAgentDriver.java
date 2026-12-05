@@ -6,6 +6,7 @@ import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
 import fun.fengwk.kkstudio.harness.api.history.SystemPayload;
 import fun.fengwk.kkstudio.harness.api.history.TurnCapabilities;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadConstraints;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadKind;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
@@ -303,13 +304,14 @@ public final class BuiltinAgentDriver implements AgentDriver {
       EntryPath path,
       LockedDriverState state,
       DriverCommit commit,
-      UUID stopRequestId) {
+      UUID stopRequestId,
+      TurnEndReason reason) {
     BuiltinState builtin = optionalBuiltin(state);
     if (builtin == null) {
       return new DriverStopResult(null, List.of());
     }
     return new BuiltinStop(commit.privateStorage(BuiltinStore.PrivateModels.class))
-        .stop(path, builtin, commit);
+        .stop(path, builtin, commit, reason);
   }
 
   private static BuiltinState requireBuiltin(LockedDriverState state) {

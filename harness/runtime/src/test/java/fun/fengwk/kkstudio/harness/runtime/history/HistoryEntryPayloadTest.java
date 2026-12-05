@@ -546,6 +546,11 @@ class HistoryEntryPayloadTest {
     assertEquals(
         new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(8L)),
         new TurnEndPayload(id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.USER_STOP, id(8L)));
+    assertEquals(
+        new TurnEndPayload(
+            id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.ACCESS_REVOKED, id(8L)),
+        new TurnEndPayload(
+            id(7L), TurnEndOutcome.STOPPED, false, TurnEndReason.ACCESS_REVOKED, id(8L)));
     assertThrows(
         IllegalArgumentException.class,
         () ->

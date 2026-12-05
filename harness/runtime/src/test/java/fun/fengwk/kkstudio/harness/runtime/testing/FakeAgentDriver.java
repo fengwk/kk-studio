@@ -7,6 +7,7 @@ import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.driver.AgentDriver;
@@ -151,7 +152,8 @@ public final class FakeAgentDriver implements AgentDriver {
       EntryPath path,
       LockedDriverState state,
       DriverCommit commit,
-      UUID stopRequestId) {
+      UUID stopRequestId,
+      TurnEndReason reason) {
     if (stopResult.barrierEntryId() != null) {
       return stopResult;
     }

@@ -3,6 +3,7 @@ package fun.fengwk.kkstudio.harness.spi.driver;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionPreparation;
 import fun.fengwk.kkstudio.harness.api.history.EntryCurrentState;
 import fun.fengwk.kkstudio.harness.api.history.EntryPath;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.thread.ThreadState;
 import fun.fengwk.kkstudio.harness.api.tool.ToolInvocation;
 import fun.fengwk.kkstudio.harness.spi.work.WorkTarget;
@@ -138,7 +139,7 @@ public interface AgentDriver {
   default void completeStop(ThreadState thread, DriverCommit commit) {}
 
   /**
-   * 撤销 Driver 执行资格；返回已追加 barrier 与需要提交后取消的本地执行身份。
+   * 停止 Driver 执行；返回已追加 barrier 与需要提交后取消的本地执行身份。
    *
    * <p>Tool 批次停止时，公共工具结果已物化且工具子行已删除，但 {@code thread} 与 {@code path} 仍指向结算前的 assistant head，供 Driver
    * 校验并清理私有父记录；全部操作属于同一事务。
@@ -148,5 +149,6 @@ public interface AgentDriver {
       EntryPath path,
       LockedDriverState state,
       DriverCommit commit,
-      UUID stopRequestId);
+      UUID stopRequestId,
+      TurnEndReason reason);
 }

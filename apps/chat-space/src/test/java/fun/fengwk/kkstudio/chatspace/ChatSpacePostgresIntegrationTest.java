@@ -53,8 +53,11 @@ import fun.fengwk.kkstudio.harness.api.TurnIdentity;
 import fun.fengwk.kkstudio.harness.api.compaction.CompactionConfig;
 import fun.fengwk.kkstudio.harness.api.entry.BranchSettings;
 import fun.fengwk.kkstudio.harness.api.entry.ExecutionSelection;
+import fun.fengwk.kkstudio.harness.api.history.AssistantErrorPayload;
 import fun.fengwk.kkstudio.harness.api.history.Entry;
 import fun.fengwk.kkstudio.harness.api.history.RootPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndPayload;
+import fun.fengwk.kkstudio.harness.api.history.TurnEndReason;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessage;
 import fun.fengwk.kkstudio.harness.api.session.AgentMessageRole;
 import fun.fengwk.kkstudio.harness.api.session.Session;
@@ -839,6 +842,16 @@ class ChatSpacePostgresIntegrationTest {
                 storeTx -> {
                   ThreadState thread = storeTx.threads().find(rootThreadId).orElseThrow();
                   var receipt = storeTx.stops().loadByThread(rootThreadId).getLast();
+                  var history = storeTx.entries().loadPath(thread.headEntryId());
+                  assertEquals(
+                      TurnEndReason.ACCESS_REVOKED,
+                      ((TurnEndPayload) history.head().payload()).reason());
+                  assertEquals(
+                      "Access revoked",
+                      ((AssistantErrorPayload)
+                              history.entries().get(history.entries().size() - 2).payload())
+                          .error()
+                          .message());
                   assertTrue(thread.executionControl().isStopped());
                   assertTrue(storeTx.commands().listQueued(rootThreadId).isEmpty());
                   assertTrue(receipt.cancelledCommandCount() > 0);
