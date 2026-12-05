@@ -23,13 +23,13 @@ import org.springframework.web.context.WebApplicationContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+import fun.fengwk.kkstudio.chatspace.ChatSpaceService;
 import fun.fengwk.kkstudio.harness.environment.EnvironmentId;
 import fun.fengwk.kkstudio.ide.IdeBrowserUseAccess;
 import fun.fengwk.kkstudio.ide.browser.IdeOpenAdmission;
 import fun.fengwk.kkstudio.ide.daemon.IdeCommandTransport;
 import fun.fengwk.kkstudio.ide.daemon.IdeRequest;
 import fun.fengwk.kkstudio.platform.account.StudioAccountService;
-import fun.fengwk.kkstudio.platform.account.StudioPrincipal;
 import fun.fengwk.kkstudio.platform.account.StudioRole;
 import fun.fengwk.kkstudio.platform.cluster.ClusterOwnerRoute;
 import fun.fengwk.kkstudio.platform.cluster.JdbcClusterNodeRegistry;
@@ -39,7 +39,7 @@ import fun.fengwk.kkstudio.platform.daemon.protocol.IdeResult;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewState;
 import fun.fengwk.kkstudio.platform.daemon.protocol.IdeViewSummary;
 import fun.fengwk.kkstudio.platform.daemon.server.DaemonConnectionIdentity;
-import fun.fengwk.kkstudio.workspace.WorkspaceService;
+import fun.fengwk.kkstudio.platform.orchestration.SessionBlobAccess;
 
 import java.util.List;
 import java.util.Optional;
@@ -65,8 +65,9 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @Autowired private WebApplicationContext context;
   @Autowired private StudioAccountFilter accountFilter;
   @Autowired private StudioAccountService accounts;
-  @Autowired private WorkspaceService workspaces;
+  @Autowired private ChatSpaceService spaces;
   @Autowired private JdbcTemplate jdbc;
+  @Autowired private SessionBlobAccess sessionBlobAccess;
   @Autowired private ObjectMapper mapper;
 
   @MockitoBean private IdeCommandTransport ideCommandTransport;
@@ -80,9 +81,13 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   @BeforeEach
   void configure() throws Exception {
     mvc = MockMvcBuilders.webAppContextSetup(context).addFilters(accountFilter).build();
-    accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER);
+    UUID viewOwnerId = accounts.create("ide-attachment-view-owner", PASSWORD, StudioRole.USER).id();
     sessionOwnerId =
         accounts.create("ide-attachment-session-owner", PASSWORD, StudioRole.USER).id();
+    jdbc.update(
+        "insert into environment(id, owner_user_id, name, daemon_config) values (?, ?, 'test', '{}'::jsonb)",
+        ENVIRONMENT_ID,
+        viewOwnerId);
     ownerCookie = loginOverHttp("ide-attachment-view-owner");
     when(clusterNodeRegistry.route(EnvironmentId.of(ENVIRONMENT_ID)))
         .thenReturn(Optional.of(ClusterOwnerRoute.local(UUID.randomUUID())));
@@ -94,6 +99,15 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         .thenReturn(
             new IdeOpenAdmission.Result(
                 IdeOpenAdmission.Decision.FIRST, UUID.fromString(DAEMON_INSTANCE_ID)));
+    when(browserUseGateway.findExactIntent(
+            EVENT_NODE_ID,
+            CONNECTION_ID,
+            BROWSER_SESSION_ID,
+            EnvironmentId.of(ENVIRONMENT_ID),
+            CURRENT_VIEW_ID,
+            CLAIM_ID,
+            viewOwnerId))
+        .thenReturn(true);
     doAnswer(
             invocation -> {
               IdeCommand command = invocation.getArgument(1);
@@ -113,6 +127,20 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
   void rejectsOtherUsersSessionBeforeAnyAdditionalDaemonCommand() throws Exception {
     JsonNode openedView = openCurrentViewOverHttp();
     UUID foreignSessionId = createOwnedSession(sessionOwnerId, "foreign attachment session");
+    jdbc.update(
+        "insert into storage_blob(id, sha256, size_bytes, media_type, ref_count)"
+            + " values (?, ?, 4, 'text/plain', 1)",
+        RESOURCE_ID,
+        "a".repeat(64));
+    jdbc.update(
+        "insert into session_blob_ref(session_id, blob_id) values (?, ?)",
+        foreignSessionId,
+        RESOURCE_ID);
+    assertEquals(
+        RESOURCE_ID,
+        sessionBlobAccess
+            .requireChatSpaceActiveBlob(sessionOwnerId, foreignSessionId, RESOURCE_ID)
+            .getId());
     String requestBody =
         "{\"browserSessionId\":\""
             + BROWSER_SESSION_ID
@@ -140,9 +168,7 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
             .andReturn()
             .getResponse();
 
-    assertEquals(
-        "RESOURCE_NOT_FOUND",
-        mapper.readTree(response.getContentAsString()).path("reason").asText());
+    assertEquals("not_found", mapper.readTree(response.getContentAsString()).path("code").asText());
     verify(ideCommandTransport, times(1)).requestIde(eq(EnvironmentId.of(ENVIRONMENT_ID)), any());
     verify(browserUseGateway, times(1)).admit(any());
   }
@@ -218,28 +244,17 @@ class IdeAttachmentOwnershipHttpIntegrationTest extends WebPostgresTestSupport {
         "insert into harness_session (id, name, created_at) values (?, ?, current_timestamp)",
         sessionId,
         title);
-    StudioPrincipal admin =
-        accounts
-            .authenticate(
-                accounts
-                    .login(
-                        WebAccountTestFixture.ADMIN_USERNAME, WebAccountTestFixture.ADMIN_PASSWORD)
-                    .token())
-            .orElseThrow();
-    var space =
-        workspaces.create(
-            admin,
-            UUID.randomUUID(),
-            new WorkspaceService.Create(title, "root", "default-assistant", null, false));
-    workspaces.addMember(admin, space.id(), userId);
+    var space = spaces.create(userId, title);
     jdbc.update(
         """
-        insert into workspace_resource (workspace_id, folder_id, session_id, position, agent_name)
-        select workspace_id, id, ?, 0, ? from workspace_folder where workspace_id = ?
+        insert into chat_space_item (
+            chat_space_id, harness_session_id, position, environment_id, cwd, created_by_user_id)
+        values (?, ?, 0, ?, '/workspace', ?)
         """,
+        space.id(),
         sessionId,
-        "default-assistant",
-        space.id());
+        ENVIRONMENT_ID,
+        userId);
     return sessionId;
   }
 }
